@@ -29,3 +29,4 @@ One line per decision: date, what was decided, link to the pull request.
 | --- | --- | --- |
 | 2026-12-13 | Phases ordered by what cannot be added later, with fixed IDs, numbered acceptance criteria and numbered findings, as in Gexis Player | [#2](https://github.com/gcarstoiu/gexis-curator/pull/2) |
 | 2026-12-13 | The curator has its own plugin contract rather than using beets' plugin system; a curator plugin may carry a beets metadata source | [#2](https://github.com/gcarstoiu/gexis-curator/pull/2) |
+| 2026-12-13 | The curator's AcoustID source calls `/v2/lookup` itself, with the application and user keys as headers; pyacoustid's lookup is not used ([Finding 001](../findings/001-acoustid-user-keys.md)) | [#3](https://github.com/gcarstoiu/gexis-curator/pull/3) |

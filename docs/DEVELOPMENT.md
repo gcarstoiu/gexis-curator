@@ -2,7 +2,7 @@
 
 How the work towards the first release is split into phases, and how each phase lands. Roles and what needs George's go-ahead: [CLAUDE.md](../CLAUDE.md) and [0009](decisions/0009-roles-and-working-agreement.md). Scope: [ROADMAP.md](../ROADMAP.md). The approach follows [Gexis Player's](https://github.com/gcarstoiu/gexis-player/blob/main/docs/DEVELOPMENT.md), adapted.
 
-**Status:** proposed on 13 December 2026. Nothing is built until George gives the go-ahead for Phase 0.
+**Status:** accepted on 13 December 2026 ([#2](https://github.com/gcarstoiu/gexis-curator/pull/2)). Phase 0 started the same day, on George's go-ahead.
 
 ## How phases work
 
@@ -62,6 +62,8 @@ Checked in beets 2.15.0's code on 13 December 2026:
 ### Phase 0 — Evidence before code
 
 **ID:** `ph-evidence` · **Covers:** M4, M5, M12; decisions [0007](decisions/0007-auto-apply-threshold.md) and [0011](decisions/0011-test-data-freely-licensed-only.md)
+
+**In progress since 13 December 2026.** Criterion 1: [Finding 001](findings/001-acoustid-user-keys.md).
 
 **Why first.** AcoustID requires a user key for lookups from 1 January 2027, and beets 2.15.0 sends only its own application key on lookups (`beetsplug/chroma.py`, lines 43 and 120–121, re-checked on 13 December 2026). No independent accuracy benchmark was found, and the first-scan times are upper bounds read from code ([research](research/2026-12-13-planning-research.md), sections 1 and 8). How matching is built depends on all three.
 
