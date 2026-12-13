@@ -1,0 +1,240 @@
+# Development
+
+How the work towards the first release is split into phases, and how each phase lands. Roles and what needs George's go-ahead: [CLAUDE.md](../CLAUDE.md) and [0009](decisions/0009-roles-and-working-agreement.md). Scope: [ROADMAP.md](../ROADMAP.md). The approach follows [Gexis Player's](https://github.com/gcarstoiu/gexis-player/blob/main/docs/DEVELOPMENT.md), adapted.
+
+**Status:** proposed on 13 December 2026. Nothing is built until George gives the go-ahead for Phase 0.
+
+## How phases work
+
+- **Ordered by what cannot be added later.** Undo has to exist before the first write, the plugin contract before features are built on it, and measured accuracy before anything is applied automatically. Screens and wording can change at any time.
+- **Each phase has an ID** (`ph-…`) that never changes. Other documents refer to a phase by its ID. Numbers follow the order: a phase that comes later has a higher number. Closed phases keep their numbers, and a number left behind is not reused.
+- **A phase is done when every acceptance criterion can be shown** through "How to check" steps George follows, not when the code looks finished. Criteria marked *draft* are settled with George when the phase starts.
+- **One phase at a time**, started on George's go-ahead. HANDOFF.md names the phase in progress and what is left.
+- **One change per pull request**, each leaving `main` working. George sees a change running before it is released.
+- **Findings** record what a measurement or a code reading returned, with its scope and method, apart from conclusions: `docs/findings/NNN-title.md`, numbered.
+- **A settings inventory** lists every setting and its default. Claude proposes a row and adds it only after George confirms, since defaults need his go-ahead. It starts in Phase 1.
+
+## Plugins
+
+The curator can be extended through plugins, as Gexis Player can ([0014](decisions/0014-extensible-through-plugins.md)).
+
+### What Gexis Player learned
+
+From its [DEVELOPMENT.md](https://github.com/gcarstoiu/gexis-player/blob/main/docs/DEVELOPMENT.md) (Phases 10, 11 and 24) and its [plugin contract](https://github.com/gcarstoiu/gexis-player/blob/main/docs/PLUGIN-CONTRACT.md):
+
+- The contract was derived from the player's own built-in parts rather than designed up front.
+- It was frozen only after two plugins had been built against it: one from a separate repository, and one of a different kind. Between them they forced six amendments, each found by building rather than by reading.
+- Each plugin declares itself in a manifest, gets an on/off switch, and declares its own settings.
+- A catalogue came after the first public release: a public repository where each listing is added by pull request and read by a person, published as a signed index.
+
+### What beets allows
+
+Checked in beets 2.15.0's code on 13 December 2026:
+
+- Plugins are found by name in the `beetsplug` package and in folders listed under `pluginpath`, and are turned on by the `plugins` list in the configuration (`beets/plugins.py`). Python entry points are not used.
+- beets has one global configuration (`beets/__init__.py`, line 51) and loads its plugins once per process (`load_plugins` in `beets/plugins.py`).
+- A metadata source subclasses `MetadataSourcePlugin` and provides `album_for_id`, `track_for_id`, `candidates` and `item_candidates` (`beets/metadata_plugins.py`). The `beetsplug` package ships 82 modules and packages.
+
+### The approach
+
+1. **The curator has its own plugin contract; beets' plugin system is not it.** beets' plugins are configured once per process, while each library has its own mode and settings ([0004](decisions/0004-library-mode-per-library.md)). Several extension points below are not beets concepts at all: player profiles, report checks and notifications.
+2. **A curator plugin can carry a beets metadata source**, so sources beets already has, such as Discogs, and community ones, such as beetcamp, stay within reach (S8, C4).
+3. **The first release's own parts are written as plugins:** the MusicBrainz and AcoustID sources, the Cover Art Archive and the four player profiles. The contract is derived from them, as in Gexis Player.
+4. **Plugins propose; only the service writes.** A plugin never changes a user's file itself: its changes go through the same preview (M2) and undo (M3) as everything else. For the user, no plugin can change a file without the change being shown first and being undoable.
+5. **Two forms:** a Python package loaded into the service, or a separate container the service talks to. The second keeps AGPL-licensed components such as Essentia and AudioMuse-AI optional and separate (M16).
+6. **Every plugin gets a switch and its own settings**, in a Plugins section of the settings. Its screens are designed in Phase 2.
+7. **Plugins are installed from the web interface** from the first release, through a catalogue whose listings are reviewed (M18, Phase 9).
+8. **The contract is frozen before the first release**, once a plugin from a separate repository and a plugin of a different kind, both installed from the catalogue, work with no change to the service (Phase 10).
+
+| Extension point | First release, built in | Later, from the roadmap |
+| --- | --- | --- |
+| Metadata source | MusicBrainz (M4), AcoustID (M5) | Discogs (S8), Bandcamp (C4) |
+| Artwork source | Cover Art Archive (M7) | Artist pictures from fanart.tv and TheAudioDB (S7) |
+| Player profile | Gexis Player, Lyrion, Jellyfin, Plex (M15) | Navidrome, Kodi (S9) |
+| Report check | Health report sections (M10) | |
+| Tag enricher | | Classical (S5), genres (S6), ReplayGain (S12), lyrics (C3), mood (C1), tempo and key (C10) |
+| Fix rule | | Bulk rules (S4), broken characters (S11) |
+| Notifier | | Notifications (S13) |
+| Exporter | | Metadata spreadsheet (C8) |
+
+## Phases to the first release
+
+### Phase 0 — Evidence before code
+
+**ID:** `ph-evidence` · **Covers:** M4, M5, M12; decisions [0007](decisions/0007-auto-apply-threshold.md) and [0011](decisions/0011-test-data-freely-licensed-only.md)
+
+**Why first.** AcoustID requires a user key for lookups from 1 January 2027, and beets 2.15.0 sends only its own application key on lookups (`beetsplug/chroma.py`, lines 43 and 120–121, re-checked on 13 December 2026). No independent accuracy benchmark was found, and the first-scan times are upper bounds read from code ([research](research/2026-12-13-planning-research.md), sections 1 and 8). How matching is built depends on all three.
+
+**Acceptance (draft)**
+
+1. A finding on AcoustID user keys: whether beets or pyacoustid upstream has or plans user-key lookups, and what the curator does from 1 January 2027 if not.
+2. A proposed sample of about 100 freely licensed albums, each in MusicBrainz with AcoustID fingerprints, with licence, source and checksums recorded.
+3. A hand-checked answer for each album: the MusicBrainz release it should match.
+4. A prototype runs beets 2.15.0 over the sample with every outgoing request logged. A finding reports requests per album for each service, accuracy at distance 0.04 and at other thresholds, and the time taken.
+5. The prototype shows whether beets' matching functions (`tag_album` and `tag_item` in `beets/autotag/match.py`) return candidates without writing files. The preview (M2) depends on this: `beet import --pretend` only lists the files it would import (`beets/importer/session.py`, line 200).
+
+The audio stays out of Git; the list, the answers and a download script go in. The prototype is for measuring, not the start of the product.
+
+**Needs George:** the sample list; the project AcoustID application key, asked once criterion 1 is done.
+
+### Phase 1 — Architecture
+
+**ID:** `ph-architecture` · **Covers:** M2, M3, M12, M14; the plugin contract's first draft
+
+**Acceptance (draft)**
+
+1. Technical decisions logged and explained in chat: the service layer around beets; how beets runs, given one global configuration per process and settings that differ per library; a job queue with one rate limiter per outside service, shared by every library and job, since MusicBrainz counts requests per IP address; storage for proposals, settings and the undo record; the web stack; one Docker image.
+2. `docs/PLUGIN-CONTRACT.md` at version 0: the extension points, the manifest, settings and switch, and the two forms.
+3. Every chosen dependency's licence checked against GPL-3.0 (M16 started).
+4. The settings inventory started, each proposed default marked for George.
+
+**Needs George:** the defaults in the inventory; anything that changes how users' files are written.
+
+### Phase 2 — Interface design
+
+**ID:** `ph-design` · **Covers:** the screens of M1, M2, M6, M10, M11, M12, M14 and M18, and the Plugins settings
+
+**Acceptance (draft)**
+
+1. Design options in Claude Design for each first-release screen: health report, review queue, preview, job progress and report, settings with keys and plugins, and the plugin catalogue for finding, installing, updating and removing plugins.
+2. George picks and approves. The approved export is committed under `design/` for reference.
+3. The whole approved design is built, wired phase by phase, with parts not yet wired marked in the code, as in Gexis Player.
+
+**Needs George:** every choice in this phase.
+
+### Phase 3 — Foundations
+
+**ID:** `ph-foundations` · **Covers:** M1, M12, M14, M16
+
+**Acceptance (draft)**
+
+1. CI on GitHub Actions runs test tiers 0 to 2 on every pull request.
+2. A Docker image is built on GitHub, for releases and for previews of a branch, and starts with the approved interface's shell.
+3. API keys are entered once in settings, stored outside Git and never logged. Every outgoing request names the app in its User-Agent.
+4. The job queue holds each service to its published limit, and a job interrupted by a restart carries on.
+5. A plugin placed in the plugins folder is found and listed with its switch, and its settings appear.
+6. Each source file starts with an SPDX `GPL-3.0-or-later` line, and CI generates the dependency licence list.
+
+**Needs George:** where previews run, so he can check changes.
+
+### Phase 4 — Library health report
+
+**ID:** `ph-health-report` · **Covers:** M10; groundwork for M13
+
+**Why here.** It only reads, so the first result in the interface comes without any risk to files.
+
+**Acceptance (draft)**
+
+1. A scan of a copy of the test library shows completeness, inconsistencies, unmatched, split and incomplete albums, and missing artwork, as designed.
+2. A test shows that no file changed: checksums before and after match.
+3. A second scan reads only files that are new or changed.
+4. Each report section is a check under the plugin contract, and a check from a test plugin appears in the report.
+
+### Phase 5 — Matching and the review queue
+
+**ID:** `ph-matching` · **Covers:** M4, M5, M6 and the preview half of M2
+
+Nothing is written to files in this phase.
+
+**Acceptance (draft)**
+
+1. Albums are matched against MusicBrainz on tags, track count and durations. Matches within the threshold (0.04, or the value Phase 0 supports, per 0007) are marked to apply automatically; the rest go to the review queue.
+2. AcoustID lookups use the user's own key.
+3. The review queue shows ranked candidates and why; the user picks one, pastes a MusicBrainz link, or skips.
+4. The preview shows every proposed tag, artwork and path change per album.
+5. Accuracy on the sample matches Phase 0's finding.
+6. The MusicBrainz and AcoustID sources are plugins under the contract.
+
+### Phase 6 — Apply and undo
+
+**ID:** `ph-apply-undo` · **Covers:** M2 (apply), M3, M7, M8, M9; decisions [0003](decisions/0003-all-common-formats.md), [0004](decisions/0004-library-mode-per-library.md) and [0006](decisions/0006-artwork-embedded-and-folder.md)
+
+**Why together.** No code writes a user's file before recording what it replaces.
+
+**Acceptance (draft)**
+
+1. Applying writes tags in each format's own scheme, with ID3v2.3 or ID3v2.4 by choice for MP3, for every format mediafile 0.18.0 lists. Generated test files cover formats the sample lacks.
+2. Artwork is embedded and saved in the album folder by default, with the size and squareness rules.
+3. One naming template for folders and files, with the resulting paths previewed. The base folder is never deleted.
+4. Undo restores tags and names for any folder, including after a restart. The audio data stays the same throughout, by checksum.
+5. Both library modes work: in place, and building a clean copy with the originals untouched.
+
+**Needs George:** the default naming template and tag choices.
+
+### Phase 7 — Player profiles
+
+**ID:** `ph-player-profiles` · **Covers:** M9, M15; decision [0002](decisions/0002-first-release-players.md)
+
+**Acceptance (draft)**
+
+1. Profiles for Gexis Player, Lyrion, Jellyfin and Plex, each a plugin.
+2. Sample files written with each profile show correctly in that player, checked by George. Gexis Player takes its library from Lyrion ([research](research/2026-12-13-planning-research.md), section 11), so its check runs through Lyrion.
+
+**Needs George:** where Jellyfin and Plex run for these checks. If Plex needs an account, that is a new outside service.
+
+### Phase 8 — Library scale
+
+**ID:** `ph-scale` · **Covers:** M11, M12, M13
+
+**Acceptance (draft)**
+
+1. A 100,000-track run can be paused and resumed, and shows progress and time left per service. It is tested with generated files and recorded service answers, since the freely licensed sample has about 100 albums.
+2. Later runs touch only new or changed files, and skipped albums are retried (beets' `incremental_skip_later`, research section 9).
+3. A job report after every run: what changed, what was skipped and why, and what waits for review.
+4. A finding gives the time measured on the sample and how the estimate for 100,000 tracks follows from it.
+
+### Phase 9 — Plugins from the web interface
+
+**ID:** `ph-plugin-catalogue` · **Covers:** M18
+
+**Decisions come before anything is built**, as in Gexis Player's catalogue phase ([its ADR-0168](https://github.com/gcarstoiu/gexis-player/blob/main/docs/decisions/0168-a-plugin-catalogue.md)): the catalogue's format and how it is signed; what a plugin needs to be listed, and who reviews it; how the service lists, installs, updates and removes plugins; and whether plugins in container form are installed from the interface or by the user.
+
+**Acceptance (draft)**
+
+1. A catalogue of plugin listings: each listing is added by pull request and reviewed before it is published as part of a signed index.
+2. The web interface lists the catalogue's plugins, and installs, updates and removes them, as designed in Phase 2.
+3. An index whose signature does not check out is refused, and the interface says why.
+
+**Needs George:** whether the catalogue is shared with Gexis Player's (`gcarstoiu/gexis-plugins`) or separate; who reviews listings; whether plugins from outside the catalogue can still be added by hand.
+
+### Phase 10 — Plugin contract proven and frozen
+
+**ID:** `ph-plugin-contract` · **Covers:** M17
+
+**Acceptance (draft)**
+
+1. `docs/PLUGIN-CONTRACT.md` at version 1, derived from the built-in plugins, with a test that fails when the document and the code differ.
+2. A plugin from a separate repository, installed from the catalogue, adds a metadata source with no change to the service.
+3. A plugin of a different kind, such as a notifier or an analyser in its own container, works the same way.
+4. Then the contract is frozen; later changes make version 2.
+
+**Needs George:** which plugins prove it. Useful ones, such as Discogs (S8) and notifications (S13), would bring those outcomes into the first release; sample plugins would not.
+
+### Phase 11 — First release
+
+**ID:** `ph-first-release` · **Covers:** M1, M16
+
+**Acceptance (draft)**
+
+1. Every bundled component's licence is listed and compatible with GPL-3.0. AGPL components are not bundled.
+2. Documentation for installing and using it: keys, first run, library modes and plugins.
+3. George checks a release candidate end to end, plugins installed from the catalogue included.
+4. The release is built on GitHub and published.
+
+**Needs George:** the Unraid check (waiting since 13 December 2026); whether to try a copy of his own library, only with his consent, since the tests use freely licensed music only (0011).
+
+## After the first release
+
+Not numbered until George orders them. The candidates from ROADMAP.md: inbox folders (S1), duplicates (S2), editing in the browser and bulk rules (S3, S4), classical browsing (S5), genres (S6), artist pictures (S7), Discogs (S8), more player profiles (S9), the local MusicBrainz mirror (S10), broken characters (S11), ReplayGain (S12) and notifications (S13). Nine of the thirteen Should outcomes fit an extension point in the table above.
+
+## Test tiers
+
+| Tier | When | What |
+| --- | --- | --- |
+| 0 Static | Every pull request | Linting, formatting, type checks |
+| 1 Unit | Every pull request | Service logic, plugin loading, tag mapping |
+| 2 Integration | Every pull request | Matching against recorded service answers; tag writing and undo on generated files of every format |
+| 3 Accuracy | Before each release, and when matching changes | The hand-checked sample against the live services, within their limits |
+| 4 Players | Before each release | Files written with each profile, read by each player |
+
+Two rules: CI never calls a live service, and no test touches a real library.

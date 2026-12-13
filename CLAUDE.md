@@ -5,7 +5,7 @@ Read these before starting any work, in this order:
 1. [HANDOFF.md](HANDOFF.md): where the project stands and what comes next
 2. [LESSONS.md](LESSONS.md): mistakes not to repeat
 3. [docs/decisions/README.md](docs/decisions/README.md): what has been decided
-4. [ROADMAP.md](ROADMAP.md) and [TODO.md](TODO.md)
+4. [ROADMAP.md](ROADMAP.md), [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and [TODO.md](TODO.md)
 
 The full agreement is [decision 0009](docs/decisions/0009-roles-and-working-agreement.md). The rules below are its working summary.
 

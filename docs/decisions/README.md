@@ -19,6 +19,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0011](0011-test-data-freely-licensed-only.md) | 2026-12-13 | Test data: freely licensed music only |
 | [0012](0012-environment-r2d2.md) | 2026-12-13 | Everything built and tested on R2D2 |
 | [0013](0013-roadmap-in-repo.md) | 2026-12-13 | Roadmap and to-do in the repository |
+| [0014](0014-extensible-through-plugins.md) | 2026-12-13 | Extensible through plugins |
 
 ## Technical log (Claude)
 
@@ -26,5 +27,5 @@ One line per decision: date, what was decided, link to the pull request.
 
 | Date | Decision | Pull request |
 | --- | --- | --- |
-
-No technical decisions logged yet.
+| 2026-12-13 | Phases ordered by what cannot be added later, with fixed IDs, numbered acceptance criteria and numbered findings, as in Gexis Player | [#2](https://github.com/gcarstoiu/gexis-curator/pull/2) |
+| 2026-12-13 | The curator has its own plugin contract rather than using beets' plugin system; a curator plugin may carry a beets metadata source | [#2](https://github.com/gcarstoiu/gexis-curator/pull/2) |

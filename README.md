@@ -9,6 +9,7 @@ A self-hosted service that identifies, tags and organises a music library, so th
 | File | What it holds |
 | --- | --- |
 | [ROADMAP.md](ROADMAP.md) | The outcomes we pursue, by priority (Must, Should, Could, Not now) |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | The phases to the first release, the plugin approach and the test tiers |
 | [docs/decisions](docs/decisions/README.md) | Every decision: George's as short records, Claude's technical ones as one line each |
 | [HANDOFF.md](HANDOFF.md) | Where the project stands now and what comes next |
 | [TODO.md](TODO.md) | Open tasks, split between George and Claude |

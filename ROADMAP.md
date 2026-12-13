@@ -16,7 +16,7 @@ The service is one Docker install with one web interface. It cleans, tags and or
 
 ## Must have
 
-The first release has 16 outcomes. Together they identify, tag and organise a 100,000-track library safely and with little supervision, all from one web interface.
+The first release has 18 outcomes. Together they identify, tag and organise a 100,000-track library safely and with little supervision, all from one web interface.
 
 | ID | Outcome | What the user gets | Seen in |
 | --- | --- | --- | --- |
@@ -36,6 +36,8 @@ The first release has 16 outcomes. Together they identify, tag and organise a 10
 | M14 | Keys and identity in settings | Each user enters their own API keys once; the service identifies itself correctly to every API | Conversation (MusicBrainz and Wikimedia User-Agent rules) |
 | M15 | Player profiles for the first four players | Tag conventions such as artist separators and release types set correctly for Gexis, Lyrion, Jellyfin and Plex, and checked with sample files on each | SongKong Lyrion profile; decision on first-release players |
 | M16 | Licences cleared for public release | Every bundled component's licence is checked and listed before release; AGPL parts stay optional, separate containers | Decision on a public open-source release |
+| M17 | Extend with plugins | A documented, versioned plugin contract that the built-in sources and player profiles use. A plugin from another repository adds a source with no change to the service | Gexis Player [plugin contract](https://github.com/gcarstoiu/gexis-player/blob/main/docs/PLUGIN-CONTRACT.md); [decision on plugins](docs/decisions/0014-extensible-through-plugins.md) |
+| M18 | Install plugins from the web interface | Plugins found, installed, updated and removed in the web interface, from a catalogue whose listings are reviewed | Gexis Player plugin catalogue; [decision on plugins](docs/decisions/0014-extensible-through-plugins.md) |
 
 ## Should have
 
@@ -139,3 +141,4 @@ The open questions from planning were all answered on 13 December 2026. Each ans
 - [0006](docs/decisions/0006-artwork-embedded-and-folder.md) Artwork embedded and saved as a folder image by default
 - [0007](docs/decisions/0007-auto-apply-threshold.md) Auto-apply starts at beets' default threshold
 - [0008](docs/decisions/0008-musicbrainz-mirror-later.md) Local MusicBrainz mirror in a later release
+- [0014](docs/decisions/0014-extensible-through-plugins.md) Extensible through plugins (13 December 2026, after planning)
