@@ -1,0 +1,30 @@
+# Decisions
+
+George's decisions are short records, paraphrased in the intent of what he said. Claude's technical decisions get one line each in the technical log below; the reasoning is explained in chat.
+
+## George's decisions
+
+| No. | Date | Decision |
+| --- | --- | --- |
+| [0001](0001-public-open-source.md) | 2026-12-13 | Public open-source release |
+| [0002](0002-first-release-players.md) | 2026-12-13 | First-release players |
+| [0003](0003-all-common-formats.md) | 2026-12-13 | All common audio formats |
+| [0004](0004-library-mode-per-library.md) | 2026-12-13 | Library mode chosen per library |
+| [0005](0005-build-on-beets.md) | 2026-12-13 | Build on beets as the matching engine |
+| [0006](0006-artwork-embedded-and-folder.md) | 2026-12-13 | Artwork embedded and in the folder |
+| [0007](0007-auto-apply-threshold.md) | 2026-12-13 | Auto-apply threshold |
+| [0008](0008-musicbrainz-mirror-later.md) | 2026-12-13 | Local MusicBrainz mirror later |
+| [0009](0009-roles-and-working-agreement.md) | 2026-12-13 | Roles and working agreement |
+| [0010](0010-repository-name-visibility-licence.md) | 2026-12-13 | Repository name, visibility and licence |
+| [0011](0011-test-data-freely-licensed-only.md) | 2026-12-13 | Test data: freely licensed music only |
+| [0012](0012-environment-r2d2.md) | 2026-12-13 | Everything built and tested on R2D2 |
+| [0013](0013-roadmap-in-repo.md) | 2026-12-13 | Roadmap and to-do in the repository |
+
+## Technical log (Claude)
+
+One line per decision: date, what was decided, link to the pull request.
+
+| Date | Decision | Pull request |
+| --- | --- | --- |
+
+No technical decisions logged yet.

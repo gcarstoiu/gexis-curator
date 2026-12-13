@@ -1,0 +1,27 @@
+# gexis-curator
+
+A self-hosted service that identifies, tags and organises a music library, so that any player shows complete, consistent information: Gexis Player, Lyrion, Jellyfin, Plex and others. One Docker install, one web interface.
+
+**Status:** planning. There is no working code yet.
+
+## Where things are
+
+| File | What it holds |
+| --- | --- |
+| [ROADMAP.md](ROADMAP.md) | The outcomes we pursue, by priority (Must, Should, Could, Not now) |
+| [docs/decisions](docs/decisions/README.md) | Every decision: George's as short records, Claude's technical ones as one line each |
+| [HANDOFF.md](HANDOFF.md) | Where the project stands now and what comes next |
+| [TODO.md](TODO.md) | Open tasks, split between George and Claude |
+| [LESSONS.md](LESSONS.md) | Mistakes and dead ends, so they are not repeated |
+| [CLAUDE.md](CLAUDE.md) | Working rules for Claude sessions |
+| [docs/REVIEW.md](docs/REVIEW.md) | The weekly review checklist |
+| [docs/research](docs/research/2026-12-13-planning-research.md) | Evidence gathered during planning: tools, limits, estimates |
+
+## How it is built
+
+- Matching is built on [beets](https://beets.io/), with our own service layer around it ([decision 0005](docs/decisions/0005-build-on-beets.md)).
+- George is the product manager and checks functionality. Claude designs, builds and researches ([decision 0009](docs/decisions/0009-roles-and-working-agreement.md)).
+
+## Licence
+
+GPL-3.0. See [LICENSE](LICENSE).

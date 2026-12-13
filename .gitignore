@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Local settings and secrets
+.env
+*.local.yaml
+/docs/SESSIONS.local.md
+
+# Audio files: only freely licensed test music may be committed, and only
+# under tests/fixtures/free/ (decision 0011).
+*.mp3
+*.flac
+*.m4a
+*.aac
+*.ogg
+*.opus
+*.wav
+*.aiff
+*.ape
+*.wv
+*.mpc
+*.wma
+*.dsf
+!tests/fixtures/free/**
