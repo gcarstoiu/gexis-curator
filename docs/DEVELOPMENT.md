@@ -43,7 +43,8 @@ Checked in beets 2.15.0's code on 13 December 2026:
 4. **Plugins propose; only the service writes.** A plugin never changes a user's file itself: its changes go through the same preview (M2) and undo (M3) as everything else. For the user, no plugin can change a file without the change being shown first and being undoable.
 5. **Two forms:** a Python package loaded into the service, or a separate container the service talks to. The second keeps AGPL-licensed components such as Essentia and AudioMuse-AI optional and separate (M16).
 6. **Every plugin gets a switch and its own settings**, in a Plugins section of the settings. Its screens are designed in Phase 2.
-7. **The contract is frozen before the first release**, once a plugin from a separate repository and a plugin of a different kind work with no change to the service (Phase 9).
+7. **Plugins are installed from the web interface** from the first release, through a catalogue whose listings are reviewed (M18, Phase 9).
+8. **The contract is frozen before the first release**, once a plugin from a separate repository and a plugin of a different kind, both installed from the catalogue, work with no change to the service (Phase 10).
 
 | Extension point | First release, built in | Later, from the roadmap |
 | --- | --- | --- |
@@ -91,11 +92,11 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 
 ### Phase 2 — Interface design
 
-**ID:** `ph-design` · **Covers:** the screens of M1, M2, M6, M10, M11, M12 and M14, and the Plugins settings
+**ID:** `ph-design` · **Covers:** the screens of M1, M2, M6, M10, M11, M12, M14 and M18, and the Plugins settings
 
 **Acceptance (draft)**
 
-1. Design options in Claude Design for each first-release screen: health report, review queue, preview, job progress and report, and settings with keys and plugins.
+1. Design options in Claude Design for each first-release screen: health report, review queue, preview, job progress and report, settings with keys and plugins, and the plugin catalogue for finding, installing, updating and removing plugins.
 2. George picks and approves. The approved export is committed under `design/` for reference.
 3. The whole approved design is built, wired phase by phase, with parts not yet wired marked in the code, as in Gexis Player.
 
@@ -182,20 +183,34 @@ Nothing is written to files in this phase.
 3. A job report after every run: what changed, what was skipped and why, and what waits for review.
 4. A finding gives the time measured on the sample and how the estimate for 100,000 tracks follows from it.
 
-### Phase 9 — Plugin contract proven and frozen
+### Phase 9 — Plugins from the web interface
+
+**ID:** `ph-plugin-catalogue` · **Covers:** M18
+
+**Decisions come before anything is built**, as in Gexis Player's catalogue phase ([its ADR-0168](https://github.com/gcarstoiu/gexis-player/blob/main/docs/decisions/0168-a-plugin-catalogue.md)): the catalogue's format and how it is signed; what a plugin needs to be listed, and who reviews it; how the service lists, installs, updates and removes plugins; and whether plugins in container form are installed from the interface or by the user.
+
+**Acceptance (draft)**
+
+1. A catalogue of plugin listings: each listing is added by pull request and reviewed before it is published as part of a signed index.
+2. The web interface lists the catalogue's plugins, and installs, updates and removes them, as designed in Phase 2.
+3. An index whose signature does not check out is refused, and the interface says why.
+
+**Needs George:** whether the catalogue is shared with Gexis Player's (`gcarstoiu/gexis-plugins`) or separate; who reviews listings; whether plugins from outside the catalogue can still be added by hand.
+
+### Phase 10 — Plugin contract proven and frozen
 
 **ID:** `ph-plugin-contract` · **Covers:** M17
 
 **Acceptance (draft)**
 
 1. `docs/PLUGIN-CONTRACT.md` at version 1, derived from the built-in plugins, with a test that fails when the document and the code differ.
-2. A plugin from a separate repository adds a metadata source, installed by hand, with no change to the service.
+2. A plugin from a separate repository, installed from the catalogue, adds a metadata source with no change to the service.
 3. A plugin of a different kind, such as a notifier or an analyser in its own container, works the same way.
 4. Then the contract is frozen; later changes make version 2.
 
 **Needs George:** which plugins prove it. Useful ones, such as Discogs (S8) and notifications (S13), would bring those outcomes into the first release; sample plugins would not.
 
-### Phase 10 — First release
+### Phase 11 — First release
 
 **ID:** `ph-first-release` · **Covers:** M1, M16
 
@@ -203,14 +218,14 @@ Nothing is written to files in this phase.
 
 1. Every bundled component's licence is listed and compatible with GPL-3.0. AGPL components are not bundled.
 2. Documentation for installing and using it: keys, first run, library modes and plugins.
-3. George checks a release candidate end to end.
+3. George checks a release candidate end to end, plugins installed from the catalogue included.
 4. The release is built on GitHub and published.
 
 **Needs George:** the Unraid check (waiting since 13 December 2026); whether to try a copy of his own library, only with his consent, since the tests use freely licensed music only (0011).
 
 ## After the first release
 
-Not numbered until George orders them. The candidates from ROADMAP.md: installing plugins from the web interface (S14), inbox folders (S1), duplicates (S2), editing in the browser and bulk rules (S3, S4), classical browsing (S5), genres (S6), artist pictures (S7), Discogs (S8), more player profiles (S9), the local MusicBrainz mirror (S10), broken characters (S11), ReplayGain (S12) and notifications (S13). Nine of the thirteen Should outcomes fit an extension point in the table above.
+Not numbered until George orders them. The candidates from ROADMAP.md: inbox folders (S1), duplicates (S2), editing in the browser and bulk rules (S3, S4), classical browsing (S5), genres (S6), artist pictures (S7), Discogs (S8), more player profiles (S9), the local MusicBrainz mirror (S10), broken characters (S11), ReplayGain (S12) and notifications (S13). Nine of the thirteen Should outcomes fit an extension point in the table above.
 
 ## Test tiers
 

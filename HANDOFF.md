@@ -23,7 +23,7 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), proposed in pull r
 
 ## Waiting for George
 
-- The phase plan and the plugin outcomes M17 and S14, in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2).
+- The phase plan, in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2).
 - The go-ahead for Phase 0.
 - Where previews run, so he can check changes. Needed before Phase 3.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.

@@ -16,7 +16,7 @@ The service is one Docker install with one web interface. It cleans, tags and or
 
 ## Must have
 
-The first release has 17 outcomes. Together they identify, tag and organise a 100,000-track library safely and with little supervision, all from one web interface.
+The first release has 18 outcomes. Together they identify, tag and organise a 100,000-track library safely and with little supervision, all from one web interface.
 
 | ID | Outcome | What the user gets | Seen in |
 | --- | --- | --- | --- |
@@ -36,11 +36,12 @@ The first release has 17 outcomes. Together they identify, tag and organise a 10
 | M14 | Keys and identity in settings | Each user enters their own API keys once; the service identifies itself correctly to every API | Conversation (MusicBrainz and Wikimedia User-Agent rules) |
 | M15 | Player profiles for the first four players | Tag conventions such as artist separators and release types set correctly for Gexis, Lyrion, Jellyfin and Plex, and checked with sample files on each | SongKong Lyrion profile; decision on first-release players |
 | M16 | Licences cleared for public release | Every bundled component's licence is checked and listed before release; AGPL parts stay optional, separate containers | Decision on a public open-source release |
-| M17 | Extend with plugins | A documented, versioned plugin contract that the built-in sources and player profiles use. A plugin from another repository, installed by hand, adds a source with no change to the service | Gexis Player [plugin contract](https://github.com/gcarstoiu/gexis-player/blob/main/docs/PLUGIN-CONTRACT.md); [decision on plugins](docs/decisions/0014-extensible-through-plugins.md) |
+| M17 | Extend with plugins | A documented, versioned plugin contract that the built-in sources and player profiles use. A plugin from another repository adds a source with no change to the service | Gexis Player [plugin contract](https://github.com/gcarstoiu/gexis-player/blob/main/docs/PLUGIN-CONTRACT.md); [decision on plugins](docs/decisions/0014-extensible-through-plugins.md) |
+| M18 | Install plugins from the web interface | Plugins found, installed, updated and removed in the web interface, from a catalogue whose listings are reviewed | Gexis Player plugin catalogue; [decision on plugins](docs/decisions/0014-extensible-through-plugins.md) |
 
 ## Should have
 
-Fourteen outcomes follow the first release: ongoing intake, cleanup tools, richer metadata for browsing, and faster scans.
+Thirteen outcomes follow the first release: ongoing intake, cleanup tools, richer metadata for browsing, and faster scans.
 
 | ID | Outcome | What the user gets | Seen in |
 | --- | --- | --- | --- |
@@ -57,7 +58,6 @@ Fourteen outcomes follow the first release: ongoing intake, cleanup tools, riche
 | S11 | Fix broken characters | Text stored with the wrong character encoding is repaired | SongKong Fix Charset Encoding |
 | S12 | Volume-levelling tags | ReplayGain values written for players that use them, never applied to the audio itself | Conversation (Lyrion reads ReplayGain; Gexis plays bit-perfect) |
 | S13 | Notifications | A message when a long job finishes or albums wait for review | Proposed in this document |
-| S14 | Install plugins from the web interface | Plugins found, installed, updated and removed in the web interface, from a catalogue whose listings are reviewed | Gexis Player plugin catalogue; [decision on plugins](docs/decisions/0014-extensible-through-plugins.md) |
 
 ## Could have
 

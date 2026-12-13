@@ -5,7 +5,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 ## George
 
 - [x] Merge the setup pull request (#1).
-- [ ] Review the phase plan (#2) and decide on the plugin outcomes M17 and S14.
+- [x] Decide on the plugin outcomes: M17 and M18, both Must.
+- [ ] Review the phase plan (#2).
 - [ ] Give the go-ahead for Phase 0 (`ph-evidence`).
 - [ ] Decide where previews run, before Phase 3 (`ph-foundations`).
 - [ ] Decide whether to add a check on Unraid to the release checklist.
