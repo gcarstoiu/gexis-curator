@@ -10,7 +10,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Give the go-ahead for Phase 0 (`ph-evidence`).
 - [ ] Decide where previews run, before Phase 3 (`ph-foundations`).
 - [ ] Decide whether to add a check on Unraid to the release checklist.
-- [ ] Decide whether to register a project AcoustID application key.
+- [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).
+- [ ] Register gexis-curator at acoustid.org and pass Claude the application key.
 - [ ] Get personal test keys when Claude asks for them: AcoustID user key, Discogs token, Last.fm API key, fanart.tv personal key.
 - [ ] Approve UI design options once Claude prepares them.
 

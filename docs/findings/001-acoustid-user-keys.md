@@ -41,6 +41,6 @@ Not checked: maintainers' plans outside GitHub issues and pull requests; whether
 
 1. For beets to keep fingerprint lookups after 1 January, pyacoustid has to merge and release #101, and then beets has to merge #7209 and release. Neither had a maintainer's review on 13 December. Whether both happen before 1 January cannot be told from these checks, so the curator does not depend on them.
 2. The curator's AcoustID source calls `/v2/lookup` itself, with the application key and the user's key as headers, as roadmap item M5 already says. It reuses only fingerprinting (Chromaprint), not pyacoustid's lookup.
-3. The curator needs its own AcoustID application key. beets' key identifies beets, while M14 requires the service to identify itself correctly. Registering one is waiting for George.
+3. The curator needs its own AcoustID application key. beets' key identifies beets, while M14 requires the service to identify itself correctly. George chose to register one ([0015](../decisions/0015-acoustid-application-key.md)).
 4. Every user needs their own AcoustID user key. They can paste it, or the interface can use the link flow so they don't copy anything; that choice belongs to the interface design (Phase 2).
 5. In the Phase 0 prototype, beets 2.15.0's AcoustID lookups work until 31 December 2026. The prototype measures beets as it is, so fingerprints add candidates but don't affect their scores. How the curator weighs fingerprint evidence is decided in Phase 1.

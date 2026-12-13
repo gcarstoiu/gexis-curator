@@ -26,7 +26,7 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull r
 
 ## Waiting for George
 
-- **Due now:** whether to register a project AcoustID application key. This is a new outside service; [Finding 001](docs/findings/001-acoustid-user-keys.md) says why it is needed.
+- Registering gexis-curator at acoustid.org and passing Claude the application key ([0015](docs/decisions/0015-acoustid-application-key.md)).
 - Where previews run, so he can check changes. Needed before Phase 3.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
 

@@ -20,6 +20,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0012](0012-environment-r2d2.md) | 2026-12-13 | Everything built and tested on R2D2 |
 | [0013](0013-roadmap-in-repo.md) | 2026-12-13 | Roadmap and to-do in the repository |
 | [0014](0014-extensible-through-plugins.md) | 2026-12-13 | Extensible through plugins |
+| [0015](0015-acoustid-application-key.md) | 2026-12-13 | A project AcoustID application key |
 
 ## Technical log (Claude)
 
