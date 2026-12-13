@@ -4,7 +4,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 
 ## George
 
-- [ ] Merge the setup pull request.
+- [ ] Merge the setup pull request (#1).
 - [ ] Decide whether to add a check on Unraid to the release checklist.
 - [ ] Decide whether to register a project AcoustID application key.
 - [ ] Get personal test keys when Claude asks for them: AcoustID user key, Discogs token, Last.fm API key, fanart.tv personal key.
@@ -12,7 +12,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 
 ## Claude
 
-- [ ] Create the public `gexis-curator` repository and open the setup pull request (approved by George on 13 December 2026; steps in HANDOFF.md).
+- [x] Create the public `gexis-curator` repository and open the setup pull request (approved by George on 13 December 2026; pull request #1).
 - [ ] Find freely licensed albums in MusicBrainz with AcoustID fingerprints; propose a sample of about 100, with licences and sources.
 - [ ] Check beets and pyacoustid upstream for AcoustID user-key support on lookups (deadline 1 January 2027).
 - [ ] Prototype beets 2.15.0 on the sample with request logging; report requests per album and match accuracy.

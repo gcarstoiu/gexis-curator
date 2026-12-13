@@ -5,44 +5,17 @@ As of 13 December 2026.
 ## Where we are
 
 - Planning finished in claude.ai chat on 13 December 2026. It covered the options reviewed, the [outcomes roadmap](ROADMAP.md), the scope decisions ([0001](docs/decisions/0001-public-open-source.md)–[0008](docs/decisions/0008-musicbrainz-mirror-later.md)) and the working agreement ([0009](docs/decisions/0009-roles-and-working-agreement.md)–[0013](docs/decisions/0013-roadmap-in-repo.md)).
-- There is no code yet, and no GitHub repository yet. These files arrived as an export from the planning chat.
+- The public repository [gcarstoiu/gexis-curator](https://github.com/gcarstoiu/gexis-curator) was created on 13 December 2026 with GitHub's GPL-3.0 licence file ([0010](docs/decisions/0010-repository-name-visibility-licence.md)). These documents, exported from the planning chat, are in setup pull request [#1](https://github.com/gcarstoiu/gexis-curator/pull/1), waiting for George to merge it.
+- There is no code yet.
 - George continues the discussion in Claude Code on R2D2. There, on 13 December 2026, he decided that go-aheads given in Claude Code count ([0009](docs/decisions/0009-roles-and-working-agreement.md)) and that the project is built and tested on R2D2, not C3PO ([0012](docs/decisions/0012-environment-r2d2.md)).
 
-## First session: create the repository
+## Working on R2D2
 
-George approved this in chat on 13 December 2026 ([0010](docs/decisions/0010-repository-name-visibility-licence.md)): a public repository named `gexis-curator` under GPL-3.0. The planning chat couldn't create it because GitHub wasn't connected there.
+Git has no HTTPS credentials on R2D2. Push through gh's credential helper, for that command only:
 
-1. Check the licence keyword before using it:
-
-   ```fish
-   gh repo license list
-   ```
-
-2. Create the repository with GitHub's GPL-3.0 licence file (flags checked against the [gh manual](https://cli.github.com/manual/gh_repo_create) on 13 December 2026; `gpl-3.0` confirmed by step 1 on 13 December 2026):
-
-   ```fish
-   gh repo create gexis-curator --public --license gpl-3.0 --description "Self-hosted service that identifies, tags and organises a music library"
-   ```
-
-3. In this export folder: initialise Git, connect it to the new repository, and start a branch from its `main`, which holds the licence file.
-
-   ```fish
-   git init
-   git remote add origin (gh repo view gexis-curator --json url --jq .url)
-   git fetch origin
-   git switch -c docs/project-setup origin/main
-   ```
-
-4. Commit everything, push the branch and open a pull request using the template. George merges it.
-
-   ```fish
-   git add -A
-   git commit -m "Set up project documents from planning"
-   git push -u origin docs/project-setup
-   gh pr create --base main --head docs/project-setup --title "Set up project documents"
-   ```
-
-Walk George through any step that needs him one step at a time ([CLAUDE.md](CLAUDE.md)).
+```fish
+git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u origin <branch>
+```
 
 ## Next, in order
 
@@ -54,6 +27,7 @@ Walk George through any step that needs him one step at a time ([CLAUDE.md](CLAU
 
 ## Waiting for George
 
+- Merging the setup pull request [#1](https://github.com/gcarstoiu/gexis-curator/pull/1).
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
 - Whether to register a project AcoustID application key. This is a new outside service.
 
