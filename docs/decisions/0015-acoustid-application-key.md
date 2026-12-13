@@ -14,6 +14,6 @@ George chose this in Claude Code on 13 December 2026, from the options in [Findi
 
 ## Consequences
 
-- George registers the application at acoustid.org, because registering needs his sign-in.
+- George registers the application at acoustid.org, because registering needs his sign-in. He registered it on 13 December 2026 as gexis-curator 0.1.0, and AcoustID accepted the key the same day.
 - Each user supplies only their own AcoustID user key.
 - AcoustID's free service is for non-commercial use, which matches the roadmap's Not now on commercial use.

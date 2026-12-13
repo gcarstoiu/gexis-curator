@@ -22,11 +22,11 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is in progress** since 13 December 2026, on George's go-ahead.
 
 - Criterion 1 is [Finding 001](docs/findings/001-acoustid-user-keys.md): the curator calls AcoustID itself with an application key and the user's key, and doesn't wait for beets or pyacoustid. beets 2.15.0's lookups work until 31 December 2026.
+- The project's AcoustID application key ([0015](docs/decisions/0015-acoustid-application-key.md)) is in `.env` on R2D2, which Git ignores, until Phase 3 settles how it ships.
 - Next: the sample of about 100 freely licensed albums with hand-checked answers (criteria 2 and 3), then the prototype (criteria 4 and 5).
 
 ## Waiting for George
 
-- Registering gexis-curator at acoustid.org and passing Claude the application key ([0015](docs/decisions/0015-acoustid-application-key.md)).
 - Where previews run, so he can check changes. Needed before Phase 3.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
 
