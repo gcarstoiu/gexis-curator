@@ -16,6 +16,7 @@ A self-hosted service that identifies, tags and organises a music library, so th
 | [LESSONS.md](LESSONS.md) | Mistakes and dead ends, so they are not repeated |
 | [CLAUDE.md](CLAUDE.md) | Working rules for Claude sessions |
 | [docs/REVIEW.md](docs/REVIEW.md) | The weekly review checklist |
+| [docs/findings](docs/findings/README.md) | What measurements and code readings returned, numbered |
 | [docs/research](docs/research/2026-12-13-planning-research.md) | Evidence gathered during planning: tools, limits, estimates |
 
 ## How it is built

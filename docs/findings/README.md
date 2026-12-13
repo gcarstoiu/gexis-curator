@@ -1,0 +1,7 @@
+# Findings
+
+What a measurement or a code reading returned, with its scope and method, apart from conclusions. Numbered in the order they are written.
+
+| No. | Date | Phase | Finding |
+| --- | --- | --- | --- |
+| [001](001-acoustid-user-keys.md) | 2026-12-13 | `ph-evidence` | AcoustID user keys from 1 January 2027 |
