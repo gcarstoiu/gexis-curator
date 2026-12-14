@@ -2,8 +2,8 @@
 """Pick the proposed test sample from the checked candidates.
 
 Eligible: the Internet Archive item holds the album (archive_check.py status
-"ok"), the item states a licence of the same family as MusicBrainz, no other
-candidate release links the same item, and the release is neither spoken
+"ok"), the item states a licence of the same family as MusicBrainz or states
+none (decision 0016), no other candidate release links the same item, and the release is neither spoken
 word nor left out by hand. Every eligible multi-disc release and compilation
 is taken; the rest is drawn in a fixed random order, format by format, with at
 most --per-artist albums per credited artist (Various Artists excepted), up to
@@ -33,6 +33,12 @@ EXCLUDED = {
     "cb8c3727-0631-496b-a7ce-c784a02a2b4b", "383a433a-2a57-45ec-a58d-c57511f42d5b",
     "3e5474b5-34ab-4902-a876-23a2cc167877", "d76514e9-730c-4326-8345-dd04be846acc",
 }
+# Who states the licence. Albums with the first come first (decision 0016).
+STATED_BY = (
+    "Internet Archive and MusicBrainz",
+    "MusicBrainz, and a License.txt in the archive item",
+    "MusicBrainz only",
+)
 FROM_WAVE = ("VBR MP3", "Flac")  # derivatives used when the upload is WAVE or AIFF; MP3 keeps the sample small
 
 
@@ -42,6 +48,12 @@ def family(fmt):
     return {
         "Flac": "FLAC", "24bit Flac": "FLAC 24-bit", "Ogg Vorbis": "Ogg Vorbis", "Apple Lossless Audio": "ALAC",
     }.get(fmt, fmt)
+
+
+def same_family(url, other):
+    def kind(u):
+        return u.split("creativecommons.org/", 1)[-1].strip("/").split("/")[:2]
+    return kind(url) == kind(other)
 
 
 def choose_files(matches):
@@ -77,8 +89,13 @@ def main():
 
     pool = []
     for check in checks:
-        if check.get("status") != "ok" or not check.get("licence_agrees"):
+        archive_licence = next((url for url in check.get("ia_licence") or [] if url), None)
+        if check.get("status") != "ok" or not (check.get("licence_agrees") or archive_licence is None):
             continue
+        licence_file = check.get("licence_file") or []
+        if not all(same_family(url, check["mb_licence"]) for url in licence_file):
+            continue  # the item's License.txt states another licence
+        stated_by = STATED_BY[0] if archive_licence else STATED_BY[1] if licence_file else STATED_BY[2]
         if any(item_users[i] > 1 for i in check["archive_items"]):
             continue
         chosen = choose_files(check["matches"])
@@ -97,7 +114,8 @@ def main():
             "secondary_types": release.get("secondary_types", []),
             "discs": len(release["media"]),
             "tracks": len(release["tracks"]),
-            "licence": check["ia_licence"][0],
+            "licence": archive_licence or check["mb_licence"],
+            "licence_stated_by": stated_by,
             "musicbrainz_licence": check["mb_licence"],
             "source": [f"https://archive.org/details/{i}" for i in check["archive_items"]],
             "format": family(chosen["format"]),
@@ -107,8 +125,14 @@ def main():
             "files": [{k: f[k] for k in ("item", "name", "size", "sha1")} for f in chosen["files"]],
         })
 
-    pool.sort(key=lambda a: a["release"])
-    random.Random(SEED).shuffle(pool)
+    # Albums whose licence the item's metadata states come first (decision 0016). Each tier
+    # is shuffled on its own, so adding the second tier left the first tier's picks as they were.
+    tiers = [[a for a in pool if a["licence_stated_by"] == STATED_BY[0]],
+             [a for a in pool if a["licence_stated_by"] != STATED_BY[0]]]
+    for tier in tiers:
+        tier.sort(key=lambda a: a["release"])
+        random.Random(SEED).shuffle(tier)
+    pool = tiers[0] + tiers[1]
     picked, total, per_artist = [], 0, collections.Counter()
 
     def take(album):
@@ -124,15 +148,16 @@ def main():
     for album in pool:
         if album["discs"] > 1 or "Compilation" in album["secondary_types"]:
             take(album)
-    # Round-robin across formats so the scarcer ones are not crowded out by MP3.
-    by_format = collections.defaultdict(list)
-    for album in pool:
-        by_format[album["format"]].append(album)
-    queues = [collections.deque(by_format[f]) for f in sorted(by_format)]
-    while len(picked) < args.count and any(queues):
-        for queue in queues:
-            if queue:
-                take(queue.popleft())
+    # Tier by tier, round-robin across formats so the scarcer ones are not crowded out by MP3.
+    for tier in tiers:
+        by_format = collections.defaultdict(list)
+        for album in tier:
+            by_format[album["format"]].append(album)
+        queues = [collections.deque(by_format[f]) for f in sorted(by_format)]
+        while len(picked) < args.count and any(queues):
+            for queue in queues:
+                if queue:
+                    take(queue.popleft())
 
     picked.sort(key=lambda a: (a["artist"].casefold(), a["title"].casefold()))
     args.albums.parent.mkdir(parents=True, exist_ok=True)

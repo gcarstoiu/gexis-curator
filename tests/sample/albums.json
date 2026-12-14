@@ -10,6 +10,7 @@
   "discs": 1,
   "tracks": 7,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/rz142"
@@ -74,6 +75,7 @@
   "discs": 1,
   "tracks": 4,
   "licence": "http://creativecommons.org/licenses/by-sa/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/2.5/",
   "source": [
    "https://archive.org/details/gruen011"
@@ -110,6 +112,89 @@
   ]
  },
  {
+  "release": "93be781e-e181-4b2b-b2b5-90add56b2550",
+  "artist": "Aerotrio",
+  "title": "Aerotrio",
+  "date": "2007-05-10",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 10,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz only",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/pcr031_aerotrio"
+  ],
+  "format": "Ogg Vorbis",
+  "archive_format": "Ogg Vorbis",
+  "from_upload": true,
+  "size": 101105658,
+  "files": [
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_01_aerotrio_salamangaia.ogg",
+    "size": 10989568,
+    "sha1": "add859da1cc9b02a5d4dcb2f4cc02562dc854efc"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_02_aerotrio_analog_soul.ogg",
+    "size": 13262991,
+    "sha1": "c2f8fcb5ce7e4b11a04324b46e48665d4be8f0a6"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_03_aerotrio_oterlan.ogg",
+    "size": 9332007,
+    "sha1": "5e38c030a28757869a7ca7efeb13007e03ece938"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_04_aerotrio_hal.ogg",
+    "size": 7156983,
+    "sha1": "639dbfc11163795a5baac498760b92ada8620cd1"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_05_aerotrio_coton.ogg",
+    "size": 4083562,
+    "sha1": "53f5c90f1c0ff2d8df27308419534e739820f25a"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_06_aerotrio_a_insustentavel_leveza_do_som.ogg",
+    "size": 18211006,
+    "sha1": "4f4d57b04ea70e2146039ec031fc3025a1df4090"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_07_aerotrio_new_orleans_brasil.ogg",
+    "size": 13952409,
+    "sha1": "a85add8dffda068186118d82052394a2c9f5395c"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_08_aerotrio_diaz.ogg",
+    "size": 8522497,
+    "sha1": "a751cd59e3fae4d4ecff4dad6ad64418542e7811"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_09_aerotrio_a_voz_de_muhamed.ogg",
+    "size": 11414655,
+    "sha1": "6a0265e948f681c0b96f2b59e8678397b28fbb4c"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_10_aerotrio_prisma_revisitada.ogg",
+    "size": 4179980,
+    "sha1": "fad79a09b925bf8c8c656fe560f7f0ac8ccc72be"
+   }
+  ]
+ },
+ {
   "release": "19e2190e-ec27-4b62-b7ea-969079498f81",
   "artist": "Antonio Vivaldi; John Harrison, Wichita State University Chamber Players, Robert Turizziani",
   "title": "Vivaldi: The Four Seasons",
@@ -122,6 +207,7 @@
   "discs": 1,
   "tracks": 12,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/The_Four_Seasons_Vivaldi-10361"
@@ -206,6 +292,53 @@
   ]
  },
  {
+  "release": "52e99fdd-b941-47d4-b02d-19c7a1da6dc5",
+  "artist": "Avastar",
+  "title": "Fake Plastic World",
+  "date": "2007-02-13",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-004304"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 26534885,
+  "files": [
+   {
+    "item": "jamendo-004304",
+    "name": "01.mp3",
+    "size": 7666429,
+    "sha1": "b9f3de3d4750bdf378bbf1a70b0528e671c5dac8"
+   },
+   {
+    "item": "jamendo-004304",
+    "name": "02.mp3",
+    "size": 6067992,
+    "sha1": "c6eb6e34738aeea55c7c7b24966ab4776af5b8f7"
+   },
+   {
+    "item": "jamendo-004304",
+    "name": "03.mp3",
+    "size": 5329659,
+    "sha1": "26ba96bf5e6ab2b47ebcf080dc102ba1eebbe258"
+   },
+   {
+    "item": "jamendo-004304",
+    "name": "04.mp3",
+    "size": 7470805,
+    "sha1": "d6c8caf0a92abde22dcc493f54ee03fa225c60a2"
+   }
+  ]
+ },
+ {
   "release": "a01c2be9-f5ce-4747-97dc-e9405ff406c3",
   "artist": "Bluebridge Quartet",
   "title": "Adjusted For Low Noise Tape",
@@ -216,6 +349,7 @@
   "discs": 1,
   "tracks": 4,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/aer007"
@@ -262,6 +396,7 @@
   "discs": 1,
   "tracks": 6,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/DirectionlessEP"
@@ -320,6 +455,7 @@
   "discs": 1,
   "tracks": 12,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/apocrypha-mccosar"
@@ -414,6 +550,7 @@
   "discs": 1,
   "tracks": 7,
   "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/4.0/",
   "source": [
    "https://archive.org/details/beckstrom-modsrc0"
@@ -468,6 +605,65 @@
   ]
  },
  {
+  "release": "32328761-83d5-4b8f-8665-cc90e2294bfe",
+  "artist": "CWF",
+  "title": "Original",
+  "date": "2011-08-08",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 6,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-096345"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 37437141,
+  "files": [
+   {
+    "item": "jamendo-096345",
+    "name": "01.mp3",
+    "size": 9763463,
+    "sha1": "fa43077784372e505ef8a2565b07136241792795"
+   },
+   {
+    "item": "jamendo-096345",
+    "name": "02.mp3",
+    "size": 2355694,
+    "sha1": "168eb7945c15f3907a62641399d214576aa3a0f7"
+   },
+   {
+    "item": "jamendo-096345",
+    "name": "03.mp3",
+    "size": 7189075,
+    "sha1": "0e337184ca8e6bf25d08bbc7061f32bcc5e9a640"
+   },
+   {
+    "item": "jamendo-096345",
+    "name": "04.mp3",
+    "size": 6942320,
+    "sha1": "a0deed2e14c98338b0ab58fdc025f014d81d0294"
+   },
+   {
+    "item": "jamendo-096345",
+    "name": "05.mp3",
+    "size": 6385574,
+    "sha1": "5c5a148d6d0a36fa4a4bda93a0075fccaa422620"
+   },
+   {
+    "item": "jamendo-096345",
+    "name": "06.mp3",
+    "size": 4801015,
+    "sha1": "3f0e51c6f154d3443fded564d0c5a6d5f6623025"
+   }
+  ]
+ },
+ {
   "release": "51a19236-1789-4c75-9561-7af2f285c404",
   "artist": "David Parlow",
   "title": "¡¡¡Que!!!",
@@ -478,6 +674,7 @@
   "discs": 1,
   "tracks": 9,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/alafree004"
@@ -554,6 +751,7 @@
   "discs": 1,
   "tracks": 10,
   "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
   "source": [
    "https://archive.org/details/mt006"
@@ -636,6 +834,7 @@
   "discs": 1,
   "tracks": 5,
   "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
   "source": [
    "https://archive.org/details/mt008"
@@ -688,6 +887,7 @@
   "discs": 1,
   "tracks": 4,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/DocLenaSelyanina-SongsOfVastnessmt027"
@@ -734,6 +934,7 @@
   "discs": 1,
   "tracks": 13,
   "licence": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/4.0/",
   "source": [
    "https://archive.org/details/dog-park-dissidents-the-pink-and-black-album"
@@ -834,6 +1035,7 @@
   "discs": 1,
   "tracks": 4,
   "licence": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/discosdesonido-09-electro-outlet-urban-life"
@@ -880,6 +1082,7 @@
   "discs": 1,
   "tracks": 12,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/fdama__Making_Waves_at_the_Drowning_Pond"
@@ -974,6 +1177,7 @@
   "discs": 1,
   "tracks": 10,
   "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
   "source": [
    "https://archive.org/details/acediamusic038"
@@ -1056,6 +1260,7 @@
   "discs": 1,
   "tracks": 17,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/mtfr002"
@@ -1180,6 +1385,7 @@
   "discs": 1,
   "tracks": 15,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/alafree006"
@@ -1292,6 +1498,7 @@
   "discs": 1,
   "tracks": 6,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/rfl009"
@@ -1350,6 +1557,7 @@
   "discs": 1,
   "tracks": 60,
   "licence": "http://creativecommons.org/licenses/by/3.0/us/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/wh289"
@@ -1722,6 +1930,53 @@
   ]
  },
  {
+  "release": "acad6d5c-6b8f-4f8e-bd8d-87bfe608a47b",
+  "artist": "Hatemagick",
+  "title": "Hellfire EBM",
+  "date": "2011-05-20",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-091544"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 21259471,
+  "files": [
+   {
+    "item": "jamendo-091544",
+    "name": "01.mp3",
+    "size": 6359108,
+    "sha1": "8b76df9913e8ed845d2b719dda3fa3b894952461"
+   },
+   {
+    "item": "jamendo-091544",
+    "name": "02.mp3",
+    "size": 4510729,
+    "sha1": "d2d67d04715eb167ebc174010404abfeb0136165"
+   },
+   {
+    "item": "jamendo-091544",
+    "name": "03.mp3",
+    "size": 4138757,
+    "sha1": "cfc5ecc9609e042ed4123a1c2950bbf4833e1ca5"
+   },
+   {
+    "item": "jamendo-091544",
+    "name": "04.mp3",
+    "size": 6250877,
+    "sha1": "b16034c9fe5e6334af54aebe80cd8287c6c56f62"
+   }
+  ]
+ },
+ {
   "release": "ddf65a14-ab18-49dc-9e6d-eeca8e34d7e9",
   "artist": "Hua!",
   "title": "Le Carrot",
@@ -1732,6 +1987,7 @@
   "discs": 1,
   "tracks": 8,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/alafree008"
@@ -1802,6 +2058,7 @@
   "discs": 1,
   "tracks": 6,
   "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/publicdomain/zero/1.0/",
   "source": [
    "https://archive.org/details/hr090"
@@ -1850,6 +2107,137 @@
   ]
  },
  {
+  "release": "af2f55a3-76ea-4e82-8f35-c8bfec3853b4",
+  "artist": "I Kong",
+  "title": "The Forgotten Man",
+  "date": "2009-07-09",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 18,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-048460"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 92836503,
+  "files": [
+   {
+    "item": "jamendo-048460",
+    "name": "01.mp3",
+    "size": 3188281,
+    "sha1": "eddf5136ef4cd9a1d5ddfc819a379c0c37b95dbc"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "02.mp3",
+    "size": 6789341,
+    "sha1": "0a6061bdca5e732c80868c18f7c60a06495b1cf4"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "03.mp3",
+    "size": 5998912,
+    "sha1": "e4428815e8df8f8b490b03f26c9f94779a907acb"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "04.mp3",
+    "size": 4105465,
+    "sha1": "0d79818337b86754d2db42e1ff9d9bdf5b0f655d"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "05.mp3",
+    "size": 5442577,
+    "sha1": "6158d097792edf240803e0a2eb289e85b989814c"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "06.mp3",
+    "size": 5706089,
+    "sha1": "44da5bd49ad8c15683de0cf9f6531d22fd0efef7"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "07.mp3",
+    "size": 5456415,
+    "sha1": "f922d95d602c43a6182a2844d36d86606b4bf253"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "08.mp3",
+    "size": 5290567,
+    "sha1": "adb317e3ae09c45b9e90f73221d763b1d2578629"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "09.mp3",
+    "size": 6493670,
+    "sha1": "1d6c95059ebc43da5acfb4277c16d6c87a8d756f"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "10.mp3",
+    "size": 4460187,
+    "sha1": "d4b9527b8a0e530d0f39cb417c2149d39781cfc3"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "11.mp3",
+    "size": 5324262,
+    "sha1": "34bb3a0ae1080633be79aa77cd7d52e7d16f627e"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "12.mp3",
+    "size": 6493713,
+    "sha1": "c95572dccba5172addcd2f2f812ac7a6e4129219"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "13.mp3",
+    "size": 5306628,
+    "sha1": "305979cc62f9ad1a74b763a1ba08177867ae434d"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "14.mp3",
+    "size": 4286464,
+    "sha1": "aacf0361428512c92b3ef147e9b6a7c36335d146"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "15.mp3",
+    "size": 5173822,
+    "sha1": "c5028fa15eb46f13109f4f6b4637f2aff3ee3a9d"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "16.mp3",
+    "size": 4831006,
+    "sha1": "7f96dd5194b2ccc8bac9001388c99aa43e6487fb"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "17.mp3",
+    "size": 4642161,
+    "sha1": "f66432264ca2cb5f1753a4c614c3865422f4ad30"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "18.mp3",
+    "size": 3846943,
+    "sha1": "add6dd46ec7a1e5f4a37036c177d0f39411a23c3"
+   }
+  ]
+ },
+ {
   "release": "7a20fa7f-c62d-4413-ae3c-439548f16c24",
   "artist": "INM.IN",
   "title": "INM.IN",
@@ -1860,6 +2248,7 @@
   "discs": 1,
   "tracks": 4,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/NRK016"
@@ -1906,6 +2295,7 @@
   "discs": 1,
   "tracks": 11,
   "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
   "source": [
    "https://archive.org/details/zufall008"
@@ -1994,6 +2384,7 @@
   "discs": 1,
   "tracks": 10,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/JoanneGabriel-Almightymt025"
@@ -2076,6 +2467,7 @@
   "discs": 1,
   "tracks": 32,
   "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/publicdomain/zero/1.0/",
   "source": [
    "https://archive.org/details/The_Open_Goldberg_Variations-11823"
@@ -2290,6 +2682,7 @@
   "discs": 1,
   "tracks": 15,
   "licence": "http://creativecommons.org/licenses/by-sa/2.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/2.0/",
   "source": [
    "https://archive.org/details/A_Basement_Of_Broken_Dreams"
@@ -2402,6 +2795,7 @@
   "discs": 1,
   "tracks": 6,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/joost-egelie-music-for-mars-missions"
@@ -2460,6 +2854,7 @@
   "discs": 1,
   "tracks": 12,
   "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/JoshWoodward-TheShadeFromOurTrees"
@@ -2554,6 +2949,7 @@
   "discs": 1,
   "tracks": 6,
   "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
   "source": [
    "https://archive.org/details/Fog_Sequences"
@@ -2612,6 +3008,7 @@
   "discs": 1,
   "tracks": 20,
   "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
   "source": [
    "https://archive.org/details/Jade_Furnace_I"
@@ -2754,6 +3151,7 @@
   "discs": 1,
   "tracks": 11,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/Age_of_Feminine-13285"
@@ -2842,6 +3240,7 @@
   "discs": 1,
   "tracks": 9,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/Kotinky-TulkoonOmanlaisensamt026"
@@ -2918,6 +3317,7 @@
   "discs": 1,
   "tracks": 11,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/mt013"
@@ -3006,6 +3406,7 @@
   "discs": 1,
   "tracks": 6,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/mt020"
@@ -3054,6 +3455,59 @@
   ]
  },
  {
+  "release": "45375198-a850-4765-800a-9992f3b8829a",
+  "artist": "Lalo",
+  "title": ".geom",
+  "date": "2008-09-10",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 5,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-025159"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 36314086,
+  "files": [
+   {
+    "item": "jamendo-025159",
+    "name": "01.mp3",
+    "size": 11465257,
+    "sha1": "0caba08f9be9cc6ce65540346f1c2926b3632aae"
+   },
+   {
+    "item": "jamendo-025159",
+    "name": "02.mp3",
+    "size": 4844132,
+    "sha1": "5e199dd57ffae7e6cf33cd476a2b7c7b75ce610e"
+   },
+   {
+    "item": "jamendo-025159",
+    "name": "03.mp3",
+    "size": 5273576,
+    "sha1": "f5d89ae297aa29d0ec4739147c98d9b72e0a8221"
+   },
+   {
+    "item": "jamendo-025159",
+    "name": "04.mp3",
+    "size": 5830947,
+    "sha1": "fb7076ffed277245bae80d015e87c7ce23a319ae"
+   },
+   {
+    "item": "jamendo-025159",
+    "name": "05.mp3",
+    "size": 8900174,
+    "sha1": "6f3416106534295c6d3a5957dc297c85d2a219b3"
+   }
+  ]
+ },
+ {
   "release": "222d46a7-1ce7-3db1-a22b-d759b6926c28",
   "artist": "Lena Selyanina",
   "title": "Piano Paintings",
@@ -3064,6 +3518,7 @@
   "discs": 1,
   "tracks": 8,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/mt022"
@@ -3134,6 +3589,7 @@
   "discs": 1,
   "tracks": 6,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/Logical_Disorder_-_Violent_Playground.flac"
@@ -3192,6 +3648,7 @@
   "discs": 1,
   "tracks": 4,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/LorenzosMusic-JustHadToLetYouKnowEp"
@@ -3228,6 +3685,101 @@
   ]
  },
  {
+  "release": "cfeeb028-c329-48a4-8daf-1100fc537660",
+  "artist": "Mabrak",
+  "title": "The Roots Man",
+  "date": "2009-07-09",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 12,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-048488"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 54135066,
+  "files": [
+   {
+    "item": "jamendo-048488",
+    "name": "01.mp3",
+    "size": 3890109,
+    "sha1": "8a4423dbe10ac2b373bc30aaab3e9c41f8116e54"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "02.mp3",
+    "size": 4160602,
+    "sha1": "11ebb119883f46dbfaf9adb105784dd4a8241c6d"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "03.mp3",
+    "size": 4030015,
+    "sha1": "c5e1f84486c256d575fcdcd0e99116ddc90f77ce"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "04.mp3",
+    "size": 5049044,
+    "sha1": "b222173bafe175b29821430b75b30f778b6168ba"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "05.mp3",
+    "size": 4838347,
+    "sha1": "ffe8353ab4f5b71132550a983ad9d2839423f73d"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "06.mp3",
+    "size": 4547874,
+    "sha1": "243be4211b48782c91cb69404295ea9fb9afb3cd"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "07.mp3",
+    "size": 4654786,
+    "sha1": "8e48bc6b0ef7152bcda77da29199c575bf1425ef"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "08.mp3",
+    "size": 4926482,
+    "sha1": "5aec019a8a1796bf4e01593b832046715000bf76"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "09.mp3",
+    "size": 4521396,
+    "sha1": "df1eb76c9ae5584412a50821981daab4ec1403e9"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "10.mp3",
+    "size": 4914917,
+    "sha1": "e126b78d4fe6b93d7f5758a86290bd177d085ff8"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "11.mp3",
+    "size": 3685159,
+    "sha1": "ecb9b77adc5f6ed463852df60cc296f1df594912"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "12.mp3",
+    "size": 4916335,
+    "sha1": "597055634323a84d786c08b6b5e76d02efa43721"
+   }
+  ]
+ },
+ {
   "release": "714c00a9-3747-4cb7-a913-a25a182fbb59",
   "artist": "MACINTOSH MINUS",
   "title": "SICKENED PANIC",
@@ -3238,6 +3790,7 @@
   "discs": 1,
   "tracks": 7,
   "licence": "http://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/4.0/",
   "source": [
    "https://archive.org/details/MACINTOSHMINUS-SICKENEDPANIC"
@@ -3302,6 +3855,7 @@
   "discs": 1,
   "tracks": 9,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/alafree007"
@@ -3378,6 +3932,7 @@
   "discs": 1,
   "tracks": 5,
   "licence": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/4.0/",
   "source": [
    "https://archive.org/details/mnb_hypnosis"
@@ -3430,6 +3985,7 @@
   "discs": 1,
   "tracks": 17,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/alafree002"
@@ -3554,6 +4110,7 @@
   "discs": 1,
   "tracks": 6,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/buckram017"
@@ -3612,6 +4169,7 @@
   "discs": 1,
   "tracks": 10,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/Nezumi_-_songs_of_the_stars"
@@ -3694,6 +4252,7 @@
   "discs": 1,
   "tracks": 22,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/NRG_01_Schizo"
@@ -3848,6 +4407,7 @@
   "discs": 1,
   "tracks": 32,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/NRG_02_Untitled"
@@ -4062,6 +4622,7 @@
   "discs": 1,
   "tracks": 8,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/okkulta-souls-collector"
@@ -4132,6 +4693,7 @@
   "discs": 1,
   "tracks": 5,
   "licence": "http://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/Jamendo0090163"
@@ -4184,6 +4746,7 @@
   "discs": 1,
   "tracks": 4,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/DieVerloreneErde"
@@ -4230,6 +4793,7 @@
   "discs": 1,
   "tracks": 4,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/SpiritualWar"
@@ -4266,6 +4830,53 @@
   ]
  },
  {
+  "release": "2baf294d-14d6-46c5-8a3e-0e0c8731e683",
+  "artist": "Quinn McCarthy",
+  "title": "ID",
+  "date": "2005-01-02",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz only",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/IdregencyEdition"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 91001594,
+  "files": [
+   {
+    "item": "IdregencyEdition",
+    "name": "01Id-introduction.mp3",
+    "size": 6153505,
+    "sha1": "ff00e1a846184e71360c1b08a85ab70fba6e7db3"
+   },
+   {
+    "item": "IdregencyEdition",
+    "name": "02Id-02.mp3",
+    "size": 31114017,
+    "sha1": "9c07641c14b1fd775bcdaac8da806ef80e000f9a"
+   },
+   {
+    "item": "IdregencyEdition",
+    "name": "03Id-03.mp3",
+    "size": 24922996,
+    "sha1": "8f9d687ccdcb42af924e9d4bf3389f12a2c2f7de"
+   },
+   {
+    "item": "IdregencyEdition",
+    "name": "04Id-theRegencyBuck.mp3",
+    "size": 28811076,
+    "sha1": "2c98df9fe083080b1a6f66917cd518b70aa583e7"
+   }
+  ]
+ },
+ {
   "release": "59ae745a-ca26-4ef4-8a37-67d238c079a6",
   "artist": "RDDNP",
   "title": "Mesoplanet",
@@ -4276,6 +4887,7 @@
   "discs": 1,
   "tracks": 6,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/rddnp-mesoplanet"
@@ -4334,6 +4946,7 @@
   "discs": 1,
   "tracks": 14,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/Richtaste-LightsAndShades"
@@ -4440,6 +5053,7 @@
   "discs": 1,
   "tracks": 11,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/WAR006"
@@ -4528,6 +5142,7 @@
   "discs": 1,
   "tracks": 7,
   "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
   "source": [
    "https://archive.org/details/illep014"
@@ -4592,6 +5207,7 @@
   "discs": 1,
   "tracks": 4,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/bof065"
@@ -4638,6 +5254,7 @@
   "discs": 1,
   "tracks": 7,
   "licence": "http://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/ThePsychedelicAnd"
@@ -4702,6 +5319,7 @@
   "discs": 1,
   "tracks": 8,
   "licence": "http://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/SixUmbrellasThisIsForYou"
@@ -4772,6 +5390,7 @@
   "discs": 1,
   "tracks": 10,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/mt014"
@@ -4854,6 +5473,7 @@
   "discs": 1,
   "tracks": 9,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/mt012"
@@ -4930,6 +5550,7 @@
   "discs": 1,
   "tracks": 7,
   "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/publicdomain/zero/1.0/",
   "source": [
    "https://archive.org/details/gt351StrangledVoice-BeautyOfDecay"
@@ -4984,6 +5605,148 @@
   ]
  },
  {
+  "release": "bbffb3d5-4013-35b6-b8c8-698427c92a8e",
+  "artist": "Tom Fahy",
+  "title": "5 Minutes to Midnight",
+  "date": "1995-01-02",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 10,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz only",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/5-MINUTES-TO-MIDNIGHT"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 142594256,
+  "files": [
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "01_At_Play_in_the_Fields_of_Pan.mp3",
+    "size": 9682156,
+    "sha1": "2b51eb0833561926f582b3cfe133b66577a4b9c4"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "02_The_Wild_Palms.mp3",
+    "size": 9406289,
+    "sha1": "4e1040262a2dff8f1ef70b1f3772ed385111781c"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "03_Marigold.mp3",
+    "size": 10324748,
+    "sha1": "ed96f389e963767d52a8bfcf8c606b6a7409d8cb"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "04_Charlas_Crate_of_Cookies.mp3",
+    "size": 20405941,
+    "sha1": "1d8419679cfb5be003fd911818d3fa5e2f4cfd56"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "05_Z_Machine.mp3",
+    "size": 9119982,
+    "sha1": "126ba135e9da9fb224046ec1bf9b5e72162f3f73"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "06_5_Minutes_to_Midnight.mp3",
+    "size": 11933904,
+    "sha1": "0e91ce147e0d2e413e4f274bb9fc2c6763212e0b"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "08_Weltanschauung.mp3",
+    "size": 23403742,
+    "sha1": "9ac0aec360f1c101b9a9cab585431906d91a0993"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "09_Time_Travelers_Dilemma.mp3",
+    "size": 9967416,
+    "sha1": "ce34b981714e755fe56c161b7e66bcddca921378"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "10_It_Should_Be_Gray.mp3",
+    "size": 8944448,
+    "sha1": "00e9117f637cb2f19e71c6fba122cb12e4f0a749"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "11_Red_Bay.mp3",
+    "size": 29405630,
+    "sha1": "5443a4aafb8ebd21f71aa50846a5b5cb86e46a20"
+   }
+  ]
+ },
+ {
+  "release": "f19dae34-1c98-448e-bcf4-7048f6e70bd8",
+  "artist": "Tom Fahy",
+  "title": "Magpie Bridge",
+  "date": "1999-01-02",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 6,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz only",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/MAGPIE_BRIDGE"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 83875230,
+  "files": [
+   {
+    "item": "MAGPIE_BRIDGE",
+    "name": "01_The_Weaving_Maid_And_The_Cowherd.mp3",
+    "size": 21497049,
+    "sha1": "76bb318ceeeb647107130cb6678d4643684a4e23"
+   },
+   {
+    "item": "MAGPIE_BRIDGE",
+    "name": "02_The_Ox.mp3",
+    "size": 17002629,
+    "sha1": "1d9be1ff4befd5c604ec7cb7c4c1030971619e8d"
+   },
+   {
+    "item": "MAGPIE_BRIDGE",
+    "name": "03_Empress_of_Heaven.mp3",
+    "size": 18792045,
+    "sha1": "cd567ef2ee8b55074858a1249077fdae556930b8"
+   },
+   {
+    "item": "MAGPIE_BRIDGE",
+    "name": "04_Banishment.mp3",
+    "size": 9611109,
+    "sha1": "831edb5580d7575409295789ac5c86958c8326c8"
+   },
+   {
+    "item": "MAGPIE_BRIDGE",
+    "name": "05_Vega_And_Altair.mp3",
+    "size": 12807837,
+    "sha1": "ecc015c77ae8d22a6b5290c1e2905d6ca81faeb5"
+   },
+   {
+    "item": "MAGPIE_BRIDGE",
+    "name": "06_Magpie_Bridge.mp3",
+    "size": 4164561,
+    "sha1": "83625ccc613caadc2e67936a1cc5ef45bfd9dfd6"
+   }
+  ]
+ },
+ {
   "release": "b413313a-dfb7-485a-8f98-eb1ad2d26fe2",
   "artist": "Tryad",
   "title": "Public Domain",
@@ -4994,6 +5757,7 @@
   "discs": 1,
   "tracks": 17,
   "licence": "http://creativecommons.org/licenses/by-sa/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/2.5/",
   "source": [
    "https://archive.org/details/TryadTryadPublicDomain"
@@ -5118,6 +5882,7 @@
   "discs": 1,
   "tracks": 5,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/rz233"
@@ -5172,6 +5937,7 @@
   "discs": 1,
   "tracks": 13,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/rz052"
@@ -5274,6 +6040,7 @@
   "discs": 1,
   "tracks": 20,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/Carpenter-RetroPromenade"
@@ -5416,6 +6183,7 @@
   "discs": 1,
   "tracks": 7,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/mt019"
@@ -5480,6 +6248,7 @@
   "discs": 1,
   "tracks": 8,
   "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
   "source": [
    "https://archive.org/details/mt010"
@@ -5550,6 +6319,7 @@
   "discs": 1,
   "tracks": 6,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/Va-MiscuedRatmt024"
@@ -5598,6 +6368,115 @@
   ]
  },
  {
+  "release": "5f83f49f-469d-4055-a280-6c6095d5e2ec",
+  "artist": "Various Artists",
+  "title": "Nex Gen 2",
+  "date": "2007-07-24",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [
+   "Compilation"
+  ],
+  "discs": 1,
+  "tracks": 14,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-006694"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 101605982,
+  "files": [
+   {
+    "item": "jamendo-006694",
+    "name": "01.mp3",
+    "size": 2823091,
+    "sha1": "b83baf3039ec6c52c1c29ea49790b27f41acad9a"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "02.mp3",
+    "size": 8622075,
+    "sha1": "ff6203978ad1f57377cbbaec8cc5f3bff6c6116f"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "03.mp3",
+    "size": 5195689,
+    "sha1": "43fb241410143b88310075df8222e2e6218dbac9"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "04.mp3",
+    "size": 8326248,
+    "sha1": "08b373454f324af74ab06bbb47c3e75b1a43847a"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "05.mp3",
+    "size": 5995537,
+    "sha1": "ae52f2b8038c629d2a15404ffbf60d638a78f074"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "06.mp3",
+    "size": 6770400,
+    "sha1": "aae10b39193c9589c64cddfc9dc2a4cbe94891d3"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "07.mp3",
+    "size": 8032446,
+    "sha1": "932dfa691adad3af0f416856c82778e2c0971288"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "08.mp3",
+    "size": 6160980,
+    "sha1": "abb94e68a86a3a0eef026bfb341ed5d412f3af67"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "09.mp3",
+    "size": 8354831,
+    "sha1": "badaf8e562d4e29c236425f74d5b52d9fffc0078"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "10.mp3",
+    "size": 9830731,
+    "sha1": "0e755ee05d98e2419f0b7b18f2795147860064d8"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "11.mp3",
+    "size": 7799688,
+    "sha1": "270df7894ed9770392263180c48af37e5b75a4cc"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "12.mp3",
+    "size": 9430404,
+    "sha1": "024f45a3c467633688f079b262f58cbb5db79482"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "13.mp3",
+    "size": 8046485,
+    "sha1": "5a6c04c0fd864cc31bcdfa141acc0449ef178a8c"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "14.mp3",
+    "size": 6217377,
+    "sha1": "e7877389ad321bc4d8eed2af6fc3f89af7e89a1b"
+   }
+  ]
+ },
+ {
   "release": "f7c6bd82-89c9-4208-9af8-50d3eff83346",
   "artist": "Various Artists",
   "title": "Niesencja #01",
@@ -5610,6 +6489,7 @@
   "discs": 1,
   "tracks": 10,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/Niesencja01"
@@ -5692,6 +6572,7 @@
   "discs": 1,
   "tracks": 7,
   "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
   "source": [
    "https://archive.org/details/mt003"
@@ -5756,6 +6637,7 @@
   "discs": 1,
   "tracks": 5,
   "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
   "source": [
    "https://archive.org/details/mt005"
@@ -5808,6 +6690,7 @@
   "discs": 1,
   "tracks": 5,
   "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
   "source": [
    "https://archive.org/details/mt001"
@@ -5860,6 +6743,7 @@
   "discs": 1,
   "tracks": 12,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/wmri-life-in-world"
@@ -5954,6 +6838,7 @@
   "discs": 1,
   "tracks": 5,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/LoanSa05"
@@ -6006,6 +6891,7 @@
   "discs": 1,
   "tracks": 4,
   "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/4.0/",
   "source": [
    "https://archive.org/details/Hakai_Ecology_3000m"
@@ -6052,6 +6938,7 @@
   "discs": 1,
   "tracks": 7,
   "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
   "source": [
    "https://archive.org/details/chase052"
@@ -6116,6 +7003,7 @@
   "discs": 1,
   "tracks": 12,
   "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/publicdomain/zero/1.0/",
   "source": [
    "https://archive.org/details/zczero"
@@ -6200,6 +7088,154 @@
   ]
  },
  {
+  "release": "510f96cc-42ea-30dc-b400-8c70f72e4556",
+  "artist": "Zhang Li",
+  "title": "(A → B−A−B), (B → A+B+A)",
+  "date": "2009-02-16",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 8,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz only",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/h-plus-2"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 152681625,
+  "files": [
+   {
+    "item": "h-plus-2",
+    "name": "01_Deferred_Mode.mp3",
+    "size": 18954707,
+    "sha1": "c299060d4b44387ee969b07fe1827052192a9cf3"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "02_Dragon_Curve.mp3",
+    "size": 10411648,
+    "sha1": "f82f36bab0db465de24c0cb46a758713aebc3345"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "03_Graftal_Axiom.mp3",
+    "size": 33385819,
+    "sha1": "bd3c835170760105933e9efe0806fdbb1b67ec52"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "04_Hexominos.mp3",
+    "size": 8229875,
+    "sha1": "929161957a2053af86fbf06782bf80ffa3164393"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "05_Hexominos.mp3",
+    "size": 15222332,
+    "sha1": "67890cc6e9f7f06451689c5bd92c08bcc8e29962"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "06_Orch-OR.mp3",
+    "size": 23364171,
+    "sha1": "252da4baf03bfb16e22dcfedd671b4d2019caa70"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "07_Sierpinski_Triangle.mp3",
+    "size": 26862573,
+    "sha1": "f94d052a8e2471403e9f7f6c03f2ddfda6e9a968"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "08_3.mp3",
+    "size": 16250500,
+    "sha1": "26ec17f694b8175604bb1fdbfedc4aa2d16e0b4a"
+   }
+  ]
+ },
+ {
+  "release": "3bdf9369-2781-4429-b014-9ce4a3c3d325",
+  "artist": "Σπείρα",
+  "title": "KOINOXRISTA ONEIRA",
+  "date": "2008-09-17",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 9,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-031423"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 41904578,
+  "files": [
+   {
+    "item": "jamendo-031423",
+    "name": "01.mp3",
+    "size": 5995903,
+    "sha1": "f763e6d0b6ae81b9ac667ee952a4ed8418c8cf9b"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "02.mp3",
+    "size": 5079213,
+    "sha1": "efd363ccc3cabb667704f8b55e2be793efa3680a"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "03.mp3",
+    "size": 5844987,
+    "sha1": "5d8e700a114ddab857d64ab7c65cc1d33b1510c3"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "04.mp3",
+    "size": 4000787,
+    "sha1": "cb79cbde38c66aa652ff09d5446ae2c5698c05b0"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "05.mp3",
+    "size": 4159008,
+    "sha1": "8b6a8bf6abb5636908ccacdf12fdecda7e68501d"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "06.mp3",
+    "size": 6513886,
+    "sha1": "6a2c10fdad6383a8e4035cfa52d248ffea89dad2"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "07.mp3",
+    "size": 3881091,
+    "sha1": "b6c73a84f66f8c17d30ee9b0bcd33642a9e67f7c"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "08.mp3",
+    "size": 3127330,
+    "sha1": "75befa7035aba66d2581286043d805e473abe4a7"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "09.mp3",
+    "size": 3302373,
+    "sha1": "5bb3b26fb48de2a675319fe693860935e40faf60"
+   }
+  ]
+ },
+ {
   "release": "1e145c76-9115-4be7-a15f-c8182b85d960",
   "artist": "Проект: Распатор",
   "title": "Red Flag: Communism",
@@ -6210,6 +7246,7 @@
   "discs": 1,
   "tracks": 8,
   "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
   "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
   "source": [
    "https://archive.org/details/RedFlagCommunism"
