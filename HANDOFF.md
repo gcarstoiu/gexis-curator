@@ -36,7 +36,7 @@ Phase 1 work, on branch `phase-1/architecture`, written up in [docs/ARCHITECTURE
 
 1. Done: how beets runs. It runs in worker processes, one per library; workers propose and never write files.
 2. Done: the job queue, kept in the service's own database, with one limiter per outside host shared by all libraries and jobs.
-3. Next: storage for proposals, settings and the undo record. Then the web stack; the Docker image; the plugin contract at version 0; the licence check; the settings inventory, whose defaults go to George one at a time.
+3. Done: storage, one SQLite database written only by the service. Open for George: whether files are written in place or as a copy swapped in. Next: the web stack; the Docker image; the plugin contract at version 0; the licence check; the settings inventory, whose defaults go to George one at a time.
 
 ## Waiting for George
 

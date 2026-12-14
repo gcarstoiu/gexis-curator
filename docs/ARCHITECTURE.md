@@ -74,3 +74,48 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
 - A busy service slows a job down rather than failing it. Albums that couldn't be matched because a service was busy are retried by themselves.
 - The review screen stays responsive during a long job.
 - The time left is shown per service. The screen is designed in Phase 2.
+
+## 3. Storage: settings, jobs, proposals and the undo record
+
+**Decision.** One SQLite database, through Python's standard library (`sqlite3`), in the service's data folder.
+
+- **One writer:** only the service writes to it. Workers send their results to the service and never open the database.
+- **Readers don't block it:** pages being read use SQLite's write-ahead log.
+- **What it holds:**
+  - **Libraries and settings,** global and per library, including API keys (M14). Keys are never written to a log, never sent back to the browser in full, and the file is readable only by the service's user. Encrypting them with a key kept beside them would add little.
+  - **An index of every file:** its path, size, modification time and the tags last read.
+    - Later runs compare size and time to find new or changed files (M13).
+    - The health report (M10) reads the index, not the disks.
+  - **Jobs and their one-album units** (decision 2).
+  - **Proposals** (M2, M6): for each album, these are kept, so the review screen can say why one candidate ranks above another:
+    - the ranked candidates, each with its distance, each penalty and AcoustID's agreement, as Phase 0 recorded them
+    - the chosen candidate
+    - for each file, the proposed tag, artwork and path changes
+  - **The undo record** (M3), saved and committed before a file is changed:
+    - the file's path before the change, and after it
+    - every tag the file carried, as the tag library underneath beets (mutagen) reads it, including tags the curator neither changes nor models
+    - embedded images, stored once per distinct image, by checksum, in a folder beside the database, since an album's cover is usually in every track
+    - a checksum of the audio data, so that undo can confirm the audio is unchanged (Phase 6, criterion 4)
+- **Undo scope:** undo works per file, album, folder or job, including after a restart. How long undo records are kept is a setting, and its default goes to George with the settings inventory.
+- **beets' own library database isn't used.** Workers read the files directly, as the Phase 0 prototype did, and return data.
+
+**Why.**
+
+- One file and no server suits the single image (M1). Backing up means copying one folder. SQLite allows one writer alongside many readers.
+- Undo has to cover the whole tag, not only the fields the curator changes. mediafile writes through mutagen, and saving as ID3v2.3 converts every frame of the tag (`update_to_v23`, called from `MediaFile.save`, `mediafile/__init__.py`, lines 260 to 266). Restoring only the changed fields wouldn't give the original back.
+- Proposals keep the evidence because Phase 0 showed that distance alone misleads on some albums. The review screen needs the penalties and AcoustID's agreement to show why (M6).
+- beets' library database has a schema owned by beets and nothing for proposals or undo. One store for everything keeps a single source of truth.
+
+**Not chosen:**
+
+- **PostgreSQL or another database server:** another program in the image.
+- **Plain JSON files:** no transactions, so a stop in the middle of an update could lose a unit's state or an undo record.
+- **A copy of every file before it is changed:** an exact undo, but it doubles the library's disk use.
+
+**For users:**
+
+- There is one data folder to back up.
+- Undo works after restarts, for anything from one file to a whole job.
+- Undo uses disk space for old tags and images. The sizes are measured in Phase 6. How long records are kept is a default George decides.
+
+**Open, for George:** how a file is written. mutagen 1.48.1 rewrites the original file in place, moving the audio inside it when a tag grows or shrinks (`move_bytes`, `insert_bytes` and `delete_bytes`, `mutagen/_util.py`, lines 723 to 830). The alternative writes a copy and swaps it in. That choice changes what happens to users' files, so it is his. It is asked separately.
