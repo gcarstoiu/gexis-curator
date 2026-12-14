@@ -5,3 +5,4 @@ What a measurement or a code reading returned, with its scope and method, apart 
 | No. | Date | Phase | Finding |
 | --- | --- | --- | --- |
 | [001](001-acoustid-user-keys.md) | 2026-12-13 | `ph-evidence` | AcoustID user keys from 1 January 2027 |
+| [002](002-test-sample.md) | 2026-12-14 | `ph-evidence` | A freely licensed test sample |
