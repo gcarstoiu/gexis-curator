@@ -16,8 +16,12 @@ A self-hosted service that identifies, tags and organises a music library, so th
 | [LESSONS.md](LESSONS.md) | Mistakes and dead ends, so they are not repeated |
 | [CLAUDE.md](CLAUDE.md) | Working rules for Claude sessions |
 | [docs/REVIEW.md](docs/REVIEW.md) | The weekly review checklist |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the curator is built, and why |
+| [docs/PLUGIN-CONTRACT.md](docs/PLUGIN-CONTRACT.md) | What a plugin declares and may do (version 0, a draft) |
 | [docs/findings](docs/findings/README.md) | What measurements and code readings returned, numbered |
 | [docs/research](docs/research/2026-12-13-planning-research.md) | Evidence gathered during planning: tools, limits, estimates |
+| [docs/SETTINGS.md](docs/SETTINGS.md) | Every setting and its default, as George confirmed it |
+| [THIRD-PARTY.md](THIRD-PARTY.md) | Every third-party component, its licence, and its compatibility with GPL-3.0 |
 | [tests/sample](tests/sample/README.md) | The freely licensed test albums: list, licences, sources, checksums, and the release each should match; the audio is downloaded, not committed |
 
 ## How it is built

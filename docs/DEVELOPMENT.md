@@ -63,7 +63,7 @@ Checked in beets 2.15.0's code on 13 December 2026:
 
 **ID:** `ph-evidence` · **Covers:** M4, M5, M12; decisions [0007](decisions/0007-auto-apply-threshold.md) and [0011](decisions/0011-test-data-freely-licensed-only.md)
 
-**In progress since 13 December 2026.** Criterion 1: [Finding 001](findings/001-acoustid-user-keys.md). Criterion 2: 76 albums proposed in [tests/sample](../tests/sample/README.md), found as [Finding 002](findings/002-test-sample.md) describes, with MusicBrainz's licence accepted where the source states none ([0016](decisions/0016-sample-licence-from-musicbrainz.md)) and albums from Russia, China, Iran or North Korea taken out ([0017](decisions/0017-sample-excludes-four-countries.md)); approved by George on 14 December 2026. Criterion 3: [Finding 003](findings/003-expected-answers.md) and [answers.json](../tests/sample/answers.json). Criteria 4 and 5: [Finding 004](findings/004-beets-on-the-sample.md).
+**Complete on 14 December 2026.** Started on 13 December 2026. Criterion 1: [Finding 001](findings/001-acoustid-user-keys.md). Criterion 2: 76 albums proposed in [tests/sample](../tests/sample/README.md), found as [Finding 002](findings/002-test-sample.md) describes, with MusicBrainz's licence accepted where the source states none ([0016](decisions/0016-sample-licence-from-musicbrainz.md)) and albums from Russia, China, Iran or North Korea taken out ([0017](decisions/0017-sample-excludes-four-countries.md)); approved by George on 14 December 2026. Criterion 3: [Finding 003](findings/003-expected-answers.md) and [answers.json](../tests/sample/answers.json). Criteria 4 and 5: [Finding 004](findings/004-beets-on-the-sample.md).
 
 **Why first.** AcoustID requires a user key for lookups from 1 January 2027, and beets 2.15.0 sends only its own application key on lookups (`beetsplug/chroma.py`, lines 43 and 120–121, re-checked on 13 December 2026). No independent accuracy benchmark was found, and the first-scan times are upper bounds read from code ([research](research/2026-12-13-planning-research.md), sections 1 and 8). How matching is built depends on all three.
 
@@ -82,6 +82,8 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 ### Phase 1 — Architecture
 
 **ID:** `ph-architecture` · **Covers:** M2, M3, M12, M14; the plugin contract's first draft
+
+**In progress since 14 December 2026,** on George's go-ahead. Criterion 1: [ARCHITECTURE.md](ARCHITECTURE.md), with George's [0018](decisions/0018-write-a-copy-then-swap.md) and [0019](decisions/0019-password-at-first-start.md). Criterion 2: [PLUGIN-CONTRACT.md](PLUGIN-CONTRACT.md). Criterion 3: [THIRD-PARTY.md](../THIRD-PARTY.md). Criterion 4: [SETTINGS.md](SETTINGS.md). All four are in pull request [#8](https://github.com/gcarstoiu/gexis-curator/pull/8), waiting for George.
 
 **Acceptance (draft)**
 
@@ -113,9 +115,10 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 1. CI on GitHub Actions runs test tiers 0 to 2 on every pull request.
 2. A Docker image is built on GitHub, for releases and for previews of a branch, and starts with the approved interface's shell.
 3. API keys are entered once in settings, stored outside Git and never logged. Every outgoing request names the app in its User-Agent.
-4. The job queue holds each service to its published limit, and a job interrupted by a restart carries on.
-5. A plugin placed in the plugins folder is found and listed with its switch, and its settings appear.
-6. Each source file starts with an SPDX `GPL-3.0-or-later` line, and CI generates the dependency licence list.
+4. The web page asks for a password at first start, and needs it afterwards ([0019](decisions/0019-password-at-first-start.md)).
+5. The job queue holds each service to its published limit, and a job interrupted by a restart carries on.
+6. A plugin placed in the plugins folder is found and listed with its switch, and its settings appear.
+7. Each source file starts with an SPDX `GPL-3.0-or-later` line, and CI generates the dependency licence list.
 
 **Needs George:** where previews run, so he can check changes.
 
