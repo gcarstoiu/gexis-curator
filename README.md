@@ -20,6 +20,7 @@ A self-hosted service that identifies, tags and organises a music library, so th
 | [docs/PLUGIN-CONTRACT.md](docs/PLUGIN-CONTRACT.md) | What a plugin declares and may do (version 0, a draft) |
 | [docs/findings](docs/findings/README.md) | What measurements and code readings returned, numbered |
 | [docs/research](docs/research/2026-12-13-planning-research.md) | Evidence gathered during planning: tools, limits, estimates |
+| [THIRD-PARTY.md](THIRD-PARTY.md) | Every third-party component, its licence, and its compatibility with GPL-3.0 |
 | [tests/sample](tests/sample/README.md) | The freely licensed test albums: list, licences, sources, checksums, and the release each should match; the audio is downloaded, not committed |
 
 ## How it is built

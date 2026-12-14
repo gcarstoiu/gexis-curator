@@ -40,7 +40,8 @@ Phase 1 work, on branch `phase-1/architecture`, written up in [docs/ARCHITECTURE
 4. Done: the web stack, as Gexis Player's (aiohttp, Svelte and Vite).
 5. Done: the Docker image (python:3.14-slim, never root, /config for data). George decided the web page needs a password set at first start ([0019](docs/decisions/0019-password-at-first-start.md)).
 6. Done: the plugin contract at version 0 (docs/PLUGIN-CONTRACT.md).
-7. Next: the licence check; then the settings inventory, whose defaults go to George one at a time.
+7. Done: the licence check ([THIRD-PARTY.md](THIRD-PARTY.md)). No licence is incompatible with GPL-3.0-or-later, and none is AGPL.
+8. Next: the settings inventory, whose defaults go to George one at a time.
 
 ## Waiting for George
 
