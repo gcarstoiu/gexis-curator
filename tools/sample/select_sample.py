@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Pick the proposed test sample from the checked candidates.
+
+Eligible: the Internet Archive item holds the album (archive_check.py status
+"ok"), the item states a licence of the same family as MusicBrainz, no other
+candidate release links the same item, and the release is neither spoken
+word nor left out by hand. Every eligible multi-disc release and compilation
+is taken; the rest is drawn in a fixed random order, format by format, with at
+most --per-artist albums per credited artist (Various Artists excepted), up to
+--count albums and --max-gb in total.
+"""
+
+import argparse
+import collections
+import json
+import random
+import sys
+from pathlib import Path
+
+SEED = 20261214
+ORIGINAL_FORMATS = ("Flac", "24bit Flac", "Ogg Vorbis", "Apple Lossless Audio")  # plus any MP3 format
+# The roadmap covers music; spoken word would skew the accuracy figures.
+SPOKEN = {"Audiobook", "Audio drama", "Spokenword", "Interview"}
+# Left out by hand. Sexual or obscene titles or artist names, unfit for a public repository:
+EXCLUDED = {
+    "1606873e-bf8d-4c96-97de-3155c40a0da0", "190e03ee-58b1-404f-a67b-d4d2faf85624",
+    "199b2cae-762e-4c1f-a0fa-84ad17621da0", "2d00cf12-c6ed-47b4-93c8-d522113d9249",
+    "5c0678da-2615-436b-a5e0-18618e982cb5", "5ff4ba9d-a97f-4cb7-ad42-33d7f01a870c",
+    "6547aed3-5339-465d-924e-6add5cfd310a", "86bdfab5-f8bd-428e-a6a1-1f33d7ebe3b0",
+    "89dbab46-ead6-412c-a1f4-1c0cdd3471b1", "8b6376db-0830-486b-b0cb-31bf318e3762",
+    "e7a6f733-d7d8-40d1-bc71-e7874c258878", "febfa305-6678-47dd-ba88-20a0c1a83f26",
+    # Remixes of video-game music: the licence cannot cover the games' compositions.
+    "cb8c3727-0631-496b-a7ce-c784a02a2b4b", "383a433a-2a57-45ec-a58d-c57511f42d5b",
+    "3e5474b5-34ab-4902-a876-23a2cc167877", "d76514e9-730c-4326-8345-dd04be846acc",
+}
+FROM_WAVE = ("VBR MP3", "Flac")  # derivatives used when the upload is WAVE or AIFF; MP3 keeps the sample small
+
+
+def family(fmt):
+    if "MP3" in fmt:
+        return "MP3"
+    return {
+        "Flac": "FLAC", "24bit Flac": "FLAC 24-bit", "Ogg Vorbis": "Ogg Vorbis", "Apple Lossless Audio": "ALAC",
+    }.get(fmt, fmt)
+
+
+def choose_files(matches):
+    """Prefer the uploader's own files; fall back to the archive's MP3 or FLAC made from WAVE."""
+    originals = [m for m in matches if m["source"] == "original"]
+    for m in originals:
+        if "MP3" in m["format"] or m["format"] in ORIGINAL_FORMATS:
+            return m
+    if originals:
+        for fmt in FROM_WAVE:
+            for m in matches:
+                if m["source"] == "derivative" and m["format"] == fmt:
+                    return m
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True, help="folder holding candidates.jsonl and archive_check.jsonl")
+    parser.add_argument("--albums", type=Path, required=True, help="albums.json to write")
+    parser.add_argument("--count", type=int, default=100)
+    parser.add_argument("--max-gb", type=float, default=30.0)
+    parser.add_argument("--max-album-gb", type=float, default=1.0)
+    parser.add_argument("--per-artist", type=int, default=2, help="so a few prolific artists do not dominate")
+    args = parser.parse_args()
+
+    candidates = {}
+    for line in (args.out / "candidates.jsonl").read_text().splitlines():
+        entry = json.loads(line)
+        candidates[entry["id"]] = entry
+    checks = [json.loads(line) for line in (args.out / "archive_check.jsonl").read_text().splitlines()]
+    item_users = collections.Counter(i for c in checks for i in c.get("archive_items", []))
+
+    pool = []
+    for check in checks:
+        if check.get("status") != "ok" or not check.get("licence_agrees"):
+            continue
+        if any(item_users[i] > 1 for i in check["archive_items"]):
+            continue
+        chosen = choose_files(check["matches"])
+        if not chosen or chosen["size"] > args.max_album_gb * 1e9:
+            continue
+        release = candidates[check["id"]]
+        if release["id"] in EXCLUDED or SPOKEN & set(release.get("secondary_types", [])):
+            continue
+        pool.append({
+            "release": release["id"],
+            "artist": release["artist"],
+            "title": release["title"],
+            "date": release.get("date"),
+            "country": release.get("country"),
+            "type": release.get("type"),
+            "secondary_types": release.get("secondary_types", []),
+            "discs": len(release["media"]),
+            "tracks": len(release["tracks"]),
+            "licence": check["ia_licence"][0],
+            "musicbrainz_licence": check["mb_licence"],
+            "source": [f"https://archive.org/details/{i}" for i in check["archive_items"]],
+            "format": family(chosen["format"]),
+            "archive_format": chosen["format"],
+            "from_upload": chosen["source"] == "original",
+            "size": chosen["size"],
+            "files": [{k: f[k] for k in ("item", "name", "size", "sha1")} for f in chosen["files"]],
+        })
+
+    pool.sort(key=lambda a: a["release"])
+    random.Random(SEED).shuffle(pool)
+    picked, total, per_artist = [], 0, collections.Counter()
+
+    def take(album):
+        nonlocal total
+        if album in picked or len(picked) >= args.count or total + album["size"] > args.max_gb * 1e9:
+            return
+        if album["artist"] != "Various Artists" and per_artist[album["artist"]] >= args.per_artist:
+            return
+        picked.append(album)
+        total += album["size"]
+        per_artist[album["artist"]] += 1
+
+    for album in pool:
+        if album["discs"] > 1 or "Compilation" in album["secondary_types"]:
+            take(album)
+    # Round-robin across formats so the scarcer ones are not crowded out by MP3.
+    by_format = collections.defaultdict(list)
+    for album in pool:
+        by_format[album["format"]].append(album)
+    queues = [collections.deque(by_format[f]) for f in sorted(by_format)]
+    while len(picked) < args.count and any(queues):
+        for queue in queues:
+            if queue:
+                take(queue.popleft())
+
+    picked.sort(key=lambda a: (a["artist"].casefold(), a["title"].casefold()))
+    args.albums.parent.mkdir(parents=True, exist_ok=True)
+    args.albums.write_text(json.dumps(picked, indent=1, ensure_ascii=False) + "\n")
+    print(f"eligible {len(pool)}; picked {len(picked)}, {total / 1e9:.1f} GB", flush=True)
+    print("formats", dict(collections.Counter(a["format"] for a in picked)), flush=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
