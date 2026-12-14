@@ -49,7 +49,9 @@ Phase 2 work, on branch `phase-2/design`: design options in Claude Design for ea
 
 - The canvas is "Curator screens" in Claude Design. Its link is in `docs/SESSIONS.local.md`, never in the repository. It builds on Gexis Player's design system ([0020](docs/decisions/0020-screens-on-gexis-design.md)), and the new components are in the canvas's `curator.css`.
 - First screen: the review queue, with three layouts. A puts the queue beside the album, B shows one album at a time, and C is table first with the album in a sheet. Each is shown at desktop, tablet and phone widths. Every frame is interactive, and a strip marked as mock-up only jumps to the hard cases. Waiting for George to pick.
-- Still to design: the health report, the preview, job progress and the job report, settings with keys and plugins, the plugin catalogue, and the first-start and login screens (0019).
+- George leaned towards A on 14 December 2026, but asked for a fuller view of the whole application, at a higher level of finish, before committing to anything.
+- The same canvas now has a "Whole app" page, a navigable prototype with layout A as the review screen. It has Home, Review, Preview, Jobs with the job report, Health, Settings, Plugins with the catalogue, first start and log in, at desktop, tablet and phone widths, plus an overview frame for each screen. A mock-up strip reaches first start, log in, and a job running, paused, busy or finished.
+- Open product question raised by this design: whether matches that are sure enough are written straight away (M4) or held in the preview until applied (M2). The mock holds them in the preview.
 
 ## Waiting for George
 
