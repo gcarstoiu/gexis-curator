@@ -154,3 +154,49 @@ Versions are pinned when the code is written, in Phase 3, and upgraded on purpos
 - **React:** a larger runtime, and no earlier work in these projects.
 
 **For users:** nothing changes in what they see; that is Phase 2's design. Screens load once and then update live, with job progress and review items appearing without a reload.
+
+## 5. The Docker image
+
+**Decision.**
+
+- **Where it's built:** one image, built on GitHub and published to GitHub's container registry (Phase 3).
+- **Two build stages:**
+  - The first builds the screens with Node (decision 4).
+  - The final image is the official `python:3.14-slim` (Debian 13, "trixie"). It holds the service, beets 2.15.0 and the other Python packages at pinned versions, the built screens, and Chromaprint's `fpcalc` from Debian's `libchromaprint-tools` package. Node is not in the final image.
+- **Architecture:** amd64 for the first release. The Python image also exists for arm64, so adding it later is a build setting plus a test run.
+- **Folders:**
+  - `/config` holds the database, the undo record's images and the logs. It is kept across updates, and it is the one folder to back up.
+  - Each library's music folder is mounted by the user and chosen in the settings. A library cleaned in place needs write access to its folder. A clean-copy library can be mounted read-only, with a separate writable folder for the copy ([0004](decisions/0004-library-mode-per-library.md)).
+- **Never root:** the service runs as the user and group given in the container's settings (`PUID` and `PGID`).
+  - A changed file keeps the original's permissions ([0018](decisions/0018-write-a-copy-then-swap.md)).
+  - A file whose owner the service can't keep is left unchanged, and the job report lists it with the reason. This happens when the file belongs to a user other than the service's.
+- **One web port.** The host port is chosen when the container is set up. Its default goes to the settings inventory.
+- **The service is the container's main process.** It starts and stops the workers. When the container stops, the album in progress is abandoned, and the job resumes from it at the next start (decision 2). Docker's health check asks the service for its status.
+
+Checked on 14 December 2026:
+
+- Docker Hub's `python:3.14-slim` was last updated on 11 December 2026, for amd64, arm64 and other architectures.
+- Debian 13 packages `libchromaprint-tools` 1.5.1-7, which provides `fpcalc` (packages.debian.org).
+
+**Why.**
+
+- Python 3.14 is what Phase 0 measured on. beets 2.15.0 supports Python 3.11.5 up to, but not including, 3.16.
+- The Debian variant is the official image's default, and Debian packages `fpcalc`.
+  - Phase 0 used `fpcalc` 1.6.2, and the image has 1.5.1.
+  - Phase 3 checks, offline, that both give the same fingerprints for the sample's 772 files. If they don't, `fpcalc` is built from Chromaprint's own release instead.
+- **Not running as root:** the service changes users' files, so a bug in it shouldn't have root's reach over the system.
+- **Keeping ownership:** [0018](decisions/0018-write-a-copy-then-swap.md) has a changed file keep its owner. When the service can't keep the owner, writing anyway would hand the file to another user, so the file is left alone and the job report shows why.
+- **Node only for the build:** the image is smaller and has fewer packages to keep patched.
+
+**Not chosen:**
+
+- **Alpine Linux:** smaller, but it uses a different C library (musl), for which some Python packages are built differently, and the official image's default is Debian.
+- **Running as root, as many images do:** handling ownership is simpler, but a bug would have full reach.
+- **Separate containers for the service and the workers:** workers are processes of the same program, and M1 asks for a single install.
+
+**For users:**
+
+- Installing means one container, for example from an Unraid template.
+- It needs four things set: the `/config` folder, each library's folder, the web port, and the user and group IDs.
+- A file the service can't change without changing its owner is left alone and listed, with the reason, in the job report.
+- The first release runs on amd64.
