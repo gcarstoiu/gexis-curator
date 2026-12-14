@@ -1,12 +1,12 @@
 # Handoff
 
-As of 13 December 2026.
+As of 14 December 2026.
 
 ## Where we are
 
 - Planning finished in claude.ai chat on 13 December 2026. It covered the options reviewed, the [outcomes roadmap](ROADMAP.md), the scope decisions ([0001](docs/decisions/0001-public-open-source.md)–[0008](docs/decisions/0008-musicbrainz-mirror-later.md)) and the working agreement ([0009](docs/decisions/0009-roles-and-working-agreement.md)–[0013](docs/decisions/0013-roadmap-in-repo.md)).
 - The public repository [gcarstoiu/gexis-curator](https://github.com/gcarstoiu/gexis-curator) was created on 13 December 2026 with GitHub's GPL-3.0 licence file ([0010](docs/decisions/0010-repository-name-visibility-licence.md)). George merged the setup pull request [#1](https://github.com/gcarstoiu/gexis-curator/pull/1) on 13 December 2026.
-- There is no code yet.
+- There is no product code yet. Phase 0's scripts for the test sample are in `tools/sample`.
 - George continues the discussion in Claude Code on R2D2. There, on 13 December 2026, he decided that go-aheads given in Claude Code count ([0009](docs/decisions/0009-roles-and-working-agreement.md)) and that the project is built and tested on R2D2, not C3PO ([0012](docs/decisions/0012-environment-r2d2.md)).
 
 ## Working on R2D2
@@ -23,10 +23,13 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull r
 
 - Criterion 1 is [Finding 001](docs/findings/001-acoustid-user-keys.md): the curator calls AcoustID itself with an application key and the user's key, and doesn't wait for beets or pyacoustid. beets 2.15.0's lookups work until 31 December 2026.
 - The project's AcoustID application key ([0015](docs/decisions/0015-acoustid-application-key.md)) is in `.env` on R2D2, which Git ignores, until Phase 3 settles how it ships.
-- Next: the sample of about 100 freely licensed albums with hand-checked answers (criteria 2 and 3), then the prototype (criteria 4 and 5).
+- Criterion 2: 76 freely licensed albums are proposed in [tests/sample](tests/sample/README.md); [Finding 002](docs/findings/002-test-sample.md) says how they were found. Strict rules on licences and on albums per artist gave 76. George chose to accept MusicBrainz's licence where the source states none ([0016](docs/decisions/0016-sample-licence-from-musicbrainz.md)), which made 89. He then had the 13 albums from Russia, China, Iran or North Korea taken out ([0017](docs/decisions/0017-sample-excludes-four-countries.md)). All 13 had a Russian link. The sample has no multi-disc album.
+- The audio is downloaded with `tools/sample/download.py`, never committed. On R2D2 it goes in `~/projects/scratch/curator-audio`. The collector's and checker's working files are in `~/projects/scratch/curator-sample`.
+- Next, once George approves the list: hand-checked answers (criterion 3), then the prototype (criteria 4 and 5).
 
 ## Waiting for George
 
+- Approve the test sample of 76 albums by merging pull request #5.
 - Where previews run, so he can check changes. Needed before Phase 3.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
 

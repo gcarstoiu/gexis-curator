@@ -1,0 +1,6388 @@
+[
+ {
+  "release": "b5b0428b-b6be-427c-b2c2-d5519d5e65da",
+  "artist": "AAGSF",
+  "title": "Galaxy Sleep",
+  "date": "2009",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 7,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/rz142"
+  ],
+  "format": "MP3",
+  "archive_format": "320Kbps MP3",
+  "from_upload": true,
+  "size": 68061158,
+  "files": [
+   {
+    "item": "rz142",
+    "name": "01_AAGSF_-_Star.mp3",
+    "size": 8300776,
+    "sha1": "25377ebcef7a06998a1e9ed46b718e612af7c2ec"
+   },
+   {
+    "item": "rz142",
+    "name": "02_AAGSF_-_Galaxy.mp3",
+    "size": 12071813,
+    "sha1": "2a3b30a98c7292d267ed1c91400fbd9890a693fb"
+   },
+   {
+    "item": "rz142",
+    "name": "03_AAGSF_-_Resonance.mp3",
+    "size": 12071813,
+    "sha1": "e6ef987a92fd01aa205c0f879470fae5c46a8baf"
+   },
+   {
+    "item": "rz142",
+    "name": "04_AAGSF_-_Essence.mp3",
+    "size": 7134670,
+    "sha1": "c9c090767d70c3b83f40b6645f25ef0fa243b762"
+   },
+   {
+    "item": "rz142",
+    "name": "05_AAGSF_-_I_Love_In_Space_Ver_2009.mp3",
+    "size": 7764723,
+    "sha1": "8c3888b9d3e9d976b5ed21616c1b0f6b7cfa722f"
+   },
+   {
+    "item": "rz142",
+    "name": "06_AAGSF_-_Waves_Special_from_David_MacFadyen.mp3",
+    "size": 9741669,
+    "sha1": "72ada7bd22e66ee1b72ec85283223d8835cf7c20"
+   },
+   {
+    "item": "rz142",
+    "name": "07_AAGSF_-_Flight.mp3",
+    "size": 10975694,
+    "sha1": "1727658af0fedbba44a94d86bd9a47098e1c0858"
+   }
+  ]
+ },
+ {
+  "release": "15fb0e3c-3a45-42b8-a428-d1ae888c9833",
+  "artist": "Acidrain",
+  "title": "Maridia",
+  "date": "2005-08-14",
+  "country": "XW",
+  "type": "EP",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "http://creativecommons.org/licenses/by-sa/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/2.5/",
+  "source": [
+   "https://archive.org/details/gruen011"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 32329728,
+  "files": [
+   {
+    "item": "gruen011",
+    "name": "gruen011_maridia_01-acidrain_-_poseidon.mp3",
+    "size": 7204864,
+    "sha1": "e2061bec410889866ef5c3f0fb0745cfd1a65247"
+   },
+   {
+    "item": "gruen011",
+    "name": "gruen011_maridia_02-acidrain_-_tiefsee.mp3",
+    "size": 7778304,
+    "sha1": "8fcceb625e429e5b4c2620e5cb72ff38b651e25f"
+   },
+   {
+    "item": "gruen011",
+    "name": "gruen011_maridia_03-acidrain_-_20000.mp3",
+    "size": 8749056,
+    "sha1": "3a9e6c428a0a12a8ead6e132b7bdc3cd5473274c"
+   },
+   {
+    "item": "gruen011",
+    "name": "gruen011_maridia_04-acidrain_-_lava.mp3",
+    "size": 8597504,
+    "sha1": "e88c017dea7832478eea90896db91bddf21a64f0"
+   }
+  ]
+ },
+ {
+  "release": "93be781e-e181-4b2b-b2b5-90add56b2550",
+  "artist": "Aerotrio",
+  "title": "Aerotrio",
+  "date": "2007-05-10",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 10,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz only",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/pcr031_aerotrio"
+  ],
+  "format": "Ogg Vorbis",
+  "archive_format": "Ogg Vorbis",
+  "from_upload": true,
+  "size": 101105658,
+  "files": [
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_01_aerotrio_salamangaia.ogg",
+    "size": 10989568,
+    "sha1": "add859da1cc9b02a5d4dcb2f4cc02562dc854efc"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_02_aerotrio_analog_soul.ogg",
+    "size": 13262991,
+    "sha1": "c2f8fcb5ce7e4b11a04324b46e48665d4be8f0a6"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_03_aerotrio_oterlan.ogg",
+    "size": 9332007,
+    "sha1": "5e38c030a28757869a7ca7efeb13007e03ece938"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_04_aerotrio_hal.ogg",
+    "size": 7156983,
+    "sha1": "639dbfc11163795a5baac498760b92ada8620cd1"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_05_aerotrio_coton.ogg",
+    "size": 4083562,
+    "sha1": "53f5c90f1c0ff2d8df27308419534e739820f25a"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_06_aerotrio_a_insustentavel_leveza_do_som.ogg",
+    "size": 18211006,
+    "sha1": "4f4d57b04ea70e2146039ec031fc3025a1df4090"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_07_aerotrio_new_orleans_brasil.ogg",
+    "size": 13952409,
+    "sha1": "a85add8dffda068186118d82052394a2c9f5395c"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_08_aerotrio_diaz.ogg",
+    "size": 8522497,
+    "sha1": "a751cd59e3fae4d4ecff4dad6ad64418542e7811"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_09_aerotrio_a_voz_de_muhamed.ogg",
+    "size": 11414655,
+    "sha1": "6a0265e948f681c0b96f2b59e8678397b28fbb4c"
+   },
+   {
+    "item": "pcr031_aerotrio",
+    "name": "pcr031_10_aerotrio_prisma_revisitada.ogg",
+    "size": 4179980,
+    "sha1": "fad79a09b925bf8c8c656fe560f7f0ac8ccc72be"
+   }
+  ]
+ },
+ {
+  "release": "19e2190e-ec27-4b62-b7ea-969079498f81",
+  "artist": "Antonio Vivaldi; John Harrison, Wichita State University Chamber Players, Robert Turizziani",
+  "title": "Vivaldi: The Four Seasons",
+  "date": "2011-11-03",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [
+   "Live"
+  ],
+  "discs": 1,
+  "tracks": 12,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/The_Four_Seasons_Vivaldi-10361"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 52463829,
+  "files": [
+   {
+    "item": "The_Four_Seasons_Vivaldi-10361",
+    "name": "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_01_-_Spring_Mvt_1_Allegro.mp3",
+    "size": 4761774,
+    "sha1": "682594945b3cf4360e5261e3e9b69c5410dc44ac"
+   },
+   {
+    "item": "The_Four_Seasons_Vivaldi-10361",
+    "name": "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_02_-_Spring_Mvt_2_Largo.mp3",
+    "size": 3742457,
+    "sha1": "3bf8e3ca76ae1f9836a1bc379d21301b1ff9aad4"
+   },
+   {
+    "item": "The_Four_Seasons_Vivaldi-10361",
+    "name": "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_03_-_Spring_Mvt_3_Allegro_pastorale.mp3",
+    "size": 5553643,
+    "sha1": "3d81867eead3aa7ccd6b5c1e9575a4a6e41d0683"
+   },
+   {
+    "item": "The_Four_Seasons_Vivaldi-10361",
+    "name": "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_04_-_Summer_Mvt_1_Allegro_non_molto.mp3",
+    "size": 6812477,
+    "sha1": "9b1f77b2e768d084ecc49f91682a438d4b723ef3"
+   },
+   {
+    "item": "The_Four_Seasons_Vivaldi-10361",
+    "name": "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_05_-_Summer_Mvt_2_Adagio.mp3",
+    "size": 2366346,
+    "sha1": "e9892ec48d68f3423371dc852cf3dc635870776a"
+   },
+   {
+    "item": "The_Four_Seasons_Vivaldi-10361",
+    "name": "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_06_-_Summer_Mvt_3_Presto.mp3",
+    "size": 3549498,
+    "sha1": "46c2d68be1e83ce3960e706f844b40824e60f10e"
+   },
+   {
+    "item": "The_Four_Seasons_Vivaldi-10361",
+    "name": "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_07_-_Autumn_Mvt_1_Allegro.mp3",
+    "size": 6542635,
+    "sha1": "6700f4a1a20c6295ffef984ddba37152aff0d3b1"
+   },
+   {
+    "item": "The_Four_Seasons_Vivaldi-10361",
+    "name": "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_08_-_Autumn_Mvt_2_Adagio_molto.mp3",
+    "size": 3078480,
+    "sha1": "caa73c2b7219e90dcd7670ff70585aa61db7fa96"
+   },
+   {
+    "item": "The_Four_Seasons_Vivaldi-10361",
+    "name": "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_09_-_Autumn_Mvt_3_Allegro.mp3",
+    "size": 4301803,
+    "sha1": "b68fcf93c4925b3ad95955f178b9313adf3424c7"
+   },
+   {
+    "item": "The_Four_Seasons_Vivaldi-10361",
+    "name": "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_10_-_Winter_Mvt_1_Allegro_non_molto.mp3",
+    "size": 4452678,
+    "sha1": "adda7e084881376a851a98f72a48722572991ef9"
+   },
+   {
+    "item": "The_Four_Seasons_Vivaldi-10361",
+    "name": "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_11_-_Winter_Mvt_2_Largo.mp3",
+    "size": 2825898,
+    "sha1": "b25e84073f32535352d2ae100b769fff65b8db1c"
+   },
+   {
+    "item": "The_Four_Seasons_Vivaldi-10361",
+    "name": "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_12_-_Winter_Mvt_3_Allegro.mp3",
+    "size": 4476140,
+    "sha1": "d992599a5581aac8bafe5d83b02178c4df50ec75"
+   }
+  ]
+ },
+ {
+  "release": "52e99fdd-b941-47d4-b02d-19c7a1da6dc5",
+  "artist": "Avastar",
+  "title": "Fake Plastic World",
+  "date": "2007-02-13",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-004304"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 26534885,
+  "files": [
+   {
+    "item": "jamendo-004304",
+    "name": "01.mp3",
+    "size": 7666429,
+    "sha1": "b9f3de3d4750bdf378bbf1a70b0528e671c5dac8"
+   },
+   {
+    "item": "jamendo-004304",
+    "name": "02.mp3",
+    "size": 6067992,
+    "sha1": "c6eb6e34738aeea55c7c7b24966ab4776af5b8f7"
+   },
+   {
+    "item": "jamendo-004304",
+    "name": "03.mp3",
+    "size": 5329659,
+    "sha1": "26ba96bf5e6ab2b47ebcf080dc102ba1eebbe258"
+   },
+   {
+    "item": "jamendo-004304",
+    "name": "04.mp3",
+    "size": 7470805,
+    "sha1": "d6c8caf0a92abde22dcc493f54ee03fa225c60a2"
+   }
+  ]
+ },
+ {
+  "release": "a01c2be9-f5ce-4747-97dc-e9405ff406c3",
+  "artist": "Bluebridge Quartet",
+  "title": "Adjusted For Low Noise Tape",
+  "date": "2007-05-30",
+  "country": "XW",
+  "type": "EP",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/aer007"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 37050947,
+  "files": [
+   {
+    "item": "aer007",
+    "name": "Aer007_bluebridgeQuartet_01spektrum.mp3",
+    "size": 9718941,
+    "sha1": "109cf23de7817bd9dcb39420b0087b7d3ce03cfe"
+   },
+   {
+    "item": "aer007",
+    "name": "Aer007_bluebridgeQuartet_02tandberg.mp3",
+    "size": 9092838,
+    "sha1": "0f966109abe2f4b36dcd63294233248b38785961"
+   },
+   {
+    "item": "aer007",
+    "name": "Aer007_bluebridgeQuartet_03karp.mp3",
+    "size": 9156363,
+    "sha1": "5fd6f71f0dcf78f9aad95c39fa2cf5630adf2b66"
+   },
+   {
+    "item": "aer007",
+    "name": "Aer007_bluebridgeQuartet_04landet.mp3",
+    "size": 9082805,
+    "sha1": "ec5787a72e1e5d351ec250f390777cdda503076a"
+   }
+  ]
+ },
+ {
+  "release": "e81e934b-1c7e-44b0-849c-de3c5311fb19",
+  "artist": "Broke For Free",
+  "title": "Directionless",
+  "date": "2011-01-18",
+  "country": "XW",
+  "type": "EP",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 6,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/DirectionlessEP"
+  ],
+  "format": "FLAC 24-bit",
+  "archive_format": "24bit Flac",
+  "from_upload": true,
+  "size": 221722656,
+  "files": [
+   {
+    "item": "DirectionlessEP",
+    "name": "Broke For Free - Directionless EP - 01 Night Owl.flac",
+    "size": 33393878,
+    "sha1": "dff2394fb64e5fda59a3a963f17b7183e310f09e"
+   },
+   {
+    "item": "DirectionlessEP",
+    "name": "Broke For Free - Directionless EP - 02 My Always Mood.flac",
+    "size": 37468169,
+    "sha1": "8d5780180f5f41be0fdc58ee4cc2098ab3eec80b"
+   },
+   {
+    "item": "DirectionlessEP",
+    "name": "Broke For Free - Directionless EP - 03 Day Bird.flac",
+    "size": 41610138,
+    "sha1": "19398d00fdb333c3971662bfcd6878716b507125"
+   },
+   {
+    "item": "DirectionlessEP",
+    "name": "Broke For Free - Directionless EP - 04 My Luck.flac",
+    "size": 40498439,
+    "sha1": "b306e374158b7a8f3a6d41b4e0497c919ab005b1"
+   },
+   {
+    "item": "DirectionlessEP",
+    "name": "Broke For Free - Directionless EP - 05 Mell's Parade.flac",
+    "size": 37570462,
+    "sha1": "9eb7d15d3db7813b72e52e7d68c65c6eb1b12efb"
+   },
+   {
+    "item": "DirectionlessEP",
+    "name": "Broke For Free - Directionless EP - 06 Only Instrumental.flac",
+    "size": 31181570,
+    "sha1": "a57c634c5af1a2ae698b46c268a705e129e2ac85"
+   }
+  ]
+ },
+ {
+  "release": "0858ed1a-fd5d-4a1f-8f7d-3dd056f3a6f0",
+  "artist": "Bruce H. McCosar",
+  "title": "Apocrypha",
+  "date": "2008-12",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 12,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/apocrypha-mccosar"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 51396608,
+  "files": [
+   {
+    "item": "apocrypha-mccosar",
+    "name": "01 fiveofpentacles.mp3",
+    "size": 3192832,
+    "sha1": "8729387effe637e7a192344746530d5efbb49faa"
+   },
+   {
+    "item": "apocrypha-mccosar",
+    "name": "02 astromancer.mp3",
+    "size": 3815424,
+    "sha1": "289e3a016280d4c9069393f1bdf378807937597a"
+   },
+   {
+    "item": "apocrypha-mccosar",
+    "name": "03 carryingoncranky.mp3",
+    "size": 3704832,
+    "sha1": "c216782c6140c4512d25bcffc6c9ac47181d0824"
+   },
+   {
+    "item": "apocrypha-mccosar",
+    "name": "04 watchingforfallingstars.mp3",
+    "size": 3919872,
+    "sha1": "f29e60243fe1e15317befe51beb4db0507742f9d"
+   },
+   {
+    "item": "apocrypha-mccosar",
+    "name": "05 myownavalon.mp3",
+    "size": 5699584,
+    "sha1": "37630b7b14334866e9a127384a32b6c57e4b4718"
+   },
+   {
+    "item": "apocrypha-mccosar",
+    "name": "06 lasequa.mp3",
+    "size": 3854336,
+    "sha1": "0b34c26077264e0e6c6082a9afa1bfc648c73ec5"
+   },
+   {
+    "item": "apocrypha-mccosar",
+    "name": "07 runnoft.mp3",
+    "size": 3950592,
+    "sha1": "05f8c26a8bb76176d63c0ee8ea082c94ec68fcc5"
+   },
+   {
+    "item": "apocrypha-mccosar",
+    "name": "08 theisland.mp3",
+    "size": 3268608,
+    "sha1": "9e62fa28a7a11be4c5106959d94b9731895de087"
+   },
+   {
+    "item": "apocrypha-mccosar",
+    "name": "09 tabascoroad.mp3",
+    "size": 3280896,
+    "sha1": "d889e4cda25b04ababd4f508f5dd910b236d67f5"
+   },
+   {
+    "item": "apocrypha-mccosar",
+    "name": "10 dangerousmedicine.mp3",
+    "size": 4157440,
+    "sha1": "fbc7f0ba5b7b0953725572b3175e03b4868f49d0"
+   },
+   {
+    "item": "apocrypha-mccosar",
+    "name": "11 downburst.mp3",
+    "size": 4233216,
+    "sha1": "cf8a545e9c89dea857566869842852b619645dcd"
+   },
+   {
+    "item": "apocrypha-mccosar",
+    "name": "12 throughthedarksun.mp3",
+    "size": 8318976,
+    "sha1": "399f08d93bf3cd94bece78b188326c9422faacd3"
+   }
+  ]
+ },
+ {
+  "release": "55f72f37-d1eb-4704-a83e-b0e71aad6e05",
+  "artist": "Chris Beckstrom",
+  "title": "modsrc0",
+  "date": "2021-02-19",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 7,
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/4.0/",
+  "source": [
+   "https://archive.org/details/beckstrom-modsrc0"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": false,
+  "size": 53712927,
+  "files": [
+   {
+    "item": "beckstrom-modsrc0",
+    "name": "01 Beckstrom - modsrc0 - no_gods_no_masters.mp3",
+    "size": 10696494,
+    "sha1": "46b672a8d993ff212cd5a2926060329b1f7984f0"
+   },
+   {
+    "item": "beckstrom-modsrc0",
+    "name": "02 - Beckstrom - modsrc0 - anarchist_cookbook.mp3",
+    "size": 5694537,
+    "sha1": "1cb3c3ff533a4554e9a8cd0e7fd3fce24e195dcd"
+   },
+   {
+    "item": "beckstrom-modsrc0",
+    "name": "03 - Beckstrom - modsrc0 - socadub.mp3",
+    "size": 7492688,
+    "sha1": "34488a44d4fe992e9eb3a76b4ea0501b4f9d7cf9"
+   },
+   {
+    "item": "beckstrom-modsrc0",
+    "name": "04 - Beckstrom - modsrc0 - tvolcamod_3L3CTR0.mp3",
+    "size": 6451904,
+    "sha1": "51e3d271cf74bbd1a57cfcbe4a22f4c5a7d80543"
+   },
+   {
+    "item": "beckstrom-modsrc0",
+    "name": "05 - Beckstrom - modsrc0 - 0x4D_0x2C.mp3",
+    "size": 8598888,
+    "sha1": "e731c79b7fc0ce4493b544a123358de035562098"
+   },
+   {
+    "item": "beckstrom-modsrc0",
+    "name": "06 - Beckstrom - modsrc0 - Hyp50x0F.mp3",
+    "size": 6876092,
+    "sha1": "968fd7231b7f4253b1327b1c32bcb992c9ceaeb0"
+   },
+   {
+    "item": "beckstrom-modsrc0",
+    "name": "07 Beckstrom - modsrc0 - acab_0x30E80.mp3",
+    "size": 7902324,
+    "sha1": "5a6b3ac116471c3ca43e7b352ce50d0b2c9bbec8"
+   }
+  ]
+ },
+ {
+  "release": "32328761-83d5-4b8f-8665-cc90e2294bfe",
+  "artist": "CWF",
+  "title": "Original",
+  "date": "2011-08-08",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 6,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-096345"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 37437141,
+  "files": [
+   {
+    "item": "jamendo-096345",
+    "name": "01.mp3",
+    "size": 9763463,
+    "sha1": "fa43077784372e505ef8a2565b07136241792795"
+   },
+   {
+    "item": "jamendo-096345",
+    "name": "02.mp3",
+    "size": 2355694,
+    "sha1": "168eb7945c15f3907a62641399d214576aa3a0f7"
+   },
+   {
+    "item": "jamendo-096345",
+    "name": "03.mp3",
+    "size": 7189075,
+    "sha1": "0e337184ca8e6bf25d08bbc7061f32bcc5e9a640"
+   },
+   {
+    "item": "jamendo-096345",
+    "name": "04.mp3",
+    "size": 6942320,
+    "sha1": "a0deed2e14c98338b0ab58fdc025f014d81d0294"
+   },
+   {
+    "item": "jamendo-096345",
+    "name": "05.mp3",
+    "size": 6385574,
+    "sha1": "5c5a148d6d0a36fa4a4bda93a0075fccaa422620"
+   },
+   {
+    "item": "jamendo-096345",
+    "name": "06.mp3",
+    "size": 4801015,
+    "sha1": "3f0e51c6f154d3443fded564d0c5a6d5f6623025"
+   }
+  ]
+ },
+ {
+  "release": "51a19236-1789-4c75-9561-7af2f285c404",
+  "artist": "David Parlow",
+  "title": "¡¡¡Que!!!",
+  "date": "2007-06-04",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 9,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/alafree004"
+  ],
+  "format": "MP3",
+  "archive_format": "320Kbps MP3",
+  "from_upload": true,
+  "size": 35436544,
+  "files": [
+   {
+    "item": "alafree004",
+    "name": "01_Marisol.mp3",
+    "size": 3536896,
+    "sha1": "8517b2d80ed9881a364725a54b07fb9cfb0f92f1"
+   },
+   {
+    "item": "alafree004",
+    "name": "02_Siento.mp3",
+    "size": 3928064,
+    "sha1": "9b003d7af8a50902d3cd6bdcec8fac20967b9cb3"
+   },
+   {
+    "item": "alafree004",
+    "name": "03_Volveremos_a_empezar.mp3",
+    "size": 4327424,
+    "sha1": "e3039b891ecc3b72e699689963539cfc5566a4ff"
+   },
+   {
+    "item": "alafree004",
+    "name": "04_Karen.mp3",
+    "size": 2695168,
+    "sha1": "4734c8ee7d285b7ff634996e3a892d84c706a2d1"
+   },
+   {
+    "item": "alafree004",
+    "name": "05_Un_poco_de_mi_corazon.mp3",
+    "size": 5263360,
+    "sha1": "05c69ae6a749af685b799c7f79b9d1d46907ed4a"
+   },
+   {
+    "item": "alafree004",
+    "name": "06_Retorno_sin_vuelta.mp3",
+    "size": 3524608,
+    "sha1": "1a3f5b4173fb4e4a6082d1bceef66acd07a70eef"
+   },
+   {
+    "item": "alafree004",
+    "name": "07_Seguir_de_frente.mp3",
+    "size": 5185536,
+    "sha1": "3078b75b300593dcb4bd18d3df3b0242133da05a"
+   },
+   {
+    "item": "alafree004",
+    "name": "08_Amada.mp3",
+    "size": 3848192,
+    "sha1": "45757ae48510b0a20678d2e1ec56abe97e4e7647"
+   },
+   {
+    "item": "alafree004",
+    "name": "09_Tu_promesa.mp3",
+    "size": 3127296,
+    "sha1": "8949dbfc80aab641cdfe95fd5f9b5fc7b1323285"
+   }
+  ]
+ },
+ {
+  "release": "eae1e372-0d9b-42af-8d89-8db39b4de7f4",
+  "artist": "Doc",
+  "title": "Nein Absolut Nicht",
+  "date": "2005-12-29",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 10,
+  "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
+  "source": [
+   "https://archive.org/details/mt006"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 60119040,
+  "files": [
+   {
+    "item": "mt006",
+    "name": "01_-_Nein_Absolut_Nicht.mp3",
+    "size": 6965248,
+    "sha1": "ed0c0deb88a6c8fa6be9c317f062956ff77ed6fd"
+   },
+   {
+    "item": "mt006",
+    "name": "02_-_Etwas_Funky.mp3",
+    "size": 6375424,
+    "sha1": "b58d5835d62f7348abecb6ae2a550a56a46b9db6"
+   },
+   {
+    "item": "mt006",
+    "name": "03_-_Nymphenburg_Dub.mp3",
+    "size": 7596032,
+    "sha1": "b4d7f0f6177092a505e81fab9fb5a257b2b3c828"
+   },
+   {
+    "item": "mt006",
+    "name": "04_-_Hey_Papa.mp3",
+    "size": 5625856,
+    "sha1": "7e1f28872a7350a8e7062276719c983bd84c8497"
+   },
+   {
+    "item": "mt006",
+    "name": "05_-_Karussell.mp3",
+    "size": 6793216,
+    "sha1": "4f5202d7d96c61fa17747ed29ca6e06e68a86853"
+   },
+   {
+    "item": "mt006",
+    "name": "06_-_Bruno.mp3",
+    "size": 5044224,
+    "sha1": "855b4514903be2eb6965a30dbd7931d5e37d2083"
+   },
+   {
+    "item": "mt006",
+    "name": "07_-_Mein_Mann.mp3",
+    "size": 6807552,
+    "sha1": "b20a7c3832a41b24c61514e2e8675dfa567c5560"
+   },
+   {
+    "item": "mt006",
+    "name": "08_-_Hauptkommissar_Dub.mp3",
+    "size": 7002112,
+    "sha1": "4c8d49576f5fe586a6db59cdb4e3f73a2c73ff78"
+   },
+   {
+    "item": "mt006",
+    "name": "09_-_Komisch.mp3",
+    "size": 2803712,
+    "sha1": "27ab0f4833b7918ae17fea5053f63bc998e42a41"
+   },
+   {
+    "item": "mt006",
+    "name": "10_-_Kripo_Munchen.mp3",
+    "size": 5105664,
+    "sha1": "a62ca3db033a841088274862d26c4c519065193d"
+   }
+  ]
+ },
+ {
+  "release": "530573ad-7486-45c5-9db3-fd055b13952e",
+  "artist": "Dog Park Dissidents",
+  "title": "The Pink and Black Album",
+  "date": "2024-04-09",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 13,
+  "licence": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "source": [
+   "https://archive.org/details/dog-park-dissidents-the-pink-and-black-album"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": false,
+  "size": 60727054,
+  "files": [
+   {
+    "item": "dog-park-dissidents-the-pink-and-black-album",
+    "name": "01 Rainbow Drones.mp3",
+    "size": 4371374,
+    "sha1": "f20a5afe87db1b15b656259285a3b412e75fca26"
+   },
+   {
+    "item": "dog-park-dissidents-the-pink-and-black-album",
+    "name": "02 Bad Dog.mp3",
+    "size": 5473652,
+    "sha1": "fe8cc1aaca571b6fb9df518a2478770854bc3d0e"
+   },
+   {
+    "item": "dog-park-dissidents-the-pink-and-black-album",
+    "name": "03 Queer As In Fuck You.mp3",
+    "size": 3090211,
+    "sha1": "3ddc277cd37113d85fb23f34d9d92cc380f1cfda"
+   },
+   {
+    "item": "dog-park-dissidents-the-pink-and-black-album",
+    "name": "04 Rev Your Motor.mp3",
+    "size": 3303067,
+    "sha1": "07d84f9cf7110f98f32731bb340cf2f96475f8e0"
+   },
+   {
+    "item": "dog-park-dissidents-the-pink-and-black-album",
+    "name": "05 Host.mp3",
+    "size": 5935765,
+    "sha1": "794f67b934db279a9d9e08fa6301e8312aaeeed5"
+   },
+   {
+    "item": "dog-park-dissidents-the-pink-and-black-album",
+    "name": "06 Class Struggle.mp3",
+    "size": 4001013,
+    "sha1": "374bc35551dbf971c184e50e354eb8f04419a223"
+   },
+   {
+    "item": "dog-park-dissidents-the-pink-and-black-album",
+    "name": "07 Someone Else.mp3",
+    "size": 5842738,
+    "sha1": "bef65f490ab204878285c53921d8fa2a9c35fe93"
+   },
+   {
+    "item": "dog-park-dissidents-the-pink-and-black-album",
+    "name": "08 Toxic.mp3",
+    "size": 4852677,
+    "sha1": "9537690b9b6cf2dfd92614277bf1e08603eac7db"
+   },
+   {
+    "item": "dog-park-dissidents-the-pink-and-black-album",
+    "name": "09 Pronouns.mp3",
+    "size": 1220192,
+    "sha1": "8b7178f6c49b6787d4796324c3d360f51541eb7c"
+   },
+   {
+    "item": "dog-park-dissidents-the-pink-and-black-album",
+    "name": "10 Trans Starship.mp3",
+    "size": 4406107,
+    "sha1": "e796476d0eda3b2b49fc1cf5f100f983b9d2edc5"
+   },
+   {
+    "item": "dog-park-dissidents-the-pink-and-black-album",
+    "name": "11 RuPaul's Frack Race.mp3",
+    "size": 5813086,
+    "sha1": "74284db58a4309381633b9602d3f970aa832dab4"
+   },
+   {
+    "item": "dog-park-dissidents-the-pink-and-black-album",
+    "name": "12 Good Boy.mp3",
+    "size": 5273280,
+    "sha1": "ef3fa7f9be7c7b5448091d22fcd5605426d7b2ac"
+   },
+   {
+    "item": "dog-park-dissidents-the-pink-and-black-album",
+    "name": "13 Refugees.mp3",
+    "size": 7143892,
+    "sha1": "d10933d3acf9a122eaa2f810b668739d8961d56f"
+   }
+  ]
+ },
+ {
+  "release": "4b9bf0be-a0e9-4b67-bc71-213d168d6b4a",
+  "artist": "Electro Outlet",
+  "title": "Urban Life",
+  "date": "2021-01-12",
+  "country": "XW",
+  "type": "EP",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/discosdesonido-09-electro-outlet-urban-life"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 39924500,
+  "files": [
+   {
+    "item": "discosdesonido-09-electro-outlet-urban-life",
+    "name": "1- Electro Outlet - Urban Life (original version).mp3",
+    "size": 10171035,
+    "sha1": "f73cd9ce7a86fdeae6a9356fb1fbc3acf1b975e7"
+   },
+   {
+    "item": "discosdesonido-09-electro-outlet-urban-life",
+    "name": "2- Electro Outlet - Urban Life (Gameboy version by Neotericz).mp3",
+    "size": 8347688,
+    "sha1": "c8887464e0f6dc3aea93898e4bc1eab97924964e"
+   },
+   {
+    "item": "discosdesonido-09-electro-outlet-urban-life",
+    "name": "3- Electro Outlet - Urban Life (01b vocal remix).mp3",
+    "size": 13121827,
+    "sha1": "461cee6e36e5dc36de3681d5308c25ca9bb29eef"
+   },
+   {
+    "item": "discosdesonido-09-electro-outlet-urban-life",
+    "name": "4- Electro Outlet - Obsolete life.mp3",
+    "size": 8283950,
+    "sha1": "91e543b70161f63675b8b4c0e8aba36cd9413d7c"
+   }
+  ]
+ },
+ {
+  "release": "fca7b2ca-1a62-4605-a324-c7bb92c19451",
+  "artist": "fdama",
+  "title": "Making Waves at the Drowning Pond",
+  "date": "2007-03-01",
+  "country": "US",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 12,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/fdama__Making_Waves_at_the_Drowning_Pond"
+  ],
+  "format": "FLAC",
+  "archive_format": "Flac",
+  "from_upload": true,
+  "size": 215637814,
+  "files": [
+   {
+    "item": "fdama__Making_Waves_at_the_Drowning_Pond",
+    "name": "01__Intro.flac",
+    "size": 6532029,
+    "sha1": "ca254cf49abdeb6c986df1fa920d7c2e693d4013"
+   },
+   {
+    "item": "fdama__Making_Waves_at_the_Drowning_Pond",
+    "name": "02__Seeing_You_for_Who_You_Really_Are.flac",
+    "size": 22305285,
+    "sha1": "ae9aae1cfc701b4bd8eaa210f52b3659fede0739"
+   },
+   {
+    "item": "fdama__Making_Waves_at_the_Drowning_Pond",
+    "name": "03__A_Plague_Upon_Both_Your_Houses.flac",
+    "size": 19397270,
+    "sha1": "ea48b2ae2772b3a2a8c0912e8ef8f4e9e473ea83"
+   },
+   {
+    "item": "fdama__Making_Waves_at_the_Drowning_Pond",
+    "name": "04__Thirteen_Idiots.flac",
+    "size": 15233221,
+    "sha1": "7aedd63ea0bf0ea411684c615ead4169f7140ff3"
+   },
+   {
+    "item": "fdama__Making_Waves_at_the_Drowning_Pond",
+    "name": "05__A_Judo_Master_is_Always_Kicking_My_Ass.flac",
+    "size": 13655922,
+    "sha1": "4920e1b05311017c34f24312e1fb35435067c586"
+   },
+   {
+    "item": "fdama__Making_Waves_at_the_Drowning_Pond",
+    "name": "06__It_Doesnt_Really_Matter_Anymore.flac",
+    "size": 32477858,
+    "sha1": "7b6ac67564071331646c7aee3fa3c3a7b1f57db0"
+   },
+   {
+    "item": "fdama__Making_Waves_at_the_Drowning_Pond",
+    "name": "07__Dont_Take_It_Personally.flac",
+    "size": 19019586,
+    "sha1": "1c8b0b44818e83369b949341fdcfaf97d6a52175"
+   },
+   {
+    "item": "fdama__Making_Waves_at_the_Drowning_Pond",
+    "name": "08__True_Reconcilement_Can_Never_Grow_Where_Wounds_of_Deadly_Hate_Have_Pierced_So_Deep.flac",
+    "size": 15684348,
+    "sha1": "66c251aae53c63aba8fdbcf2b370b08d0e7cb5ed"
+   },
+   {
+    "item": "fdama__Making_Waves_at_the_Drowning_Pond",
+    "name": "09__pba.flac",
+    "size": 6719386,
+    "sha1": "532d577cc4c9380ab7793451468c69821c90308f"
+   },
+   {
+    "item": "fdama__Making_Waves_at_the_Drowning_Pond",
+    "name": "10__Got_My_IRA.flac",
+    "size": 12578632,
+    "sha1": "a34742b6af509117376c3833ce30491efdbee4d9"
+   },
+   {
+    "item": "fdama__Making_Waves_at_the_Drowning_Pond",
+    "name": "11__Who_Knows.flac",
+    "size": 17692500,
+    "sha1": "559eea5204ab00a73f7ecdcb30791349b990aa32"
+   },
+   {
+    "item": "fdama__Making_Waves_at_the_Drowning_Pond",
+    "name": "12__Everyone.flac",
+    "size": 34341777,
+    "sha1": "425f9115b2f33215fa6fcdeb2ac1978abe46b83e"
+   }
+  ]
+ },
+ {
+  "release": "63ec507f-78c7-4173-890a-79771bdf90e5",
+  "artist": "Florian Filsinger",
+  "title": "King of Verlieren",
+  "date": "2005-10-06",
+  "country": "XE",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 10,
+  "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
+  "source": [
+   "https://archive.org/details/acediamusic038"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 62654202,
+  "files": [
+   {
+    "item": "acediamusic038",
+    "name": "am038_ffilsinger-king_of_verlieren-01_endemaerz.mp3",
+    "size": 11413769,
+    "sha1": "08f0d4e068c42216c2800f28606a1f48eaa7a061"
+   },
+   {
+    "item": "acediamusic038",
+    "name": "am038_ffilsinger-king_of_verlieren-02_psycho_beach_party.mp3",
+    "size": 4495957,
+    "sha1": "de82ba74f3a9916de468f24afdde45e791bce8f5"
+   },
+   {
+    "item": "acediamusic038",
+    "name": "am038_ffilsinger-king_of_verlieren-03_i_love_she.mp3",
+    "size": 5712906,
+    "sha1": "590482c53791c68ad4becff8e40f6000c6a06418"
+   },
+   {
+    "item": "acediamusic038",
+    "name": "am038_ffilsinger-king_of_verlieren-04_mal_null.mp3",
+    "size": 4755587,
+    "sha1": "58065b9d3dd83343e8f389f97913d26aa923dc76"
+   },
+   {
+    "item": "acediamusic038",
+    "name": "am038_ffilsinger-king_of_verlieren-05_the_lions_tail.mp3",
+    "size": 4330940,
+    "sha1": "2011f1a93aba6f37900e3a48119e62b25a925f20"
+   },
+   {
+    "item": "acediamusic038",
+    "name": "am038_ffilsinger-king_of_verlieren-06_do_and_yourself.mp3",
+    "size": 7124005,
+    "sha1": "9d689083af2da9ce7e706f27031f7364edf853b4"
+   },
+   {
+    "item": "acediamusic038",
+    "name": "am038_ffilsinger-king_of_verlieren-07_digitalkamerad.mp3",
+    "size": 8740589,
+    "sha1": "fcdcd23d440154864c40d17787d4a44642a16fa3"
+   },
+   {
+    "item": "acediamusic038",
+    "name": "am038_ffilsinger-king_of_verlieren-08_von_jetzt_bis_neun.mp3",
+    "size": 6606848,
+    "sha1": "aec7956b1102aac77287d1c322c2144a21460c62"
+   },
+   {
+    "item": "acediamusic038",
+    "name": "am038_ffilsinger-king_of_verlieren-09_its_as_easy_as_1_2_3.mp3",
+    "size": 5468733,
+    "sha1": "7f77b92aa4a3bffa9dde4cab142373e54b457fa5"
+   },
+   {
+    "item": "acediamusic038",
+    "name": "am038_ffilsinger-king_of_verlieren-10_buenting_t_2.mp3",
+    "size": 4004868,
+    "sha1": "0a6443dd3581436cc1961bea7ca4ba8964ee9d6c"
+   }
+  ]
+ },
+ {
+  "release": "63b4fba0-897f-4f6b-a9dc-c9487eb4b032",
+  "artist": "Frags",
+  "title": "Musictrade Field Recordings, Volume II: From Borneo 2009",
+  "date": "2009-05-08",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 17,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/mtfr002"
+  ],
+  "format": "FLAC",
+  "archive_format": "Flac",
+  "from_upload": true,
+  "size": 364503435,
+  "files": [
+   {
+    "item": "mtfr002",
+    "name": "01_-_sunset_gunung_mulu.flac",
+    "size": 70118398,
+    "sha1": "c284308e3bb6a888cf718d823b0c582889f813f6"
+   },
+   {
+    "item": "mtfr002",
+    "name": "02_-_night_gunung_mulu.flac",
+    "size": 41470445,
+    "sha1": "76f616b3ca3b737b8dadc794417c146749ac3e82"
+   },
+   {
+    "item": "mtfr002",
+    "name": "03_-_frog_1_danum_valley.flac",
+    "size": 18687728,
+    "sha1": "c68966cd017d615b7edee1ea5e019a1220ec1d9d"
+   },
+   {
+    "item": "mtfr002",
+    "name": "04_-_frog_2_danum_valley.flac",
+    "size": 3053585,
+    "sha1": "162b975089ac7c210a91b258eb4e6820c170b7e2"
+   },
+   {
+    "item": "mtfr002",
+    "name": "05_-_night_danum_valley.flac",
+    "size": 54962462,
+    "sha1": "5a08af0a06d1bcba15783f36affa699a78328920"
+   },
+   {
+    "item": "mtfr002",
+    "name": "06_-_night_1_bako.flac",
+    "size": 8417682,
+    "sha1": "97d166e765da036073aee952f026855f57a8e04f"
+   },
+   {
+    "item": "mtfr002",
+    "name": "07_-_night_2_bako.flac",
+    "size": 2938563,
+    "sha1": "832e5c57af7ca03fd1cfafc1d09ec65ebbb39fa2"
+   },
+   {
+    "item": "mtfr002",
+    "name": "08_-_frog_1_bako.flac",
+    "size": 3727378,
+    "sha1": "6ebbd1546775dceeeec665d2f5ef421da2e57404"
+   },
+   {
+    "item": "mtfr002",
+    "name": "09_-_frog_2_bako.flac",
+    "size": 9755113,
+    "sha1": "4af8917a22d59411a55809b3aff5004bda913faa"
+   },
+   {
+    "item": "mtfr002",
+    "name": "10_-_cicada_1_danum_valley.flac",
+    "size": 10800481,
+    "sha1": "89dc2b8b382c787232a47e78a3dcf0b849c08459"
+   },
+   {
+    "item": "mtfr002",
+    "name": "11_-_cicada_2_danum_valley.flac",
+    "size": 2573039,
+    "sha1": "31b0daaad1718801305fef750bb29349428b7062"
+   },
+   {
+    "item": "mtfr002",
+    "name": "12_-_cicadas_gunung_mulu.flac",
+    "size": 10759829,
+    "sha1": "b552b0f5f199e9b3209720b32e7712278591dd69"
+   },
+   {
+    "item": "mtfr002",
+    "name": "13_-_cicada_chorus_and_coucal_gunung_mulu.flac",
+    "size": 12507496,
+    "sha1": "fb8048ef46651df3a4e7ce5c57013cf8b1823226"
+   },
+   {
+    "item": "mtfr002",
+    "name": "14_-_cicada_chorus_gunung_mulu.flac",
+    "size": 33847369,
+    "sha1": "505a37152434a2d980b638a62f0f5c5ecf41e305"
+   },
+   {
+    "item": "mtfr002",
+    "name": "15_-_morning_gunung_mulu.flac",
+    "size": 42628190,
+    "sha1": "946c4050c07ef1d5867fdfbf520ac018a33452b5"
+   },
+   {
+    "item": "mtfr002",
+    "name": "16_-_bird_gunung_mulu.flac",
+    "size": 21146063,
+    "sha1": "5ed51395494d1dcaff472af7460764ae7c260159"
+   },
+   {
+    "item": "mtfr002",
+    "name": "17_-_bird_bako.flac",
+    "size": 17109614,
+    "sha1": "221cfba8ee0dd4dbaee038c1223b2fcdbd930b35"
+   }
+  ]
+ },
+ {
+  "release": "b92193b3-0fba-475a-aea9-38ef91a09e80",
+  "artist": "Françoiz Coballa",
+  "title": "9/04/2007",
+  "date": "2007-06-26",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 15,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/alafree006"
+  ],
+  "format": "MP3",
+  "archive_format": "320Kbps MP3",
+  "from_upload": true,
+  "size": 26157056,
+  "files": [
+   {
+    "item": "alafree006",
+    "name": "01_Sun_Over_The_Mighty_Grass_Banjo_Blues.mp3",
+    "size": 2801664,
+    "sha1": "a165bfd105a9261eb80bff26da8a99e4b4cc6ca3"
+   },
+   {
+    "item": "alafree006",
+    "name": "02_Silver_Morning_Sunshine_Pt_I.mp3",
+    "size": 722944,
+    "sha1": "73475efe9163d6645e116c0676ab4b57786131f9"
+   },
+   {
+    "item": "alafree006",
+    "name": "03_Siento.mp3",
+    "size": 2248704,
+    "sha1": "073c4f6ef2d86a9dec9a533fa732dbe86d4eec6b"
+   },
+   {
+    "item": "alafree006",
+    "name": "04_Raddish_And_Milk_Blues_Pt_II.mp3",
+    "size": 2889728,
+    "sha1": "3cacd8855613b14a8a4532486613931bbb19de8b"
+   },
+   {
+    "item": "alafree006",
+    "name": "05_Maltes.mp3",
+    "size": 1406976,
+    "sha1": "8c021e60807f14e09893ce81826c520263b40708"
+   },
+   {
+    "item": "alafree006",
+    "name": "06_Slow_Motion_Brise_Over_A_Small_Face_In_A_Large_Park.mp3",
+    "size": 956416,
+    "sha1": "712d4793d512da96c28db184bd14a83f27b5753a"
+   },
+   {
+    "item": "alafree006",
+    "name": "07_Hey_Itzel_Interlude.mp3",
+    "size": 354304,
+    "sha1": "5bec64272a723d7e25dea689b617fb48e4e9dabd"
+   },
+   {
+    "item": "alafree006",
+    "name": "08_Silver_Morning_Sunshine_Pt_II.mp3",
+    "size": 1085440,
+    "sha1": "b4613521fe628b66816c5aa0e9e8b73eacc5924f"
+   },
+   {
+    "item": "alafree006",
+    "name": "09_Smell_Your_Books.mp3",
+    "size": 1218560,
+    "sha1": "3e256e6454a3c1118aa418db21b741affc6987a3"
+   },
+   {
+    "item": "alafree006",
+    "name": "10_Sunday_With_Javier.mp3",
+    "size": 319488,
+    "sha1": "a0ea4395af25dcde8bc041fa3728c0ef5e7128d0"
+   },
+   {
+    "item": "alafree006",
+    "name": "11_One_Leg_Dance.mp3",
+    "size": 1030144,
+    "sha1": "6f8b3f8f76d5fa908fce17649e71801f60e64ae8"
+   },
+   {
+    "item": "alafree006",
+    "name": "12_Merlina.mp3",
+    "size": 2859008,
+    "sha1": "a883aa2af4cc437fb0b58910e2a30782478c3a0b"
+   },
+   {
+    "item": "alafree006",
+    "name": "13_Misael_And_The_Curse_Of_His_Beatifull_Life_Blues.mp3",
+    "size": 1839104,
+    "sha1": "5da7f743a93a128aa1a830809b4fe71031378490"
+   },
+   {
+    "item": "alafree006",
+    "name": "14_Aguacate.mp3",
+    "size": 4065280,
+    "sha1": "3f49a566af01d544a370a8040e177c77c88d4063"
+   },
+   {
+    "item": "alafree006",
+    "name": "15_Hey_Itzelle.mp3",
+    "size": 2359296,
+    "sha1": "226d3f6a3aeff379f53fe6f799661d7b6a23cf24"
+   }
+  ]
+ },
+ {
+  "release": "a8ed0a36-eb2e-4b5e-84ab-398d8e759c26",
+  "artist": "Gosprom",
+  "title": "Broadway",
+  "date": "2008-07-09",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 6,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/rfl009"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 29263362,
+  "files": [
+   {
+    "item": "rfl009",
+    "name": "rfl009-gosprom-01_-_broadway.mp3",
+    "size": 4493436,
+    "sha1": "38a47c7e8f40bc8b4638ac45d40701f6ff219893"
+   },
+   {
+    "item": "rfl009",
+    "name": "rfl009-gosprom-02_-_sweater.mp3",
+    "size": 3653338,
+    "sha1": "e3b52f8a0deab686b65d786e4adba32a9e6ee1f8"
+   },
+   {
+    "item": "rfl009",
+    "name": "rfl009-gosprom-03_-_jacket_of_fop.mp3",
+    "size": 6653240,
+    "sha1": "5a4c810c1670168456fcafcbfc6fbba6f615926c"
+   },
+   {
+    "item": "rfl009",
+    "name": "rfl009-gosprom-04_-_jeweller_shops.mp3",
+    "size": 5764868,
+    "sha1": "8098b238e932b6cf4b9a21550fe96d5a87b52611"
+   },
+   {
+    "item": "rfl009",
+    "name": "rfl009-gosprom-05_-_the_yellow_brick_road.mp3",
+    "size": 4205044,
+    "sha1": "619105f4c3255116ca229419bb9c0ac29226161d"
+   },
+   {
+    "item": "rfl009",
+    "name": "rfl009-gosprom-06_-_ha-ha.mp3",
+    "size": 4493436,
+    "sha1": "096d77ae563096dfacb38c293287a58fc313a727"
+   }
+  ]
+ },
+ {
+  "release": "b0d2d929-833d-4c62-a8ca-cc235f0fdc51",
+  "artist": "Grove of Whispers",
+  "title": "One Minute Drone",
+  "date": "2014-06-02",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 60,
+  "licence": "http://creativecommons.org/licenses/by/3.0/us/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/wh289"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 64711788,
+  "files": [
+   {
+    "item": "wh289",
+    "name": "wh289_01_Ford-The-Ocean.mp3",
+    "size": 1043945,
+    "sha1": "9fb89831c4b0c04c2985072e58dd206be88d3d35"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_02_Careful-Who-Youre-Calling-Slow-Home-Boy.mp3",
+    "size": 1121816,
+    "sha1": "f65a368f93eb53c562acf984e3c8faee0d581c30"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_03_Im-Supposed-To-Go-To-Go-To-Go.mp3",
+    "size": 1179828,
+    "sha1": "c09ce8d865b675d0c8ca7cc1f158077f245bc39a"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_04_Superheros-Have-Gone-Downhill-Recently.mp3",
+    "size": 1147436,
+    "sha1": "84d095c00af7c48506a8be61b2720c09c1b110e0"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_05_Oh-So-Sensitive-Metal.mp3",
+    "size": 1145115,
+    "sha1": "cc36674ab905e0054a0728d58aa033bcf0c02eff"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_06_Gonna-Tell-My-Parents.mp3",
+    "size": 1161339,
+    "sha1": "ae261ddbad4e7fe5cfc7189b839ded06c24e799b"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_07_What-A-Wonderful-Place.mp3",
+    "size": 1137532,
+    "sha1": "6896463a9c4834ba4f8639b93a9010714572f848"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_08_Asking-For-The-Time.mp3",
+    "size": 1108033,
+    "sha1": "d6dc6f8b12bbc8689bd827967822356b6c0fe84d"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_09_A-Reversed-Contradicting-Anagram.mp3",
+    "size": 1136030,
+    "sha1": "f36654b3130c0d017a5dde63c56cf06b7d5e03c8"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_10_Will-Trade-You-Figs-For-Your-Mercedes.mp3",
+    "size": 1173019,
+    "sha1": "32e6e3c024868c2a3dc11a0adaa7de56b765106b"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_11_Vegetarians-Are-Probably-Kosher.mp3",
+    "size": 1051776,
+    "sha1": "6fffa478fa2ba69ea80d852c1c717b635db1b69c"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_12_A-Lower-Collective-Intelligence.mp3",
+    "size": 1133749,
+    "sha1": "be1c1d8d19940c12a7899c9caab26d9e11a55125"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_13_Just-Aint-Ever-Going-Back-To-Being-Fluffy-Anytime-Soon.mp3",
+    "size": 993924,
+    "sha1": "dc4d0e855ec1844855a08b77cfebc15ae404e43c"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_14_A-Better-Body-And-Clearer-Skin.mp3",
+    "size": 1094029,
+    "sha1": "0c10f39fed84fbdbdf2b6455112a5546c106863a"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_15_With-Your-Sheep.mp3",
+    "size": 976101,
+    "sha1": "50426d0edde5496562bb8281e331bfb530edbce2"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_16_She-Gives-Me-Plants.mp3",
+    "size": 1043761,
+    "sha1": "213cfd8e7fe61b667d63d5be286259986b85c259"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_17_A-Man-With-Dark-Skin.mp3",
+    "size": 833090,
+    "sha1": "7a95e8ec0a8a334e2508f6b9c5a04d767e09f073"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_18_To-The-Parking-Lot-In-My-Bathrobe.mp3",
+    "size": 949431,
+    "sha1": "9a74d07831487dccdcd72c84073b6a21a4b744a1"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_19_Those-Damn-Neighbors.mp3",
+    "size": 980104,
+    "sha1": "bc8a974273a98ba29734ed32fa2d5a75b7f546fc"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_20_I-Submit-My-Prayers-Via-HTML-Forms.mp3",
+    "size": 830032,
+    "sha1": "c65b148f2d19413a2ae61d9a9605911e7c49a550"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_21_Who-Cares-About-Albany.mp3",
+    "size": 1131736,
+    "sha1": "6ad261d2f09f58a2cf3a9ba58d4d9e18042186a2"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_22_A-Big-Thick-Detailed-Atlas-Of-Mars.mp3",
+    "size": 1036180,
+    "sha1": "8186f8014b3b4bca6288d87863c14f10f1045dcf"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_23_Spooning-With-My-Dog.mp3",
+    "size": 1358187,
+    "sha1": "e2072a4a6a836db039efddf611372e89dcd319cb"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_24_Why-She-Gave-Me-A-Dirty-Look.mp3",
+    "size": 1114025,
+    "sha1": "6126156a6e8d6e4cb062658353fa5379b294e776"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_25_Sperm-Whales-Do-The-Most-Intelligent-Things.mp3",
+    "size": 913447,
+    "sha1": "2b3b91e6aff3aa8734f5503426e77f5c76256600"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_26_Might-Be-Considered-Polite-Conversation.mp3",
+    "size": 1162114,
+    "sha1": "45c0bd2559414d3d2fbbf407b83e1ca2373767fe"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_27_The-Flight-Attendant-Was-Saying.mp3",
+    "size": 939709,
+    "sha1": "aa04130028caddfb085a8fe619ed1c6c7c5ac062"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_28_The-Jagged-Edge-Of-A-Polygon.mp3",
+    "size": 1106026,
+    "sha1": "1661244d50b510f1384149d7439ea714622bd6b3"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_29_Funniest-Thing-To-See.mp3",
+    "size": 1054059,
+    "sha1": "e50b48384e6733f14d33398f0ca907518a6bc7f1"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_30_All-My-Nose-Today.mp3",
+    "size": 1184951,
+    "sha1": "1f45e3ee60b549d8934cbd7a5582bf4ce28d2966"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_31_If-You-Smell-Burning.mp3",
+    "size": 1122386,
+    "sha1": "eadd859617af1b791c8071693dfa42e011faf666"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_32_The-Problem-With-The-Problem.mp3",
+    "size": 881674,
+    "sha1": "e231ab3852b8a551014dfa29cea6e448ceaf1d0f"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_33_A-Whole-Different-Meaning-In-Jail.mp3",
+    "size": 1057671,
+    "sha1": "32daec33c3a3a812bbb53b7e862a0b9fc635d8a4"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_34_My-Favorite-Animal-Is-The-Scapegoat.mp3",
+    "size": 933737,
+    "sha1": "35dd96d03771bc3475dbf3e3105bfb45ca9584c4"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_35_I-Always-Have-Fun-When-Phosphorus-Is-Involved.mp3",
+    "size": 967275,
+    "sha1": "ef6a666d19f99fa386c08e5445a27e4b2c780492"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_36_Scared-In-Legoland.mp3",
+    "size": 956280,
+    "sha1": "9efcc747aad3d95f8cce83ad61fc2f3cbcc7603a"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_37_Baskets-Of-Chocolate.mp3",
+    "size": 915986,
+    "sha1": "3ab47881c6b7264cd371160db7be3b47561e0a76"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_38_That-Didnt-Sound-Right.mp3",
+    "size": 958588,
+    "sha1": "019f68077d9dc6e00ea8ac3167934d692c63a6ad"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_39_As-Long-As-Long-As-Long.mp3",
+    "size": 1177037,
+    "sha1": "6fc9fbab7594bc1b8cee17a29b08fe283d2d8536"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_40_When-Youre-Completely-Naked-Making-An-Odd-Moment.mp3",
+    "size": 1157671,
+    "sha1": "a4a60576bad8cb91b1ecdb7be3919d7c2b9787e8"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_41_The-Average-Male.mp3",
+    "size": 1041142,
+    "sha1": "34a1cf13e4826baa2c28937f2704ae4278c0ca88"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_42_Cant-Scratch-It.mp3",
+    "size": 1109926,
+    "sha1": "532e7a5ff47d6e83f3a2a65f92dbdab1d346915f"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_43_Its-Your-Fault-For-Confusing-Me.mp3",
+    "size": 1205054,
+    "sha1": "9df9a22bedc5c561a408bb2940a2d3753ddabddc"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_44_Someone-Who-Cares.mp3",
+    "size": 1060079,
+    "sha1": "ab1f616e32256f7b5f549e68a9d31a07153107dd"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_45_Why-People-With-Sisters-Cant-Say-Theyre-Hot.mp3",
+    "size": 1111010,
+    "sha1": "786bd336e10d2e620c744e24957a3eeb9e04713c"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_46_No-Strings-Attached.mp3",
+    "size": 1028665,
+    "sha1": "f5378ff39a4836d8614cac0fb1b1e8a9d7f451af"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_47_You-Can-Always-Tell-When.mp3",
+    "size": 1153950,
+    "sha1": "0e154142edc2cde12a7057075fa4d13a84c1d212"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_48_A-Dream-Of-Mine-I-Invented-This-Incredible.mp3",
+    "size": 1188672,
+    "sha1": "611ff716a1859be5f1df4e1660115941a5aa62a2"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_49_Anyone-Got-A-Toilet.mp3",
+    "size": 902977,
+    "sha1": "a5728a4c9ec352d2fc896ca13566b12c530b505b"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_50_A-Laptop-On-Her-Doggie-Style.mp3",
+    "size": 1128730,
+    "sha1": "bf5ffc7a31274a0e65925e2775fd79f73f6fa42c"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_51_Australian-Girls.mp3",
+    "size": 1145758,
+    "sha1": "0ba45cf060e59ff7355807ac9ba047213a4d6095"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_52_Night-Of-Drunken-Stupor.mp3",
+    "size": 924725,
+    "sha1": "bc0314fed930326c0e69d86038bac8bda665e0fd"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_53_Like-You-Could-Be.mp3",
+    "size": 1157543,
+    "sha1": "97dcdaf0f5098a99f64ce52c03f533f0618b4b4d"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_54_Overcharged-Today.mp3",
+    "size": 1173623,
+    "sha1": "40672d588bc4047dbd1bc5206a99e695dc63218f"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_55_See-That-Your-Utopia-Is-More-Of-A-Blackrose.mp3",
+    "size": 1107097,
+    "sha1": "413bc786880a053151c164fa6b6ae27f53d63f45"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_56_What-Was-God-Thinking-When-He-Made-My-Ass-Sweat.mp3",
+    "size": 1086798,
+    "sha1": "840b743de995fa9586f313e69b4c5a8976051524"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_57_I-Had-This-Really-Weird-Dream.mp3",
+    "size": 1322555,
+    "sha1": "cf7c3a8da8ab453ee00fee74710f323c970656ea"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_58_The-Brain-That-Way.mp3",
+    "size": 1154832,
+    "sha1": "9727ee2dfb5f1cdd0bea3b8f2bb3591916020a79"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_59_An-Infinite-Number-Of-Monkeys.mp3",
+    "size": 1261931,
+    "sha1": "01b82ce712130c8fefda209173d7a2d2aa652df7"
+   },
+   {
+    "item": "wh289",
+    "name": "wh289_60_Problem-With-The-Truth.mp3",
+    "size": 1077892,
+    "sha1": "524d7414823fdf63b123effbbfe511f344e43954"
+   }
+  ]
+ },
+ {
+  "release": "acad6d5c-6b8f-4f8e-bd8d-87bfe608a47b",
+  "artist": "Hatemagick",
+  "title": "Hellfire EBM",
+  "date": "2011-05-20",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-091544"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 21259471,
+  "files": [
+   {
+    "item": "jamendo-091544",
+    "name": "01.mp3",
+    "size": 6359108,
+    "sha1": "8b76df9913e8ed845d2b719dda3fa3b894952461"
+   },
+   {
+    "item": "jamendo-091544",
+    "name": "02.mp3",
+    "size": 4510729,
+    "sha1": "d2d67d04715eb167ebc174010404abfeb0136165"
+   },
+   {
+    "item": "jamendo-091544",
+    "name": "03.mp3",
+    "size": 4138757,
+    "sha1": "cfc5ecc9609e042ed4123a1c2950bbf4833e1ca5"
+   },
+   {
+    "item": "jamendo-091544",
+    "name": "04.mp3",
+    "size": 6250877,
+    "sha1": "b16034c9fe5e6334af54aebe80cd8287c6c56f62"
+   }
+  ]
+ },
+ {
+  "release": "ddf65a14-ab18-49dc-9e6d-eeca8e34d7e9",
+  "artist": "Hua!",
+  "title": "Le Carrot",
+  "date": "2007",
+  "country": "XW",
+  "type": "EP",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 8,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/alafree008"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 14959028,
+  "files": [
+   {
+    "item": "alafree008",
+    "name": "01_Rayas_Rayas_Momen.mp3",
+    "size": 1922368,
+    "sha1": "673592474599ff7605cd38c02097bbb90fbedccf"
+   },
+   {
+    "item": "alafree008",
+    "name": "02_Mi_Pluma_Negra_Punto_Fino.mp3",
+    "size": 1290422,
+    "sha1": "d641f1cfadb82a1c8f1eda3754b681b39bd067f6"
+   },
+   {
+    "item": "alafree008",
+    "name": "03_What.the.fuck.mp3",
+    "size": 1372747,
+    "sha1": "45257c6cde11e06dc6d1130fa1f221bcfcc4ca8e"
+   },
+   {
+    "item": "alafree008",
+    "name": "04_Con_C.mp3",
+    "size": 1592168,
+    "sha1": "af3eab1ba335f0e80883e1ace2085d2a5bee332e"
+   },
+   {
+    "item": "alafree008",
+    "name": "05_Le_Carrot.mp3",
+    "size": 2563509,
+    "sha1": "62924ac7158c31f5daced1a66cf1c2f9bbe630bc"
+   },
+   {
+    "item": "alafree008",
+    "name": "06_Noahs_Ark.mp3",
+    "size": 834413,
+    "sha1": "0ce8d89a9eff688e2352d879c4399da14d87391c"
+   },
+   {
+    "item": "alafree008",
+    "name": "07_What.the.fuck_Uessix_Remels.mp3",
+    "size": 2753673,
+    "sha1": "e15b0f93f708ec93895ec84f25b2c60142760461"
+   },
+   {
+    "item": "alafree008",
+    "name": "08_Mi_Pluma_Negra_Punto_Fino_Oink_Oink_Remix.mp3",
+    "size": 2629728,
+    "sha1": "4213dc04dae219d8fdb0c205eb2fb04396a7e748"
+   }
+  ]
+ },
+ {
+  "release": "c96cf646-b33f-4fea-8727-3ef00c7e870a",
+  "artist": "Hydra feat. Stereorent",
+  "title": "Improvisions",
+  "date": "2016",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 6,
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "source": [
+   "https://archive.org/details/hr090"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": false,
+  "size": 43788288,
+  "files": [
+   {
+    "item": "hr090",
+    "name": "hr090_improvisions_01_on.mp3",
+    "size": 4599296,
+    "sha1": "677bf4fadcab85587b8210a5be2eef459e8b3b0b"
+   },
+   {
+    "item": "hr090",
+    "name": "hr090_improvisions_02_ion.mp3",
+    "size": 4369408,
+    "sha1": "d05cd1e5d894c5c58b5d0f136136c692937489ba"
+   },
+   {
+    "item": "hr090",
+    "name": "hr090_improvisions_03_sion.mp3",
+    "size": 4877312,
+    "sha1": "4d66ba8ea2f250271533b0c3c43ca57cd6d2839b"
+   },
+   {
+    "item": "hr090",
+    "name": "hr090_improvisions_04_visions.mp3",
+    "size": 4025856,
+    "sha1": "893f88c39a787051ca39fd36b57c409688b14e1d"
+   },
+   {
+    "item": "hr090",
+    "name": "hr090_improvisions_05_provisions.mp3",
+    "size": 5353472,
+    "sha1": "198436216cdb8981c68992376bae83b9096cd083"
+   },
+   {
+    "item": "hr090",
+    "name": "hr090_improvisions_06_improvisions.mp3",
+    "size": 20562944,
+    "sha1": "58952f5b36e416e460758b9e4daff87555859666"
+   }
+  ]
+ },
+ {
+  "release": "af2f55a3-76ea-4e82-8f35-c8bfec3853b4",
+  "artist": "I Kong",
+  "title": "The Forgotten Man",
+  "date": "2009-07-09",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 18,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-048460"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 92836503,
+  "files": [
+   {
+    "item": "jamendo-048460",
+    "name": "01.mp3",
+    "size": 3188281,
+    "sha1": "eddf5136ef4cd9a1d5ddfc819a379c0c37b95dbc"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "02.mp3",
+    "size": 6789341,
+    "sha1": "0a6061bdca5e732c80868c18f7c60a06495b1cf4"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "03.mp3",
+    "size": 5998912,
+    "sha1": "e4428815e8df8f8b490b03f26c9f94779a907acb"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "04.mp3",
+    "size": 4105465,
+    "sha1": "0d79818337b86754d2db42e1ff9d9bdf5b0f655d"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "05.mp3",
+    "size": 5442577,
+    "sha1": "6158d097792edf240803e0a2eb289e85b989814c"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "06.mp3",
+    "size": 5706089,
+    "sha1": "44da5bd49ad8c15683de0cf9f6531d22fd0efef7"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "07.mp3",
+    "size": 5456415,
+    "sha1": "f922d95d602c43a6182a2844d36d86606b4bf253"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "08.mp3",
+    "size": 5290567,
+    "sha1": "adb317e3ae09c45b9e90f73221d763b1d2578629"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "09.mp3",
+    "size": 6493670,
+    "sha1": "1d6c95059ebc43da5acfb4277c16d6c87a8d756f"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "10.mp3",
+    "size": 4460187,
+    "sha1": "d4b9527b8a0e530d0f39cb417c2149d39781cfc3"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "11.mp3",
+    "size": 5324262,
+    "sha1": "34bb3a0ae1080633be79aa77cd7d52e7d16f627e"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "12.mp3",
+    "size": 6493713,
+    "sha1": "c95572dccba5172addcd2f2f812ac7a6e4129219"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "13.mp3",
+    "size": 5306628,
+    "sha1": "305979cc62f9ad1a74b763a1ba08177867ae434d"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "14.mp3",
+    "size": 4286464,
+    "sha1": "aacf0361428512c92b3ef147e9b6a7c36335d146"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "15.mp3",
+    "size": 5173822,
+    "sha1": "c5028fa15eb46f13109f4f6b4637f2aff3ee3a9d"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "16.mp3",
+    "size": 4831006,
+    "sha1": "7f96dd5194b2ccc8bac9001388c99aa43e6487fb"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "17.mp3",
+    "size": 4642161,
+    "sha1": "f66432264ca2cb5f1753a4c614c3865422f4ad30"
+   },
+   {
+    "item": "jamendo-048460",
+    "name": "18.mp3",
+    "size": 3846943,
+    "sha1": "add6dd46ec7a1e5f4a37036c177d0f39411a23c3"
+   }
+  ]
+ },
+ {
+  "release": "7a20fa7f-c62d-4413-ae3c-439548f16c24",
+  "artist": "INM.IN",
+  "title": "INM.IN",
+  "date": "2014-02-16",
+  "country": "XW",
+  "type": "EP",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/NRK016"
+  ],
+  "format": "FLAC 24-bit",
+  "archive_format": "24bit Flac",
+  "from_upload": true,
+  "size": 184669175,
+  "files": [
+   {
+    "item": "NRK016",
+    "name": "01 You will hate it.flac",
+    "size": 40129999,
+    "sha1": "f692415e707fa486d9e07a0d4de9876cbd46d4e9"
+   },
+   {
+    "item": "NRK016",
+    "name": "02 Thgyuor.flac",
+    "size": 47403458,
+    "sha1": "8fc3c2be094a644a91d6fb6c3343bb50229a4b56"
+   },
+   {
+    "item": "NRK016",
+    "name": "03 Not black metal.flac",
+    "size": 48611702,
+    "sha1": "9b985cdc85589475216b18f3fe22d66abe90ceb8"
+   },
+   {
+    "item": "NRK016",
+    "name": "04 Noisy shit.flac",
+    "size": 48524016,
+    "sha1": "fd3be65c8958791edda5f72b89dd168152767949"
+   }
+  ]
+ },
+ {
+  "release": "8095104c-24a1-4d5d-8b7f-f0d3def72393",
+  "artist": "Ivan der Dreckige",
+  "title": "Ivan der Bauernwalzerkönig",
+  "date": "2005-10-29",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 11,
+  "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
+  "source": [
+   "https://archive.org/details/zufall008"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 58002591,
+  "files": [
+   {
+    "item": "zufall008",
+    "name": "01-ivan_der_dreckige-ivan_der_anfaenger.mp3",
+    "size": 2307428,
+    "sha1": "afa200aceb459214b712de8d4feb5dab2e28037c"
+   },
+   {
+    "item": "zufall008",
+    "name": "02-ivan_der_dreckige-death_in_the_cucumber_jar.mp3",
+    "size": 6133009,
+    "sha1": "b175bf5595bbb587f324f8e80b410416ca101efb"
+   },
+   {
+    "item": "zufall008",
+    "name": "03-ivan_der_dreckige-wolfgang_schuessel.mp3",
+    "size": 4285420,
+    "sha1": "0f615947de81379436fa9f9e103f4b831c9975d9"
+   },
+   {
+    "item": "zufall008",
+    "name": "04-ivan_der_dreckige-eigene_paradeiser.mp3",
+    "size": 4778821,
+    "sha1": "cf5d7ad718ee92f4726d84d7d993be5267708957"
+   },
+   {
+    "item": "zufall008",
+    "name": "05-ivan_der_dreckige-stuck_inside_a_mobile_phone_box.mp3",
+    "size": 8936679,
+    "sha1": "e5661a6210cb1b20c8dde65164fa10f99a701dcd"
+   },
+   {
+    "item": "zufall008",
+    "name": "06-ivan_der_dreckige-ivan_der_bauernwalzerkoenig.mp3",
+    "size": 2812114,
+    "sha1": "be797834fdf8bf4cc21680df681efcc68f8a69cf"
+   },
+   {
+    "item": "zufall008",
+    "name": "07-ivan_der_dreckige-der_kleine_genetische_defekt.mp3",
+    "size": 8768660,
+    "sha1": "899a4ba34eadc51e04f9663391bd0866853ba1cd"
+   },
+   {
+    "item": "zufall008",
+    "name": "08-ivan_der_dreckige-hocknstad.mp3",
+    "size": 7171846,
+    "sha1": "450324d7358649470b2b76a4f39ead87e144a909"
+   },
+   {
+    "item": "zufall008",
+    "name": "09-ivan_der_dreckige-mag_orsch.mp3",
+    "size": 6099154,
+    "sha1": "8e0953998188373560d4fc432fe03ce4a7da6981"
+   },
+   {
+    "item": "zufall008",
+    "name": "10-ivan_der_dreckige-die_konstruktion_des_ferdinand.mp3",
+    "size": 5899788,
+    "sha1": "7268ac2b3ae328771add8eb8201564b7ce3064e8"
+   },
+   {
+    "item": "zufall008",
+    "name": "11-ivan_der_dreckige-ivan_der_vollendete.mp3",
+    "size": 809672,
+    "sha1": "7eacf2cda9ed872e74c949b7c0fbb9c15677575e"
+   }
+  ]
+ },
+ {
+  "release": "1ed121c5-42e0-4f0c-b26b-4aa6cc8600ed",
+  "artist": "Joanne Gabriel",
+  "title": "Almighty",
+  "date": "2010-08-04",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 10,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/JoanneGabriel-Almightymt025"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 126256632,
+  "files": [
+   {
+    "item": "JoanneGabriel-Almightymt025",
+    "name": "01_The_Planet.mp3",
+    "size": 11786273,
+    "sha1": "99d5086653fd5bc15304fef7375f0d808ce5afce"
+   },
+   {
+    "item": "JoanneGabriel-Almightymt025",
+    "name": "02_The_Machine.mp3",
+    "size": 11708961,
+    "sha1": "439758998e8efbdaf1f5d7360fec5ec4ec4b37ab"
+   },
+   {
+    "item": "JoanneGabriel-Almightymt025",
+    "name": "03_Air.mp3",
+    "size": 15595071,
+    "sha1": "a68c66861875dd168b8331ca408c5e5b9280ca6c"
+   },
+   {
+    "item": "JoanneGabriel-Almightymt025",
+    "name": "04_Water.mp3",
+    "size": 11187065,
+    "sha1": "0b1f0726d18cfc76a28a92164fc9caea75d46582"
+   },
+   {
+    "item": "JoanneGabriel-Almightymt025",
+    "name": "05_Life.mp3",
+    "size": 8332182,
+    "sha1": "13b8da706663b2f4f26593325de5dd7d954e8d1a"
+   },
+   {
+    "item": "JoanneGabriel-Almightymt025",
+    "name": "06_Architecture.mp3",
+    "size": 11575027,
+    "sha1": "3e9bb29cfaf87511d12505e20b0713469ee39d65"
+   },
+   {
+    "item": "JoanneGabriel-Almightymt025",
+    "name": "07_Hopeless_Humankind.mp3",
+    "size": 8806810,
+    "sha1": "aa280dff2e6b8c102c5666ec4d75c6345acecca1"
+   },
+   {
+    "item": "JoanneGabriel-Almightymt025",
+    "name": "08_The_Human_Brain.mp3",
+    "size": 25099034,
+    "sha1": "b4a5632749fd09fdeeec9b12c09ba9112461fd25"
+   },
+   {
+    "item": "JoanneGabriel-Almightymt025",
+    "name": "09_The_Natives.mp3",
+    "size": 7994620,
+    "sha1": "eefaeed6d35dfe62235d0ea5048c5943efc3e424"
+   },
+   {
+    "item": "JoanneGabriel-Almightymt025",
+    "name": "10_Departure.mp3",
+    "size": 14171589,
+    "sha1": "da1f619a082a7b6e60c4ddbe257ba68c05546d57"
+   }
+  ]
+ },
+ {
+  "release": "3c53507c-8a62-4c00-933f-d5bfda475b02",
+  "artist": "Johann Sebastian Bach; Kimiko Ishizaka",
+  "title": "Open Goldberg Variations",
+  "date": "2012-05-28",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 32,
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "source": [
+   "https://archive.org/details/The_Open_Goldberg_Variations-11823"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 132411605,
+  "files": [
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_01_-_Aria.mp3",
+    "size": 7847216,
+    "sha1": "a011d054607516f1e2f9fb2e61346486e013f663"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_02_-_Variatio_1_a_1_Clav.mp3",
+    "size": 3329885,
+    "sha1": "e82af8a92f66f97e0c7a287133d8b2a8727e363f"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_03_-_Variatio_2_a_1_Clav.mp3",
+    "size": 3258919,
+    "sha1": "ab16eb83dfb171694d613ff97a4674f8c8fdad9b"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_04_-_Variatio_3_a_1_Clav_Canone_allUnisuono.mp3",
+    "size": 3189483,
+    "sha1": "480a1a84be735061cb9a4b13d408988e61748705"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_05_-_Variatio_4_a_1_Clav.mp3",
+    "size": 1925171,
+    "sha1": "803b27d12b923d3c4648460a1892177b639a4911"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_06_-_Variatio_5_a_1_ovvero_2_Clav.mp3",
+    "size": 2667831,
+    "sha1": "80b317e5fe978d863d05b6d5e390622d1f017626"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_07_-_Variatio_6_a_1_Clav_Canone_alla_Seconda.mp3",
+    "size": 2529144,
+    "sha1": "655fa15f5c67275d52871573f6131228e204deab"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_08_-_Variatio_7_a_1_ovvero_2_Clav.mp3",
+    "size": 3490627,
+    "sha1": "352be7f09ad707dac16e3a4412b020901825cea0"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_09_-_Variatio_8_a_2_Clav.mp3",
+    "size": 3371887,
+    "sha1": "5114f76a6c93c7df064a1fb2f7e9e928d6488341"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_10_-_Variatio_9_a_1_Clav_Canone_alla_Terza.mp3",
+    "size": 3323479,
+    "sha1": "707cdf4ab5fa35fdc3ecb72e12bd0bcc6ec107c8"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_11_-_Variatio_10_a_1_Clav_Fughetta.mp3",
+    "size": 2889335,
+    "sha1": "3c9ac91abc91257dd20eeedd5597954085e314a4"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_12_-_Variatio_11_a_2_Clav.mp3",
+    "size": 3493293,
+    "sha1": "f49286fe0733c14b7c16ba743d8e7b6c42950e5b"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_13_-_Variatio_12_Canone_alla_Quarta.mp3",
+    "size": 3780869,
+    "sha1": "7cf454d90ef1a1d91f3b09bee1e9a32e2af5b4b7"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_14_-_Variatio_13_a_2_Clav.mp3",
+    "size": 6639088,
+    "sha1": "2dbfae34f9ec2ceb122ee453500f85c0fc3b3c73"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_15_-_Variatio_14_a_2_Clav.mp3",
+    "size": 3807321,
+    "sha1": "2ca84ede3a22267334b076d1ff2a4354feaede7c"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_16_-_Variatio_15_a_1_Clav_Canone_alla_Quinta.mp3",
+    "size": 7106928,
+    "sha1": "de96533886b8c1c92d2ddb8ba347b60e2f1f155d"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_17_-_Variatio_16_a_1_Clav_Ouverture.mp3",
+    "size": 5218468,
+    "sha1": "80fa0b44b20c271e7386e44cb0c8af54db407035"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_18_-_Variatio_17_a_2_Clav.mp3",
+    "size": 2975205,
+    "sha1": "e5c0949d8c70f955c73205e16d7dfd79e4c116c4"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_19_-_Variatio_18_a_1_Clav_Canone_alla_Sexta.mp3",
+    "size": 2823462,
+    "sha1": "61da9a87b96c84743ebe1af03592d3a5ce5c6e1d"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_20_-_Variatio_19_a_1_Clav.mp3",
+    "size": 2227029,
+    "sha1": "eab853b0ad67e46112c0745755e859d748443b00"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_21_-_Variatio_20_a_2_Clav.mp3",
+    "size": 3515661,
+    "sha1": "1829e2fba1e4000b7638c9bc6b435d806c5a1ed6"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_22_-_Variatio_21_Canone_alla_Settima.mp3",
+    "size": 6015592,
+    "sha1": "f7c40b251281fb81197b7f1f5e0f5f70567d2217"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_23_-_Variatio_22_a_1_Clav.mp3",
+    "size": 2475703,
+    "sha1": "30ff4a70403baee36900cf80dd188ec0f1bd3673"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_24_-_Variatio_23_a_2_Clav.mp3",
+    "size": 3881665,
+    "sha1": "8fdfe2a4108a4f7e6833ffd51a5549a8415ec61f"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_25_-_Variatio_24_a_1_Clav_Canone_allOttava.mp3",
+    "size": 4372683,
+    "sha1": "85328b7b354d0f8ded514600d31536a93cb3d8f4"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_26_-_Variatio_25_a_2_Clav.mp3",
+    "size": 14526729,
+    "sha1": "523950762ef486891b2f7cf070897ce09b270451"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_27_-_Variatio_26_a_2_Clav.mp3",
+    "size": 3430118,
+    "sha1": "1d73c5e07816ba7a376a6818393a6edb3d00d8ef"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_28_-_Variatio_27_a_2_Clav_Canone_alla_Nona.mp3",
+    "size": 3032963,
+    "sha1": "8c8539d816adb2f309f4f2ede144ddeeb53ab9e9"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_29_-_Variatio_28_a_2_Clav.mp3",
+    "size": 3944741,
+    "sha1": "2b612a34e0f81ac013592fabd82778ccafbc3ec9"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_30_-_Variatio_29_a_1_ovvero_2_Clav.mp3",
+    "size": 3541686,
+    "sha1": "4025e130c37f2e5e50f269eb5f14af83b2a8cbc4"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_31_-_Variatio_30_a_1_Clav_Quodlibet.mp3",
+    "size": 3333497,
+    "sha1": "79493fe4781dd108d41bb670ec2babd76da074e8"
+   },
+   {
+    "item": "The_Open_Goldberg_Variations-11823",
+    "name": "Kimiko_Ishizaka_-_32_-_Aria_da_Capo__Fine.mp3",
+    "size": 4445927,
+    "sha1": "f2eb2f433c130e206c087fa6f5e10802e267ed4a"
+   }
+  ]
+ },
+ {
+  "release": "f47cd8b8-61f4-4f08-9e17-d3d8c6adc376",
+  "artist": "John Holowach",
+  "title": "A Basement Of Broken Dreams",
+  "date": "2005-01-03",
+  "country": null,
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 15,
+  "licence": "http://creativecommons.org/licenses/by-sa/2.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/2.0/",
+  "source": [
+   "https://archive.org/details/A_Basement_Of_Broken_Dreams"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 80551936,
+  "files": [
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_01_-_Hello_World.mp3",
+    "size": 1042432,
+    "sha1": "ff9215826e5179260b81803a5a94eeb4d047784c"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_02_-_Aeterno.mp3",
+    "size": 5425152,
+    "sha1": "abbd8bfb371c0b96edeb4e305938c24586ad9345"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_03_-_Harlem_Byzantine_Part_1.mp3",
+    "size": 3602432,
+    "sha1": "64160b2d57b9830ec292d9b395d00ed87b35a838"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_04_-_My_Piano_Sings_Part_3.mp3",
+    "size": 3057664,
+    "sha1": "0f488548af5d0abb7db8d9a1d29220075b8ea221"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_05_-_Something_That_Happened_feat_Hades_and_Harold_J_Johnson.mp3",
+    "size": 6266880,
+    "sha1": "624565a66d26e6c6132448b9595022b0a24f5129"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_06_-_Mary_Janes_Addiction_feat_Kid_Cholera.mp3",
+    "size": 6932480,
+    "sha1": "1af017e40fe5abb7dfba9b12d3e3fc26c5aad7e0"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_07_-_Blue_Dreams.mp3",
+    "size": 5994496,
+    "sha1": "03a2fb81873d57a6e7881a913b9a7d78ffaa0305"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_08_-_Trip_to_Bermuda_feat_Alien_Tempo_Experiment_13.mp3",
+    "size": 6443008,
+    "sha1": "27447b0c201233e6520563c272093c42435d835c"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_09_-_Death_March.mp3",
+    "size": 7458816,
+    "sha1": "eb8eba2b28f15879997a4435f0d33158525960b7"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_10_-_Shadows_In_My_Mind.mp3",
+    "size": 5945344,
+    "sha1": "4839c4b156bd24941782018e875e832a39643ed5"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_11_-_Harlem_Byzantine_Part_2.mp3",
+    "size": 5421056,
+    "sha1": "879c987736aae1c7e11ec4f13cf88e71e599f1a0"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_12_-_The_End.mp3",
+    "size": 3549184,
+    "sha1": "ca314da6f1a6c955aa4235bbb6aacfbd22b9c71e"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_13_-_Dark_Heart_feat_Colin_Mutchler_and_rjmarshall.mp3",
+    "size": 8159232,
+    "sha1": "f484362155b9bbd6f12bc5ff6088da5c69f831ab"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_14_-_Serenade_For_Marlah.mp3",
+    "size": 5492736,
+    "sha1": "49519605148799e26cfd097697dcda48be2af504"
+   },
+   {
+    "item": "A_Basement_Of_Broken_Dreams",
+    "name": "John_Holowach_-_15_-_The_Big_Finale_John_Holowach_vs_rjmarshall.mp3",
+    "size": 5761024,
+    "sha1": "70e36eb86b37cb9ce23d7bb342e5b5d608cba840"
+   }
+  ]
+ },
+ {
+  "release": "6277b039-ccdb-45bf-852c-9243f92ca910",
+  "artist": "Josh Woodward",
+  "title": "The Shade from Our Trees",
+  "date": "2019-06-05",
+  "country": null,
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 12,
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/JoshWoodward-TheShadeFromOurTrees"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 117036162,
+  "files": [
+   {
+    "item": "JoshWoodward-TheShadeFromOurTrees",
+    "name": "JoshWoodward-TheShadeFromOurTrees-01-HereLies.mp3",
+    "size": 8718910,
+    "sha1": "8895fb573fb56a70cbc1040cf526de9e33beb23e"
+   },
+   {
+    "item": "JoshWoodward-TheShadeFromOurTrees",
+    "name": "JoshWoodward-TheShadeFromOurTrees-02-HalfLife.mp3",
+    "size": 10784673,
+    "sha1": "8dc22ab9d0fff17fc3a51e215d8fb80e4c48f67e"
+   },
+   {
+    "item": "JoshWoodward-TheShadeFromOurTrees",
+    "name": "JoshWoodward-TheShadeFromOurTrees-03-Bully.mp3",
+    "size": 9874559,
+    "sha1": "fa7dd6dba337fe58e2a2ddf0498ab7bd5da24038"
+   },
+   {
+    "item": "JoshWoodward-TheShadeFromOurTrees",
+    "name": "JoshWoodward-TheShadeFromOurTrees-04-SameBoat.mp3",
+    "size": 8189146,
+    "sha1": "d19e019bb4f2756ae344414f2e42f97b1f2e5b91"
+   },
+   {
+    "item": "JoshWoodward-TheShadeFromOurTrees",
+    "name": "JoshWoodward-TheShadeFromOurTrees-05-FlickeringFlame.mp3",
+    "size": 12731332,
+    "sha1": "f5b44451313ac74ff808f6d928ad2b33948fc5cc"
+   },
+   {
+    "item": "JoshWoodward-TheShadeFromOurTrees",
+    "name": "JoshWoodward-TheShadeFromOurTrees-06-AsIAm.mp3",
+    "size": 8994759,
+    "sha1": "9f66d78e0c0fb445c6728ad774b0ddf6f5637822"
+   },
+   {
+    "item": "JoshWoodward-TheShadeFromOurTrees",
+    "name": "JoshWoodward-TheShadeFromOurTrees-07-TheRivalWithin.mp3",
+    "size": 11988409,
+    "sha1": "3f1908c80214730adaed5c852330490e5d24b3c8"
+   },
+   {
+    "item": "JoshWoodward-TheShadeFromOurTrees",
+    "name": "JoshWoodward-TheShadeFromOurTrees-08-Shade.mp3",
+    "size": 9185971,
+    "sha1": "6a5b3a4bdcefdc8baf160efe1cfcb926fae35d6a"
+   },
+   {
+    "item": "JoshWoodward-TheShadeFromOurTrees",
+    "name": "JoshWoodward-TheShadeFromOurTrees-09-BeyondTheSky.mp3",
+    "size": 9388699,
+    "sha1": "234a78f415ace1b2b2e8648db660869b8a8c1828"
+   },
+   {
+    "item": "JoshWoodward-TheShadeFromOurTrees",
+    "name": "JoshWoodward-TheShadeFromOurTrees-10-WithNoGoodbye.mp3",
+    "size": 8519346,
+    "sha1": "f4246732bff01d430bbb3b29822a20b4a48bce48"
+   },
+   {
+    "item": "JoshWoodward-TheShadeFromOurTrees",
+    "name": "JoshWoodward-TheShadeFromOurTrees-11-VanishingNote.mp3",
+    "size": 11877646,
+    "sha1": "3d52482660c93ca25ef4174c06172041b349c886"
+   },
+   {
+    "item": "JoshWoodward-TheShadeFromOurTrees",
+    "name": "JoshWoodward-TheShadeFromOurTrees-12-TheMaze.mp3",
+    "size": 6782712,
+    "sha1": "0f81e2d05254185ad51722bfe48697d9491bdff0"
+   }
+  ]
+ },
+ {
+  "release": "0ac0db9d-b66e-484c-afab-8df2d6a7152c",
+  "artist": "K.M.Krebs",
+  "title": "Fog Sequences",
+  "date": "2006-10-10",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 6,
+  "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
+  "source": [
+   "https://archive.org/details/Fog_Sequences"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 44945808,
+  "files": [
+   {
+    "item": "Fog_Sequences",
+    "name": "01_White_Leaves_I.mp3",
+    "size": 8584110,
+    "sha1": "fcc758485c56d6e38267f4a76febb7e4cdaf386c"
+   },
+   {
+    "item": "Fog_Sequences",
+    "name": "02_White_Leaves_II.mp3",
+    "size": 7017580,
+    "sha1": "457e7eba582085d6236b7fb9a6351d507746ab0b"
+   },
+   {
+    "item": "Fog_Sequences",
+    "name": "03_White_Leaves_III.mp3",
+    "size": 8155628,
+    "sha1": "6b361dd467d889450a68c59d344597115d8ef69e"
+   },
+   {
+    "item": "Fog_Sequences",
+    "name": "04_The_Distance_Between_I.mp3",
+    "size": 5106830,
+    "sha1": "93e815c47d137312b6e608b1a99678816f9105dd"
+   },
+   {
+    "item": "Fog_Sequences",
+    "name": "05_The_Distance_Between_II.mp3",
+    "size": 6309442,
+    "sha1": "6b483884bfa7c2e486c375ba44a4477845442b2d"
+   },
+   {
+    "item": "Fog_Sequences",
+    "name": "06_Autumn_Stars_Slightly_Brighter.mp3",
+    "size": 9772218,
+    "sha1": "063af4ad9ac02903163f3cad8cb1b95aa273f08d"
+   }
+  ]
+ },
+ {
+  "release": "c9f8a525-9fd7-48b7-84b4-b0c88ae773ff",
+  "artist": "K.M.Krebs",
+  "title": "The Jade Furnace I",
+  "date": "2006-05-29",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 20,
+  "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
+  "source": [
+   "https://archive.org/details/Jade_Furnace_I"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 70417121,
+  "files": [
+   {
+    "item": "Jade_Furnace_I",
+    "name": "01_Irtednes.mp3",
+    "size": 1570186,
+    "sha1": "2d2ee751039be1d6e7ead8c77e0f15f6732ed5a2"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "02_Ashi.mp3",
+    "size": 5163204,
+    "sha1": "bc6dcf937324a0e10469d75e18e741f13ca6ca75"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "03_Odic.mp3",
+    "size": 2907838,
+    "sha1": "05785e47a1a628dc2e3f96d8ea9709d11dad48e8"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "04_Ttlicastic.mp3",
+    "size": 4311454,
+    "sha1": "488f939b841204e038e541c021bd2b7edb6de686"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "05_Unscal.mp3",
+    "size": 4231747,
+    "sha1": "ab44d18b3382e2b4c30f3646707497fe722ac705"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "06_Lustal.mp3",
+    "size": 3225447,
+    "sha1": "0121d0fec32f7bc2e462f8248c70942ca7a46b5d"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "07_Hypole.mp3",
+    "size": 1665413,
+    "sha1": "f284605d49b23a358da03f67a140559603ba2dcf"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "08_Ofilatinte.mp3",
+    "size": 3679952,
+    "sha1": "79dc0c9e6df8675f5d79f4e2293d4120052d63ca"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "09_Occurainch.mp3",
+    "size": 3636808,
+    "sha1": "6b2e945afcfc3a0df88b9b0b4aaf6e148f3ec753"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "10_Psulty.mp3",
+    "size": 3790091,
+    "sha1": "2f015f0f3f8187f57b652bdb41b850d570cdacc8"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "11_Ewormens.mp3",
+    "size": 1693267,
+    "sha1": "d704b9480f95c8c031c67967de7536ede24b11c2"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "12_Pulsam.mp3",
+    "size": 3726089,
+    "sha1": "f6c2f6abf32e1971f33435160dc6896bb987fcfc"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "13_Psieldinal.mp3",
+    "size": 3941227,
+    "sha1": "a0f882d9e88bf6e449cfa315d650536bd5fbdc42"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "14_Younateles.mp3",
+    "size": 3833888,
+    "sha1": "acb90faea113787663b46a62750a023365af6c5d"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "15_Edgemerams.mp3",
+    "size": 3457011,
+    "sha1": "88c7c160378255937f5b1ea66be2288472c77997"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "16_Riveal.mp3",
+    "size": 5018882,
+    "sha1": "deb96082d9bd791a4173dca3189922048fd5349d"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "17_Ious.mp3",
+    "size": 3482126,
+    "sha1": "f5559a41279c1bdbde1bbf31a55d27afa4dd5e30"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "18_Amal.mp3",
+    "size": 2932820,
+    "sha1": "5e63e9f9440d62096438819948740613678f19b1"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "19_Irstruss.mp3",
+    "size": 2884203,
+    "sha1": "d89a602446b41c7197123f2dea8efb64101ee592"
+   },
+   {
+    "item": "Jade_Furnace_I",
+    "name": "20_Chisan.mp3",
+    "size": 5265468,
+    "sha1": "9d6f36a64b1cbbefa7ffb1d7b34f27c1ecd5d2d9"
+   }
+  ]
+ },
+ {
+  "release": "a1aa577f-54e2-48c1-9f8a-a2f29f1d37e3",
+  "artist": "Kellee Maize",
+  "title": "Age of Feminine",
+  "date": "2007-06-29",
+  "country": "US",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 11,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/Age_of_Feminine-13285"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 86964320,
+  "files": [
+   {
+    "item": "Age_of_Feminine-13285",
+    "name": "Kellee_Maize_-_01_-_Winding_Road.mp3",
+    "size": 5910662,
+    "sha1": "7c4daf552d8b33cb555d37ab0fa9a72873764b5c"
+   },
+   {
+    "item": "Age_of_Feminine-13285",
+    "name": "Kellee_Maize_-_02_-_Age_of_Feminine.mp3",
+    "size": 10683756,
+    "sha1": "a368517b1924919fad72af6bbed5344daa9e836c"
+   },
+   {
+    "item": "Age_of_Feminine-13285",
+    "name": "Kellee_Maize_-_03_-_Story_of_Me.mp3",
+    "size": 11835234,
+    "sha1": "24a676527f5f8cfdd55fa18abe1069df0386b26f"
+   },
+   {
+    "item": "Age_of_Feminine-13285",
+    "name": "Kellee_Maize_-_04_-_Yesterday.mp3",
+    "size": 7242907,
+    "sha1": "26d31f1ba8a12e110a605b7142609746e6cbdce9"
+   },
+   {
+    "item": "Age_of_Feminine-13285",
+    "name": "Kellee_Maize_-_05_-_Raja.mp3",
+    "size": 8185405,
+    "sha1": "72a242381f294093f8454503edf2274a5b376ab1"
+   },
+   {
+    "item": "Age_of_Feminine-13285",
+    "name": "Kellee_Maize_-_06_-_Please_Remember.mp3",
+    "size": 10149813,
+    "sha1": "ad46773cb57c8aa538bdd406e57fcfdad6305e29"
+   },
+   {
+    "item": "Age_of_Feminine-13285",
+    "name": "Kellee_Maize_-_07_-_Hawk.mp3",
+    "size": 2710140,
+    "sha1": "52c10770f7cc6667bc30ac56adf45f7c286864ac"
+   },
+   {
+    "item": "Age_of_Feminine-13285",
+    "name": "Kellee_Maize_-_08_-_Internal_Trouble.mp3",
+    "size": 14444344,
+    "sha1": "ae5597b7eafef492f53065bf193aaa7193b9305a"
+   },
+   {
+    "item": "Age_of_Feminine-13285",
+    "name": "Kellee_Maize_-_09_-_Marchin.mp3",
+    "size": 1996474,
+    "sha1": "4caa8b76393891205e3348df64758971a28762f0"
+   },
+   {
+    "item": "Age_of_Feminine-13285",
+    "name": "Kellee_Maize_-_10_-_Struggle.mp3",
+    "size": 11030662,
+    "sha1": "822ab4755c15974798896d246a7de45e6966cf13"
+   },
+   {
+    "item": "Age_of_Feminine-13285",
+    "name": "Kellee_Maize_-_11_-_412.mp3",
+    "size": 2774923,
+    "sha1": "7c360865aa690d5bb8b2465dda131cbeca70cc04"
+   }
+  ]
+ },
+ {
+  "release": "cd026d7c-e3af-4fe9-bd4d-1bf76e8d4e0c",
+  "artist": "Kotinäky",
+  "title": "Tulkoon omanlaisensa",
+  "date": "2010-08-06",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 9,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/Kotinky-TulkoonOmanlaisensamt026"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 81384288,
+  "files": [
+   {
+    "item": "Kotinky-TulkoonOmanlaisensamt026",
+    "name": "1_-_Tulkoon_I.mp3",
+    "size": 3779775,
+    "sha1": "d50f5cfe70246f9cce528531e616a42a37be9512"
+   },
+   {
+    "item": "Kotinky-TulkoonOmanlaisensamt026",
+    "name": "2_-_Tulkoon_II.mp3",
+    "size": 11768642,
+    "sha1": "29f2f734c30579ff377f90f232337a5b179532f5"
+   },
+   {
+    "item": "Kotinky-TulkoonOmanlaisensamt026",
+    "name": "3_-_Juhla_I.mp3",
+    "size": 5629881,
+    "sha1": "a317eb9c71fead9afe037a76a5b82ee75fb51518"
+   },
+   {
+    "item": "Kotinky-TulkoonOmanlaisensamt026",
+    "name": "4_-_Tulkoon_III.mp3",
+    "size": 13568389,
+    "sha1": "0c9c59177cd49bc0b108235084c8326c60ef562c"
+   },
+   {
+    "item": "Kotinky-TulkoonOmanlaisensamt026",
+    "name": "5_-_Tulkoon_IV.mp3",
+    "size": 5331427,
+    "sha1": "9afb49014cd67432a10ea88f38624c945af12063"
+   },
+   {
+    "item": "Kotinky-TulkoonOmanlaisensamt026",
+    "name": "6_-_Tulkoon_V.mp3",
+    "size": 16423568,
+    "sha1": "644b709cccb62f4243781a47c02c665a33b65d99"
+   },
+   {
+    "item": "Kotinky-TulkoonOmanlaisensamt026",
+    "name": "7_-_Juhla_II.mp3",
+    "size": 5620661,
+    "sha1": "47c1fffa0228ee2cbaab01d312cfe9f120db1c0c"
+   },
+   {
+    "item": "Kotinky-TulkoonOmanlaisensamt026",
+    "name": "8_-_Tulkoon_VI.mp3",
+    "size": 11674465,
+    "sha1": "5f4b97c182f242b444716e2fcda06f855d6285eb"
+   },
+   {
+    "item": "Kotinky-TulkoonOmanlaisensamt026",
+    "name": "9_-_Tulkoon_VII.mp3",
+    "size": 7587480,
+    "sha1": "f89ce7314fe805359d2b4182eafd13f41656db64"
+   }
+  ]
+ },
+ {
+  "release": "3acce980-fcd1-4a1f-9b65-bdc3a2082ea0",
+  "artist": "KraftiM",
+  "title": "etSitara",
+  "date": "2007-11-06",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 11,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/mt013"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 74510336,
+  "files": [
+   {
+    "item": "mt013",
+    "name": "01_-_Solyuga.mp3",
+    "size": 6946816,
+    "sha1": "4b3c3500bdf6f43fe8a05969f0238ed9bba98745"
+   },
+   {
+    "item": "mt013",
+    "name": "02_-_mRat.mp3",
+    "size": 12926976,
+    "sha1": "face4e2b2716cbac1b01ac8cf573928e16f77e15"
+   },
+   {
+    "item": "mt013",
+    "name": "03_-_Hamagito.mp3",
+    "size": 8273920,
+    "sha1": "fc53685f001740614265c8a20b2ad39cb41da14f"
+   },
+   {
+    "item": "mt013",
+    "name": "04_-_StaRiverSun.mp3",
+    "size": 8312832,
+    "sha1": "40e06fa6352ba07f0737019ab3650d760c4ee26e"
+   },
+   {
+    "item": "mt013",
+    "name": "05_-_kRaga_Intro.mp3",
+    "size": 2312192,
+    "sha1": "d410506ffc84c7d7bc493517425012aeb2512d7c"
+   },
+   {
+    "item": "mt013",
+    "name": "06_-_kRaga_1.mp3",
+    "size": 3835904,
+    "sha1": "f31b22e90c312ecdfbccd662e5c9badc5bb305a9"
+   },
+   {
+    "item": "mt013",
+    "name": "07_-_kRaga_2.mp3",
+    "size": 7034880,
+    "sha1": "ecd9dfa18bc7c8ce37954a35b3366498c6c138e0"
+   },
+   {
+    "item": "mt013",
+    "name": "08_-_kRaga_3.mp3",
+    "size": 7667712,
+    "sha1": "a7c48c8febb337ad4f8965789598720aa2465910"
+   },
+   {
+    "item": "mt013",
+    "name": "09_-_kRaga_4.mp3",
+    "size": 9144320,
+    "sha1": "50fd96404306e375c98dba4e253e3f06096d4327"
+   },
+   {
+    "item": "mt013",
+    "name": "10_-_kRaga_5.mp3",
+    "size": 6213632,
+    "sha1": "d8156f0db9d2a264a2a7ddbd5b7fd109d54426f6"
+   },
+   {
+    "item": "mt013",
+    "name": "10_-_kRaga_Outro.mp3",
+    "size": 1841152,
+    "sha1": "aee3e153d90867cc7e92f43cc95f3007197cd476"
+   }
+  ]
+ },
+ {
+  "release": "0d989a16-97fb-4fa5-9d41-0cd11e9307db",
+  "artist": "KraftiM",
+  "title": "FraxurY",
+  "date": "2008-10-21",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 6,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/mt020"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 85413700,
+  "files": [
+   {
+    "item": "mt020",
+    "name": "01_-_Amli.mp3",
+    "size": 11025026,
+    "sha1": "1ac1d99c4291531db2f35930ca822305b3ce80b9"
+   },
+   {
+    "item": "mt020",
+    "name": "02_-_Tulo.mp3",
+    "size": 13759728,
+    "sha1": "3bd346b9064c0aa8cd993c9130dd13c3b7f4080c"
+   },
+   {
+    "item": "mt020",
+    "name": "03_-_Isev.mp3",
+    "size": 16603224,
+    "sha1": "f1082ff24a777e7f4e392738c4f5bfa0ecba22c7"
+   },
+   {
+    "item": "mt020",
+    "name": "04_-_Seim.mp3",
+    "size": 13012719,
+    "sha1": "07cda4faa434769b18f619c2fce813b1e5ff5326"
+   },
+   {
+    "item": "mt020",
+    "name": "05_-_Ilut.mp3",
+    "size": 12707227,
+    "sha1": "6c15b3990282ee13a30bfeeb306ba9b29fb47019"
+   },
+   {
+    "item": "mt020",
+    "name": "06_-_Aam.mp3",
+    "size": 18305776,
+    "sha1": "99dff661fc38c23ad66224e05394977b248c1f76"
+   }
+  ]
+ },
+ {
+  "release": "45375198-a850-4765-800a-9992f3b8829a",
+  "artist": "Lalo",
+  "title": ".geom",
+  "date": "2008-09-10",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 5,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-025159"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 36314086,
+  "files": [
+   {
+    "item": "jamendo-025159",
+    "name": "01.mp3",
+    "size": 11465257,
+    "sha1": "0caba08f9be9cc6ce65540346f1c2926b3632aae"
+   },
+   {
+    "item": "jamendo-025159",
+    "name": "02.mp3",
+    "size": 4844132,
+    "sha1": "5e199dd57ffae7e6cf33cd476a2b7c7b75ce610e"
+   },
+   {
+    "item": "jamendo-025159",
+    "name": "03.mp3",
+    "size": 5273576,
+    "sha1": "f5d89ae297aa29d0ec4739147c98d9b72e0a8221"
+   },
+   {
+    "item": "jamendo-025159",
+    "name": "04.mp3",
+    "size": 5830947,
+    "sha1": "fb7076ffed277245bae80d015e87c7ce23a319ae"
+   },
+   {
+    "item": "jamendo-025159",
+    "name": "05.mp3",
+    "size": 8900174,
+    "sha1": "6f3416106534295c6d3a5957dc297c85d2a219b3"
+   }
+  ]
+ },
+ {
+  "release": "dd20c65e-b966-4a33-9617-58873f42a800",
+  "artist": "Logical Disorder",
+  "title": "Violent Playground",
+  "date": "2010-01-31",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 6,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/Logical_Disorder_-_Violent_Playground.flac"
+  ],
+  "format": "FLAC",
+  "archive_format": "Flac",
+  "from_upload": true,
+  "size": 166109432,
+  "files": [
+   {
+    "item": "Logical_Disorder_-_Violent_Playground.flac",
+    "name": "brhnet08_01_Logical_Disorder_-_Ghost_planet.flac",
+    "size": 33760191,
+    "sha1": "1090334405b660ff07a0b9a879b7f91105b2de9e"
+   },
+   {
+    "item": "Logical_Disorder_-_Violent_Playground.flac",
+    "name": "brhnet08_02_Logical_Disorder_-_Secret_society.flac",
+    "size": 35683545,
+    "sha1": "163ce66a24739bc02e4d5db2ca8cf865d038d5ff"
+   },
+   {
+    "item": "Logical_Disorder_-_Violent_Playground.flac",
+    "name": "brhnet08_03_Logical_Disorder_-_Wheres_the_TV.flac",
+    "size": 27254030,
+    "sha1": "50bad2f3e8ff2a3abd5cc073a2df58526325e595"
+   },
+   {
+    "item": "Logical_Disorder_-_Violent_Playground.flac",
+    "name": "brhnet08_04_Logical_Disorder_-_Violent_playground.flac",
+    "size": 25894135,
+    "sha1": "0248c577f72b99ab51df868959969174d6f7b66a"
+   },
+   {
+    "item": "Logical_Disorder_-_Violent_Playground.flac",
+    "name": "brhnet08_05_Logical_Disorder_-_Orwell.flac",
+    "size": 28964896,
+    "sha1": "9bf9ef7195797b2d521a9b5fe659be0e402b5f98"
+   },
+   {
+    "item": "Logical_Disorder_-_Violent_Playground.flac",
+    "name": "brhnet08_06_Logical_Disorder_-_Wordplay.flac",
+    "size": 14552635,
+    "sha1": "db579c4de5d48fbdcfdf5885cc923e87790c4f73"
+   }
+  ]
+ },
+ {
+  "release": "36a39ac6-7a1e-4264-bccf-e3aa6f14b787",
+  "artist": "Lorenzo's Music",
+  "title": "Just Had to Let You Know",
+  "date": "2010-12-09",
+  "country": "US",
+  "type": "EP",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/LorenzosMusic-JustHadToLetYouKnowEp"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 34219961,
+  "files": [
+   {
+    "item": "LorenzosMusic-JustHadToLetYouKnowEp",
+    "name": "LorenzosMusic-JustHadToLetYouKnow-01YouGotToFeelItTonight.mp3",
+    "size": 7134906,
+    "sha1": "54539140a4df055e23aa17670d4673906e657e07"
+   },
+   {
+    "item": "LorenzosMusic-JustHadToLetYouKnowEp",
+    "name": "LorenzosMusic-JustHadToLetYouKnow-02JustHadToLetYouKnow.mp3",
+    "size": 7822010,
+    "sha1": "b98de58c692f29f6e4e19bf9c5332f6c8e94a883"
+   },
+   {
+    "item": "LorenzosMusic-JustHadToLetYouKnowEp",
+    "name": "LorenzosMusic-JustHadToLetYouKnow-03Roulette.mp3",
+    "size": 10056817,
+    "sha1": "451a1c00dac56590532d903be4f838d9d92feda1"
+   },
+   {
+    "item": "LorenzosMusic-JustHadToLetYouKnowEp",
+    "name": "LorenzosMusic-JustHadToLetYouKnow-04WeAllFallDown.mp3",
+    "size": 9206228,
+    "sha1": "c2fdd2303ee4643edc9d0059a8e93bb5ad74b770"
+   }
+  ]
+ },
+ {
+  "release": "cfeeb028-c329-48a4-8daf-1100fc537660",
+  "artist": "Mabrak",
+  "title": "The Roots Man",
+  "date": "2009-07-09",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 12,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-048488"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 54135066,
+  "files": [
+   {
+    "item": "jamendo-048488",
+    "name": "01.mp3",
+    "size": 3890109,
+    "sha1": "8a4423dbe10ac2b373bc30aaab3e9c41f8116e54"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "02.mp3",
+    "size": 4160602,
+    "sha1": "11ebb119883f46dbfaf9adb105784dd4a8241c6d"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "03.mp3",
+    "size": 4030015,
+    "sha1": "c5e1f84486c256d575fcdcd0e99116ddc90f77ce"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "04.mp3",
+    "size": 5049044,
+    "sha1": "b222173bafe175b29821430b75b30f778b6168ba"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "05.mp3",
+    "size": 4838347,
+    "sha1": "ffe8353ab4f5b71132550a983ad9d2839423f73d"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "06.mp3",
+    "size": 4547874,
+    "sha1": "243be4211b48782c91cb69404295ea9fb9afb3cd"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "07.mp3",
+    "size": 4654786,
+    "sha1": "8e48bc6b0ef7152bcda77da29199c575bf1425ef"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "08.mp3",
+    "size": 4926482,
+    "sha1": "5aec019a8a1796bf4e01593b832046715000bf76"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "09.mp3",
+    "size": 4521396,
+    "sha1": "df1eb76c9ae5584412a50821981daab4ec1403e9"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "10.mp3",
+    "size": 4914917,
+    "sha1": "e126b78d4fe6b93d7f5758a86290bd177d085ff8"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "11.mp3",
+    "size": 3685159,
+    "sha1": "ecb9b77adc5f6ed463852df60cc296f1df594912"
+   },
+   {
+    "item": "jamendo-048488",
+    "name": "12.mp3",
+    "size": 4916335,
+    "sha1": "597055634323a84d786c08b6b5e76d02efa43721"
+   }
+  ]
+ },
+ {
+  "release": "714c00a9-3747-4cb7-a913-a25a182fbb59",
+  "artist": "MACINTOSH MINUS",
+  "title": "SICKENED PANIC",
+  "date": "2020-07-12",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 7,
+  "licence": "http://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "source": [
+   "https://archive.org/details/MACINTOSHMINUS-SICKENEDPANIC"
+  ],
+  "format": "FLAC",
+  "archive_format": "Flac",
+  "from_upload": true,
+  "size": 676731342,
+  "files": [
+   {
+    "item": "MACINTOSHMINUS-SICKENEDPANIC",
+    "name": "MACINTOSH MINUS - SICKENED PANIC - 01 SICKENED PANIC.flac",
+    "size": 201636081,
+    "sha1": "6fb95542e94fbd5ec81243db8373107a918a62e8"
+   },
+   {
+    "item": "MACINTOSHMINUS-SICKENEDPANIC",
+    "name": "MACINTOSH MINUS - SICKENED PANIC - 02 goodbye, friend.flac",
+    "size": 22570836,
+    "sha1": "00064f4b1a8d2ace4769a290bfd69a5bcd4f5739"
+   },
+   {
+    "item": "MACINTOSHMINUS-SICKENEDPANIC",
+    "name": "MACINTOSH MINUS - SICKENED PANIC - 03 Moon (Interlude).flac",
+    "size": 11926370,
+    "sha1": "2e4f6eb16eb28e3531b7f2be621e788bfc343cba"
+   },
+   {
+    "item": "MACINTOSHMINUS-SICKENEDPANIC",
+    "name": "MACINTOSH MINUS - SICKENED PANIC - 04 this is not only the jazz form of vaporwave,.flac",
+    "size": 66425022,
+    "sha1": "10d93e366d2b886a2d65822f4005afc0d71be8b7"
+   },
+   {
+    "item": "MACINTOSHMINUS-SICKENEDPANIC",
+    "name": "MACINTOSH MINUS - SICKENED PANIC - 05 it is the current final boss of music..flac",
+    "size": 206245651,
+    "sha1": "43219b756951ae6665966b8a23e3b46fcdeb7c47"
+   },
+   {
+    "item": "MACINTOSHMINUS-SICKENEDPANIC",
+    "name": "MACINTOSH MINUS - SICKENED PANIC - 06 this is what all music will be in 8 to 120 years..flac",
+    "size": 159144273,
+    "sha1": "998e8d3065ceb49bdf778d8e484f70119b60362e"
+   },
+   {
+    "item": "MACINTOSHMINUS-SICKENEDPANIC",
+    "name": "MACINTOSH MINUS - SICKENED PANIC - 07 The End.flac",
+    "size": 8783109,
+    "sha1": "d2fb235595ef163bbd90063d6dd7f0c39c73f182"
+   }
+  ]
+ },
+ {
+  "release": "038ca08b-b0bd-442b-9757-ceb015abec93",
+  "artist": "Mapumblugh",
+  "title": "Blugh Ma Gluqw Blwqertz Blaaaaaaaaaa Mglhew",
+  "date": "2007",
+  "country": "XW",
+  "type": "EP",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 9,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/alafree007"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 11004032,
+  "files": [
+   {
+    "item": "alafree007",
+    "name": "01_Boughroweoozoozzjfjwq.mp3",
+    "size": 393216,
+    "sha1": "e0285576ca04e99e09d3ce502b3c0228ceb85652"
+   },
+   {
+    "item": "alafree007",
+    "name": "02_Blaufgteljkdapmaaaaaaaaazu.mp3",
+    "size": 1015808,
+    "sha1": "0e69389d6dbac09b3aa3798b659e8adb520be7bf"
+   },
+   {
+    "item": "alafree007",
+    "name": "03_Blfjsghhhhhuyutywutyuuuutrazzzzif.mp3",
+    "size": 1499136,
+    "sha1": "a210c4809e9fbc1cdfe2aaea768682e7a57fe4fc"
+   },
+   {
+    "item": "alafree007",
+    "name": "04_Blagh_Ma_Blugh_Ma_Ma_Mu_Tengo_La.mp3",
+    "size": 3094528,
+    "sha1": "34367f447c0c1a4cabd00d3f615a5eb70667b5e5"
+   },
+   {
+    "item": "alafree007",
+    "name": "05_Bfdl09hpg6302gfvcdrrd.mp3",
+    "size": 419968,
+    "sha1": "dcb5c9c6193563272907143a7b8be97e044108d2"
+   },
+   {
+    "item": "alafree007",
+    "name": "06_Bluewpgjqoipwe.mp3",
+    "size": 352256,
+    "sha1": "b37da4b889ed522d2fa671bf08dd11c6ed5fd38d"
+   },
+   {
+    "item": "alafree007",
+    "name": "07_BLdipsout.mp3",
+    "size": 651264,
+    "sha1": "173ea38d974e974589b7be8bcaac4c5938a13955"
+   },
+   {
+    "item": "alafree007",
+    "name": "08_Blughgrrrrzzgtru.mp3",
+    "size": 1669120,
+    "sha1": "47bebce4dc30cc7dedf3b5f8505e2ae0cc7e4747"
+   },
+   {
+    "item": "alafree007",
+    "name": "09_Blughgrrrrzzgtru_Uessels_rmx.mp3",
+    "size": 1908736,
+    "sha1": "b63b120241e62f3d315bcf9906378988aae2747d"
+   }
+  ]
+ },
+ {
+  "release": "ed8110d0-a384-4032-bfec-08615d858a34",
+  "artist": "Martin Brinkmann",
+  "title": "Hypnosis",
+  "date": "2022-12-31",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 5,
+  "licence": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "source": [
+   "https://archive.org/details/mnb_hypnosis"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 79388672,
+  "files": [
+   {
+    "item": "mnb_hypnosis",
+    "name": "mnb_hypnosis-01-center.mp3",
+    "size": 10008576,
+    "sha1": "a8e7300c20c12e9f8682dc6f9056cf9f2994a47e"
+   },
+   {
+    "item": "mnb_hypnosis",
+    "name": "mnb_hypnosis-02-parallels.mp3",
+    "size": 17182720,
+    "sha1": "6af79bdb8b3b6d05e7b8b30041f060eb6540b775"
+   },
+   {
+    "item": "mnb_hypnosis",
+    "name": "mnb_hypnosis-03-plateau.mp3",
+    "size": 16789504,
+    "sha1": "87062cbeeb91f86f3275073dce97865ee55a6624"
+   },
+   {
+    "item": "mnb_hypnosis",
+    "name": "mnb_hypnosis-04-dawn.mp3",
+    "size": 17022976,
+    "sha1": "b773f3c83e71f5d994c1641715ed8562c860a53c"
+   },
+   {
+    "item": "mnb_hypnosis",
+    "name": "mnb_hypnosis-05-block.mp3",
+    "size": 18384896,
+    "sha1": "33969f5c163234bf6010a70e27395d4df9bb3c9c"
+   }
+  ]
+ },
+ {
+  "release": "8f9c3783-c388-43b3-9ac0-3d843ef514be",
+  "artist": "Mekedo Airono",
+  "title": "Mekedo Airono",
+  "date": "2007-04-16",
+  "country": "XW",
+  "type": "EP",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 17,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/alafree002"
+  ],
+  "format": "MP3",
+  "archive_format": "320Kbps MP3",
+  "from_upload": true,
+  "size": 17326080,
+  "files": [
+   {
+    "item": "alafree002",
+    "name": "01_154564941565478.mp3",
+    "size": 436224,
+    "sha1": "9ece40708b33a7a32c59db56909636526a98ae6f"
+   },
+   {
+    "item": "alafree002",
+    "name": "02_15454987123544.mp3",
+    "size": 749568,
+    "sha1": "5f7bb1c03a66450f691a02eee3aedf941c3c4160"
+   },
+   {
+    "item": "alafree002",
+    "name": "03_445746875435413.mp3",
+    "size": 1325056,
+    "sha1": "61778e4b40b07169526f8673baf7398f3637caf4"
+   },
+   {
+    "item": "alafree002",
+    "name": "04_4568743654651.mp3",
+    "size": 837632,
+    "sha1": "11cc1279bc5ba886e8b78354b8f6526e6f711fdb"
+   },
+   {
+    "item": "alafree002",
+    "name": "05_4487878654869772230.mp3",
+    "size": 1628160,
+    "sha1": "e94c25b590d6b353e00771423e938f05dc65c691"
+   },
+   {
+    "item": "alafree002",
+    "name": "06_454867897421574564.mp3",
+    "size": 1480704,
+    "sha1": "ae6e740ce68b57558da85a352bec7ae5a7665a37"
+   },
+   {
+    "item": "alafree002",
+    "name": "07_2556874544572154.mp3",
+    "size": 1234944,
+    "sha1": "f3e677d3a5dcc5ac9290c5150725c89738cde8dd"
+   },
+   {
+    "item": "alafree002",
+    "name": "08_666.mp3",
+    "size": 995328,
+    "sha1": "1f4a1193d607e43166f4704834bcad7c588e6262"
+   },
+   {
+    "item": "alafree002",
+    "name": "09_54545421874254.mp3",
+    "size": 468992,
+    "sha1": "30743c1ce9e2be90f181c0fa016fd66f237cb092"
+   },
+   {
+    "item": "alafree002",
+    "name": "10_5468578674445.mp3",
+    "size": 684032,
+    "sha1": "a0aa3b7e0ab511c5ffd04deb6f4823eafb8ba4e8"
+   },
+   {
+    "item": "alafree002",
+    "name": "11_545747842784.mp3",
+    "size": 1286144,
+    "sha1": "8e8eb9895ae06939c6ad7a0c3d4e4739409d985d"
+   },
+   {
+    "item": "alafree002",
+    "name": "12_54845484512345.mp3",
+    "size": 602112,
+    "sha1": "5325a776a4e3b0ac180b1b0739381d871a3b112a"
+   },
+   {
+    "item": "alafree002",
+    "name": "13_5465486745456.mp3",
+    "size": 589824,
+    "sha1": "5d29de035c604f1fa16a0d6f40c8e7ba4cbe02cd"
+   },
+   {
+    "item": "alafree002",
+    "name": "14_6336348677.mp3",
+    "size": 1492992,
+    "sha1": "0c54723e1b78f81aaec9f03749fac401dce82756"
+   },
+   {
+    "item": "alafree002",
+    "name": "15_33698993634.mp3",
+    "size": 649216,
+    "sha1": "ca7e723fa3be97df58b3390eb7b13ebb3da2f505"
+   },
+   {
+    "item": "alafree002",
+    "name": "16_54575425632.mp3",
+    "size": 1239040,
+    "sha1": "ec50e03994c79e18b2c44c0c2a798293458f76de"
+   },
+   {
+    "item": "alafree002",
+    "name": "17_36209037.mp3",
+    "size": 1626112,
+    "sha1": "0c46a91cacef96c68f1638e772017369e4b4cacf"
+   }
+  ]
+ },
+ {
+  "release": "f2d96bcb-d8c7-4c06-b490-d467db2f28f6",
+  "artist": "Mylar Man",
+  "title": "High Country",
+  "date": "2008",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 6,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/buckram017"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 20633571,
+  "files": [
+   {
+    "item": "buckram017",
+    "name": "01-buckram017-sankalpa_trailhead.mp3",
+    "size": 3345097,
+    "sha1": "41aca78a8da318655933abf42cf1123723bed062"
+   },
+   {
+    "item": "buckram017",
+    "name": "02-buckram017-timberline_dub.mp3",
+    "size": 3730664,
+    "sha1": "33896b9f07a258790049dbaa1dd3adee84245065"
+   },
+   {
+    "item": "buckram017",
+    "name": "03-buckram017-summit.mp3",
+    "size": 2252342,
+    "sha1": "47d555b20e7bbfeb5c8ba7f20a8cfe2d2b13ca3a"
+   },
+   {
+    "item": "buckram017",
+    "name": "04-buckram017-peak.mp3",
+    "size": 3076140,
+    "sha1": "53e72ad9388767f9eb7edf3719c83fe1ae33118c"
+   },
+   {
+    "item": "buckram017",
+    "name": "05-buckram017-descent.mp3",
+    "size": 5807085,
+    "sha1": "0aacdab2c7549947653e5fd5a1ce69959b733c9d"
+   },
+   {
+    "item": "buckram017",
+    "name": "06-buckram017-bummin.mp3",
+    "size": 2422243,
+    "sha1": "071b9703a8edebffc80c6cfc2979d9b4d363498c"
+   }
+  ]
+ },
+ {
+  "release": "30302a74-0966-4c3f-812a-3b092c770253",
+  "artist": "Nezumi",
+  "title": "Songs of the Stars",
+  "date": "2008-11-29",
+  "country": "XW",
+  "type": null,
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 10,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/Nezumi_-_songs_of_the_stars"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 40998440,
+  "files": [
+   {
+    "item": "Nezumi_-_songs_of_the_stars",
+    "name": "Nezumi_-_Between_death_and_afterlife.mp3",
+    "size": 2926967,
+    "sha1": "11d25a1664568f8b2b4d69bd5774b7de9cec466d"
+   },
+   {
+    "item": "Nezumi_-_songs_of_the_stars",
+    "name": "Nezumi_-_Distant_reflection_of_light.mp3",
+    "size": 7832136,
+    "sha1": "746fd9ec29f90dafb22531564487cd1ea769bfbd"
+   },
+   {
+    "item": "Nezumi_-_songs_of_the_stars",
+    "name": "Nezumi_-_Dividing.mp3",
+    "size": 3141798,
+    "sha1": "7b2386d51ecfaa1066de0f07f006c8510ff0c6e0"
+   },
+   {
+    "item": "Nezumi_-_songs_of_the_stars",
+    "name": "Nezumi_-_Freedom.mp3",
+    "size": 4466310,
+    "sha1": "272a1407135639270a856e50ee35834cc38d5795"
+   },
+   {
+    "item": "Nezumi_-_songs_of_the_stars",
+    "name": "Nezumi_-_Melancholy_I.mp3",
+    "size": 4443323,
+    "sha1": "3a96819eff398f43f218a0149297c1a2dd790c63"
+   },
+   {
+    "item": "Nezumi_-_songs_of_the_stars",
+    "name": "Nezumi_-_Melancholy_II.mp3",
+    "size": 3017246,
+    "sha1": "5db3511a2ddc37f0da2a173da1753cec91742e93"
+   },
+   {
+    "item": "Nezumi_-_songs_of_the_stars",
+    "name": "Nezumi_-_Path_through_the_darkness.mp3",
+    "size": 3818474,
+    "sha1": "2fe78105f81e37fa136c85936fa8297ac127b6ea"
+   },
+   {
+    "item": "Nezumi_-_songs_of_the_stars",
+    "name": "Nezumi_-_Song_of_the_stars.mp3",
+    "size": 6267297,
+    "sha1": "c3b12c9bf13743d24828bfb6351b888389801933"
+   },
+   {
+    "item": "Nezumi_-_songs_of_the_stars",
+    "name": "Nezumi_-_The_rain.mp3",
+    "size": 3049847,
+    "sha1": "0fc173197084ae5949c67595ad778df887ca4f0f"
+   },
+   {
+    "item": "Nezumi_-_songs_of_the_stars",
+    "name": "Nezumi_-_To_the_land_of_dreams_and_visions.mp3",
+    "size": 2035042,
+    "sha1": "4ccd2eb787732bb27453a6d4aa16a947ee24acd8"
+   }
+  ]
+ },
+ {
+  "release": "342919ad-5b44-4b46-97f5-9200e1fde7d5",
+  "artist": "Noise Research Group",
+  "title": "NRG 01 Schizo",
+  "date": "2010-04-01",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 22,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/NRG_01_Schizo"
+  ],
+  "format": "FLAC",
+  "archive_format": "Flac",
+  "from_upload": true,
+  "size": 307437204,
+  "files": [
+   {
+    "item": "NRG_01_Schizo",
+    "name": "01_Schizo_Var_1_Pt_1.flac",
+    "size": 22777649,
+    "sha1": "1faa1c10aff0f1906b95aa56d51130d5c6942424"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "02_Schizo_Var_1_Pt_2.flac",
+    "size": 10847115,
+    "sha1": "83f7f36c2b368c9aceed1d02f9c743ab2aa1efab"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "03_Schizo_Var_1_Pt_3.flac",
+    "size": 20079702,
+    "sha1": "5539df1274e04421d8d89376981577c4dd757fa6"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "04_Schizo_Var_1_Pt_4.flac",
+    "size": 10266138,
+    "sha1": "ce8f73f10cd12bc571a25c45257cc81062553bbc"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "05_Schizo_Var_2_Pt_1.flac",
+    "size": 14172882,
+    "sha1": "7e6e897db143b04a3f1887acadcb5d8b37656170"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "06_Schizo_Var_2_Pt_2.flac",
+    "size": 9583454,
+    "sha1": "dba1b10360b137c6fa712767f42e7ec93b4bb6f4"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "07_Schizo_Var_3_Pt_1.flac",
+    "size": 28787995,
+    "sha1": "d725c58e22eab6094245f22424392e52d4038dbb"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "08_Schizo_Var_3_Pt_2.flac",
+    "size": 26859921,
+    "sha1": "898483890dd7e76bed8b6539c7241769388c9e5b"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "09_Schizo_Var_4_Pt_1.flac",
+    "size": 7570412,
+    "sha1": "8facd7992b1fd87c5a4cd1f1579f132c044a404c"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "10_Schizo_Var_4_Pt_2.flac",
+    "size": 5176135,
+    "sha1": "af2b2d6157b661812d9b019fb870c642e50296ef"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "11_Schizo_Var_4_Pt_3.flac",
+    "size": 10672379,
+    "sha1": "210c6ff9a081b07f5f993d6ef5446e1740214b2e"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "12_Schizo_Var_4_Pt_4.flac",
+    "size": 4912582,
+    "sha1": "2f398b608ba58af5367b1f73dff4fe49d6697d3a"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "13_Schizo_Var_5_Pt_1.flac",
+    "size": 11819698,
+    "sha1": "eaeca0627d8069da65c6cff4c105f386625ee0f5"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "14_Schizo_Var_5_Pt_2.flac",
+    "size": 12497880,
+    "sha1": "78fbe65e0378bef15225b24a92edd0ce576b2e22"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "15_Schizo_Var_5_Pt_3.flac",
+    "size": 12612463,
+    "sha1": "7860aba1a698280de2754d36fb8afc466506a584"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "16_Schizo_Var_6_Pt_1.flac",
+    "size": 9687244,
+    "sha1": "243da06dd198a8f8f307dfa22b8c21facf62adee"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "17_Schizo_Var_6_Pt_2.flac",
+    "size": 10497988,
+    "sha1": "43d13b2c802cb2d9edd19de393bffc1d465d25c4"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "18_Schizo_Var_6_Pt_3.flac",
+    "size": 10085845,
+    "sha1": "175e2db1e6497c80d4d6e5cf4136811e05c7648a"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "19_Schizo_Var_6_Pt_4.flac",
+    "size": 10343366,
+    "sha1": "b87b4e29e68c9ad65ce73e6b824337f464aafd36"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "20_Schizo_Var_7_Pt_1.flac",
+    "size": 26730365,
+    "sha1": "0aa000e64f6d04de49f1e2ee1737c3cdfad925e4"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "21_Schizo_Var_7_Pt_2.flac",
+    "size": 18204956,
+    "sha1": "1d7126eacdd2d0740c9ee2cb4ce55eae0c532b4b"
+   },
+   {
+    "item": "NRG_01_Schizo",
+    "name": "22_Schizo_Var_7_Pt_3.flac",
+    "size": 13251035,
+    "sha1": "c0f5ca38b164103b03aa09da959379c08dee56a6"
+   }
+  ]
+ },
+ {
+  "release": "adc12e5a-bab6-49d4-9c07-0f446bc9b84c",
+  "artist": "Noise Research Group",
+  "title": "NRG 02 Untitled",
+  "date": "2010-05-01",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 32,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/NRG_02_Untitled"
+  ],
+  "format": "FLAC",
+  "archive_format": "Flac",
+  "from_upload": true,
+  "size": 333197643,
+  "files": [
+   {
+    "item": "NRG_02_Untitled",
+    "name": "01_Untitled_01.flac",
+    "size": 9945360,
+    "sha1": "20159db80b56567ff876f19c345563c71814257d"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "02_Untitled_02.flac",
+    "size": 8726768,
+    "sha1": "c0757c8c94870be385868281902133f10a1bea53"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "03_Untitled_03.flac",
+    "size": 9252694,
+    "sha1": "e2bb5b7e55540c5f97d0fa6cc5d658acbac8ce3c"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "04_Untitled_04.flac",
+    "size": 9996497,
+    "sha1": "0a13b2cab44510ee409e99618cac0897f5087161"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "05_Untitled_05.flac",
+    "size": 10743442,
+    "sha1": "4cedf8e5de44ae5d88785bdc0514f8a5d2eb204b"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "06_Untitled_06.flac",
+    "size": 10398320,
+    "sha1": "48ec679a895e29dcd1095394fb71e4e9545e4be1"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "07_Untitled_07.flac",
+    "size": 10142702,
+    "sha1": "d623f22de67df9d3456b276c4e5eb8cb605c39f4"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "08_Untitled_08.flac",
+    "size": 11327468,
+    "sha1": "e8116924cce87ce1c52f89fee45247bc5e7ac3ca"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "09_Untitled_09.flac",
+    "size": 9515273,
+    "sha1": "2ccc9cb12309ec670aa4e627f8120fcef16a84d2"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "10_Untitled_10.flac",
+    "size": 8605139,
+    "sha1": "552bac017cf4f4cbd22068a6c3b3e2c1f2d4b988"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "11_Untitled_11.flac",
+    "size": 10962860,
+    "sha1": "5c33e4860e7af92da5d1cce65d9a52428e1d15a0"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "12_Untitled_12.flac",
+    "size": 11411429,
+    "sha1": "1370c87c4a50a044a294dfdf20c18c44d5c29237"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "13_Untitled_13.flac",
+    "size": 10517802,
+    "sha1": "38031a3135de3c259aab7a2459f8d0b9c55a9872"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "14_Untitled_14.flac",
+    "size": 8854144,
+    "sha1": "0e7217f18d345b3b71afd6d2afccb26293c85d6a"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "15_Untitled_15.flac",
+    "size": 8710480,
+    "sha1": "1a6520d992913a68434c7280b6433372d513cf8e"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "16_Untitled_16.flac",
+    "size": 10455702,
+    "sha1": "550a4c3fd4daca66363410d459ecc9daa7ddbedc"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "17_Untitled_17.flac",
+    "size": 9855848,
+    "sha1": "c72b2a8e523a2e2f44b2c4197090638fdcc66515"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "18_Untitled_18.flac",
+    "size": 8793979,
+    "sha1": "77d7337e939352499862dae4cc49f4354ab226af"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "19_Untitled_19.flac",
+    "size": 9558219,
+    "sha1": "fbac0aeef8339e85b9f82b61cdcaa813d301a3ca"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "20_Untitled_20.flac",
+    "size": 8987939,
+    "sha1": "290e11b25a11e0a19481cf3e166aa5535afd58b2"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "21_Untitled_21.flac",
+    "size": 12508235,
+    "sha1": "f1c2a2c5c79bf125934f264fc5828b16ab0a661b"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "22_Untitled_22.flac",
+    "size": 9982466,
+    "sha1": "91a17b5fd63f4fac3426f24d9e5e9981304965ee"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "23_Untitled_23.flac",
+    "size": 10438094,
+    "sha1": "87cafcceb7db4912651c58a6cb68eba2b2fe1744"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "24_Untitled_24.flac",
+    "size": 9332496,
+    "sha1": "b84826487f185dff2e17e46bd1aa0b2c5b24cbf7"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "25_Untitled_25.flac",
+    "size": 12213681,
+    "sha1": "870e3a7c5508903f944cb113dbfdef0f5eece601"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "26_Untitled_26.flac",
+    "size": 14854529,
+    "sha1": "c3c8b2c9e94cc6d564913578b081b7c9c0acbb66"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "27_Untitled_27.flac",
+    "size": 14965947,
+    "sha1": "fdf2726915656b93213f53a132f341551f1c985f"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "28_Untitled_28.flac",
+    "size": 9843028,
+    "sha1": "fec55f452066cdaaf9b234e7dff39f11eca1b841"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "29_Untitled_29.flac",
+    "size": 10950613,
+    "sha1": "8563ec30f32c65b0ad00a13f0c63abaff25cf725"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "30_Untitled_30.flac",
+    "size": 9869908,
+    "sha1": "57e5d882f8a4d2f83f026192b7244c1a86268f8f"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "31_Untitled_31.flac",
+    "size": 10742412,
+    "sha1": "bdd867c42b1cd545ea5f72cf8e42b9ed88227dab"
+   },
+   {
+    "item": "NRG_02_Untitled",
+    "name": "32_Untitled_32.flac",
+    "size": 10734169,
+    "sha1": "9e135a5b469859a673267795b095e9afc4685cd2"
+   }
+  ]
+ },
+ {
+  "release": "e8eb7b03-870d-4a99-9841-77e12f4f0a88",
+  "artist": "Omnibrain",
+  "title": "Omnibrain",
+  "date": "2011-05-02",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 5,
+  "licence": "http://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/Jamendo0090163"
+  ],
+  "format": "Ogg Vorbis",
+  "archive_format": "Ogg Vorbis",
+  "from_upload": true,
+  "size": 55940522,
+  "files": [
+   {
+    "item": "Jamendo0090163",
+    "name": "01 - Omnibrain - Genesis.ogg",
+    "size": 11854493,
+    "sha1": "46d21eee0ed01d2352d55cc51d96cac61d8004ab"
+   },
+   {
+    "item": "Jamendo0090163",
+    "name": "02 - Omnibrain - Time.ogg",
+    "size": 7864822,
+    "sha1": "3b4232a4ee96af37fb67bcf978e72012c0f7961c"
+   },
+   {
+    "item": "Jamendo0090163",
+    "name": "03 - Omnibrain - Voyage.ogg",
+    "size": 18176024,
+    "sha1": "59f4e1c6fa067a2f72cb8bdcc44658f682fdd478"
+   },
+   {
+    "item": "Jamendo0090163",
+    "name": "04 - Omnibrain - Understanding.ogg",
+    "size": 6970249,
+    "sha1": "9515739299dce22e326df9fa2e2abcdfed6ff1a0"
+   },
+   {
+    "item": "Jamendo0090163",
+    "name": "05 - Omnibrain - Neverending.ogg",
+    "size": 11074934,
+    "sha1": "68afc6bb11117731cd6167e6982f4f75a0097f09"
+   }
+  ]
+ },
+ {
+  "release": "01eccb07-d3c3-4b1a-b5db-8d8718ff1fd6",
+  "artist": "paniq",
+  "title": "Die verlorene Erde",
+  "date": "1997",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/DieVerloreneErde"
+  ],
+  "format": "FLAC",
+  "archive_format": "Flac",
+  "from_upload": true,
+  "size": 44024109,
+  "files": [
+   {
+    "item": "DieVerloreneErde",
+    "name": "01-paniq-a_new_hope.flac",
+    "size": 15422333,
+    "sha1": "baecdc2ae7100048e5f6ad3fb9a7975049522cde"
+   },
+   {
+    "item": "DieVerloreneErde",
+    "name": "02-paniq-killer.flac",
+    "size": 8413920,
+    "sha1": "fea0a3a36f1c72a324b7dd66fa977aefbab2e133"
+   },
+   {
+    "item": "DieVerloreneErde",
+    "name": "03-paniq-krenit_power.flac",
+    "size": 9619334,
+    "sha1": "37f6471be1806dc5dac93a6deb16a2f3358f22a0"
+   },
+   {
+    "item": "DieVerloreneErde",
+    "name": "04-paniq-main_theme.flac",
+    "size": 10568522,
+    "sha1": "421595dabdd95e00e11cbfb9fb354e405eefe9cb"
+   }
+  ]
+ },
+ {
+  "release": "e1a061f6-1689-4f0f-b3f1-bf5ac928a149",
+  "artist": "paniq",
+  "title": "Spiritual War EP",
+  "date": "2003",
+  "country": "XW",
+  "type": "EP",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/SpiritualWar"
+  ],
+  "format": "Ogg Vorbis",
+  "archive_format": "Ogg Vorbis",
+  "from_upload": true,
+  "size": 35805928,
+  "files": [
+   {
+    "item": "SpiritualWar",
+    "name": "00-paniq-spiritual_war.ogg",
+    "size": 8842529,
+    "sha1": "49a1092b71625abf6d4cc67f9aa3d22e6538f664"
+   },
+   {
+    "item": "SpiritualWar",
+    "name": "01-paniq-fluss.ogg",
+    "size": 7381933,
+    "sha1": "f6fa8819f42fe536d980f0dfdadd17299ddbaa1b"
+   },
+   {
+    "item": "SpiritualWar",
+    "name": "10-paniq-sand.ogg",
+    "size": 8800915,
+    "sha1": "7677f9f2e0c7f15e8baf5d68f843eb0895a17db2"
+   },
+   {
+    "item": "SpiritualWar",
+    "name": "11-paniq-what_did_you_just_give_me.ogg",
+    "size": 10780551,
+    "sha1": "50cedf10614e18aadaef1d91e2b378c726156f2f"
+   }
+  ]
+ },
+ {
+  "release": "2baf294d-14d6-46c5-8a3e-0e0c8731e683",
+  "artist": "Quinn McCarthy",
+  "title": "ID",
+  "date": "2005-01-02",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz only",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/IdregencyEdition"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 91001594,
+  "files": [
+   {
+    "item": "IdregencyEdition",
+    "name": "01Id-introduction.mp3",
+    "size": 6153505,
+    "sha1": "ff00e1a846184e71360c1b08a85ab70fba6e7db3"
+   },
+   {
+    "item": "IdregencyEdition",
+    "name": "02Id-02.mp3",
+    "size": 31114017,
+    "sha1": "9c07641c14b1fd775bcdaac8da806ef80e000f9a"
+   },
+   {
+    "item": "IdregencyEdition",
+    "name": "03Id-03.mp3",
+    "size": 24922996,
+    "sha1": "8f9d687ccdcb42af924e9d4bf3389f12a2c2f7de"
+   },
+   {
+    "item": "IdregencyEdition",
+    "name": "04Id-theRegencyBuck.mp3",
+    "size": 28811076,
+    "sha1": "2c98df9fe083080b1a6f66917cd518b70aa583e7"
+   }
+  ]
+ },
+ {
+  "release": "e266e2af-d993-4cf9-b333-2ba01c3e3dcf",
+  "artist": "Richtaste",
+  "title": "Lights and Shades",
+  "date": "2009-07-08",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 14,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/Richtaste-LightsAndShades"
+  ],
+  "format": "Ogg Vorbis",
+  "archive_format": "Ogg Vorbis",
+  "from_upload": true,
+  "size": 94639664,
+  "files": [
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "01.ogg",
+    "size": 6602394,
+    "sha1": "5455adb0f7ea76241703e895919eda66198a8eee"
+   },
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "02.ogg",
+    "size": 6795925,
+    "sha1": "1665f2c42abadf52be0acfc36a8416a580f9f4ed"
+   },
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "03.ogg",
+    "size": 5699448,
+    "sha1": "35cc61a735eb045e324ac4bad6a15b944db5beb7"
+   },
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "04.ogg",
+    "size": 8800562,
+    "sha1": "92f5bf44972fc5acd64deada5dd76ad57e8c24e3"
+   },
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "05.ogg",
+    "size": 6323355,
+    "sha1": "41a4e738ee5e261208118ed248b3be6a09e91e17"
+   },
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "06.ogg",
+    "size": 6801406,
+    "sha1": "fd0b86dba812bbbf153000961d663a075c65f204"
+   },
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "07.ogg",
+    "size": 7012861,
+    "sha1": "7dea72ea863da53c0ce65d95cc8125f26500d7d7"
+   },
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "08.ogg",
+    "size": 7307748,
+    "sha1": "61a82f9863394d42b11edb486eb9681d8ae90632"
+   },
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "09.ogg",
+    "size": 4961017,
+    "sha1": "7532adeb222b07e9731a8bad9abeaf8b266cb013"
+   },
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "10.ogg",
+    "size": 6313865,
+    "sha1": "2a45094a61c804d54225b1ee85c1fcbddbb0939d"
+   },
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "11.ogg",
+    "size": 7736100,
+    "sha1": "f08990f373c191e96322715bca8e331ec8800c52"
+   },
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "12.ogg",
+    "size": 6697870,
+    "sha1": "62ee5e49781b760c71f980080aa77fae104a8634"
+   },
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "13.ogg",
+    "size": 5747080,
+    "sha1": "d93d5fc5282fc77a73be25d94eae8a788b5b8dbc"
+   },
+   {
+    "item": "Richtaste-LightsAndShades",
+    "name": "14.ogg",
+    "size": 7840033,
+    "sha1": "9c6d9cb53d742daf546f8d56e0a75eb615b18dcc"
+   }
+  ]
+ },
+ {
+  "release": "29bbce2c-c2df-4603-8152-cd8d51dfd9a4",
+  "artist": "Schaua",
+  "title": "A Bit Crushed",
+  "date": "2006-01-25",
+  "country": "XW",
+  "type": "EP",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 7,
+  "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
+  "source": [
+   "https://archive.org/details/illep014"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 36928245,
+  "files": [
+   {
+    "item": "illep014",
+    "name": "01-Schaua-Geister.mp3",
+    "size": 6462613,
+    "sha1": "88a14f11b602f46b7388e0d2f7b28bb01bd9312b"
+   },
+   {
+    "item": "illep014",
+    "name": "02-Schaua-GirlInParis.mp3",
+    "size": 3497819,
+    "sha1": "e9e1bad6a002297cba85c3f74da0d768c07da1be"
+   },
+   {
+    "item": "illep014",
+    "name": "03-Schaua-Telefon.mp3",
+    "size": 7026858,
+    "sha1": "733555e740116a0d3c21bab2ec6f3c4d91cc4cf7"
+   },
+   {
+    "item": "illep014",
+    "name": "04-Schaua-Poweroff.mp3",
+    "size": 4650162,
+    "sha1": "fa79248d9cb39bce328bc8ad2a54b48013bd3b60"
+   },
+   {
+    "item": "illep014",
+    "name": "05-Schaua-Www.whitehouse.govnewsreleases20040820040812-12.html.mp3",
+    "size": 5067674,
+    "sha1": "ddec426d1298cc15d16aef66e8b51502efe2f5d8"
+   },
+   {
+    "item": "illep014",
+    "name": "06-Schaua-Usedtobefriends.mp3",
+    "size": 6507752,
+    "sha1": "6816922d4957fb1a8ed6bc2024d9f175fb485aaf"
+   },
+   {
+    "item": "illep014",
+    "name": "07-Schaua-Nothingelsematters.mp3",
+    "size": 3715367,
+    "sha1": "ec520bfd5cf9cf28fdc3e906f5ca39fb8fbadec8"
+   }
+  ]
+ },
+ {
+  "release": "4fb2ac97-28a8-46db-b84f-57e6c69a1a8f",
+  "artist": "Scott Lawlor",
+  "title": "The Absence of Light Contains the Shadow of Loss",
+  "date": "2014-05-31",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/bof065"
+  ],
+  "format": "Ogg Vorbis",
+  "archive_format": "Ogg Vorbis",
+  "from_upload": true,
+  "size": 65236038,
+  "files": [
+   {
+    "item": "bof065",
+    "name": "01_a_Gradual_descent_into_the_chamber_of_Darkness.ogg",
+    "size": 12893956,
+    "sha1": "190a7194c3e29aa3ab81565db39da783145c6950"
+   },
+   {
+    "item": "bof065",
+    "name": "02_Cathedral_of_Pain_and_Grief.ogg",
+    "size": 31382554,
+    "sha1": "71899e00fe950bc4e9f8a964e94d084b6350fc70"
+   },
+   {
+    "item": "bof065",
+    "name": "03_a_dream_of_Beauty_is_an_illusion_in_a_life_of_loss.ogg",
+    "size": 11923193,
+    "sha1": "9c8c9fff6e9e85c97fbcd2b5d8216f8198f0257f"
+   },
+   {
+    "item": "bof065",
+    "name": "04_Beauty_is_found_in_melancholy.ogg",
+    "size": 9036335,
+    "sha1": "a53aa5c7c5343c5858f8e842b5e3e4b62a677ca0"
+   }
+  ]
+ },
+ {
+  "release": "903a817a-f187-4c94-b9aa-8dc49395f0a9",
+  "artist": "Six Umbrellas",
+  "title": "The Psychedelic And",
+  "date": "2015-04-06",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 7,
+  "licence": "http://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/ThePsychedelicAnd"
+  ],
+  "format": "FLAC 24-bit",
+  "archive_format": "24bit Flac",
+  "from_upload": true,
+  "size": 547505467,
+  "files": [
+   {
+    "item": "ThePsychedelicAnd",
+    "name": "Six Umbrellas - The Psychedelic And - 01 Runner.flac",
+    "size": 62188285,
+    "sha1": "f568c08126f8bb2cadf10fcc42fe2cbe71a7f78c"
+   },
+   {
+    "item": "ThePsychedelicAnd",
+    "name": "Six Umbrellas - The Psychedelic And - 02 Monster.flac",
+    "size": 94472819,
+    "sha1": "011dd83bc3bea4aa83a53ddee5fe336c3a9f63b3"
+   },
+   {
+    "item": "ThePsychedelicAnd",
+    "name": "Six Umbrellas - The Psychedelic And - 03 The Psychedelic And.flac",
+    "size": 128782662,
+    "sha1": "4c831bbb15c24e6f0a8232297d6551b15502125f"
+   },
+   {
+    "item": "ThePsychedelicAnd",
+    "name": "Six Umbrellas - The Psychedelic And - 04 She Does Her Best (feat. Small Colin).flac",
+    "size": 56027576,
+    "sha1": "9175c98a96ef06ea46cce38bef4c64d4b4a17d72"
+   },
+   {
+    "item": "ThePsychedelicAnd",
+    "name": "Six Umbrellas - The Psychedelic And - 05 Monument.flac",
+    "size": 65183905,
+    "sha1": "e0fc85ddfb706f7f99e473ca0ee4b7971884ab4f"
+   },
+   {
+    "item": "ThePsychedelicAnd",
+    "name": "Six Umbrellas - The Psychedelic And - 06 Zombie Disco.flac",
+    "size": 59012456,
+    "sha1": "1c0049d7fcf8299f1224566940850dbaf2741346"
+   },
+   {
+    "item": "ThePsychedelicAnd",
+    "name": "Six Umbrellas - The Psychedelic And - 07 The And Of The World.flac",
+    "size": 81837764,
+    "sha1": "7e431525be1abc939c889b41ba51a4442e298707"
+   }
+  ]
+ },
+ {
+  "release": "3df4b570-2c73-4399-9241-a349d3b6a9e2",
+  "artist": "Six Umbrellas",
+  "title": "This Is for You",
+  "date": "2013-04-06",
+  "country": "DE",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 8,
+  "licence": "http://creativecommons.org/licenses/by-sa/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/SixUmbrellasThisIsForYou"
+  ],
+  "format": "FLAC 24-bit",
+  "archive_format": "24bit Flac",
+  "from_upload": true,
+  "size": 505499438,
+  "files": [
+   {
+    "item": "SixUmbrellasThisIsForYou",
+    "name": "Six Umbrellas - This Is For You - 01 This Is For You.flac",
+    "size": 85193517,
+    "sha1": "568bf6836d1ce90dc9e80ad48b76f91ec4442715"
+   },
+   {
+    "item": "SixUmbrellasThisIsForYou",
+    "name": "Six Umbrellas - This Is For You - 02 Work Out Bro.flac",
+    "size": 49955053,
+    "sha1": "1a37c57f956fbde15f487633ac4e20509e78c5d0"
+   },
+   {
+    "item": "SixUmbrellasThisIsForYou",
+    "name": "Six Umbrellas - This Is For You - 03 Summer.flac",
+    "size": 60249930,
+    "sha1": "781eff6589ddc531efa324d7ed1ab42b60d85e6a"
+   },
+   {
+    "item": "SixUmbrellasThisIsForYou",
+    "name": "Six Umbrellas - This Is For You - 04 Breeze.flac",
+    "size": 58676397,
+    "sha1": "7efaf157376f539a583bf5cba1216753dac111fe"
+   },
+   {
+    "item": "SixUmbrellasThisIsForYou",
+    "name": "Six Umbrellas - This Is For You - 05 Demons.flac",
+    "size": 81227465,
+    "sha1": "f696d744c20da46f7ab9490182231cbef50d9f8c"
+   },
+   {
+    "item": "SixUmbrellasThisIsForYou",
+    "name": "Six Umbrellas - This Is For You - 06 Phoenix.flac",
+    "size": 61276962,
+    "sha1": "950e2d5dd544398fb16be62f7557ca3f48a3b7fc"
+   },
+   {
+    "item": "SixUmbrellasThisIsForYou",
+    "name": "Six Umbrellas - This Is For You - 07 Voodoo.flac",
+    "size": 59285240,
+    "sha1": "8709d98bf30063bd99f817bd7cf69f94062d41c5"
+   },
+   {
+    "item": "SixUmbrellasThisIsForYou",
+    "name": "Six Umbrellas - This Is For You - 08 Carrousel.flac",
+    "size": 49634874,
+    "sha1": "6facdde364746cdeddc4529511bc4d1dfd8d2ef6"
+   }
+  ]
+ },
+ {
+  "release": "5d969e10-40da-4d3d-a460-6bb521938402",
+  "artist": "Softspace",
+  "title": "Evening Shadows",
+  "date": "2007-11-28",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 10,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/mt014"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 119117824,
+  "files": [
+   {
+    "item": "mt014",
+    "name": "01_-_Passage_of_Time.mp3",
+    "size": 9070592,
+    "sha1": "3dae9a4db0b4785c5fdc1820a9851f85ee59711e"
+   },
+   {
+    "item": "mt014",
+    "name": "02_-_Nature_Mangrove_Beach.mp3",
+    "size": 12216320,
+    "sha1": "641ac68ad237c096d06d7e2bc56e664eb648bc6a"
+   },
+   {
+    "item": "mt014",
+    "name": "03_-_Floating_in_Sound_Stasis.mp3",
+    "size": 12265472,
+    "sha1": "157cd370f78332d80056745d7f6f7b09a1d4a947"
+   },
+   {
+    "item": "mt014",
+    "name": "04_-_Under_Repair.mp3",
+    "size": 12990464,
+    "sha1": "1d5cad35eb1cc0410ecac7f711a69559415809e1"
+   },
+   {
+    "item": "mt014",
+    "name": "05_-_Space_Inner_Outer.mp3",
+    "size": 11544576,
+    "sha1": "7aa0dcc1500a0e398c0e629d227e7a024a65beea"
+   },
+   {
+    "item": "mt014",
+    "name": "06_-_November_Weather.mp3",
+    "size": 9895936,
+    "sha1": "61eca9fc47415e15f81ef7e9f2de32a03dd5d253"
+   },
+   {
+    "item": "mt014",
+    "name": "07_-_Towards_the_Light.mp3",
+    "size": 13971456,
+    "sha1": "17d00d8e634bdf0cee6a4a77afaa85bc3798ce41"
+   },
+   {
+    "item": "mt014",
+    "name": "08_-_Dadas_Aunt.mp3",
+    "size": 11900928,
+    "sha1": "89f2d411aa085e9aecc93a3a6af9ed51ee006f55"
+   },
+   {
+    "item": "mt014",
+    "name": "09_-_Chakra.mp3",
+    "size": 15216640,
+    "sha1": "7f150f1b7293e5308e26dbee6de5b9ecba8ed74d"
+   },
+   {
+    "item": "mt014",
+    "name": "10_-_Evening_Shadows.mp3",
+    "size": 10045440,
+    "sha1": "f5b7c6e110e3f30e3befe35539a1a68508ddd918"
+   }
+  ]
+ },
+ {
+  "release": "5b0a5b57-a41a-4b86-b9ed-600208771185",
+  "artist": "Softspace",
+  "title": "Room With a View",
+  "date": "2007-04-18",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 9,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/mt012"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 119803904,
+  "files": [
+   {
+    "item": "mt012",
+    "name": "01_-_spinner.mp3",
+    "size": 10459136,
+    "sha1": "3685c8fb648a45fc36e0bad47f26394cc51e39ae"
+   },
+   {
+    "item": "mt012",
+    "name": "02_-_eric_satie.mp3",
+    "size": 10958848,
+    "sha1": "22f57d95ea353910371cf524e19c86e8ebbaacb1"
+   },
+   {
+    "item": "mt012",
+    "name": "03_-_recurring_dreams.mp3",
+    "size": 16533504,
+    "sha1": "327ade3e4f89899cb14d462d3d7ff3b10cc799ee"
+   },
+   {
+    "item": "mt012",
+    "name": "04_-_flowing.mp3",
+    "size": 14231552,
+    "sha1": "9b1c6002a64aec444a7b02f517c8b8f2f4a8212e"
+   },
+   {
+    "item": "mt012",
+    "name": "05_-_recall.mp3",
+    "size": 9777152,
+    "sha1": "7dc5ff0b5583aff8f962d6f8e26f74fd95c7c0da"
+   },
+   {
+    "item": "mt012",
+    "name": "06_-_foolishness.mp3",
+    "size": 18853888,
+    "sha1": "734cb011007e022bdd9b233524e8f86771f0e408"
+   },
+   {
+    "item": "mt012",
+    "name": "07_-_random.mp3",
+    "size": 11194368,
+    "sha1": "29f32095836bd4f8e1c8460c18a3d490e8d72ea1"
+   },
+   {
+    "item": "mt012",
+    "name": "08_-_in_the_flow.mp3",
+    "size": 8601600,
+    "sha1": "7f711f5c24a706fb4a5328f4c9a0bc7df1c5a5f5"
+   },
+   {
+    "item": "mt012",
+    "name": "09_-_room_with_a_view.mp3",
+    "size": 19193856,
+    "sha1": "59a5fe6c90fae3e07f33e351b828e504b73fca46"
+   }
+  ]
+ },
+ {
+  "release": "bbffb3d5-4013-35b6-b8c8-698427c92a8e",
+  "artist": "Tom Fahy",
+  "title": "5 Minutes to Midnight",
+  "date": "1995-01-02",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 10,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz only",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/5-MINUTES-TO-MIDNIGHT"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 142594256,
+  "files": [
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "01_At_Play_in_the_Fields_of_Pan.mp3",
+    "size": 9682156,
+    "sha1": "2b51eb0833561926f582b3cfe133b66577a4b9c4"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "02_The_Wild_Palms.mp3",
+    "size": 9406289,
+    "sha1": "4e1040262a2dff8f1ef70b1f3772ed385111781c"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "03_Marigold.mp3",
+    "size": 10324748,
+    "sha1": "ed96f389e963767d52a8bfcf8c606b6a7409d8cb"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "04_Charlas_Crate_of_Cookies.mp3",
+    "size": 20405941,
+    "sha1": "1d8419679cfb5be003fd911818d3fa5e2f4cfd56"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "05_Z_Machine.mp3",
+    "size": 9119982,
+    "sha1": "126ba135e9da9fb224046ec1bf9b5e72162f3f73"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "06_5_Minutes_to_Midnight.mp3",
+    "size": 11933904,
+    "sha1": "0e91ce147e0d2e413e4f274bb9fc2c6763212e0b"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "08_Weltanschauung.mp3",
+    "size": 23403742,
+    "sha1": "9ac0aec360f1c101b9a9cab585431906d91a0993"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "09_Time_Travelers_Dilemma.mp3",
+    "size": 9967416,
+    "sha1": "ce34b981714e755fe56c161b7e66bcddca921378"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "10_It_Should_Be_Gray.mp3",
+    "size": 8944448,
+    "sha1": "00e9117f637cb2f19e71c6fba122cb12e4f0a749"
+   },
+   {
+    "item": "5-MINUTES-TO-MIDNIGHT",
+    "name": "11_Red_Bay.mp3",
+    "size": 29405630,
+    "sha1": "5443a4aafb8ebd21f71aa50846a5b5cb86e46a20"
+   }
+  ]
+ },
+ {
+  "release": "f19dae34-1c98-448e-bcf4-7048f6e70bd8",
+  "artist": "Tom Fahy",
+  "title": "Magpie Bridge",
+  "date": "1999-01-02",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 6,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz only",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/MAGPIE_BRIDGE"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 83875230,
+  "files": [
+   {
+    "item": "MAGPIE_BRIDGE",
+    "name": "01_The_Weaving_Maid_And_The_Cowherd.mp3",
+    "size": 21497049,
+    "sha1": "76bb318ceeeb647107130cb6678d4643684a4e23"
+   },
+   {
+    "item": "MAGPIE_BRIDGE",
+    "name": "02_The_Ox.mp3",
+    "size": 17002629,
+    "sha1": "1d9be1ff4befd5c604ec7cb7c4c1030971619e8d"
+   },
+   {
+    "item": "MAGPIE_BRIDGE",
+    "name": "03_Empress_of_Heaven.mp3",
+    "size": 18792045,
+    "sha1": "cd567ef2ee8b55074858a1249077fdae556930b8"
+   },
+   {
+    "item": "MAGPIE_BRIDGE",
+    "name": "04_Banishment.mp3",
+    "size": 9611109,
+    "sha1": "831edb5580d7575409295789ac5c86958c8326c8"
+   },
+   {
+    "item": "MAGPIE_BRIDGE",
+    "name": "05_Vega_And_Altair.mp3",
+    "size": 12807837,
+    "sha1": "ecc015c77ae8d22a6b5290c1e2905d6ca81faeb5"
+   },
+   {
+    "item": "MAGPIE_BRIDGE",
+    "name": "06_Magpie_Bridge.mp3",
+    "size": 4164561,
+    "sha1": "83625ccc613caadc2e67936a1cc5ef45bfd9dfd6"
+   }
+  ]
+ },
+ {
+  "release": "b413313a-dfb7-485a-8f98-eb1ad2d26fe2",
+  "artist": "Tryad",
+  "title": "Public Domain",
+  "date": "2005-08-03",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 17,
+  "licence": "http://creativecommons.org/licenses/by-sa/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/2.5/",
+  "source": [
+   "https://archive.org/details/TryadTryadPublicDomain"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 137039872,
+  "files": [
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__01__Intro_a.k.a._The_Samplist.mp3",
+    "size": 2201728,
+    "sha1": "af846290fadfaa7a5189e7a96778baaeb545ecca"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__02__The_Final_Rewind.mp3",
+    "size": 10932352,
+    "sha1": "ab1642ec11f2db0411531639baea2518cef7b7de"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__03__I_See.mp3",
+    "size": 9517184,
+    "sha1": "fb78428252fa1d6f264531b993f9a1b53856a762"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__04__Our_Lives_Change.mp3",
+    "size": 7608448,
+    "sha1": "5085faa451f79cb8a8a7b579b6f201b5b7582e26"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__05__Seduction.mp3",
+    "size": 7843968,
+    "sha1": "7587dc6c253fe7122582a6aeeddcb1fabc268d65"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__06__Witness.mp3",
+    "size": 15411328,
+    "sha1": "4369f88e87841706d97b1cdf4d9c1fee4f974755"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__07__Beat_Into_Submission_Solo.mp3",
+    "size": 7303168,
+    "sha1": "bbe0db4d77dd0e1e44ca0ea2c17ab80bc60e3771"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__08__Bridge_a.k.a._Presidential_Address.mp3",
+    "size": 2031744,
+    "sha1": "bbdde464cece9cd5d5229dc099c8b58c5357937c"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__09__Peace_On_Earth_Same_Place.mp3",
+    "size": 9185408,
+    "sha1": "09c136831951669b56d2ad77b7063a349d687d39"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__10__My_Piano_Sings_Part_4_with_Joana_Smith.mp3",
+    "size": 8204416,
+    "sha1": "2fe9f9df74a6f4cca683ccb2c68fc1e84c6e5e5b"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__11__Dance_of_the_Urbanite.mp3",
+    "size": 10684544,
+    "sha1": "9daf4b40a6ebe3ed5bc0efe2066f09035e459167"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__12__Star_Guide.mp3",
+    "size": 7452800,
+    "sha1": "556280c37be9a2af015105c2b49ef39697608b3e"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__13__Sampling_Memory.mp3",
+    "size": 10127488,
+    "sha1": "d60c093dfcc0475a77a4ffded64894b99ad32c85"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__14__My_Placid_Island.mp3",
+    "size": 5613696,
+    "sha1": "c59165e35a621b9962645a55b6bcbf2e4ade54ec"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__15__Arcadia.mp3",
+    "size": 8812672,
+    "sha1": "12a5881a76ce1cb6b0be401a8c2393f385990b46"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__16__The_Rising.mp3",
+    "size": 11925632,
+    "sha1": "99ea2a450b273f6fd0c890f977736dda7e81a5e1"
+   },
+   {
+    "item": "TryadTryadPublicDomain",
+    "name": "Tryad__17__Outro_a.k.a._Turntable_Winding_Down.mp3",
+    "size": 2183296,
+    "sha1": "6f5903eafa567f7431fa58dca7d3cb393dad6af8"
+   }
+  ]
+ },
+ {
+  "release": "67b0fc4e-65ba-41ef-8d9d-76c30ddbbe3f",
+  "artist": "Various Artists",
+  "title": "Carpenter",
+  "date": "2015-04-07",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [
+   "Compilation"
+  ],
+  "discs": 1,
+  "tracks": 20,
+  "licence": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/Carpenter-RetroPromenade"
+  ],
+  "format": "FLAC",
+  "archive_format": "Flac",
+  "from_upload": true,
+  "size": 752225097,
+  "files": [
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "01 Escape From Germany - Lazerhawk - Carpenter.flac",
+    "size": 33915771,
+    "sha1": "422314cf27819a80249cf6c2bf81a5f7dfcebf86"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "02 Back Alley Creepers - Irving Force - Carpenter.flac",
+    "size": 30492126,
+    "sha1": "02b309650740389a6592223cef8095ad7a54bd04"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "03 That Thing - Who Ha - Carpenter.flac",
+    "size": 34661973,
+    "sha1": "5ad50104c134a03928310db97cca1949e9521ed5"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "04PinkMist-Gunship-Carpenter.flac",
+    "size": 30167234,
+    "sha1": "d055fb93218461541d1726d3beea8dd4a82b1bf5"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "05HeSeesYou-VhsGlitch-Carpenter.flac",
+    "size": 55475060,
+    "sha1": "7c727366ab464b178410a1731156362a4184e86c"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "06IKnowImHuman-Beckett-Carpenter.flac",
+    "size": 49436761,
+    "sha1": "c8dcb9b2d69534849a5c31f23542375ef0790f5a"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "07TombOfKhufu-AmplitudeProblem-Carpenter.flac",
+    "size": 20496205,
+    "sha1": "c15b617e10ed06e43ea99b9fe5ad2b7028bbf4e3"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "08EscapeFromDuality-SatoriInBed-Carpenter.flac",
+    "size": 20642172,
+    "sha1": "b06c117f7a6bd31b84c61b608d267c85e1abd8f4"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "09LawlessStreets-Synaptyx-Carpenter.flac",
+    "size": 61484874,
+    "sha1": "57ee0eb07fc5648b85e2310215655e322bc0e1d6"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "10ObeyConsume...Escape-JonOfTheShred-Carpenter.flac",
+    "size": 61689437,
+    "sha1": "4b375ab3e1d1eb3eab0800a856ab4bbbef5aa8f7"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "11Anti-hero-Jaunter-Carpenter.flac",
+    "size": 23606274,
+    "sha1": "80c82556839166d0bcf9cdd96dfb508bd213c6b6"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "12NoBloodyTrust-Shio-z-Carpenter.flac",
+    "size": 44295211,
+    "sha1": "ccb76651881a8188da5285b7dae320286a3228dd"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "13CollapseOfClassicalReality-20sixHundred-Carpenter.flac",
+    "size": 58908713,
+    "sha1": "48be358ce6affd2ea2b3750632d061ca12c1f0bc"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "14Fogs-Fixions-Carpenter.flac",
+    "size": 19963427,
+    "sha1": "2f9ec490fdae5e047ce7928b9fa63d0b70b242de"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "15RevengeOfABlindInOneEye-SpeedMachine-Carpenter.flac",
+    "size": 18601015,
+    "sha1": "0c7233dbb54188268e39ce454d07f32f7a59530c"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "16FullEclipsecatherinesTheme-Strsgn-Carpenter.flac",
+    "size": 17919783,
+    "sha1": "17a4effa514b01ecf2d451db5d1c3c2406328dd6"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "17InTheDeadlyCold-BionicResistance-Carpenter.flac",
+    "size": 31413378,
+    "sha1": "d5e2a9584f09017a71ede77a2e85febe5c6da73f"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "18MacreadysLastStand-Marcon-Carpenter.flac",
+    "size": 67590116,
+    "sha1": "5e6edb82392a628609c37734671d2c924113b530"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "19Saintanic-EuropaweiteAussichten-Carpenter.flac",
+    "size": 25629736,
+    "sha1": "a1203a10d9acb765207b014acc6b21a7656cfac6"
+   },
+   {
+    "item": "Carpenter-RetroPromenade",
+    "name": "20Ghosts-HideSequence-Carpenter.flac",
+    "size": 45835831,
+    "sha1": "c8c7376e621c99e90cdd1871a81e12d50d0b1333"
+   }
+  ]
+ },
+ {
+  "release": "4bb2b2b0-ba77-46c3-a888-f5248011c1ad",
+  "artist": "Various Artists",
+  "title": "Dame Citrus",
+  "date": "2008-06-09",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 7,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/mt019"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 97967180,
+  "files": [
+   {
+    "item": "mt019",
+    "name": "01_-_Frags_-_Payday.mp3",
+    "size": 10066210,
+    "sha1": "9827b7e6574e3aae4d542b01729f59a8af01ebe9"
+   },
+   {
+    "item": "mt019",
+    "name": "02_-_Likantropika_-_Wish.mp3",
+    "size": 10497963,
+    "sha1": "35c8a1c4b0a6347712c2c57c99bfef8507e8ee05"
+   },
+   {
+    "item": "mt019",
+    "name": "03_-_Doc_Lena_Selyanina_-_Caspars_Walk.mp3",
+    "size": 23733156,
+    "sha1": "aa00daf0091677e34b24f9cf6e0bd94342ba2f59"
+   },
+   {
+    "item": "mt019",
+    "name": "04_-_Unknown_Forces_-_Funf_Euro.mp3",
+    "size": 9728914,
+    "sha1": "c51933ec8cc39c4c1d61aefff0c39ff29aa30a64"
+   },
+   {
+    "item": "mt019",
+    "name": "05_-_KraftiM_-_Pa2m.mp3",
+    "size": 18472050,
+    "sha1": "ac6937d86ed954ff2a7edf2a272920f614845b16"
+   },
+   {
+    "item": "mt019",
+    "name": "06_-_TheOmen_-_Cellophonica.mp3",
+    "size": 9699663,
+    "sha1": "6419e22c90f24b1492557a7d65190ef133290ae8"
+   },
+   {
+    "item": "mt019",
+    "name": "07_-_Softspace_-_Letting_Go_At_881.mp3",
+    "size": 15769224,
+    "sha1": "4c1386e484a55e1b7e5ea4e63ed8eb0a307f89f4"
+   }
+  ]
+ },
+ {
+  "release": "12c403f7-84aa-4e80-befb-0742aec6b19b",
+  "artist": "Various Artists",
+  "title": "Ice Mustard",
+  "date": "2007-01-07",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 8,
+  "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
+  "source": [
+   "https://archive.org/details/mt010"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 95049728,
+  "files": [
+   {
+    "item": "mt010",
+    "name": "01_-_Electroteque_-_Collective_Consciousness.mp3",
+    "size": 16869376,
+    "sha1": "beacc750044a99bc0b53f10d741e89dd305fb004"
+   },
+   {
+    "item": "mt010",
+    "name": "02_-_Doc_Frags_-_Birds.mp3",
+    "size": 9259008,
+    "sha1": "1e512ad50462d60854c145a425bfd6839209ff43"
+   },
+   {
+    "item": "mt010",
+    "name": "03_-_Softspace_-_Moons_Halo.mp3",
+    "size": 12058624,
+    "sha1": "39dc5a5b1d54156abcf9d2d0d4d072c59005e5ac"
+   },
+   {
+    "item": "mt010",
+    "name": "04_-_KraftiM_-_Awl_I_Can_Say.mp3",
+    "size": 11022336,
+    "sha1": "c5c10c7a8df702cf4db9c8ff976d685a9e8bd390"
+   },
+   {
+    "item": "mt010",
+    "name": "05_-_Frags_-_Eleventh_of_Eleventh.mp3",
+    "size": 10549248,
+    "sha1": "f5172a0ac830ee63209548e3a437ffda4417431c"
+   },
+   {
+    "item": "mt010",
+    "name": "06_-_Softspace_-_Hollow_Lands.mp3",
+    "size": 11603968,
+    "sha1": "1cc44363e8a62300b95f29abeda42c5b85e0149b"
+   },
+   {
+    "item": "mt010",
+    "name": "07_-_Kraftim_-_Danik.mp3",
+    "size": 10444800,
+    "sha1": "a26e6c7e65c50c16a7c833cc1aa34a7af7bcc375"
+   },
+   {
+    "item": "mt010",
+    "name": "08_-_Unknown_Forces_-_Helsinki.mp3",
+    "size": 13242368,
+    "sha1": "45da567588f33e68a13ddb0456893146294b25f2"
+   }
+  ]
+ },
+ {
+  "release": "a88f9470-663e-4e18-b9fe-b3d3e659855c",
+  "artist": "Various Artists",
+  "title": "Miscued Rat",
+  "date": "2010-04-25",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 6,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/Va-MiscuedRatmt024"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 97041966,
+  "files": [
+   {
+    "item": "Va-MiscuedRatmt024",
+    "name": "01_KraftiM_-_Like_a_Mino_Sim.mp3",
+    "size": 22955844,
+    "sha1": "37faf6734992bd1ca6f39bdd8c65735753b4b7b2"
+   },
+   {
+    "item": "Va-MiscuedRatmt024",
+    "name": "02_Frags_-_Neighbour.mp3",
+    "size": 9061754,
+    "sha1": "db73e6931dea5de91dcf9005caf4c262f528c89e"
+   },
+   {
+    "item": "Va-MiscuedRatmt024",
+    "name": "03_Cvijaxo_-_Elegy_for_Oil_Platforms.mp3",
+    "size": 7893238,
+    "sha1": "82ac92f1695be999c7487357a51ccd21fb1c9883"
+   },
+   {
+    "item": "Va-MiscuedRatmt024",
+    "name": "04_Ristikiehtova_-_Hangar.mp3",
+    "size": 8714758,
+    "sha1": "8b5af7e8db94b52eff503738db2d8aa6d3fe44c2"
+   },
+   {
+    "item": "Va-MiscuedRatmt024",
+    "name": "05_Unknown_Forces_-_Madrid3.mp3",
+    "size": 17558468,
+    "sha1": "f5318172a9b9c923f69f54ba41a3341ab94c3f40"
+   },
+   {
+    "item": "Va-MiscuedRatmt024",
+    "name": "06_Softspace_-_Erics_Recurring_Dream.mp3",
+    "size": 30857904,
+    "sha1": "f2541912733f8a5ecdf88ddf860658bb1ba08cb2"
+   }
+  ]
+ },
+ {
+  "release": "5f83f49f-469d-4055-a280-6c6095d5e2ec",
+  "artist": "Various Artists",
+  "title": "Nex Gen 2",
+  "date": "2007-07-24",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [
+   "Compilation"
+  ],
+  "discs": 1,
+  "tracks": 14,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-006694"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 101605982,
+  "files": [
+   {
+    "item": "jamendo-006694",
+    "name": "01.mp3",
+    "size": 2823091,
+    "sha1": "b83baf3039ec6c52c1c29ea49790b27f41acad9a"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "02.mp3",
+    "size": 8622075,
+    "sha1": "ff6203978ad1f57377cbbaec8cc5f3bff6c6116f"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "03.mp3",
+    "size": 5195689,
+    "sha1": "43fb241410143b88310075df8222e2e6218dbac9"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "04.mp3",
+    "size": 8326248,
+    "sha1": "08b373454f324af74ab06bbb47c3e75b1a43847a"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "05.mp3",
+    "size": 5995537,
+    "sha1": "ae52f2b8038c629d2a15404ffbf60d638a78f074"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "06.mp3",
+    "size": 6770400,
+    "sha1": "aae10b39193c9589c64cddfc9dc2a4cbe94891d3"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "07.mp3",
+    "size": 8032446,
+    "sha1": "932dfa691adad3af0f416856c82778e2c0971288"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "08.mp3",
+    "size": 6160980,
+    "sha1": "abb94e68a86a3a0eef026bfb341ed5d412f3af67"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "09.mp3",
+    "size": 8354831,
+    "sha1": "badaf8e562d4e29c236425f74d5b52d9fffc0078"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "10.mp3",
+    "size": 9830731,
+    "sha1": "0e755ee05d98e2419f0b7b18f2795147860064d8"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "11.mp3",
+    "size": 7799688,
+    "sha1": "270df7894ed9770392263180c48af37e5b75a4cc"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "12.mp3",
+    "size": 9430404,
+    "sha1": "024f45a3c467633688f079b262f58cbb5db79482"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "13.mp3",
+    "size": 8046485,
+    "sha1": "5a6c04c0fd864cc31bcdfa141acc0449ef178a8c"
+   },
+   {
+    "item": "jamendo-006694",
+    "name": "14.mp3",
+    "size": 6217377,
+    "sha1": "e7877389ad321bc4d8eed2af6fc3f89af7e89a1b"
+   }
+  ]
+ },
+ {
+  "release": "d79db3c3-66cd-4e78-b20c-7db3631b9efe",
+  "artist": "Various Artists",
+  "title": "Norberg 2005 Field Mixes",
+  "date": "2005-08-30",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 7,
+  "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
+  "source": [
+   "https://archive.org/details/mt003"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 131067904,
+  "files": [
+   {
+    "item": "mt003",
+    "name": "01_-_Doc_-_Airports_for_Music.mp3",
+    "size": 22016000,
+    "sha1": "39e2302a631163eb65980f6bec259a9684dcbc20"
+   },
+   {
+    "item": "mt003",
+    "name": "02_-_Unknown_Forces_-_Tre_Komma_Fem_Procent.mp3",
+    "size": 10586112,
+    "sha1": "c49fcc26b70e7f0ad88f49976474d5b91e6aa9d2"
+   },
+   {
+    "item": "mt003",
+    "name": "03_-_Electroteque_-_Climate_Changes.mp3",
+    "size": 9736192,
+    "sha1": "10bb2a3e2058c6b0fdbd34280aca21c6489d2620"
+   },
+   {
+    "item": "mt003",
+    "name": "04_-_Frags_-_Nocturnal_Nail_Clipping.mp3",
+    "size": 15343616,
+    "sha1": "63392a2b1857d7cbdbe7c1eec7ce605d6e1777a2"
+   },
+   {
+    "item": "mt003",
+    "name": "05_-_KraftiM_-_Norkhaberg.mp3",
+    "size": 10534912,
+    "sha1": "2bc83938f5a97f0e65ab8704a7dab01d6cbee784"
+   },
+   {
+    "item": "mt003",
+    "name": "06_-_Doc_-_Looking_for_Sophie.mp3",
+    "size": 32303104,
+    "sha1": "17f3cb9304d973ae92efb3ca5bd5bbe4d77554b7"
+   },
+   {
+    "item": "mt003",
+    "name": "07_-_Electroteque_-_Sleepy_Mimer.mp3",
+    "size": 30547968,
+    "sha1": "5710949e960b08d4156122d2614707ac7c31a6c8"
+   }
+  ]
+ },
+ {
+  "release": "c036b2ad-c0d1-3dc3-a6d2-2b127102f3ef",
+  "artist": "Various Artists",
+  "title": "Requiems for a Submerged City",
+  "date": "2005-11-17",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 5,
+  "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
+  "source": [
+   "https://archive.org/details/mt005"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 114860032,
+  "files": [
+   {
+    "item": "mt005",
+    "name": "01_-_Doc_-_This_Is_It.mp3",
+    "size": 13551616,
+    "sha1": "cb215640114418bf51984a498bf2bacb187201a4"
+   },
+   {
+    "item": "mt005",
+    "name": "02_-_KraftiM_-_IkoNO.mp3",
+    "size": 20580352,
+    "sha1": "3f4a4035fd8e6f2dcb35e98f33b6883fff737bf4"
+   },
+   {
+    "item": "mt005",
+    "name": "03_-_Softspace_-_Gestalts.mp3",
+    "size": 21772288,
+    "sha1": "e6670dce9371b8662b845df32a4cd2240dc6f93f"
+   },
+   {
+    "item": "mt005",
+    "name": "04_-_KraftiM_-_ONokidoC.mp3",
+    "size": 14346240,
+    "sha1": "a38490657a165a219a292182d1af3675667c530d"
+   },
+   {
+    "item": "mt005",
+    "name": "05_-_Doc_-_N.O.P.D._Blues.mp3",
+    "size": 44609536,
+    "sha1": "7da9a535c40eee57c2923b3aec814e48e9c95907"
+   }
+  ]
+ },
+ {
+  "release": "50ee5038-842b-49a0-ac0d-1dedf88f18c7",
+  "artist": "Various Artists",
+  "title": "Sola Muusika 2005 Musictrade Showcase",
+  "date": "2005-06-11",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 5,
+  "licence": "http://creativecommons.org/licenses/by/2.5/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/",
+  "source": [
+   "https://archive.org/details/mt001"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 98369536,
+  "files": [
+   {
+    "item": "mt001",
+    "name": "01_-_Doc_feat._Solaris_-_Solaris.mp3",
+    "size": 28870656,
+    "sha1": "da3bbcea113d5a3fb7d688139ff34852e525aaa5"
+   },
+   {
+    "item": "mt001",
+    "name": "02_-_Electroteque_-_Subtonal.mp3",
+    "size": 22994944,
+    "sha1": "94c85c0fc2445261c88668c3d0b949cb5807e4c3"
+   },
+   {
+    "item": "mt001",
+    "name": "03_-_Electroteque_feat._Solaris_-_Sola_Pola_Cap.mp3",
+    "size": 19617792,
+    "sha1": "1fb6f960ffe67c5d74116bfa553b8132e1a6a533"
+   },
+   {
+    "item": "mt001",
+    "name": "04_-_Unknown_Forces_-_But_at_the_End_of_the_Day.mp3",
+    "size": 9496576,
+    "sha1": "bc5b7f6746b415efebc4c7407636e5ecaa4895c6"
+   },
+   {
+    "item": "mt001",
+    "name": "05_-_Unknown_Forces_-_Fell_in_Love_With_a_Grill.mp3",
+    "size": 17389568,
+    "sha1": "f1bc31b404d5772b04d093965bbd9d2180623e7b"
+   }
+  ]
+ },
+ {
+  "release": "6bb13d19-2097-4ad3-b085-f6b068bda413",
+  "artist": "Yukiga Futte Uresii",
+  "title": "Lost and Salvaged #05: Tiny Pill-Sized Plasma Bulb",
+  "date": "2010-11-06",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 5,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/LoanSa05"
+  ],
+  "format": "FLAC",
+  "archive_format": "Flac",
+  "from_upload": true,
+  "size": 300985634,
+  "files": [
+   {
+    "item": "LoanSa05",
+    "name": "01_Untitled_cusb-cyl0982d.flac",
+    "size": 42285849,
+    "sha1": "6ca61c7e4e0fcb14548a4b24b78fc3d109750f87"
+   },
+   {
+    "item": "LoanSa05",
+    "name": "02_Untitled_cusb-cyl1690d.flac",
+    "size": 80843097,
+    "sha1": "94aca705f6c4e6301502289d2089bf914a5cbeb9"
+   },
+   {
+    "item": "LoanSa05",
+    "name": "03_Untitled_cusb-cyl0748d.flac",
+    "size": 46785909,
+    "sha1": "6e953e437557d34dbe7893b0296428957269f77c"
+   },
+   {
+    "item": "LoanSa05",
+    "name": "04_Untitled_cusb-cyl0837d.flac",
+    "size": 16657882,
+    "sha1": "29c69568d93785a6f20b826ea3ef4bf4f9ae92e2"
+   },
+   {
+    "item": "LoanSa05",
+    "name": "05_Untitled_cusb-cyl4268d.flac",
+    "size": 114412897,
+    "sha1": "86c882ee3fb15ebe39c826c6c7c7fed18f780c92"
+   }
+  ]
+ },
+ {
+  "release": "cf53d23e-1014-42e3-973f-f365c2c8cc9b",
+  "artist": "Yukiga Futte Uresii",
+  "title": "破壊・エコロジー・3000m",
+  "date": "2025-09-05",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 4,
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/4.0/",
+  "source": [
+   "https://archive.org/details/Hakai_Ecology_3000m"
+  ],
+  "format": "FLAC",
+  "archive_format": "Flac",
+  "from_upload": true,
+  "size": 537057242,
+  "files": [
+   {
+    "item": "Hakai_Ecology_3000m",
+    "name": "01 - Yukiga Futte Uresii - 破壊・エコロジー・3000m.flac",
+    "size": 31733000,
+    "sha1": "705dd55d1ea3548b768b09d45448fe9c29f57c91"
+   },
+   {
+    "item": "Hakai_Ecology_3000m",
+    "name": "02 - Yukiga Futte Uresii - バーカホリック.flac",
+    "size": 112697133,
+    "sha1": "8427a8c5fced0aee661a363847ab27ade20d93a1"
+   },
+   {
+    "item": "Hakai_Ecology_3000m",
+    "name": "03 - Yukiga Futte Uresii - パラダイスの電気椅子.flac",
+    "size": 134162692,
+    "sha1": "ff36eded36ef56afafd1c9ba1bfd2f7a59bc2792"
+   },
+   {
+    "item": "Hakai_Ecology_3000m",
+    "name": "04 - Yukiga Futte Uresii - 宇宙コマンドは末尾に記載.flac",
+    "size": 258464417,
+    "sha1": "b43e3ffff19a5dda95e39028a86c007d4dd4623e"
+   }
+  ]
+ },
+ {
+  "release": "3d68dacb-7fe0-4a1e-8328-618767a19950",
+  "artist": "ZandoZ Corp.",
+  "title": "Babalon's Reign",
+  "date": "2012-09",
+  "country": "XW",
+  "type": "EP",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 7,
+  "licence": "http://creativecommons.org/licenses/by/3.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
+  "source": [
+   "https://archive.org/details/chase052"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 89846436,
+  "files": [
+   {
+    "item": "chase052",
+    "name": "01_-_ZandoZ_Corp._-_Coupe_777.mp3",
+    "size": 16842762,
+    "sha1": "eb140052d2aaa2d104a577f71106bb8dd4aa2847"
+   },
+   {
+    "item": "chase052",
+    "name": "02_-_ZandoZ_Corp._-_Among_Your_Legs.mp3",
+    "size": 13576202,
+    "sha1": "541a3a1bb394a8c8d508a77838a414b3c8146a55"
+   },
+   {
+    "item": "chase052",
+    "name": "03_-_ZandoZ_Corp._-_Dance_Of_Transmutation.mp3",
+    "size": 12896266,
+    "sha1": "e87e37cc29cbb82307e0e83100d17ad4e150e262"
+   },
+   {
+    "item": "chase052",
+    "name": "04_-_ZandoZ_Corp._-_Sweet_Black_Heart.mp3",
+    "size": 9253480,
+    "sha1": "c5b3015db90b2b440c9dd53f5822226246bd4149"
+   },
+   {
+    "item": "chase052",
+    "name": "05_-_ZandoZ_Corp._-_The_Female_Green_Serpent.mp3",
+    "size": 14225418,
+    "sha1": "0ad368515c695a44547d38c8c6016eb4908949cd"
+   },
+   {
+    "item": "chase052",
+    "name": "06_-_ZandoZ_Corp._-_Behemopolis_2012.mp3",
+    "size": 9996298,
+    "sha1": "105d41a7f765aeb0e81bbfc4a57be3e35368c3ce"
+   },
+   {
+    "item": "chase052",
+    "name": "07_-_ZandoZ_Corp._-_Cum_For_Jesus.mp3",
+    "size": 13056010,
+    "sha1": "f2e993b7c561b03e77cefe75e03bfcfd9df5a966"
+   }
+  ]
+ },
+ {
+  "release": "a44042ae-ee38-485f-a9c1-a15a78f61b42",
+  "artist": "zczero",
+  "title": "Terribly Good",
+  "date": "",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 12,
+  "licence": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "source": [
+   "https://archive.org/details/zczero"
+  ],
+  "format": "Ogg Vorbis",
+  "archive_format": "Ogg Vorbis",
+  "from_upload": true,
+  "size": 28205117,
+  "files": [
+   {
+    "item": "zczero",
+    "name": "Foxglove_FINAL.ogg",
+    "size": 1814695,
+    "sha1": "cddef65bf1af8d14b96139ccd2082a2ed2949888"
+   },
+   {
+    "item": "zczero",
+    "name": "I_Dont_Like_Crowds_zczero_new_version.ogg",
+    "size": 1579718,
+    "sha1": "90879aeba685bbd1c46d21e1b70cb42511995866"
+   },
+   {
+    "item": "zczero",
+    "name": "Sacred_Coward.ogg",
+    "size": 2027821,
+    "sha1": "759c9b082ce639c27ead7c7a0323d3be2da5636e"
+   },
+   {
+    "item": "zczero",
+    "name": "SummerChocolate_audacity_amplify.ogg",
+    "size": 866725,
+    "sha1": "170ad89af16c417352cabe2f90c66866f5838dab"
+   },
+   {
+    "item": "zczero",
+    "name": "This_song_is_history_2.ogg",
+    "size": 5182632,
+    "sha1": "f42adc4981738c60f45b7c5f12b968c9d2470070"
+   },
+   {
+    "item": "zczero",
+    "name": "Zczero-Flamethrower.ogg",
+    "size": 2145787,
+    "sha1": "84475d4e8c7f7e724ee80d2ca0a9a8c44de7f596"
+   },
+   {
+    "item": "zczero",
+    "name": "Zczero-ZeroGravity.ogg",
+    "size": 2128850,
+    "sha1": "1fd736ced0d7a70a9e2e0596b22884b42b06f80a"
+   },
+   {
+    "item": "zczero",
+    "name": "hopewillrise.ogg",
+    "size": 3191821,
+    "sha1": "fa2d40692b7370b926fb052401328616314c8700"
+   },
+   {
+    "item": "zczero",
+    "name": "nomoresongs.ogg",
+    "size": 1668474,
+    "sha1": "f321fac923b012f8a9fc304f277598324b1d0eb5"
+   },
+   {
+    "item": "zczero",
+    "name": "sadness_healed.ogg",
+    "size": 1871928,
+    "sha1": "45383cd134fa33afb1f4323c0f420d1a8ca1de16"
+   },
+   {
+    "item": "zczero",
+    "name": "zczero_Chocolate_Lite_track03.ogg",
+    "size": 3579327,
+    "sha1": "09793505b63eba891265cbc25782f53b2445e12e"
+   },
+   {
+    "item": "zczero",
+    "name": "zczero_DarlingYoureStrange.ogg",
+    "size": 2147339,
+    "sha1": "6910b44468ce4951818a399daab4a3c25a0e5d60"
+   }
+  ]
+ },
+ {
+  "release": "510f96cc-42ea-30dc-b400-8c70f72e4556",
+  "artist": "Zhang Li",
+  "title": "(A → B−A−B), (B → A+B+A)",
+  "date": "2009-02-16",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 8,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz only",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/h-plus-2"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 152681625,
+  "files": [
+   {
+    "item": "h-plus-2",
+    "name": "01_Deferred_Mode.mp3",
+    "size": 18954707,
+    "sha1": "c299060d4b44387ee969b07fe1827052192a9cf3"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "02_Dragon_Curve.mp3",
+    "size": 10411648,
+    "sha1": "f82f36bab0db465de24c0cb46a758713aebc3345"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "03_Graftal_Axiom.mp3",
+    "size": 33385819,
+    "sha1": "bd3c835170760105933e9efe0806fdbb1b67ec52"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "04_Hexominos.mp3",
+    "size": 8229875,
+    "sha1": "929161957a2053af86fbf06782bf80ffa3164393"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "05_Hexominos.mp3",
+    "size": 15222332,
+    "sha1": "67890cc6e9f7f06451689c5bd92c08bcc8e29962"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "06_Orch-OR.mp3",
+    "size": 23364171,
+    "sha1": "252da4baf03bfb16e22dcfedd671b4d2019caa70"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "07_Sierpinski_Triangle.mp3",
+    "size": 26862573,
+    "sha1": "f94d052a8e2471403e9f7f6c03f2ddfda6e9a968"
+   },
+   {
+    "item": "h-plus-2",
+    "name": "08_3.mp3",
+    "size": 16250500,
+    "sha1": "26ec17f694b8175604bb1fdbfedc4aa2d16e0b4a"
+   }
+  ]
+ },
+ {
+  "release": "3bdf9369-2781-4429-b014-9ce4a3c3d325",
+  "artist": "Σπείρα",
+  "title": "KOINOXRISTA ONEIRA",
+  "date": "2008-09-17",
+  "country": "XW",
+  "type": "Album",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 9,
+  "licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "licence_stated_by": "MusicBrainz, and a License.txt in the archive item",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": [
+   "https://archive.org/details/jamendo-031423"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 41904578,
+  "files": [
+   {
+    "item": "jamendo-031423",
+    "name": "01.mp3",
+    "size": 5995903,
+    "sha1": "f763e6d0b6ae81b9ac667ee952a4ed8418c8cf9b"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "02.mp3",
+    "size": 5079213,
+    "sha1": "efd363ccc3cabb667704f8b55e2be793efa3680a"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "03.mp3",
+    "size": 5844987,
+    "sha1": "5d8e700a114ddab857d64ab7c65cc1d33b1510c3"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "04.mp3",
+    "size": 4000787,
+    "sha1": "cb79cbde38c66aa652ff09d5446ae2c5698c05b0"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "05.mp3",
+    "size": 4159008,
+    "sha1": "8b6a8bf6abb5636908ccacdf12fdecda7e68501d"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "06.mp3",
+    "size": 6513886,
+    "sha1": "6a2c10fdad6383a8e4035cfa52d248ffea89dad2"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "07.mp3",
+    "size": 3881091,
+    "sha1": "b6c73a84f66f8c17d30ee9b0bcd33642a9e67f7c"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "08.mp3",
+    "size": 3127330,
+    "sha1": "75befa7035aba66d2581286043d805e473abe4a7"
+   },
+   {
+    "item": "jamendo-031423",
+    "name": "09.mp3",
+    "size": 3302373,
+    "sha1": "5bb3b26fb48de2a675319fe693860935e40faf60"
+   }
+  ]
+ }
+]

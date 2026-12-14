@@ -14,12 +14,16 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Register gexis-curator at acoustid.org and pass Claude the application key.
 - [ ] Get personal test keys when Claude asks for them: AcoustID user key, Discogs token, Last.fm API key, fanart.tv personal key.
 - [ ] Approve UI design options once Claude prepares them.
+- [x] Choose how big the test sample is: 89 albums, MusicBrainz's licence accepted where the source states none ([0016](docs/decisions/0016-sample-licence-from-musicbrainz.md)).
+- [x] Decide which countries' albums stay out of the test sample: Russia, China, Iran, North Korea ([0017](docs/decisions/0017-sample-excludes-four-countries.md)).
+- [ ] Approve the test sample of 76 albums ([tests/sample](tests/sample/README.md)) by merging pull request #5 (`ph-evidence`).
 
 ## Claude
 
 - [x] Create the public `gexis-curator` repository and open the setup pull request (approved by George on 13 December 2026; pull request #1).
 - [x] Propose the phase plan, with plugins planned in (#2).
-- [ ] Find freely licensed albums in MusicBrainz with AcoustID fingerprints; propose a sample of about 100, with licences and sources (`ph-evidence`).
+- [x] Find freely licensed albums in MusicBrainz with AcoustID fingerprints; propose a sample, with licences and sources (`ph-evidence`; 76 albums, [Finding 002](docs/findings/002-test-sample.md)).
+- [ ] Record the hand-checked MusicBrainz release for each sample album, once George approves the list (`ph-evidence`, criterion 3).
 - [x] Check beets and pyacoustid upstream for AcoustID user-key support on lookups (deadline 1 January 2027; `ph-evidence`).
 - [ ] Prototype beets 2.15.0 on the sample with request logging; report requests per album and match accuracy (`ph-evidence`).
 - [ ] Propose the architecture: service layer, job queue with per-service rate limits, undo storage, plugin contract draft (`ph-architecture`).
