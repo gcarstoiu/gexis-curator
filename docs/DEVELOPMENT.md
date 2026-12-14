@@ -63,7 +63,7 @@ Checked in beets 2.15.0's code on 13 December 2026:
 
 **ID:** `ph-evidence` · **Covers:** M4, M5, M12; decisions [0007](decisions/0007-auto-apply-threshold.md) and [0011](decisions/0011-test-data-freely-licensed-only.md)
 
-**In progress since 13 December 2026.** Criterion 1: [Finding 001](findings/001-acoustid-user-keys.md). Criterion 2: 76 albums proposed in [tests/sample](../tests/sample/README.md), found as [Finding 002](findings/002-test-sample.md) describes, with MusicBrainz's licence accepted where the source states none ([0016](decisions/0016-sample-licence-from-musicbrainz.md)) and albums from Russia, China, Iran or North Korea taken out ([0017](decisions/0017-sample-excludes-four-countries.md)); approved by George on 14 December 2026. Criterion 3: [Finding 003](findings/003-expected-answers.md) and [answers.json](../tests/sample/answers.json). Criteria 4 and 5: [Finding 004](findings/004-beets-on-the-sample.md).
+**Complete on 14 December 2026.** Started on 13 December 2026. Criterion 1: [Finding 001](findings/001-acoustid-user-keys.md). Criterion 2: 76 albums proposed in [tests/sample](../tests/sample/README.md), found as [Finding 002](findings/002-test-sample.md) describes, with MusicBrainz's licence accepted where the source states none ([0016](decisions/0016-sample-licence-from-musicbrainz.md)) and albums from Russia, China, Iran or North Korea taken out ([0017](decisions/0017-sample-excludes-four-countries.md)); approved by George on 14 December 2026. Criterion 3: [Finding 003](findings/003-expected-answers.md) and [answers.json](../tests/sample/answers.json). Criteria 4 and 5: [Finding 004](findings/004-beets-on-the-sample.md).
 
 **Why first.** AcoustID requires a user key for lookups from 1 January 2027, and beets 2.15.0 sends only its own application key on lookups (`beetsplug/chroma.py`, lines 43 and 120–121, re-checked on 13 December 2026). No independent accuracy benchmark was found, and the first-scan times are upper bounds read from code ([research](research/2026-12-13-planning-research.md), sections 1 and 8). How matching is built depends on all three.
 
@@ -82,6 +82,8 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 ### Phase 1 — Architecture
 
 **ID:** `ph-architecture` · **Covers:** M2, M3, M12, M14; the plugin contract's first draft
+
+**In progress since 14 December 2026,** on George's go-ahead.
 
 **Acceptance (draft)**
 

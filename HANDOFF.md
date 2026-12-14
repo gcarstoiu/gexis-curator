@@ -19,7 +19,9 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 
 ## Next
 
-The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is in progress** since 13 December 2026, on George's go-ahead.
+The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is in progress** since 14 December 2026, on George's go-ahead.
+
+Phase 0's results, which Phase 1 builds on:
 
 - Criterion 1 is [Finding 001](docs/findings/001-acoustid-user-keys.md): the curator calls AcoustID itself with an application key and the user's key, and doesn't wait for beets or pyacoustid. beets 2.15.0's lookups work until 31 December 2026.
 - The project's AcoustID application key ([0015](docs/decisions/0015-acoustid-application-key.md)) is in `.env` on R2D2, which Git ignores, until Phase 3 settles how it ships.
@@ -28,7 +30,7 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull r
 - Criterion 3: the expected answers are in [tests/sample/answers.json](tests/sample/answers.json), and [Finding 003](docs/findings/003-expected-answers.md) says how they were checked. 15 albums have other MusicBrainz releases that count as right. No file carries MusicBrainz IDs. George merged pull request #6 on 14 December 2026.
 - Criteria 4 and 5: [Finding 004](docs/findings/004-beets-on-the-sample.md), from `tools/prototype`. beets' matching functions leave files unchanged. beets ranks the right release first for 75 of 76 albums, but as shipped with AcoustID loaded it applies nothing at 0.04, because of the `data_source` penalty. With that penalty set to 0, it applies 54 albums at 0.04, all right. Above 0.04, the errors are ones AcoustID would catch, but beets 2.15.0 ignores AcoustID's evidence. When one request fails, beets drops all of a source's candidates and only logs it.
 - The prototype's working files are in `~/projects/scratch/curator-prototype`: `full` is the run, `full/superseded-*.jsonl` are the three albums' first attempts, and `spacing-trial` checks the fixed spacing.
-- Next, once George merges pull request #7 (criteria 4 and 5): Phase 0 is complete, and Phase 1 (`ph-architecture`) needs his go-ahead.
+- George merged pull request #7 (criteria 4 and 5) on 14 December 2026 and gave the go-ahead for Phase 1 the same day.
 
 ## Waiting for George
 
