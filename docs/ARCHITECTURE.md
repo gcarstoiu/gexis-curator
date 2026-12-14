@@ -142,14 +142,25 @@ Versions are pinned when the code is written, in Phase 3, and upgraded on purpos
 
 **Why.**
 
-- **The same stack as Gexis Player** (its `ui/package.json` and `THIRD-PARTY.md`), whose interface is built the same way from designs approved in Claude Design. Its build and preview routines, and the lessons from them, carry over.
-- **One asyncio program:** aiohttp runs the web server, the WebSocket and the background tasks together. That suits a scheduler and limiters that live inside the service.
-- **Live updates:** job progress and the time left per service (M12) are pushed as they change, so pages don't need reloading.
-- **One API for everything:** the screens use only the JSON API, so tests and later plugins use the same interface.
+Weighed on what this service needs. George asked on 14 December 2026 whether the choice came from fit or from familiarity; the first version of this section led with familiarity.
+
+- **The service is a long-running program with a web front, not a web application.** It runs the scheduler, the limiters, the workers' socket and the worker processes for as long as it is up (decisions 1 and 2).
+  - With aiohttp, the program owns its event loop and serves the web pages from it.
+  - FastAPI runs inside a separate server (uvicorn), which owns the process. Started with more than one server worker, it would start the scheduler more than once.
+- **One package covers what the service needs:** a web server, WebSockets for live updates (job progress and time left per service, M12), and an HTTP client.
+  - The client is needed to call `container` plugins (PLUGIN-CONTRACT.md) and for the service's own requests.
+  - FastAPI 0.168.1 has no client. It requires Starlette, AnyIO, Pydantic, typing-inspection, annotated-doc and opentelemetry-api, and needs uvicorn to run (PyPI, 14 December 2026). aiohttp 3.14.5 requires 7 small packages.
+- **What FastAPI does better:** it checks requests against declared models and documents the API automatically. The API's only client in the first release is the curator's own screens, so the documentation adds little yet.
+  - The checking does matter, because the API approves changes to users' files. So every request body is checked against a declared schema before use, whatever the framework (Phase 3).
+- **Svelte, on the screens' needs:**
+  - It compiles to plain JavaScript with a small runtime, which keeps long lists light, such as a review queue or a 6,000-album library.
+  - Its reactive state suits updates pushed over a WebSocket.
+  - React's larger ecosystem of ready-made components doesn't outweigh that for screens this size.
+- **Also, second:** it is Gexis Player's stack (its `ui/package.json` and `THIRD-PARTY.md`). Gexis Player builds its screens the same way from designs approved in Claude Design, so its build and preview routines carry over. That helps, but on its own it wouldn't decide the choice.
 
 **Not chosen:**
 
-- **FastAPI with uvicorn,** version 0.168.0, MIT. It is widely used and documents its API automatically, but it would be a second stack beside Gexis Player's, with more dependencies, for no gain this service needs.
+- **FastAPI with uvicorn,** version 0.168.1, MIT. Its request checking and API documentation are real strengths. But it would put a long-running program inside a web server built for request handling, with more packages and no HTTP client. See the reasoning above.
 - **Pages rendered on the server, with htmx:** less JavaScript tooling. But the review queue (comparing candidates, picking one, pasting a link) and live progress need more interaction than that gives easily, and none of the existing work uses it.
 - **React:** a larger runtime, and no earlier work in these projects.
 
@@ -177,7 +188,11 @@ Versions are pinned when the code is written, in Phase 3, and upgraded on purpos
 - **Never root:** the service runs as the user and group given in the container's settings (`PUID` and `PGID`).
   - A changed file keeps the original's permissions ([0018](decisions/0018-write-a-copy-then-swap.md)).
   - A file whose owner the service can't keep is left unchanged, and the job report lists it with the reason. This happens when the file belongs to a user other than the service's.
-- **One web port,** 8484 by default ([SETTINGS.md](SETTINGS.md)). The host port can be changed when the container is set up.
+- **One web port,** 8484 by default ([SETTINGS.md](SETTINGS.md)). Both port numbers can be changed in the container template:
+  - the port the service listens on, through an environment variable
+  - the host port it is mapped to
+
+  On a network where the container gets its own address, such as Unraid's custom networks, there is no mapping, and the listening port is the one users open (George, 14 December 2026).
 - **The service is the container's main process.** It starts and stops the workers. When the container stops, the album in progress is abandoned, and the job resumes from it at the next start (decision 2). Docker's health check asks the service for its status.
 
 Checked on 14 December 2026:
