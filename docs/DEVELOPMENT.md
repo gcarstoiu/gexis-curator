@@ -63,7 +63,7 @@ Checked in beets 2.15.0's code on 13 December 2026:
 
 **ID:** `ph-evidence` · **Covers:** M4, M5, M12; decisions [0007](decisions/0007-auto-apply-threshold.md) and [0011](decisions/0011-test-data-freely-licensed-only.md)
 
-**In progress since 13 December 2026.** Criterion 1: [Finding 001](findings/001-acoustid-user-keys.md). Criterion 2: 76 albums proposed in [tests/sample](../tests/sample/README.md), found as [Finding 002](findings/002-test-sample.md) describes, with MusicBrainz's licence accepted where the source states none ([0016](decisions/0016-sample-licence-from-musicbrainz.md)) and albums from Russia, China, Iran or North Korea taken out ([0017](decisions/0017-sample-excludes-four-countries.md)); approved by George on 14 December 2026. Criterion 3: [Finding 003](findings/003-expected-answers.md) and [answers.json](../tests/sample/answers.json).
+**In progress since 13 December 2026.** Criterion 1: [Finding 001](findings/001-acoustid-user-keys.md). Criterion 2: 76 albums proposed in [tests/sample](../tests/sample/README.md), found as [Finding 002](findings/002-test-sample.md) describes, with MusicBrainz's licence accepted where the source states none ([0016](decisions/0016-sample-licence-from-musicbrainz.md)) and albums from Russia, China, Iran or North Korea taken out ([0017](decisions/0017-sample-excludes-four-countries.md)); approved by George on 14 December 2026. Criterion 3: [Finding 003](findings/003-expected-answers.md) and [answers.json](../tests/sample/answers.json). Criteria 4 and 5: [Finding 004](findings/004-beets-on-the-sample.md).
 
 **Why first.** AcoustID requires a user key for lookups from 1 January 2027, and beets 2.15.0 sends only its own application key on lookups (`beetsplug/chroma.py`, lines 43 and 120–121, re-checked on 13 December 2026). No independent accuracy benchmark was found, and the first-scan times are upper bounds read from code ([research](research/2026-12-13-planning-research.md), sections 1 and 8). How matching is built depends on all three.
 
@@ -144,7 +144,7 @@ Nothing is written to files in this phase.
 2. AcoustID lookups use the user's own key.
 3. The review queue shows ranked candidates and why; the user picks one, pastes a MusicBrainz link, or skips.
 4. The preview shows every proposed tag, artwork and path change per album.
-5. Accuracy on the sample matches Phase 0's finding.
+5. Accuracy on the sample, scored as in [Finding 004](findings/004-beets-on-the-sample.md), is at least what the curator's scoring gave when tried on that finding's recorded results.
 6. The MusicBrainz and AcoustID sources are plugins under the contract.
 
 ### Phase 6 — Apply and undo
