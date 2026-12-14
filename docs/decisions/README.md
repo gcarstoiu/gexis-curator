@@ -23,6 +23,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0015](0015-acoustid-application-key.md) | 2026-12-13 | A project AcoustID application key |
 | [0016](0016-sample-licence-from-musicbrainz.md) | 2026-12-14 | Test sample: MusicBrainz's licence counts when the source states none |
 | [0017](0017-sample-excludes-four-countries.md) | 2026-12-14 | Test sample: no albums from Russia, China, Iran or North Korea |
+| [0018](0018-write-a-copy-then-swap.md) | 2026-12-14 | Changes are written to a copy, then swapped in |
 
 ## Technical log (Claude)
 

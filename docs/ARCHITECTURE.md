@@ -118,4 +118,4 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
 - Undo works after restarts, for anything from one file to a whole job.
 - Undo uses disk space for old tags and images. The sizes are measured in Phase 6. How long records are kept is a default George decides.
 
-**Open, for George:** how a file is written. mutagen 1.48.1 rewrites the original file in place, moving the audio inside it when a tag grows or shrinks (`move_bytes`, `insert_bytes` and `delete_bytes`, `mutagen/_util.py`, lines 723 to 830). The alternative writes a copy and swaps it in. That choice changes what happens to users' files, so it is his. It is asked separately.
+**How a file is written:** George decided on 14 December 2026 ([0018](decisions/0018-write-a-copy-then-swap.md)). The new tags are written into a copy, the audio is checked as unchanged, and the copy replaces the original in one step. Writing in place was not chosen. mutagen 1.48.1 rewrites the original file in place, moving the audio inside it when a tag grows or shrinks (`move_bytes`, `insert_bytes` and `delete_bytes`, `mutagen/_util.py`, lines 723 to 830), so a stop in the middle could damage it.
