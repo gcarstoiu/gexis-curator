@@ -207,3 +207,12 @@ Checked on 14 December 2026:
 - It needs four things set: the `/config` folder, each library's folder, the web port, and the user and group IDs.
 - A file the service can't change without changing its owner is left alone and listed, with the reason, in the job report.
 - The first release runs on amd64.
+
+## 6. The plugin contract
+
+Version 0, a draft, is in [PLUGIN-CONTRACT.md](PLUGIN-CONTRACT.md). It follows the approach in [DEVELOPMENT.md](DEVELOPMENT.md#plugins) and Gexis Player's contract:
+
+- **Plugins propose and never write.** Their requests go through the service's limiter, to hosts they name in their manifest.
+- **Two forms:** `python` runs in the workers; `container` is called over HTTP.
+- **Nine kinds,** each derived from a built-in part of the first release where there is one.
+- **Each source runs in beets without its `data_source` penalty,** and the curator weighs sources and evidence itself ([Finding 004](findings/004-beets-on-the-sample.md)).

@@ -1,0 +1,95 @@
+# The curator's plugin contract
+
+**Version:** `0` (draft), 14 December 2026, Phase 1 (`ph-architecture`).
+**Status:** a draft derived from the parts the first release builds as plugins ([DEVELOPMENT.md](DEVELOPMENT.md#plugins)). None of them exists yet. Version 0 changes as they are built, from Phase 4 on. Version 1 is frozen in Phase 10, once a plugin from another repository and a plugin of a different kind work with no change to the service. That rule is taken from Gexis Player's [contract](https://github.com/gcarstoiu/gexis-player/blob/main/docs/PLUGIN-CONTRACT.md).
+
+## What a plugin may and may not do
+
+- **Plugins propose; only the service writes.** A plugin returns data: candidates, evidence, proposed tag changes, findings. It never changes a user's music file itself. Everything it proposes goes through the same preview (M2) and undo (M3) as the curator's own changes.
+- **Every request to an outside service goes through the service's limiter** ([ARCHITECTURE.md](ARCHITECTURE.md), section 2):
+  - A plugin uses the HTTP client the curator hands it.
+  - It names every host it contacts in its manifest.
+  - A request to a host it didn't name is refused.
+- **Every plugin has a switch** that it doesn't declare, as in Gexis Player. Whether a newly installed plugin starts switched on is a default in the settings inventory.
+- **A failure is a failure.** A plugin that can't answer raises an error. The curator then fails that step for that album and retries it later. It never treats the error as an empty answer.
+
+## Two forms
+
+| Form | Runs in | For |
+| --- | --- | --- |
+| `python` | the worker processes ([ARCHITECTURE.md](ARCHITECTURE.md), section 1), never in the service itself | most plugins, and every source that carries a beets metadata source |
+| `container` | its own Docker container, which the service calls over HTTP on the Docker network | components whose licence or weight keeps them out of the image, such as AGPL-licensed audio analysis (M16) |
+
+A `python` plugin is loaded when a worker starts, so a change to its settings applies from the next job. That is the same rule as for library settings.
+
+## The manifest
+
+Every plugin ships a `plugin.json`:
+
+```json
+{
+  "contract": 0,
+  "id": "discogs",
+  "name": "Discogs",
+  "version": "0.1.0",
+  "licence": "MIT",
+  "kinds": ["metadata_source", "artwork_source"],
+  "form": "python",
+  "entry": "curator_discogs.plugin:DiscogsPlugin",
+  "hosts": [{"host": "api.discogs.com", "per_second": 1.0}],
+  "settings": [
+    {"key": "token", "type": "text", "secret": true, "scope": "global", "label": "Personal access token"},
+    {"key": "use_for_artwork", "type": "toggle", "default": false, "scope": "library", "label": "Use Discogs images",
+     "onlyWhen": ["enabled", true]}
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `contract` | The contract version the plugin speaks. The service serves the versions it knows, and refuses any other with a reason. It never guesses. |
+| `id` | Unique, `[a-z][a-z0-9_-]*`. A duplicate is refused. |
+| `name`, `version` | Shown to the user. The version is the plugin's own. |
+| `licence` | An SPDX identifier. A plugin with an AGPL licence must use the `container` form (M16). |
+| `kinds` | One or more of the kinds below. |
+| `form` | `python` or `container`. |
+| `entry` | For `python`, the module and class to load, as `module:Class`. For `container`, the base URL the service calls. |
+| `hosts` | Every outside host the plugin contacts, and the most requests per second it asks for there. The service applies the lower of that and any limit it already knows for the host. |
+| `settings` | The plugin's own settings, as below. |
+
+**Settings rows** use the same vocabulary as Gexis Player's: `key`, `type` (`toggle`, `text`, `number`, `choice`), `label`, `default`, `secret` and `onlyWhen`. The curator adds one field:
+
+- **`scope`:** `global`, or `library` for a value each library sets for itself ([0004](decisions/0004-library-mode-per-library.md)).
+- **Prefixed keys:** keys are stored prefixed with the plugin's ID, such as `discogs.token`, but the plugin sees its own key.
+- **`onlyWhen`** names only the plugin's own rows.
+- **`secret`:** a `secret` value is never written to a log or sent back to the browser in full.
+
+## Kinds
+
+Each kind is derived from a built-in part of the first release, named in brackets. The method names are the draft for the Python form; the container form gets the same calls as HTTP requests with JSON bodies.
+
+| Kind | Derived from | What it receives | What it returns |
+| --- | --- | --- | --- |
+| `metadata_source` | MusicBrainz (M4) | A beets `MetadataSourcePlugin` class, which the worker loads into beets | Candidates, through beets' own `candidates`, `item_candidates`, `album_for_id` and `track_for_id` |
+| `identifier` | AcoustID (M5) | A file's fingerprint and duration | Recordings, each with a score and the source's ID. The curator turns them into candidates through a `metadata_source`, and into evidence for its own scoring. |
+| `artwork_source` | Cover Art Archive (M7) | A matched release | Candidate images: address, type (front, back), size if known. The service downloads them through the limiter and applies the size and squareness rules. |
+| `player_profile` | Gexis Player, Lyrion, Jellyfin, Plex (M15) | A matched release and the proposed tags | The tags as that player needs them: multi-value artist separators, release type values, the ID3 version |
+| `report_check` | The health report's sections (M10) | Read-only access to the file index | Findings: section, album or file, severity, message |
+| `tag_enricher` | none yet (S5, S6, S12, C1, C3, C10) | A matched album and its files | Further proposed tags |
+| `fix_rule` | none yet (S4, S11) | A file's tags | Proposed tag changes |
+| `notifier` | none yet (S13) | An event: a job finished, albums waiting for review | Nothing. It sends a message through the limiter. |
+| `exporter` | none yet (C8) | Read-only access to the file index | One file, written to `/config/exports` |
+
+The `metadata_source` kind is how a beets source such as Discogs (S8) or beetcamp (C4) is carried ([DEVELOPMENT.md](DEVELOPMENT.md#plugins), approach 2). The worker runs every metadata source with beets' `data_source_mismatch_penalty` at 0. The curator weighs sources and evidence itself, because beets 2.15.0 penalises every candidate once a second source is loaded ([Finding 004](findings/004-beets-on-the-sample.md)).
+
+## Versioning
+
+- `contract` is an integer. Version 0 is a draft: anything in it may change, and a plugin written against it is not promised to keep working.
+- From version 1, as in Gexis Player, fields are added within a version and never removed or repurposed, and a plugin ignores fields it doesn't know. A change that can't be made that way is version 2. The service states which versions it serves.
+
+## Deliberately not here yet
+
+- **Installing and updating from the catalogue** (M18) comes in Phase 9: the signed index, package checksums, and who reviews a listing.
+- **Isolating a `python` plugin.** It runs inside a worker with the service's own user, so it can read and write what the service can. Until Phase 9 decides otherwise, the guard is the reviewed catalogue. The `container` form isolates through Docker.
+- **The settings screens** for plugins are designed in Phase 2.
+- **A test pinning this document to the code** comes with version 1 (Phase 10, criterion 1).

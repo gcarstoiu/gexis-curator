@@ -39,7 +39,8 @@ Phase 1 work, on branch `phase-1/architecture`, written up in [docs/ARCHITECTURE
 3. Done: storage, one SQLite database written only by the service. George decided that changes are written to a copy, then swapped in ([0018](docs/decisions/0018-write-a-copy-then-swap.md)).
 4. Done: the web stack, as Gexis Player's (aiohttp, Svelte and Vite).
 5. Done: the Docker image (python:3.14-slim, never root, /config for data). George decided the web page needs a password set at first start ([0019](docs/decisions/0019-password-at-first-start.md)).
-6. Next: the plugin contract at version 0; the licence check; the settings inventory, whose defaults go to George one at a time.
+6. Done: the plugin contract at version 0 (docs/PLUGIN-CONTRACT.md).
+7. Next: the licence check; then the settings inventory, whose defaults go to George one at a time.
 
 ## Waiting for George
 
