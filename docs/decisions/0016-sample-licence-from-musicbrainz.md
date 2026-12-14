@@ -14,6 +14,6 @@ George chose this in Claude Code on 14 December 2026, from the options in [Findi
 
 ## Consequences
 
-- For the albums this adds, MusicBrainz's licence link is the only evidence of the licence. The sample list marks them.
+- This adds 13 albums. For 8 of them, a License.txt in the archive item states the same licence as MusicBrainz. For the other 5, MusicBrainz's licence link is the only evidence. The sample list marks both groups.
 - An album is still left out when the archive states a different licence from MusicBrainz.
 - The other sample rules are unchanged: at most 2 albums per artist, no audiobooks, and the releases left out by hand.
