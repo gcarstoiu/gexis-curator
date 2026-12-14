@@ -32,6 +32,12 @@ Phase 0's results, which Phase 1 builds on:
 - The prototype's working files are in `~/projects/scratch/curator-prototype`: `full` is the run, `full/superseded-*.jsonl` are the three albums' first attempts, and `spacing-trial` checks the fixed spacing.
 - George merged pull request #7 (criteria 4 and 5) on 14 December 2026 and gave the go-ahead for Phase 1 the same day.
 
+Phase 1 work, on branch `phase-1/architecture`, written up in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md):
+
+1. Done: how beets runs. It runs in worker processes, one per library; workers propose and never write files.
+2. Next: the job queue, with one limit per outside service shared by all libraries and jobs.
+3. Then: storage for proposals, settings and the undo record; the web stack; the Docker image; the plugin contract at version 0; the licence check; the settings inventory, whose defaults go to George one at a time.
+
 ## Waiting for George
 
 - Where previews run, so he can check changes. Needed before Phase 3.
