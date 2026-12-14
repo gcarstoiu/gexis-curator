@@ -25,7 +25,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Find freely licensed albums in MusicBrainz with AcoustID fingerprints; propose a sample, with licences and sources (`ph-evidence`; 76 albums, [Finding 002](docs/findings/002-test-sample.md)).
 - [x] Record the hand-checked MusicBrainz release for each sample album (`ph-evidence`, criterion 3; [Finding 003](docs/findings/003-expected-answers.md)).
 - [x] Check beets and pyacoustid upstream for AcoustID user-key support on lookups (deadline 1 January 2027; `ph-evidence`).
-- [ ] Prototype beets 2.15.0 on the sample with request logging; report requests per album and match accuracy (`ph-evidence`).
+- [x] Prototype beets 2.15.0 on the sample with request logging; report requests per album and match accuracy (`ph-evidence`; [Finding 004](docs/findings/004-beets-on-the-sample.md)).
 - [ ] Propose the architecture: service layer, job queue with per-service rate limits, undo storage, plugin contract draft (`ph-architecture`).
 - [ ] Set up CI on GitHub Actions: tests and linting (`ph-foundations`).
 - [ ] List every dependency's licence and check it against GPL-3.0 (roadmap M16; `ph-architecture`, `ph-first-release`).

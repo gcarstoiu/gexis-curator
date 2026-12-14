@@ -7,3 +7,4 @@ What a measurement or a code reading returned, with its scope and method, apart 
 | [001](001-acoustid-user-keys.md) | 2026-12-13 | `ph-evidence` | AcoustID user keys from 1 January 2027 |
 | [002](002-test-sample.md) | 2026-12-14 | `ph-evidence` | A freely licensed test sample |
 | [003](003-expected-answers.md) | 2026-12-14 | `ph-evidence` | Expected answers for the test sample |
+| [004](004-beets-on-the-sample.md) | 2026-12-14 | `ph-evidence` | beets 2.15.0 on the test sample |
