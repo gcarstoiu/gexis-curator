@@ -46,7 +46,7 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
 
   | Service | Limit | Source |
   | --- | --- | --- |
-  | MusicBrainz | at most 1 request per second per IP, the published limit; Phase 0 used 2 seconds because Gexis Player shares the connection | [Rate limiting](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting), opened 14 December 2026; the default goes to the settings inventory |
+  | MusicBrainz | at most 1 request per second per IP, the published limit; Phase 0 used 2 seconds because Gexis Player shares the connection | [Rate limiting](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting), opened 14 December 2026; default 2 seconds ([SETTINGS.md](SETTINGS.md)) |
   | AcoustID | 3 requests per second per user key | [Web service](https://acoustid.org/webservice), opened 13 December 2026 ([Finding 001](findings/001-acoustid-user-keys.md)) |
   | Cover Art Archive, and the archive.org hosts its images are redirected to | 1 request per second per host, and slower on refusals | [API](https://musicbrainz.org/doc/Cover_Art_Archive/API), opened 14 December 2026: it states no limit ("currently no rate limiting rules"), but lists HTTP 503 for exceeded limits |
 
@@ -96,7 +96,7 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
     - every tag the file carried, as the tag library underneath beets (mutagen) reads it, including tags the curator neither changes nor models
     - embedded images, stored once per distinct image, by checksum, in a folder beside the database, since an album's cover is usually in every track
     - a checksum of the audio data, so that undo can confirm the audio is unchanged (Phase 6, criterion 4)
-- **Undo scope:** undo works per file, album, folder or job, including after a restart. How long undo records are kept is a setting, and its default goes to George with the settings inventory.
+- **Undo scope:** undo works per file, album, folder or job, including after a restart. How long undo records are kept is a setting: by default, until the user clears them ([SETTINGS.md](SETTINGS.md)).
 - **beets' own library database isn't used.** Workers read the files directly, as the Phase 0 prototype did, and return data.
 
 **Why.**
@@ -116,7 +116,7 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
 
 - There is one data folder to back up.
 - Undo works after restarts, for anything from one file to a whole job.
-- Undo uses disk space for old tags and images. The sizes are measured in Phase 6. How long records are kept is a default George decides.
+- Undo uses disk space for old tags and images. The sizes are measured in Phase 6. Records are kept until the user clears them, and the settings show how much space they use ([SETTINGS.md](SETTINGS.md)).
 
 **How a file is written:** George decided on 14 December 2026 ([0018](decisions/0018-write-a-copy-then-swap.md)). The new tags are written into a copy, the audio is checked as unchanged, and the copy replaces the original in one step. Writing in place was not chosen. mutagen 1.48.1 rewrites the original file in place, moving the audio inside it when a tag grows or shrinks (`move_bytes`, `insert_bytes` and `delete_bytes`, `mutagen/_util.py`, lines 723 to 830), so a stop in the middle could damage it.
 
@@ -177,7 +177,7 @@ Versions are pinned when the code is written, in Phase 3, and upgraded on purpos
 - **Never root:** the service runs as the user and group given in the container's settings (`PUID` and `PGID`).
   - A changed file keeps the original's permissions ([0018](decisions/0018-write-a-copy-then-swap.md)).
   - A file whose owner the service can't keep is left unchanged, and the job report lists it with the reason. This happens when the file belongs to a user other than the service's.
-- **One web port.** The host port is chosen when the container is set up. Its default goes to the settings inventory.
+- **One web port,** 8484 by default ([SETTINGS.md](SETTINGS.md)). The host port can be changed when the container is set up.
 - **The service is the container's main process.** It starts and stops the workers. When the container stops, the album in progress is abandoned, and the job resumes from it at the next start (decision 2). Docker's health check asks the service for its status.
 
 Checked on 14 December 2026:

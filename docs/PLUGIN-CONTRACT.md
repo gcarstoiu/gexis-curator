@@ -10,7 +10,7 @@
   - A plugin uses the HTTP client the curator hands it.
   - It names every host it contacts in its manifest.
   - A request to a host it didn't name is refused.
-- **Every plugin has a switch** that it doesn't declare, as in Gexis Player. Whether a newly installed plugin starts switched on is a default in the settings inventory.
+- **Every plugin has a switch** that it doesn't declare, as in Gexis Player. A plugin installed from the catalogue starts switched off, until the user has filled in its settings and switched it on ([SETTINGS.md](SETTINGS.md)).
 - **A failure is a failure.** A plugin that can't answer raises an error. The curator then fails that step for that album and retries it later. It never treats the error as an empty answer.
 
 ## Two forms
