@@ -36,7 +36,7 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
 
 - **Jobs live in the service's own database** (decision 3), not in a separate message broker.
   - A job is one run over one library, such as a scan, a match or an apply. It is split into units of one album.
-  - Each unit's state is saved when the unit finishes. A paused or interrupted job carries on from the next unfinished album, including after a restart (M12; Phase 3, criterion 4).
+  - Each unit's state is saved when the unit finishes. A paused or interrupted job carries on from the next unfinished album, including after a restart (M12; Phase 3, criterion 5).
 - **One scheduler in the service** hands units to each library's worker, one unit at a time per worker. Pausing stops it handing out units; the unit in progress finishes.
 - **One limiter per outside host, in the service.**
   - Every request, from a worker or from the service itself, first asks the limiter for a slot, and reports the answer back afterwards.
@@ -153,7 +153,14 @@ Versions are pinned when the code is written, in Phase 3, and upgraded on purpos
 - **Pages rendered on the server, with htmx:** less JavaScript tooling. But the review queue (comparing candidates, picking one, pasting a link) and live progress need more interaction than that gives easily, and none of the existing work uses it.
 - **React:** a larger runtime, and no earlier work in these projects.
 
-**For users:** nothing changes in what they see; that is Phase 2's design. Screens load once and then update live, with job progress and review items appearing without a reload.
+**Access** ([0019](decisions/0019-password-at-first-start.md), George, 14 December 2026). The first visit sets a password. After that, every page and API call needs a login, except the login itself and the health check.
+
+- **The password** is kept only as a salted scrypt hash, from Python's standard library (`hashlib.scrypt`), in a file in `/config`. Removing that file resets it.
+- **A login gives a session cookie** that scripts on the page can't read and other sites can't send (`HttpOnly`, `SameSite=Strict`).
+- **Failed logins are slowed down,** to hold off guessing.
+- **The workers' socket** (decision 2) is local to the container and isn't reachable from the network.
+
+**For users:** nothing changes in what they see; that is Phase 2's design. Screens load once and then update live, with job progress and review items appearing without a reload. Installing takes one extra step: setting the password.
 
 ## 5. The Docker image
 

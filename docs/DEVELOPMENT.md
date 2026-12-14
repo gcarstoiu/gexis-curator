@@ -115,9 +115,10 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 1. CI on GitHub Actions runs test tiers 0 to 2 on every pull request.
 2. A Docker image is built on GitHub, for releases and for previews of a branch, and starts with the approved interface's shell.
 3. API keys are entered once in settings, stored outside Git and never logged. Every outgoing request names the app in its User-Agent.
-4. The job queue holds each service to its published limit, and a job interrupted by a restart carries on.
-5. A plugin placed in the plugins folder is found and listed with its switch, and its settings appear.
-6. Each source file starts with an SPDX `GPL-3.0-or-later` line, and CI generates the dependency licence list.
+4. The web page asks for a password at first start, and needs it afterwards ([0019](decisions/0019-password-at-first-start.md)).
+5. The job queue holds each service to its published limit, and a job interrupted by a restart carries on.
+6. A plugin placed in the plugins folder is found and listed with its switch, and its settings appear.
+7. Each source file starts with an SPDX `GPL-3.0-or-later` line, and CI generates the dependency licence list.
 
 **Needs George:** where previews run, so he can check changes.
 
