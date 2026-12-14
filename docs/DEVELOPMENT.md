@@ -83,7 +83,7 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 
 **ID:** `ph-architecture` · **Covers:** M2, M3, M12, M14; the plugin contract's first draft
 
-**In progress since 14 December 2026,** on George's go-ahead. Criterion 1: [ARCHITECTURE.md](ARCHITECTURE.md), with George's [0018](decisions/0018-write-a-copy-then-swap.md) and [0019](decisions/0019-password-at-first-start.md). Criterion 2: [PLUGIN-CONTRACT.md](PLUGIN-CONTRACT.md). Criterion 3: [THIRD-PARTY.md](../THIRD-PARTY.md). Criterion 4: [SETTINGS.md](SETTINGS.md). All four are in the Phase 1 pull request, waiting for George.
+**In progress since 14 December 2026,** on George's go-ahead. Criterion 1: [ARCHITECTURE.md](ARCHITECTURE.md), with George's [0018](decisions/0018-write-a-copy-then-swap.md) and [0019](decisions/0019-password-at-first-start.md). Criterion 2: [PLUGIN-CONTRACT.md](PLUGIN-CONTRACT.md). Criterion 3: [THIRD-PARTY.md](../THIRD-PARTY.md). Criterion 4: [SETTINGS.md](SETTINGS.md). All four are in pull request [#8](https://github.com/gcarstoiu/gexis-curator/pull/8), waiting for George.
 
 **Acceptance (draft)**
 

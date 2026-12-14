@@ -43,7 +43,7 @@ Phase 1 work, on branch `phase-1/architecture`, written up in [docs/ARCHITECTURE
 7. Done: the licence check ([THIRD-PARTY.md](THIRD-PARTY.md)). No licence is incompatible with GPL-3.0-or-later, and none is AGPL.
 8. Done: the settings inventory ([docs/SETTINGS.md](docs/SETTINGS.md)), started with the threshold from 0007 and four defaults George confirmed on 14 December 2026: 2 seconds between MusicBrainz requests, undo records kept until cleared, catalogue plugins off until switched on, and web port 8484.
 
-Next: open the Phase 1 pull request.
+The Phase 1 pull request is #8, waiting for George. After he merges it, Phase 2 (`ph-design`) needs his go-ahead.
 
 ## Waiting for George
 
