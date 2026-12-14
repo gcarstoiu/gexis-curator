@@ -25,6 +25,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0017](0017-sample-excludes-four-countries.md) | 2026-12-14 | Test sample: no albums from Russia, China, Iran or North Korea |
 | [0018](0018-write-a-copy-then-swap.md) | 2026-12-14 | Changes are written to a copy, then swapped in |
 | [0019](0019-password-at-first-start.md) | 2026-12-14 | The web page needs a password, set at first start |
+| [0020](0020-screens-on-gexis-design.md) | 2026-12-14 | The screens build on Gexis Player's design system and work on every screen size |
 
 ## Technical log (Claude)
 
