@@ -1,6 +1,6 @@
 # Test sample
 
-76 freely licensed albums for measuring matching in Phase 0 (`ph-evidence`, criterion 2). **Proposed on 14 December 2026; waiting for George's approval.** How they were found and what was left out: [Finding 002](../../docs/findings/002-test-sample.md). Albums from Russia, China, Iran or North Korea were taken out ([decision 0017](../../docs/decisions/0017-sample-excludes-four-countries.md)).
+76 freely licensed albums for measuring matching in Phase 0 (`ph-evidence`, criterion 2). Approved by George on 14 December 2026 (pull request #5). How they were found and what was left out: [Finding 002](../../docs/findings/002-test-sample.md). Albums from Russia, China, Iran or North Korea were taken out ([decision 0017](../../docs/decisions/0017-sample-excludes-four-countries.md)).
 
 Every album:
 
@@ -23,6 +23,16 @@ python3 tools/sample/download.py --dest ~/projects/scratch/curator-audio
 Each album lands in a folder named after its MusicBrainz release ID. Files whose checksum does not match are deleted and reported.
 
 "From WAVE" means the artist uploaded WAVE files and the album uses the Internet Archive's own MP3 copies of them. Every other album uses the files as the artist uploaded them.
+
+## Expected answers
+
+[answers.json](answers.json) gives, for each album, the MusicBrainz release a matcher should pick and the recording each file holds ([Finding 003](../../docs/findings/003-expected-answers.md), criterion 3):
+
+- `release`: the release the album was sampled from
+- `equivalent`: other releases with the same recordings in the same order, which count as right
+- `release_group`: a pick from this group that is not listed counts as another edition
+- `files`: each file's recording
+- `checked` and `note`: how the files were paired with the tracks, and what the review by hand found
 
 ## Albums
 

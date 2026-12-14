@@ -18,7 +18,7 @@ A self-hosted service that identifies, tags and organises a music library, so th
 | [docs/REVIEW.md](docs/REVIEW.md) | The weekly review checklist |
 | [docs/findings](docs/findings/README.md) | What measurements and code readings returned, numbered |
 | [docs/research](docs/research/2026-12-13-planning-research.md) | Evidence gathered during planning: tools, limits, estimates |
-| [tests/sample](tests/sample/README.md) | The freely licensed test albums: list, licences, sources, checksums; the audio is downloaded, not committed |
+| [tests/sample](tests/sample/README.md) | The freely licensed test albums: list, licences, sources, checksums, and the release each should match; the audio is downloaded, not committed |
 
 ## How it is built
 

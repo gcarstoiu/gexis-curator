@@ -89,7 +89,7 @@ Design first. Prepare options and questions in Claude Design. George picks and a
 ## Outside services
 
 - Respect each service's rate limit and identify the app with a proper User-Agent. Limits checked on 13 December 2026:
-  - [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting): about 1 request per second per IP; above that, every request is refused. Seen in search results of MusicBrainz's own page; the page itself was not opened.
+  - [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting): on average 1 request per second per IP; above that, every request is refused until the rate drops. The page, opened on 14 December 2026, gives its rules as of 8 January 2012. When its servers are busy, MusicBrainz also refuses requests (HTTP 503) whatever the rate; on 14 December 2026 the refusals' `X-RateLimit-Zone` header named the check (`search` or `global`).
   - [AcoustID](https://acoustid.org/webservice): 3 requests per second per user; lookups need a user key from 1 January 2027.
   - Discogs: 60 requests per minute with a token, 25 without. [UNVERIFIED]: taken from third-party copies of the docs, not Discogs' own page.
 - Re-check a limit before building on it. These change.
