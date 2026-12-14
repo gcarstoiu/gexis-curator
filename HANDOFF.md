@@ -47,6 +47,10 @@ George merged pull request #8 on 14 December 2026, and gave the go-ahead for Pha
 
 Phase 2 work, on branch `phase-2/design`: design options in Claude Design for each first-release screen, with mock data only. George picks every option.
 
+- The canvas is "Curator screens" in Claude Design. Its link is in `docs/SESSIONS.local.md`, never in the repository. It builds on Gexis Player's design system ([0020](docs/decisions/0020-screens-on-gexis-design.md)), and the new components are in the canvas's `curator.css`.
+- First screen: the review queue, with three layouts. A puts the queue beside the album, B shows one album at a time, and C is table first with the album in a sheet. Each is shown at desktop, tablet and phone widths. Every frame is interactive, and a strip marked as mock-up only jumps to the hard cases. Waiting for George to pick.
+- Still to design: the health report, the preview, job progress and the job report, settings with keys and plugins, the plugin catalogue, and the first-start and login screens (0019).
+
 ## Waiting for George
 
 - Where previews run, so he can check changes. Needed before Phase 3.
