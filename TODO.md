@@ -12,6 +12,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide how changes are written into music files: to a copy, then swapped in ([0018](docs/decisions/0018-write-a-copy-then-swap.md)).
 - [x] Decide whether the web page needs a login: a password set at first start ([0019](docs/decisions/0019-password-at-first-start.md)).
 - [x] Confirm the first defaults in the settings inventory ([docs/SETTINGS.md](docs/SETTINGS.md)).
+- [x] Give the go-ahead for Phase 2 (`ph-design`): 14 December 2026, after Phase 1's pull request (#8) was merged.
 - [ ] Decide where previews run, before Phase 3 (`ph-foundations`).
 - [ ] Decide whether to add a check on Unraid to the release checklist.
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).

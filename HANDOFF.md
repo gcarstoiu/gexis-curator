@@ -19,7 +19,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 
 ## Next
 
-The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is in progress** since 14 December 2026, on George's go-ahead.
+The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is in progress** since 14 December 2026, on George's go-ahead.
 
 Phase 0's results, which Phase 1 builds on:
 
@@ -32,7 +32,7 @@ Phase 0's results, which Phase 1 builds on:
 - The prototype's working files are in `~/projects/scratch/curator-prototype`: `full` is the run, `full/superseded-*.jsonl` are the three albums' first attempts, and `spacing-trial` checks the fixed spacing.
 - George merged pull request #7 (criteria 4 and 5) on 14 December 2026 and gave the go-ahead for Phase 1 the same day.
 
-Phase 1 work, on branch `phase-1/architecture`, written up in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md):
+Phase 1 work, written up in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md):
 
 1. Done: how beets runs. It runs in worker processes, one per library; workers propose and never write files.
 2. Done: the job queue, kept in the service's own database, with one limiter per outside host shared by all libraries and jobs.
@@ -43,7 +43,9 @@ Phase 1 work, on branch `phase-1/architecture`, written up in [docs/ARCHITECTURE
 7. Done: the licence check ([THIRD-PARTY.md](THIRD-PARTY.md)). No licence is incompatible with GPL-3.0-or-later, and none is AGPL.
 8. Done: the settings inventory ([docs/SETTINGS.md](docs/SETTINGS.md)), started with the threshold from 0007 and four defaults George confirmed on 14 December 2026: 2 seconds between MusicBrainz requests, undo records kept until cleared, catalogue plugins off until switched on, and web port 8484.
 
-The Phase 1 pull request is #8, waiting for George. After he merges it, Phase 2 (`ph-design`) needs his go-ahead.
+George merged pull request #8 on 14 December 2026, and gave the go-ahead for Phase 2 the same day.
+
+Phase 2 work, on branch `phase-2/design`: design options in Claude Design for each first-release screen, with mock data only. George picks every option.
 
 ## Waiting for George
 
