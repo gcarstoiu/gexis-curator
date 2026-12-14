@@ -7,7 +7,8 @@ none (decision 0016), no other candidate release links the same item, and the re
 word nor left out by hand. Every eligible multi-disc release and compilation
 is taken; the rest is drawn in a fixed random order, format by format, with at
 most --per-artist albums per credited artist (Various Artists excepted), up to
---count albums and --max-gb in total.
+--count albums and --max-gb in total. Albums under decision 0017 are then
+removed without replacement.
 """
 
 import argparse
@@ -39,6 +40,18 @@ STATED_BY = (
     "MusicBrainz, and a License.txt in the archive item",
     "MusicBrainz only",
 )
+# Decision 0017: artist or label from Russia, China, Iran or North Korea (MusicBrainz areas,
+# archive descriptions and George's calls on borderline cases). Removed after the draw and
+# not replaced, so the rest of the sample stays as it was.
+REMOVED_AFTER_DRAW = {
+    "b511876d-03c9-429e-ba81-b53e681a0889", "f5931c2f-5629-31fa-bd45-b3542fa42d55",
+    "6a795b89-fec7-48f7-9e60-29b6166e8e07", "222d46a7-1ce7-3db1-a22b-d759b6926c28",
+    "dc28a5e5-d8f9-47fc-a458-68569e03b27d", "59ae745a-ca26-4ef4-8a37-67d238c079a6",
+    "b8156ff8-003b-4cff-afdb-cb9cb1d4e3fd", "15108af1-f217-4f95-a6d4-425ddacf821f",
+    "bb42e93a-b560-411b-a4dd-7a7f6f30669f", "ea123485-4649-4d21-aac8-5b6413b9d194",
+    "f7c6bd82-89c9-4208-9af8-50d3eff83346", "0bb230d6-c05f-42e8-bf8f-daacefdc53e6",
+    "1e145c76-9115-4be7-a15f-c8182b85d960",
+}
 FROM_WAVE = ("VBR MP3", "Flac")  # derivatives used when the upload is WAVE or AIFF; MP3 keeps the sample small
 
 
@@ -159,6 +172,8 @@ def main():
                 if queue:
                     take(queue.popleft())
 
+    picked = [album for album in picked if album["release"] not in REMOVED_AFTER_DRAW]
+    total = sum(album["size"] for album in picked)
     picked.sort(key=lambda a: (a["artist"].casefold(), a["title"].casefold()))
     args.albums.parent.mkdir(parents=True, exist_ok=True)
     args.albums.write_text(json.dumps(picked, indent=1, ensure_ascii=False) + "\n")
