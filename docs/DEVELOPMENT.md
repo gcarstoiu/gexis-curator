@@ -145,7 +145,7 @@ Nothing is written to files in this phase.
 
 **Acceptance (draft)**
 
-1. Albums are matched against MusicBrainz on tags, track count and durations. Matches within the threshold (0.04, or the value Phase 0 supports, per 0007) are marked to apply automatically; the rest go to the review queue.
+1. Albums are matched against MusicBrainz on tags, track count and durations. Matches within the threshold (0.04, or the value Phase 0 supports, per 0007) are chosen without asking and wait in the preview ([0021](decisions/0021-sure-matches-wait-in-preview.md)). The rest go to the review queue.
 2. AcoustID lookups use the user's own key.
 3. The review queue shows ranked candidates and why; the user picks one, pastes a MusicBrainz link, or skips.
 4. The preview shows every proposed tag, artwork and path change per album.

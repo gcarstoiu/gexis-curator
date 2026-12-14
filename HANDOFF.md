@@ -51,7 +51,7 @@ Phase 2 work, on branch `phase-2/design`: design options in Claude Design for ea
 - First screen: the review queue, with three layouts. A puts the queue beside the album, B shows one album at a time, and C is table first with the album in a sheet. Each is shown at desktop, tablet and phone widths. Every frame is interactive, and a strip marked as mock-up only jumps to the hard cases. Waiting for George to pick.
 - George leaned towards A on 14 December 2026, but asked for a fuller view of the whole application, at a higher level of finish, before committing to anything.
 - The same canvas now has a "Whole app" page, a navigable prototype with layout A as the review screen. It has Home, Review, Preview, Jobs with the job report, Health, Settings, Plugins with the catalogue, first start and log in, at desktop, tablet and phone widths, plus an overview frame for each screen. A mock-up strip reaches first start, log in, and a job running, paused, busy or finished.
-- Open product question raised by this design: whether matches that are sure enough are written straight away (M4) or held in the preview until applied (M2). The mock holds them in the preview.
+- The design raised a product question: should sure matches be written straight away or held in the preview? George decided they wait in the preview ([0021](docs/decisions/0021-sure-matches-wait-in-preview.md)).
 
 ## Waiting for George
 
