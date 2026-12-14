@@ -1,0 +1,1948 @@
+[
+ {
+  "release": "b5b0428b-b6be-427c-b2c2-d5519d5e65da",
+  "release_group": "e9ee02f9-afd5-496a-92b0-4871cf54f898",
+  "artist": "AAGSF",
+  "title": "Galaxy Sleep",
+  "equivalent": [],
+  "files": {
+   "01_AAGSF_-_Star.mp3": "fe7fd3d7-cf83-462d-a36b-92f25aed3c7d",
+   "02_AAGSF_-_Galaxy.mp3": "61935cfc-2add-491d-8265-e86d5a72cd1e",
+   "03_AAGSF_-_Resonance.mp3": "7dd26dd8-4a6f-4261-96d1-b17bc02cd304",
+   "04_AAGSF_-_Essence.mp3": "b0149d7c-c0f5-4cac-b6d5-c759783d7acc",
+   "05_AAGSF_-_I_Love_In_Space_Ver_2009.mp3": "95c6a123-4a15-45fb-bf45-c55f26bbaf99",
+   "06_AAGSF_-_Waves_Special_from_David_MacFadyen.mp3": "af7d8f6d-0035-40c7-9ccd-01b2aae4449d",
+   "07_AAGSF_-_Flight.mp3": "ab66a565-68e8-47b6-8d97-219577dc13bd"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.1,
+   "titles matching": "7 of 7"
+  },
+  "note": ""
+ },
+ {
+  "release": "15fb0e3c-3a45-42b8-a428-d1ae888c9833",
+  "release_group": "a754f399-df9f-421b-9922-827446540561",
+  "artist": "Acidrain",
+  "title": "Maridia",
+  "equivalent": [],
+  "files": {
+   "gruen011_maridia_01-acidrain_-_poseidon.mp3": "de55c50e-e939-4c9a-add5-dea11f6c5895",
+   "gruen011_maridia_02-acidrain_-_tiefsee.mp3": "c07c0815-fc0a-4fd6-9c8d-7724eeeb36de",
+   "gruen011_maridia_03-acidrain_-_20000.mp3": "2dd2f880-321f-4bed-9486-2599ca3b5095",
+   "gruen011_maridia_04-acidrain_-_lava.mp3": "bdef65ec-d750-4126-9175-5e1206df557d"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.5,
+   "titles matching": "4 of 4"
+  },
+  "note": ""
+ },
+ {
+  "release": "93be781e-e181-4b2b-b2b5-90add56b2550",
+  "release_group": "b04e9900-3143-42db-8cde-2744fe098d4f",
+  "artist": "Aerotrio",
+  "title": "Aerotrio",
+  "equivalent": [],
+  "files": {
+   "pcr031_01_aerotrio_salamangaia.ogg": "f3881f92-a79f-4128-b0f5-87f81ad158e1",
+   "pcr031_02_aerotrio_analog_soul.ogg": "89b4201d-c0aa-4212-8b69-03dfefc095e1",
+   "pcr031_03_aerotrio_oterlan.ogg": "d4d25fb5-1559-47ba-9756-a397d0af6520",
+   "pcr031_04_aerotrio_hal.ogg": "d7905b2b-ca5f-4c29-8503-5f73363fb157",
+   "pcr031_05_aerotrio_coton.ogg": "064b4ae8-f1b2-4655-a2d3-5ed9049cd233",
+   "pcr031_06_aerotrio_a_insustentavel_leveza_do_som.ogg": "f87c846a-f836-409d-9da4-da87552b6b20",
+   "pcr031_07_aerotrio_new_orleans_brasil.ogg": "213d9c4f-f214-478a-8469-0f6e730b9255",
+   "pcr031_08_aerotrio_diaz.ogg": "02d93a77-b222-42fc-a055-0c158be24b61",
+   "pcr031_09_aerotrio_a_voz_de_muhamed.ogg": "f6544ff1-1327-4745-9e67-adf3e6a62fc0",
+   "pcr031_10_aerotrio_prisma_revisitada.ogg": "2507c683-3afd-4903-aab8-b9bfc155565b"
+  },
+  "checked": {
+   "order from": "file names",
+   "largest length gap (s)": 3.9,
+   "titles matching": "10 of 10"
+  },
+  "note": "The files have no tags. Track 1's Ogg file is 3.9 s shorter than MusicBrainz's length; the item's FLAC and MP3 copies of it are not."
+ },
+ {
+  "release": "19e2190e-ec27-4b62-b7ea-969079498f81",
+  "release_group": "7a6ced56-014f-3478-af14-d37e764b3fae",
+  "artist": "Antonio Vivaldi; John Harrison, Wichita State University Chamber Players, Robert Turizziani",
+  "title": "Vivaldi: The Four Seasons",
+  "equivalent": [
+   "502b3ce8-de70-43f1-bd59-e939f29db033"
+  ],
+  "files": {
+   "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_01_-_Spring_Mvt_1_Allegro.mp3": "19ecf644-2715-4da5-933b-8d1f7184bdeb",
+   "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_02_-_Spring_Mvt_2_Largo.mp3": "1a3d2683-4717-456a-921d-2f2f3890f46b",
+   "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_03_-_Spring_Mvt_3_Allegro_pastorale.mp3": "d2752e4e-ed9a-4e1f-a03e-b971423aa5bd",
+   "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_04_-_Summer_Mvt_1_Allegro_non_molto.mp3": "2b727f12-afab-4f01-b3ed-6017066c5b1a",
+   "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_05_-_Summer_Mvt_2_Adagio.mp3": "335b8e5c-7361-4ee4-9b77-97c8af96973e",
+   "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_06_-_Summer_Mvt_3_Presto.mp3": "11689874-7505-4dcc-9441-052543b1107d",
+   "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_07_-_Autumn_Mvt_1_Allegro.mp3": "5b174f36-7e55-4039-8cb8-74c342f394ae",
+   "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_08_-_Autumn_Mvt_2_Adagio_molto.mp3": "d93aa88a-9a27-40b5-8102-7cd445c07976",
+   "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_09_-_Autumn_Mvt_3_Allegro.mp3": "22374904-43b7-4ae4-97e9-8f6ac4811d53",
+   "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_10_-_Winter_Mvt_1_Allegro_non_molto.mp3": "f2e8c4b4-deb9-48db-88dd-f7c22bf2698a",
+   "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_11_-_Winter_Mvt_2_Largo.mp3": "623523ff-00b8-42c6-9ab5-526d2e441c54",
+   "John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_12_-_Winter_Mvt_3_Allegro.mp3": "6c3889ab-e1da-40fa-8ea3-92de2f122dc0"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.0,
+   "titles matching": "0 of 12"
+  },
+  "note": "The title tags shorten MusicBrainz's titles, for example 'Spring Mvt 1 Allegro'."
+ },
+ {
+  "release": "52e99fdd-b941-47d4-b02d-19c7a1da6dc5",
+  "release_group": "8171a676-c686-4f44-8cf7-dcd14c9fa599",
+  "artist": "Avastar",
+  "title": "Fake Plastic World",
+  "equivalent": [],
+  "files": {
+   "01.mp3": "97f49fb3-6050-4d4f-a16e-0139785a59ab",
+   "02.mp3": "e7d12e2b-22e8-40e3-b456-0905a2e9fa7f",
+   "03.mp3": "11be800a-4df3-4df8-9795-ff68bc9ae076",
+   "04.mp3": "89aa70c1-690e-4641-a645-1c34046755d3"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.5,
+   "titles matching": "4 of 4"
+  },
+  "note": ""
+ },
+ {
+  "release": "a01c2be9-f5ce-4747-97dc-e9405ff406c3",
+  "release_group": "e3085bf2-9205-360c-94a6-43e386a50ba9",
+  "artist": "Bluebridge Quartet",
+  "title": "Adjusted For Low Noise Tape",
+  "equivalent": [],
+  "files": {
+   "Aer007_bluebridgeQuartet_01spektrum.mp3": "dd59b6cd-f97f-420e-a4d9-ef6e6037d8d0",
+   "Aer007_bluebridgeQuartet_02tandberg.mp3": "6e664813-7f25-4ec3-9a91-26d6e760a3f3",
+   "Aer007_bluebridgeQuartet_03karp.mp3": "920a625d-1cec-4f91-bd05-48b29dd3658b",
+   "Aer007_bluebridgeQuartet_04landet.mp3": "39a6462e-17a8-463e-a1ff-b4368ca259ba"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.9,
+   "titles matching": "4 of 4"
+  },
+  "note": ""
+ },
+ {
+  "release": "e81e934b-1c7e-44b0-849c-de3c5311fb19",
+  "release_group": "ce0eb31a-142a-4ac8-9cb9-6a3adb3ad19e",
+  "artist": "Broke For Free",
+  "title": "Directionless",
+  "equivalent": [],
+  "files": {
+   "Broke For Free - Directionless EP - 01 Night Owl.flac": "d2fa71e5-8b58-4902-9fe0-f7cc025c6058",
+   "Broke For Free - Directionless EP - 02 My Always Mood.flac": "a87545ad-9c35-4cd7-a33e-acd20e603a26",
+   "Broke For Free - Directionless EP - 03 Day Bird.flac": "15c2eed3-def9-4ef7-9acb-e2eb29273c39",
+   "Broke For Free - Directionless EP - 04 My Luck.flac": "e5e2f352-8ad3-443c-a74d-5767979d71b7",
+   "Broke For Free - Directionless EP - 05 Mell's Parade.flac": "bfbd7cf0-5f1d-4a0a-b3e2-e36fc1c3e1f4",
+   "Broke For Free - Directionless EP - 06 Only Instrumental.flac": "5b0c11dd-747e-4ec5-9b32-3640652f02ce"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.6,
+   "titles matching": "6 of 6"
+  },
+  "note": ""
+ },
+ {
+  "release": "0858ed1a-fd5d-4a1f-8f7d-3dd056f3a6f0",
+  "release_group": "b1811797-0f18-45f0-86fb-12f860f83d0c",
+  "artist": "Bruce H. McCosar",
+  "title": "Apocrypha",
+  "equivalent": [],
+  "files": {
+   "01 fiveofpentacles.mp3": "0d621258-e763-4635-aae5-642d68fdb3bf",
+   "02 astromancer.mp3": "5fe589a8-612e-4d84-aa17-8e7b8767fd65",
+   "03 carryingoncranky.mp3": "fc01fb12-2959-4e46-93eb-55093f8b2f38",
+   "04 watchingforfallingstars.mp3": "a918c9ed-69c9-40c6-b11a-c3d86996cb46",
+   "05 myownavalon.mp3": "eba02bae-b480-4a36-9055-22ab05bbd55e",
+   "06 lasequa.mp3": "980c6747-161c-4afc-a4a8-22713e24b95b",
+   "07 runnoft.mp3": "28228232-6fd3-46ad-9165-a7fab5be4128",
+   "08 theisland.mp3": "aaa34bcb-f39a-4e33-b0df-93a2b2aaf281",
+   "09 tabascoroad.mp3": "d55d2a7c-a62d-44d4-a200-1f8b6defd367",
+   "10 dangerousmedicine.mp3": "b07f10ca-da1a-4df1-b0c0-b493205136cd",
+   "11 downburst.mp3": "bd5f7538-932b-4aa0-a989-0bfe571d5aa4",
+   "12 throughthedarksun.mp3": "808e50f6-d011-4016-b9cf-04d0526cc7e1"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.0,
+   "titles matching": "12 of 12"
+  },
+  "note": ""
+ },
+ {
+  "release": "55f72f37-d1eb-4704-a83e-b0e71aad6e05",
+  "release_group": "e89151aa-9da5-4164-94fe-ad3fcc482d86",
+  "artist": "Chris Beckstrom",
+  "title": "modsrc0",
+  "equivalent": [
+   "f4927287-2602-4676-bcb9-3e46012d99f7"
+  ],
+  "files": {
+   "01 Beckstrom - modsrc0 - no_gods_no_masters.mp3": "dc8ac86b-6fa4-4ffb-93e4-962f0bbdb10b",
+   "02 - Beckstrom - modsrc0 - anarchist_cookbook.mp3": "2def5d06-2737-4e96-8408-261d09034be3",
+   "03 - Beckstrom - modsrc0 - socadub.mp3": "bffb06b6-d772-4336-8f51-5cb798968d52",
+   "04 - Beckstrom - modsrc0 - tvolcamod_3L3CTR0.mp3": "72b901b0-231d-47fd-be1e-7a61b84f16e7",
+   "05 - Beckstrom - modsrc0 - 0x4D_0x2C.mp3": "c7edfdcd-6a85-4467-87b2-c69a1ce97255",
+   "06 - Beckstrom - modsrc0 - Hyp50x0F.mp3": "a0b9d66a-eeb3-46e7-a9bd-14e77ebd2aad",
+   "07 Beckstrom - modsrc0 - acab_0x30E80.mp3": "3bad2a71-2756-46ed-ba49-174f3e6baeaa"
+  },
+  "checked": {
+   "order from": "titles",
+   "largest length gap (s)": 0.3,
+   "titles matching": "7 of 7"
+  },
+  "note": ""
+ },
+ {
+  "release": "32328761-83d5-4b8f-8665-cc90e2294bfe",
+  "release_group": "a6cfbf48-2f54-4d6e-a2fe-5166c91f47b2",
+  "artist": "CWF",
+  "title": "Original",
+  "equivalent": [],
+  "files": {
+   "01.mp3": "478f73ac-164a-42b2-b509-f618648d865d",
+   "02.mp3": "372a96e4-5699-4455-bbe6-03b2c6e79c8b",
+   "03.mp3": "fcec104f-d69a-452a-aee5-3a6fe8caaccc",
+   "04.mp3": "ae25784c-a0e4-4b04-8c87-b8faf9d6367e",
+   "05.mp3": "8c2b2cd9-20b8-44c2-b249-43757d6a6736",
+   "06.mp3": "9c5245b8-a3be-48d0-940a-593e5e40316a"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.0,
+   "titles matching": "6 of 6"
+  },
+  "note": ""
+ },
+ {
+  "release": "51a19236-1789-4c75-9561-7af2f285c404",
+  "release_group": "4fe9afba-4277-48a3-afd6-c6fa253f6ce4",
+  "artist": "David Parlow",
+  "title": "¡¡¡Que!!!",
+  "equivalent": [],
+  "files": {
+   "01_Marisol.mp3": "41684db6-42db-49bd-afe2-aed0234e6e39",
+   "02_Siento.mp3": "c70f6202-98c4-4321-ac49-0f83b823dc02",
+   "03_Volveremos_a_empezar.mp3": "cf7df9ff-8bf4-45c2-852c-b25e8102c793",
+   "04_Karen.mp3": "527bfb29-b548-49e1-9fc6-0f6251648da1",
+   "05_Un_poco_de_mi_corazon.mp3": "2d4d6dde-6122-4132-9344-573bd817785a",
+   "06_Retorno_sin_vuelta.mp3": "dfe141f9-f346-4534-8093-e42ccd831b76",
+   "07_Seguir_de_frente.mp3": "74e471e8-0981-47fd-a79b-ae2cd9454d27",
+   "08_Amada.mp3": "13addbaf-daad-48b6-9364-de51fdd31aac",
+   "09_Tu_promesa.mp3": "5ea83d3b-6d93-43c4-a68d-6a1013e9abcd"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.0,
+   "titles matching": "9 of 9"
+  },
+  "note": ""
+ },
+ {
+  "release": "eae1e372-0d9b-42af-8d89-8db39b4de7f4",
+  "release_group": "ca444804-60ee-34f9-adef-ec8f8256575a",
+  "artist": "Doc",
+  "title": "Nein Absolut Nicht",
+  "equivalent": [
+   "3edea230-5500-3169-b1a7-cb74c12a03fb"
+  ],
+  "files": {
+   "01_-_Nein_Absolut_Nicht.mp3": "16450478-5553-4ae9-892b-bbcc5bd41b0d",
+   "02_-_Etwas_Funky.mp3": "8a566cdf-2617-4705-9605-8421dabc9730",
+   "03_-_Nymphenburg_Dub.mp3": "0d1d4e4c-a583-4259-a480-03f0ed8e9e73",
+   "04_-_Hey_Papa.mp3": "4da3f4cd-c582-4069-beb1-c956e28b3ddf",
+   "05_-_Karussell.mp3": "f0c9980f-acff-468a-8549-3006f4c81945",
+   "06_-_Bruno.mp3": "6cb2c23c-b4f5-4aa9-a693-3838a8af8d5d",
+   "07_-_Mein_Mann.mp3": "76dddc1e-b54a-48cd-8c83-feeb9d4db7a5",
+   "08_-_Hauptkommissar_Dub.mp3": "8e655028-0df5-4c8c-8222-8d43a73c9ec2",
+   "09_-_Komisch.mp3": "45f068bc-46db-4d38-9af0-eb460d6c1e64",
+   "10_-_Kripo_Munchen.mp3": "4aa73ed5-9d1d-4398-aa9e-19ac8424fccc"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.9,
+   "titles matching": "10 of 10"
+  },
+  "note": ""
+ },
+ {
+  "release": "530573ad-7486-45c5-9db3-fd055b13952e",
+  "release_group": "a1944709-cff1-4ac5-b009-c9e07d537a3f",
+  "artist": "Dog Park Dissidents",
+  "title": "The Pink and Black Album",
+  "equivalent": [
+   "045db891-7565-406a-b928-e68006118101",
+   "8cfa8c0d-62ba-4afb-b229-ddc6a5af0496",
+   "9eb8360a-4180-4d2e-802a-07509a5df2d0"
+  ],
+  "files": {
+   "01 Rainbow Drones.mp3": "cbdca411-efbf-4833-a7f9-f14760ceaea4",
+   "02 Bad Dog.mp3": "b55c4d73-a3b9-4a64-a844-c96716946b1b",
+   "03 Queer As In Fuck You.mp3": "12b10b0f-f0fe-4e20-8a30-2138fefed43c",
+   "04 Rev Your Motor.mp3": "a39d4592-91bf-4af5-afec-50da86e295a1",
+   "05 Host.mp3": "1bf1b90d-cbe4-49ed-ba92-69b8e17201ea",
+   "06 Class Struggle.mp3": "2df16c0b-25ff-4cf4-9476-ecde2ca01637",
+   "07 Someone Else.mp3": "cc080ef1-64ed-4725-bc33-ac4f71d358ad",
+   "08 Toxic.mp3": "42a5462c-513e-469d-8b65-1c48eac03404",
+   "09 Pronouns.mp3": "19a82cec-3204-4983-8b94-fc1d6933346d",
+   "10 Trans Starship.mp3": "fb20694a-9c9e-475b-a544-837ab13f2f8f",
+   "11 RuPaul's Frack Race.mp3": "91f31c57-449d-4563-a26f-9bbd50d001d0",
+   "12 Good Boy.mp3": "9f1de74b-4a3d-49cf-b467-afc4db12c2ff",
+   "13 Refugees.mp3": "3e78e798-788c-4156-af17-d9fecef08900"
+  },
+  "checked": {
+   "order from": "file names",
+   "largest length gap (s)": 0.0,
+   "titles matching": "13 of 13"
+  },
+  "note": ""
+ },
+ {
+  "release": "4b9bf0be-a0e9-4b67-bc71-213d168d6b4a",
+  "release_group": "b95c4537-824e-4e85-b0c9-24d4b26f2977",
+  "artist": "Electro Outlet",
+  "title": "Urban Life",
+  "equivalent": [],
+  "files": {
+   "1- Electro Outlet - Urban Life (original version).mp3": "99934e4d-2cf7-4e71-9501-c39cc28869ac",
+   "2- Electro Outlet - Urban Life (Gameboy version by Neotericz).mp3": "640a624e-f031-4b39-8d66-b081e0cc7b3e",
+   "3- Electro Outlet - Urban Life (01b vocal remix).mp3": "8eadea1a-15e2-479f-9197-54e802feaae7",
+   "4- Electro Outlet - Obsolete life.mp3": "862c8e10-7ddb-484c-a0e9-66eed683395b"
+  },
+  "checked": {
+   "order from": "file names",
+   "largest length gap (s)": 0.1,
+   "titles matching": "4 of 4"
+  },
+  "note": ""
+ },
+ {
+  "release": "fca7b2ca-1a62-4605-a324-c7bb92c19451",
+  "release_group": "abdc0c3e-4882-3c07-b482-14165074f77d",
+  "artist": "fdama",
+  "title": "Making Waves at the Drowning Pond",
+  "equivalent": [],
+  "files": {
+   "01__Intro.flac": "f87bec30-28a7-41ee-a24f-d5cf1d75f93f",
+   "02__Seeing_You_for_Who_You_Really_Are.flac": "084850c0-f339-4353-993e-d39e486acb5c",
+   "03__A_Plague_Upon_Both_Your_Houses.flac": "861e5f79-86cc-4af1-b007-70f012452c47",
+   "04__Thirteen_Idiots.flac": "c25d862d-2d6f-42d1-8429-d181367cb14e",
+   "05__A_Judo_Master_is_Always_Kicking_My_Ass.flac": "48a87da6-8b4b-49bf-98fe-440085013f85",
+   "06__It_Doesnt_Really_Matter_Anymore.flac": "29d16a17-6648-4622-9055-a2b00b4c28d4",
+   "07__Dont_Take_It_Personally.flac": "1b01b835-2f69-49e5-afd4-6a4bc269ad73",
+   "08__True_Reconcilement_Can_Never_Grow_Where_Wounds_of_Deadly_Hate_Have_Pierced_So_Deep.flac": "ea36b7a1-7e77-4e2e-9e19-eb63c9717748",
+   "09__pba.flac": "7c89e8fc-b4c2-4f52-a5ad-e56539f98e6e",
+   "10__Got_My_IRA.flac": "9c298315-2a42-41ae-be2a-51c635837348",
+   "11__Who_Knows.flac": "90da996b-7729-4fda-9853-75306772f6f3",
+   "12__Everyone.flac": "f025015e-508f-478d-87d2-f9b92a4914ca"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.0,
+   "titles matching": "12 of 12"
+  },
+  "note": ""
+ },
+ {
+  "release": "63ec507f-78c7-4173-890a-79771bdf90e5",
+  "release_group": "4f5ddea8-cad3-317a-869f-1ece77c347fc",
+  "artist": "Florian Filsinger",
+  "title": "King of Verlieren",
+  "equivalent": [],
+  "files": {
+   "am038_ffilsinger-king_of_verlieren-01_endemaerz.mp3": "ce53ffad-27a1-4b6d-9918-d83f580ad830",
+   "am038_ffilsinger-king_of_verlieren-02_psycho_beach_party.mp3": "90060b1e-c30c-410e-ac8f-766d5abae367",
+   "am038_ffilsinger-king_of_verlieren-03_i_love_she.mp3": "d782bdba-0ff5-4f2e-abeb-31bf9511083f",
+   "am038_ffilsinger-king_of_verlieren-04_mal_null.mp3": "a23de122-4753-4e05-a56a-96068c238573",
+   "am038_ffilsinger-king_of_verlieren-05_the_lions_tail.mp3": "83ead85e-f7f8-4f62-a9fc-d54b7f8fbd9e",
+   "am038_ffilsinger-king_of_verlieren-06_do_and_yourself.mp3": "1ec5860a-7b8d-4ead-9f88-6675f3fab5ff",
+   "am038_ffilsinger-king_of_verlieren-07_digitalkamerad.mp3": "1fd3b703-da4d-4937-9a70-ba4ca4bec32d",
+   "am038_ffilsinger-king_of_verlieren-08_von_jetzt_bis_neun.mp3": "b88666f8-26ab-41dd-b968-e1e541e9d30f",
+   "am038_ffilsinger-king_of_verlieren-09_its_as_easy_as_1_2_3.mp3": "440208a1-55fe-4de1-a4ea-a2201b838c2d",
+   "am038_ffilsinger-king_of_verlieren-10_buenting_t_2.mp3": "821691d2-ba89-44ca-a6d7-fb7e20c60281"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.9,
+   "titles matching": "9 of 10"
+  },
+  "note": "Track 9's title tag writes the numbers as digits."
+ },
+ {
+  "release": "63b4fba0-897f-4f6b-a9dc-c9487eb4b032",
+  "release_group": "cf7973cc-c9a5-43f3-838b-ed4bd6640c8b",
+  "artist": "Frags",
+  "title": "Musictrade Field Recordings, Volume II: From Borneo 2009",
+  "equivalent": [],
+  "files": {
+   "01_-_sunset_gunung_mulu.flac": "05ce5158-abbd-4dc0-a425-1db8b42f7a34",
+   "02_-_night_gunung_mulu.flac": "54ff68d4-2908-4807-8afa-4c9272ba1d03",
+   "03_-_frog_1_danum_valley.flac": "cd47ef97-9ca7-4fc4-a5ea-d94546a39877",
+   "04_-_frog_2_danum_valley.flac": "6de009e0-3cda-41a2-ac2f-ed81957962ae",
+   "05_-_night_danum_valley.flac": "08d7b99c-fd57-454c-a93a-50bb8296f78f",
+   "06_-_night_1_bako.flac": "a27e14b6-2412-4d3c-a10e-11b9a73e548d",
+   "07_-_night_2_bako.flac": "74c9c1d1-c2ce-4055-9300-0a0eb350d5b6",
+   "08_-_frog_1_bako.flac": "3f0f88fe-c326-4c7c-bb22-23f3ffe50859",
+   "09_-_frog_2_bako.flac": "ae32a35e-c62e-47f7-9487-e41c28150e88",
+   "10_-_cicada_1_danum_valley.flac": "fbc4f9c8-8b3e-4d72-96d7-1bc3c490a7f6",
+   "11_-_cicada_2_danum_valley.flac": "9dccd716-66c8-4a76-952c-566f6d5d6119",
+   "12_-_cicadas_gunung_mulu.flac": "69d4c38d-a8b3-4734-aa63-06adeabae6ef",
+   "13_-_cicada_chorus_and_coucal_gunung_mulu.flac": "36276344-4594-43fb-8bc2-44a0afc83239",
+   "14_-_cicada_chorus_gunung_mulu.flac": "f2ecdab0-3719-4cd6-bc4b-579af0ca5b0f",
+   "15_-_morning_gunung_mulu.flac": "7cdd02a7-80a9-4e66-bc6e-7166e6b10b63",
+   "16_-_bird_gunung_mulu.flac": "5ddc9dba-be2f-4ffe-898b-58b2975a6cb4",
+   "17_-_bird_bako.flac": "fff63ade-e0c0-4991-af56-31d1fd6a3e96"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.0,
+   "titles matching": "17 of 17"
+  },
+  "note": ""
+ },
+ {
+  "release": "b92193b3-0fba-475a-aea9-38ef91a09e80",
+  "release_group": "18c128bc-7839-4595-8b67-017a016dbe97",
+  "artist": "Françoiz Coballa",
+  "title": "9/04/2007",
+  "equivalent": [],
+  "files": {
+   "01_Sun_Over_The_Mighty_Grass_Banjo_Blues.mp3": "8964e6ba-fba5-4780-b06f-1fb4b8f63f55",
+   "02_Silver_Morning_Sunshine_Pt_I.mp3": "c35a18ec-f299-40d3-b785-e2dd261cc8ab",
+   "03_Siento.mp3": "d3f33b83-b069-46f7-bdba-f2bf9af715cc",
+   "04_Raddish_And_Milk_Blues_Pt_II.mp3": "034719c1-c102-43c7-9474-0f87a12bb39e",
+   "05_Maltes.mp3": "70a0ea81-c4ff-4282-a825-03c6cde0d41e",
+   "06_Slow_Motion_Brise_Over_A_Small_Face_In_A_Large_Park.mp3": "846f2488-8bc4-4939-8a1f-d629be668e59",
+   "07_Hey_Itzel_Interlude.mp3": "a15da725-f2f5-4be8-821e-ee81ecc9caf8",
+   "08_Silver_Morning_Sunshine_Pt_II.mp3": "8f7d55d1-85b1-41d8-ba45-e21774e74189",
+   "09_Smell_Your_Books.mp3": "779d85dd-ee25-4fd0-bee7-018c021b54bb",
+   "10_Sunday_With_Javier.mp3": "1c3f41c8-0813-4f10-bfb2-528935969d92",
+   "11_One_Leg_Dance.mp3": "795bd911-6bd5-4a19-bfaf-d9a379b559b3",
+   "12_Merlina.mp3": "37b2a26e-084b-4b7f-94f7-aa57d6c8148d",
+   "13_Misael_And_The_Curse_Of_His_Beatifull_Life_Blues.mp3": "9d88f840-2465-4d0d-9bf8-083c86ef9f04",
+   "14_Aguacate.mp3": "549a8753-463d-469f-b0d7-b89e364caadc",
+   "15_Hey_Itzelle.mp3": "a97ffc84-5da0-4e95-982d-be773ae65516"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.8,
+   "titles matching": "15 of 15"
+  },
+  "note": ""
+ },
+ {
+  "release": "a8ed0a36-eb2e-4b5e-84ab-398d8e759c26",
+  "release_group": "1203e5d0-1f0d-35a8-8be5-4901783802dd",
+  "artist": "Gosprom",
+  "title": "Broadway",
+  "equivalent": [],
+  "files": {
+   "rfl009-gosprom-01_-_broadway.mp3": "3b3ad3fe-5e2f-4f91-a069-b6e56f91761e",
+   "rfl009-gosprom-02_-_sweater.mp3": "a5e4ec93-a7b5-4749-b301-946958bc7ebb",
+   "rfl009-gosprom-03_-_jacket_of_fop.mp3": "263c8746-d9c7-4058-95d9-06b627938071",
+   "rfl009-gosprom-04_-_jeweller_shops.mp3": "3e9db7b0-4b77-498d-9593-b2a6f1fdb3ce",
+   "rfl009-gosprom-05_-_the_yellow_brick_road.mp3": "424325df-7863-4096-85f1-ca50e19b5a12",
+   "rfl009-gosprom-06_-_ha-ha.mp3": "c5b7ff1a-c74f-45ad-845d-d9da758ea6c2"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.1,
+   "titles matching": "6 of 6"
+  },
+  "note": ""
+ },
+ {
+  "release": "b0d2d929-833d-4c62-a8ca-cc235f0fdc51",
+  "release_group": "373c8120-3ed4-4d4d-b7ce-929766a7984d",
+  "artist": "Grove of Whispers",
+  "title": "One Minute Drone",
+  "equivalent": [],
+  "files": {
+   "wh289_01_Ford-The-Ocean.mp3": "d6acaa26-3d50-4f7e-b20d-ab4b4962dd35",
+   "wh289_02_Careful-Who-Youre-Calling-Slow-Home-Boy.mp3": "d75eace4-3a5d-4eee-91e4-2697a9924a4e",
+   "wh289_03_Im-Supposed-To-Go-To-Go-To-Go.mp3": "d45d9d78-951e-486a-896f-b00a2b5c4a53",
+   "wh289_04_Superheros-Have-Gone-Downhill-Recently.mp3": "c9c9c1e7-2682-4128-8ff4-a55cc532838a",
+   "wh289_05_Oh-So-Sensitive-Metal.mp3": "8753180c-c808-4eab-aacd-fa628593c57d",
+   "wh289_06_Gonna-Tell-My-Parents.mp3": "4f6bae80-cda8-46c9-b221-df09ba78d3de",
+   "wh289_07_What-A-Wonderful-Place.mp3": "77b2df85-3505-4562-9b56-8a2f724e79b4",
+   "wh289_08_Asking-For-The-Time.mp3": "e9c1e750-99de-458d-8209-9361d9796b7e",
+   "wh289_09_A-Reversed-Contradicting-Anagram.mp3": "9459763e-bc03-4505-bea7-fc3b0be8d00e",
+   "wh289_10_Will-Trade-You-Figs-For-Your-Mercedes.mp3": "145e20d4-6b1c-48e2-acb2-5ead6d7f502f",
+   "wh289_11_Vegetarians-Are-Probably-Kosher.mp3": "bf9fbd74-27c6-4d73-bc07-2e7563ff71be",
+   "wh289_12_A-Lower-Collective-Intelligence.mp3": "8929d918-f4dd-42a7-b428-a85448a3c67a",
+   "wh289_13_Just-Aint-Ever-Going-Back-To-Being-Fluffy-Anytime-Soon.mp3": "550454c8-6aa5-44a7-ba0a-3fcd7c8672fb",
+   "wh289_14_A-Better-Body-And-Clearer-Skin.mp3": "d761dbea-e05d-4a74-bc8c-a20676c47e06",
+   "wh289_15_With-Your-Sheep.mp3": "c790853c-6f4d-4c7c-b610-961157aa7310",
+   "wh289_16_She-Gives-Me-Plants.mp3": "d7d7b9b9-8170-4a9d-af83-1866a8b5fb71",
+   "wh289_17_A-Man-With-Dark-Skin.mp3": "961a5111-5cdc-472f-9384-6a833cdf33ce",
+   "wh289_18_To-The-Parking-Lot-In-My-Bathrobe.mp3": "11e6177a-cafd-40d2-8290-62d91804b302",
+   "wh289_19_Those-Damn-Neighbors.mp3": "436a8653-766b-4ded-882e-2e2a1818738b",
+   "wh289_20_I-Submit-My-Prayers-Via-HTML-Forms.mp3": "2ca8494a-2c8e-4382-93ac-dbf12600de2a",
+   "wh289_21_Who-Cares-About-Albany.mp3": "da41c335-f7a1-4c70-a22f-fdaf26a305ed",
+   "wh289_22_A-Big-Thick-Detailed-Atlas-Of-Mars.mp3": "b4179b03-3de9-4094-b356-50e27a43a3eb",
+   "wh289_23_Spooning-With-My-Dog.mp3": "aa24a759-62f4-43c5-a160-d33f51bc86fe",
+   "wh289_24_Why-She-Gave-Me-A-Dirty-Look.mp3": "92452a2f-a1b8-41e5-84b1-90c832fc809f",
+   "wh289_25_Sperm-Whales-Do-The-Most-Intelligent-Things.mp3": "7fe545d2-351a-467c-91cd-6df179d9b122",
+   "wh289_26_Might-Be-Considered-Polite-Conversation.mp3": "611fce4b-c6ee-4cc9-8a31-83d910281547",
+   "wh289_27_The-Flight-Attendant-Was-Saying.mp3": "4f162708-b7f2-450f-a0a2-a2dddc02354f",
+   "wh289_28_The-Jagged-Edge-Of-A-Polygon.mp3": "984ad596-415f-4974-b419-bc05dc263c78",
+   "wh289_29_Funniest-Thing-To-See.mp3": "a1e46a64-2165-47fe-82de-3a66a26f3e2f",
+   "wh289_30_All-My-Nose-Today.mp3": "cb048571-31b7-476a-bf7a-9e6f571c3758",
+   "wh289_31_If-You-Smell-Burning.mp3": "c7795545-f8fc-43be-a71b-ef8ba24a5853",
+   "wh289_32_The-Problem-With-The-Problem.mp3": "650d2550-a0db-4e58-af85-1c7562a2ebda",
+   "wh289_33_A-Whole-Different-Meaning-In-Jail.mp3": "d8cc7220-6913-4485-82ff-3cb218e1763a",
+   "wh289_34_My-Favorite-Animal-Is-The-Scapegoat.mp3": "d8a91f9d-f893-4714-b359-8142852ba3b8",
+   "wh289_35_I-Always-Have-Fun-When-Phosphorus-Is-Involved.mp3": "3591da09-eede-4d98-a66e-66ee2c161bcf",
+   "wh289_36_Scared-In-Legoland.mp3": "0820e389-0c56-485a-b5a3-d24777cd1f08",
+   "wh289_37_Baskets-Of-Chocolate.mp3": "2103eb67-a695-407c-8ad4-bde4322d58bb",
+   "wh289_38_That-Didnt-Sound-Right.mp3": "2d06ebf7-712d-407e-9924-bbcf457c0fa3",
+   "wh289_39_As-Long-As-Long-As-Long.mp3": "4a75dbae-5098-4424-85df-bb3282723253",
+   "wh289_40_When-Youre-Completely-Naked-Making-An-Odd-Moment.mp3": "b5a1a43f-962f-4ca7-a73f-af68ccb41360",
+   "wh289_41_The-Average-Male.mp3": "10a34327-5aba-4d02-ab48-15af3e09b03d",
+   "wh289_42_Cant-Scratch-It.mp3": "e9d410e7-9532-44b5-98ea-beb393b53fb9",
+   "wh289_43_Its-Your-Fault-For-Confusing-Me.mp3": "6d25ba80-251b-4ce6-886d-71853241bcc4",
+   "wh289_44_Someone-Who-Cares.mp3": "e2203a0b-20ff-4a85-bea6-1e267db7ade2",
+   "wh289_45_Why-People-With-Sisters-Cant-Say-Theyre-Hot.mp3": "b0db84e2-79f8-4991-be26-dc47ee3c7775",
+   "wh289_46_No-Strings-Attached.mp3": "a6ada737-4b62-4cdc-ad6b-562158c57b3a",
+   "wh289_47_You-Can-Always-Tell-When.mp3": "3b8b595a-e8e7-40c3-8178-9a435abc3c11",
+   "wh289_48_A-Dream-Of-Mine-I-Invented-This-Incredible.mp3": "4736908d-95d5-4722-b034-84ac67d52c7b",
+   "wh289_49_Anyone-Got-A-Toilet.mp3": "8abc94b2-de0d-4860-b168-63619632f33f",
+   "wh289_50_A-Laptop-On-Her-Doggie-Style.mp3": "0b0584f3-268b-455b-9073-d29e965e3d60",
+   "wh289_51_Australian-Girls.mp3": "dd23c7c6-190a-4812-95aa-06089a3d6ac2",
+   "wh289_52_Night-Of-Drunken-Stupor.mp3": "94dcb1ea-bfd0-466c-9538-e84ba852543f",
+   "wh289_53_Like-You-Could-Be.mp3": "6d5086d4-d94e-470c-8eec-15c4481a8839",
+   "wh289_54_Overcharged-Today.mp3": "64858e06-fe14-44c5-bc82-f6da6b30598d",
+   "wh289_55_See-That-Your-Utopia-Is-More-Of-A-Blackrose.mp3": "f96e5f1c-682b-4eff-863f-bda5597a1565",
+   "wh289_56_What-Was-God-Thinking-When-He-Made-My-Ass-Sweat.mp3": "f34ceb3c-aa88-46cc-8ccd-b96ab447a9e4",
+   "wh289_57_I-Had-This-Really-Weird-Dream.mp3": "10f79320-62ad-4ca5-9a60-8b8ad3ba0b78",
+   "wh289_58_The-Brain-That-Way.mp3": "78766356-f2cc-4cc0-9c77-a1baa185c991",
+   "wh289_59_An-Infinite-Number-Of-Monkeys.mp3": "a1a3e27f-7392-4b36-a7d8-2cb517163d88",
+   "wh289_60_Problem-With-The-Truth.mp3": "2ef63247-2e6a-479c-b3f0-bf0be446ffca"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.0,
+   "titles matching": "60 of 60"
+  },
+  "note": ""
+ },
+ {
+  "release": "acad6d5c-6b8f-4f8e-bd8d-87bfe608a47b",
+  "release_group": "398b54de-a3bb-4cd9-a247-5e45afb8e7ea",
+  "artist": "Hatemagick",
+  "title": "Hellfire EBM",
+  "equivalent": [],
+  "files": {
+   "01.mp3": "a2b5113a-e0ba-4e85-a873-c73191d6203b",
+   "02.mp3": "6b01adea-812d-4074-a87e-bf15e3cd0074",
+   "03.mp3": "9cfe5bcd-d631-46a2-9c69-acdbbd73b0ee",
+   "04.mp3": "7b9a8f22-859c-4b45-9d65-aff73bb029bd"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.0,
+   "titles matching": "4 of 4"
+  },
+  "note": ""
+ },
+ {
+  "release": "ddf65a14-ab18-49dc-9e6d-eeca8e34d7e9",
+  "release_group": "f4384a66-fcce-4b5f-bc78-c91017a3b089",
+  "artist": "Hua!",
+  "title": "Le Carrot",
+  "equivalent": [],
+  "files": {
+   "01_Rayas_Rayas_Momen.mp3": "be0df6e7-4c75-4599-a94a-4f0dbb00dd46",
+   "02_Mi_Pluma_Negra_Punto_Fino.mp3": "d2d1bce0-eb5d-4b42-9887-d1e77d8945a9",
+   "03_What.the.fuck.mp3": "dda0efbb-07c6-4428-b55d-df08bdcefdc9",
+   "04_Con_C.mp3": "f42fece4-c66e-4ad9-8fff-4fc60d493c58",
+   "05_Le_Carrot.mp3": "663bd0c7-b0ae-4df8-8306-a12184284444",
+   "06_Noahs_Ark.mp3": "401f2365-ea83-4e8f-9b96-ebb492eb51e3",
+   "07_What.the.fuck_Uessix_Remels.mp3": "146d7b20-87d0-4acb-8133-74002a96897b",
+   "08_Mi_Pluma_Negra_Punto_Fino_Oink_Oink_Remix.mp3": "e0deebf9-7b86-4102-a2e8-b7e67515e7db"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.0,
+   "titles matching": "8 of 8"
+  },
+  "note": ""
+ },
+ {
+  "release": "c96cf646-b33f-4fea-8727-3ef00c7e870a",
+  "release_group": "d1df92b0-2469-4316-8ab8-7a86e6ac903a",
+  "artist": "Hydra feat. Stereorent",
+  "title": "Improvisions",
+  "equivalent": [],
+  "files": {
+   "hr090_improvisions_01_on.mp3": "941d1186-e03b-42c6-96d2-be204d7fecb9",
+   "hr090_improvisions_02_ion.mp3": "cda7cad1-e954-4920-bf20-50c0e06dd219",
+   "hr090_improvisions_03_sion.mp3": "8b1145e8-9c73-4d5b-870b-32609154ea43",
+   "hr090_improvisions_04_visions.mp3": "6a54f8d5-b725-4a6f-aa8f-e60b4d570069",
+   "hr090_improvisions_05_provisions.mp3": "8a98c201-bf30-4c71-af70-f1eb942db3cd",
+   "hr090_improvisions_06_improvisions.mp3": "0e2e941d-1e68-491f-b90c-e26483da5e00"
+  },
+  "checked": {
+   "order from": "file names",
+   "largest length gap (s)": 0.5,
+   "titles matching": "0 of 6"
+  },
+  "note": "Every title tag reads 'tmp' and there are no other tags; the file names carry the titles."
+ },
+ {
+  "release": "af2f55a3-76ea-4e82-8f35-c8bfec3853b4",
+  "release_group": "e51d3d90-ecea-4c65-a108-26ec57738bfc",
+  "artist": "I Kong",
+  "title": "The Forgotten Man",
+  "equivalent": [],
+  "files": {
+   "01.mp3": "f6b124b7-e118-443a-bf34-90fefda24ea2",
+   "02.mp3": "d34359f9-b12f-460e-a537-1d79cf1c6e8a",
+   "03.mp3": "f3bde90f-6605-4ba0-9f45-1cd948bc2c7d",
+   "04.mp3": "0cf7d8dc-c179-4ecb-a282-5804257a7299",
+   "05.mp3": "1de64c21-79ff-47e9-82a8-0b31636eb210",
+   "06.mp3": "436e6dcb-2f55-4803-9294-f38694765556",
+   "07.mp3": "14998a23-11f4-4230-a301-a68d63221cca",
+   "08.mp3": "dfce5da6-0c11-429a-ab9b-441062ae1167",
+   "09.mp3": "1a0d1764-01ec-4bb6-b066-c9abbf7d2a2e",
+   "10.mp3": "1f33ac3a-f112-441f-8ebe-ab8dae891eff",
+   "11.mp3": "fca13754-c66e-4b55-8e63-b37e75732c9f",
+   "12.mp3": "695aafa8-27ac-4bdd-abca-edfff515bf11",
+   "13.mp3": "b9973954-04d0-4fd2-97ea-16f604a14bc1",
+   "14.mp3": "06f1ecd9-812e-465d-890d-019f11046541",
+   "15.mp3": "1ebb5603-926b-497b-ab7d-94d03d72debd",
+   "16.mp3": "738195b5-20e5-4bfb-bc57-4602dbf798d0",
+   "17.mp3": "7f095b87-8847-4d29-8433-5203bdb1fda2",
+   "18.mp3": "68911cfa-bf4a-436e-b1cf-570d8875ed95"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.0,
+   "titles matching": "18 of 18"
+  },
+  "note": ""
+ },
+ {
+  "release": "7a20fa7f-c62d-4413-ae3c-439548f16c24",
+  "release_group": "e97b8c3b-2028-44a9-9166-7a386e485eba",
+  "artist": "INM.IN",
+  "title": "INM.IN",
+  "equivalent": [],
+  "files": {
+   "01 You will hate it.flac": "6152048a-0884-4387-a321-0e4e636d9e5a",
+   "02 Thgyuor.flac": "8fbba7df-a7d0-44a7-9f33-684054dffc14",
+   "03 Not black metal.flac": "7c2d1c32-a4bc-49ba-b29a-03a6478583bb",
+   "04 Noisy shit.flac": "423dfe79-3485-4310-995c-ecf2cdcb4093"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.0,
+   "titles matching": "4 of 4"
+  },
+  "note": ""
+ },
+ {
+  "release": "8095104c-24a1-4d5d-8b7f-f0d3def72393",
+  "release_group": "30691ea9-fdfc-41b8-960b-b109ebbb1d3a",
+  "artist": "Ivan der Dreckige",
+  "title": "Ivan der Bauernwalzerkönig",
+  "equivalent": [],
+  "files": {
+   "01-ivan_der_dreckige-ivan_der_anfaenger.mp3": "7501f5db-32b6-43db-80a3-4517dbb8234e",
+   "02-ivan_der_dreckige-death_in_the_cucumber_jar.mp3": "5be6aa43-fd8f-46fd-9ca5-891b10e9de52",
+   "03-ivan_der_dreckige-wolfgang_schuessel.mp3": "ba2d238d-f259-4fe9-aa8c-d088bf948f88",
+   "04-ivan_der_dreckige-eigene_paradeiser.mp3": "14b5ee48-39fc-478e-a074-72e7d0438a08",
+   "05-ivan_der_dreckige-stuck_inside_a_mobile_phone_box.mp3": "5dd9e01c-7411-49b6-b17a-7bdcd6ad71f9",
+   "06-ivan_der_dreckige-ivan_der_bauernwalzerkoenig.mp3": "1f17a974-c45b-46d3-bb33-0cfeee510868",
+   "07-ivan_der_dreckige-der_kleine_genetische_defekt.mp3": "03b856f4-4e5d-4958-965c-c420b058c3ba",
+   "08-ivan_der_dreckige-hocknstad.mp3": "9ec8d1f8-04d8-4e2a-9893-f585e60eecf1",
+   "09-ivan_der_dreckige-mag_orsch.mp3": "39d8fbf2-a017-402b-b937-47a38cdc71e5",
+   "10-ivan_der_dreckige-die_konstruktion_des_ferdinand.mp3": "e022ec15-cf29-405c-ad6e-ab89874b22d3",
+   "11-ivan_der_dreckige-ivan_der_vollendete.mp3": "c7f8be36-c942-460e-9c78-10e5bbd8a7e0"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.6,
+   "titles matching": "10 of 11"
+  },
+  "note": "Track 3's title tag shortens MusicBrainz's title."
+ },
+ {
+  "release": "1ed121c5-42e0-4f0c-b26b-4aa6cc8600ed",
+  "release_group": "7042e677-dae6-42c1-b6c8-4d50bfefe86f",
+  "artist": "Joanne Gabriel",
+  "title": "Almighty",
+  "equivalent": [],
+  "files": {
+   "01_The_Planet.mp3": "23b1a834-2f96-4f01-ad06-9204aa89846f",
+   "02_The_Machine.mp3": "e197972d-35c9-4e00-ae11-c6fa3ee63e2a",
+   "03_Air.mp3": "9bdea5de-439d-47f8-ad03-8f52f427e196",
+   "04_Water.mp3": "4be51dd0-5a1e-4cd7-ad32-cb681a3d9570",
+   "05_Life.mp3": "7259170d-efa0-4fff-8e3a-21caecaa9fb2",
+   "06_Architecture.mp3": "abc37ddb-86d0-4508-a347-d7b24f54e802",
+   "07_Hopeless_Humankind.mp3": "e29058d5-bff2-4f9a-ad98-d9d34d4ea030",
+   "08_The_Human_Brain.mp3": "68a960df-214b-48c7-9ef1-cbffad6b3585",
+   "09_The_Natives.mp3": "3156870d-e639-41f0-98dd-337c8119afad",
+   "10_Departure.mp3": "f3dc9f37-343d-4353-b3dd-325198681220"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.9,
+   "titles matching": "10 of 10"
+  },
+  "note": ""
+ },
+ {
+  "release": "3c53507c-8a62-4c00-933f-d5bfda475b02",
+  "release_group": "5e46eac5-79a0-4150-82f7-00d37379573a",
+  "artist": "Johann Sebastian Bach; Kimiko Ishizaka",
+  "title": "Open Goldberg Variations",
+  "equivalent": [
+   "d86d3987-6d1d-42cb-9c1c-bbc0ac51f7db"
+  ],
+  "files": {
+   "Kimiko_Ishizaka_-_01_-_Aria.mp3": "5ce6aad3-8a43-40b7-8af3-21cafd69fb7a",
+   "Kimiko_Ishizaka_-_02_-_Variatio_1_a_1_Clav.mp3": "59abec89-6a51-4a40-bcf0-bcc4e4eb62c1",
+   "Kimiko_Ishizaka_-_03_-_Variatio_2_a_1_Clav.mp3": "ce856c49-91c4-4439-9a08-7d5dfeeaee7e",
+   "Kimiko_Ishizaka_-_04_-_Variatio_3_a_1_Clav_Canone_allUnisuono.mp3": "f73ca384-e2af-4e5c-80ed-f3ebdb1434dc",
+   "Kimiko_Ishizaka_-_05_-_Variatio_4_a_1_Clav.mp3": "e758f48f-e4cc-4955-aedf-7c51c220be2a",
+   "Kimiko_Ishizaka_-_06_-_Variatio_5_a_1_ovvero_2_Clav.mp3": "63332d6d-c2d5-42b9-8d7b-be4483c205d6",
+   "Kimiko_Ishizaka_-_07_-_Variatio_6_a_1_Clav_Canone_alla_Seconda.mp3": "df6e6b07-bede-456c-92cf-854af354cbc3",
+   "Kimiko_Ishizaka_-_08_-_Variatio_7_a_1_ovvero_2_Clav.mp3": "267b6689-07ea-445e-b4bd-d24021bea5e3",
+   "Kimiko_Ishizaka_-_09_-_Variatio_8_a_2_Clav.mp3": "fc8eae2a-538e-46c3-9291-f1909eb4115d",
+   "Kimiko_Ishizaka_-_10_-_Variatio_9_a_1_Clav_Canone_alla_Terza.mp3": "bb667ee0-b099-44c3-b08c-92d5ca2c5e9b",
+   "Kimiko_Ishizaka_-_11_-_Variatio_10_a_1_Clav_Fughetta.mp3": "d8d0378e-fbe7-4566-a3f1-6fb09be9b8bf",
+   "Kimiko_Ishizaka_-_12_-_Variatio_11_a_2_Clav.mp3": "576aeace-91c6-4785-a8fa-784d8dc2a181",
+   "Kimiko_Ishizaka_-_13_-_Variatio_12_Canone_alla_Quarta.mp3": "753a2415-3afb-42eb-ad56-963c1ad9e171",
+   "Kimiko_Ishizaka_-_14_-_Variatio_13_a_2_Clav.mp3": "c5ad3084-ce70-4ccf-9938-5559c28fa096",
+   "Kimiko_Ishizaka_-_15_-_Variatio_14_a_2_Clav.mp3": "d3481fb8-255d-42fd-b506-5ae6d0b95f07",
+   "Kimiko_Ishizaka_-_16_-_Variatio_15_a_1_Clav_Canone_alla_Quinta.mp3": "e8a6f2ed-ef51-435b-bd64-a6def012e728",
+   "Kimiko_Ishizaka_-_17_-_Variatio_16_a_1_Clav_Ouverture.mp3": "ac25c33f-ec0d-417a-a529-a5a778dacc27",
+   "Kimiko_Ishizaka_-_18_-_Variatio_17_a_2_Clav.mp3": "8dc58849-2d42-4995-b0c3-45677b66654c",
+   "Kimiko_Ishizaka_-_19_-_Variatio_18_a_1_Clav_Canone_alla_Sexta.mp3": "31017537-e38c-41af-b9de-a6ec7f86957f",
+   "Kimiko_Ishizaka_-_20_-_Variatio_19_a_1_Clav.mp3": "0fc091ab-3807-48fe-ac68-d387b9681c76",
+   "Kimiko_Ishizaka_-_21_-_Variatio_20_a_2_Clav.mp3": "d50ffac8-0c85-4c4f-b068-06ed64829c2e",
+   "Kimiko_Ishizaka_-_22_-_Variatio_21_Canone_alla_Settima.mp3": "097c42d8-cb3e-4262-a26d-1a11d2e0fbb0",
+   "Kimiko_Ishizaka_-_23_-_Variatio_22_a_1_Clav.mp3": "2a8718d6-7600-4d34-9368-975c5708373d",
+   "Kimiko_Ishizaka_-_24_-_Variatio_23_a_2_Clav.mp3": "985ff4df-e9ce-4ada-a75f-d8dc0b1e3d5a",
+   "Kimiko_Ishizaka_-_25_-_Variatio_24_a_1_Clav_Canone_allOttava.mp3": "2d0311e4-12ff-48de-b98a-4306943d020b",
+   "Kimiko_Ishizaka_-_26_-_Variatio_25_a_2_Clav.mp3": "1a6dee30-96fc-4ff4-83e6-255b4de25da3",
+   "Kimiko_Ishizaka_-_27_-_Variatio_26_a_2_Clav.mp3": "56bed673-5c4f-41de-bcc8-e5f14ccc8674",
+   "Kimiko_Ishizaka_-_28_-_Variatio_27_a_2_Clav_Canone_alla_Nona.mp3": "8b158d53-5013-457d-8273-c96de78875aa",
+   "Kimiko_Ishizaka_-_29_-_Variatio_28_a_2_Clav.mp3": "417441e2-1770-48c1-8d81-84b21c77b2da",
+   "Kimiko_Ishizaka_-_30_-_Variatio_29_a_1_ovvero_2_Clav.mp3": "00540156-922a-436a-8d74-7575d23565fc",
+   "Kimiko_Ishizaka_-_31_-_Variatio_30_a_1_Clav_Quodlibet.mp3": "ee4ae21c-1c53-4de1-bfad-06a4e8972fe7",
+   "Kimiko_Ishizaka_-_32_-_Aria_da_Capo__Fine.mp3": "50e8d3d4-a1ae-4c4e-bab5-55d00d8bcc25"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.9,
+   "titles matching": "32 of 32"
+  },
+  "note": ""
+ },
+ {
+  "release": "f47cd8b8-61f4-4f08-9e17-d3d8c6adc376",
+  "release_group": "b8c493d9-dd86-4084-a5ed-d054f504749d",
+  "artist": "John Holowach",
+  "title": "A Basement Of Broken Dreams",
+  "equivalent": [],
+  "files": {
+   "John_Holowach_-_01_-_Hello_World.mp3": "7f787002-5405-43e5-9327-e0afd08210f3",
+   "John_Holowach_-_02_-_Aeterno.mp3": "895be10f-98c2-4a33-bcdc-0f08358565f8",
+   "John_Holowach_-_03_-_Harlem_Byzantine_Part_1.mp3": "eaf0a973-f257-4517-8f2a-e2d51aafe802",
+   "John_Holowach_-_04_-_My_Piano_Sings_Part_3.mp3": "19b13428-660f-4f76-be0a-fa9ff32b99c9",
+   "John_Holowach_-_05_-_Something_That_Happened_feat_Hades_and_Harold_J_Johnson.mp3": "ea25d562-1662-4545-9e97-8d6feee06052",
+   "John_Holowach_-_06_-_Mary_Janes_Addiction_feat_Kid_Cholera.mp3": "5c89dae4-152f-41c9-b9c9-664ef038e3eb",
+   "John_Holowach_-_07_-_Blue_Dreams.mp3": "64fcd3f4-8144-4191-9c53-855630ea4f93",
+   "John_Holowach_-_08_-_Trip_to_Bermuda_feat_Alien_Tempo_Experiment_13.mp3": "6ba4fa93-a808-418b-b507-e0e60a58e0da",
+   "John_Holowach_-_09_-_Death_March.mp3": "753a435e-63df-4be5-a271-87b693fec5fc",
+   "John_Holowach_-_10_-_Shadows_In_My_Mind.mp3": "f7ef98ca-fd75-468f-a1e4-56e3b93b50ca",
+   "John_Holowach_-_11_-_Harlem_Byzantine_Part_2.mp3": "4b723caa-fdb8-4e03-b62e-a11fc1c72afa",
+   "John_Holowach_-_12_-_The_End.mp3": "dc8723b5-e842-4480-a6c2-38ccbf0e9b87",
+   "John_Holowach_-_13_-_Dark_Heart_feat_Colin_Mutchler_and_rjmarshall.mp3": "00284c73-e494-40fb-9668-f7791c99c202",
+   "John_Holowach_-_14_-_Serenade_For_Marlah.mp3": "369960a2-14a5-40a5-b0c4-c8ddc0e166b5",
+   "John_Holowach_-_15_-_The_Big_Finale_John_Holowach_vs_rjmarshall.mp3": "20b37513-c3e5-43a3-8c29-1f27cd4d8c28"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.1,
+   "titles matching": "15 of 15"
+  },
+  "note": ""
+ },
+ {
+  "release": "6277b039-ccdb-45bf-852c-9243f92ca910",
+  "release_group": "08d9e015-2f6a-4c57-af84-5acaaff00e30",
+  "artist": "Josh Woodward",
+  "title": "The Shade from Our Trees",
+  "equivalent": [
+   "6763a348-5a22-4e33-87ae-7509ff9450e8",
+   "66d673c1-c149-48ce-aad1-5586b9c5550c"
+  ],
+  "files": {
+   "JoshWoodward-TheShadeFromOurTrees-01-HereLies.mp3": "2b0ccc74-6dba-4350-854e-7f997bc8bbc5",
+   "JoshWoodward-TheShadeFromOurTrees-02-HalfLife.mp3": "da9126f4-f461-4b46-ab5a-e8914968e986",
+   "JoshWoodward-TheShadeFromOurTrees-03-Bully.mp3": "93a34dc1-b4cc-455c-8301-93d95621b0d2",
+   "JoshWoodward-TheShadeFromOurTrees-04-SameBoat.mp3": "d7484850-185c-411a-8035-cb732defca41",
+   "JoshWoodward-TheShadeFromOurTrees-05-FlickeringFlame.mp3": "e1cabde3-b053-41c1-8d19-8f8e0c8baa7f",
+   "JoshWoodward-TheShadeFromOurTrees-06-AsIAm.mp3": "72cc90f1-5c7c-4eed-aa5b-31b153da90ac",
+   "JoshWoodward-TheShadeFromOurTrees-07-TheRivalWithin.mp3": "14b1430d-cb97-4039-bb18-2731308267fa",
+   "JoshWoodward-TheShadeFromOurTrees-08-Shade.mp3": "df2b2ab9-3f45-412c-9885-bcf6de6d3704",
+   "JoshWoodward-TheShadeFromOurTrees-09-BeyondTheSky.mp3": "33b4b4ac-0dba-4e61-8342-b5997e2bb097",
+   "JoshWoodward-TheShadeFromOurTrees-10-WithNoGoodbye.mp3": "8a698970-4a2e-4aee-81bd-e138f6461fbe",
+   "JoshWoodward-TheShadeFromOurTrees-11-VanishingNote.mp3": "064c55dc-e6c6-45e4-b695-0afb34d57ba1",
+   "JoshWoodward-TheShadeFromOurTrees-12-TheMaze.mp3": "79e458c7-6a78-4705-8389-9639bad22f9d"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.5,
+   "titles matching": "12 of 12"
+  },
+  "note": "66d673c1 has the same tracks, except that track 9 points to a second MusicBrainz recording of the same song."
+ },
+ {
+  "release": "0ac0db9d-b66e-484c-afab-8df2d6a7152c",
+  "release_group": "17b8a67d-0721-4c0a-829a-862c2769d7a8",
+  "artist": "K.M.Krebs",
+  "title": "Fog Sequences",
+  "equivalent": [],
+  "files": {
+   "01_White_Leaves_I.mp3": "9a3f271d-e710-4d5e-a963-51ddda914be4",
+   "02_White_Leaves_II.mp3": "692198d3-779c-44d0-9e43-cbe918fc6fc5",
+   "03_White_Leaves_III.mp3": "2df2a630-8045-4037-b8ba-2a8dee0da3e5",
+   "04_The_Distance_Between_I.mp3": "bde60b72-eb93-4b72-8888-ab96f8da4a57",
+   "05_The_Distance_Between_II.mp3": "cfcdc166-0074-4584-a61e-27984285fe59",
+   "06_Autumn_Stars_Slightly_Brighter.mp3": "d1c7e37b-bfdf-4102-b0b8-6010b8bd315c"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.5,
+   "titles matching": "6 of 6"
+  },
+  "note": ""
+ },
+ {
+  "release": "c9f8a525-9fd7-48b7-84b4-b0c88ae773ff",
+  "release_group": "c4f2d0f2-4bc1-4418-a9af-312e6530ab9e",
+  "artist": "K.M.Krebs",
+  "title": "The Jade Furnace I",
+  "equivalent": [],
+  "files": {
+   "01_Irtednes.mp3": "7f3b87e5-569e-4518-82a2-ffab66efc068",
+   "02_Ashi.mp3": "1b13aa0d-f0ad-4da8-a4f9-baa41a001f3b",
+   "03_Odic.mp3": "58ae17f0-a3e6-4732-8675-3af596663d66",
+   "04_Ttlicastic.mp3": "0b4eeb9d-5a3a-4daf-b221-7a74ab2798f7",
+   "05_Unscal.mp3": "5ba1d9d0-e372-46e8-886e-a18037ba3a8c",
+   "06_Lustal.mp3": "f2c24bdf-0bb0-42c2-a8c8-57dc535b1ac1",
+   "07_Hypole.mp3": "b1dac550-469d-4834-afdf-a542a6c790a3",
+   "08_Ofilatinte.mp3": "ad0075f6-7810-427b-9708-a563fa91f70c",
+   "09_Occurainch.mp3": "d50386c3-d377-4246-bd2a-d7b8499a5d47",
+   "10_Psulty.mp3": "d812c645-f998-407e-b500-cdab0c06f5ee",
+   "11_Ewormens.mp3": "521ba3e5-f3ab-4643-a2f9-8f8cc5f75a5f",
+   "12_Pulsam.mp3": "71fbee0f-0c0f-46fe-b32c-747d7a3ad05d",
+   "13_Psieldinal.mp3": "a64dbaa6-2d1c-4f6d-81a2-f47a658835dd",
+   "14_Younateles.mp3": "ff07a224-1734-48aa-b376-4fc5822b493b",
+   "15_Edgemerams.mp3": "82fbe917-bc66-469b-bb96-ab50fc6450f1",
+   "16_Riveal.mp3": "80ec13ab-dcf2-47fd-8c2a-2c705c937d46",
+   "17_Ious.mp3": "0a0e6e72-09b7-4b36-bdc9-c8f8e1eacfa3",
+   "18_Amal.mp3": "17ef197a-10e6-4d74-85a5-1da69aa2e254",
+   "19_Irstruss.mp3": "e6b90c44-6fdf-4ea2-9674-b2851706614e",
+   "20_Chisan.mp3": "6ae9eed2-1a76-4f1b-9a64-c0fe58d0a7c4"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.5,
+   "titles matching": "20 of 20"
+  },
+  "note": ""
+ },
+ {
+  "release": "a1aa577f-54e2-48c1-9f8a-a2f29f1d37e3",
+  "release_group": "8e60a760-b4ce-4826-8c90-9ace7914a172",
+  "artist": "Kellee Maize",
+  "title": "Age of Feminine",
+  "equivalent": [],
+  "files": {
+   "Kellee_Maize_-_01_-_Winding_Road.mp3": "30fb6872-676e-47aa-92fc-5e3ae2a4019b",
+   "Kellee_Maize_-_02_-_Age_of_Feminine.mp3": "a449d6cf-8435-4af6-8994-4762182aa1ef",
+   "Kellee_Maize_-_03_-_Story_of_Me.mp3": "4adba2d5-dfc1-49f4-be7a-0539ad8dd430",
+   "Kellee_Maize_-_04_-_Yesterday.mp3": "4b15a747-e51c-4f8a-8999-489976691c31",
+   "Kellee_Maize_-_05_-_Raja.mp3": "5c97714f-2100-494c-ab8c-280b9423505c",
+   "Kellee_Maize_-_06_-_Please_Remember.mp3": "74c9bf25-8f02-4d15-bfb9-c2bd175a8c6f",
+   "Kellee_Maize_-_07_-_Hawk.mp3": "e1e7d98f-1eb7-4eab-a1ae-a243897eccf2",
+   "Kellee_Maize_-_08_-_Internal_Trouble.mp3": "acfbf28d-2d21-4e17-a508-665c77a967da",
+   "Kellee_Maize_-_09_-_Marchin.mp3": "0f7cd64a-90ca-4edb-bb86-3cdbae05c411",
+   "Kellee_Maize_-_10_-_Struggle.mp3": "f6b4f5b1-c1d5-4560-98ad-ff724a1149df",
+   "Kellee_Maize_-_11_-_412.mp3": "6d28e360-9a85-4705-8ad3-9b1d6c84ed1b"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.4,
+   "titles matching": "4 of 11"
+  },
+  "note": "The title tags of tracks 4 to 10 name other tracks of the album. AcoustID and the lengths put the audio in MusicBrainz's order, which is the order of the track tags."
+ },
+ {
+  "release": "cd026d7c-e3af-4fe9-bd4d-1bf76e8d4e0c",
+  "release_group": "3ec9db94-2e2b-40f4-8528-26792af78ead",
+  "artist": "Kotinäky",
+  "title": "Tulkoon omanlaisensa",
+  "equivalent": [
+   "9739a31d-2eb0-3d28-b4ce-e45a834eb238"
+  ],
+  "files": {
+   "1_-_Tulkoon_I.mp3": "0d5e8916-8b4b-4804-a3e9-4ab4462fd0ba",
+   "2_-_Tulkoon_II.mp3": "2a1b16b9-816d-4306-a0e9-6433bca71297",
+   "3_-_Juhla_I.mp3": "c779dd02-106d-4cf1-b4be-c04f82c515ef",
+   "4_-_Tulkoon_III.mp3": "a220565a-2a22-4ef7-9bdf-9f170feaec65",
+   "5_-_Tulkoon_IV.mp3": "ab311332-a63e-4e59-b52a-d1c19422f0b4",
+   "6_-_Tulkoon_V.mp3": "9775c590-6f5e-4c47-a59a-70fd9387098f",
+   "7_-_Juhla_II.mp3": "61f53110-4f23-4eb1-8e87-2c07afc7f4d4",
+   "8_-_Tulkoon_VI.mp3": "70482f24-e540-475f-92c2-42fa68b8ed8a",
+   "9_-_Tulkoon_VII.mp3": "b4c45376-1108-48e4-902d-c10e2ca73e31"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.9,
+   "titles matching": "9 of 9"
+  },
+  "note": ""
+ },
+ {
+  "release": "3acce980-fcd1-4a1f-9b65-bdc3a2082ea0",
+  "release_group": "628dff5a-466d-4694-a8a2-cef90afc805d",
+  "artist": "KraftiM",
+  "title": "etSitara",
+  "equivalent": [
+   "99f615f2-86e6-346f-b263-25c71cbc6c9c"
+  ],
+  "files": {
+   "01_-_Solyuga.mp3": "18e36192-732a-476c-9d5d-a9f1a49e4736",
+   "02_-_mRat.mp3": "5227ff0e-af72-41b1-aaa5-10dfd49b3461",
+   "03_-_Hamagito.mp3": "983bda09-68f9-4b55-81a2-c44d3d6d98ed",
+   "04_-_StaRiverSun.mp3": "526c5b1d-5d6b-436d-b1de-fad9f23af2e2",
+   "05_-_kRaga_Intro.mp3": "172ca7d9-4f8a-4eb7-a43d-72b6d0e2c386",
+   "06_-_kRaga_1.mp3": "cb2d196c-d23c-475e-ad95-3e2baba8c744",
+   "07_-_kRaga_2.mp3": "02f95a9c-993a-44d1-8d2d-92e303477c9c",
+   "08_-_kRaga_3.mp3": "7bb7b6f1-f0d9-475b-a6a0-a7fb09ae1c38",
+   "09_-_kRaga_4.mp3": "c6fad139-9dfe-4314-8b63-5b979ae2213e",
+   "10_-_kRaga_5.mp3": "b20a9d6b-06c5-4f5d-9813-7a36772120c8",
+   "10_-_kRaga_Outro.mp3": "55184397-a502-4c99-89cf-9db0b00e9fa8"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.0,
+   "titles matching": "11 of 11"
+  },
+  "note": ""
+ },
+ {
+  "release": "0d989a16-97fb-4fa5-9d41-0cd11e9307db",
+  "release_group": "df0a6bab-8476-4e6b-932f-07ac5fe2e033",
+  "artist": "KraftiM",
+  "title": "FraxurY",
+  "equivalent": [
+   "7a706260-3fb8-3fca-b6a9-15f9aefb5897"
+  ],
+  "files": {
+   "01_-_Amli.mp3": "f8069de3-aca9-4c2f-84c7-d005595b64e4",
+   "02_-_Tulo.mp3": "4dc24296-98c3-4d37-91b9-aa6fba4ff2df",
+   "03_-_Isev.mp3": "50af81b1-27f4-4d27-9ecf-c3931aac12a4",
+   "04_-_Seim.mp3": "a304f2aa-88aa-4f19-8ba1-94a21f7dd4e3",
+   "05_-_Ilut.mp3": "58bca96e-f909-480f-b266-6d3b353a45e6",
+   "06_-_Aam.mp3": "693e5bc4-5cde-46ae-ab58-98154123c1f5"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.7,
+   "titles matching": "6 of 6"
+  },
+  "note": ""
+ },
+ {
+  "release": "45375198-a850-4765-800a-9992f3b8829a",
+  "release_group": "928ccbd8-074b-467d-ac09-94066f7fbaf9",
+  "artist": "Lalo",
+  "title": ".geom",
+  "equivalent": [],
+  "files": {
+   "01.mp3": "21514cad-5ad7-4518-929e-76bd6526f9b2",
+   "02.mp3": "4d9c87c0-250b-4e9b-b645-566bcded2f1e",
+   "04.mp3": "46dbb2fb-0502-4ca6-a6bd-267ffda13509",
+   "03.mp3": "9ec9752d-4dd5-4d60-a154-ac25f2c0416a",
+   "05.mp3": "8acf57d0-f994-41f0-baa9-8baf6ce3d709"
+  },
+  "checked": {
+   "order from": "by hand",
+   "largest length gap (s)": 0.9,
+   "titles matching": "2 of 5"
+  },
+  "note": "AcoustID and the lengths put 03.mp3 at track 4 and 04.mp3 at track 3, against their tags and names. MusicBrainz spells track 2 'Dusrt'."
+ },
+ {
+  "release": "dd20c65e-b966-4a33-9617-58873f42a800",
+  "release_group": "bf486250-77b0-40eb-93d4-6ea89cd2ebc7",
+  "artist": "Logical Disorder",
+  "title": "Violent Playground",
+  "equivalent": [],
+  "files": {
+   "brhnet08_01_Logical_Disorder_-_Ghost_planet.flac": "00da6c0b-0d30-4356-a051-80ba2972aabf",
+   "brhnet08_02_Logical_Disorder_-_Secret_society.flac": "04227eb6-e027-4cb9-b841-568ae20f5af7",
+   "brhnet08_03_Logical_Disorder_-_Wheres_the_TV.flac": "88d21bb5-65e8-4d2c-b78f-856f22b7ef3f",
+   "brhnet08_04_Logical_Disorder_-_Violent_playground.flac": "7ce56048-cb58-454d-a1ef-4a859b411601",
+   "brhnet08_05_Logical_Disorder_-_Orwell.flac": "44c16f23-cc6f-4f6e-929e-c425c2fe45c7",
+   "brhnet08_06_Logical_Disorder_-_Wordplay.flac": "1b4f53db-3913-4b99-ac7e-18ca7b2a7467"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.7,
+   "titles matching": "6 of 6"
+  },
+  "note": ""
+ },
+ {
+  "release": "36a39ac6-7a1e-4264-bccf-e3aa6f14b787",
+  "release_group": "9e28b576-5ba7-48b2-9ce4-02cfa8014bbe",
+  "artist": "Lorenzo's Music",
+  "title": "Just Had to Let You Know",
+  "equivalent": [],
+  "files": {
+   "LorenzosMusic-JustHadToLetYouKnow-01YouGotToFeelItTonight.mp3": "6c194dee-100a-4f64-9b75-ed711f9ee88f",
+   "LorenzosMusic-JustHadToLetYouKnow-02JustHadToLetYouKnow.mp3": "57ba9c73-12f5-4881-8f97-6e7d33ca07a1",
+   "LorenzosMusic-JustHadToLetYouKnow-03Roulette.mp3": "73795982-4ac7-49d6-b0cb-58c138a6a823",
+   "LorenzosMusic-JustHadToLetYouKnow-04WeAllFallDown.mp3": "cead4211-b8e3-4957-9a2f-da71e9484f21"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.8,
+   "titles matching": "4 of 4"
+  },
+  "note": ""
+ },
+ {
+  "release": "cfeeb028-c329-48a4-8daf-1100fc537660",
+  "release_group": "3a907b2f-b3a7-4021-b3b5-794aa24dc0c1",
+  "artist": "Mabrak",
+  "title": "The Roots Man",
+  "equivalent": [],
+  "files": {
+   "01.mp3": "e3896619-ada6-42a4-9277-e1fc30e6f96b",
+   "02.mp3": "2cba25fe-6e3f-4b34-a86d-bb88d9311756",
+   "03.mp3": "68c4faac-f09f-43ba-8bc7-b18f08236a40",
+   "04.mp3": "f07a2beb-693a-45a8-b35f-df5e15ff6e9c",
+   "05.mp3": "2a6fd25e-0037-4090-b001-d3759bb3b350",
+   "06.mp3": "7b47d135-600d-4000-87f7-f7d9243ee7a5",
+   "07.mp3": "7c981e5e-4e61-482d-9f44-da5ed2d9d3b7",
+   "08.mp3": "d8d7ee2e-d504-4f26-b6fd-123ed10f7758",
+   "09.mp3": "5d178498-b1c3-48f6-9d1c-539321aaf605",
+   "10.mp3": "3995ab61-8ac9-4974-b74f-d946115b9d11",
+   "11.mp3": "77627621-d6be-413b-b77a-684d03bfb310",
+   "12.mp3": "6d6e1bd2-8d99-4503-9f5c-a7c62e45d875"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.0,
+   "titles matching": "12 of 12"
+  },
+  "note": ""
+ },
+ {
+  "release": "714c00a9-3747-4cb7-a913-a25a182fbb59",
+  "release_group": "c6550260-c0e3-40e3-9201-2250b8b2fe1f",
+  "artist": "MACINTOSH MINUS",
+  "title": "SICKENED PANIC",
+  "equivalent": [],
+  "files": {
+   "MACINTOSH MINUS - SICKENED PANIC - 01 SICKENED PANIC.flac": "a2acb792-e93f-431a-ab5b-10b1ac52e9b5",
+   "MACINTOSH MINUS - SICKENED PANIC - 02 goodbye, friend.flac": "b561275f-2d01-4976-9538-ee9cbde73cfa",
+   "MACINTOSH MINUS - SICKENED PANIC - 03 Moon (Interlude).flac": "85a198ba-3084-47e0-b59e-8ad8b015bb22",
+   "MACINTOSH MINUS - SICKENED PANIC - 04 this is not only the jazz form of vaporwave,.flac": "90304e88-7418-474d-8875-dada50fd46da",
+   "MACINTOSH MINUS - SICKENED PANIC - 05 it is the current final boss of music..flac": "d30602e1-b75b-4a65-9789-d9c4b15ae83c",
+   "MACINTOSH MINUS - SICKENED PANIC - 06 this is what all music will be in 8 to 120 years..flac": "db337884-4106-4cc9-ba50-513d3f8d4a11",
+   "MACINTOSH MINUS - SICKENED PANIC - 07 The End.flac": "8ff8a534-6222-413f-8c46-84373a3c964f"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.0,
+   "titles matching": "7 of 7"
+  },
+  "note": ""
+ },
+ {
+  "release": "038ca08b-b0bd-442b-9757-ceb015abec93",
+  "release_group": "28f27a93-6631-4a2b-8f63-8229c6b39cc5",
+  "artist": "Mapumblugh",
+  "title": "Blugh Ma Gluqw Blwqertz Blaaaaaaaaaa Mglhew",
+  "equivalent": [],
+  "files": {
+   "01_Boughroweoozoozzjfjwq.mp3": "5f0e1022-22ac-48dc-93ed-3ec548ab16e5",
+   "02_Blaufgteljkdapmaaaaaaaaazu.mp3": "6b52fcb3-e4fe-4830-9be1-3b4be5ffb7a7",
+   "03_Blfjsghhhhhuyutywutyuuuutrazzzzif.mp3": "b6611916-a01f-4491-b68c-7777bd95ee81",
+   "04_Blagh_Ma_Blugh_Ma_Ma_Mu_Tengo_La.mp3": "4bfcc662-02e0-4fcb-bfc8-ada6807e62b8",
+   "05_Bfdl09hpg6302gfvcdrrd.mp3": "73d5860f-d150-4538-a2c4-f1a796518cd8",
+   "06_Bluewpgjqoipwe.mp3": "b90f77f0-03df-4ea1-9225-b2e6972612c9",
+   "07_BLdipsout.mp3": "6bd732b1-bf36-4a61-8f78-6f8d678f7e90",
+   "08_Blughgrrrrzzgtru.mp3": "2033b30b-f2d0-4913-abc1-587f8ab6abfb",
+   "09_Blughgrrrrzzgtru_Uessels_rmx.mp3": "dc6d4406-ee10-42f3-99f3-f38bbda7c77f"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.8,
+   "titles matching": "9 of 9"
+  },
+  "note": ""
+ },
+ {
+  "release": "ed8110d0-a384-4032-bfec-08615d858a34",
+  "release_group": "b34926ff-37f2-4e78-8b5c-9a8ad8c35e3e",
+  "artist": "Martin Brinkmann",
+  "title": "Hypnosis",
+  "equivalent": [],
+  "files": {
+   "mnb_hypnosis-01-center.mp3": "ec9283a1-ed0a-4950-bd98-f0e57c774582",
+   "mnb_hypnosis-02-parallels.mp3": "1eb6df06-f54d-4d66-a864-bdcb0f80351f",
+   "mnb_hypnosis-03-plateau.mp3": "f7fc0afb-9d12-4d68-b18b-4ae5c2f9b3a9",
+   "mnb_hypnosis-04-dawn.mp3": "b104a117-447f-4899-a251-dfc0fd517972",
+   "mnb_hypnosis-05-block.mp3": "07a81f0b-151a-405c-a4d3-a8ee32aca6f5"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.4,
+   "titles matching": "5 of 5"
+  },
+  "note": ""
+ },
+ {
+  "release": "8f9c3783-c388-43b3-9ac0-3d843ef514be",
+  "release_group": "10a3808d-b4aa-4cee-8169-1cc410d55126",
+  "artist": "Mekedo Airono",
+  "title": "Mekedo Airono",
+  "equivalent": [],
+  "files": {
+   "01_154564941565478.mp3": "34a4a5d2-63e5-4d36-946a-363a4539ac01",
+   "02_15454987123544.mp3": "4cf6b49c-b0f5-4084-a2ad-109f1f6e2a72",
+   "03_445746875435413.mp3": "1fa42e9a-e19a-42e2-92a0-cc91938f2f04",
+   "04_4568743654651.mp3": "421f7bb1-62f9-4848-ae6a-54f698633d0d",
+   "05_4487878654869772230.mp3": "b6bd25be-b088-4e29-8d3f-b260b885eabb",
+   "06_454867897421574564.mp3": "cd8927a3-07b5-4442-86d6-ba5d5d718f36",
+   "07_2556874544572154.mp3": "7fa998ea-1715-4fdf-9991-496a9614cec8",
+   "08_666.mp3": "823361ec-7dd3-44f2-bf3f-481d690f962d",
+   "09_54545421874254.mp3": "715a9bb4-09c8-4a70-9f12-80b06fc71741",
+   "10_5468578674445.mp3": "e4607713-6dfc-49af-a7a8-310558603b8f",
+   "11_545747842784.mp3": "f66d11b2-6bf9-47c5-9239-5770dcf69735",
+   "12_54845484512345.mp3": "5e9b2416-c3f7-4632-b01e-af98c49b5445",
+   "13_5465486745456.mp3": "8c5ce75d-7890-4b90-8b39-a3e71a5faa10",
+   "14_6336348677.mp3": "dcdee8ae-00ac-4b2c-a993-090e3c270609",
+   "15_33698993634.mp3": "e2affc25-dc4e-4a6b-83c3-85398f5e7441",
+   "16_54575425632.mp3": "d3fd75b5-63b0-4623-b793-1ab50d8fc9c7",
+   "17_36209037.mp3": "4a194c90-c9c6-469f-a8ee-7721eacde682"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.7,
+   "titles matching": "17 of 17"
+  },
+  "note": ""
+ },
+ {
+  "release": "f2d96bcb-d8c7-4c06-b490-d467db2f28f6",
+  "release_group": "58d6fc15-2748-42ac-9edd-1887cf220287",
+  "artist": "Mylar Man",
+  "title": "High Country",
+  "equivalent": [],
+  "files": {
+   "01-buckram017-sankalpa_trailhead.mp3": "ac633834-2c66-4a57-83f3-81f5119b057a",
+   "02-buckram017-timberline_dub.mp3": "6905d90e-91ec-4265-a28f-1a9dd96ca186",
+   "03-buckram017-summit.mp3": "cca37505-1caf-48a7-8988-af09e7dac535",
+   "04-buckram017-peak.mp3": "7db6ee79-1c97-463b-b570-4a193904460f",
+   "05-buckram017-descent.mp3": "4ca172d3-b4e9-4a4a-a9c1-b648a522d4cb",
+   "06-buckram017-bummin.mp3": "b50205f6-1630-495a-9c44-4785414df08f"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.7,
+   "titles matching": "6 of 6"
+  },
+  "note": ""
+ },
+ {
+  "release": "30302a74-0966-4c3f-812a-3b092c770253",
+  "release_group": "2960db6c-a16b-38fa-ac99-6c3606b40f9e",
+  "artist": "Nezumi",
+  "title": "Songs of the Stars",
+  "equivalent": [],
+  "files": {
+   "Nezumi_-_To_the_land_of_dreams_and_visions.mp3": "b9bbe753-340c-4880-955d-9f39b3a05624",
+   "Nezumi_-_The_rain.mp3": "a012e257-e78a-42a1-ae40-7a9e4878d213",
+   "Nezumi_-_Song_of_the_stars.mp3": "5fd04b92-a00d-4787-b5a2-0bdcfeb3e79a",
+   "Nezumi_-_Distant_reflection_of_light.mp3": "a4a46df0-5ae6-4d2c-aa51-312bdd558ce5",
+   "Nezumi_-_Dividing.mp3": "87ed25a9-692e-4a3a-81e6-69a93757ba70",
+   "Nezumi_-_Between_death_and_afterlife.mp3": "fa3c1cd1-c86f-4ac2-8000-f7072d3be8ce",
+   "Nezumi_-_Melancholy_I.mp3": "2d7bec51-6d75-4f5e-bd4b-f2e7ef1b7712",
+   "Nezumi_-_Melancholy_II.mp3": "0e3e8342-c6c1-4735-8b94-7d6707dc1562",
+   "Nezumi_-_Path_through_the_darkness.mp3": "98b6d26a-b060-4361-86a1-1f3088019201",
+   "Nezumi_-_Freedom.mp3": "61c5a3cb-954d-4120-932d-e82800c909fc"
+  },
+  "checked": {
+   "order from": "titles",
+   "largest length gap (s)": 2.4,
+   "titles matching": "10 of 10"
+  },
+  "note": "Every track tag is 1 and the file names have no numbers; paired by title."
+ },
+ {
+  "release": "342919ad-5b44-4b46-97f5-9200e1fde7d5",
+  "release_group": "94782700-0c35-4729-874a-7f347557daae",
+  "artist": "Noise Research Group",
+  "title": "NRG 01 Schizo",
+  "equivalent": [],
+  "files": {
+   "01_Schizo_Var_1_Pt_1.flac": "76342989-2139-406c-9bac-b12423099532",
+   "02_Schizo_Var_1_Pt_2.flac": "b13897ad-6f39-4821-95ae-ac2a59b8d1ba",
+   "03_Schizo_Var_1_Pt_3.flac": "6f2fd99e-424b-4b85-8792-efb681b6b270",
+   "04_Schizo_Var_1_Pt_4.flac": "9d09181a-1220-4138-91e0-17bbfeb13be9",
+   "05_Schizo_Var_2_Pt_1.flac": "ce4b9fdf-4878-4483-9607-d9064876a694",
+   "06_Schizo_Var_2_Pt_2.flac": "f3d1f8e6-1989-4e7d-8021-a63860e09d83",
+   "07_Schizo_Var_3_Pt_1.flac": "04c8049a-038c-4f52-8227-caf6fbadc187",
+   "08_Schizo_Var_3_Pt_2.flac": "2dec9e3f-d85b-4431-ba0e-a157a725402b",
+   "09_Schizo_Var_4_Pt_1.flac": "a1586afd-aa58-4379-860d-807f7d3a1044",
+   "10_Schizo_Var_4_Pt_2.flac": "365c70fa-c4c9-453e-af9e-66714a9e3e77",
+   "11_Schizo_Var_4_Pt_3.flac": "d2f3af84-bdf7-4629-a1ce-8b3b6650d3b2",
+   "12_Schizo_Var_4_Pt_4.flac": "774a563e-1308-4607-baa5-1b58a0541a77",
+   "13_Schizo_Var_5_Pt_1.flac": "f9ad3478-78ee-4ded-950d-01b773a0eae2",
+   "14_Schizo_Var_5_Pt_2.flac": "c7f6c2a7-8e62-4c4d-861e-71d6ef1143d3",
+   "15_Schizo_Var_5_Pt_3.flac": "fa435f16-2ce5-4c57-be43-daf7524ea0c0",
+   "16_Schizo_Var_6_Pt_1.flac": "08489eb7-e808-4ce8-b0d4-98672e3966dd",
+   "17_Schizo_Var_6_Pt_2.flac": "613ea9bb-87e0-45ec-9e87-303f2ada456f",
+   "18_Schizo_Var_6_Pt_3.flac": "3cd7fcb6-fa17-476b-9f57-b6bd4de2ddd0",
+   "19_Schizo_Var_6_Pt_4.flac": "2062e126-dcda-410c-92fc-0488ecbac565",
+   "20_Schizo_Var_7_Pt_1.flac": "2bbba603-56cb-4a57-9615-cdd275a09f0d",
+   "21_Schizo_Var_7_Pt_2.flac": "3731f0c7-d14e-491b-9256-a5369c0ec34a",
+   "22_Schizo_Var_7_Pt_3.flac": "de17f8e7-0db9-4b7a-bf22-3701bc02ed11"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.0,
+   "titles matching": "22 of 22"
+  },
+  "note": ""
+ },
+ {
+  "release": "adc12e5a-bab6-49d4-9c07-0f446bc9b84c",
+  "release_group": "cf50aac3-3d51-4838-b649-0b76e031894a",
+  "artist": "Noise Research Group",
+  "title": "NRG 02 Untitled",
+  "equivalent": [],
+  "files": {
+   "01_Untitled_01.flac": "76a48ea1-ba10-4274-a170-3c88943c707e",
+   "02_Untitled_02.flac": "4f65d588-b51f-45c5-88a0-3f2e4a9bdcec",
+   "03_Untitled_03.flac": "dedaf864-baf0-4e9e-b196-809d706bcf20",
+   "04_Untitled_04.flac": "652abda4-be59-4eb1-a9c8-cc881ff928a2",
+   "05_Untitled_05.flac": "2602b640-590e-4b9f-8ee9-747c14b3d0dd",
+   "06_Untitled_06.flac": "ae618ced-0f9e-448f-a7bd-67778e378392",
+   "07_Untitled_07.flac": "16ffc89e-e35a-4ffd-8208-afaf68b016e2",
+   "08_Untitled_08.flac": "9cc92071-6253-4610-afc0-b951f68c02d8",
+   "09_Untitled_09.flac": "4ee0a9e8-7c30-4fe2-9e21-483bd11906ac",
+   "10_Untitled_10.flac": "d339be89-9c90-4073-b219-b696de197c17",
+   "11_Untitled_11.flac": "12d91c0c-85a6-4764-ab14-5ce4e2b68652",
+   "12_Untitled_12.flac": "4d045161-5d64-43ba-ad68-233c1f212e7c",
+   "13_Untitled_13.flac": "d79149c5-e405-45a0-90c6-0c15a892ba7b",
+   "14_Untitled_14.flac": "f246b37b-ccfa-4d03-8563-2be65195f054",
+   "15_Untitled_15.flac": "99479331-7f2e-4577-acde-446492b1104a",
+   "16_Untitled_16.flac": "dd5e8968-b3fb-49a8-a440-4732b1c71d20",
+   "17_Untitled_17.flac": "e342d887-0005-45f1-9bac-818973bf0858",
+   "18_Untitled_18.flac": "a626a9e9-ce55-4edf-9537-0d2d907bc141",
+   "19_Untitled_19.flac": "f9583c6a-b06b-4f93-8057-87842990bbfc",
+   "20_Untitled_20.flac": "418fc63f-736e-41d7-adbf-c066d5db87db",
+   "21_Untitled_21.flac": "0fb7084b-3ce7-4a5d-a52e-da674cd17899",
+   "22_Untitled_22.flac": "21216c7f-df09-4354-84be-b061c06eaee4",
+   "23_Untitled_23.flac": "d51ab5b8-fede-43a1-839f-3993f2c5290c",
+   "24_Untitled_24.flac": "d541af0c-8aa3-475c-acea-d61b85ae937f",
+   "25_Untitled_25.flac": "9a2f07c9-eb08-4263-b91d-a41754ffc793",
+   "26_Untitled_26.flac": "fa706e70-96b2-4325-8042-c1e6595a8b2b",
+   "27_Untitled_27.flac": "5747166f-1efb-4879-bb8d-01a847cf112d",
+   "28_Untitled_28.flac": "96cc196e-bbc1-4249-8f0f-90772dd2bbf4",
+   "29_Untitled_29.flac": "dd01d047-6ff5-463b-b347-9f4ede75ebb6",
+   "30_Untitled_30.flac": "a722b446-f8b9-4df9-9b92-334436be014d",
+   "31_Untitled_31.flac": "5e4c5b9b-ad11-4b57-a7ed-2ea3ece8fd06",
+   "32_Untitled_32.flac": "30e5a99a-c070-4a64-a2e2-00117e193ada"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.0,
+   "titles matching": "32 of 32"
+  },
+  "note": ""
+ },
+ {
+  "release": "e8eb7b03-870d-4a99-9841-77e12f4f0a88",
+  "release_group": "827ad000-03a1-48f4-81e0-de1fde1edf23",
+  "artist": "Omnibrain",
+  "title": "Omnibrain",
+  "equivalent": [],
+  "files": {
+   "01 - Omnibrain - Genesis.ogg": "e0dfa8cc-bf86-48c0-a5d7-9c0a17dd9954",
+   "02 - Omnibrain - Time.ogg": "3f5b4c24-de98-49fd-b2cc-f72e79308569",
+   "03 - Omnibrain - Voyage.ogg": "147c0716-077c-4f7f-ab53-e6d0812930b8",
+   "04 - Omnibrain - Understanding.ogg": "8507bb26-8511-4bc2-b52a-a267b505d618",
+   "05 - Omnibrain - Neverending.ogg": "59b15d11-2465-4aad-846a-1d7eae6b2961"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.4,
+   "titles matching": "5 of 5"
+  },
+  "note": ""
+ },
+ {
+  "release": "01eccb07-d3c3-4b1a-b5db-8d8718ff1fd6",
+  "release_group": "0ac7d674-0395-3b89-a3ab-33b4905b34e0",
+  "artist": "paniq",
+  "title": "Die verlorene Erde",
+  "equivalent": [],
+  "files": {
+   "01-paniq-a_new_hope.flac": "5d349573-482d-40a2-89fb-06613e94b7a3",
+   "02-paniq-killer.flac": "a9632f84-f2fb-4896-9f6a-ec9fd2a4718c",
+   "03-paniq-krenit_power.flac": "dceb6683-75d5-49d2-972d-7b34e990c463",
+   "04-paniq-main_theme.flac": "d1629bb2-ab50-41b0-8745-b4fab2bcd7f0"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.7,
+   "titles matching": "4 of 4"
+  },
+  "note": ""
+ },
+ {
+  "release": "e1a061f6-1689-4f0f-b3f1-bf5ac928a149",
+  "release_group": "5b58e8e3-d944-348d-93e8-19917818d8ac",
+  "artist": "paniq",
+  "title": "Spiritual War EP",
+  "equivalent": [],
+  "files": {
+   "00-paniq-spiritual_war.ogg": "bdd57438-6e89-4e0d-83b6-420ffc2130d0",
+   "01-paniq-fluss.ogg": "cce7c406-9928-4b26-a38a-d86fcd5ef49c",
+   "10-paniq-sand.ogg": "5386d48c-5066-4e7b-923d-189d93ed4386",
+   "11-paniq-what_did_you_just_give_me.ogg": "b08271cd-a2da-49c7-9d75-3f3145b87503"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.9,
+   "titles matching": "4 of 4"
+  },
+  "note": ""
+ },
+ {
+  "release": "2baf294d-14d6-46c5-8a3e-0e0c8731e683",
+  "release_group": "4033233f-59c4-4a13-83ed-622375833d37",
+  "artist": "Quinn McCarthy",
+  "title": "ID",
+  "equivalent": [],
+  "files": {
+   "01Id-introduction.mp3": "60e6d450-aea8-4ad1-ac80-9136ec29f3d0",
+   "02Id-02.mp3": "7b967e74-3a35-4c42-bd9a-00baf698d511",
+   "03Id-03.mp3": "27aed52b-96d5-44d7-8fcd-df3188f88ba8",
+   "04Id-theRegencyBuck.mp3": "82fc66e0-3bed-4695-abfe-001a81458eae"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.0,
+   "titles matching": "4 of 4"
+  },
+  "note": ""
+ },
+ {
+  "release": "e266e2af-d993-4cf9-b333-2ba01c3e3dcf",
+  "release_group": "75d0b87b-f8f0-4bde-b684-3c0dfa3c9085",
+  "artist": "Richtaste",
+  "title": "Lights and Shades",
+  "equivalent": [],
+  "files": {
+   "01.ogg": "c9928718-ee46-4f92-809e-32868354fe2d",
+   "02.ogg": "7bae8b16-8393-41ac-9b49-3ea2a072ed7a",
+   "03.ogg": "a2c5cc04-e8e9-4eda-8e85-953610a77fd9",
+   "04.ogg": "90e41c92-1c83-4eb7-9b3f-e53cb5c50cd0",
+   "05.ogg": "779c2ab0-d2f5-4e47-b55f-71750126985a",
+   "06.ogg": "3641c655-d953-4d93-880e-04a4ac66074a",
+   "07.ogg": "762d6804-3ef6-4d52-80f8-c299f418c252",
+   "08.ogg": "a59a9bf4-e78a-4f0a-a521-da3ef795aea4",
+   "09.ogg": "888ac912-02ce-41c5-9a3f-2b668a898145",
+   "10.ogg": "4e3097ef-7764-400f-b03c-d07a72167f09",
+   "11.ogg": "af2869d2-32f4-4a57-adb1-7cf5ae2c59e7",
+   "12.ogg": "0ad52387-b6ca-4614-a1b1-19d1a8d38157",
+   "13.ogg": "a50e1ab5-7fb5-4267-8b3d-33acc792755a",
+   "14.ogg": "84eba89c-6e00-4634-9316-eacffb318dc8"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.5,
+   "titles matching": "14 of 14"
+  },
+  "note": ""
+ },
+ {
+  "release": "29bbce2c-c2df-4603-8152-cd8d51dfd9a4",
+  "release_group": "7243aeff-b02f-4ede-bbce-9a7ea9b8893c",
+  "artist": "Schaua",
+  "title": "A Bit Crushed",
+  "equivalent": [],
+  "files": {
+   "01-Schaua-Geister.mp3": "1a549507-ab61-42a1-ae89-532d95519dfa",
+   "02-Schaua-GirlInParis.mp3": "946dc127-481d-4faf-8863-491d81a1a1b3",
+   "03-Schaua-Telefon.mp3": "2cc8b1c6-b075-45b6-aa16-f1de688a0ff7",
+   "04-Schaua-Poweroff.mp3": "a6f8e5a8-19f9-44f5-86cd-0bfc7c38da24",
+   "05-Schaua-Www.whitehouse.govnewsreleases20040820040812-12.html.mp3": "375987c1-0387-408c-8e2d-b339165b8b92",
+   "06-Schaua-Usedtobefriends.mp3": "322da92a-4b4a-4272-8fff-b4cc2beb64c8",
+   "07-Schaua-Nothingelsematters.mp3": "7eede3b3-169f-4cc4-8bbc-68b2debf367a"
+  },
+  "checked": {
+   "order from": "file names",
+   "largest length gap (s)": 0.8,
+   "titles matching": "7 of 7"
+  },
+  "note": ""
+ },
+ {
+  "release": "4fb2ac97-28a8-46db-b84f-57e6c69a1a8f",
+  "release_group": "02f0ae81-55f6-4a3c-93eb-a3cd3125bbb0",
+  "artist": "Scott Lawlor",
+  "title": "The Absence of Light Contains the Shadow of Loss",
+  "equivalent": [
+   "44d5b14c-e23e-4b75-8efd-bd07f578e41f",
+   "f1795c1c-09db-4901-b8a6-f18c2233450d"
+  ],
+  "files": {
+   "01_a_Gradual_descent_into_the_chamber_of_Darkness.ogg": "41e6da2c-94c7-4ffc-adfa-5dd6c532aa06",
+   "02_Cathedral_of_Pain_and_Grief.ogg": "39c3640f-952e-48d5-9589-a5b320640621",
+   "03_a_dream_of_Beauty_is_an_illusion_in_a_life_of_loss.ogg": "c77d4497-8517-415f-bdff-f883f446b102",
+   "04_Beauty_is_found_in_melancholy.ogg": "7862eef8-d9e1-4e92-beeb-0f8da3c5eb24"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.3,
+   "titles matching": "4 of 4"
+  },
+  "note": ""
+ },
+ {
+  "release": "903a817a-f187-4c94-b9aa-8dc49395f0a9",
+  "release_group": "f5d7c1dd-9bfb-4c0f-bfd6-e8249a64a922",
+  "artist": "Six Umbrellas",
+  "title": "The Psychedelic And",
+  "equivalent": [],
+  "files": {
+   "Six Umbrellas - The Psychedelic And - 01 Runner.flac": "6781709f-9525-4b67-bd05-3c6c7c386b3f",
+   "Six Umbrellas - The Psychedelic And - 02 Monster.flac": "4300806a-94b1-4da8-bff0-8fd35d046614",
+   "Six Umbrellas - The Psychedelic And - 03 The Psychedelic And.flac": "19081684-70b9-4bb9-ba31-1b27ade585a3",
+   "Six Umbrellas - The Psychedelic And - 04 She Does Her Best (feat. Small Colin).flac": "d4b66a9f-3daf-4e35-8d12-6df474b0937f",
+   "Six Umbrellas - The Psychedelic And - 05 Monument.flac": "8b18336e-cd27-456a-8c85-6bbd3c0dd3ea",
+   "Six Umbrellas - The Psychedelic And - 06 Zombie Disco.flac": "07b4c1f9-d956-41ad-88fb-41b52492d381",
+   "Six Umbrellas - The Psychedelic And - 07 The And Of The World.flac": "30126e37-eb26-4749-bef3-ed4b1f9f58fb"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.0,
+   "titles matching": "7 of 7"
+  },
+  "note": ""
+ },
+ {
+  "release": "3df4b570-2c73-4399-9241-a349d3b6a9e2",
+  "release_group": "bab1acd8-7220-4685-b0a1-fd30ea3e5ff9",
+  "artist": "Six Umbrellas",
+  "title": "This Is for You",
+  "equivalent": [],
+  "files": {
+   "Six Umbrellas - This Is For You - 01 This Is For You.flac": "3503e0c1-4068-4e1a-adcf-755be486e695",
+   "Six Umbrellas - This Is For You - 02 Work Out Bro.flac": "7a4a1df8-634f-47eb-9a87-690d9d2b0c86",
+   "Six Umbrellas - This Is For You - 03 Summer.flac": "d2618c90-f11a-45b4-9bb8-c13bf490f507",
+   "Six Umbrellas - This Is For You - 04 Breeze.flac": "e2839c2b-acc1-4416-aab3-094135a4c115",
+   "Six Umbrellas - This Is For You - 05 Demons.flac": "60a44e5b-0e8c-4693-87fa-4c1bea4243fd",
+   "Six Umbrellas - This Is For You - 06 Phoenix.flac": "036d488f-9da0-4b6f-8b75-d4b63c19693e",
+   "Six Umbrellas - This Is For You - 07 Voodoo.flac": "4d74d3d8-b9b4-4d4d-8ec2-f4ce7d96ae01",
+   "Six Umbrellas - This Is For You - 08 Carrousel.flac": "5afc5d7d-684e-4105-8b57-230e57563919"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.8,
+   "titles matching": "8 of 8"
+  },
+  "note": ""
+ },
+ {
+  "release": "5d969e10-40da-4d3d-a460-6bb521938402",
+  "release_group": "f1e068c4-984e-48a0-80db-5e82236ae099",
+  "artist": "Softspace",
+  "title": "Evening Shadows",
+  "equivalent": [
+   "c9aefb27-a811-3961-96ef-4a3c21480703"
+  ],
+  "files": {
+   "01_-_Passage_of_Time.mp3": "902e367d-d87f-4f9b-b655-cc9062625ecf",
+   "02_-_Nature_Mangrove_Beach.mp3": "3c373650-439a-42ec-8252-f6ed111032a6",
+   "03_-_Floating_in_Sound_Stasis.mp3": "e8e00145-b909-4cfb-bd40-1117c0176c05",
+   "04_-_Under_Repair.mp3": "27d0bfc3-c7d2-4780-8353-adc8baf9947e",
+   "05_-_Space_Inner_Outer.mp3": "b3cde267-e0ee-4333-9abd-d051986e695b",
+   "06_-_November_Weather.mp3": "977a84ff-e9c2-4430-804a-c91e34d306ad",
+   "07_-_Towards_the_Light.mp3": "916bd858-3357-466a-a2e7-e4fd7173a71e",
+   "08_-_Dadas_Aunt.mp3": "ce32f4ca-1730-4951-bdde-c8c3f6abdbad",
+   "09_-_Chakra.mp3": "d3a92e47-5feb-4935-aedf-1f7051f05c68",
+   "10_-_Evening_Shadows.mp3": "25eaf570-f3a5-4ef1-88e1-81a1a0f85b19"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.8,
+   "titles matching": "10 of 10"
+  },
+  "note": ""
+ },
+ {
+  "release": "5b0a5b57-a41a-4b86-b9ed-600208771185",
+  "release_group": "d800ba83-0c73-3655-a94f-af93eb35bc52",
+  "artist": "Softspace",
+  "title": "Room With a View",
+  "equivalent": [
+   "129d01a1-b699-3c5f-ad50-7c84af914900"
+  ],
+  "files": {
+   "01_-_spinner.mp3": "5dfa9bb8-9e1b-4180-9797-53cfb081980d",
+   "02_-_eric_satie.mp3": "4470cd13-a883-49e7-b1e3-52b1dd261bf8",
+   "03_-_recurring_dreams.mp3": "b4c22fe5-a8bb-4e77-a755-29dcdbedd02a",
+   "04_-_flowing.mp3": "17c53017-4930-43f3-863a-8b38c5da9079",
+   "05_-_recall.mp3": "976c9b9b-f1d6-44c2-9258-f9446c947180",
+   "06_-_foolishness.mp3": "71c30398-7bad-4787-b5b1-1414533ffc5c",
+   "07_-_random.mp3": "50432b67-f3c2-4f4e-a054-c9a04eb0a42c",
+   "08_-_in_the_flow.mp3": "641e5956-d991-4aae-be03-fbfa226a8509",
+   "09_-_room_with_a_view.mp3": "455c1d6c-779d-49b3-9750-23c08fc5d71f"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.8,
+   "titles matching": "9 of 9"
+  },
+  "note": ""
+ },
+ {
+  "release": "bbffb3d5-4013-35b6-b8c8-698427c92a8e",
+  "release_group": "95805c73-a2cd-3e1b-8dea-0df9a802879f",
+  "artist": "Tom Fahy",
+  "title": "5 Minutes to Midnight",
+  "equivalent": [
+   "23133ae9-7fa0-4ef2-8394-f273b1698437"
+  ],
+  "files": {
+   "01_At_Play_in_the_Fields_of_Pan.mp3": "82d679bc-cada-42ae-8fa2-3b75cb87175b",
+   "02_The_Wild_Palms.mp3": "2c4a3976-2d2a-4158-8d33-62ac4681d688",
+   "03_Marigold.mp3": "147b3583-a450-43b2-8f5b-cac5661b2401",
+   "04_Charlas_Crate_of_Cookies.mp3": "2afe17c4-f6ae-4c8f-a2a7-d834dd47618f",
+   "05_Z_Machine.mp3": "2929b1c8-dc93-4d16-86db-90e656dc987c",
+   "06_5_Minutes_to_Midnight.mp3": "1f6c4c95-2ccd-4f1d-b76d-f384b3f606e8",
+   "08_Weltanschauung.mp3": "dcb0f893-4fbc-41c5-949a-29d3d301fca3",
+   "09_Time_Travelers_Dilemma.mp3": "8e626856-8bd7-4ede-83a7-8f29b086045b",
+   "10_It_Should_Be_Gray.mp3": "f3c8034e-54ff-43c4-9f11-88cbfa99eca7",
+   "11_Red_Bay.mp3": "7dd9c8af-f37a-4cf9-89c4-7632ab9fd5d1"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.1,
+   "titles matching": "10 of 10"
+  },
+  "note": ""
+ },
+ {
+  "release": "f19dae34-1c98-448e-bcf4-7048f6e70bd8",
+  "release_group": "5a22f148-4e0d-4b58-9c95-6e5ab45b53e3",
+  "artist": "Tom Fahy",
+  "title": "Magpie Bridge",
+  "equivalent": [],
+  "files": {
+   "01_The_Weaving_Maid_And_The_Cowherd.mp3": "e0eeb134-cdab-470c-bb98-c2b8cff7e3a0",
+   "02_The_Ox.mp3": "b5f42e27-886d-4117-81ae-1f8cc92a4688",
+   "03_Empress_of_Heaven.mp3": "6ce2a03e-355c-43aa-9f16-8546a54d9b4b",
+   "04_Banishment.mp3": "69acbf5d-6209-41ca-baee-d886f29da316",
+   "05_Vega_And_Altair.mp3": "eaca22b7-54ec-4b02-bc4d-454b2edfab79",
+   "06_Magpie_Bridge.mp3": "122e2114-c606-4e99-b6a1-98ff87a41c4d"
+  },
+  "checked": {
+   "order from": "titles",
+   "largest length gap (s)": 0.7,
+   "titles matching": "6 of 6"
+  },
+  "note": ""
+ },
+ {
+  "release": "b413313a-dfb7-485a-8f98-eb1ad2d26fe2",
+  "release_group": "446ebe89-6f9d-3ad8-9be5-cc3359d3abdd",
+  "artist": "Tryad",
+  "title": "Public Domain",
+  "equivalent": [],
+  "files": {
+   "Tryad__01__Intro_a.k.a._The_Samplist.mp3": "60d17154-a7d0-4d92-a307-c3b5d4841f1d",
+   "Tryad__02__The_Final_Rewind.mp3": "0258a959-77ec-4999-a390-4e5e9f44e96d",
+   "Tryad__03__I_See.mp3": "78d1d7d3-39d2-4a3a-a9fd-b7f32fd09245",
+   "Tryad__04__Our_Lives_Change.mp3": "f3c903f3-0722-4b59-be63-31c9f7fc02dd",
+   "Tryad__05__Seduction.mp3": "f5ea06cf-f922-4eeb-a675-a71ff9ee899a",
+   "Tryad__06__Witness.mp3": "eca792d7-539f-485f-9681-51820ebb05e0",
+   "Tryad__07__Beat_Into_Submission_Solo.mp3": "b923a6a4-04b5-48dc-9133-ea1fb0556c7c",
+   "Tryad__08__Bridge_a.k.a._Presidential_Address.mp3": "3e202435-361a-403a-a0f0-574b41166a3f",
+   "Tryad__09__Peace_On_Earth_Same_Place.mp3": "45bf9671-9129-4568-893d-90ee7d420642",
+   "Tryad__10__My_Piano_Sings_Part_4_with_Joana_Smith.mp3": "b37c3469-9a9e-48f0-92bc-6d1167843e31",
+   "Tryad__11__Dance_of_the_Urbanite.mp3": "69b69d39-af35-4551-8535-483b37560eec",
+   "Tryad__12__Star_Guide.mp3": "3b9b890f-d660-4393-9087-0b46f5afcf09",
+   "Tryad__13__Sampling_Memory.mp3": "3c3bfb9b-3103-49a6-96bd-709afb3f002b",
+   "Tryad__14__My_Placid_Island.mp3": "43144b32-f771-430e-951b-f4bd7ecb6b6d",
+   "Tryad__15__Arcadia.mp3": "43735662-6dcf-4117-9375-eb21623a42cc",
+   "Tryad__16__The_Rising.mp3": "9c1dcfa0-885d-44f4-8dae-d2849831e056",
+   "Tryad__17__Outro_a.k.a._Turntable_Winding_Down.mp3": "8a9087b8-1bb3-4e9e-8282-5866b5bae823"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.0,
+   "titles matching": "17 of 17"
+  },
+  "note": ""
+ },
+ {
+  "release": "67b0fc4e-65ba-41ef-8d9d-76c30ddbbe3f",
+  "release_group": "d2ceb4c7-1df8-42b7-8dbf-d62438bec50a",
+  "artist": "Various Artists",
+  "title": "Carpenter",
+  "equivalent": [],
+  "files": {
+   "01 Escape From Germany - Lazerhawk - Carpenter.flac": "7f82fe13-8835-46df-9d36-f57b89b35126",
+   "02 Back Alley Creepers - Irving Force - Carpenter.flac": "5d3a0299-d0fd-4a0e-aad4-00371a86edd9",
+   "03 That Thing - Who Ha - Carpenter.flac": "7c1c49b6-8b78-42ba-b7e8-6cad4111dab7",
+   "04PinkMist-Gunship-Carpenter.flac": "e1015961-42fc-4d50-a597-0586603bc527",
+   "05HeSeesYou-VhsGlitch-Carpenter.flac": "d9f48ccb-07fa-4691-9006-c9b0b4ea52f0",
+   "06IKnowImHuman-Beckett-Carpenter.flac": "1fda019e-2ed4-4a41-9587-010340fc52fc",
+   "07TombOfKhufu-AmplitudeProblem-Carpenter.flac": "79fb5e2d-c122-4f0a-925c-4e42141f3dc5",
+   "08EscapeFromDuality-SatoriInBed-Carpenter.flac": "90654a23-f2b9-496f-8ac5-8406371d7cf7",
+   "09LawlessStreets-Synaptyx-Carpenter.flac": "31fa815f-6968-46cb-9123-0f716f6b845e",
+   "10ObeyConsume...Escape-JonOfTheShred-Carpenter.flac": "c8fd5a0a-dde1-4093-a549-79c2a086f26c",
+   "11Anti-hero-Jaunter-Carpenter.flac": "a5cbc10e-f4c9-4ca0-b300-fcb0180b17b1",
+   "12NoBloodyTrust-Shio-z-Carpenter.flac": "0b51a783-159a-4d49-b397-59d78f1cfcb2",
+   "13CollapseOfClassicalReality-20sixHundred-Carpenter.flac": "d3ba5f9a-6023-4a41-847b-32a3e2a10557",
+   "14Fogs-Fixions-Carpenter.flac": "3ca86201-0302-455f-b2d3-d3d1f85e422f",
+   "15RevengeOfABlindInOneEye-SpeedMachine-Carpenter.flac": "d894186e-f8ed-498a-b5d9-1e1a9f76a550",
+   "16FullEclipsecatherinesTheme-Strsgn-Carpenter.flac": "6da124c4-570a-47de-b739-41b7bab4194f",
+   "17InTheDeadlyCold-BionicResistance-Carpenter.flac": "0e71bfe8-24c3-4dd1-82e6-9e4b7214decc",
+   "18MacreadysLastStand-Marcon-Carpenter.flac": "7c063ff9-187e-4a14-b129-59d53457faed",
+   "19Saintanic-EuropaweiteAussichten-Carpenter.flac": "641993b2-7f90-49df-8c80-544803624d00",
+   "20Ghosts-HideSequence-Carpenter.flac": "4a26bb57-8888-4b08-ba4d-65552a5e9c74"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.0,
+   "titles matching": "20 of 20"
+  },
+  "note": ""
+ },
+ {
+  "release": "4bb2b2b0-ba77-46c3-a888-f5248011c1ad",
+  "release_group": "23a6331e-3ec8-49cf-a9ee-72fff54c0a26",
+  "artist": "Various Artists",
+  "title": "Dame Citrus",
+  "equivalent": [],
+  "files": {
+   "01_-_Frags_-_Payday.mp3": "d3e0abaa-0ca4-4ead-8f4f-843c36894fb8",
+   "02_-_Likantropika_-_Wish.mp3": "70009eb2-f1da-4c47-85bf-7e731ba880d3",
+   "03_-_Doc_Lena_Selyanina_-_Caspars_Walk.mp3": "46e5c929-6897-4015-9189-d45e6b444b21",
+   "04_-_Unknown_Forces_-_Funf_Euro.mp3": "c419a078-a7ff-4636-a8d4-b3aae164fdff",
+   "05_-_KraftiM_-_Pa2m.mp3": "7160d4d9-7698-4e54-b7b8-59f259b9a7d2",
+   "06_-_TheOmen_-_Cellophonica.mp3": "0e610af9-91a4-45cf-bdf6-5caef3c46dc3",
+   "07_-_Softspace_-_Letting_Go_At_881.mp3": "9ccb1607-f602-49cb-bcc9-86a75807b0eb"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.9,
+   "titles matching": "7 of 7"
+  },
+  "note": ""
+ },
+ {
+  "release": "12c403f7-84aa-4e80-befb-0742aec6b19b",
+  "release_group": "cce84f81-37da-46fd-b259-faf2d9801118",
+  "artist": "Various Artists",
+  "title": "Ice Mustard",
+  "equivalent": [],
+  "files": {
+   "01_-_Electroteque_-_Collective_Consciousness.mp3": "4526e774-e99c-43fb-be68-1923d2870940",
+   "02_-_Doc_Frags_-_Birds.mp3": "8c3ed7ac-0666-4091-af72-ebde9d03879b",
+   "03_-_Softspace_-_Moons_Halo.mp3": "3eb54e27-c95d-434e-beb0-df20f176a2a7",
+   "04_-_KraftiM_-_Awl_I_Can_Say.mp3": "5689f4f4-cfe6-4d00-b261-795848776ae2",
+   "05_-_Frags_-_Eleventh_of_Eleventh.mp3": "ed48ca18-22ee-4d70-bdd5-41688cfcb179",
+   "06_-_Softspace_-_Hollow_Lands.mp3": "8be8315e-e7df-4eb8-9c75-96eee6bd5d87",
+   "07_-_Kraftim_-_Danik.mp3": "5ad875cf-42a6-4e62-b08a-517883b7ec6b",
+   "08_-_Unknown_Forces_-_Helsinki.mp3": "15b0e3da-a211-4b9f-865c-3ada89d45497"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.6,
+   "titles matching": "8 of 8"
+  },
+  "note": ""
+ },
+ {
+  "release": "a88f9470-663e-4e18-b9fe-b3d3e659855c",
+  "release_group": "244b2538-7e91-4921-a44f-7697fae5d7a1",
+  "artist": "Various Artists",
+  "title": "Miscued Rat",
+  "equivalent": [],
+  "files": {
+   "01_KraftiM_-_Like_a_Mino_Sim.mp3": "0b9e53fb-5580-4cdb-96e7-040457a88f37",
+   "02_Frags_-_Neighbour.mp3": "66d6096b-8b98-45e1-8cdd-cb7bec231ba1",
+   "03_Cvijaxo_-_Elegy_for_Oil_Platforms.mp3": "61a87450-8157-4efe-9499-72e6a2264116",
+   "04_Ristikiehtova_-_Hangar.mp3": "765d7779-f0d3-4c42-b8e6-9992c2eeb326",
+   "05_Unknown_Forces_-_Madrid3.mp3": "b039299d-ac58-44fc-9fa9-95f270e8659a",
+   "06_Softspace_-_Erics_Recurring_Dream.mp3": "4a70d162-3a97-4af8-96f5-1e1eadfe2673"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.0,
+   "titles matching": "6 of 6"
+  },
+  "note": ""
+ },
+ {
+  "release": "5f83f49f-469d-4055-a280-6c6095d5e2ec",
+  "release_group": "31f5ae39-0725-448b-b262-0eb31115c750",
+  "artist": "Various Artists",
+  "title": "Nex Gen 2",
+  "equivalent": [],
+  "files": {
+   "01.mp3": "1dae1097-16fb-4c0b-9304-520ad18e22eb",
+   "02.mp3": "0a7b7118-794a-41db-8188-1a34d60e8fc9",
+   "03.mp3": "13acd20a-e599-4069-ad1a-1fbb778bc819",
+   "04.mp3": "245f755e-0fe9-4f4b-8ee6-c853c3ce59c2",
+   "05.mp3": "8fe13753-f7fa-436f-9fab-3be317d0bbbf",
+   "06.mp3": "5b65ebdd-25d8-4aca-914f-cbcba49aaa2e",
+   "07.mp3": "ed0dca16-2f67-401e-b2d9-8ccf3396f92b",
+   "08.mp3": "3c41fe86-1c19-416f-b097-2fd2d998c115",
+   "09.mp3": "c1b87a97-5684-415e-b8b1-9f8ef1d7ea7e",
+   "10.mp3": "4c7c8b6d-3abc-403a-939f-85adf1d40d16",
+   "11.mp3": "9319c24f-a301-4e43-9cf7-53a799e8e768",
+   "12.mp3": "861ffd7a-d79e-4125-b25e-8d09456ce5d6",
+   "13.mp3": "93c81520-bb64-49b3-bbaa-fd06300e381a",
+   "14.mp3": "bbe97d96-f973-49dc-91a0-5c5233cff642"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 2.8,
+   "titles matching": "12 of 14"
+  },
+  "note": "Two title tags differ in wording: one adds the track artist, one writes 'RMX' for 'remix'."
+ },
+ {
+  "release": "d79db3c3-66cd-4e78-b20c-7db3631b9efe",
+  "release_group": "77c5a144-7cee-3be7-90f7-2d71b11156e4",
+  "artist": "Various Artists",
+  "title": "Norberg 2005 Field Mixes",
+  "equivalent": [],
+  "files": {
+   "01_-_Doc_-_Airports_for_Music.mp3": "68f951e9-8289-4055-9893-4f1726c78104",
+   "02_-_Unknown_Forces_-_Tre_Komma_Fem_Procent.mp3": "c1c66843-971d-4639-b0ae-bb399942c7c1",
+   "03_-_Electroteque_-_Climate_Changes.mp3": "ab381b5a-f60e-4686-95db-925f6b507963",
+   "04_-_Frags_-_Nocturnal_Nail_Clipping.mp3": "e44367df-303c-45c3-b595-50b805bd9335",
+   "05_-_KraftiM_-_Norkhaberg.mp3": "28a361de-5e99-4e94-b80d-524b14071233",
+   "06_-_Doc_-_Looking_for_Sophie.mp3": "2031cd8e-e37a-45ee-ba72-f0215760e73a",
+   "07_-_Electroteque_-_Sleepy_Mimer.mp3": "955108f2-cfa6-4f53-a0af-825d7b729966"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.0,
+   "titles matching": "7 of 7"
+  },
+  "note": ""
+ },
+ {
+  "release": "c036b2ad-c0d1-3dc3-a6d2-2b127102f3ef",
+  "release_group": "16fa264b-05dd-3648-9ba8-6a95dc849b3f",
+  "artist": "Various Artists",
+  "title": "Requiems for a Submerged City",
+  "equivalent": [
+   "36eeffde-cea6-4b22-a373-c52e6be698ae"
+  ],
+  "files": {
+   "01_-_Doc_-_This_Is_It.mp3": "9b913877-ce8e-4908-b03a-ffc2f2dfb93f",
+   "02_-_KraftiM_-_IkoNO.mp3": "7749c1b4-67b8-422a-a775-4e73d0e2b870",
+   "03_-_Softspace_-_Gestalts.mp3": "54939d29-166f-4b6b-bc9c-c9e55e042b11",
+   "04_-_KraftiM_-_ONokidoC.mp3": "98ebaef5-1005-41f5-a089-3271dd0d255f",
+   "05_-_Doc_-_N.O.P.D._Blues.mp3": "21da5ff6-bc0f-43e9-a307-3ddbfbcd4f00"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.0,
+   "titles matching": "4 of 5"
+  },
+  "note": "Track 4's title tag swaps two letters of MusicBrainz's title."
+ },
+ {
+  "release": "50ee5038-842b-49a0-ac0d-1dedf88f18c7",
+  "release_group": "6250afca-c52b-3168-a589-c3fc7c30fa91",
+  "artist": "Various Artists",
+  "title": "Sola Muusika 2005 Musictrade Showcase",
+  "equivalent": [],
+  "files": {
+   "01_-_Doc_feat._Solaris_-_Solaris.mp3": "dcee6901-b535-4d27-bd92-be5402bee198",
+   "02_-_Electroteque_-_Subtonal.mp3": "f3037544-6080-472f-828e-7e9f09817a55",
+   "03_-_Electroteque_feat._Solaris_-_Sola_Pola_Cap.mp3": "1391b2e7-775b-4efc-af18-a9f646522830",
+   "04_-_Unknown_Forces_-_But_at_the_End_of_the_Day.mp3": "8a7583c3-dad9-4e9c-ae61-4895a9be1b95",
+   "05_-_Unknown_Forces_-_Fell_in_Love_With_a_Grill.mp3": "19678ac1-fa8d-40f1-93f7-d4818f95ae0b"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.7,
+   "titles matching": "5 of 5"
+  },
+  "note": ""
+ },
+ {
+  "release": "6bb13d19-2097-4ad3-b085-f6b068bda413",
+  "release_group": "f861e806-01ec-4dbf-9106-a854f25ee877",
+  "artist": "Yukiga Futte Uresii",
+  "title": "Lost and Salvaged #05: Tiny Pill-Sized Plasma Bulb",
+  "equivalent": [],
+  "files": {
+   "01_Untitled_cusb-cyl0982d.flac": "787f101e-b712-482d-b78b-b954f5c06e23",
+   "02_Untitled_cusb-cyl1690d.flac": "c69a0c98-b513-44f5-9ae7-7e20c7350cbf",
+   "03_Untitled_cusb-cyl0748d.flac": "1ed59d63-ee95-4f30-a01d-e42d9dc85935",
+   "04_Untitled_cusb-cyl0837d.flac": "caea7d52-eaf0-4799-8d2a-8bb297c40a6c",
+   "05_Untitled_cusb-cyl4268d.flac": "60b2a61c-209e-4b50-a79a-33de5035a37e"
+  },
+  "checked": {
+   "order from": "titles",
+   "largest length gap (s)": 0.5,
+   "titles matching": "5 of 5"
+  },
+  "note": ""
+ },
+ {
+  "release": "cf53d23e-1014-42e3-973f-f365c2c8cc9b",
+  "release_group": "2bdd20f2-4b2b-4206-bdc5-ec18a138d820",
+  "artist": "Yukiga Futte Uresii",
+  "title": "破壊・エコロジー・3000m",
+  "equivalent": [],
+  "files": {
+   "01 - Yukiga Futte Uresii - 破壊・エコロジー・3000m.flac": "36ff2cd2-4664-4598-9773-4b0447c3830b",
+   "02 - Yukiga Futte Uresii - バーカホリック.flac": "5e350d05-95f4-4333-b763-ab26ed5e1ea4",
+   "03 - Yukiga Futte Uresii - パラダイスの電気椅子.flac": "b352efc9-b041-4400-ac74-68066fb9f614",
+   "04 - Yukiga Futte Uresii - 宇宙コマンドは末尾に記載.flac": "7edc322a-8d3f-483d-a117-4bd8bacbfdc0"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.3,
+   "titles matching": "4 of 4"
+  },
+  "note": ""
+ },
+ {
+  "release": "3d68dacb-7fe0-4a1e-8328-618767a19950",
+  "release_group": "f518b3eb-26f4-4524-98f1-381b7fbc5314",
+  "artist": "ZandoZ Corp.",
+  "title": "Babalon's Reign",
+  "equivalent": [],
+  "files": {
+   "01_-_ZandoZ_Corp._-_Coupe_777.mp3": "25df0590-cd49-48ef-8c04-6c6245ed580c",
+   "02_-_ZandoZ_Corp._-_Among_Your_Legs.mp3": "d47f5c6d-ebdd-427c-8008-3d6ceb1d6806",
+   "03_-_ZandoZ_Corp._-_Dance_Of_Transmutation.mp3": "e081fb3d-4767-477a-9bc9-41aacfcf5787",
+   "04_-_ZandoZ_Corp._-_Sweet_Black_Heart.mp3": "aad18be3-6274-4a0c-b4d6-693d50cc5076",
+   "05_-_ZandoZ_Corp._-_The_Female_Green_Serpent.mp3": "ef676576-0d71-4288-820e-b6c1f3d14f57",
+   "06_-_ZandoZ_Corp._-_Behemopolis_2012.mp3": "a6c7da93-4de2-4360-a6fa-ab2c7a298790",
+   "07_-_ZandoZ_Corp._-_Cum_For_Jesus.mp3": "edec22af-2c07-44f2-acec-317f4b7f8efb"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.9,
+   "titles matching": "7 of 7"
+  },
+  "note": ""
+ },
+ {
+  "release": "a44042ae-ee38-485f-a9c1-a15a78f61b42",
+  "release_group": "6b68d5ef-611e-4d61-a424-20c05b8885c9",
+  "artist": "zczero",
+  "title": "Terribly Good",
+  "equivalent": [],
+  "files": {
+   "SummerChocolate_audacity_amplify.ogg": "e06f0c9a-aef2-4895-80aa-ed6746da14cc",
+   "Zczero-ZeroGravity.ogg": "0bdb5548-82c5-45db-b09d-c7e7ca83a1e0",
+   "zczero_Chocolate_Lite_track03.ogg": "ee5bb1ff-6e4d-4b3e-b92f-c65df226188a",
+   "zczero_DarlingYoureStrange.ogg": "75b3b17f-37db-4ebd-ad25-38ea7df9d9b4",
+   "nomoresongs.ogg": "0beaacc6-57a5-45c9-808a-4600b3c49945",
+   "hopewillrise.ogg": "3f7309ab-1095-458a-82dd-7b9ed12f036a",
+   "Zczero-Flamethrower.ogg": "6edbb42a-5a10-4e66-a1bf-ecc9575d49df",
+   "Foxglove_FINAL.ogg": "d3b27ae8-1613-4034-aca2-0c525c54e2ed",
+   "I_Dont_Like_Crowds_zczero_new_version.ogg": "e50afb59-4c09-4dba-a954-d005ad87a2c4",
+   "Sacred_Coward.ogg": "d901442c-c985-46b9-9fae-f375ee7014e9",
+   "sadness_healed.ogg": "30ad6c52-6a8c-4eb4-b8c3-3aac41dc0f8b",
+   "This_song_is_history_2.ogg": "75b52a2f-5589-4853-bec8-a87526c9c374"
+  },
+  "checked": {
+   "order from": "titles",
+   "largest length gap (s)": 0.5,
+   "titles matching": "12 of 12"
+  },
+  "note": "Three files have no track tag and two share track 2; paired by title."
+ },
+ {
+  "release": "510f96cc-42ea-30dc-b400-8c70f72e4556",
+  "release_group": "eda0076a-f27e-3f39-ac44-cb61e759b4c7",
+  "artist": "Zhang Li",
+  "title": "(A → B−A−B), (B → A+B+A)",
+  "equivalent": [
+   "484cd30c-28e2-4465-8ee5-a641210ee5ed"
+  ],
+  "files": {
+   "01_Deferred_Mode.mp3": "814492ca-f839-4783-8f6d-87af33b15f5b",
+   "02_Dragon_Curve.mp3": "e94708eb-313e-4b65-8a9b-2963e2e9a3a5",
+   "03_Graftal_Axiom.mp3": "5ee3459f-de5b-494d-a495-f6ec55468a3e",
+   "04_Hexominos.mp3": "71eb25f2-b1fb-4bc0-92aa-f00ca1057a4b",
+   "05_Hexominos.mp3": "3dcf2e25-031f-41d1-bdad-47145aa38a92",
+   "06_Orch-OR.mp3": "b966fe87-656a-4d90-ae20-bcd261f63883",
+   "07_Sierpinski_Triangle.mp3": "c7a7dc95-02c4-419d-9ba1-52864c84327a",
+   "08_3.mp3": "b273b9b1-6550-4e9b-8bcb-74fe81dad822"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 1.0,
+   "titles matching": "8 of 8"
+  },
+  "note": ""
+ },
+ {
+  "release": "3bdf9369-2781-4429-b014-9ce4a3c3d325",
+  "release_group": "1d44f5be-fff0-4c60-80c7-989d5a48cfdb",
+  "artist": "Σπείρα",
+  "title": "KOINOXRISTA ONEIRA",
+  "equivalent": [],
+  "files": {
+   "01.mp3": "43c697e2-9100-4378-8534-7324e0290b9e",
+   "02.mp3": "5c4ef838-a214-4dc4-8e1c-84fd3074ab33",
+   "03.mp3": "3dc5c663-06f7-40d5-8107-1653809722c8",
+   "04.mp3": "5eae4ee9-266e-4e81-bc5c-878ab3ef7803",
+   "05.mp3": "63a62925-02cc-42e0-a0ad-498431a60504",
+   "06.mp3": "3e719ee1-d16d-42de-966c-df09c11f8468",
+   "07.mp3": "5c8e8d6f-f323-44da-9b8c-b364eb2031cf",
+   "08.mp3": "5297e30a-ab98-44da-93b5-fac65ce16eee",
+   "09.mp3": "72057e94-2b57-40de-9810-bd950a122b26"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.5,
+   "titles matching": "9 of 9"
+  },
+  "note": ""
+ }
+]
