@@ -9,6 +9,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Review the phase plan (#2).
 - [x] Give the go-ahead for Phase 0 (`ph-evidence`).
 - [x] Give the go-ahead for Phase 1 (`ph-architecture`): 14 December 2026, after Phase 0's last pull request (#7) was merged.
+- [x] Decide how changes are written into music files: to a copy, then swapped in ([0018](docs/decisions/0018-write-a-copy-then-swap.md)).
 - [ ] Decide where previews run, before Phase 3 (`ph-foundations`).
 - [ ] Decide whether to add a check on Unraid to the release checklist.
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).
