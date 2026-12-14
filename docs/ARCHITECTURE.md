@@ -119,3 +119,38 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
 - Undo uses disk space for old tags and images. The sizes are measured in Phase 6. How long records are kept is a default George decides.
 
 **How a file is written:** George decided on 14 December 2026 ([0018](decisions/0018-write-a-copy-then-swap.md)). The new tags are written into a copy, the audio is checked as unchanged, and the copy replaces the original in one step. Writing in place was not chosen. mutagen 1.48.1 rewrites the original file in place, moving the audio inside it when a tag grows or shrinks (`move_bytes`, `insert_bytes` and `delete_bytes`, `mutagen/_util.py`, lines 723 to 830), so a stop in the middle could damage it.
+
+## 4. The web stack
+
+**Decision.** The same stack as Gexis Player:
+
+- **The service:** a Python program on [aiohttp](https://github.com/aio-libs/aiohttp). It serves a JSON API, live updates over a WebSocket, and the screens as static files.
+  - The scheduler, the limiters and the socket the workers talk to (decisions 1 and 2) run as tasks in the same program.
+- **The screens:** written in [Svelte](https://svelte.dev) and built with [Vite](https://vite.dev) when the image is built. The browser loads them once, and afterwards talks only to the JSON API.
+  - Phase 2's approved designs are built in it.
+
+Checked on PyPI and npm on 14 December 2026:
+
+| Package | Latest version | Released | Licence |
+| --- | --- | --- | --- |
+| aiohttp | 3.14.5 | 2026-10-11 | Apache-2.0 and MIT; supports Python 3.10 to 3.14, with builds for 3.14 |
+| svelte | 5.61.0 | 2026-12-13 | MIT |
+| vite | 8.4.3 | 2026-12-14 | MIT |
+| @sveltejs/vite-plugin-svelte | 7.3.3 | 2026-12-03 | MIT |
+
+Versions are pinned when the code is written, in Phase 3, and upgraded on purpose. Step 7 of this phase checks each licence against GPL-3.0.
+
+**Why.**
+
+- **The same stack as Gexis Player** (its `ui/package.json` and `THIRD-PARTY.md`), whose interface is built the same way from designs approved in Claude Design. Its build and preview routines, and the lessons from them, carry over.
+- **One asyncio program:** aiohttp runs the web server, the WebSocket and the background tasks together. That suits a scheduler and limiters that live inside the service.
+- **Live updates:** job progress and the time left per service (M12) are pushed as they change, so pages don't need reloading.
+- **One API for everything:** the screens use only the JSON API, so tests and later plugins use the same interface.
+
+**Not chosen:**
+
+- **FastAPI with uvicorn,** version 0.168.0, MIT. It is widely used and documents its API automatically, but it would be a second stack beside Gexis Player's, with more dependencies, for no gain this service needs.
+- **Pages rendered on the server, with htmx:** less JavaScript tooling. But the review queue (comparing candidates, picking one, pasting a link) and live progress need more interaction than that gives easily, and none of the existing work uses it.
+- **React:** a larger runtime, and no earlier work in these projects.
+
+**For users:** nothing changes in what they see; that is Phase 2's design. Screens load once and then update live, with job progress and review items appearing without a reload.
