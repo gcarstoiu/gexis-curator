@@ -113,6 +113,7 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
   - An album is a folder holding audio files. The index (`files`, schema 5) keeps each file's size, modification time, format, length, tags as mediafile names them, embedded images and any read error. `folders` keeps each folder's cover file, if it has one named cover, folder, front, album or albumart.
   - A scan walks the library in the service, reading listings and sizes only, forgets files that are gone, and queues the folders with new or changed files. When a folder's turn comes, the service gives the worker the names to read; the worker reads them with mediafile and returns the entries. Size and modification time decide what changed.
   - On the 76-album test sample on R2D2, 15 December 2026: the first scan read 772 files in 76 units in 1.5 seconds, none unreadable; the second read none. Every file's SHA-256, size and modification time were the same afterwards.
+- **As built in Phase 4, part 2:** every check of a library is followed by a report job in the same library's turn. Its one unit gets the whole index and the switched-on `report_check` plugins, runs the curator's checks (`checks.py`) and then the plugins', and returns the report: the tiles' figures, one section per check, and how each album with a finding is named (its most common album and artist tags, else its folder). The latest 21 reports are kept (`reports`, schema 6), so a report can be compared with the one before.
 
 **Why.**
 

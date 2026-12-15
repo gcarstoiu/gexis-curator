@@ -1,0 +1,367 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The health report's checks (Phase 4; roadmap M10; docs/PLUGIN-CONTRACT.md, kind
+report_check). They run in a library's worker, over the index as data, and only
+read. Each is one section of the report, and a plugin's check is one more.
+
+An album is a folder. A check gets every album as {"folder", "cover", "files"},
+each file as the index keeps it, and returns findings: {"album": folder,
+"message": text}.
+"""
+
+from __future__ import annotations
+
+import importlib
+import re
+import sys
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import PurePath
+from typing import Any
+
+from .slots import SlotClient
+
+Album = Mapping[str, Any]
+Finding = dict[str, Any]
+CORE = (
+    ("title", "a title"),
+    ("artist", "an artist"),
+    ("album", "an album"),
+    ("track", "a track number"),
+)
+_DISC_FOLDER = re.compile(r"^(cd|disc|disk)\s*\d+$", re.IGNORECASE)
+
+
+def _readable(album: Album) -> list[Mapping[str, Any]]:
+    return [f for f in album["files"] if not f.get("error")]
+
+
+def _tags(album: Album, field: str) -> list[Any]:
+    return [f["tags"].get(field) for f in _readable(album)]
+
+
+def _common(values: Sequence[Any]) -> Any:
+    present = [v for v in values if v not in (None, "")]
+    return Counter(present).most_common(1)[0][0] if present else None
+
+
+def _files(n: int) -> str:
+    return f"{n} file" if n == 1 else f"{n} files"
+
+
+def _untagged(album: Album) -> bool:
+    files = _readable(album)
+    return bool(files) and all(not any(f["tags"].get(k) for k, _ in CORE) for f in files)
+
+
+def untagged(albums: Sequence[Album]) -> list[Finding]:
+    found = []
+    for album in albums:
+        if _untagged(album):
+            files = _readable(album)
+            formats = sorted({str(f.get("format") or "").upper() for f in files})
+            found.append(
+                {
+                    "album": album["folder"],
+                    "message": f"{_files(len(files))} · {', '.join(formats)}",
+                }
+            )
+    return found
+
+
+def missing(albums: Sequence[Album]) -> list[Finding]:
+    found = []
+    for album in albums:
+        files = _readable(album)
+        if not files or _untagged(album):
+            continue
+        parts = []
+        for key, name in CORE:
+            without = sum(1 for f in files if not f["tags"].get(key))
+            if without == len(files):
+                parts.append(f"no file has {name}")
+            elif without:
+                parts.append(f"{without} of {len(files)} without {name}")
+        if parts:
+            found.append({"album": album["folder"], "message": "; ".join(parts)})
+    return found
+
+
+def inconsistent(albums: Sequence[Album]) -> list[Finding]:
+    """Files of one album that disagree on what the album is."""
+    found = []
+    fields = (
+        ("album", "album names"),
+        ("albumartist", "album artists"),
+        ("year", "years"),
+        ("mb_albumid", "MusicBrainz releases"),
+    )
+    for album in albums:
+        parts = []
+        for field, name in fields:
+            values = sorted({str(v) for v in _tags(album, field) if v not in (None, "")})
+            if len(values) > 1:
+                shown = ", ".join(f"“{v}”" for v in values[:3]) + (
+                    " and more" if len(values) > 3 else ""
+                )
+                parts.append(f"{len(values)} {name}: {shown}")
+        if parts:
+            found.append({"album": album["folder"], "message": "; ".join(parts)})
+    return found
+
+
+def tracks(albums: Sequence[Album]) -> list[Finding]:
+    """Track numbers missing from the sequence, shared, or fewer files than the total says."""
+    found = []
+    for album in albums:
+        files = _readable(album)
+        numbered = [f for f in files if f["tags"].get("track")]
+        if not numbered:
+            continue
+        parts = []
+        discs: dict[Any, list[Mapping[str, Any]]] = {}
+        for f in numbered:
+            discs.setdefault(f["tags"].get("disc") or 1, []).append(f)
+        for disc, members in sorted(discs.items(), key=lambda d: str(d[0])):
+            where = f" on disc {disc}" if len(discs) > 1 else ""
+            counts = Counter(int(f["tags"]["track"]) for f in members)
+            shared = sorted(n for n, c in counts.items() if c > 1)
+            for n in shared:
+                parts.append(f"{counts[n]} files share track {n}{where}")
+            total = _common([f["tags"].get("tracktotal") for f in members]) or max(counts)
+            gaps = [n for n in range(1, int(total) + 1) if n not in counts]
+            if gaps:
+                listed = ", ".join(str(n) for n in gaps[:5]) + (
+                    " and more" if len(gaps) > 5 else ""
+                )
+                parts.append(f"{'track' if len(gaps) == 1 else 'tracks'} {listed} missing{where}")
+        unnumbered = len(files) - len(numbered)
+        if unnumbered:
+            parts.append(f"{unnumbered} of {len(files)} without a track number")
+        if parts:
+            found.append({"album": album["folder"], "message": "; ".join(parts)})
+    return found
+
+
+def _album_key(album: Album) -> tuple[str, str] | None:
+    title = _common(_tags(album, "album"))
+    artist = _common(_tags(album, "albumartist")) or _common(_tags(album, "artist"))
+    if not title:
+        return None
+    return (str(artist or "").casefold().strip(), str(title).casefold().strip())
+
+
+def _home(folder: str) -> str:
+    """Disc folders (CD 1, Disc 2) belong to the album folder above them."""
+    path = PurePath(folder)
+    return str(path.parent) if _DISC_FOLDER.match(path.name) else folder
+
+
+def split(albums: Sequence[Album]) -> list[Finding]:
+    """One album in more than one folder, by its MusicBrainz release or its artist and title."""
+    groups: dict[Any, set[str]] = {}
+    for album in albums:
+        release = _common(_tags(album, "mb_albumid"))
+        key = ("release", release) if release else _album_key(album)
+        if key is not None:
+            groups.setdefault(key, set()).add(_home(album["folder"]))
+    found = []
+    for album in albums:
+        release = _common(_tags(album, "mb_albumid"))
+        key = ("release", release) if release else _album_key(album)
+        homes = groups.get(key, set()) if key is not None else set()
+        if len(homes) > 1:
+            others = sorted(homes - {_home(album["folder"])})
+            found.append({"album": album["folder"], "message": "also in " + ", ".join(others)})
+    return found
+
+
+def unmatched(albums: Sequence[Album]) -> list[Finding]:
+    found = []
+    for album in albums:
+        files = _readable(album)
+        carrying = sum(1 for f in files if f["tags"].get("mb_albumid"))
+        if files and carrying < len(files):
+            found.append(
+                {
+                    "album": album["folder"],
+                    "message": "none of its files"
+                    if not carrying
+                    else f"{carrying} of {len(files)} files",
+                }
+            )
+    return found
+
+
+def artwork(albums: Sequence[Album]) -> list[Finding]:
+    """A cover counts when it is embedded in every file and saved in the folder."""
+    found = []
+    for album in albums:
+        files = _readable(album)
+        if not files:
+            continue
+        embedded = sum(1 for f in files if f.get("images"))
+        folder = album.get("cover")
+        if embedded == len(files) and folder:
+            continue
+        if not embedded and not folder:
+            message = "no cover in any file or in the folder"
+        elif not embedded:
+            message = f"in the folder ({folder}) but in no file"
+        elif embedded < len(files):
+            message = f"in {embedded} of {len(files)} files" + (
+                "" if folder else ", none in the folder"
+            )
+        else:
+            message = "in every file, none in the folder"
+        found.append({"album": album["folder"], "message": message})
+    return found
+
+
+def unreadable(albums: Sequence[Album]) -> list[Finding]:
+    found = []
+    for album in albums:
+        for f in album["files"]:
+            if f.get("error"):
+                found.append(
+                    {
+                        "album": album["folder"],
+                        "file": f["name"],
+                        "message": f"{f['name']}: {f['error']}",
+                    }
+                )
+    return found
+
+
+@dataclass(frozen=True)
+class Check:
+    section: str
+    title: str
+    about: str
+    run: Callable[[Sequence[Album]], list[Finding]]
+
+
+BUILT_IN = (
+    Check("untagged", "No tags at all", "", untagged),
+    Check(
+        "missing",
+        "Some tags missing",
+        "Title, artist, album and track number, on every file.",
+        missing,
+    ),
+    Check(
+        "inconsistent",
+        "Albums that disagree with themselves",
+        "Files of one album that name a different album, album artist, year or release.",
+        inconsistent,
+    ),
+    Check("tracks", "Missing or shared track numbers", "", tracks),
+    Check(
+        "split",
+        "Split across folders",
+        "One album in more than one folder, by its release or its artist and title.",
+        split,
+    ),
+    Check(
+        "unmatched",
+        "Without MusicBrainz IDs",
+        "Albums whose files don't all name a MusicBrainz release.",
+        unmatched,
+    ),
+    Check(
+        "artwork",
+        "Without a front cover",
+        "A cover counts when it is embedded in every file and saved in the folder.",
+        artwork,
+    ),
+    Check("unreadable", "Files that can't be read", "", unreadable),
+)
+
+
+def summary(albums: Sequence[Album], sections: Mapping[str, list[Finding]]) -> dict[str, int]:
+    """The figures the report's tiles show."""
+
+    def flagged(section: str) -> int:
+        return len({f["album"] for f in sections.get(section, [])})
+
+    total = len(albums)
+    return {
+        "albums": total,
+        "files": sum(len(a["files"]) for a in albums),
+        "complete": total - flagged("untagged") - flagged("missing"),
+        "matched": total - flagged("unmatched"),
+        "untagged": flagged("untagged"),
+        "no_cover": flagged("artwork"),
+        "split": flagged("split"),
+    }
+
+
+def describe(album: Album) -> dict[str, Any]:
+    """How the report names an album: its most common title and artist, else its folder."""
+    files = _readable(album)
+    formats = sorted({str(f.get("format") or "").upper() for f in files if f.get("format")})
+    return {
+        "title": _common(_tags(album, "album"))
+        or PurePath(album["folder"]).name
+        or album["folder"]
+        or "(top folder)",
+        "artist": _common(_tags(album, "albumartist")) or _common(_tags(album, "artist")) or "",
+        "files": len(album["files"]),
+        "formats": formats,
+    }
+
+
+def _plugin_check(plugin: Mapping[str, Any]) -> Any:
+    """A report_check plugin: its folder joins the import path, and its entry class is
+    made with its settings (docs/PLUGIN-CONTRACT.md, as built in Phase 4)."""
+    if plugin["path"] not in sys.path:
+        sys.path.insert(0, plugin["path"])
+    module, _, name = plugin["entry"].partition(":")
+    return getattr(importlib.import_module(module), name)(dict(plugin["settings"]))
+
+
+def report(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """The report unit: every built-in check, then every switched-on report_check plugin.
+    A check that fails is listed with its error; the others still run."""
+    albums: list[Album] = params["albums"]
+    sections: list[dict[str, Any]] = []
+    found: dict[str, list[Finding]] = {}
+    for check in BUILT_IN:
+        findings = check.run(albums)
+        found[check.section] = findings
+        sections.append(
+            {
+                "section": check.section,
+                "title": check.title,
+                "about": check.about,
+                "source": "built in",
+                "findings": findings,
+                "error": None,
+            }
+        )
+    for plugin in params.get("plugins", []):
+        entry: dict[str, Any] = {
+            "section": f"plugin:{plugin['id']}",
+            "title": plugin["name"],
+            "about": "",
+            "source": plugin["name"],
+            "findings": [],
+            "error": None,
+        }
+        try:
+            check = _plugin_check(plugin)
+            entry["title"] = str(getattr(check, "title", plugin["name"]))
+            entry["about"] = str(getattr(check, "about", ""))
+            entry["findings"] = [
+                {"album": str(f["album"]), "message": str(f["message"])}
+                for f in check.report(albums)
+            ]
+        except Exception as error:  # a plugin's failure is shown, never taken for no findings
+            entry["error"] = f"{type(error).__name__}: {error}"
+        sections.append(entry)
+    named = {f["album"] for s in sections for f in s["findings"]}
+    return {
+        "summary": summary(albums, found),
+        "sections": sections,
+        "albums": {a["folder"]: describe(a) for a in albums if a["folder"] in named},
+    }

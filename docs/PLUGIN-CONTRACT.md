@@ -93,7 +93,15 @@ The `metadata_source` kind is how a beets source such as Discogs (S8) or beetcam
 - **A manifest that fails** the checks above is listed with the reason and not loaded. The other plugins carry on. Two plugins with the same `id`: the first, by folder name, is kept. A row with the key `enabled` is left out, because the switch is the curator's own.
 - **The switch** is off until the user turns it on, and the values set for a plugin's settings are kept in the database. A `secret` value is shown to the screens only by its last four characters, and is hidden from the log.
 - **Each host** a plugin names joins the limiter at the lower rate of the plugin's own and any limit the curator already knows.
-- **Loading a plugin's code** comes with the phases whose kinds it has: metadata sources and identifiers in Phase 5, report checks in Phase 4.
+- **Loading a plugin's code** comes with the phases whose kinds it has: metadata sources and identifiers in Phase 5.
+
+## As built in Phase 4: `report_check`
+
+- A switched-on `report_check` plugin of the `python` form runs in the library's worker, after the curator's own checks, each time the library is checked. Its folder joins the import path, and its `entry` class is made with one argument: its settings' values, defaults filled in.
+- Its optional `title` and `about` name its section in the report; without them, the plugin's name is used.
+- `report(albums)` returns its findings, as a list of `{"album": folder, "message": text}`. Each album is `{"folder", "cover", "files"}`; each file is the index entry: `name`, `format`, `length`, `tags` (mediafile's names), `images`, `front` and `error`.
+- A check that raises is listed with its error, and the other checks still run. Its findings are never taken as none.
+- The example is `tests/plugins/short-tracks`.
 
 ## Deliberately not here yet
 

@@ -96,6 +96,16 @@ SCHEMA: list[list[str]] = [
             PRIMARY KEY (library_id, folder, name)
         )""",
     ],
+    # 6: health reports (Phase 4), as the report unit returns them, in JSON.
+    [
+        """CREATE TABLE reports (
+            id INTEGER PRIMARY KEY,
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            job_id INTEGER,
+            created TEXT NOT NULL,
+            report TEXT NOT NULL
+        )""",
+    ],
 ]
 
 

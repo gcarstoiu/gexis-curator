@@ -66,7 +66,7 @@ async def test_plugins_need_a_login(aiohttp_client: ClientMaker, config_dir: Pat
 
 async def test_a_plugin_in_the_folder_is_listed_switched_off(client: Client) -> None:
     listed = await (await client.get("/api/plugins")).json()
-    assert [p["id"] for p in listed["plugins"]] == ["example"]
+    assert [p["id"] for p in listed["plugins"]] == ["example", "short-tracks"]
     assert listed["refused"] == [
         {
             "folder": "newer-contract",
@@ -94,7 +94,7 @@ async def test_a_plugin_placed_while_running_is_found(client: Client, config_dir
         data.replace('"example"', '"second"', 1)
     )
     listed = await (await client.get("/api/plugins")).json()
-    assert [p["id"] for p in listed["plugins"]] == ["example", "second"]
+    assert [p["id"] for p in listed["plugins"]] == ["example", "second", "short-tracks"]
 
 
 async def test_switch_and_settings_are_kept(

@@ -74,8 +74,9 @@ async def scan(client: Client, library: int) -> dict[str, Any]:
     response = await client.post(f"/api/libraries/{library}/scan", json={})
     assert response.status == 202
     job = (await response.json())["job"]
+    # The report job queued behind the scan finishes too.
     for _ in range(400):
-        if client.app[JOBS_KEY].state(job["id"]) == "finished":
+        if not client.app[JOBS_KEY].runnable():
             return dict(client.app[JOBS_KEY].get(job["id"]) or {})
         await asyncio.sleep(0.05)
     raise TimeoutError
@@ -220,3 +221,53 @@ async def test_one_scan_at_a_time_and_a_login(client: Client, music: Path) -> No
     client.session.cookie_jar.clear()
     assert (await client.get("/api/libraries")).status == 401
     assert (await client.get("/api/folders")).status == 401
+
+
+async def test_the_report_follows_the_scan_with_a_plugins_check(
+    client: Client, music: Path, tmp_path: Path
+) -> None:
+    import shutil
+
+    shutil.copytree(
+        Path(__file__).parents[1] / "plugins" / "short-tracks",
+        tmp_path / "config" / "plugins" / "short-tracks",
+    )
+    switched = await client.post("/api/plugins/short-tracks/switch", json={"on": True})
+    assert switched.status == 200
+    setting = {"key": "seconds", "value": 5}
+    assert (await client.post("/api/plugins/short-tracks/settings", json=setting)).status == 200
+    library = (await (await add_library(client, music)).json())["library"]["id"]
+    assert (await (await client.get(f"/api/libraries/{library}/report")).json())["report"] is None
+    await scan(client, library)
+    shown = await (await client.get(f"/api/libraries/{library}/report")).json()
+    report = shown["report"]
+    assert shown["previous"] is None
+    assert report["summary"] == {
+        "albums": 3,
+        "files": 5,
+        "complete": 1,
+        "matched": 1,
+        "untagged": 1,
+        "no_cover": 2,
+        "split": 0,
+    }
+    sections = {s["section"]: s for s in report["sections"]}
+    assert [f["album"] for f in sections["untagged"]["findings"]] == ["Untagged"]
+    assert [f["album"] for f in sections["unreadable"]["findings"]] == ["Untagged"]
+    plugin = sections["plugin:short-tracks"]
+    assert (plugin["title"], plugin["source"], plugin["error"]) == (
+        "Very short tracks",
+        "Short tracks",
+        None,
+    )
+    # The made-up files last about a second: every album has short tracks.
+    assert sorted(f["album"] for f in plugin["findings"]) == ["Covered", "Galaxy Sleep", "Untagged"]
+    assert report["albums"]["Galaxy Sleep"] == {
+        "title": "Galaxy Sleep",
+        "artist": "AAGSF",
+        "files": 2,
+        "formats": ["MP3"],
+    }
+    await scan(client, library)
+    again = await (await client.get(f"/api/libraries/{library}/report")).json()
+    assert again["previous"]["id"] == report["id"]

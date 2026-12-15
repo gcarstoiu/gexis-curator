@@ -100,7 +100,9 @@ Phase 3 work: parts 1 and 2 were merged in #10 on 15 December 2026; part 3 is on
 Phase 4 work:
 
 - Part 1 (criteria 2 and 3), pull request #16 on branch `phase-4/scan`: libraries from the mounted folders (`library.py`), the file index (schema 5) and the scan, whose units read new or changed files in the library's worker (`scan.py`, with mediafile). The scheduler's `Hooks` let the service prepare each unit and keep its result. Tests make tiny MP3 and FLAC files on the spot (`tests/integration/audio_for_tests.py`). On the sample copy the scan changed no file (checksums, sizes and times compared) and a second scan read nothing; `~/projects/scratch/curator-e2e/sample_scan.py` runs it through the API.
-- Next: part 2, the report's checks under the plugin contract (criteria 1 and 4); part 3, the screens.
+- Part 1 was merged in #16, by Claude.
+- Part 2 (criteria 1 and 4), pull request #17 on branch `phase-4/report`: each check is followed by a report job; the curator's checks are in `checks.py` (no tags, some tags missing, albums that disagree with themselves, missing or shared track numbers, split across folders, without MusicBrainz IDs, without a front cover, files that can't be read), and switched-on `report_check` plugins run after them; `tests/plugins/short-tracks` is the example. On the sample copy: 68 of 76 albums complete, 0 with MusicBrainz IDs, 4 untagged (the design's Phase 0 figures), and 76 without a front cover, since no folder holds a cover file. `~/projects/scratch/curator-e2e/sample_report.py` prints it.
+- Next: part 3, the screens: first start's library step, Check the library, the job's progress and the Health page from the report.
 - Not tested until the first release: publishing to GitHub's container registry from a `v*` tag. A new package there may start private; making it public can't be undone, so that is George's call at the first release.
 
 ## Waiting for George

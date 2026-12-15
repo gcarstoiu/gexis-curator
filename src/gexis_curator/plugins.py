@@ -74,6 +74,8 @@ class Plugin:
     entry: str
     hosts: tuple[tuple[str, float], ...]
     settings: tuple[Setting, ...]
+    # Where it was found, so a worker can load its code.
+    folder: str = ""
 
 
 def _text(manifest: dict[str, Any], field: str) -> str:
@@ -218,6 +220,7 @@ def read_manifest(folder: Path) -> Plugin:
         entry=_text(manifest, "entry"),
         hosts=tuple(named),
         settings=settings,
+        folder=str(folder),
     )
 
 
@@ -296,6 +299,24 @@ class PluginService:
             for host, per_second in plugin.hosts:
                 self.limiter.at_most(host, 1 / per_second)
         return found, refused
+
+    def running(self, kind: str) -> list[dict[str, Any]]:
+        """The switched-on plugins of a kind, as a worker loads them: folder, entry and
+        the values of their settings, defaults filled in."""
+        found = []
+        for plugin in self.scan()[0]:
+            if kind in plugin.kinds and plugin.form == "python" and self.store.enabled(plugin.id):
+                values = self.store.values(plugin.id)
+                found.append(
+                    {
+                        "id": plugin.id,
+                        "name": plugin.name,
+                        "path": plugin.folder,
+                        "entry": plugin.entry,
+                        "settings": {s.key: values.get(s.key, s.default) for s in plugin.settings},
+                    }
+                )
+        return found
 
     def shown(self, plugin: Plugin) -> dict[str, Any]:
         values = self.store.values(plugin.id)
