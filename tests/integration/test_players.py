@@ -128,6 +128,11 @@ async def test_the_players_on_offer(aiohttp_client: ClientMaker, tmp_path: Path)
     ]
 
 
+async def test_a_built_in_profile_stays_on(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
+    client, _music = await setup(aiohttp_client, tmp_path, ["lyrion"])
+    assert (await client.post("/api/plugins/plex/switch", json={"on": False})).status == 409
+
+
 async def test_lyrion_gets_each_artist_apart_and_undo_puts_it_back(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:

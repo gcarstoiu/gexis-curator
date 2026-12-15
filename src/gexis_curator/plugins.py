@@ -417,6 +417,9 @@ async def switch_plugin(request: web.Request) -> web.Response:
     plugin = _find(service, request.match_info["id"])
     if plugin is None:
         return web.json_response({"error": "not found"}, status=404)
+    if plugin.builtin and plugin.profile is not None:
+        # Libraries name their players; the built-in profiles stay on (Phase 7).
+        return web.json_response({"error": "always on"}, status=409)
     service.store.switch(plugin.id, on)
     return web.json_response({"plugin": service.shown(plugin)})
 

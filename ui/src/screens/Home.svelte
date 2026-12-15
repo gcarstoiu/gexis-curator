@@ -130,7 +130,7 @@
       <div class="cq-tile">
         <span class="cq-li__title">{each.name}</span>
         <span class="cq-path cq-quiet">{each.folder}{each.copy_to ? ' → ' + each.copy_to : ''}</span>
-        <span class="cq-tile__label">{d.mode[0].toUpperCase() + d.mode.slice(1)} · {each.players.join(', ')} · {each.counts.albums} albums</span>
+        <span class="cq-tile__label">{d.mode[0].toUpperCase() + d.mode.slice(1)} · {each.player_names.join(', ')} · {each.counts.albums} albums</span>
         {#if check?.finished && each.id === library?.id}
           <span class="cq-chip cq-chip--ok" style="align-self: flex-start;">checked {when(check.finished).split(',')[0]}</span>
         {:else}
@@ -138,7 +138,7 @@
         {/if}
       </div>
     {/each}
-    <button type="button" class="cq-tile" data-unwired="ph-apply-undo" style="border-style: dashed; align-items: flex-start; justify-content: center;" onclick={() => go('settings')}>
+    <button type="button" class="cq-tile" data-unwired="ph-first-release" style="border-style: dashed; align-items: flex-start; justify-content: center;" onclick={() => go('settings')}>
       <span class="cq-li__title">Add a library</span>
       <span class="cq-hint">A folder, a mode and the players that read it.</span>
     </button>

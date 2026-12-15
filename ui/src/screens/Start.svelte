@@ -2,7 +2,8 @@
 <!-- Ports design/screens/Start.dc.html: first start and log in. -->
 <script>
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { STEPS, MODES, PLAYERS, KEYS } from './start/mock.js';
+  import { STEPS, MODES, KEYS } from './start/mock.js';
+  import { players as offer, loadPlayers } from '../lib/players.svelte.js';
   import { api } from '../lib/api.js';
   import { go } from '../lib/router.svelte.js';
   import { session } from '../lib/session.svelte.js';
@@ -20,7 +21,8 @@
   let folder = $state(0);
   let modeId = $state('inplace');
   let dest = $state(-1);
-  let players = $state(['Lyrion']);
+  // Player profiles by id, Lyrion ticked to start with, as drawn.
+  let players = $state(['lyrion']);
   let libraryFault = $state('');
   let key = $state('connect');
 
@@ -129,7 +131,7 @@
   const destPath = $derived(String(FOLDERS[destI]?.[0] ?? ''));
   const sumFolder = $derived(folderPath + (isCopy ? ' → ' + destPath : ''));
   const sumMode = $derived(isCopy ? 'Build a clean copy' : 'Clean in place');
-  const sumPlayer = $derived(PLAYERS.filter((p) => players.includes(p)).join(', '));
+  const sumPlayer = $derived(offer.offered.filter((p) => players.includes(p.id)).map((p) => p.name).join(', '));
   const sumKey = $derived(key === 'skip' ? 'Off until a key is added' : key === 'paste' ? `Your pasted key · •••• ${pastedEnd}` : 'Connected through acoustid.org');
   // Connecting starts when the step shows with it chosen, and waits while another choice is picked.
   $effect(() => {
@@ -142,16 +144,17 @@
   });
   const holdNext = $derived(cur === 'key' && ((key === 'connect' && link.state !== 'approved') || (key === 'paste' && paste === 'checking')));
 
-  /** @param {string} label */
-  function flip(label) {
-    const on = players.includes(label);
-    players = on ? (players.length > 1 ? players.filter((x) => x !== label) : players) : [...players, label];
+  /** @param {string} id */
+  function flip(id) {
+    const on = players.includes(id);
+    const order = offer.offered.map((p) => p.id);
+    players = (on ? (players.length > 1 ? players.filter((x) => x !== id) : players) : [...players, id]).sort((a, b) => order.indexOf(a) - order.indexOf(b));
   }
 
   $effect(() => {
     if (cur === 'lib' && !foldersRead) {
       untrack(async () => {
-        const { status, data } = await api('/api/folders');
+        const [{ status, data }] = await Promise.all([api('/api/folders'), offer.loaded ? null : loadPlayers()]);
         if (status === 200) mounted = data.folders;
         foldersRead = true;
       });
@@ -320,9 +323,9 @@
           {/if}
           <span class="cq-label">The players that read it</span>
           <div class="cq-checks" role="group" aria-label="Players that read it">
-            {#each PLAYERS as label (label)}
-              {@const on = players.includes(label)}
-              <button type="button" role="checkbox" aria-checked={on ? 'true' : 'false'} class="cq-checkrow cq-checkrow--plain {on ? 'is-on' : ''}" onclick={() => flip(label)}><span class="cq-check__box" aria-hidden="true"></span>{label}</button>
+            {#each offer.offered as p (p.id)}
+              {@const on = players.includes(p.id)}
+              <button type="button" role="checkbox" aria-checked={on ? 'true' : 'false'} class="cq-checkrow cq-checkrow--plain {on ? 'is-on' : ''}" onclick={() => flip(p.id)}><span class="cq-check__box" aria-hidden="true"></span>{p.name}</button>
             {/each}
           </div>
           <p class="cq-hint">Tags are written so every ticked player reads them. Gexis Player reads its library through Lyrion.</p>
