@@ -98,7 +98,7 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 
 **ID:** `ph-design` · **Covers:** the screens of M1, M2, M6, M10, M11, M12, M14 and M18, and the Plugins settings
 
-**Complete on 15 December 2026,** started on 14 December 2026 on George's go-ahead. Criterion 1: the screens on the Claude Design canvas. Criterion 2: George approved the whole-app design, with review layout A ([0024](decisions/0024-whole-app-design-approved.md)); the files are in [design](../design/README.md). Criterion 3 is carried out from Phase 3 onwards.
+**Complete on 15 December 2026,** started on 14 December 2026 on George's go-ahead. Criterion 1: the screens on the Claude Design canvas. Criterion 2: George approved the whole-app design, with review layout A ([0024](decisions/0024-whole-app-design-approved.md)); the files are in [design](../design/README.md). Criterion 3 was met in Phase 3: every screen is built, and each part not yet wired is marked with the phase that wires it.
 
 **Acceptance (draft)**
 
@@ -112,7 +112,7 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 
 **ID:** `ph-foundations` · **Covers:** M1, M12, M14, M16
 
-**In progress since 15 December 2026,** on George's go-ahead. Part 1 covers criteria 1, 2 and 7, and builds the whole approved design with the parts not yet wired marked (Phase 2, criterion 3). Part 2 covers criterion 4; both were merged in #10. Part 3 covers criterion 3.
+**Complete on 15 December 2026,** started the same day on George's go-ahead. Criteria 1, 2 and 7, and the whole approved design built with the parts not yet wired marked (Phase 2, criterion 3): #10. Criterion 4: #11, merged into #10. Criterion 3: #12. Criterion 5: #13. Criterion 6: #14. Changing the password, the last screen part marked for this phase: #15. From #13 on, Claude merged ([0029](decisions/0029-claude-merges-and-carries-on.md)).
 
 **Acceptance (draft)**
 

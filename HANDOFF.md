@@ -6,7 +6,7 @@ As of 15 December 2026.
 
 - Planning finished in claude.ai chat on 13 December 2026. It covered the options reviewed, the [outcomes roadmap](ROADMAP.md), the scope decisions ([0001](docs/decisions/0001-public-open-source.md)–[0008](docs/decisions/0008-musicbrainz-mirror-later.md)) and the working agreement ([0009](docs/decisions/0009-roles-and-working-agreement.md)–[0013](docs/decisions/0013-roadmap-in-repo.md)).
 - The public repository [gcarstoiu/gexis-curator](https://github.com/gcarstoiu/gexis-curator) was created on 13 December 2026 with GitHub's GPL-3.0 licence file ([0010](docs/decisions/0010-repository-name-visibility-licence.md)). George merged the setup pull request [#1](https://github.com/gcarstoiu/gexis-curator/pull/1) on 13 December 2026.
-- There is no product code yet. Phase 0's scripts for the test sample are in `tools/sample`.
+- The service is in `src/gexis_curator` and its screens in `ui`; Phase 0's scripts for the test sample are in `tools/sample`.
 - George continues the discussion in Claude Code on R2D2. There, on 13 December 2026, he decided that go-aheads given in Claude Code count ([0009](docs/decisions/0009-roles-and-working-agreement.md)) and that the project is built and tested on R2D2, not C3PO ([0012](docs/decisions/0012-environment-r2d2.md)).
 
 ## Working on R2D2
@@ -19,7 +19,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 
 ## Next
 
-The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is in progress** since 15 December 2026, on George's go-ahead, on branch `phase-3/foundations`.
+The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is complete** (15 December 2026, pull requests #10 to #15). From #13 on, Claude merges and carries on, and George hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). **Phase 4 (`ph-health-report`) is next.**
 
 Phase 0's results, which Phase 1 builds on:
 
@@ -95,12 +95,12 @@ Phase 3 work: parts 1 and 2 were merged in #10 on 15 December 2026; part 3 is on
   - the change-password sheet: the current password first, then first start's rules and messages; changing it logs out every other browser, and this one stays logged in.
 - Part 5 was merged in #14, by Claude.
 - Part 6, pull request #15 on branch `phase-3/password`: the sheet for changing the password (Settings → Access), drawn on the canvas (version 49) and built. Nothing in the screens is marked `ph-foundations` any more.
-- Then the Phase 3 report.
+- The Phase 3 report went to George on 15 December 2026, with the calls above for him to confirm or reverse.
 - Not tested until the first release: publishing to GitHub's container registry from a `v*` tag. A new package there may start private; making it public can't be undone, so that is George's call at the first release.
 
 ## Waiting for George
 
-- Nothing within the phase ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). At Phase 3's end: the report, with every call Claude made in George's place, and connecting a real AcoustID account on the preview (part 3).
+- From the Phase 3 report: confirming or reversing Claude's calls (listed above), and connecting a real AcoustID account on the preview, the one step of part 3 only George can run. Work doesn't wait for these ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)).
 - Defaults for the settings inventory, asked one at a time when the settings details are designed: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
 
