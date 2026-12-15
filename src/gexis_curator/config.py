@@ -27,8 +27,21 @@ class Config:
     acoustid_app_key: str | None = None
 
 
+def _app_key(env: Mapping[str, str]) -> str | None:
+    key = env.get("CURATOR_ACOUSTID_APP_KEY", "").strip()
+    name = env.get("CURATOR_ACOUSTID_APP_KEY_FILE", "")
+    if not key and name:
+        try:
+            key = Path(name).read_text(encoding="ascii").strip()
+        except OSError, UnicodeDecodeError:
+            key = ""
+    return key or None
+
+
 def from_env(env: Mapping[str, str]) -> Config:
-    """Read CURATOR_PORT, CURATOR_CONFIG, CURATOR_UI and CURATOR_ACOUSTID_APP_KEY."""
+    """Read CURATOR_PORT, CURATOR_CONFIG, CURATOR_UI and the AcoustID application key:
+    CURATOR_ACOUSTID_APP_KEY, or else the file CURATOR_ACOUSTID_APP_KEY_FILE names,
+    which the image sets."""
     text = env.get("CURATOR_PORT", str(DEFAULT_PORT)).strip()
     try:
         port = int(text)
@@ -40,5 +53,5 @@ def from_env(env: Mapping[str, str]) -> Config:
         port=port,
         config_dir=Path(env.get("CURATOR_CONFIG", "/config")),
         ui_dir=Path(env.get("CURATOR_UI", str(_CHECKOUT_UI))),
-        acoustid_app_key=env.get("CURATOR_ACOUSTID_APP_KEY", "").strip() or None,
+        acoustid_app_key=_app_key(env),
     )
