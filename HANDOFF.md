@@ -77,7 +77,7 @@ Phase 3 work: parts 1 and 2 were merged in #10 on 15 December 2026; part 3 is on
 - Part 2 (criterion 4), pull request #11 on branch `phase-3/access`, merged by George into `phase-3/foundations` on 15 December 2026, so #10 now holds both parts: the password at first start and log in, as George decided on 15 December 2026: at least 15 characters ([0026](docs/decisions/0026-password-at-least-15-characters.md)), logged in until log out ([0027](docs/decisions/0027-login-lasts-until-log-out.md)), new passwords checked with Have I Been Pwned ([0028](docs/decisions/0028-new-passwords-checked-for-breaches.md)). He approved the refusal messages drawn on the canvas the same day; they are copied into `design/`.
   - The flows were checked end to end in headless Firefox, driven over WebDriver BiDi by `~/projects/scratch/curator-e2e/bidi.py` (script `access_flow.txt`): every message, the wait after five wrong passwords, log out, and log in again.
   - After a password is set, a reload during the rest of first start lands on Home. First start's other steps are wired with the phases that build them.
-- Part 3 (criterion 3), pull request #PR on branch `phase-3/keys`: keys for outside services and the User-Agent.
+- Part 3 (criterion 3), pull request #12 on branch `phase-3/keys`: keys for outside services and the User-Agent.
   - Keys live in the database's `keys` table (`keys.py`), never logged (a log filter scrubs them), never in a URL, shown to the screens only by their last four characters.
   - The AcoustID user key (`acoustid.py`): a pasted key is checked with `user/link_status`; connecting uses `user/request_link`, and the screens ask every 3 seconds until the user approves it on acoustid.org. Both were tried against AcoustID with the project's application key on 15 December 2026; approving needs an acoustid.org account, so George checks that part.
   - George approved the key sheet in Settings and first start's AcoustID step as drawn on 15 December 2026; they are copied into `design/`.
@@ -89,7 +89,7 @@ Phase 3 work: parts 1 and 2 were merged in #10 on 15 December 2026; part 3 is on
 
 ## Waiting for George
 
-- Checking and merging pull request #PR (Phase 3, part 3; preview at R2D2's address, port 8484), including connecting a real AcoustID account.
+- Checking and merging pull request #12 (Phase 3, part 3; preview at R2D2's address, port 8484), including connecting a real AcoustID account.
 - Resolving the six whole-app comments on the canvas, or sending them to Claude to resolve: they were applied, but aren't sent to Claude, so Claude can't close them.
 - Defaults for the settings inventory, asked one at a time when the settings details are designed: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
