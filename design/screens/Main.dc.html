@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Review queue</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/fonts.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/colors.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/typography.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/metrics.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/motion.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/elevation.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/patterns.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/fonts-brand.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/brand.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/patterns-brand.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="cq-app" style="font-family: var(--font-ui); color: var(--ink);">
+
+  <div class="cq-mockbar" aria-label="Mock-up cases">
+    <span class="cq-mockbar__label">Mock-up only · cases</span>
+    <sc-for list="{{ chips }}" as="chip" hint-placeholder-count="8">
+      <button type="button" class="cq-mockchip {{ chip.cls }}" onClick="{{ chip.go }}">{{ chip.label }}</button>
+    </sc-for>
+  </div>
+
+  <sc-if value="{{ standalone }}" hint-placeholder-val="{{ true }}">
+  <header class="cq-top">
+    <div class="cq-brand">gexis <span>curator</span></div>
+    <nav class="cq-nav" aria-label="Sections">
+      <button type="button" onClick="{{ soon }}">Health</button>
+      <button type="button" class="is-on" aria-current="page">Review <span class="{{ countCls }}">{{ waitingCount }}</span></button>
+      <button type="button" onClick="{{ soon }}">Jobs</button>
+      <button type="button" onClick="{{ soon }}">Settings</button>
+      <button type="button" onClick="{{ soon }}">Plugins</button>
+    </nav>
+  </header>
+  </sc-if>
+
+  <sc-if value="{{ busyBanner }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-banner" role="status">
+      <span class="cq-dot" aria-hidden="true"></span>
+      <span><strong>MusicBrainz is busy.</strong> It refused 2271 requests in the last hour. Matching slows down until it recovers; albums it couldn't answer are retried in the next pass.</span>
+    </div>
+  </sc-if>
+
+  <main class="cq-main">
+
+    <sc-if value="{{ showEmpty }}" hint-placeholder-val="{{ false }}">
+      <div class="cq-empty">
+        <h1 class="cq-h1">Nothing waiting for review</h1>
+        <p class="cq-sub">Every album from the last scan was matched or is in the preview.</p>
+        <p class="cq-mono cq-quiet" style="margin: 0;">Last scan · 14 December · 76 albums</p>
+        <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ soon }}">Open the preview</button>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ showA }}" hint-placeholder-val="{{ true }}">
+      <div class="cq-split {{ viewCls }}">
+        <section class="cq-queue" aria-label="Waiting for review">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ waitingCount }}">Waiting for review</x-import>
+          <sc-for list="{{ queue }}" as="item" hint-placeholder-count="6">
+            <button type="button" class="cq-qrow {{ item.cls }}" onClick="{{ item.open }}">
+              <x-import component-from-global-scope="DesignSystem_0d24b8.Artwork" src="{{ nothing }}" note="{{ nothing }}" size="{{ s48 }}" radius="var(--r-sm)" lift="{{ no }}"></x-import>
+              <span style="display: flex; flex-direction: column; gap: 4px; min-width: 0;">
+                <span class="cq-qrow__title">{{ item.title }}</span>
+                <span class="cq-qrow__meta">{{ item.artist }}</span>
+                <span class="cq-chip {{ item.whyCls }}" style="align-self: flex-start;">{{ item.why }}</span>
+              </span>
+            </button>
+          </sc-for>
+        </section>
+        <section class="cq-detailwrap cq-stack">
+          <button type="button" class="cq-btn cq-btn--ghost cq-back" style="align-self: flex-start;" onClick="{{ toList }}">‹ All waiting · {{ waitingCount }}</button>
+          <dc-import name="AlbumDetail" view="{{ cur }}" hint-size="100%,900px"></dc-import>
+          <div class="cq-actions">
+            <sc-for list="{{ actions }}" as="act" hint-placeholder-count="3">
+              <button type="button" class="cq-btn {{ act.cls }}" onClick="{{ act.go }}">{{ act.label }}</button>
+            </sc-for>
+          </div>
+        </section>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ showB }}" hint-placeholder-val="{{ false }}">
+      <div class="cq-focus cq-stack">
+        <div class="cq-stepper">
+          <span class="cq-mono cq-quiet">Album {{ position }} of {{ waitingCount }} waiting</span>
+          <div class="cq-row">
+            <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ prev }}">‹ Previous</button>
+            <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ next }}">Next ›</button>
+          </div>
+        </div>
+        <dc-import name="AlbumDetail" view="{{ cur }}" hint-size="100%,900px"></dc-import>
+        <div class="cq-dock">
+          <div class="cq-actions">
+            <sc-for list="{{ actions }}" as="act" hint-placeholder-count="3">
+              <button type="button" class="cq-btn {{ act.cls }}" onClick="{{ act.go }}">{{ act.label }}</button>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ showC }}" hint-placeholder-val="{{ false }}">
+      <div class="cq-stack">
+        <div class="cq-row" style="justify-content: space-between;">
+          <h1 class="cq-h1">Waiting for review</h1>
+          <span class="cq-mono cq-quiet">{{ waitingCount }} albums</span>
+        </div>
+        <div class="cq-tablebox">
+          <table class="cq-t cq-albumtable">
+            <thead>
+              <tr>
+                <th scope="col" style="width: 30%;">Album</th>
+                <th scope="col" style="width: 8%;">Files</th>
+                <th scope="col" style="width: 20%;">Best fit</th>
+                <th scope="col" style="width: 10%;">Distance</th>
+                <th scope="col" style="width: 12%;">Fingerprints</th>
+                <th scope="col" style="width: 20%;">Why it waits</th>
+              </tr>
+            </thead>
+            <tbody>
+              <sc-for list="{{ queue }}" as="item" hint-placeholder-count="6">
+                <tr>
+                  <th scope="row" style="text-align: left; font-weight: 400; padding: 10px 12px; border-bottom: 1px solid var(--line);"><button type="button" class="cq-linkbtn" onClick="{{ item.open }}">{{ item.title }}</button><span class="cq-small">{{ item.artist }}</span></th>
+                  <td><span class="cq-mono">{{ item.nfiles }}</span></td>
+                  <td>{{ item.best }}<span class="cq-small">{{ item.bestMeta }}</span></td>
+                  <td><span class="cq-mono">{{ item.dist }}</span></td>
+                  <td><span class="cq-mono">{{ item.fp }}</span></td>
+                  <td><span class="cq-chip {{ item.whyCls }}">{{ item.why }}</span></td>
+                </tr>
+              </sc-for>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <sc-if value="{{ sheetOpen }}" hint-placeholder-val="{{ false }}">
+        <button type="button" class="cq-scrim" aria-label="Close the album" onClick="{{ closeSheet }}"></button>
+        <aside class="cq-sheet" aria-label="Album">
+          <div class="cq-stack">
+            <div class="cq-row" style="justify-content: space-between;">
+              <span class="cq-mono cq-quiet">Album {{ position }} of {{ waitingCount }}</span>
+              <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ closeSheet }}">Close</button>
+            </div>
+            <dc-import name="AlbumDetail" view="{{ cur }}" hint-size="100%,900px"></dc-import>
+            <div class="cq-actions">
+              <sc-for list="{{ actions }}" as="act" hint-placeholder-count="3">
+                <button type="button" class="cq-btn {{ act.cls }}" onClick="{{ act.go }}">{{ act.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+        </aside>
+      </sc-if>
+    </sc-if>
+  </main>
+
+  <sc-if value="{{ modalOpen }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Cancel" onClick="{{ closeModal }}"></button>
+    <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="pl-title">
+      <h2 class="cq-h2" id="pl-title">Match to a MusicBrainz release</h2>
+      <p class="cq-sub" style="margin: 0;">Paste the address of a release page. It is looked up and shown as a candidate, with the same checks as the others.</p>
+      <label class="cq-label" for="pl-input">Release address</label>
+      <input id="pl-input" class="cq-input" type="url" placeholder="https://musicbrainz.org/release/…">
+      <div class="cq-actions" style="justify-content: flex-end;">
+        <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeModal }}">Cancel</button>
+        <button type="button" class="cq-btn cq-btn--primary" onClick="{{ lookUp }}">Look up</button>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ toastOn }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-toast" role="status">{{ toast }}</div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"embedded":{"editor":"boolean","default":false},"layout":{"editor":"enum","options":["split","focus","table"],"default":"split"},"startView":{"editor":"enum","options":["detail","list"],"default":"detail"},"sheetOpen":{"editor":"boolean","default":false},"$preview":{"width":1280,"height":1560}}'>
+const R = (n, tag, pos, title, len, rel, fp) => ({ n, tag, pos, title, len, rel, fp: fp || 'match' });
+const SPRING = 'Concerto no. 1 in E major, op. 8, RV 269, “La primavera”: ';
+const SUMMER = 'Concerto no. 2 in G minor, op. 8, RV 315, “L’estate”: ';
+const AUTUMN = 'Concerto no. 3 in F major, op. 8, RV 293, “L’autunno”: ';
+const WINTER = 'Concerto no. 4 in F minor, op. 8, RV 297, “L’inverno”: ';
+const KM = [['Winding Road', '2:26'], ['Age of Feminine', '4:25'], ['Story of Me', '4:54'], ['Yesterday', '2:59'], ['Raja', '3:23'], ['Please Remember', '4:12'], ['Hawk', '1:06'], ['Internal Trouble', '5:59'], ['Marchin', '0:48'], ['Struggle', '4:34'], ['412', '1:08']];
+const VIV = ['Spring Mvt 1 Allegro', 'Spring Mvt 2 Largo', 'Spring Mvt 3 Allegro pastorale', 'Summer Mvt 1 Allegro non molto', 'Summer Mvt 2 Adagio', 'Summer Mvt 3 Presto', 'Autumn Mvt 1 Allegro', 'Autumn Mvt 2 Adagio molto', 'Autumn Mvt 3 Allegro', 'Winter Mvt 1 Allegro non molto', 'Winter Mvt 2 Largo', 'Winter Mvt 3 Allegro'];
+const VLEN = ['3:35', '2:52', '4:14', '5:02', '1:48', '2:39', '5:04', '2:33', '3:21', '3:29', '2:12', '3:28'];
+const VREL = ['3:35', '2:51', '4:14', '5:02', '1:47', '2:38', '5:04', '2:32', '3:21', '3:28', '2:12', '3:27'];
+const VSHORT = ['Spring: I. Allegro', 'Spring: II. Largo', 'Spring: III. Allegro', 'Summer: I. Allegro non molto', 'Summer: II. Adagio', 'Summer: III. Presto', 'Autumn: I. Allegro', 'Autumn: II. Adagio molto', 'Autumn: III. Allegro', 'Winter: I. Allegro non molto', 'Winter: II. Largo', 'Winter: III. Allegro'];
+const VLONG = [SPRING + 'I. Allegro', SPRING + 'II. Largo', SPRING + 'III. Allegro', SUMMER + 'I. Allegro non molto', SUMMER + 'II. Adagio', SUMMER + 'III. Presto', AUTUMN + 'I. Allegro', AUTUMN + 'II. Adagio molto', AUTUMN + 'III. Allegro', WINTER + 'I. Allegro non molto', WINTER + 'II. Largo', WINTER + 'III. Allegro'];
+const VARTIST = 'Antonio Vivaldi; John Harrison, Wichita State University Chamber Players, Robert Turizziani';
+
+const ALBUMS = [
+  { id: 'kellee', artist: 'Kellee Maize', title: 'Age of Feminine', nfiles: 11, fmt: 'MP3', why: 'Two editions within 0.002', warn: true,
+    note: 'The 2014 edition is a little closer by distance, but it has the same recordings in another order: taking it would renumber 8 files. Fingerprints put every file at its own number on the 2007 release. Seven title tags name another track of the album; the fingerprints, not the tags, decide which recording each file holds.',
+    cands: [
+      { id: '721b133a', title: 'Age of Feminine', artist: 'Kellee Maize', date: '2014-07-27', country: 'Worldwide', tracks: 11, dist: 0.1462, diffs: ['track titles or lengths', 'year'],
+        rows: [R(1, 'Winding Road', 4, 'Winding Road', '2:26', '2:26'), R(2, 'Age of Feminine', 2, 'Age of Feminine', '4:25', '4:25'), R(3, 'Story of Me', 3, 'Story of Me', '4:54', '4:54'), R(4, 'Yesterday', 5, 'Raja', '2:59', '2:59'), R(5, 'Raja', 1, 'Yesterday', '3:23', '3:23'), R(6, 'Please Remember', 6, 'Struggle', '4:12', '4:12'), R(7, 'Hawk', 11, 'Please Remember', '1:06', '1:06'), R(8, 'Internal Trouble', 7, 'Hawk', '5:59', '5:59'), R(9, 'Marchin', 8, 'Internal Trouble', '0:48', '0:48'), R(10, 'Struggle', 9, 'Marchin’', '4:34', '4:34'), R(11, '412', 10, 'Four One Two (412)', '1:08', '1:08')] },
+      { id: 'a1aa577f', title: 'Age of Feminine', artist: 'Kellee Maize', date: '2007-06-29', country: 'United States', tracks: 11, dist: 0.1473, diffs: ['track titles or lengths', 'year'],
+        rows: ['Winding Road', 'Age of Feminine', 'Story of Me', 'Raja', 'Yesterday', 'Struggle', 'Please Remember', 'Hawk', 'Internal Trouble', 'Marchin', '412'].map((t, i) => R(i + 1, KM[i][0], i + 1, t, KM[i][1], KM[i][1])) },
+      { id: '75db6b44', title: 'Owl Time', artist: 'Kellee Maize', date: '2012-12-18', country: 'Worldwide', tracks: 11, dist: 0.431, diffs: ['album title', 'track titles or lengths'], rows: [] }
+    ] },
+  { id: 'geom', artist: 'Lalo', title: '.geom', nfiles: 5, fmt: 'MP3', why: 'Tags disagree with fingerprints', warn: true,
+    note: 'Files 03 and 04 hold each other’s audio: their tags and names say LFNoise0 and BrownNoise, their fingerprints and lengths say the reverse. Applying this match moves them to the right track numbers.',
+    files: ['01.mp3', '02.mp3', '03.mp3', '04.mp3', '05.mp3'],
+    cands: [
+      { id: '45375198', title: '.geom', artist: 'Lalo', date: '2008-09-10', country: 'Worldwide', tracks: 5, dist: 0.0495, diffs: ['track titles or lengths'],
+        rows: [R(1, 'Crackle.ar', 1, 'Crackle', '7:14', '7:13'), R(2, 'Dust.ar', 2, 'Dusrt', '3:38', '3:37'), R(3, 'LFNoise0.ar', 4, 'BrownNoise', '3:49', '3:48'), R(4, 'BrownNoise.ar', 3, 'LFNoise0', '3:39', '3:38'), R(5, 'LFCLipNoise.ar', 5, 'LFClipNoise', '5:20', '5:19')] },
+      { id: '0f7bf595', title: 'Geom', artist: 'Lalo', date: '2015-10-28', country: 'Worldwide', tracks: 5, dist: 0.4648, diffs: ['album title', 'track titles or lengths'], rows: [] }
+    ] },
+  { id: 'hydra', artist: 'Hydra feat. Stereorent', title: 'Improvisions', nfiles: 6, fmt: 'MP3', why: 'Every title tag reads tmp', warn: false,
+    note: 'The files carry no artist or album tag, and every title tag reads “tmp”. The file names and the fingerprints agree with this release.',
+    files: ['hr090_improvisions_01_on.mp3', 'hr090_improvisions_02_ion.mp3', 'hr090_improvisions_03_sion.mp3', 'hr090_improvisions_04_visions.mp3', 'hr090_improvisions_05_provisions.mp3', 'hr090_improvisions_06_improvisions.mp3'],
+    cands: [
+      { id: 'c96cf646', title: 'Improvisions', artist: 'Hydra feat. Stereorent', date: '2016', country: 'Worldwide', tracks: 6, dist: 0.55, diffs: ['artist', 'album title', 'track titles'],
+        rows: [['On', '3:27'], ['Ion', '2:55'], ['Sion', '3:24'], ['Visions', '3:11'], ['Provisions', '3:47'], ['Improvisions', '15:38']].map((t, i) => R(i + 1, 'tmp', i + 1, t[0], t[1], t[1])) },
+      { id: '2137b946', title: 'Electroclash Compilation', artist: 'Various Artists', date: '2004-03-15', country: 'Germany', tracks: 6, dist: 0.6661, diffs: ['artist', 'album title', 'track titles or lengths'], rows: [] }
+    ] },
+  { id: 'electro', artist: 'Electro Outlet', title: 'Urban Life', nfiles: 4, fmt: 'MP3', why: 'No tags', warn: false,
+    note: 'The files have no tags at all. The match comes from the fingerprints, the file names and the lengths.',
+    files: ['1- Electro Outlet - Urban Life (original version).mp3', '2- Electro Outlet - Urban Life (Gameboy version by Neotericz).mp3', '3- Electro Outlet - Urban Life (01b vocal remix).mp3', '4- Electro Outlet - Obsolete life.mp3'],
+    cands: [
+      { id: '4b9bf0be', title: 'Urban Life', artist: 'Electro Outlet', date: '2021-01-12', country: 'Worldwide', tracks: 4, dist: 0.5893, diffs: ['artist', 'album title', 'track titles'],
+        rows: [R(null, '', 1, 'Urban Life (original version)', '4:14', '4:14'), R(null, '', 2, 'Urban Life (Gameboy version by Neotericz)', '3:29', '3:29'), R(null, '', 3, 'Urban Life (01b vocal remix)', '5:28', '5:28'), R(null, '', 4, 'Obsolete Life', '3:27', '3:27')] }
+    ] },
+  { id: 'vivaldi', artist: VARTIST, title: 'Vivaldi: The Four Seasons', nfiles: 12, fmt: 'MP3', why: 'Two releases, same recordings', warn: false,
+    note: 'Both releases hold the same twelve recordings in the same order, so either is right. They differ in titles: the 2011 release spells out each concerto in full.',
+    files: VIV.map((t, i) => 'John_Harrison_with_the_Wichita_State_University_Chamber_Players_-_' + String(i + 1).padStart(2, '0') + '_-_' + t.replace(/ /g, '_') + '.mp3'),
+    cands: [
+      { id: '502b3ce8', title: 'The Four Seasons', artist: VARTIST, date: '2000-02-06', country: 'Worldwide', tracks: 12, dist: 0.1329, diffs: ['artist', 'album title', 'year', 'track titles'], rows: VIV.map((t, i) => R(i + 1, t, i + 1, VSHORT[i], VLEN[i], VREL[i])) },
+      { id: '19e2190e', title: 'Vivaldi: The Four Seasons', artist: VARTIST, date: '2011-11-03', country: 'Worldwide', tracks: 12, dist: 0.2783, diffs: ['year', 'track titles'], rows: VIV.map((t, i) => R(i + 1, t, i + 1, VLONG[i], VLEN[i], VREL[i])) }
+    ] },
+  { id: 'fahy', artist: 'Tom Fahy', title: '5 Minutes to Midnight', nfiles: 10, fmt: 'MP3', why: 'MusicBrainz busy · retry pending', warn: true, busy: true,
+    note: 'Not matched yet. MusicBrainz refused all 280 requests for this album as busy, so there are no candidates to compare. It is retried in the next pass, or now.',
+    cands: [] }
+];
+
+const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+const same = (a, b) => { const x = norm(a), y = norm(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+
+function judge(album, c) {
+  const fpOn = c.rows.filter((r) => r.fp === 'match').length;
+  const moved = c.rows.filter((r) => r.n != null && r.pos !== r.n).length;
+  return { fpOn, moved };
+}
+function bestIndex(album) {
+  let best = -1, key = null;
+  album.cands.forEach((c, i) => {
+    const j = judge(album, c);
+    const k = [j.fpOn, -j.moved, -c.dist];
+    if (best < 0 || k[0] > key[0] || (k[0] === key[0] && (k[1] > key[1] || (k[1] === key[1] && k[2] > key[2])))) { best = i; key = k; }
+  });
+  return best;
+}
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sel: 'kellee', pick: {}, view: props.startView || 'detail', sheet: props.sheetOpen ?? false, modal: false, toast: '', done: [], banner: false, empty: false };
+  }
+  say(text) {
+    this.setState({ toast: text });
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.setState({ toast: '' }), 2800);
+  }
+  waiting() { return this.state.empty ? [] : ALBUMS.filter((a) => !this.state.done.includes(a.id)); }
+  go(id, cand) {
+    const pick = { ...this.state.pick };
+    if (cand != null) pick[id] = cand;
+    this.setState({ sel: id, pick, view: 'detail', sheet: true, empty: false });
+  }
+  finish(message) {
+    const list = this.waiting();
+    const i = list.findIndex((a) => a.id === this.state.sel);
+    const rest = list.filter((a) => a.id !== this.state.sel);
+    const nextAlbum = rest[Math.min(i, rest.length - 1)];
+    this.setState({ done: [...this.state.done, this.state.sel], sel: nextAlbum ? nextAlbum.id : this.state.sel, sheet: false, view: this.state.view });
+    this.say(message);
+  }
+  step(delta) {
+    const list = this.waiting();
+    const i = list.findIndex((a) => a.id === this.state.sel);
+    const n = list[(i + delta + list.length) % list.length];
+    if (n) this.setState({ sel: n.id });
+  }
+  renderVals() {
+    const layout = this.props.layout || 'split';
+    const list = this.waiting();
+    const album = list.find((a) => a.id === this.state.sel) || list[0] || ALBUMS[0];
+    const best = bestIndex(album);
+    const ci = this.state.pick[album.id] ?? best;
+    const cand = album.cands[ci];
+    const cards = album.cands.map((c, i) => {
+      const j = judge(album, c);
+      return {
+        title: c.title, artist: c.artist, meta: c.date + ' · ' + c.country + ' · ' + c.tracks + ' tracks', dist: c.dist.toFixed(3),
+        fp: c.rows.length ? j.fpOn + ' of ' + album.nfiles + ' files' : '0 of ' + album.nfiles + ' files',
+        order: !c.rows.length ? 'not compared' : (j.moved === 0 ? 'same as the files' : j.moved + ' files renumbered'),
+        orderCls: c.rows.length && j.moved > 0 ? 'cq-warn' : '',
+        diffs: c.diffs.join(', '), best: i === best, cls: i === ci ? 'is-sel' : '', pick: () => this.setState({ pick: { ...this.state.pick, [album.id]: i } })
+      };
+    });
+    const rows = cand ? cand.rows.map((r, i) => {
+      const file = album.files ? album.files[i] : String(r.n).padStart(2, '0') + ' · ' + r.tag;
+      const tagSays = r.tag && r.tag !== 'tmp' && !same(r.tag, r.title) ? 'tag says ' + r.tag : (r.tag === 'tmp' ? 'tag says tmp' : (r.tag ? '' : 'no tag'));
+      return {
+        pos: String(r.pos), file, title: r.title, tagSays, tagCls: tagSays && tagSays !== 'no tag' ? 'cq-warn' : 'cq-quiet',
+        moved: r.n != null && r.pos !== r.n ? 'was ' + r.n : '', len: r.len, rel: r.rel,
+        fp: r.fp === 'match' ? 'matches' : 'no match', fpCls: r.fp === 'match' ? 'cq-ok' : 'cq-quiet'
+      };
+    }) : [];
+    const view = {
+      title: album.title, artist: album.artist, meta: album.nfiles + ' files · ' + album.fmt, why: album.why, whyCls: album.warn ? 'cq-chip--warn' : '',
+      note: album.note, busy: !!album.busy, hasCands: album.cands.length > 0, candCount: album.cands.length, cards,
+      hasRows: rows.length > 0, noRows: !!cand && rows.length === 0, rows,
+      chosen: cand ? cand.title + ' · ' + cand.date + ' · ' + cand.country : '',
+      retry: () => this.say('Retrying 5 Minutes to Midnight now')
+    };
+    const actions = album.busy
+      ? [{ label: 'Retry now', cls: 'cq-btn--primary', go: () => this.say('Retrying ' + album.title + ' now') }, { label: 'Skip', cls: 'cq-btn--ghost', go: () => this.finish('Skipped · asked again after the next scan') }]
+      : [{ label: 'Use this release', cls: 'cq-btn--primary', go: () => this.finish('Sent to the preview · ' + album.title + ', ' + (cand ? cand.date.slice(0, 4) : '')) },
+         { label: 'Paste a MusicBrainz link', cls: 'cq-btn--quiet', go: () => this.setState({ modal: true }) },
+         { label: 'Skip', cls: 'cq-btn--ghost', go: () => this.finish('Skipped · asked again after the next scan') }];
+    const queue = list.map((a) => {
+      const b = a.cands[bestIndex(a)];
+      const j = b ? judge(a, b) : null;
+      return {
+        title: a.title, artist: a.artist, why: a.why, whyCls: a.warn ? 'cq-chip--warn' : '', nfiles: String(a.nfiles),
+        best: b ? b.title : 'none yet', bestMeta: b ? b.date.slice(0, 4) + ' · ' + b.country : 'MusicBrainz busy',
+        dist: b ? b.dist.toFixed(3) : '–', fp: j ? j.fpOn + ' of ' + a.nfiles : '–',
+        cls: a.id === album.id ? 'is-sel' : '', open: () => this.go(a.id)
+      };
+    });
+    const chipDefs = [
+      ['Close editions', () => this.go('kellee', null), this.state.sel === 'kellee'],
+      ['Swapped files', () => this.go('geom', null), this.state.sel === 'geom'],
+      ['Placeholder tags', () => this.go('hydra', null), this.state.sel === 'hydra'],
+      ['No tags', () => this.go('electro', null), this.state.sel === 'electro'],
+      ['Long names', () => this.go('vivaldi', 1), this.state.sel === 'vivaldi'],
+      ['No candidates yet', () => this.go('fahy', null), this.state.sel === 'fahy'],
+      ['Busy banner', () => this.setState({ banner: !this.state.banner }), this.state.banner],
+      ['Empty queue', () => this.setState({ empty: !this.state.empty }), this.state.empty],
+      ['Reset', () => this.setState({ sel: 'kellee', pick: {}, done: [], banner: false, empty: false, modal: false, view: this.props.startView || 'detail', sheet: this.props.sheetOpen ?? false }), false]
+    ];
+    const chips = chipDefs.map(([label, go, on]) => ({ label, go, cls: on ? 'is-on' : '' }));
+    const empty = list.length === 0;
+    return {
+      chips, queue, cur: view, actions,
+      waitingCount: list.length, countCls: list.length ? 'cq-count' : 'cq-count cq-count--quiet',
+      position: Math.max(1, list.findIndex((a) => a.id === album.id) + 1),
+      showEmpty: empty, showA: !empty && layout === 'split', showB: !empty && layout === 'focus', showC: !empty && layout === 'table',
+      viewCls: this.state.view === 'list' ? 'v-list' : 'v-detail', sheetOpen: this.state.sheet,
+      busyBanner: this.state.banner, modalOpen: this.state.modal, toastOn: !!this.state.toast, toast: this.state.toast,
+      toList: () => this.setState({ view: 'list' }), prev: () => this.step(-1), next: () => this.step(1),
+      closeSheet: () => this.setState({ sheet: false }), closeModal: () => this.setState({ modal: false }),
+      lookUp: () => { this.setState({ modal: false }); this.say('Looked up · shown as a candidate when the release is found'); },
+      soon: () => this.say('This screen is designed in a later step of Phase 2'),
+      standalone: !this.props.embedded, nothing: null, no: false, s48: 48
+    };
+  }
+}
+</script>
+</body>
+</html>

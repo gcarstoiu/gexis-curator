@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Preview</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="cq-app cq-page" style="font-family: var(--font-ui); color: var(--ink);">
+
+  <sc-if value="{{ isList }}" hint-placeholder-val="{{ true }}">
+    <div class="cq-pagehead">
+      <div>
+        <h1 class="cq-h1">Preview</h1>
+        <p class="cq-sub">{{ headSub }}</p>
+      </div>
+      <sc-if value="{{ canApply }}" hint-placeholder-val="{{ true }}">
+        <button type="button" class="cq-btn cq-btn--primary" onClick="{{ applyAll }}">{{ applyLabel }}</button>
+      </sc-if>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ noneLeft }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-empty">
+      <h2 class="cq-h2">Nothing in the preview</h2>
+      <p class="cq-sub">Every change was written, and the undo record keeps what each file had before.</p>
+      <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ toJobs }}">See the job report</button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ showList }}" hint-placeholder-val="{{ true }}">
+    <div class="cq-stack" style="gap: 14px;">
+      <div class="cq-row" style="justify-content: space-between;">
+        <div class="cq-seg" role="tablist" aria-label="Order">
+          <sc-for list="{{ sorts }}" as="s" hint-placeholder-count="2">
+            <button type="button" role="tab" class="{{ s.cls }}" onClick="{{ s.go }}">{{ s.label }}</button>
+          </sc-for>
+        </div>
+        <p class="cq-hint">Distance 0 is a perfect match. Every album here is below 0.04, sure enough to be chosen without asking.</p>
+      </div>
+
+      <div class="cq-plist" role="list" aria-label="Albums in the preview">
+        <div class="cq-prow cq-prow--head">
+          <button type="button" role="checkbox" aria-checked="{{ allAria }}" aria-label="Tick every album" class="cq-check {{ allCls }}" onClick="{{ flipAll }}"><span class="cq-check__box" aria-hidden="true"></span></button>
+          <div class="cq-prow__open cq-prow__labels">
+            <span>{{ headLabel }}</span>
+            <span class="cq-prow__fact">Files</span>
+            <span class="cq-prow__fact">Distance</span>
+            <span class="cq-prow__fact">Fingerprints</span>
+            <span></span>
+          </div>
+        </div>
+        <sc-for list="{{ rows }}" as="a" hint-placeholder-count="12">
+          <div class="cq-prow {{ a.rowCls }}" role="listitem">
+            <button type="button" role="checkbox" aria-checked="{{ a.aria }}" aria-label="{{ a.checkLabel }}" class="cq-check {{ a.checkCls }}" onClick="{{ a.flip }}"><span class="cq-check__box" aria-hidden="true"></span></button>
+            <button type="button" class="cq-prow__open" onClick="{{ a.open }}">
+              <span class="cq-prow__main">
+                <span class="cq-qrow__title">{{ a.title }}</span>
+                <span class="cq-qrow__meta">{{ a.artist }}</span>
+                <span class="cq-prow__sub">{{ a.sub }}</span>
+              </span>
+              <span class="cq-prow__fact cq-mono">{{ a.files }}</span>
+              <span class="cq-prow__fact cq-mono">{{ a.dist }}</span>
+              <span class="cq-prow__fact">{{ a.fp }}</span>
+              <span class="cq-quiet" aria-hidden="true">›</span>
+            </button>
+          </div>
+        </sc-for>
+      </div>
+      <sc-if value="{{ hasMore }}" hint-placeholder-val="{{ true }}">
+        <button type="button" class="cq-btn cq-btn--quiet" style="align-self: center;" onClick="{{ showAll }}">{{ moreLabel }}</button>
+      </sc-if>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ isAlbum }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-stack">
+      <button type="button" class="cq-btn cq-btn--ghost" style="align-self: flex-start; margin-left: -12px;" onClick="{{ toList }}">‹ All albums in the preview · {{ total }}</button>
+      <div class="cq-pagehead">
+        <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0;">
+          <span class="cq-mono cq-quiet" style="font-size: 14px;">{{ cur.how }}</span>
+          <h1 class="cq-h1" style="overflow-wrap: anywhere;">{{ cur.title }}</h1>
+          <p class="cq-sub" style="margin: 0;">{{ cur.artist }}{{ cur.release }}</p>
+        </div>
+        <button type="button" role="checkbox" aria-checked="{{ cur.aria }}" class="cq-checkrow {{ cur.checkCls }}" onClick="{{ cur.flip }}"><span class="cq-check__box" aria-hidden="true"></span>Ticked for Apply all</button>
+      </div>
+
+      <sc-if value="{{ cur.drawn }}" hint-placeholder-val="{{ true }}">
+        <div class="cq-stack">
+          <div class="cq-seg" role="tablist" aria-label="Changes" style="align-self: flex-start;">
+            <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3">
+              <button type="button" role="tab" class="{{ t.cls }}" onClick="{{ t.go }}">{{ t.label }}</button>
+            </sc-for>
+          </div>
+
+          <sc-if value="{{ show.tags }}" hint-placeholder-val="{{ true }}">
+            <div class="cq-tablebox">
+              <table class="cq-t">
+                <thead>
+                  <tr>
+                    <th scope="col" style="width: 14%;">Where</th>
+                    <th scope="col" style="width: 22%;">Tag</th>
+                    <th scope="col" style="width: 32%;">Now</th>
+                    <th scope="col" style="width: 32%;">After</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <sc-for list="{{ cur.tags }}" as="r" hint-placeholder-count="6">
+                    <tr>
+                      <td><span class="cq-mono">{{ r.where }}</span></td>
+                      <td>{{ r.field }}</td>
+                      <td><span class="{{ r.nowCls }}">{{ r.now }}</span></td>
+                      <td><span class="{{ r.afterCls }}">{{ r.after }}</span><span class="cq-small cq-warn">{{ r.flag }}</span></td>
+                    </tr>
+                  </sc-for>
+                </tbody>
+              </table>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ show.art }}" hint-placeholder-val="{{ false }}">
+            <div class="cq-grid2">
+              <div class="cq-card">
+                <span class="gx-label">Now</span>
+                <x-import component-from-global-scope="DesignSystem_0d24b8.Artwork" src="{{ nothing }}" note="{{ cur.artNowNote }}" size="{{ s220 }}" radius="var(--r-xl)" lift="{{ no }}"></x-import>
+                <p class="cq-hint">{{ cur.artNow }}</p>
+              </div>
+              <div class="cq-card">
+                <span class="gx-label">After</span>
+                <x-import component-from-global-scope="DesignSystem_0d24b8.Artwork" src="{{ nothing }}" note="front cover" size="{{ s220 }}" radius="var(--r-xl)" lift="{{ no }}"></x-import>
+                <p class="cq-hint">{{ cur.artAfter }}</p>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ show.files }}" hint-placeholder-val="{{ false }}">
+            <div class="cq-card" style="gap: 10px;">
+              <span class="cq-hint">Folder <span class="cq-path cq-before">{{ cur.folder }}</span> becomes <span class="cq-path cq-after">{{ cur.newFolder }}</span></span>
+              <div class="cq-list">
+                <sc-for list="{{ cur.files }}" as="f" hint-placeholder-count="4">
+                  <div class="cq-li">
+                    <span class="cq-path cq-before" style="flex: 1 1 260px;">{{ f.now }}</span>
+                    <span class="cq-quiet" aria-hidden="true">→</span>
+                    <span class="cq-path cq-after" style="flex: 1 1 260px;">{{ f.after }}</span>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+          </sc-if>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ cur.notDrawn }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-card cq-mocknote">
+          <span class="cq-mockbar__label">Mock-up only</span>
+          <p style="margin: 0; color: var(--ink-body);">The changes are drawn for three albums only. Open one of them to see the tags, artwork and file names an album gets.</p>
+          <div class="cq-actions">
+            <sc-for list="{{ drawnLinks }}" as="d" hint-placeholder-count="3">
+              <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ d.go }}">{{ d.label }}</button>
+            </sc-for>
+          </div>
+        </div>
+      </sc-if>
+
+      <p class="cq-hint">Before any file is written, the undo record keeps every tag it had, its cover and its name. Files are written to a copy and swapped in.</p>
+      <div class="cq-actions">
+        <button type="button" class="cq-btn cq-btn--primary" onClick="{{ applyOne }}">Apply this album</button>
+        <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ backToReview }}">Choose another release</button>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"$preview":{"width":1280,"height":1500}}'>
+// The 54 albums the Phase 0 run put below 0.04 without the data_source penalty:
+// [title, artist, files, distance, files whose fingerprint agrees]. Real figures.
+const SURE = [["Galaxy Sleep","AAGSF",7,0.0014,7],["Fake Plastic World","Avastar",4,0.0,4],["Adjusted For Low Noise Tape","Bluebridge Quartet",4,0.0055,4],["Directionless","Broke For Free",6,0.0,6],["Apocrypha","Bruce H. McCosar",12,0.0,12],["Original","CWF",6,0.002,6],["Nein Absolut Nicht","Doc",10,0.0,10],["Making Waves at the Drowning Pond","fdama",12,0.0183,12],["King of Verlieren","Florian Filsinger",10,0.0129,10],["Musictrade Field Recordings, Volume II: From Borneo 2009","Frags",17,0.0264,17],["Broadway","Gosprom",6,0.0,6],["One Minute Drone","Grove of Whispers",60,0.002,60],["Hellfire EBM","Hatemagick",4,0.0,4],["Le Carrot","Hua!",8,0.0002,8],["The Forgotten Man","I Kong",18,0.0,18],["INM.IN","INM.IN",4,0.0,4],["Almighty","Joanne Gabriel",10,0.0013,10],["A Basement Of Broken Dreams","John Holowach",15,0.0,10],["The Shade from Our Trees","Josh Woodward",12,0.0,12],["The Jade Furnace I","Kevin M. Krebs",20,0.0227,20],["Tulkoon omanlaisensa","Kotinäky",9,0.0,9],["etSitara","KraftiM",11,0.0,11],["FraxurY","KraftiM",6,0.0,6],["Violent Playground","Logical Disorder",6,0.0,6],["Just Had to Let You Know","Lorenzo’s Music",4,0.0,4],["The Roots Man","Mabrak",12,0.0013,12],["SICKENED PANIC","MACINTOSH MINUS",7,0.0,7],["Hypnosis","Martin Brinkmann",5,0.0,5],["Mekedo Airono","Mekedo Airono",17,0.0,17],["High Country","Mylar Man",6,0.0,6],["NRG 01 Schizo","Noise Research Group",22,0.0,22],["NRG 02 Untitled","Noise Research Group",32,0.0,32],["Omnibrain","Omnibrain",5,0.0,5],["Die verlorene Erde","paniq",4,0.0,4],["Spiritual War EP","paniq",4,0.0,4],["ID","Quinn McCarthy",4,0.0,4],["Lights and Shades","Richtaste",14,0.0014,14],["The Absence of Light Contains the Shadow of Loss","Scott Lawlor",4,0.0,4],["The Psychedelic And","Six Umbrellas",7,0.0016,7],["This Is for You","Six Umbrellas",8,0.0,8],["Evening Shadows","Softspace",10,0.0037,10],["Room With a View","Softspace",9,0.0,9],["5 Minutes to Midnight","Tom Fahy",10,0.0345,10],["Magpie Bridge","Tom Fahy",6,0.0,6],["Public Domain","Tryad",17,0.0019,17],["Carpenter","Various Artists",20,0.0,20],["Dame Citrus","Various Artists",7,0.0,7],["Ice Mustard","Various Artists",8,0.0,8],["Miscued Rat","Various Artists",6,0.0,6],["Norberg 2005 Field Mixes","Various Artists",7,0.0,7],["Requiems for a Submerged City","Various Artists",5,0.0094,5],["破壊・エコロジー・3000m","Yukiga Futte Uresii",4,0.0,4],["Terribly Good","zczero",12,0.0078,12],["KOINOXRISTA ONEIRA","Σπείρα",9,0.0,9]];
+const T = (where, field, now, after, flag) => ({ where, field, now: now || 'none', after, flag: flag || '', nowCls: now ? 'cq-before' : 'cq-quiet', afterCls: now ? 'cq-after' : 'cq-new' });
+const DRAWN = {
+  'Galaxy Sleep': { release: '2009 · Worldwide · digital', folder: '/music/rz142/', newFolder: '/music/AAGSF/2009 - Galaxy Sleep/',
+    tags: [T('album', 'MusicBrainz release', '', 'b5b0428b-b6be-427c-b2c2-d5519d5e65da'), T('album', 'Release type', '', 'Album'), T('album', 'Release country', '', 'Worldwide'), T('album', 'Album artist sort', '', 'AAGSF'), T('track 5', 'Title', 'I Love In Space ( Ver 2009 )', 'I Love in Space (version 2009)'), T('track 6', 'Title', 'Waves Special from David MacFadyen', 'Waves Special From David MacFadyen'), T('all 7', 'MusicBrainz recording', '', 'added to each file')],
+    artNowNote: 'none embedded', artNow: 'No cover in any file, and none in the folder.', artAfter: 'Front cover from the Cover Art Archive, embedded in all 7 files and saved as cover.jpg.',
+    files: [['01_AAGSF_-_Star.mp3', '01 Star.mp3'], ['02_AAGSF_-_Galaxy.mp3', '02 Galaxy.mp3'], ['03_AAGSF_-_Resonance.mp3', '03 Resonance.mp3'], ['04_AAGSF_-_Essence.mp3', '04 Essence.mp3'], ['05_AAGSF_-_I_Love_In_Space_Ver_2009.mp3', '05 I Love in Space (version 2009).mp3'], ['06_AAGSF_-_Waves_Special_from_David_MacFadyen.mp3', '06 Waves Special From David MacFadyen.mp3'], ['07_AAGSF_-_Flight.mp3', '07 Flight.mp3']] },
+  'Fake Plastic World': { release: '2007 · Worldwide · digital', folder: '/music/jamendo-004304/', newFolder: '/music/Avastar/2007 - Fake Plastic World/',
+    tags: [T('album', 'MusicBrainz release', '', 'added'), T('album', 'Release type', '', 'Album'), T('album', 'Release country', '', 'Worldwide'), T('all 4', 'MusicBrainz recording', '', 'added to each file')],
+    artNowNote: 'embedded', artNow: 'Every file already carries a cover. It is kept as it is.', artAfter: 'The embedded cover is kept, and also saved as cover.jpg in the folder.',
+    files: [['01.mp3', '01 Under my skin.mp3'], ['02.mp3', '02 It’s your life.mp3'], ['03.mp3', '03 Illusive.mp3'], ['04.mp3', '04 1024th floor.mp3']] },
+  'Adjusted For Low Noise Tape': { release: '2007 · Worldwide · digital', folder: '/music/aer007/', newFolder: '/music/Bluebridge Quartet/2007 - Adjusted For Low Noise Tape/',
+    tags: [T('album', 'MusicBrainz release', '', 'added'), T('album', 'Release country', '', 'Worldwide'), T('track 1', 'Title', 'Spektrum', 'Spectrum', 'MusicBrainz spells it this way; the file’s spelling may be the artist’s'), T('all 4', 'MusicBrainz recording', '', 'added to each file')],
+    artNowNote: 'none embedded', artNow: 'No cover in any file, and none in the folder.', artAfter: 'Front cover from the Cover Art Archive, embedded in all 4 files and saved as cover.jpg.',
+    files: [['Aer007_bluebridgeQuartet_01spektrum.mp3', '01 Spectrum.mp3'], ['Aer007_bluebridgeQuartet_02tandberg.mp3', '02 Tandberg.mp3'], ['Aer007_bluebridgeQuartet_03karp.mp3', '03 Karp.mp3'], ['Aer007_bluebridgeQuartet_04landet.mp3', '04 Landet.mp3']] }
+};
+const ALBUMS = SURE.map(([title, artist, files, dist, agree]) => ({ id: title + '|' + artist, title, artist, files, dist, agree }));
+const FIRST = 20;
+const d3 = (x) => x.toFixed(3);
+const check = (on) => ({ aria: on ? 'true' : 'false', checkCls: on ? 'is-on' : '' });
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { view: 'list', sel: null, tab: 'tags', off: [], done: [], sort: 'least', all: false };
+  }
+  renderVals() {
+    const go = this.props.go || (() => {});
+    const say = this.props.say || (() => {});
+    const st = this.state;
+    const left = ALBUMS.filter((a) => !st.done.includes(a.id));
+    const ticked = left.filter((a) => !st.off.includes(a.id));
+    const n = ticked.length;
+    const flip = (id) => this.setState({ off: st.off.includes(id) ? st.off.filter((x) => x !== id) : [...st.off, id] });
+    const open = (id) => this.setState({ view: 'album', sel: id, tab: 'tags' });
+    const ordered = [...left].sort(st.sort === 'least'
+      ? (a, b) => b.dist - a.dist || a.title.localeCompare(b.title)
+      : (a, b) => a.artist.localeCompare(b.artist, undefined, { sensitivity: 'base' }) || a.title.localeCompare(b.title));
+    const shown = st.all ? ordered : ordered.slice(0, FIRST);
+    const rows = shown.map((a) => {
+      const on = !st.off.includes(a.id);
+      return {
+        ...check(on), title: a.title, artist: a.artist, rowCls: on ? '' : 'is-out',
+        files: a.files, dist: d3(a.dist), fp: a.agree + ' of ' + a.files + ' files',
+        sub: a.files + ' files · distance ' + d3(a.dist) + ' · ' + a.agree + ' of ' + a.files + ' fingerprints',
+        checkLabel: 'Tick ' + a.title, flip: () => flip(a.id), open: () => open(a.id)
+      };
+    });
+    const allOn = n === left.length, noneOn = n === 0;
+    const curA = left.find((a) => a.id === st.sel) || left[0] || ALBUMS[0];
+    const dr = DRAWN[curA.title];
+    const curOn = !st.off.includes(curA.id);
+    const cur = {
+      ...check(curOn), flip: () => flip(curA.id),
+      title: curA.title, artist: curA.artist, release: dr ? ' · ' + dr.release : '',
+      how: 'Matched with confidence · distance ' + d3(curA.dist) + ' · ' + curA.agree + ' of ' + curA.files + ' fingerprints',
+      drawn: !!dr, notDrawn: !dr,
+      tags: dr ? dr.tags : [], artNowNote: dr ? dr.artNowNote : '', artNow: dr ? dr.artNow : '', artAfter: dr ? dr.artAfter : '',
+      folder: dr ? dr.folder : '', newFolder: dr ? dr.newFolder : '',
+      files: dr ? dr.files.map(([now, after]) => ({ now: dr.folder + now, after: dr.newFolder + after })) : []
+    };
+    const isList = st.view === 'list' || left.length === 0;
+    return {
+      isList, isAlbum: !isList, showList: isList && left.length > 0, noneLeft: left.length === 0,
+      canApply: isList && n > 0, total: left.length,
+      headSub: left.length ? 'Nothing is written until it is applied · ' + n + ' of ' + left.length + ' albums ticked' : 'Up to date',
+      applyLabel: 'Apply ' + n + (n === 1 ? ' album' : ' albums'),
+      headLabel: 'Album · ' + (allOn ? 'all ticked' : noneOn ? 'none ticked' : n + ' ticked'),
+      allAria: allOn ? 'true' : noneOn ? 'false' : 'mixed', allCls: allOn ? 'is-on' : noneOn ? '' : 'is-mixed',
+      flipAll: () => this.setState({ off: allOn ? left.map((a) => a.id) : [] }),
+      sorts: [['least', 'Least sure first'], ['az', 'Artist A–Z']].map(([id, label]) => ({ label, cls: st.sort === id ? 'is-on' : '', go: () => this.setState({ sort: id }) })),
+      rows, hasMore: !st.all && left.length > FIRST, moreLabel: 'Show all ' + left.length + ' albums', showAll: () => this.setState({ all: true }),
+      cur, tabs: [['tags', 'Tags'], ['art', 'Artwork'], ['files', 'File names']].map(([id, label]) => ({ label, cls: st.tab === id ? 'is-on' : '', go: () => this.setState({ tab: id }) })),
+      show: { tags: st.tab === 'tags', art: st.tab === 'art', files: st.tab === 'files' },
+      drawnLinks: Object.keys(DRAWN).map((t) => ({ label: t, go: () => open(ALBUMS.find((a) => a.title === t).id) })),
+      toList: () => this.setState({ view: 'list' }),
+      applyAll: () => { this.setState({ done: [...st.done, ...ticked.map((a) => a.id)], view: 'list' }); say('Applied ' + n + (n === 1 ? ' album' : ' albums') + ' · undo kept for every file'); },
+      applyOne: () => { this.setState({ done: [...st.done, curA.id], view: 'list' }); say('Applied ' + curA.title + ' · undo kept'); },
+      backToReview: () => { go('review'); say('Opened in review · pick another release there'); },
+      toJobs: () => go('jobs'),
+      nothing: null, no: false, s220: 220
+    };
+  }
+}
+</script>
+</body>
+</html>

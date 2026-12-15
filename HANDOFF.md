@@ -1,6 +1,6 @@
 # Handoff
 
-As of 14 December 2026.
+As of 15 December 2026.
 
 ## Where we are
 
@@ -19,7 +19,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 
 ## Next
 
-The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is in progress** since 14 December 2026, on George's go-ahead.
+The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, waiting for George to merge it.
 
 Phase 0's results, which Phase 1 builds on:
 
@@ -32,7 +32,7 @@ Phase 0's results, which Phase 1 builds on:
 - The prototype's working files are in `~/projects/scratch/curator-prototype`: `full` is the run, `full/superseded-*.jsonl` are the three albums' first attempts, and `spacing-trial` checks the fixed spacing.
 - George merged pull request #7 (criteria 4 and 5) on 14 December 2026 and gave the go-ahead for Phase 1 the same day.
 
-Phase 1 work, on branch `phase-1/architecture`, written up in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md):
+Phase 1 work, written up in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md):
 
 1. Done: how beets runs. It runs in worker processes, one per library; workers propose and never write files.
 2. Done: the job queue, kept in the service's own database, with one limiter per outside host shared by all libraries and jobs.
@@ -43,10 +43,30 @@ Phase 1 work, on branch `phase-1/architecture`, written up in [docs/ARCHITECTURE
 7. Done: the licence check ([THIRD-PARTY.md](THIRD-PARTY.md)). No licence is incompatible with GPL-3.0-or-later, and none is AGPL.
 8. Done: the settings inventory ([docs/SETTINGS.md](docs/SETTINGS.md)), started with the threshold from 0007 and four defaults George confirmed on 14 December 2026: 2 seconds between MusicBrainz requests, undo records kept until cleared, catalogue plugins off until switched on, and web port 8484.
 
-The Phase 1 pull request is #8, waiting for George. After he merges it, Phase 2 (`ph-design`) needs his go-ahead.
+George merged pull request #8 on 14 December 2026, and gave the go-ahead for Phase 2 the same day.
+
+Phase 2 work, on branch `phase-2/design`: design options in Claude Design for each first-release screen, with mock data only. George picks every option.
+
+- The canvas is "Curator screens" in Claude Design. Its link is in `docs/SESSIONS.local.md`, never in the repository. It builds on Gexis Player's design system ([0020](docs/decisions/0020-screens-on-gexis-design.md)), and the new components are in the canvas's `curator.css`.
+- First screen: the review queue, with three layouts. A puts the queue beside the album, B shows one album at a time, and C is table first with the album in a sheet. Each is shown at desktop, tablet and phone widths. Every frame is interactive, and a strip marked as mock-up only jumps to the hard cases. George approved A with the whole app.
+- George leaned towards A on 14 December 2026, but asked for a fuller view of the whole application, at a higher level of finish, before committing to anything.
+- The same canvas now has a "Whole app" page, a navigable prototype with layout A as the review screen. It has Home, Review, Preview, Jobs with the job report, Health, Settings, Plugins with the catalogue, first start and log in, at desktop, tablet and phone widths, plus an overview frame for each screen. A mock-up strip reaches first start, log in, and a job running, paused, busy or finished.
+- The design raised a product question: should sure matches be written straight away or held in the preview? George decided they wait in the preview ([0021](docs/decisions/0021-sure-matches-wait-in-preview.md)).
+- On 15 December 2026 George reviewed the whole app with comments on the canvas, and said more would follow; the mock-ups are updated as they come. The comments aren't sent to Claude, so they are read on request and stay open on the canvas. The first six were applied:
+  - the preview opens on the full list of 54 sure matches (the real Phase 0 figures);
+  - Apply all appears only on that list;
+  - albums are ticked with checkboxes, a new component, rather than toggles;
+  - a clean-copy library sets where its copies go.
+  - each library card shows where its tidied files end up (from → to), with the two modes as choices in the card; first start picks the copy folder from the folders mounted with write access.
+- Two of them led to decisions: each library ticks the players that read it ([0022](docs/decisions/0022-players-that-read-a-library.md)), and copies that land in another library are written the way that library is ([0023](docs/decisions/0023-copies-follow-the-library-they-land-in.md)). [Finding 005](docs/findings/005-what-players-read.md) has the evidence: only tracks with several artists differ between the players, when Plex reads the same folder as the others. The research's copies of the players' source files are in `~/projects/scratch/curator-tag-research`.
+- On 15 December 2026 George approved the prototype as it stands, with more polishing to come while the screens are built ([0024](docs/decisions/0024-whole-app-design-approved.md)). The review queue is layout A; B and C are not built.
+- The approved files are in [design](design/README.md): the ten screen files, `curator.css`, and the design system's tokens and the five components the screens import. The bundle's other parts are left out: Gexis Player's panel components and demo screens, which carry sample artist names. The canvas index is left out too, because it holds a claude.ai link.
+- Changes are still drawn on the canvas first; approved ones are copied into `design/` in the same pull request. Not drawn yet: the sheets for changing a setting, adding a library and changing the password.
 
 ## Waiting for George
 
+- Merging pull request #9 (Phase 2), and the go-ahead for Phase 3 (`ph-foundations`).
+- Defaults for the settings inventory, asked one at a time when the settings details are designed: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
 - Where previews run, so he can check changes. Needed before Phase 3.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
 

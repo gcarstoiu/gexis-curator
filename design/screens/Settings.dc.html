@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="cq-app cq-page" style="font-family: var(--font-ui); color: var(--ink);">
+  <div class="cq-pagehead">
+    <div>
+      <h1 class="cq-h1">Settings</h1>
+      <p class="cq-sub">An amber dot marks a default that is not decided yet.</p>
+    </div>
+    <div class="cq-seg" role="tablist" aria-label="Settings sections">
+      <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="5">
+        <button type="button" role="tab" class="{{ t.cls }}" onClick="{{ t.go }}">{{ t.label }}</button>
+      </sc-for>
+    </div>
+  </div>
+
+  <sc-if value="{{ on.libraries }}" hint-placeholder-val="{{ true }}">
+    <div class="cq-stack">
+      <div class="cq-card" style="gap: 0;">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Music" accent="var(--group-audio)"></x-import>
+        <div class="cq-setrow cq-setrow--stack">
+          <span class="cq-setrow__label">Where the tidied files end up</span>
+          <div class="cq-flow {{ music.flowCls }}">
+            <div class="cq-flow__end">
+              <span class="gx-label">{{ music.fromLabel }}</span>
+              <span class="cq-path cq-after">{{ music.from }}</span>
+              <span class="cq-hint">{{ music.fromNote }}</span>
+            </div>
+            <sc-if value="{{ music.copy }}" hint-placeholder-val="{{ false }}">
+              <span class="cq-flow__arrow" aria-hidden="true">→</span>
+              <div class="cq-flow__end cq-flow__end--to">
+                <span class="gx-label">Tidied copy</span>
+                <span class="cq-path cq-after">{{ music.to }}</span>
+                <span class="cq-hint">{{ music.toNote }}</span>
+              </div>
+            </sc-if>
+          </div>
+        </div>
+        <div class="cq-setrow cq-setrow--stack">
+          <span class="cq-setrow__label">What it does with the files</span>
+          <div class="cq-choices" role="radiogroup" aria-label="What Music does with the files">
+            <sc-for list="{{ music.modes }}" as="m" hint-placeholder-count="2">
+              <button type="button" role="radio" aria-checked="{{ m.aria }}" class="cq-choice {{ m.cls }}" onClick="{{ m.pick }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{{ m.title }}</strong><span class="cq-hint">{{ m.note }}</span></span></button>
+            </sc-for>
+          </div>
+        </div>
+        <sc-if value="{{ music.copy }}" hint-placeholder-val="{{ false }}">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Copies go to" value="{{ music.destValue }}" note="{{ music.destNote }}" marks="R" on-tap="{{ music.destTap }}"></x-import>
+        </sc-if>
+        <div class="cq-setrow">
+          <div class="cq-setrow__text">
+            <span class="cq-setrow__label">Players that read it</span>
+            <span class="cq-setrow__note">Tags are written so every ticked player reads them. Gexis Player reads its library through Lyrion.</span>
+          </div>
+          <div class="cq-checks" role="group" aria-label="Players that read Music">
+            <sc-for list="{{ musicPlayers }}" as="p" hint-placeholder-count="4">
+              <button type="button" role="checkbox" aria-checked="{{ p.aria }}" class="cq-checkrow cq-checkrow--plain {{ p.checkCls }}" onClick="{{ p.flip }}"><span class="cq-check__box" aria-hidden="true"></span>{{ p.label }}</button>
+            </sc-for>
+          </div>
+        </div>
+        <sc-if value="{{ musicArt.conflict }}" hint-placeholder-val="{{ true }}">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Tracks with several artists" value="{{ musicArt.value }}" note="{{ musicArt.note }}" marks="N?" on-tap="{{ musicArt.flip }}"></x-import>
+        </sc-if>
+        <sc-if value="{{ musicArt.agree }}" hint-placeholder-val="{{ false }}">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Tracks with several artists" value="{{ musicArt.value }}" note="{{ musicArt.note }}" marks="N"></x-import>
+        </sc-if>
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="Folder and file names" value="%albumartist%/%year% - %album%/%track% %title%" note="{{ music.namesNote }}" marks="N" on-tap="{{ sheet }}"></x-import>
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="ID3 version for MP3" value="ID3v2.4" note="Some players read only ID3v2.3." marks="N?" on-tap="{{ sheet }}"></x-import>
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Artwork" value="Embedded and saved as cover.jpg" marks="R"></x-import>
+      </div>
+      <div class="cq-card" style="gap: 0;">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Incoming" accent="var(--group-sources)"></x-import>
+        <div class="cq-setrow cq-setrow--stack">
+          <span class="cq-setrow__label">Where the tidied files end up</span>
+          <div class="cq-flow {{ inc.flowCls }}">
+            <div class="cq-flow__end">
+              <span class="gx-label">{{ inc.fromLabel }}</span>
+              <span class="cq-path cq-after">{{ inc.from }}</span>
+              <span class="cq-hint">{{ inc.fromNote }}</span>
+            </div>
+            <sc-if value="{{ inc.copy }}" hint-placeholder-val="{{ true }}">
+              <span class="cq-flow__arrow" aria-hidden="true">→</span>
+              <div class="cq-flow__end cq-flow__end--to">
+                <span class="gx-label">Tidied copy</span>
+                <span class="cq-path cq-after">{{ inc.to }}</span>
+                <span class="cq-hint">{{ inc.toNote }}</span>
+              </div>
+            </sc-if>
+          </div>
+        </div>
+        <div class="cq-setrow cq-setrow--stack">
+          <span class="cq-setrow__label">What it does with the files</span>
+          <div class="cq-choices" role="radiogroup" aria-label="What Incoming does with the files">
+            <sc-for list="{{ inc.modes }}" as="m" hint-placeholder-count="2">
+              <button type="button" role="radio" aria-checked="{{ m.aria }}" class="cq-choice {{ m.cls }}" onClick="{{ m.pick }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{{ m.title }}</strong><span class="cq-hint">{{ m.note }}</span></span></button>
+            </sc-for>
+          </div>
+        </div>
+        <sc-if value="{{ inc.copy }}" hint-placeholder-val="{{ true }}">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Copies go to" value="{{ inc.destValue }}" note="{{ inc.destNote }}" marks="R" on-tap="{{ inc.destTap }}"></x-import>
+        </sc-if>
+        <sc-if value="{{ inc.inherits }}" hint-placeholder-val="{{ true }}">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Players that read it" value="{{ musicNames }} · set by Music" note="Copies land among Music’s tidied files, so they are written the way Music is. One folder never mixes two styles." marks="R"></x-import>
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Folder and file names" value="Set by Music" marks="R"></x-import>
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="ID3 version for MP3" value="Set by Music" marks="R"></x-import>
+        </sc-if>
+        <sc-if value="{{ inc.own }}" hint-placeholder-val="{{ false }}">
+          <div class="cq-setrow">
+            <div class="cq-setrow__text">
+              <span class="cq-setrow__label">Players that read it</span>
+              <span class="cq-setrow__note">Tags are written so every ticked player reads them. Gexis Player reads its library through Lyrion.</span>
+            </div>
+            <div class="cq-checks" role="group" aria-label="Players that read Incoming">
+              <sc-for list="{{ incPlayers }}" as="p" hint-placeholder-count="4">
+                <button type="button" role="checkbox" aria-checked="{{ p.aria }}" class="cq-checkrow cq-checkrow--plain {{ p.checkCls }}" onClick="{{ p.flip }}"><span class="cq-check__box" aria-hidden="true"></span>{{ p.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+          <sc-if value="{{ incArt.conflict }}" hint-placeholder-val="{{ false }}">
+            <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Tracks with several artists" value="{{ incArt.value }}" note="{{ incArt.note }}" marks="N?" on-tap="{{ incArt.flip }}"></x-import>
+          </sc-if>
+          <sc-if value="{{ incArt.agree }}" hint-placeholder-val="{{ true }}">
+            <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Tracks with several artists" value="{{ incArt.value }}" note="{{ incArt.note }}" marks="N"></x-import>
+          </sc-if>
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="Folder and file names" value="%albumartist%/%year% - %album%/%track% %title%" note="{{ inc.namesNote }}" marks="N" on-tap="{{ sheet }}"></x-import>
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="ID3 version for MP3" value="ID3v2.4" note="Some players read only ID3v2.3." marks="N?" on-tap="{{ sheet }}"></x-import>
+        </sc-if>
+      </div>
+      <p class="cq-hint cq-mockhint">Mock-up: switch Music to “Build a clean copy” to see where its copy goes, and how Incoming follows it. Tap “Copies go to” on Incoming to switch between Music and a folder of its own. Tick players to see when they disagree, and tap “Tracks with several artists” to favour the other side. In the test sample, 11 of 76 albums have a track with several artists; what Plex shows is reported by Plex users and not yet tested.</p>
+      <button type="button" class="cq-btn cq-btn--quiet" style="align-self: flex-start;" onClick="{{ addLib }}">Add a library</button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ on.matching }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-card" style="gap: 0;">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Matching" accent="var(--group-display)"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="number" label="Sure enough below distance" value="0.04" note="Decision 0007. Tuned on measured accuracy once the curator’s own scoring is built." marks="R" on-tap="{{ sheet }}"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Matches that are sure enough" value="Wait in the preview" note="Chosen without asking, written only when applied (decision 0021)." marks="R"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="number" label="Gap between MusicBrainz requests" value="2 s" note="Never below 1 s, MusicBrainz’s limit. Leaves room for other tools on the same connection." marks="R" on-tap="{{ sheet }}"></x-import>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ on.keys }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-card" style="gap: 0;">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Services and keys" accent="var(--group-device)"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="AcoustID user key" value="•••• •••• 3f2a" note="Connected. AcoustID needs it for fingerprint lookups from 1 January 2027." marks="N" on-tap="{{ sheet }}"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Connect with AcoustID instead of pasting a key" marks="N" on-tap="{{ connect }}"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="MusicBrainz" value="No key needed · sends as gexis-curator" marks="R"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Cover Art Archive" value="No key needed" marks="R"></x-import>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ on.undo }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-card" style="gap: 0;">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Undo" accent="var(--group-handoff)"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Keep undo records" value="Until cleared" marks="R"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Space used" value="182 MB · 16 albums" note="Mock figure. Old tags, file names and each distinct cover once." marks="N"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Clear undo records" danger="{{ yes }}" marks="N" on-tap="{{ clearUndo }}"></x-import>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ on.account }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-card" style="gap: 0;">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Access" accent="var(--group-system)"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Change the password" marks="R" on-tap="{{ sheet }}"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Log out" marks="R" on-tap="{{ logout }}"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Forgotten the password" value="Remove /config/password on the server" marks="R"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Version" value="0.1.0 (mock)" marks="N"></x-import>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"$preview":{"width":1280,"height":2400}}'>
+const PLAYERS = ['Gexis Player', 'Lyrion', 'Jellyfin', 'Plex'];
+const TABS = [['libraries', 'Libraries'], ['matching', 'Matching'], ['keys', 'Services and keys'], ['undo', 'Undo'], ['account', 'Access']];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tab: 'libraries', musicMode: 'inplace', incMode: 'copy', intoLib: true, music: ['Lyrion', 'Plex'], inc: ['Plex'], favour: { music: 'apart', inc: 'apart' } }; }
+  players(key) {
+    const say = this.props.say || (() => {});
+    const set = this.state[key];
+    return PLAYERS.map((label) => {
+      const on = set.includes(label);
+      return { label, aria: on ? 'true' : 'false', checkCls: on ? 'is-on' : '',
+        flip: () => { if (on && set.length === 1) { say('At least one player reads a library'); return; } this.setState({ [key]: on ? set.filter((x) => x !== label) : [...set, label] }); } };
+    });
+  }
+  artists(key) {
+    const set = this.state[key];
+    const plex = set.includes('Plex');
+    const others = PLAYERS.filter((x) => x !== 'Plex' && set.includes(x));
+    const conflict = plex && others.length > 0;
+    const favour = this.state.favour[key];
+    const flip = () => this.setState({ favour: { ...this.state.favour, [key]: favour === 'apart' ? 'printed' : 'apart' } });
+    if (!conflict && !plex) return { conflict, agree: true, value: 'Kept apart', note: 'Written as separate artists, so “My Piano Sings, Part 4” shows Tryad and Joana Smith. Every ticked player shows both.', flip };
+    if (!conflict) return { conflict, agree: true, value: 'As printed', note: 'Written as the release prints it, “Tryad feat. Joana Smith”, which is how Plex shows it.', flip };
+    const names = others.length > 1 ? others.slice(0, -1).join(', ') + ' and ' + others[others.length - 1] : others[0];
+    const verb = others.length > 1 ? ' show' : ' shows';
+    return favour === 'apart'
+      ? { conflict, agree: false, value: 'Kept apart · Plex differs', note: 'Written as separate artists: Tryad and Joana Smith. ' + names + verb + ' both. Plex shows them run together as one name.', flip }
+      : { conflict, agree: false, value: 'As printed · for Plex', note: 'Written as “Tryad feat. Joana Smith”, as the release prints it. Plex shows that; ' + names + verb + ' one artist with that whole name.', flip };
+  }
+  renderVals() {
+    const say = this.props.say || (() => {});
+    const on = {};
+    TABS.forEach(([id]) => { on[id] = this.state.tab === id; });
+    const st = this.state;
+    const mode = (key) => [['inplace', 'Clean in place', 'Changes the files where they are, after a preview. The undo record keeps what each file had.'], ['copy', 'Build a clean copy', 'Leaves these files untouched and writes a tidied copy into another folder. Needs room for a second copy.']]
+      .map(([id, title, note]) => ({ title, note, aria: st[key + 'Mode'] === id ? 'true' : 'false', cls: st[key + 'Mode'] === id ? 'is-on' : '',
+        pick: () => { if (st[key + 'Mode'] === id) return; this.setState({ [key + 'Mode']: id }); say(id === 'copy' ? 'The copy is built on the next run · changes already made where the files are stay, and undo still works for them' : 'From the next run, changes are made where the files are, after a preview'); } }));
+    const musicCopy = st.musicMode === 'copy';
+    const musicTo = musicCopy ? '/music-clean' : '/music';
+    const music = {
+      copy: musicCopy, flowCls: musicCopy ? '' : 'is-one', modes: mode('music'),
+      fromLabel: musicCopy ? 'Originals' : 'The files', from: '/music',
+      fromNote: musicCopy ? 'Read only from now on. Never written to again.' : 'Tidied where they are, after a preview.',
+      to: '/music-clean', toNote: 'Built on the next run: every album copied here, then tagged and named.',
+      destValue: '/music-clean', destNote: 'Mounted into the container with write access, and empty. Only such folders can be picked, never /music itself or a folder inside it.',
+      destTap: () => say('Lists the folders mounted with write access · /music and folders inside it aren’t offered'),
+      namesNote: 'Gives AAGSF/2009 - Galaxy Sleep/01 Star.mp3 inside ' + musicTo + '. That folder itself is never removed.'
+    };
+    const incCopy = st.incMode === 'copy';
+    const intoLib = st.intoLib;
+    const incTo = intoLib ? musicTo : '/downloads-clean';
+    const inc = {
+      copy: incCopy, flowCls: incCopy ? '' : 'is-one', modes: mode('inc'),
+      inherits: incCopy && intoLib, own: !(incCopy && intoLib),
+      fromLabel: incCopy ? 'Originals' : 'The files', from: '/downloads',
+      fromNote: incCopy ? 'Never written to.' : 'Tidied where they are, after a preview.',
+      to: incTo, toNote: intoLib ? 'Among Music’s tidied files, tagged and named the way Music is.' : 'A folder of its own, with its own players and names.',
+      destValue: intoLib ? 'Music · ' + musicTo : '/downloads-clean',
+      destNote: intoLib ? 'Into the Music library, wherever Music keeps its tidied files.' : 'A folder of its own, mounted into the container with write access.',
+      destTap: () => this.setState({ intoLib: !intoLib }),
+      namesNote: 'Gives AAGSF/2009 - Galaxy Sleep/01 Star.mp3 inside ' + (incCopy ? incTo : '/downloads') + '.'
+    };
+    return {
+      music, inc,
+      musicPlayers: this.players('music'), incPlayers: this.players('inc'),
+      musicArt: this.artists('music'), incArt: this.artists('inc'),
+      musicNames: PLAYERS.filter((x) => st.music.includes(x)).join(', '),
+      on, tabs: TABS.map(([id, label]) => ({ label, cls: this.state.tab === id ? 'is-on' : '', go: () => this.setState({ tab: id }) })),
+      sheet: () => say('Opens a sheet to change it · designed with the settings details'),
+      addLib: () => say('Add a library: a folder, what it does with the files, and the players that read it'),
+      connect: () => say('Opens acoustid.org to approve the link · the key arrives by itself'),
+      clearUndo: () => say('Asks first: cleared records can’t be brought back'),
+      logout: () => say('Logged out'),
+      yes: true
+    };
+  }
+}
+</script>
+</body>
+</html>

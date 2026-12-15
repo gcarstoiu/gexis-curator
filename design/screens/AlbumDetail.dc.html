@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>One album: candidates and files</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/fonts.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/colors.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/typography.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/metrics.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/motion.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/elevation.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/patterns.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/fonts-brand.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/brand.css">
+<link rel="stylesheet" href="ds/designsystem-0d24b8/tokens/patterns-brand.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="cq-stack {{ rootCls }}" style="font-family: var(--font-ui); color: var(--ink); min-width: 0; padding: {{ pad }};">
+  <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0;">
+    <span class="cq-mono cq-quiet" style="font-size: 14px;">{{ v.meta }}</span>
+    <h1 class="cq-h1" style="overflow-wrap: anywhere;">{{ v.title }}</h1>
+    <p class="cq-sub" style="margin: 0;">{{ v.artist }}</p>
+    <span class="cq-chip {{ v.whyCls }}" style="align-self: flex-start; margin-top: 4px;">{{ v.why }}</span>
+  </div>
+  <p style="margin: 0; max-width: 76ch; color: var(--ink-body);">{{ v.note }}</p>
+
+  <sc-if value="{{ v.busy }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-banner" style="margin: 0;">
+      <span class="cq-dot" aria-hidden="true"></span>
+      <span>No candidates yet. Last try: 14 December, 280 requests refused by MusicBrainz as busy.</span>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ v.hasCands }}" hint-placeholder-val="{{ true }}">
+    <div class="cq-stack">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ v.candCount }}">Candidates</x-import>
+      <div class="cq-cands">
+        <sc-for list="{{ v.cards }}" as="c" hint-placeholder-count="2">
+          <button type="button" class="cq-cand {{ c.cls }}" onClick="{{ c.pick }}">
+            <sc-if value="{{ c.best }}" hint-placeholder-val="{{ false }}"><span class="cq-badge">Best fit</span></sc-if>
+            <span class="cq-cand__title">{{ c.title }}</span>
+            <span class="cq-quiet" style="font-size: 14px; overflow-wrap: anywhere;">{{ c.artist }}</span>
+            <span class="cq-mono cq-quiet" style="font-size: 13px;">{{ c.meta }}</span>
+            <span class="cq-cand__dist">{{ c.dist }} <span class="cq-quiet" style="font-family: var(--font-ui); font-size: 14px; font-weight: 400;">distance</span></span>
+            <span class="cq-facts">
+              <span class="cq-quiet">Fingerprints</span><span>{{ c.fp }}</span>
+              <span class="cq-quiet">Track order</span><span class="{{ c.orderCls }}">{{ c.order }}</span>
+              <span class="cq-quiet">Differs in</span><span>{{ c.diffs }}</span>
+            </span>
+          </button>
+        </sc-for>
+      </div>
+
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Files on the chosen release</x-import>
+      <sc-if value="{{ v.hasRows }}" hint-placeholder-val="{{ true }}">
+        <div class="cq-tablebox">
+          <table class="cq-t">
+            <thead>
+              <tr>
+                <th scope="col" style="width: 8%;">Track</th>
+                <th scope="col" style="width: 30%;">File</th>
+                <th scope="col" style="width: 34%;">Title on this release</th>
+                <th scope="col" style="width: 14%;">Length</th>
+                <th scope="col" style="width: 14%;">Fingerprint</th>
+              </tr>
+            </thead>
+            <tbody>
+              <sc-for list="{{ v.rows }}" as="r" hint-placeholder-count="6">
+                <tr>
+                  <td><span class="cq-mono">{{ r.pos }}</span><span class="cq-small cq-mono" style="color: var(--accent-warn);">{{ r.moved }}</span></td>
+                  <td><span style="overflow-wrap: anywhere;">{{ r.file }}</span></td>
+                  <td><span style="overflow-wrap: anywhere;">{{ r.title }}</span><span class="cq-small {{ r.tagCls }}">{{ r.tagSays }}</span></td>
+                  <td><span class="cq-mono">{{ r.len }}</span><span class="cq-small cq-mono">release {{ r.rel }}</span></td>
+                  <td><span class="{{ r.fpCls }}">{{ r.fp }}</span></td>
+                </tr>
+              </sc-for>
+            </tbody>
+          </table>
+        </div>
+      </sc-if>
+      <sc-if value="{{ v.noRows }}" hint-placeholder-val="{{ false }}">
+        <p class="cq-quiet" style="margin: 0;">No file’s fingerprint is on this release: it is a different album, so its track list isn’t compared.</p>
+      </sc-if>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"view":{"editor":null},"$preview":{"width":960,"height":1100}}'>
+const SAMPLE = {
+  title: 'Urban Life', artist: 'Electro Outlet', meta: '4 files · MP3', why: 'No tags', whyCls: '', busy: false, hasCands: true, candCount: 1,
+  note: 'The files have no tags at all. The match comes from the fingerprints, the file names and the lengths.',
+  cards: [{ title: 'Urban Life', artist: 'Electro Outlet', meta: '2021-01-12 · Worldwide · 4 tracks', dist: '0.589', fp: '4 of 4 files', order: 'same as the files', orderCls: '', diffs: 'artist, album title, track titles', best: true, cls: 'is-sel', pick: () => {} }],
+  hasRows: true, noRows: false,
+  rows: [
+    { pos: '1', moved: '', file: '1- Electro Outlet - Urban Life (original version).mp3', title: 'Urban Life (original version)', tagSays: 'no tag', tagCls: 'cq-quiet', len: '4:14', rel: '4:14', fp: 'matches', fpCls: 'cq-ok' },
+    { pos: '2', moved: '', file: '2- Electro Outlet - Urban Life (Gameboy version by Neotericz).mp3', title: 'Urban Life (Gameboy version by Neotericz)', tagSays: 'no tag', tagCls: 'cq-quiet', len: '3:29', rel: '3:29', fp: 'matches', fpCls: 'cq-ok' },
+    { pos: '3', moved: '', file: '3- Electro Outlet - Urban Life (01b vocal remix).mp3', title: 'Urban Life (01b vocal remix)', tagSays: 'no tag', tagCls: 'cq-quiet', len: '5:28', rel: '5:28', fp: 'matches', fpCls: 'cq-ok' },
+    { pos: '4', moved: '', file: '4- Electro Outlet - Obsolete life.mp3', title: 'Obsolete Life', tagSays: 'no tag', tagCls: 'cq-quiet', len: '3:27', rel: '3:27', fp: 'matches', fpCls: 'cq-ok' }
+  ]
+};
+class Component extends DCLogic {
+  renderVals() {
+    const alone = !this.props.view;
+    return { v: this.props.view || SAMPLE, rootCls: alone ? 'cq-app' : '', pad: alone ? '32px' : '0' };
+  }
+}
+</script>
+</body>
+</html>

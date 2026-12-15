@@ -18,7 +18,7 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
 - beets has one global configuration per process (`beets/__init__.py`, line 51). Its matching reads it directly, for example the strong-match threshold.
 - beets loads its plugins once per process and never again (`load_plugins`, `beets/plugins.py`, line 562).
 - The list of metadata sources, the lookup of a source by name, and each source's `data_source` penalty are cached for the life of the process (`@cache`, `beets/metadata_plugins.py`, lines 47, 55 and 162). A changed setting wouldn't reliably take effect in a running process.
-- Libraries have different settings ([0004](decisions/0004-library-mode-per-library.md)): mode, naming, player profile, and which plugins are on.
+- Libraries have different settings ([0004](decisions/0004-library-mode-per-library.md)): mode, where copies go, naming, the players that read them ([0022](decisions/0022-players-that-read-a-library.md)), and which plugins are on. Copies that land in another library take that library's settings ([0023](decisions/0023-copies-follow-the-library-they-land-in.md)).
 - When one request fails, beets drops all of that source's candidates and only logs an error. `raise_on_error` makes it stop instead (`maybe_handle_plugin_error`, `beets/metadata_plugins.py`, line 64).
 - beets runs each source's candidate search in its own thread (`_yield_from_plugins`, line 80). So limits have to be enforced where the requests leave, not per call.
 - In beets 2.15.0, AcoustID evidence doesn't change a candidate's distance, and loading a second source adds a penalty to every candidate (Finding 004).

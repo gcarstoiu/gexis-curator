@@ -1,0 +1,13 @@
+/* gexis panel design system — global entry point.
+   Consumers link this one file. Imports only; never write rules here. */
+
+@import url('./tokens/fonts.css');
+@import url('./tokens/colors.css');
+@import url('./tokens/typography.css');
+@import url('./tokens/metrics.css');
+@import url('./tokens/motion.css');
+@import url('./tokens/elevation.css');
+@import url('./tokens/patterns.css');
+@import url('./tokens/fonts-brand.css');
+@import url('./tokens/brand.css');
+@import url('./tokens/patterns-brand.css');

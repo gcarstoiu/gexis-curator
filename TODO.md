@@ -12,12 +12,18 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide how changes are written into music files: to a copy, then swapped in ([0018](docs/decisions/0018-write-a-copy-then-swap.md)).
 - [x] Decide whether the web page needs a login: a password set at first start ([0019](docs/decisions/0019-password-at-first-start.md)).
 - [x] Confirm the first defaults in the settings inventory ([docs/SETTINGS.md](docs/SETTINGS.md)).
+- [x] Give the go-ahead for Phase 2 (`ph-design`): 14 December 2026, after Phase 1's pull request (#8) was merged.
+- [x] Decide whether sure matches are written straight away or wait in the preview: they wait ([0021](docs/decisions/0021-sure-matches-wait-in-preview.md)).
 - [ ] Decide where previews run, before Phase 3 (`ph-foundations`).
 - [ ] Decide whether to add a check on Unraid to the release checklist.
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).
 - [x] Register gexis-curator at acoustid.org and pass Claude the application key.
 - [ ] Get personal test keys when Claude asks for them: AcoustID user key, Discogs token, Last.fm API key, fanart.tv personal key.
-- [ ] Approve UI design options once Claude prepares them.
+- [x] Decide how a library's tag style is set: it ticks the players that read it ([0022](docs/decisions/0022-players-that-read-a-library.md)).
+- [x] Decide what happens to clean copies that land in another library: they follow it ([0023](docs/decisions/0023-copies-follow-the-library-they-land-in.md)).
+- [x] Approve UI design options once Claude prepares them: the whole-app design, with review layout A ([0024](docs/decisions/0024-whole-app-design-approved.md)).
+- [ ] Merge the Phase 2 pull request (#9) and give the go-ahead for Phase 3 (`ph-foundations`).
+- [ ] Decide the defaults still open in the design: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
 - [x] Choose how big the test sample is: 89 albums, MusicBrainz's licence accepted where the source states none ([0016](docs/decisions/0016-sample-licence-from-musicbrainz.md)).
 - [x] Decide which countries' albums stay out of the test sample: Russia, China, Iran, North Korea ([0017](docs/decisions/0017-sample-excludes-four-countries.md)).
 - [x] Approve the test sample of 76 albums ([tests/sample](tests/sample/README.md)): pull request #5, merged on 14 December 2026 (`ph-evidence`).
@@ -33,4 +39,5 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Propose the architecture: service layer, job queue with per-service rate limits, undo storage, plugin contract draft (`ph-architecture`; [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 - [ ] Set up CI on GitHub Actions: tests and linting (`ph-foundations`).
 - [ ] List every dependency's licence and check it against GPL-3.0 (roadmap M16; `ph-architecture`, `ph-first-release`).
-- [ ] Prepare UI design options for the first screens, starting with the review queue and the library health report (`ph-design`).
+- [x] Prepare UI design options for the first screens, starting with the review queue and the library health report (`ph-design`; approved as [0024](docs/decisions/0024-whole-app-design-approved.md), files in [design](design/README.md)).
+- [ ] Draw the sheets for changing a setting, adding a library and changing the password, before the phase that builds them.

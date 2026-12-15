@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Plugins</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="cq-app cq-page" style="font-family: var(--font-ui); color: var(--ink);">
+  <div class="cq-pagehead">
+    <div>
+      <h1 class="cq-h1">Plugins</h1>
+      <p class="cq-sub">Plugins propose changes and never write files. Every listing in the catalogue is reviewed before it is published.</p>
+    </div>
+    <div class="cq-seg" role="tablist" aria-label="Plugins">
+      <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="2">
+        <button type="button" role="tab" class="{{ t.cls }}" onClick="{{ t.go }}">{{ t.label }}</button>
+      </sc-for>
+    </div>
+  </div>
+
+  <sc-if value="{{ showInstalled }}" hint-placeholder-val="{{ true }}">
+    <div class="cq-card" style="gap: 0;">
+      <sc-for list="{{ installed }}" as="p" hint-placeholder-count="5">
+        <div class="cq-li" style="padding: 14px 2px;">
+          <div class="cq-li__main">
+            <span class="cq-li__title">{{ p.name }}</span>
+            <span class="cq-li__meta">{{ p.kinds }} · {{ p.origin }}</span>
+            <span class="cq-hint {{ p.noteCls }}">{{ p.note }}</span>
+          </div>
+          <sc-if value="{{ p.canRemove }}" hint-placeholder-val="{{ false }}">
+            <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ p.remove }}">Remove</button>
+          </sc-if>
+          <sc-if value="{{ p.hasUpdate }}" hint-placeholder-val="{{ false }}">
+            <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ p.update }}">Update to {{ p.next }}</button>
+          </sc-if>
+          <x-import component-from-global-scope="DesignSystem_0d24b8.Toggle" checked="{{ p.on }}" on-change="{{ p.flip }}" label="{{ p.toggleLabel }}"></x-import>
+        </div>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ showCatalogue }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-stack">
+      <p class="cq-hint" style="margin: 0;">Listings are examples for the mock-up; only those named on the roadmap are planned.</p>
+      <div class="cq-grid">
+        <sc-for list="{{ catalogue }}" as="c" hint-placeholder-count="6">
+          <div class="cq-tile" style="gap: 10px;">
+            <span class="cq-li__title">{{ c.name }}</span>
+            <span class="cq-tile__label">{{ c.what }}</span>
+            <span class="cq-li__meta">{{ c.kinds }}</span>
+            <span class="cq-li__meta">Contacts {{ c.hosts }}</span>
+            <span class="cq-li__meta">{{ c.licence }}</span>
+            <sc-if value="{{ c.container }}" hint-placeholder-val="{{ false }}"><span class="cq-chip cq-chip--warn" style="align-self: flex-start;">runs as its own container</span></sc-if>
+            <button type="button" class="cq-btn {{ c.btnCls }}" style="align-self: flex-start;" onClick="{{ c.install }}">{{ c.btn }}</button>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"$preview":{"width":1280,"height":1200}}'>
+const BUILT = [
+  ['musicbrainz', 'MusicBrainz', 'metadata source', 'Matches albums on tags, track count and lengths.'],
+  ['acoustid', 'AcoustID', 'identifier', 'Identifies files by their sound, with your user key.'],
+  ['caa', 'Cover Art Archive', 'artwork source', 'Front covers for matched releases.'],
+  ['profiles', 'Player profiles', 'player profile', 'Gexis Player, Lyrion, Jellyfin and Plex.']
+];
+const CATALOGUE = [
+  ['discogs', 'Discogs', 'Albums MusicBrainz lacks, and their covers.', 'metadata source, artwork source', 'api.discogs.com', 'MIT (mock)', false, 'Needs a personal Discogs token.'],
+  ['lrclib', 'Lyrics from LRCLIB', 'Plain and synced lyrics for players that show them.', 'tag enricher', 'lrclib.net', 'MIT (mock)', false, ''],
+  ['classical', 'Classical works', 'Composer, work and movement, for browsing by work.', 'tag enricher', 'musicbrainz.org', 'GPL-3.0 (mock)', false, ''],
+  ['lastfm', 'Genres from Last.fm', 'Genres limited to an allowed list.', 'tag enricher', 'ws.audioscrobbler.com', 'MIT (mock)', false, 'Needs a Last.fm API key.'],
+  ['ntfy', 'Notifications', 'A message when a job finishes or albums wait.', 'notifier', 'the server you name', 'MIT (mock)', false, ''],
+  ['essentia', 'Moods and styles', 'Moods from audio analysis, on this server.', 'tag enricher', 'nothing outside', 'AGPL-3.0', true, '']
+];
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'installed', installed: ['discogs'], on: { musicbrainz: true, acoustid: true, caa: true, profiles: true, discogs: false }, updated: false };
+  }
+  renderVals() {
+    const say = this.props.say || (() => {});
+    const st = this.state;
+    const flip = (id, name) => (next) => { this.setState({ on: { ...st.on, [id]: next } }); say(name + (next ? ' switched on' : ' switched off')); };
+    const installed = BUILT.map(([id, name, kinds, note]) => ({ name, kinds, origin: 'built in', note, noteCls: '', on: st.on[id] !== false, flip: flip(id, name), toggleLabel: 'Use ' + name, canRemove: false, hasUpdate: false }))
+      .concat(CATALOGUE.filter((c) => st.installed.includes(c[0])).map(([id, name, what, kinds, hosts, licence, container, needs]) => ({
+        name, kinds, origin: (id === 'discogs' ? (st.updated ? '0.1.1' : '0.1.0') : '0.1.0') + ' · ' + licence, note: st.on[id] ? what : 'Switched off. ' + (needs || 'Check its settings, then switch it on.'), noteCls: st.on[id] ? '' : 'cq-warn',
+        on: !!st.on[id], flip: flip(id, name), toggleLabel: 'Use ' + name, canRemove: true,
+        remove: () => { this.setState({ installed: st.installed.filter((x) => x !== id) }); say(name + ' removed · its settings are kept for a reinstall'); },
+        hasUpdate: id === 'discogs' && !st.updated, next: '0.1.1', update: () => { this.setState({ updated: true }); say('Discogs updated to 0.1.1'); }
+      })));
+    const catalogue = CATALOGUE.map(([id, name, what, kinds, hosts, licence, container]) => {
+      const has = st.installed.includes(id);
+      return {
+        name, what, kinds, hosts, licence: 'Licence ' + licence, container, btn: has ? 'Installed' : 'Install', btnCls: has ? 'cq-btn--ghost' : 'cq-btn--quiet',
+        install: () => {
+          if (has) { this.setState({ tab: 'installed' }); return; }
+          this.setState({ installed: [...st.installed, id], on: { ...st.on, [id]: false } });
+          say(name + ' installed, switched off · fill in its settings, then switch it on');
+        }
+      };
+    });
+    return {
+      tabs: [['installed', 'Installed'], ['catalogue', 'Catalogue']].map(([id, label]) => ({ label, cls: st.tab === id ? 'is-on' : '', go: () => this.setState({ tab: id }) })),
+      showInstalled: st.tab === 'installed', showCatalogue: st.tab === 'catalogue', installed, catalogue
+    };
+  }
+}
+</script>
+</body>
+</html>

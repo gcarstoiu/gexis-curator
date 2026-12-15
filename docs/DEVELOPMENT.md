@@ -83,7 +83,7 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 
 **ID:** `ph-architecture` · **Covers:** M2, M3, M12, M14; the plugin contract's first draft
 
-**In progress since 14 December 2026,** on George's go-ahead. Criterion 1: [ARCHITECTURE.md](ARCHITECTURE.md), with George's [0018](decisions/0018-write-a-copy-then-swap.md) and [0019](decisions/0019-password-at-first-start.md). Criterion 2: [PLUGIN-CONTRACT.md](PLUGIN-CONTRACT.md). Criterion 3: [THIRD-PARTY.md](../THIRD-PARTY.md). Criterion 4: [SETTINGS.md](SETTINGS.md). All four are in pull request [#8](https://github.com/gcarstoiu/gexis-curator/pull/8), waiting for George.
+**Complete on 14 December 2026,** started the same day on George's go-ahead. Criterion 1: [ARCHITECTURE.md](ARCHITECTURE.md), with George's [0018](decisions/0018-write-a-copy-then-swap.md) and [0019](decisions/0019-password-at-first-start.md). Criterion 2: [PLUGIN-CONTRACT.md](PLUGIN-CONTRACT.md). Criterion 3: [THIRD-PARTY.md](../THIRD-PARTY.md). Criterion 4: [SETTINGS.md](SETTINGS.md). All four were merged in pull request [#8](https://github.com/gcarstoiu/gexis-curator/pull/8).
 
 **Acceptance (draft)**
 
@@ -97,6 +97,8 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 ### Phase 2 — Interface design
 
 **ID:** `ph-design` · **Covers:** the screens of M1, M2, M6, M10, M11, M12, M14 and M18, and the Plugins settings
+
+**Complete on 15 December 2026,** started on 14 December 2026 on George's go-ahead. Criterion 1: the screens on the Claude Design canvas. Criterion 2: George approved the whole-app design, with review layout A ([0024](decisions/0024-whole-app-design-approved.md)); the files are in [design](../design/README.md). Criterion 3 is carried out from Phase 3 onwards.
 
 **Acceptance (draft)**
 
@@ -143,7 +145,7 @@ Nothing is written to files in this phase.
 
 **Acceptance (draft)**
 
-1. Albums are matched against MusicBrainz on tags, track count and durations. Matches within the threshold (0.04, or the value Phase 0 supports, per 0007) are marked to apply automatically; the rest go to the review queue.
+1. Albums are matched against MusicBrainz on tags, track count and durations. Matches within the threshold (0.04, or the value Phase 0 supports, per 0007) are chosen without asking and wait in the preview ([0021](decisions/0021-sure-matches-wait-in-preview.md)). The rest go to the review queue.
 2. AcoustID lookups use the user's own key.
 3. The review queue shows ranked candidates and why; the user picks one, pastes a MusicBrainz link, or skips.
 4. The preview shows every proposed tag, artwork and path change per album.
@@ -162,7 +164,7 @@ Nothing is written to files in this phase.
 2. Artwork is embedded and saved in the album folder by default, with the size and squareness rules.
 3. One naming template for folders and files, with the resulting paths previewed. The base folder is never deleted.
 4. Undo restores tags and names for any folder, including after a restart. The audio data stays the same throughout, by checksum.
-5. Both library modes work: in place, and building a clean copy with the originals untouched.
+5. Both library modes work: in place, and building a clean copy with the originals untouched. Copies that land in another library's folder are written with that library's settings ([0023](decisions/0023-copies-follow-the-library-they-land-in.md)).
 
 **Needs George:** the default naming template and tag choices.
 
@@ -174,8 +176,9 @@ Nothing is written to files in this phase.
 
 1. Profiles for Gexis Player, Lyrion, Jellyfin and Plex, each a plugin.
 2. Sample files written with each profile show correctly in that player, checked by George. Gexis Player takes its library from Lyrion ([research](research/2026-12-13-planning-research.md), section 11), so its check runs through Lyrion.
+3. A library that ticks several players ([0022](decisions/0022-players-that-read-a-library.md)) gets tags every one of them shows correctly. Where they can't agree, as [Finding 005](findings/005-what-players-read.md) found for several artists with Plex, the favoured player's form is written and the settings say what the others show; checked on each ticked player, including what Plex shows for several artists.
 
-**Needs George:** where Jellyfin and Plex run for these checks. If Plex needs an account, that is a new outside service.
+**Needs George:** where Jellyfin and Plex run for these checks. If Plex needs an account, that is a new outside service. Which player is favoured by default when ticked players disagree on several artists.
 
 ### Phase 8 — Library scale
 

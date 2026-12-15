@@ -25,6 +25,11 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0017](0017-sample-excludes-four-countries.md) | 2026-12-14 | Test sample: no albums from Russia, China, Iran or North Korea |
 | [0018](0018-write-a-copy-then-swap.md) | 2026-12-14 | Changes are written to a copy, then swapped in |
 | [0019](0019-password-at-first-start.md) | 2026-12-14 | The web page needs a password, set at first start |
+| [0020](0020-screens-on-gexis-design.md) | 2026-12-14 | The screens build on Gexis Player's design system and work on every screen size |
+| [0021](0021-sure-matches-wait-in-preview.md) | 2026-12-14 | Sure matches wait in the preview |
+| [0022](0022-players-that-read-a-library.md) | 2026-12-15 | Each library lists the players that read it |
+| [0023](0023-copies-follow-the-library-they-land-in.md) | 2026-12-15 | Clean copies follow the library they land in |
+| [0024](0024-whole-app-design-approved.md) | 2026-12-15 | The whole-app design is approved, with review layout A |
 
 ## Technical log (Claude)
 

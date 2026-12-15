@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jobs</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="cq-app cq-page" style="font-family: var(--font-ui); color: var(--ink);">
+  <div class="cq-pagehead">
+    <div>
+      <h1 class="cq-h1">Jobs</h1>
+      <p class="cq-sub">One job at a time. Each outside service keeps its own limit, shared by every library.</p>
+    </div>
+  </div>
+
+  <section class="cq-card" aria-label="Current job">
+    <div class="cq-row" style="justify-content: space-between;">
+      <div>
+        <h2 class="cq-h2">{{ title }}</h2>
+        <p class="cq-sub" style="margin: 2px 0 0;">{{ sub }}</p>
+      </div>
+      <span class="cq-chip {{ chipCls }}">{{ state }}</span>
+    </div>
+    <div class="cq-bar {{ barCls }}" aria-hidden="true"><span style="width: {{ pct }};"></span></div>
+    <sc-if value="{{ busy }}" hint-placeholder-val="{{ false }}">
+      <div class="cq-banner" style="margin: 0;">
+        <span class="cq-dot" aria-hidden="true"></span>
+        <span>MusicBrainz is refusing requests as busy. The job sends nothing faster, waits, and tries again every 30 seconds. Albums it can’t finish are retried in the next pass, never marked as unmatched.</span>
+      </div>
+    </sc-if>
+    <div class="cq-tablebox">
+      <table class="cq-t" style="min-width: 600px;">
+        <thead>
+          <tr>
+            <th scope="col" style="width: 24%;">Service</th>
+            <th scope="col" style="width: 16%;">Done</th>
+            <th scope="col" style="width: 16%;">Left</th>
+            <th scope="col" style="width: 22%;">Pace</th>
+            <th scope="col" style="width: 22%;">Time left</th>
+          </tr>
+        </thead>
+        <tbody>
+          <sc-for list="{{ services }}" as="s" hint-placeholder-count="3">
+            <tr>
+              <td>{{ s.name }}</td>
+              <td><span class="cq-mono">{{ s.done }}</span></td>
+              <td><span class="cq-mono">{{ s.left }}</span></td>
+              <td><span class="{{ s.paceCls }}">{{ s.pace }}</span></td>
+              <td><span class="cq-mono">{{ s.time }}</span></td>
+            </tr>
+          </sc-for>
+        </tbody>
+      </table>
+    </div>
+    <div class="cq-actions">
+      <sc-for list="{{ actions }}" as="a" hint-placeholder-count="2">
+        <button type="button" class="cq-btn {{ a.cls }}" onClick="{{ a.go }}">{{ a.label }}</button>
+      </sc-for>
+    </div>
+  </section>
+
+  <div class="cq-grid2">
+    <section class="cq-card" aria-label="Up next">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ two }}">Up next</x-import>
+      <div class="cq-list">
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Health check · Music</span><span class="cq-li__meta">Reads every file, changes nothing · queued from Home</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ remove }}">Remove</button></div>
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">First check · Incoming</span><span class="cq-li__meta">Waits for the current job</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ remove }}">Remove</button></div>
+      </div>
+    </section>
+
+    <section class="cq-card" aria-label="Earlier jobs">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ three }}">Earlier</x-import>
+      <div class="cq-list">
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Apply · Music · 14 December, 22:50</span><span class="cq-li__meta">16 albums written · undo kept</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ undo }}">Undo</button></div>
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Match · Music · 14 December, 21:58</span><span class="cq-li__meta">76 albums · 54 ready · 6 for review · 16 up to date</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ openReport }}">Report</button></div>
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">First check · Music · 14 December, 21:40</span><span class="cq-li__meta">772 files read · nothing changed</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ toHealth }}">Report</button></div>
+      </div>
+    </section>
+  </div>
+
+  <sc-if value="{{ reportOpen }}" hint-placeholder-val="{{ true }}">
+    <section class="cq-card" aria-label="Job report">
+      <div class="cq-row" style="justify-content: space-between;">
+        <div>
+          <span class="gx-label">Job report</span>
+          <h2 class="cq-h2">Match · Music · 14 December, 21:58</h2>
+        </div>
+        <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeReport }}">Close</button>
+      </div>
+      <div class="cq-grid">
+        <button type="button" class="cq-tile" onClick="{{ toPreview }}"><span class="cq-tile__num">54</span><span class="cq-tile__label">ready in the preview</span><span class="cq-hint">Matched with confidence. Nothing written yet.</span></button>
+        <button type="button" class="cq-tile" onClick="{{ toReview }}"><span class="cq-tile__num">6</span><span class="cq-tile__label">wait for review</span><span class="cq-hint">No candidate sure enough.</span></button>
+        <div class="cq-tile"><span class="cq-tile__num">16</span><span class="cq-tile__label">already up to date</span><span class="cq-hint">Their tags already match the release.</span></div>
+      </div>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Skipped, and why</x-import>
+      <div class="cq-list">
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Tom Fahy · 5 Minutes to Midnight</span><span class="cq-li__meta">MusicBrainz refused all 280 requests as busy. Retried in the next pass.</span></div><span class="cq-chip cq-chip--warn">retry pending</span></div>
+      </div>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Requests</x-import>
+      <div class="cq-list">
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">MusicBrainz</span><span class="cq-li__meta">532 answered · 2271 refused as busy · at least 2 s apart</span></div></div>
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">AcoustID</span><span class="cq-li__meta">772 answered · 1 per file · with your user key</span></div></div>
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Cover Art Archive</span><span class="cq-li__meta">76 answered · 31 covers found</span></div></div>
+      </div>
+    </section>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"setJob":{"editor":null},"job":{"editor":"enum","options":["running","paused","busy","done"],"default":"running"},"$preview":{"width":1280,"height":1100}}'>
+const S = (name, done, left, pace, time, paceCls) => ({ name, done, left, pace, time, paceCls: paceCls || '' });
+const JOBS = {
+  running: { state: 'running', chip: 'cq-chip--ok', bar: '', pct: '60%', sub: 'Music · 46 of 76 albums · started 22:30 · about 7 min left',
+    svc: [S('MusicBrainz', '322', '210', '1 every 2 s', '7 min'), S('AcoustID', '772', '0', '3 a second', 'done'), S('Cover Art Archive', '46', '30', '1 a second', '30 s')] },
+  paused: { state: 'paused', chip: '', bar: 'cq-bar--idle', pct: '60%', sub: 'Music · paused at 46 of 76 albums · carries on from album 47',
+    svc: [S('MusicBrainz', '322', '210', 'paused', '–'), S('AcoustID', '772', '0', '3 a second', 'done'), S('Cover Art Archive', '46', '30', 'paused', '–')] },
+  busy: { state: 'slowed down', chip: 'cq-chip--warn', bar: 'cq-bar--warn', pct: '60%', sub: 'Music · 46 of 76 albums · waiting for MusicBrainz',
+    svc: [S('MusicBrainz', '322', '210', 'busy · retry every 30 s', 'unknown', 'cq-warn'), S('AcoustID', '772', '0', '3 a second', 'done'), S('Cover Art Archive', '46', '30', '1 a second', '30 s')] },
+  done: { state: 'finished', chip: 'cq-chip--ok', bar: '', pct: '100%', sub: 'Music · 76 albums in 11 min · finished 22:41',
+    svc: [S('MusicBrainz', '532', '0', '1 every 2 s', 'done'), S('AcoustID', '772', '0', '3 a second', 'done'), S('Cover Art Archive', '76', '0', '1 a second', 'done')] }
+};
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { report: (props.job || 'running') === 'done' };
+  }
+  renderVals() {
+    const go = this.props.go || (() => {});
+    const say = this.props.say || (() => {});
+    const setJob = this.props.setJob || (() => {});
+    const job = this.props.job || 'running';
+    const j = JOBS[job];
+    const actions = job === 'done'
+      ? [{ label: 'Match new music again', cls: 'cq-btn--quiet', go: () => { setJob('running'); say('Matching started'); } }]
+      : [{ label: job === 'paused' ? 'Resume' : 'Pause', cls: 'cq-btn--primary', go: () => { setJob(job === 'paused' ? 'running' : 'paused'); say(job === 'paused' ? 'Resumed from album 47' : 'Paused · the current album finishes first'); } },
+         { label: 'Stop after this album', cls: 'cq-btn--ghost', go: () => { setJob('paused'); say('Stops after the current album · the rest stays queued'); } }];
+    return {
+      title: 'Matching new music', sub: j.sub, state: j.state, chipCls: j.chip, barCls: j.bar, pct: j.pct, busy: job === 'busy',
+      services: j.svc, actions, reportOpen: this.state.report,
+      openReport: () => this.setState({ report: true }), closeReport: () => this.setState({ report: false }),
+      undo: () => say('Undo queued · 16 albums go back to their tags, covers and names from before 22:50'),
+      remove: () => say('Removed from the queue'),
+      toPreview: () => go('preview'), toReview: () => go('review'), toHealth: () => go('health'),
+      two: 2, three: 3
+    };
+  }
+}
+</script>
+</body>
+</html>
