@@ -21,7 +21,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide how the AcoustID application key reaches the image: Claude added it as an Actions secret, 15 December 2026.
 - [x] Check and merge the Phase 3 pull request #12 (part 3: keys and the User-Agent): merged 15 December 2026.
 - [ ] Connect a real AcoustID account on the preview (the one step of part 3 only George can run); asked in the Phase 3 report.
-- [ ] Read the Phase 3 to 7 reports and confirm or reverse the calls Claude made in George's place ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)); they are listed in HANDOFF.md.
+- [ ] Read the Phase 3 to 8 reports and confirm or reverse the calls Claude made in George's place ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)); they are listed in HANDOFF.md.
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).
 - [x] Register gexis-curator at acoustid.org and pass Claude the application key.
 - [ ] Get personal test keys when Claude asks for them: AcoustID user key, Discogs token, Last.fm API key, fanart.tv personal key.

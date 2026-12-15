@@ -307,7 +307,8 @@ class MatchService:
         service made fail, those skipped in review (asked again, as beets'
         incremental_skip_later does), and those whose files changed since they were
         matched or written. Albums being written are left alone."""
-        known = {p["folder"]: p for p in self.proposals.all(library["id"])}
+        # Only state and checksum are needed: the kept summaries, not every change.
+        known = {p["folder"]: p for p in self.proposals.briefs(library["id"])}
         seen = self.libraries.signatures(library["id"])
         out = []
         for folder in self.libraries.folders(library["id"]):
