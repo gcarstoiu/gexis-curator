@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Start a branch's preview on R2D2 (decision 0025): the image GitHub built for
 # the branch's latest commit, with a fresh copy of the test sample and an empty
-# data folder. It opens on this machine only, at http://localhost:8484.
+# data folder. It opens at R2D2's address on the home network, port 8484.
+# Docker's published ports bypass R2D2's input firewall, so the address it is
+# published on is what limits who reaches it: one address, never 0.0.0.0.
+# CURATOR_PREVIEW_ADDRESS=127.0.0.1 keeps it on this machine only.
 #
 #   tools/preview.sh [branch]   start it (default: the current branch)
 #   tools/preview.sh --stop     stop it and remove its container
@@ -16,6 +19,8 @@ set -euo pipefail
 scratch=${CURATOR_SCRATCH:-$HOME/projects/scratch}
 sample=${CURATOR_SAMPLE:-$scratch/curator-audio}
 port=${CURATOR_PREVIEW_PORT:-8484}
+# The address of the network the default route leads to (no packet is sent).
+address=${CURATOR_PREVIEW_ADDRESS:-$(ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')}
 here=$scratch/curator-preview
 name=gexis-curator-preview
 if [ "$port" != "8484" ]; then
@@ -26,6 +31,11 @@ fi
 if [ "${1:-}" = "--stop" ]; then
     docker rm -f "$name" >/dev/null 2>&1 && echo "Preview stopped." || echo "No preview was running."
     exit 0
+fi
+
+if [ -z "$address" ]; then
+    echo "No network address found; set CURATOR_PREVIEW_ADDRESS." >&2
+    exit 1
 fi
 
 branch=${1:-$(git rev-parse --abbrev-ref HEAD)}
@@ -49,12 +59,12 @@ rm -rf "$here/music" "$here/config"
 mkdir -p "$here/config"
 cp -a "$sample" "$here/music"
 
-docker run -d --name "$name" -p "127.0.0.1:$port:8484" \
+docker run -d --name "$name" -p "$address:$port:8484" \
     -e PUID="$(id -u)" -e PGID="$(id -g)" \
     -v "$here/config:/config" -v "$here/music:/music" "$image" >/dev/null
 for _ in $(seq 1 30); do
-    if curl -fsS "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then
-        echo "Preview of $branch (${head:0:7}) at http://localhost:$port"
+    if curl -fsS "http://$address:$port/api/health" >/dev/null 2>&1; then
+        echo "Preview of $branch (${head:0:7}) at http://$address:$port"
         exit 0
     fi
     sleep 1
