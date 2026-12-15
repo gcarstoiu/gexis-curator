@@ -19,7 +19,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 
 ## Next
 
-The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is complete** (15 December 2026, pull requests #10 to #15). From #13 on, Claude merges and carries on, and George hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). **Phase 4 (`ph-health-report`) is complete** (15 December 2026, pull requests #16 to #18). **Phase 5 (`ph-matching`)** was merged on 15 December 2026 (pull request #19); it is complete once the accuracy run on the sample (criterion 5) lands. **Phase 6 (`ph-apply-undo`) is in progress** since 15 December 2026, on branch `phase-6/apply`.
+The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is complete** (15 December 2026, pull requests #10 to #15). From #13 on, Claude merges and carries on, and George hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). **Phase 4 (`ph-health-report`) is complete** (15 December 2026, pull requests #16 to #18). **Phase 5 (`ph-matching`)** was merged on 15 December 2026 (pull request #19); it is complete once the accuracy run on the sample (criterion 5) lands. **Phase 6 (`ph-apply-undo`) is complete** (15 December 2026, pull request #20); the preview gets it once Phase 5's accuracy run, which reads the preview's music folder, has ended. **Phase 7 (`ph-player-profiles`)** is next.
 
 Phase 0's results, which Phase 1 builds on:
 
@@ -129,7 +129,7 @@ Phase 5 work, pull request #19 on branch `phase-5/matching`, merged by Claude wh
   - Settings → Matching shows the values in use, read-only until the settings sheets are drawn;
   - the preview's Apply buttons say applying comes next (Phase 6).
 
-Phase 6 work, pull request #20 on branch `phase-6/apply`:
+Phase 6 work, pull request #20, merged by Claude on 15 December 2026:
 
 - Writing (`writing.py`, in workers): each format's audio is found from its own layout; a write copies the file, changes the copy's tags with mediafile, compares the audio's SHA-256 and swaps the copy in (0018). Undo rebuilds a file from the bytes it had around its audio. The generated test files, one per format mediafile 0.18.0 lists, are in `tests/fixtures/free/silence` (`make.sh`, `make_rare.py`).
 - The undo record (`undo.py`, schema 8): kept by the service before each change, through the slot socket's `undo.keep` call; images once each in `undo-images/` beside the database. Undone records are forgotten.
