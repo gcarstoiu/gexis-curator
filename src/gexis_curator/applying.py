@@ -22,7 +22,7 @@ from typing import Any
 
 from mediafile import Image, ImageType, MediaFile
 
-from . import matching, writing
+from . import matching, several, writing
 from .scan import read_file
 from .slots import SlotClient
 
@@ -212,8 +212,15 @@ def _check(plan: list[dict[str, Any]], copy: bool) -> None:
     for p in plan:
         if p["tags"]:
             media = MediaFile(str(p["source"]))
+            # The artist tags may hold several values, which mediafile reads one of.
+            now = several.read(p["source"]) if _several(p["tags"]) else {}
             for tag in p["tags"]:
-                if not _same(getattr(media, tag["field"], None), tag["from"]):
+                if tag["field"] in several.FIELDS and _several(p["tags"]):
+                    values = now.get(tag["field"]) or []
+                    current: Any = values[0] if len(values) == 1 else (values or None)
+                else:
+                    current = getattr(media, tag["field"], None)
+                if not _same(current, tag["from"]):
                     raise Refused(
                         f"{p['source'].name} changed since the album was matched. Match it again."
                     )
@@ -224,18 +231,33 @@ def _check(plan: list[dict[str, Any]], copy: bool) -> None:
                 raise Refused(f"{p['source'].name} can’t be written safely: {error}.") from error
 
 
+def _several(tags: list[dict[str, Any]]) -> bool:
+    """Whether the artist tags of a file's changes hold, or are to hold, several values."""
+    return any(
+        t["field"] in several.FIELDS and (isinstance(t["to"], list) or isinstance(t["from"], list))
+        for t in tags
+    )
+
+
 def _edit(tags: list[dict[str, Any]], cover: bytes | None, v23: bool) -> Callable[[Path], None]:
     def edit(copy: Path) -> None:
         media = MediaFile(str(copy), id3v23=v23)
+        lists = {}
         for tag in tags:
             if tag["to"] is None:
                 delattr(media, tag["field"])
+            elif isinstance(tag["to"], list) and tag["field"] in several.FIELDS:
+                # mediafile writes one value; the rest follow once it has saved.
+                setattr(media, tag["field"], tag["to"][0])
+                lists[tag["field"]] = tag["to"]
             else:
                 setattr(media, tag["field"], tag["to"])
         if cover is not None:
             others = [i for i in media.images or [] if i.type != ImageType.front]
             media.images = [Image(cover, type=ImageType.front), *others]
         media.save()
+        if lists:
+            several.write(copy, lists, v23)
 
     return edit
 

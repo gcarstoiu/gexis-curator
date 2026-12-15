@@ -40,7 +40,7 @@ async def client(aiohttp_client: ClientMaker, tmp_path: Path) -> Client:
     )
     password = "a fairly long test passphrase"
     await client.post("/api/setup", json={"password": password, "again": password})
-    body = {"folder": str(music), "mode": "inplace", "copy_to": None, "players": ["Lyrion"]}
+    body = {"folder": str(music), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
     await client.post("/api/libraries", json=body)
     await client.post("/api/libraries/1/scan", json={})
     await idle(client)

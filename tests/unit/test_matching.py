@@ -251,3 +251,69 @@ def test_changes_are_worked_out_in_memory(tmp_path: Path) -> None:
     assert {"field": "mb_albumid", "from": None, "to": "rel-1"} in first["tags"]
     assert first["path"] == {"from": "In/01 tmp.mp3", "to": "AAGSF/2009 - Galaxy Sleep/01 Star.mp3"}
     assert not (tmp_path / "01 tmp.mp3").exists()  # nothing was written anywhere
+
+
+def _two_artists(tmp_path: Path) -> Any:
+    """A match whose first track is credited to two artists, on real files."""
+    import os
+    import shutil
+
+    from mediafile import MediaFile
+
+    os.environ["BEETSDIR"] = str(tmp_path / "beets")
+    from beets.autotag.distance import Distance
+    from beets.autotag.hooks import AlbumInfo, TrackInfo
+    from beets.autotag.match import AlbumMatch
+    from beets.library import Item
+
+    silence = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
+    names = ("01.flac", "02.m4a", "03.mp3")
+    for name, source in zip(names, ("silence.flac", "silence.m4a", "silence.mp3"), strict=True):
+        shutil.copyfile(silence / source, tmp_path / name)
+        media = MediaFile(str(tmp_path / name))
+        media.artist, media.albumartist = "Tryad", "Tryad"
+        media.save()
+    tracks = [
+        TrackInfo(
+            title=f"T{i}",
+            track_id=f"rec-{i}",
+            index=i,
+            length=1.0,
+            artist="Tryad feat. Joana Smith",
+            artists=["Tryad", "Joana Smith"],
+        )
+        for i in (1, 2, 3)
+    ]
+    info = AlbumInfo(
+        tracks=tracks, album="Piano", album_id="rel-2", artist="Tryad", artists=["Tryad"]
+    )
+    items = [Item.from_path(str(tmp_path / name)) for name in names]
+    return AlbumMatch(Distance(), info, dict(zip(items, tracks, strict=True)), [], [])
+
+
+@pytest.mark.parametrize(
+    ("forms", "flac", "m4a"),
+    [
+        # Lyrion alone: several values where it shows them apart, '; ' in M4A.
+        (
+            {"vorbis": "values", "mp4": "semicolon", "id3v24": "values"},
+            ["Tryad", "Joana Smith"],
+            "Tryad; Joana Smith",
+        ),
+        # No profile, or Plex: the credit as printed.
+        ({}, "Tryad feat. Joana Smith", "Tryad feat. Joana Smith"),
+    ],
+)
+def test_several_artists_take_the_library_s_form(
+    tmp_path: Path, forms: dict[str, str], flac: Any, m4a: Any
+) -> None:
+    found = {c["file"]: c for c in matching.changes(_two_artists(tmp_path), "%title%", "", forms)}
+    artist = {
+        name: next(t for t in c["tags"] if t["field"] == "artist") for name, c in found.items()
+    }
+    assert artist["01.flac"] == {"field": "artist", "from": "Tryad", "to": flac}
+    assert artist["02.m4a"]["to"] == m4a
+    assert found["01.flac"]["credit"]["kind"] == "FLAC"
+    assert found["02.m4a"]["credit"]["now"] == {"artist": ["Tryad"], "albumartist": ["Tryad"]}
+    # The album artist is one name: unchanged, so no change is proposed.
+    assert not any(t["field"] == "albumartist" for c in found.values() for t in c["tags"])

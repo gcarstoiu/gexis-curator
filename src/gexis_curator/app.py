@@ -11,7 +11,19 @@ from typing import Any
 
 from aiohttp import web
 
-from . import __version__, access, acoustid, apply, jobs, keys, library, limits, plugins, proposals
+from . import (
+    __version__,
+    access,
+    acoustid,
+    apply,
+    jobs,
+    keys,
+    library,
+    limits,
+    players,
+    plugins,
+    proposals,
+)
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .apply import APPLY_KEY, ApplyService, apply_hooks, undo_hooks
 from .breach import seen_in_breach
@@ -29,6 +41,7 @@ from .library import (
 )
 from .limits import Limiter
 from .outside import CLIENT_KEY, new_client
+from .players import PLAYERS_KEY, PlayerService
 from .plugins import PLUGINS_KEY, PluginService, PluginStore
 from .proposals import MATCH_KEY, MatchService, Proposals, match_hooks, pick_hooks
 from .slots import SlotServer
@@ -148,6 +161,10 @@ def create_app(
     app[MATCH_KEY] = MatchService(
         Proposals(conn), libraries, app[JOBS_KEY], app[KEYS_KEY], app[PLUGINS_KEY]
     )
+    app[PLAYERS_KEY] = PlayerService(app[PLUGINS_KEY], libraries, app[MATCH_KEY].proposals)
+    app[SERVICE_KEY].players = app[PLAYERS_KEY].ids
+    app[SERVICE_KEY].shown = app[PLAYERS_KEY].shown
+    app[MATCH_KEY].forms = app[PLAYERS_KEY].forms
     hooks = {
         "scan": scan_hooks(libraries),
         "report": report_hooks(libraries, app[PLUGINS_KEY]),
@@ -175,6 +192,7 @@ def create_app(
     library.add_routes(app)
     proposals.add_routes(app)
     apply.add_routes(app)
+    players.add_routes(app)
     app.router.add_route("*", "/api/{tail:.*}", api_not_found)
     assets = config.ui_dir / "assets"
     if assets.is_dir():

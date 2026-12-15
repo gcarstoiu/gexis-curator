@@ -22,17 +22,20 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from aiohttp import web
 
+from . import profiles
 from .body import read_json
 from .checks import describe
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .keys import KeyService
 from .library import Libraries
+from .matching import FIELDS
 from .outside import USER_AGENT
 from .plugins import PluginService
 
@@ -41,6 +44,8 @@ THRESHOLD = 0.04
 # The naming template as the approved design shows it (Settings → Libraries).
 TEMPLATE = "%albumartist%/%year% - %album%/%track% %title%"
 IN_PREVIEW = ("sure", "picked")
+# The states whose chosen release a change of players reshapes: not yet applied.
+RESHAPED = ("sure", "picked", "up to date")
 DONE = (
     "sure",
     "picked",
@@ -136,6 +141,29 @@ class Proposals:
                 (state, json.dumps(detail), _now(), proposal),
             )
 
+    def reshape(self, library: int, forms: dict[str, str], v23: bool) -> int:
+        """Albums not applied yet take the artist form their library's players now give
+        (Phase 7), worked out from what each file was matched with: no new requests.
+        A sure album whose files then need nothing is up to date, and the reverse."""
+        changed = 0
+        for found in self.all(library):
+            chosen = found["chosen"]
+            if not chosen or found["state"] not in RESHAPED:
+                continue
+            changes = [profiles.reshaped(c, forms, v23, FIELDS) for c in chosen["changes"]]
+            if changes == chosen["changes"]:
+                continue
+            chosen = {**chosen, "changes": changes}
+            state = found["state"]
+            if state in ("sure", "up to date"):
+                state = _state({"state": "sure", "chosen": chosen})
+            self.conn.execute(
+                "UPDATE proposals SET chosen = ?, state = ?, updated = ? WHERE id = ?",
+                (json.dumps(chosen), state, _now(), found["id"]),
+            )
+            changed += 1
+        return changed
+
     def move(self, proposal: int, folder: str, state: str, detail: Any) -> None:
         """The album's folder changed (applied in place, or put back): its proposal follows."""
         self.conn.execute("BEGIN")
@@ -179,6 +207,10 @@ def _state(result: dict[str, Any]) -> str:
     return state
 
 
+def _printed(_library: dict[str, Any]) -> tuple[dict[str, str], bool]:
+    return {}, False
+
+
 @dataclass
 class MatchService:
     proposals: Proposals
@@ -186,6 +218,9 @@ class MatchService:
     jobs: Jobs
     keys: KeyService
     plugins: PluginService
+    # The form each tag family's artist tags take, and whether MP3s are ID3v2.3: from the
+    # player service (players.py), set when the app is made. Without it, as printed.
+    forms: Callable[[dict[str, Any]], tuple[dict[str, str], bool]] = _printed
 
     def params(self, library: dict[str, Any], folder: str) -> dict[str, Any]:
         """What a match or pick unit needs: the keys travel to the worker only, never to a log."""
@@ -199,9 +234,12 @@ class MatchService:
         every_file = album is not None and all(
             f.get("images") for f in album["files"] if not f.get("error")
         )
-        # Names follow the library the files are written to ([0023]).
+        # Names follow the library the files are written to ([0023]), and so do players.
         landing = self.libraries.landing(library)
+        forms, v23 = self.forms(library)
         return {
+            "forms": forms,
+            "v23": v23,
             "user_agent": USER_AGENT,
             "template": landing.get("template") or TEMPLATE,
             "threshold": THRESHOLD,

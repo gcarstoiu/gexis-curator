@@ -84,7 +84,7 @@ async def setup(
         "folder": str(music),
         "mode": mode,
         "copy_to": str(copies) if mode == "copy" else None,
-        "players": ["Lyrion"],
+        "players": ["lyrion"],
     }
     assert (await client.post("/api/libraries", json=body)).status == 201
     await client.post("/api/libraries/1/scan", json={})
@@ -246,7 +246,7 @@ async def test_a_copy_in_another_library_follows_its_settings(
 ) -> None:
     client, _music = await setup(aiohttp_client, tmp_path, mode="copy")
     copies = tmp_path / "clean"
-    body = {"folder": str(copies), "mode": "inplace", "copy_to": None, "players": ["Lyrion"]}
+    body = {"folder": str(copies), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
     assert (await client.post("/api/libraries", json=body)).status == 201
     conn = client.app[MATCH_KEY].libraries.conn
     conn.execute("UPDATE libraries SET id3 = '2.3' WHERE id = 2")

@@ -17,11 +17,11 @@ from .body import read_json
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries, cover_file
 from .outside import USER_AGENT
-from .proposals import IN_PREVIEW, Proposals
-from .undo import UndoStore
 
 # ID3 version for MP3s when a library sets none: ID3v2.4, beets' own default.
-ID3_DEFAULT = "2.4"
+from .players import ID3_DEFAULT
+from .proposals import IN_PREVIEW, Proposals
+from .undo import UndoStore
 
 
 @dataclass

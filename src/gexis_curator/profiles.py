@@ -13,7 +13,7 @@ Finding 006 has the checks behind each profile."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -142,7 +142,7 @@ def shows(profile: Profile, family: str, form: str, tag: str = "artist") -> str:
     return profile.values.get(family, "joined")
 
 
-def _both(profile: Profile, family: str, form: str) -> str:
+def both(profile: Profile, family: str, form: str) -> str:
     """The worse of what the player shows for the artist and the album artist."""
     return max((shows(profile, family, form, f) for f in several.FIELDS), key=SHOWS.index)
 
@@ -154,14 +154,14 @@ def _rank(outcome: str) -> int:
 def best(profile: Profile, family: str, others: list[Profile]) -> str:
     """The form that shows the artists apart in this player, the others' worst outcome
     the least bad; printed if no form does."""
-    apart = [f for f in ("values", "semicolon") if _both(profile, family, f) == "apart"]
+    apart = [f for f in ("values", "semicolon") if both(profile, family, f) == "apart"]
     if not apart:
         return "printed"
     return min(
         apart,
         key=lambda f: (
-            max((_rank(_both(o, family, f)) for o in others), default=0),
-            sum(_rank(_both(o, family, f)) for o in others),
+            max((_rank(both(o, family, f)) for o in others), default=0),
+            sum(_rank(both(o, family, f)) for o in others),
             FORMS.index(f),
         ),
     )
@@ -170,7 +170,7 @@ def best(profile: Profile, family: str, others: list[Profile]) -> str:
 def agreed(players: list[Profile], family: str) -> str | None:
     """A form every player shows apart, if there is one."""
     for form in ("values", "semicolon"):
-        if all(_both(p, family, form) == "apart" for p in players):
+        if all(both(p, family, form) == "apart" for p in players):
             return form
     if all(best(p, family, []) == "printed" for p in players):
         return "printed"
@@ -226,3 +226,20 @@ def shape(credit: Mapping[str, Any], forms: Mapping[str, str], v23: bool) -> lis
         if current != to:
             out.append({"field": name, "from": current, "to": to})
     return out
+
+
+def reshaped(
+    change: Mapping[str, Any], forms: Mapping[str, str], v23: bool, order: Sequence[str]
+) -> dict[str, Any]:
+    """One file's proposed changes with its artist and album artist in the form the
+    library's players now take; the rest as they were. A file matched before Phase 7
+    carries no credit and is left as it is."""
+    credit = change.get("credit")
+    if not credit:
+        return dict(change)
+    kept = [t for t in change["tags"] if t["field"] not in several.FIELDS]
+    tags = sorted(
+        kept + shape(credit, forms, v23),
+        key=lambda t: order.index(t["field"]) if t["field"] in order else len(order),
+    )
+    return {**change, "tags": tags}

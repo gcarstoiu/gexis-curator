@@ -66,7 +66,7 @@ async def client(aiohttp_client: ClientMaker, tmp_path: Path, music: Path) -> Cl
 
 
 async def add_library(client: Client, folder: Path, change: dict[str, object] | None = None) -> Any:
-    body = {"folder": str(folder), "mode": "inplace", "copy_to": None, "players": ["Lyrion"]}
+    body = {"folder": str(folder), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
     return await client.post("/api/libraries", json={**body, **(change or {})})
 
 
@@ -114,14 +114,18 @@ def indexed(client: Client) -> dict[str, dict[str, Any]]:
 async def test_folders_and_a_new_library(client: Client, music: Path, tmp_path: Path) -> None:
     folders = await (await client.get("/api/folders")).json()
     assert [f["path"] for f in folders["folders"]] == [str(music), str(tmp_path / "copies")]
-    response = await add_library(client, music, {"players": ["Lyrion", "Plex"]})
+    response = await add_library(client, music, {"players": ["lyrion", "plex"]})
     assert response.status == 201
     library = (await response.json())["library"]
     assert (library["name"], library["mode"], library["players"]) == (
         "Music",
         "inplace",
-        ["Lyrion", "Plex"],
+        ["lyrion", "plex"],
     )
+    assert library["player_names"] == ["Lyrion", "Plex"]
+    # Lyrion and Plex disagree on several artists everywhere; Lyrion is favoured first.
+    assert library["several"]["favour"] == "lyrion"
+    assert [o["id"] for o in library["several"]["options"]] == ["lyrion", "plex"]
     assert library["counts"] == {"albums": 0, "files": 0, "bytes": 0}
     folders = await (await client.get("/api/folders")).json()
     assert folders["folders"][0]["library"] is True
@@ -137,7 +141,7 @@ async def test_folders_and_a_new_library(client: Client, music: Path, tmp_path: 
         ({"mode": "copy", "copy_to": "MUSIC"}, "copy_to"),
         ({"players": []}, "players"),
         ({"players": ["Winamp"]}, "players"),
-        ({"players": ["Plex", "Plex"]}, "players"),
+        ({"players": ["plex", "plex"]}, "players"),
     ],
 )
 async def test_libraries_refused(
