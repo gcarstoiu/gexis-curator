@@ -78,10 +78,13 @@ export async function skipAlbum(id) {
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
-/** Keep the proposals current while a match or a pick runs; every 20 seconds otherwise. */
+/** Keep the proposals current while a match, pick, apply or undo runs; every 20 seconds otherwise. */
 export function follow() {
   clearTimeout(timer);
-  const busy = !!matching() || match.proposals.some((p) => p.state === 'working');
+  const library = current();
+  const busy =
+    (!!library && lib.jobs.some((j) => j.library === String(library.id) && ['match', 'apply', 'undo'].includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state))) ||
+    match.proposals.some((p) => p.state === 'working' || p.state === 'applying');
   loadProposals().finally(() => {
     timer = setTimeout(follow, busy ? 2000 : 20000);
   });
