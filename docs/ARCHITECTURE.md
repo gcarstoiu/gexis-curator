@@ -93,6 +93,11 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
 - `jobs.py` and `worker.py`: jobs and units are tables in the database (schema 3). A unit's result or error is saved when it finishes. One worker process per library is started for its job and stopped once that library has no more work. At a restart, a job still marked running carries on from its first unfinished unit; the unit that was in progress is done again. A failed unit fails alone, and the job carries on. Pausing and cancelling take effect after the unit in progress.
 - The kinds of job come with the phases that need them, starting with the scan in Phase 4. Until then the job screens keep their mock data, marked for Phase 4. Time left per service is counted once real jobs run.
 
+**As built in Phase 8:**
+
+- Each worker's slot client counts the requests a unit asks for, per host, and sends them back with the unit's result; the scheduler adds them to the job's (`job_requests`, schema 10). Units are found by state through an index, so the next unit of a 10,000-album job is one lookup.
+- The jobs list gives an unfinished job, per service: requests done, those left at the job's own average per album, the limiter's gap now, and the time left. A host that refused a request in the last 30 seconds is busy, with no time left given. The job's own time left comes from the pace of its last 20 albums.
+
 ## 3. Storage: settings, jobs, proposals and the undo record
 
 **Decision.** One SQLite database, through Python's standard library (`sqlite3`), in the service's data folder.
@@ -130,6 +135,9 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
 - **As built in Phase 7:**
   - Each proposed file carries its artist credit, printed and as names, and the artist tags it has now. The artist and album artist changes are worked out from them with the forms the library's players take, in the worker when matching and in the service when the players change, so the preview follows a change of players without asking MusicBrainz again.
   - `several.py` reads and writes several values in those two tags with mutagen, per format; the stale check before applying reads every value.
+- **As built in Phase 8:**
+  - Each album's name and each proposal's summary are kept with their rows, so a list of 10,000 albums reads neither the whole index nor every file's changes; work on one album reads only that album.
+  - A proposal keeps a checksum of its album's files as the index read them; a later match takes the album again only if it changed.
 
 **Why.**
 

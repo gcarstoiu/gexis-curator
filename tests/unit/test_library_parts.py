@@ -4,7 +4,8 @@
 import os
 from pathlib import Path
 
-from gexis_curator.library import cover_file, library_name, mounted_folders, walk
+from gexis_curator.db import open_database
+from gexis_curator.library import Libraries, cover_file, library_name, mounted_folders, walk
 
 
 def test_mounted_folders_leave_out_the_system_and_the_curators_own(tmp_path: Path) -> None:
@@ -66,3 +67,35 @@ def test_walk_lists_audio_folders_and_only_audio(tmp_path: Path) -> None:
     assert found["A"].files["01.mp3"][0] == 10
     assert found["A"].cover == "cover.jpg"
     assert found[os.path.join("A", "CD 2")].cover is None
+
+
+def _index(tmp_path: Path) -> tuple[Libraries, int]:
+    libraries = Libraries(open_database(tmp_path / "curator.db"))
+    library = libraries.add(tmp_path / "music", "inplace", None, ["lyrion"])
+    libraries.conn.execute(
+        "INSERT INTO folders (library_id, folder, cover) VALUES (?, 'Album', NULL)", (library,)
+    )
+    return libraries, library
+
+
+def _file(name: str, album: str, mtime: int) -> dict[str, object]:
+    return {"name": name, "size": 10, "mtime_ns": mtime, "format": "mp3", "tags": {"album": album}}
+
+
+def test_an_album_s_name_is_kept_until_its_files_are_read_again(tmp_path: Path) -> None:
+    libraries, library = _index(tmp_path)
+    libraries.keep(library, "Album", [_file("01.mp3", "Old", 1)])
+    assert libraries.named(library)["Album"]["title"] == "Old"
+    kept = libraries.conn.execute("SELECT named FROM folders").fetchone()[0]
+    assert kept is not None and "Old" in kept
+    libraries.keep(library, "Album", [_file("01.mp3", "New", 2)])
+    assert libraries.named(library)["Album"]["title"] == "New"
+
+
+def test_an_album_s_checksum_changes_with_its_files(tmp_path: Path) -> None:
+    libraries, library = _index(tmp_path)
+    libraries.keep(library, "Album", [_file("01.mp3", "Old", 1)])
+    before = libraries.signature(library, "Album")
+    assert libraries.signatures(library) == {"Album": before}
+    libraries.keep(library, "Album", [_file("01.mp3", "Old", 2)])
+    assert libraries.signature(library, "Album") not in (None, before)
