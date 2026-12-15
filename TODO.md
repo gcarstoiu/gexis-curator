@@ -21,7 +21,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide how the AcoustID application key reaches the image: Claude added it as an Actions secret, 15 December 2026.
 - [x] Check and merge the Phase 3 pull request #12 (part 3: keys and the User-Agent): merged 15 December 2026.
 - [ ] Connect a real AcoustID account on the preview (the one step of part 3 only George can run); asked in the Phase 3 report.
-- [ ] Read the Phase 3 to 7 reports and confirm or reverse the calls Claude made in George's place ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)); they are listed in HANDOFF.md.
+- [ ] Read the Phase 3 to 8 reports and confirm or reverse the calls Claude made in George's place ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)); they are listed in HANDOFF.md.
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).
 - [x] Register gexis-curator at acoustid.org and pass Claude the application key.
 - [ ] Get personal test keys when Claude asks for them: AcoustID user key, Discogs token, Last.fm API key, fanart.tv personal key.
@@ -31,6 +31,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Merge the Phase 2 pull request (#9) and give the go-ahead for Phase 3 (`ph-foundations`): 15 December 2026.
 - [x] Decide which player is favoured when ticked players disagree on several artists: Claude's call in Phase 7, the first ticked of Gexis Player and Lyrion, Jellyfin, Plex, for review.
 - [ ] Look at the curator's files in the players (Phase 7, criteria 2 and 3); say whether to sign Plex's check server in to a Plex account.
+- [ ] Local MusicBrainz copy on Unraid (S10): parked on 15 December 2026 at step 4 of 8 (save and check the compose file); Claude's draft compose file is in `~/projects/scratch/mbdocker-read/compose.yaml`. Decision 0008 unchanged: after the first release.
 - [x] Choose how big the test sample is: 89 albums, MusicBrainz's licence accepted where the source states none ([0016](docs/decisions/0016-sample-licence-from-musicbrainz.md)).
 - [x] Decide which countries' albums stay out of the test sample: Russia, China, Iran, North Korea ([0017](docs/decisions/0017-sample-excludes-four-countries.md)).
 - [x] Approve the test sample of 76 albums ([tests/sample](tests/sample/README.md)): pull request #5, merged on 14 December 2026 (`ph-evidence`).

@@ -44,9 +44,13 @@ def main(
         if message[0] == "stop":
             return
         _, kind, subject, params = message
+        slots.take()
         try:
             if kind not in loaded:
                 loaded[kind] = _load(kinds[kind])
-            units.send(("done", loaded[kind](subject, params, slots)))
+            result = loaded[kind](subject, params, slots)
         except Exception as error:  # any failure fails only this unit
-            units.send(("failed", f"{type(error).__name__}: {error}"))
+            units.send(("failed", f"{type(error).__name__}: {error}", slots.take()))
+        else:
+            # With what the unit asked of each outside service, for the job's progress.
+            units.send(("done", result, slots.take()))

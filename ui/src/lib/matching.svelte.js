@@ -2,6 +2,7 @@
 // Matching's proposals for the review queue and the preview (Phase 5).
 import { api } from './api.js';
 import { lib, current } from './library.svelte.js';
+import { route } from './router.svelte.js';
 
 /**
  * @typedef {{ id: number, folder: string, state: string, title: string, artist: string, files: number,
@@ -22,6 +23,11 @@ export const match = $state({
   details: {},
 });
 
+// The list's mark when last loaded, and when: while a run goes on, the list is loaded
+// again only once it has changed (Phase 8).
+let changed = '';
+let loadedAt = 0;
+
 export async function loadProposals() {
   const library = current();
   if (!library) return;
@@ -29,6 +35,8 @@ export async function loadProposals() {
   if (status === 200) {
     match.proposals = data.proposals;
     match.counts = data.counts;
+    changed = data.changed;
+    loadedAt = Date.now();
   }
   match.loaded = true;
 }
@@ -78,14 +86,32 @@ export async function skipAlbum(id) {
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
-/** Keep the proposals current while a match, pick, apply or undo runs; every 20 seconds otherwise. */
+// The pages that show the list itself; the others need only its counts.
+const LISTS = ['preview', 'review', 'jobs'];
+
+/**
+ * Keep the proposals current: while a match, pick, apply or undo runs, the counts every
+ * 2 seconds, and the list when it has changed and a page that shows it is open, at most
+ * every 10 seconds once it is long (Phase 8: a run of 10,000 albums); every 20 seconds
+ * otherwise.
+ */
 export function follow() {
   clearTimeout(timer);
   const library = current();
   const busy =
     (!!library && lib.jobs.some((j) => j.library === String(library.id) && ['match', 'apply', 'undo'].includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state))) ||
-    match.proposals.some((p) => p.state === 'working' || p.state === 'applying');
-  loadProposals().finally(() => {
+    !!match.counts.working ||
+    !!match.counts.applying;
+  const step = async () => {
+    if (!library) return;
+    if (!busy || !match.loaded) return loadProposals();
+    const { status, data } = await api(`/api/libraries/${library.id}/proposals?counts=1`);
+    if (status !== 200) return;
+    match.counts = data.counts;
+    const wait = match.proposals.length > 1000 ? 10000 : 0;
+    if (LISTS.includes(route.page) && data.changed !== changed && Date.now() - loadedAt >= wait) await loadProposals();
+  };
+  step().finally(() => {
     timer = setTimeout(follow, busy ? 2000 : 20000);
   });
 }

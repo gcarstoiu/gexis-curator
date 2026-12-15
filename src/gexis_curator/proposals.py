@@ -88,11 +88,12 @@ class Proposals:
     ) -> None:
         self.conn.execute(
             "INSERT INTO proposals"
-            " (library_id, folder, state, candidates, chosen, detail, job_id, updated)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+            " (library_id, folder, state, candidates, chosen, detail, job_id, updated, brief)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (library_id, folder) DO UPDATE SET"
             " state = excluded.state, candidates = excluded.candidates, chosen = excluded.chosen,"
-            " detail = excluded.detail, job_id = excluded.job_id, updated = excluded.updated",
+            " detail = excluded.detail, job_id = excluded.job_id, updated = excluded.updated,"
+            " brief = excluded.brief",
             (
                 library,
                 folder,
@@ -102,8 +103,55 @@ class Proposals:
                 json.dumps(detail),
                 job,
                 _now(),
+                json.dumps(_brief(candidates, chosen)),
             ),
         )
+
+    def counts(self, library: int) -> tuple[dict[str, int], str]:
+        """How many proposals are in each state, and a mark that changes whenever one
+        does: what the screens ask for while a run goes on (Phase 8)."""
+        counts: dict[str, int] = {}
+        latest, total, top = "", 0, 0
+        for state, count, updated, highest in self.conn.execute(
+            "SELECT state, COUNT(*), MAX(updated), MAX(id) FROM proposals"
+            " WHERE library_id = ? GROUP BY state",
+            (library,),
+        ):
+            counts[state] = count
+            latest, total, top = max(latest, updated or ""), total + count, max(top, highest)
+        return counts, f"{latest}|{total}|{top}|" + ",".join(
+            f"{k}:{v}" for k, v in sorted(counts.items())
+        )
+
+    def briefs(self, library: int) -> list[dict[str, Any]]:
+        """Every proposal of a library as the lists show it, from its kept summary; one
+        written before the summary was kept gets it now."""
+        rows = self.conn.execute(
+            "SELECT id, folder, state, detail, brief, updated FROM proposals"
+            " WHERE library_id = ? ORDER BY folder",
+            (library,),
+        ).fetchall()
+        out = []
+        for pid, folder, state, detail, brief, updated in rows:
+            if brief is None:
+                full = self.get(pid) or {}
+                made = _brief(full.get("candidates") or [], full.get("chosen"))
+                self.conn.execute(
+                    "UPDATE proposals SET brief = ? WHERE id = ?", (json.dumps(made), pid)
+                )
+            else:
+                made = json.loads(brief)
+            out.append(
+                {
+                    "id": pid,
+                    "folder": folder,
+                    "state": state,
+                    "detail": json.loads(detail) if detail else {},
+                    "brief": made,
+                    "updated": updated,
+                }
+            )
+        return out
 
     def get(self, proposal: int) -> dict[str, Any] | None:
         row = self.conn.execute(
@@ -158,8 +206,14 @@ class Proposals:
             if state in ("sure", "up to date"):
                 state = _state({"state": "sure", "chosen": chosen})
             self.conn.execute(
-                "UPDATE proposals SET chosen = ?, state = ?, updated = ? WHERE id = ?",
-                (json.dumps(chosen), state, _now(), found["id"]),
+                "UPDATE proposals SET chosen = ?, state = ?, updated = ?, brief = ? WHERE id = ?",
+                (
+                    json.dumps(chosen),
+                    state,
+                    _now(),
+                    json.dumps(_brief(found["candidates"], chosen)),
+                    found["id"],
+                ),
             )
             changed += 1
         return changed
@@ -226,9 +280,7 @@ class MatchService:
         """What a match or pick unit needs: the keys travel to the worker only, never to a log."""
         on = {p.id for p in self.plugins.scan()[0] if self.plugins.on(p)}
         user_key = self.keys.keys.get("acoustid")
-        album = next(
-            (a for a in self.libraries.albums(library["id"]) if a["folder"] == folder), None
-        )
+        album = self.libraries.album(library["id"], folder)
         # The Cover Art Archive is asked only when a file has no cover of its own; one
         # every file carries is kept, and saved to the folder when applied (Phase 6).
         every_file = album is not None and all(
@@ -251,10 +303,23 @@ class MatchService:
         }
 
     def matchable(self, library: dict[str, Any]) -> list[str]:
-        """Albums with no proposal yet, and those a busy service made fail."""
-        known = {p["folder"]: p["state"] for p in self.proposals.all(library["id"])}
-        folders = [a["folder"] for a in self.libraries.albums(library["id"])]
-        return [f for f in folders if known.get(f) not in DONE]
+        """What a match takes (Phase 8, M13): albums with no proposal yet, those a busy
+        service made fail, those skipped in review (asked again, as beets'
+        incremental_skip_later does), and those whose files changed since they were
+        matched or written. Albums being written are left alone."""
+        # Only state and checksum are needed: the kept summaries, not every change.
+        known = {p["folder"]: p for p in self.proposals.briefs(library["id"])}
+        seen = self.libraries.signatures(library["id"])
+        out = []
+        for folder in self.libraries.folders(library["id"]):
+            found = known.get(folder)
+            if found is None or found["state"] not in DONE or found["state"] == "skipped":
+                out.append(folder)
+            elif found["state"] in ("working", "applying"):
+                continue
+            elif found["detail"].get("seen") not in (None, seen.get(folder)):
+                out.append(folder)
+        return out
 
 
 def match_hooks(service: MatchService) -> Hooks:
@@ -271,6 +336,7 @@ def match_hooks(service: MatchService) -> Hooks:
             return detail
         state = _state(detail)
         extra = {k: detail.get(k) for k in ("acoustid", "files", "recordings")}
+        extra["seen"] = service.libraries.signature(library, folder)
         service.proposals.keep(
             library,
             folder,
@@ -304,7 +370,11 @@ def pick_hooks(service: MatchService) -> Hooks:
         candidates = found["candidates"]
         if not any(c["release"] == detail["candidate"]["release"] for c in candidates):
             candidates = [*candidates, detail["candidate"]]
-        extra = {**found["detail"], "pick_error": None}
+        extra = {
+            **found["detail"],
+            "pick_error": None,
+            "seen": service.libraries.signature(library, folder),
+        }
         service.proposals.keep(
             library, folder, "picked", candidates, detail["chosen"], extra, job["id"]
         )
@@ -316,11 +386,28 @@ def pick_hooks(service: MatchService) -> Hooks:
 MATCH_KEY = web.AppKey("matching", MatchService)
 
 
-def _summary(
-    service: MatchService, library: int, proposal: dict[str, Any], names: dict[str, Any]
-) -> dict[str, Any]:
-    chosen = proposal["chosen"]
-    top = proposal["candidates"][0] if proposal["candidates"] else None
+CANDIDATE = ("release", "title", "artist", "year", "distance", "acoustid")
+
+
+def _brief(candidates: list[Any], chosen: Any) -> dict[str, Any]:
+    """What the lists need of a proposal's candidates and chosen changes."""
+    top = candidates[0] if candidates else None
+    picked = next(
+        (c for c in candidates if chosen and c["release"] == chosen["release"]),
+        None,
+    )
+    return {
+        "top": {k: top[k] for k in CANDIDATE} if top else None,
+        "release": chosen["release"] if chosen else None,
+        "chosen": {k: picked[k] for k in CANDIDATE} if picked else None,
+        "changed_files": sum(1 for f in chosen["changes"] if f["tags"] or f["path"])
+        if chosen
+        else 0,
+        "cover": bool(chosen and chosen.get("cover")),
+    }
+
+
+def _summary(proposal: dict[str, Any], names: dict[str, Any]) -> dict[str, Any]:
     named = names.get(proposal["folder"], {})
     return {
         "id": proposal["id"],
@@ -329,22 +416,7 @@ def _summary(
         "title": named.get("title") or proposal["folder"],
         "artist": named.get("artist") or "",
         "files": named.get("files", 0),
-        "top": {k: top[k] for k in ("release", "title", "artist", "year", "distance", "acoustid")}
-        if top
-        else None,
-        "release": chosen["release"] if chosen else None,
-        "chosen": next(
-            (
-                {k: c[k] for k in ("release", "title", "artist", "year", "distance", "acoustid")}
-                for c in proposal["candidates"]
-                if chosen and c["release"] == chosen["release"]
-            ),
-            None,
-        ),
-        "changed_files": sum(1 for f in chosen["changes"] if f["tags"] or f["path"])
-        if chosen
-        else 0,
-        "cover": bool(chosen and chosen.get("cover")),
+        **proposal["brief"],
         "error": proposal["detail"].get("error") or proposal["detail"].get("pick_error"),
     }
 
@@ -379,14 +451,12 @@ async def list_proposals(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return web.json_response({"error": "not found"}, status=404)
-    names = {a["folder"]: describe(a) for a in service.libraries.albums(library["id"])}
-    shown = [
-        _summary(service, library["id"], p, names) for p in service.proposals.all(library["id"])
-    ]
-    counts: dict[str, int] = {}
-    for p in shown:
-        counts[p["state"]] = counts.get(p["state"], 0) + 1
-    return web.json_response({"counts": counts, "proposals": shown})
+    counts, changed = service.proposals.counts(library["id"])
+    if request.query.get("counts"):
+        return web.json_response({"counts": counts, "changed": changed})
+    names = service.libraries.named(library["id"])
+    shown = [_summary(p, names) for p in service.proposals.briefs(library["id"])]
+    return web.json_response({"counts": counts, "changed": changed, "proposals": shown})
 
 
 async def show_proposal(request: web.Request) -> web.Response:
@@ -394,10 +464,7 @@ async def show_proposal(request: web.Request) -> web.Response:
     found = service.proposals.get(int(request.match_info["pid"]))
     if found is None:
         return web.json_response({"error": "not found"}, status=404)
-    album = next(
-        (a for a in service.libraries.albums(found["library"]) if a["folder"] == found["folder"]),
-        None,
-    )
+    album = service.libraries.album(found["library"], found["folder"])
     return web.json_response(
         {
             "proposal": found,

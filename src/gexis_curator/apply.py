@@ -54,9 +54,7 @@ def apply_hooks(service: ApplyService) -> Hooks:
             return {"gone": True}
         landing = service.libraries.landing(library)
         copy = library["mode"] == "copy" and bool(library["copy_to"])
-        album = next(
-            (a for a in service.libraries.albums(library["id"]) if a["folder"] == folder), {}
-        )
+        album = service.libraries.album(library["id"], folder) or {}
         return {
             "job": job["id"],
             "library": library["id"],
@@ -85,16 +83,25 @@ def apply_hooks(service: ApplyService) -> Hooks:
                     found["id"], was, {**found["detail"], "apply_error": why}
                 )
             return {"state": "not applied", "reason": why}
+        seen = found["detail"].get("seen") if found else None
         if "files" in detail:  # in place: the album's folder is now its new one
             service.libraries.moved(
                 library, folder, detail["to"], detail["files"], cover_file(detail["names"])
             )
+            # The curator's own writing is no change a later run should match again.
+            seen = service.libraries.signature(library, detail["to"])
         if found:
             service.proposals.move(
                 found["id"],
                 detail["to"] if "files" in detail else folder,
                 "applied",
-                {**found["detail"], "apply_error": None, "applied_by": job["id"], "from": folder},
+                {
+                    **found["detail"],
+                    "apply_error": None,
+                    "applied_by": job["id"],
+                    "from": folder,
+                    "seen": seen,
+                },
             )
         keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note")
         return {"state": "applied", **{k: detail.get(k) for k in keep}}
@@ -119,10 +126,7 @@ def undo_hooks(service: ApplyService) -> Hooks:
         library, of = job["params"]["library"], job["params"]["of"]
         for result in detail["results"]:
             service.undo.mark(result["id"], result["outcome"], result["note"] or None)
-        applied = (
-            next((r["result"] for r in service.jobs.results(of) if r["subject"] == folder), None)
-            or {}
-        )
+        applied = service.jobs.result(of, folder) or {}
         moved_to = applied.get("to", folder)
         if "files" in detail:
             service.libraries.moved(
@@ -131,6 +135,8 @@ def undo_hooks(service: ApplyService) -> Hooks:
         found = service.proposals.find(library, moved_to if "files" in detail else folder)
         if found and found["state"] == "applied":
             back = {k: v for k, v in found["detail"].items() if k not in ("applied_by", "from")}
+            if "files" in detail:
+                back["seen"] = service.libraries.signature(library, folder)
             service.proposals.move(found["id"], folder, back.pop("was", "sure"), back)
         service.undo.prune()
         left = [r for r in detail["results"] if r["outcome"] != "undone"]

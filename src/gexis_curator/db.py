@@ -154,6 +154,28 @@ SCHEMA: list[list[str]] = [
             '"Gexis Player"', '"gexis-player"'), '"Lyrion"', '"lyrion"'),
             '"Jellyfin"', '"jellyfin"'), '"Plex"', '"plex"')""",
     ],
+    # 10: Phase 8, library scale. Requests per job and host, for each service's progress
+    # and time left; units found by state without reading the whole job.
+    [
+        """CREATE TABLE job_requests (
+            job_id INTEGER NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+            host TEXT NOT NULL,
+            requests INTEGER NOT NULL,
+            PRIMARY KEY (job_id, host)
+        )""",
+        "CREATE INDEX units_by_state ON units (job_id, state, seq)",
+    ],
+    # 11: each album's name as the screens show it, kept with its folder and worked out
+    # again only when its files are read again, so a list of 10,000 albums doesn't read
+    # the whole index.
+    [
+        "ALTER TABLE folders ADD COLUMN named TEXT",
+    ],
+    # 12: a proposal's summary for the lists, kept when it is written, so a list of
+    # 10,000 doesn't read every file's changes.
+    [
+        "ALTER TABLE proposals ADD COLUMN brief TEXT",
+    ],
 ]
 
 

@@ -10,3 +10,4 @@ What a measurement or a code reading returned, with its scope and method, apart 
 | [004](004-beets-on-the-sample.md) | 2026-12-14 | `ph-evidence` | beets 2.15.0 on the test sample |
 | [005](005-what-players-read.md) | 2026-12-15 | `ph-design` | What Lyrion, Jellyfin and Plex read from tags |
 | [006](006-players-checked.md) | 2026-12-15 | `ph-player-profiles` | What Lyrion, Jellyfin and Plex show, checked on running players |
+| [007](007-library-scale.md) | 2026-12-15 | `ph-scale` | The curator at 100,000 tracks |

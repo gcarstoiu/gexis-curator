@@ -25,6 +25,7 @@ from aiohttp import web
 
 from . import worker
 from .body import read_json
+from .limits import Limiter
 from .slots import SlotServer
 
 log = logging.getLogger(__name__)
@@ -43,6 +44,19 @@ KINDS: Mapping[str, str] = {
 }
 
 RUNNABLE = ("queued", "running")
+# How the screens name each outside host; the Cover Art Archive's images come from
+# archive.org's hosts, which it redirects to.
+SERVICES = {
+    "musicbrainz.org": "MusicBrainz",
+    "api.acoustid.org": "AcoustID",
+    "coverartarchive.org": "Cover Art Archive",
+}
+
+
+def service_name(host: str) -> str:
+    if host == "archive.org" or host.endswith(".archive.org"):
+        return "Cover Art Archive"
+    return SERVICES.get(host, host)
 
 
 def _now() -> str:
@@ -136,6 +150,43 @@ class Jobs:
             (outcome, result, error, _now(), job, seq),
         )
 
+    def count_requests(self, job: int, asked: Mapping[str, int]) -> None:
+        """Add a unit's requests to its job's, per host."""
+        self.conn.executemany(
+            "INSERT INTO job_requests (job_id, host, requests) VALUES (?, ?, ?)"
+            " ON CONFLICT (job_id, host) DO UPDATE SET requests = requests + excluded.requests",
+            [(job, host, n) for host, n in asked.items() if n],
+        )
+
+    def requests(self, job: int) -> dict[str, int]:
+        return dict(
+            self.conn.execute(
+                "SELECT host, requests FROM job_requests WHERE job_id = ? ORDER BY host", (job,)
+            ).fetchall()
+        )
+
+    def recent(self, job: int, last: int = 20) -> float | None:
+        """Seconds per unit over the job's last units to finish: its pace now, which a
+        pause before them doesn't slow."""
+        rows = self.conn.execute(
+            "SELECT finished FROM units WHERE job_id = ? AND finished IS NOT NULL"
+            " ORDER BY finished DESC LIMIT ?",
+            (job, last),
+        ).fetchall()
+        if len(rows) < 2:
+            return None
+        newest = datetime.fromisoformat(rows[0][0])
+        oldest = datetime.fromisoformat(rows[-1][0])
+        return (newest - oldest).total_seconds() / (len(rows) - 1)
+
+    def result(self, job: int, subject: str) -> Any:
+        """One unit's result, by its subject, without reading the rest."""
+        row = self.conn.execute(
+            "SELECT result FROM units WHERE job_id = ? AND subject = ? ORDER BY seq DESC LIMIT 1",
+            (job, subject),
+        ).fetchone()
+        return json.loads(row[0]) if row and row[0] is not None else None
+
     def results(self, job: int) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             "SELECT seq, subject, state, result, error FROM units WHERE job_id = ? ORDER BY seq",
@@ -181,12 +232,15 @@ class Worker:
         self.process.start()
         child.close()
 
-    async def run(self, kind: str, subject: str, params: Mapping[str, Any]) -> tuple[str, Any]:
+    async def run(
+        self, kind: str, subject: str, params: Mapping[str, Any]
+    ) -> tuple[str, Any, dict[str, int]]:
+        """The unit's outcome, its result or error, and its requests per host."""
         try:
             self.conn.send(("unit", kind, subject, dict(params)))
-            reply: tuple[str, Any] = await asyncio.to_thread(self.conn.recv)
+            reply: tuple[str, Any, dict[str, int]] = await asyncio.to_thread(self.conn.recv)
         except EOFError, OSError:
-            return ("failed", "The worker stopped.")
+            return ("failed", "The worker stopped.", {})
         return reply
 
     def stop(self) -> None:
@@ -274,7 +328,8 @@ class Scheduler:
                 self.workers[library] = Worker(
                     self.kinds, self.slots, urgent=library.endswith(":you")
                 )
-            outcome, detail = await self.workers[library].run(job["kind"], subject, params)
+            outcome, detail, asked = await self.workers[library].run(job["kind"], subject, params)
+            self.jobs.count_requests(number, asked)
             if outcome == "failed":
                 log.warning("Job %d, unit %d failed: %s", number, seq, detail)
                 if detail == "The worker stopped.":
@@ -302,8 +357,50 @@ class Scheduler:
 SCHEDULER_KEY = web.AppKey("scheduler", Scheduler)
 
 
+def progress(jobs: Jobs, limiter: Limiter, job: dict[str, Any]) -> dict[str, Any]:
+    """An unfinished job's progress per service (Phase 8, M12): the requests made, those
+    left at the job's own average per album, the gap the limiter keeps now, and the time
+    that leaves; and the job's time left at the pace of its last albums."""
+    units = job["units"]
+    done = units["done"] + units["failed"]
+    left_units = units["total"] - done
+    grouped: dict[str, dict[str, Any]] = {}
+    for host, asked in jobs.requests(job["id"]).items():
+        entry = grouped.setdefault(service_name(host), {"done": 0, "hosts": []})
+        entry["done"] += asked
+        entry["hosts"].append(host)
+    services = []
+    for name, entry in grouped.items():
+        lanes = [limiter.lanes[h] for h in entry["hosts"] if h in limiter.lanes]
+        every = max((lane.interval for lane in lanes), default=limiter.base(entry["hosts"][0]))
+        base = max((lane.base for lane in lanes), default=every)
+        left = round(entry["done"] / done * left_units) if done else None
+        # Refused lately, or still waiting longer than its limit since a refusal.
+        busy = any(limiter.refused_lately(h) for h in entry["hosts"]) or every > base * 1.01
+        services.append(
+            {
+                "name": name,
+                "done": entry["done"],
+                "left": left,
+                "every": every,
+                "busy": busy,
+                "seconds_left": None if busy or left is None or every <= 0 else round(left * every),
+            }
+        )
+    pace = jobs.recent(job["id"])
+    return {
+        "services": services,
+        "seconds_left": round(pace * left_units) if pace is not None else None,
+    }
+
+
 async def list_jobs(request: web.Request) -> web.Response:
-    return web.json_response({"jobs": request.app[SCHEDULER_KEY].jobs.all()})
+    scheduler = request.app[SCHEDULER_KEY]
+    shown = scheduler.jobs.all()
+    for job in shown:
+        if job["state"] in ("queued", "running", "paused"):
+            job.update(progress(scheduler.jobs, scheduler.slots.limiter, job))
+    return web.json_response({"jobs": shown})
 
 
 async def change_job(request: web.Request) -> web.Response:

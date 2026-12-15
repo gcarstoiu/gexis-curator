@@ -194,6 +194,8 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-scale` · **Covers:** M11, M12, M13
 
+**Merged on 15 December 2026** (pull request #23), under [0029](decisions/0029-claude-merges-and-carries-on.md). Criterion 1: 100,000 generated tracks matched against a stand-in for MusicBrainz, paused, restarted and followed per service ([Finding 007](findings/007-library-scale.md)). Criterion 2: a later match takes only new, failed, skipped and changed albums. Criterion 3: each match job's report counts what that run did. Criterion 4: the estimate for 100,000 tracks follows from Phase 0's measurements on the sample; the sample timed again with this phase's counts per service follows in its own pull request, once MusicBrainz lets the run finish.
+
 **Acceptance (draft)**
 
 1. A 100,000-track run can be paused and resumed, and shows progress and time left per service. It is tested with generated files and recorded service answers, since the freely licensed sample has about 100 albums.

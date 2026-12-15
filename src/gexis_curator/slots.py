@@ -108,6 +108,9 @@ class SlotClient:
         # A worker doing what the user waits for (a pick) asks ahead of background work.
         self.urgent = urgent
         self._local = threading.local()
+        # Requests per host since the last take(): what a unit asked of each service.
+        self._counts: dict[str, int] = {}
+        self._counting = threading.Lock()
 
     def _conn(self) -> Connection:
         conn: Connection | None = getattr(self._local, "conn", None)
@@ -118,12 +121,20 @@ class SlotClient:
 
     def slot(self, host: str, *, urgent: bool | None = None) -> None:
         """Block until a request to this host may leave."""
+        with self._counting:
+            self._counts[host] = self._counts.get(host, 0) + 1
         conn = self._conn()
         conn.send(("slot", host, self.urgent if urgent is None else urgent))
         conn.recv()
 
     def answered(self, host: str, status: int, wait: float | None = None) -> None:
         self._conn().send(("answered", host, status, wait))
+
+    def take(self) -> dict[str, int]:
+        """The requests counted per host since the last time, and start again."""
+        with self._counting:
+            counts, self._counts = self._counts, {}
+        return counts
 
     def call(self, name: str, payload: Any) -> Any:
         """Hand the service something to keep; returns its answer once it is kept."""
