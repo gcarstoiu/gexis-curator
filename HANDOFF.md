@@ -113,7 +113,7 @@ Phase 4 work:
   - adding a second library (Home's tile, Settings) waits for the library settings in Phase 6.
 - Not tested until the first release: publishing to GitHub's container registry from a `v*` tag. A new package there may start private; making it public can't be undone, so that is George's call at the first release.
 
-Phase 5 work, on branch `phase-5/matching`:
+Phase 5 work, pull request #19 on branch `phase-5/matching`, merged by Claude while the accuracy run went on:
 
 - Matching (`matching.py`, in workers): beets' `tag_album` with its MusicBrainz source, `raise_on_error` on; AcoustID lookups with the user's key, through `fpcalc`; the curator's rule for sure (within 0.04, AcoustID agreeing on every file it knows); changes worked out in memory; the Cover Art Archive asked for a front cover when a file lacks one. A urllib3 hook gives every request the User-Agent and the limiter's turn; `kill -USR1 <worker>` dumps a worker's stacks to the service log.
 - Proposals (`proposals.py`, schema 7): sure, review, picked, up to date, skipped, failed, working. A pick or a pasted link runs on the library's second worker (`<id>:you`), whose requests go first.
