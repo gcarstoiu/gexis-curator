@@ -113,6 +113,22 @@ Phase 4 work:
   - adding a second library (Home's tile, Settings) waits for the library settings in Phase 6.
 - Not tested until the first release: publishing to GitHub's container registry from a `v*` tag. A new package there may start private; making it public can't be undone, so that is George's call at the first release.
 
+Phase 5 work, on branch `phase-5/matching`:
+
+- Matching (`matching.py`, in workers): beets' `tag_album` with its MusicBrainz source, `raise_on_error` on; AcoustID lookups with the user's key, through `fpcalc`; the curator's rule for sure (within 0.04, AcoustID agreeing on every file it knows); changes worked out in memory; the Cover Art Archive asked for a front cover when a file lacks one. A urllib3 hook gives every request the User-Agent and the limiter's turn; `kill -USR1 <worker>` dumps a worker's stacks to the service log.
+- Proposals (`proposals.py`, schema 7): sure, review, picked, up to date, skipped, failed, working. A pick or a pasted link runs on the library's second worker (`<id>:you`), whose requests go first.
+- MusicBrainz and AcoustID are built-in plugins (`src/gexis_curator/builtin_plugins`), listed first on the Plugins page.
+- Screens: the review queue (layout A) and the preview, built from proposals; Home, the sidebar and Jobs show matching; Settings → Matching shows the values in use.
+- Accuracy on the sample (criterion 5): `~/projects/scratch/curator-e2e/sample_match.py` matches the sample copy through the API, up to three passes, and scores against `tests/sample/answers.json`. On 15 December 2026 MusicBrainz was shedding load (HTTP 503, zones `global` and `search-shed`), so the run was slow and many albums failed for a pass.
+- Calls Claude made in George's place in Phase 5, for the Phase 5 report:
+  - the review queue's reasons and notes are worded from the data (the design's were written per album), with two new states: a release being looked up, and a service that was busy; a pasted address that isn't a release is refused in place;
+  - without the user's AcoustID key no lookups are made, and distance alone decides what is sure;
+  - a refused service is asked at most every 30 seconds, as the design's busy state says;
+  - the Cover Art Archive is asked only when a file lacks a cover; a cover every file carries is kept and saved to the folder;
+  - the naming template as drawn, with a missing part named Unknown;
+  - Settings → Matching shows the values in use, read-only until the settings sheets are drawn;
+  - the preview's Apply buttons say applying comes next (Phase 6).
+
 ## Waiting for George
 
 - From the Phase 3 report: confirming or reversing Claude's calls (listed above), and connecting a real AcoustID account on the preview, the one step of part 3 only George can run. Work doesn't wait for these ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)).
