@@ -108,6 +108,11 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
     - a checksum of the audio data, so that undo can confirm the audio is unchanged (Phase 6, criterion 4)
 - **Undo scope:** undo works per file, album, folder or job, including after a restart. How long undo records are kept is a setting: by default, until the user clears them ([SETTINGS.md](SETTINGS.md)).
 - **beets' own library database isn't used.** Workers read the files directly, as the Phase 0 prototype did, and return data.
+- **As built in Phase 4, part 1:**
+  - A library is a folder mounted into the container. The service offers the mount points in `/proc/self/mountinfo`, apart from the root, the system's and its own `/config`; `CURATOR_FOLDERS` lists them instead, for running outside a container.
+  - An album is a folder holding audio files. The index (`files`, schema 5) keeps each file's size, modification time, format, length, tags as mediafile names them, embedded images and any read error. `folders` keeps each folder's cover file, if it has one named cover, folder, front, album or albumart.
+  - A scan walks the library in the service, reading listings and sizes only, forgets files that are gone, and queues the folders with new or changed files. When a folder's turn comes, the service gives the worker the names to read; the worker reads them with mediafile and returns the entries. Size and modification time decide what changed.
+  - On the 76-album test sample on R2D2, 15 December 2026: the first scan read 772 files in 76 units in 1.5 seconds, none unreadable; the second read none. Every file's SHA-256, size and modification time were the same afterwards.
 
 **Why.**
 

@@ -16,7 +16,8 @@ import json
 import logging
 import multiprocessing
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -29,8 +30,10 @@ from .slots import SlotServer
 log = logging.getLogger(__name__)
 
 # What each kind of job runs for one unit, as 'module:function' (see worker.py).
-# The first kinds come with the phases that need them: the scan in Phase 4.
-KINDS: Mapping[str, str] = {}
+KINDS: Mapping[str, str] = {
+    # Phase 4: read a folder's new or changed files.
+    "scan": "gexis_curator.scan:read_folder",
+}
 
 RUNNABLE = ("queued", "running")
 
@@ -187,10 +190,28 @@ class Worker:
         self.conn.close()
 
 
+@dataclass(frozen=True)
+class Hooks:
+    """The service's side of a kind of job. Workers never open the database, so the
+    service gives each unit what it needs when it starts (prepare: the job and the
+    unit's subject give parameters laid over the job's), and keeps what comes back
+    (record: the job, subject, outcome and detail give what the unit's row keeps)."""
+
+    prepare: Callable[[dict[str, Any], str], Mapping[str, Any]] | None = None
+    record: Callable[[dict[str, Any], str, str, Any], Any] | None = None
+
+
 class Scheduler:
-    def __init__(self, jobs: Jobs, kinds: Mapping[str, str], slots: SlotServer) -> None:
+    def __init__(
+        self,
+        jobs: Jobs,
+        kinds: Mapping[str, str],
+        slots: SlotServer,
+        hooks: Mapping[str, Hooks] | None = None,
+    ) -> None:
         self.jobs = jobs
         self.kinds = kinds
+        self.hooks = hooks or {}
         self.slots = slots
         self.wake = asyncio.Event()
         self.running: dict[str, asyncio.Task[None]] = {}
@@ -235,13 +256,23 @@ class Scheduler:
                 self.jobs.set_state(number, "finished")
                 break
             seq, subject = unit
+            hooks = self.hooks.get(job["kind"], Hooks())
+            params = dict(job["params"])
+            if hooks.prepare:
+                params.update(hooks.prepare(job, subject))
             if library not in self.workers:
                 self.workers[library] = Worker(self.kinds, self.slots)
-            outcome, detail = await self.workers[library].run(job["kind"], subject, job["params"])
+            outcome, detail = await self.workers[library].run(job["kind"], subject, params)
             if outcome == "failed":
                 log.warning("Job %d, unit %d failed: %s", number, seq, detail)
                 if detail == "The worker stopped.":
                     self.workers.pop(library).stop()
+            if hooks.record:
+                try:
+                    detail = hooks.record(job, subject, outcome, detail)
+                except Exception as error:
+                    log.exception("Job %d, unit %d: its result couldn't be kept", number, seq)
+                    outcome, detail = "failed", f"Its result couldn't be kept: {error}"
             self.jobs.unit_finished(number, seq, outcome, detail)
 
     async def stop(self) -> None:

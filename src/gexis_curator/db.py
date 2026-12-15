@@ -62,6 +62,40 @@ SCHEMA: list[list[str]] = [
             PRIMARY KEY (plugin, key)
         )""",
     ],
+    # 5: libraries and the index of their files (Phase 4). An album is a folder;
+    # tags are kept as mediafile names them, in JSON.
+    [
+        """CREATE TABLE libraries (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            folder TEXT NOT NULL UNIQUE,
+            mode TEXT NOT NULL,
+            copy_to TEXT,
+            players TEXT NOT NULL,
+            created TEXT NOT NULL
+        )""",
+        """CREATE TABLE folders (
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            folder TEXT NOT NULL,
+            cover TEXT,
+            PRIMARY KEY (library_id, folder)
+        )""",
+        """CREATE TABLE files (
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            folder TEXT NOT NULL,
+            name TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            mtime_ns INTEGER NOT NULL,
+            format TEXT,
+            length REAL,
+            tags TEXT NOT NULL,
+            images INTEGER NOT NULL,
+            front INTEGER NOT NULL,
+            error TEXT,
+            read_at TEXT NOT NULL,
+            PRIMARY KEY (library_id, folder, name)
+        )""",
+    ],
 ]
 
 

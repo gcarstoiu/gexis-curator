@@ -132,6 +132,8 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 
 **Why here.** It only reads, so the first result in the interface comes without any risk to files.
 
+**In progress since 15 December 2026,** started by Claude at the end of Phase 3 ([0029](decisions/0029-claude-merges-and-carries-on.md)); George said the same day to start. Part 1: libraries, the file index and the scan (criteria 2 and 3). Part 2: the report's checks under the plugin contract (criteria 1 and 4). Part 3: the screens (criterion 1).
+
 **Acceptance (draft)**
 
 1. A scan of a copy of the test library shows completeness, inconsistencies, unmatched, split and incomplete albums, and missing artwork, as designed.
