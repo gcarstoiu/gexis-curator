@@ -17,7 +17,14 @@ from .config import Config
 from .db import open_database
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .keys import KEYS_KEY, Keys, KeyService
-from .library import SERVICE_KEY, Libraries, LibraryService, mounted_folders, scan_hooks
+from .library import (
+    SERVICE_KEY,
+    Libraries,
+    LibraryService,
+    mounted_folders,
+    report_hooks,
+    scan_hooks,
+)
 from .limits import Limiter
 from .outside import CLIENT_KEY, new_client
 from .plugins import PLUGINS_KEY, PluginService, PluginStore
@@ -131,7 +138,7 @@ def create_app(
         )
     )
     app[SERVICE_KEY] = LibraryService(libraries, app[JOBS_KEY], folders)
-    hooks = {"scan": scan_hooks(libraries)}
+    hooks = {"scan": scan_hooks(libraries), "report": report_hooks(libraries, app[PLUGINS_KEY])}
 
     async def close_database(_app: web.Application) -> None:
         conn.close()

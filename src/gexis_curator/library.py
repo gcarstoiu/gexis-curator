@@ -25,6 +25,7 @@ from aiohttp import web
 
 from .body import read_json
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
+from .plugins import PluginService
 
 AUDIO = frozenset(
     {
@@ -279,8 +280,77 @@ class Libraries:
         )
         self.conn.execute("COMMIT")
 
+    def albums(self, library: int) -> list[dict[str, Any]]:
+        """The index as the report's checks read it: every album (folder), its cover
+        file and its files."""
+        covers = dict(
+            self.conn.execute(
+                "SELECT folder, cover FROM folders WHERE library_id = ?", (library,)
+            ).fetchall()
+        )
+        albums: dict[str, dict[str, Any]] = {}
+        for folder, name, fmt, length, tags, images, front, error in self.conn.execute(
+            "SELECT folder, name, format, length, tags, images, front, error FROM files"
+            " WHERE library_id = ? ORDER BY folder, name",
+            (library,),
+        ):
+            album = albums.setdefault(
+                folder, {"folder": folder, "cover": covers.get(folder), "files": []}
+            )
+            album["files"].append(
+                {
+                    "name": name,
+                    "format": fmt,
+                    "length": length,
+                    "tags": json.loads(tags),
+                    "images": images,
+                    "front": bool(front),
+                    "error": error,
+                }
+            )
+        return list(albums.values())
+
+    def keep_report(self, library: int, job: int, report: dict[str, Any]) -> None:
+        """Keep the report, and the 20 before it for comparing."""
+        self.conn.execute(
+            "INSERT INTO reports (library_id, job_id, created, report) VALUES (?, ?, ?, ?)",
+            (library, job, _now(), json.dumps(report)),
+        )
+        self.conn.execute(
+            "DELETE FROM reports WHERE library_id = ? AND id NOT IN"
+            " (SELECT id FROM reports WHERE library_id = ? ORDER BY id DESC LIMIT 21)",
+            (library, library),
+        )
+
+    def reports(self, library: int, count: int = 2) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT id, created, report FROM reports WHERE library_id = ? ORDER BY id DESC LIMIT ?",
+            (library, count),
+        ).fetchall()
+        return [{"id": rid, "created": created, **json.loads(text)} for rid, created, text in rows]
+
 
 LIBRARIES_KEY = web.AppKey("libraries", Libraries)
+
+
+def report_hooks(libraries: Libraries, plugins: PluginService) -> Hooks:
+    """The report unit gets the whole index and the switched-on report_check plugins;
+    its report is kept."""
+
+    def prepare(job: dict[str, Any], _subject: str) -> dict[str, Any]:
+        library = job["params"]["library"]
+        return {"albums": libraries.albums(library), "plugins": plugins.running("report_check")}
+
+    def record(job: dict[str, Any], _subject: str, outcome: str, detail: Any) -> Any:
+        if outcome != "done":
+            return detail
+        libraries.keep_report(job["params"]["library"], job["id"], detail)
+        return {
+            "sections": len(detail["sections"]),
+            "findings": sum(len(s["findings"]) for s in detail["sections"]),
+        }
+
+    return Hooks(prepare=prepare, record=record)
 
 
 def scan_hooks(libraries: Libraries) -> Hooks:
@@ -386,18 +456,34 @@ async def start_scan(request: web.Request) -> web.Response:
     busy = [
         j
         for j in service.jobs.runnable()
-        if j["library"] == str(library["id"]) and j["kind"] == "scan"
+        if j["library"] == str(library["id"]) and j["kind"] in ("scan", "report")
     ]
     if busy:
         return web.json_response({"error": "running", "job": busy[0]["id"]}, status=409)
     found = await asyncio.to_thread(walk, Path(library["folder"]))
     folders = service.libraries.plan(library["id"], found)
-    job = service.jobs.add(
-        str(library["id"]), "scan", folders, {"library": library["id"], "root": library["folder"]}
-    )
+    params = {"library": library["id"], "root": library["folder"]}
+    job = service.jobs.add(str(library["id"]), "scan", folders, params)
+    # The report follows in the same library's turn, so it reads the index just made.
+    service.jobs.add(str(library["id"]), "report", ["report"], params)
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
     return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+async def show_report(request: web.Request) -> web.Response:
+    """The latest health report, and the one before it for comparing."""
+    service = request.app[SERVICE_KEY]
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    reports = service.libraries.reports(library["id"])
+    return web.json_response(
+        {
+            "report": reports[0] if reports else None,
+            "previous": reports[1] if len(reports) > 1 else None,
+        }
+    )
 
 
 SERVICE_KEY = web.AppKey("library_service", LibraryService)
@@ -408,3 +494,4 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get("/api/libraries", list_libraries)
     app.router.add_post("/api/libraries", add_library)
     app.router.add_post(r"/api/libraries/{id:\d+}/scan", start_scan)
+    app.router.add_get(r"/api/libraries/{id:\d+}/report", show_report)

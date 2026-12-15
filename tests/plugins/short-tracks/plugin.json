@@ -1,0 +1,13 @@
+{
+  "contract": 0,
+  "id": "short-tracks",
+  "name": "Short tracks",
+  "version": "0.1.0",
+  "licence": "GPL-3.0-or-later",
+  "kinds": ["report_check"],
+  "form": "python",
+  "entry": "short_tracks:ShortTracks",
+  "settings": [
+    {"key": "seconds", "type": "number", "default": 30, "label": "Shorter than, in seconds"}
+  ]
+}

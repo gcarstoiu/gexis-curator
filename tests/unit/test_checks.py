@@ -1,0 +1,196 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The health report's checks, on albums made up as the index would hold them."""
+
+from typing import Any
+
+from gexis_curator.checks import (
+    artwork,
+    describe,
+    inconsistent,
+    missing,
+    report,
+    split,
+    tracks,
+    unmatched,
+    unreadable,
+    untagged,
+)
+
+
+def file(
+    name: str, images: int = 0, error: str | None = None, length: float = 200.0, **tags: Any
+) -> dict[str, Any]:
+    return {
+        "name": name,
+        "format": "mp3",
+        "length": length,
+        "tags": tags,
+        "images": images,
+        "front": bool(images),
+        "error": error,
+    }
+
+
+def album(folder: str, *files: dict[str, Any], cover: str | None = None) -> dict[str, Any]:
+    return {"folder": folder, "cover": cover, "files": list(files)}
+
+
+FULL: dict[str, Any] = {"artist": "A", "album": "X", "albumartist": "A", "mb_albumid": "r1"}
+
+
+def messages(found: list[dict[str, Any]]) -> dict[str, str]:
+    return {f["album"]: f["message"] for f in found}
+
+
+def test_untagged_and_missing() -> None:
+    albums = [
+        album("bare", file("1.mp3"), file("2.mp3")),
+        album(
+            "partly",
+            file("1.mp3", title="T", artist="A", album="X", track=1),
+            file("2.mp3", title="tmp"),
+        ),
+        album("titles", file("1.mp3", title="tmp"), file("2.mp3", title="tmp")),
+        album("fine", file("1.mp3", title="T", artist="A", album="X", track=1)),
+    ]
+    assert messages(untagged(albums)) == {"bare": "2 files · MP3"}
+    assert messages(missing(albums)) == {
+        "partly": "1 of 2 without an artist; 1 of 2 without an album;"
+        " 1 of 2 without a track number",
+        "titles": "no file has an artist; no file has an album; no file has a track number",
+    }
+
+
+def test_inconsistent() -> None:
+    albums = [
+        album("two", file("1.mp3", album="X", year=2001), file("2.mp3", album="Y", year=2001)),
+        album(
+            "one",
+            file("1.mp3", album="X", albumartist="A"),
+            file("2.mp3", album="X", albumartist="A"),
+        ),
+    ]
+    assert messages(inconsistent(albums)) == {"two": "2 album names: “X”, “Y”"}
+
+
+def test_tracks() -> None:
+    albums = [
+        album("gap", *(file(f"{n}.mp3", track=n, tracktotal=5) for n in (1, 2, 4))),
+        album("shared", file("a.mp3", track=2), file("b.mp3", track=2), file("c.mp3")),
+        album(
+            "discs",
+            file("a.mp3", track=1, disc=1),
+            file("b.mp3", track=1, disc=2),
+            file("c.mp3", track=3, disc=2),
+        ),
+        album("whole", file("a.mp3", track=1), file("b.mp3", track=2)),
+    ]
+    assert messages(tracks(albums)) == {
+        "gap": "tracks 3, 5 missing",
+        "shared": "2 files share track 2; track 1 missing; 1 of 3 without a track number",
+        "discs": "track 2 missing on disc 2",
+    }
+
+
+def test_split_by_release_or_by_name_but_not_disc_folders() -> None:
+    albums = [
+        album("A", file("1.mp3", album="Same", albumartist="Band")),
+        album("B", file("1.mp3", album="same ", albumartist="band")),
+        album("R1", file("1.mp3", album="One", mb_albumid="r9")),
+        album("R2", file("1.mp3", album="Two", mb_albumid="r9")),
+        album("Box/CD 1", file("1.mp3", album="Box", albumartist="Band")),
+        album("Box/CD 2", file("1.mp3", album="Box", albumartist="Band")),
+        album("untagged", file("1.mp3")),
+    ]
+    assert messages(split(albums)) == {
+        "A": "also in B",
+        "B": "also in A",
+        "R1": "also in R2",
+        "R2": "also in R1",
+    }
+
+
+def test_unmatched_artwork_and_unreadable() -> None:
+    albums = [
+        album("matched", file("1.mp3", images=1, **FULL), cover="cover.jpg"),
+        album("half", file("1.mp3", mb_albumid="r"), file("2.mp3", images=1), cover="folder.jpg"),
+        album("none", file("1.mp3")),
+        album("embedded", file("1.mp3", images=1)),
+        album("folder", file("1.mp3"), cover="front.png"),
+        album("broken", file("bad.mp3", error="HeaderNotFoundError: can't sync")),
+    ]
+    assert messages(unmatched(albums)) == {
+        "half": "1 of 2 files",
+        "none": "none of its files",
+        "embedded": "none of its files",
+        "folder": "none of its files",
+    }
+    assert messages(artwork(albums)) == {
+        "half": "in 1 of 2 files",
+        "none": "no cover in any file or in the folder",
+        "embedded": "in every file, none in the folder",
+        "folder": "in the folder (front.png) but in no file",
+    }
+    assert unreadable(albums) == [
+        {
+            "album": "broken",
+            "file": "bad.mp3",
+            "message": "bad.mp3: HeaderNotFoundError: can't sync",
+        }
+    ]
+
+
+def test_the_report_names_albums_and_counts_the_tiles() -> None:
+    albums = [
+        album(
+            "Galaxy Sleep", file("1.mp3", images=1, title="S", track=1, **FULL), cover="cover.jpg"
+        ),
+        album("loose", file("1.mp3"), file("2.mp3")),
+    ]
+    result = report("report", {"albums": albums}, None)  # type: ignore[arg-type]
+    assert result["summary"] == {
+        "albums": 2,
+        "files": 3,
+        "complete": 1,
+        "matched": 1,
+        "untagged": 1,
+        "no_cover": 1,
+        "split": 0,
+    }
+    assert [s["section"] for s in result["sections"]] == [
+        "untagged",
+        "missing",
+        "inconsistent",
+        "tracks",
+        "split",
+        "unmatched",
+        "artwork",
+        "unreadable",
+    ]
+    assert result["albums"] == {
+        "loose": {"title": "loose", "artist": "", "files": 2, "formats": ["MP3"]}
+    }
+    assert describe(albums[0])["title"] == "X"
+
+
+def test_a_failing_plugin_is_shown_and_others_still_run(tmp_path: Any) -> None:
+    (tmp_path / "broken_check.py").write_text(
+        "class Broken:\n    def __init__(self, settings):\n        raise RuntimeError('no luck')\n"
+    )
+    plugins = [
+        {
+            "id": "broken",
+            "name": "Broken",
+            "path": str(tmp_path),
+            "entry": "broken_check:Broken",
+            "settings": {},
+        }
+    ]
+    result = report("report", {"albums": [album("a", file("1.mp3"))], "plugins": plugins}, None)  # type: ignore[arg-type]
+    last = result["sections"][-1]
+    assert (last["section"], last["error"], last["findings"]) == (
+        "plugin:broken",
+        "RuntimeError: no luck",
+        [],
+    )
+    assert result["sections"][0]["findings"]

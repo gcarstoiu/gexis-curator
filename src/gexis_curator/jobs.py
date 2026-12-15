@@ -31,8 +31,9 @@ log = logging.getLogger(__name__)
 
 # What each kind of job runs for one unit, as 'module:function' (see worker.py).
 KINDS: Mapping[str, str] = {
-    # Phase 4: read a folder's new or changed files.
+    # Phase 4: read a folder's new or changed files; then run the health report's checks.
     "scan": "gexis_curator.scan:read_folder",
+    "report": "gexis_curator.checks:report",
 }
 
 RUNNABLE = ("queued", "running")
