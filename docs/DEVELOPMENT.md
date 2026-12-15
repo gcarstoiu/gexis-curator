@@ -112,6 +112,8 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 
 **ID:** `ph-foundations` · **Covers:** M1, M12, M14, M16
 
+**In progress since 15 December 2026,** on George's go-ahead.
+
 **Acceptance (draft)**
 
 1. CI on GitHub Actions runs test tiers 0 to 2 on every pull request.
