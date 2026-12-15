@@ -22,7 +22,7 @@ from gexis_curator.proposals import MATCH_KEY
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
-AUDIO = Path(__file__).parents[1] / "audio"
+AUDIO = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
 FILES = {
     "a.mp3": "silence.mp3",
     "b.flac": "silence.flac",

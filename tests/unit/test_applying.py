@@ -15,7 +15,7 @@ from test_writing import png
 
 from gexis_curator import applying, writing
 
-AUDIO = Path(__file__).parents[1] / "audio"
+AUDIO = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
 NAMES = ("a.mp3", "b.flac", "c.ogg")
 
 

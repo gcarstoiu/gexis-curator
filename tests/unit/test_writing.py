@@ -19,7 +19,7 @@ from mediafile import Image, ImageType, MediaFile
 
 from gexis_curator import writing
 
-AUDIO = Path(__file__).parents[1] / "audio"
+AUDIO = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
 FILES = sorted(p.name for p in AUDIO.glob("silence*"))
 
 
