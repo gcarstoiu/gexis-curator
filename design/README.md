@@ -57,6 +57,8 @@ Changed since, as Claude's calls for George's review at Phase 3's end ([0029](..
 - `Plugins.dc.html`: each plugin from the plugins folder has a Settings sheet with its switch, the hosts it contacts and its declared settings; a folder that can't be loaded is listed with the reason.
 - `.cq-hint.cq-ok` and `.cq-hint.cq-warn` in `curator.css`: hints marked good or as a warning show teal or amber; the hint's own colour had made them grey.
 - `Settings.dc.html`: the sheet for changing the password, from Settings → Access.
+- `Health.dc.html`: the page built from the report, a card per check, with the states not checked yet and checking (Phase 4); its `stage` property shows the first check, or the page as approved, after an apply.
+- `Home.dc.html` and `App.dc.html`: a check of the library running and finished.
 - `.cq-app .cq-btn--primary` in `curator.css` gives primary buttons the dark text their style sets (merged with #12 on 15 December 2026). A reset rule had given them the page's light text on the light accent, about 1.5:1 contrast.
 
 ## Design system

@@ -235,5 +235,5 @@
       </div>
     {/if}
   </div>
-  <button type="button" class="cq-btn cq-btn--quiet" style="align-self: flex-start;" onclick={addLib} data-unwired="ph-health-report">Add a library</button>
+  <button type="button" class="cq-btn cq-btn--quiet" style="align-self: flex-start;" onclick={addLib} data-unwired="ph-apply-undo">Add a library</button>
 </div>

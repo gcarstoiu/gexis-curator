@@ -6,10 +6,10 @@
      alone on the canvas; here only the shell has it. A second one inside
      would paint its fixed background over the sidebar. -->
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { PAGES, route, go } from './lib/router.svelte.js';
   import { toast, say } from './lib/toast.svelte.js';
-  import { JOB, job } from './lib/mock.svelte.js';
+  import { lib, current, loadLibraries, loadReport, progress, watch, unwatch, describeLibrary } from './lib/library.svelte.js';
   import { api } from './lib/api.js';
   import { session } from './lib/session.svelte.js';
   import Home from './screens/Home.svelte';
@@ -31,12 +31,31 @@
       session.wait = data.wait ?? 0;
       if (data.state === 'setup' && route.page !== 'start') go('start');
       else if (data.state === 'login' && route.page !== 'login') go('login');
-      else if (data.state === 'in' && (route.page === 'start' || route.page === 'login')) go('home');
+    });
+  });
+  // Logged in: the library and its checks. Without a library, first start carries on
+  // at its library step (Phase 4).
+  $effect(() => {
+    if (session.state !== 'in') {
+      unwatch();
+      return;
+    }
+    untrack(async () => {
+      await loadLibraries();
+      if (!current()) {
+        if (route.page !== 'start') go('start');
+        return;
+      }
+      if (route.page === 'start' || route.page === 'login') go('home');
+      watch();
+      loadReport();
     });
   });
   const outside = $derived(route.page === 'start' || route.page === 'login');
-  const live = $derived(job.state === 'running' || job.state === 'busy');
-  const now = $derived(JOB[job.state]);
+  const library = $derived(lib.libraries[0] ?? null);
+  const now = $derived(progress());
+  const live = $derived(!!now?.running);
+  const described = $derived(library ? describeLibrary(library) : null);
   const pageName = $derived((PAGES.find(([id]) => id === route.page) ?? PAGES[0])[1]);
 
   /** @param {import('./lib/router.svelte.js').Page} page */
@@ -46,8 +65,11 @@
   }
 
   /** @param {boolean} fromFirst */
-  function startDone(fromFirst) {
-    if (fromFirst) job.state = 'running';
+  async function startDone(fromFirst) {
+    if (fromFirst) {
+      await loadLibraries();
+      watch();
+    }
     go('home');
     say(fromFirst ? 'First check started · nothing is changed' : 'Logged in');
   }
@@ -60,11 +82,7 @@
         >{label}{#if id === 'review'}<span class="cq-count" data-unwired="ph-matching">6</span>{:else if id === 'preview'}<span
             class="cq-count"
             data-unwired="ph-matching">54</span
-          >{/if}{#if id === 'jobs' && live}<span
-            class="cq-livedot {job.state === 'busy' ? 'cq-livedot--warn' : ''}"
-            aria-hidden="true"
-            data-unwired="ph-health-report"
-          ></span>{/if}</button
+          >{/if}{#if id === 'jobs' && live}<span class="cq-livedot" aria-hidden="true"></span>{/if}</button
       >
     {/each}
   </nav>
@@ -74,7 +92,7 @@
   {#if session.state === 'loading'}
     <!-- Nothing until the service says where to start. -->
   {:else if outside}
-    <Start mode={route.page === 'login' ? 'login' : 'first'} done={startDone} />
+    <Start mode={route.page === 'login' ? 'login' : 'first'} from={session.state === 'in' ? 1 : 0} done={startDone} />
   {:else}
     <div class="cq-frame">
       <aside class="cq-side" aria-label="Sections">
@@ -82,10 +100,14 @@
         {@render navlist()}
         <div class="cq-sidefoot">
           <span class="gx-label">Library</span>
-          <strong style="color: var(--ink); font-size: 16px;" data-unwired="ph-health-report">Music</strong>
-          <span data-unwired="ph-health-report">76 albums · cleaned in place · Lyrion, Plex</span>
-          <div class="cq-bar {now.bar}" aria-hidden="true" data-unwired="ph-health-report"><span style="width: {now.pct};"></span></div>
-          <span class="cq-quiet" data-unwired="ph-health-report">{now.line}</span>
+          {#if library && described}
+            <strong style="color: var(--ink); font-size: 16px;">{library.name}</strong>
+            <span>{library.counts.albums} albums · {described.mode} · {library.players.join(', ')}</span>
+          {/if}
+          {#if now}
+            <div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>
+            <span class="cq-quiet">{now.line}</span>
+          {/if}
         </div>
       </aside>
 
@@ -105,9 +127,11 @@
             </div>
             {@render navlist()}
             <div class="cq-sidefoot">
-              <strong style="color: var(--ink);" data-unwired="ph-health-report">Music</strong>
-              <div class="cq-bar {now.bar}" aria-hidden="true" data-unwired="ph-health-report"><span style="width: {now.pct};"></span></div>
-              <span class="cq-quiet" data-unwired="ph-health-report">{now.line}</span>
+              {#if library}<strong style="color: var(--ink);">{library.name}</strong>{/if}
+              {#if now}
+                <div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>
+                <span class="cq-quiet">{now.line}</span>
+              {/if}
             </div>
           </aside>
         {/if}

@@ -18,71 +18,81 @@
   <div class="cq-pagehead">
     <div>
       <h1 class="cq-h1">Library health</h1>
-      <p class="cq-sub">Music · read from the files, nothing changed · checked 14 December, 21:40 · 772 files</p>
+      <p class="cq-sub">{{ sub }}</p>
     </div>
     <div class="cq-row">
-      <div class="cq-seg" role="tablist" aria-label="Compare">
-        <sc-for list="{{ modes }}" as="m" hint-placeholder-count="2">
-          <button type="button" role="tab" class="{{ m.cls }}" onClick="{{ m.go }}">{{ m.label }}</button>
-        </sc-for>
-      </div>
-      <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ check }}">Check again</button>
+      <sc-if value="{{ compare }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-seg" role="tablist" aria-label="Compare">
+          <sc-for list="{{ modes }}" as="m" hint-placeholder-count="2">
+            <button type="button" role="tab" class="{{ m.cls }}" onClick="{{ m.go }}">{{ m.label }}</button>
+          </sc-for>
+        </div>
+      </sc-if>
+      <sc-if value="{{ hasReport }}" hint-placeholder-val="{{ true }}"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ check }}">Check again</button></sc-if>
     </div>
   </div>
 
-  <div class="cq-grid">
-    <sc-for list="{{ tiles }}" as="t" hint-placeholder-count="6">
-      <div class="cq-tile">
-        <span class="cq-tile__num">{{ t.num }}<span class="cq-quiet" style="font-size: 16px;"> {{ t.of }}</span></span>
-        <span class="cq-tile__label">{{ t.label }}</span>
-        <span class="cq-hint {{ t.deltaCls }}">{{ t.delta }}</span>
-      </div>
+  <sc-if value="{{ checking }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-card" style="gap: 10px;">
+      <div class="cq-row" style="justify-content: space-between;"><strong>Checking the library</strong><span class="cq-chip">running</span></div>
+      <div class="cq-bar" aria-hidden="true"><span style="width: 60%;"></span></div>
+      <span class="cq-quiet">46 of 76 albums read · nothing is changed</span>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ never }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-card" style="gap: 14px; align-items: flex-start;">
+      <h2 class="cq-h2">Not checked yet</h2>
+      <p class="cq-sub" style="margin: 0;">A check reads every file’s tags and covers, and changes nothing. The report shows what is missing, what disagrees and what is split.</p>
+      <button type="button" class="cq-btn cq-btn--primary" onClick="{{ check }}">Check the library</button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ hasReport }}" hint-placeholder-val="{{ true }}">
+    <div class="cq-grid">
+      <sc-for list="{{ tiles }}" as="t" hint-placeholder-count="5">
+        <div class="cq-tile">
+          <span class="cq-tile__num">{{ t.num }}<span class="cq-quiet" style="font-size: 16px;"> {{ t.of }}</span></span>
+          <span class="cq-tile__label">{{ t.label }}</span>
+          <span class="cq-hint {{ t.deltaCls }}">{{ t.delta }}</span>
+        </div>
+      </sc-for>
+    </div>
+
+    <div class="cq-grid2">
+      <sc-for list="{{ sections }}" as="c" hint-placeholder-count="4">
+        <section class="cq-card" aria-label="{{ c.title }}">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ c.count }}">{{ c.title }}</x-import>
+          <sc-if value="{{ c.hasAbout }}" hint-placeholder-val="{{ false }}"><p class="cq-hint">{{ c.about }}</p></sc-if>
+          <sc-if value="{{ c.plugin }}" hint-placeholder-val="{{ false }}"><p class="cq-hint">From the plugin {{ c.source }}.</p></sc-if>
+          <sc-if value="{{ c.failed }}" hint-placeholder-val="{{ false }}"><p class="cq-hint cq-warn">Couldn’t run: {{ c.error }}</p></sc-if>
+          <div class="cq-list">
+            <sc-for list="{{ c.items }}" as="i" hint-placeholder-count="3">
+              <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">{{ i.title }}</span><span class="cq-li__meta">{{ i.meta }}</span></div></div>
+            </sc-for>
+            <sc-if value="{{ c.hasMore }}" hint-placeholder-val="{{ false }}">
+              <div class="cq-li"><button type="button" class="cq-linkbtn cq-quiet" onClick="{{ c.more }}">{{ c.moreLabel }}</button></div>
+            </sc-if>
+          </div>
+        </section>
+      </sc-for>
+    </div>
+    <sc-if value="{{ hasNothing }}" hint-placeholder-val="{{ true }}"><p class="cq-hint" style="margin: 0;">Nothing found: {{ nothing }}.</p></sc-if>
+  </sc-if>
+
+  <div class="cq-mockbar" style="border-radius: var(--r-lg); border: 1px dashed var(--line-strong);" aria-label="Mock-up states">
+    <span class="cq-mockbar__label">Mock-up only · Phase 4</span>
+    <sc-for list="{{ stages }}" as="g" hint-placeholder-count="4">
+      <button type="button" class="cq-mockchip {{ g.cls }}" onClick="{{ g.go }}">{{ g.label }}</button>
     </sc-for>
-  </div>
-
-  <div class="cq-grid2">
-    <section class="cq-card" aria-label="No tags at all">
-      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ four }}">No tags at all</x-import>
-      <div class="cq-list">
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Aerotrio</span><span class="cq-li__meta">Aerotrio · 10 files · Ogg Vorbis</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ match }}">Match</button></div>
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">The Pink and Black Album</span><span class="cq-li__meta">Dog Park Dissidents · 13 files · MP3</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ match }}">Match</button></div>
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Urban Life</span><span class="cq-li__meta">Electro Outlet · 4 files · waits for review</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ toReview }}">Review</button></div>
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Lost and Salvaged #05: Tiny Pill-Sized Plasma Bulb</span><span class="cq-li__meta">Yukiga Futte Uresii · 5 files · FLAC</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ match }}">Match</button></div>
-      </div>
-    </section>
-
-    <section class="cq-card" aria-label="Title tags that name another track">
-      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ two }}">Title tags that name another track</x-import>
-      <p class="cq-hint">The fingerprint says one recording, the title tag names another track of the same album.</p>
-      <div class="cq-list">
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Age of Feminine</span><span class="cq-li__meta">Kellee Maize · 7 of 11 files · waits for review</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ toReview }}">Review</button></div>
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">.geom</span><span class="cq-li__meta">Lalo · 2 of 5 files, which hold each other’s audio · waits for review</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ toReview }}">Review</button></div>
-      </div>
-    </section>
-
-    <section class="cq-card" aria-label="Some tags missing">
-      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ four }}">Some tags missing</x-import>
-      <div class="cq-list">
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Improvisions</span><span class="cq-li__meta">Hydra feat. Stereorent · only title tags, every one reads “tmp”</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ toReview }}">Review</button></div>
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Songs of the Stars</span><span class="cq-li__meta">Nezumi · no album tag, every track number is 1</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ match }}">Match</button></div>
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Terribly Good</span><span class="cq-li__meta">zczero · 3 files without a track number, 2 share track 2 · in the preview</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ toPreview }}">Preview</button></div>
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title cq-quiet">1 more</span></div></div>
-      </div>
-    </section>
-
-    <section class="cq-card" aria-label="Artwork">
-      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ artCount }}">Without a front cover</x-import>
-      <p class="cq-hint">Mock figures. A cover counts when it is embedded in every file and saved in the folder.</p>
-      <div class="cq-list">
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Galaxy Sleep</span><span class="cq-li__meta">AAGSF · {{ galaxyArt }}</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ toPreview }}">Preview</button></div>
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Adjusted For Low Noise Tape</span><span class="cq-li__meta">Bluebridge Quartet · in the preview, cover found</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ toPreview }}">Preview</button></div>
-      </div>
-    </section>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"$preview":{"width":1280,"height":1300}}'>
-const TILES = [
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"stage":{"editor":"enum","options":["first","never","checking","applied"],"default":"applied"},"$preview":{"width":1280,"height":1300}}'>
+// The page is built from the report (Phase 4): a tile per figure, and a card per check
+// with findings, a plugin's check included. "applied" is the page as approved in Phase 2,
+// after matching and an apply; "first" is what the first check of the sample shows.
+const APPLIED_TILES = [
   ['68', '72', 'of 76', 'albums with title, artist, album and track number on every file', '+4 after the last apply'],
   ['0', '16', 'of 76', 'albums carrying MusicBrainz IDs', '+16 after the last apply'],
   ['4', '4', 'of 76', 'albums without any tags', 'unchanged · 1 waits for review'],
@@ -90,20 +100,59 @@ const TILES = [
   ['45', '33', 'of 76', 'albums without a front cover (mock)', '−12 after the last apply'],
   ['0', '0', 'albums', 'split across folders (mock)', 'none found']
 ];
+const FIRST_TILES = [
+  ['68', 'of 76', 'albums with title, artist, album and track number on every file'],
+  ['0', 'of 76', 'albums carrying MusicBrainz IDs'],
+  ['4', 'of 76', 'albums without any tags'],
+  ['76', 'of 76', 'albums without a front cover'],
+  ['0', 'albums', 'split across folders']
+];
+// The first check of the test sample, 15 December 2026: section, about, source, count, items.
+const FIRST = [
+  ['No tags at all', '', '', 4, [['4b9bf0be-a0e9-4b67-bc71-213d168d6b4a', 'folder name · 4 files · MP3'], ['530573ad-7486-45c5-9db3-fd055b13952e', 'folder name · 13 files · MP3']]],
+  ['Some tags missing', 'Title, artist, album and track number, on every file.', '', 4, [['30302a74-0966-4c3f-812a-3b092c770253', 'Nezumi · no file has an album'], ['Terribly Good', 'zczero · 3 of 12 without a track number']]],
+  ['Albums that disagree with themselves', 'Files of one album that name a different album, album artist, year or release.', '', 1, [['INM.IN', 'INM.IN · 2 years: “2014”, “2015”']]],
+  ['Missing or shared track numbers', '', '', 5, [['a bit crushed', 'schaua · 2 files share track 2'], ['30302a74-0966-4c3f-812a-3b092c770253', 'Nezumi · 10 files share track 1']]],
+  ['Without MusicBrainz IDs', 'Albums whose files don’t all name a MusicBrainz release.', '', 76, [['die verlorene erde', 'paniq · none of its files'], ['Field Recordings from Borneo 2009', 'Frags · none of its files']]],
+  ['Without a front cover', 'A cover counts when it is embedded in every file and saved in the folder.', '', 76, [['die verlorene erde', 'paniq · no cover in any file or in the folder'], ['Galaxy Sleep', 'AAGSF · in every file, none in the folder']]],
+  ['Very short tracks', 'Tracks shorter than the plugin’s setting, which may be cut off.', 'Short tracks', 3, [['Field Recordings from Borneo 2009', 'Frags · 2 tracks under 30 s'], ['Mekedo Airono EP', 'Mekedo Airono EP · 2 tracks under 30 s']]]
+];
+const APPLIED = [
+  ['No tags at all', '', '', 4, [['Aerotrio', 'Aerotrio · 10 files · Ogg Vorbis'], ['The Pink and Black Album', 'Dog Park Dissidents · 13 files · MP3'], ['Urban Life', 'Electro Outlet · 4 files · waits for review'], ['Lost and Salvaged #05: Tiny Pill-Sized Plasma Bulb', 'Yukiga Futte Uresii · 5 files · FLAC']]],
+  ['Title tags that name another track', 'The fingerprint says one recording, the title tag names another track of the same album.', '', 2, [['Age of Feminine', 'Kellee Maize · 7 of 11 files · waits for review'], ['.geom', 'Lalo · 2 of 5 files, which hold each other’s audio · waits for review']]],
+  ['Some tags missing', '', '', 4, [['Improvisions', 'Hydra feat. Stereorent · only title tags, every one reads “tmp”'], ['Songs of the Stars', 'Nezumi · no album tag, every track number is 1'], ['Terribly Good', 'zczero · 3 files without a track number, 2 share track 2 · in the preview'], ['Ocean Waves', 'mock · 1 file without a title']]],
+  ['Without a front cover', 'Mock figures. A cover counts when it is embedded in every file and saved in the folder.', '', 33, [['Galaxy Sleep', 'AAGSF · in the preview, cover found'], ['Adjusted For Low Noise Tape', 'Bluebridge Quartet · in the preview, cover found']]]
+];
+const SHOWN = 3;
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { now: true }; }
+  constructor(props) { super(props); this.state = { now: true, stage: props.stage || 'applied', open: {} }; }
   renderVals() {
-    const go = this.props.go || (() => {});
     const say = this.props.say || (() => {});
-    const now = this.state.now;
+    const st = this.state;
+    const applied = st.stage === 'applied';
+    const first = st.stage === 'first';
+    const now = st.now;
+    const sections = (applied ? APPLIED : first ? FIRST : []).map(([title, about, source, count, items]) => {
+      const open = !!st.open[title];
+      const list = open ? items : items.slice(0, SHOWN);
+      const hidden = count - list.length;
+      return {
+        title, about, hasAbout: !!about, source, plugin: !!source, failed: false, error: '', count,
+        items: list.map(([t, m]) => ({ title: t, meta: m })),
+        hasMore: hidden > 0, moreLabel: hidden + ' more',
+        more: () => this.setState({ open: { ...st.open, [title]: true } })
+      };
+    });
     return {
+      sub: st.stage === 'never' ? 'Music · not checked yet' : st.stage === 'checking' ? 'Music · checking now · nothing is changed' : 'Music · read from the files, nothing changed · checked 14 December, 21:40 · 772 files',
+      compare: applied, hasReport: applied || first, never: st.stage === 'never', checking: st.stage === 'checking',
       modes: [['Before the last apply', false], ['Now', true]].map(([label, v]) => ({ label, cls: now === v ? 'is-on' : '', go: () => this.setState({ now: v }) })),
-      tiles: TILES.map(([before, after, of, label, delta]) => ({ num: now ? after : before, of, label, delta: now ? delta : 'as checked on 14 December, 21:40', deltaCls: now && delta.startsWith('+') ? 'cq-ok' : '' })),
-      artCount: now ? 33 : 45, galaxyArt: now ? 'in the preview, cover found' : 'no cover in any file',
-      check: () => say('Health check queued · it reads every file and changes nothing'),
-      match: () => say('Queued for matching · it shows up in review or the preview'),
-      toReview: () => go('review'), toPreview: () => go('preview'),
-      two: 2, four: 4
+      tiles: applied
+        ? APPLIED_TILES.map(([before, after, of, label, delta]) => ({ num: now ? after : before, of, label, delta: now ? delta : 'as checked on 14 December, 21:40', deltaCls: now && delta.startsWith('+') ? 'cq-ok' : '' }))
+        : FIRST_TILES.map(([num, of, label]) => ({ num, of, label, delta: 'first check', deltaCls: '' })),
+      sections, hasNothing: first, nothing: 'split across folders, files that can’t be read',
+      check: () => { this.setState({ stage: 'checking' }); say('Checking the library · it reads every file and changes nothing'); },
+      stages: [['first', 'First check'], ['never', 'Not checked yet'], ['checking', 'Checking'], ['applied', 'After an apply (as approved)']].map(([id, label]) => ({ label, cls: st.stage === id ? 'is-on' : '', go: () => this.setState({ stage: id, open: {} }) }))
     };
   }
 }

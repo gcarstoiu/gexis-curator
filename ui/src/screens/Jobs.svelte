@@ -1,20 +1,36 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Ports design/screens/Jobs.dc.html. -->
 <script>
+  // The design's matching job report opens only for a matching job; none exists before Phase 5.
+  let report = $state(false);
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
-  import { job } from '../lib/mock.svelte.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { JOBS } from './jobs/mock.js';
+  import { lib, progress, changeCheck, when } from '../lib/library.svelte.js';
+  import { api } from '../lib/api.js';
 
-  // As in the design, the report starts open when the job is done.
-  let report = $state(job.state === 'done');
-  const j = $derived(JOBS[job.state]);
+  // The library's checks (Phase 4). Matching's job report, with its services, is the
+  // design's and comes with matching jobs (Phase 5).
+  const now = $derived(progress());
+  const library = $derived(lib.libraries[0] ?? null);
+  const NAMES = /** @type {Record<string, string>} */ ({ scan: 'Check', report: 'Health report' });
+  const name = (/** @type {import('../lib/library.svelte.js').Job} */ j) =>
+    `${NAMES[j.kind] ?? j.kind} · ${library && String(library.id) === j.library ? library.name : 'library ' + j.library}`;
+  // A check's report job is part of the check: it shows on its own only if it failed.
+  const own = $derived(lib.jobs.filter((j) => j.kind !== 'report' || j.units.failed > 0));
+  const waiting = $derived(own.filter((j) => j.state === 'queued' || j.state === 'paused').reverse());
+  const earlier = $derived(own.filter((j) => j.state === 'finished' || j.state === 'cancelled').slice(0, 6));
 
-  function toggle() {
-    const paused = job.state === 'paused';
-    job.state = paused ? 'running' : 'paused';
-    say(paused ? 'Resumed from album 47' : 'Paused · the current album finishes first');
+  async function toggle() {
+    const paused = now?.state === 'paused';
+    await changeCheck(paused ? 'resume' : 'pause');
+    say(paused ? 'Resumed from the next album' : 'Paused · the current album finishes first');
+  }
+
+  /** @param {number} id */
+  async function cancel(id) {
+    await api(`/api/jobs/${id}/cancel`, {});
+    say('Cancelled · the current album finishes first');
   }
 </script>
 
@@ -26,90 +42,65 @@
     </div>
   </div>
 
-  <section class="cq-card" aria-label="Current job" data-unwired="ph-health-report">
-    <div class="cq-row" style="justify-content: space-between;">
-      <div>
-        <h2 class="cq-h2">Matching new music</h2>
-        <p class="cq-sub" style="margin: 2px 0 0;">{j.sub}</p>
+  <section class="cq-card" aria-label="Current job">
+    {#if now}
+      <div class="cq-row" style="justify-content: space-between;">
+        <div>
+          <h2 class="cq-h2">{now.state === 'finished' ? 'Library checked' : 'Checking the library'}</h2>
+          <p class="cq-sub" style="margin: 2px 0 0;">{library?.name ?? ''} · {now.sub}</p>
+        </div>
+        <span class="cq-chip {now.chip}">{now.state}</span>
       </div>
-      <span class="cq-chip {j.chip}">{j.state}</span>
-    </div>
-    <div class="cq-bar {j.bar}" aria-hidden="true"><span style="width: {j.pct};"></span></div>
-    {#if job.state === 'busy'}
-      <div class="cq-banner" style="margin: 0;">
-        <span class="cq-dot" aria-hidden="true"></span>
-        <span>MusicBrainz is refusing requests as busy. The job sends nothing faster, waits, and tries again every 30 seconds. Albums it can’t finish are retried in the next pass, never marked as unmatched.</span>
+      <div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>
+      <p class="cq-hint">A check asks no outside service, so it has no requests to pace.</p>
+      <div class="cq-actions">
+        {#if now.state === 'finished'}
+          <button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('health')}>Open the report</button>
+        {:else}
+          <button type="button" class="cq-btn cq-btn--primary" onclick={toggle}>{now.state === 'paused' ? 'Resume' : 'Pause'}</button>
+        {/if}
       </div>
+    {:else}
+      <h2 class="cq-h2">No job yet</h2>
+      <p class="cq-sub" style="margin: 0;">Checks of the library show here while they run.</p>
     {/if}
-    <div class="cq-tablebox">
-      <table class="cq-t" style="min-width: 600px;">
-        <thead>
-          <tr>
-            <th scope="col" style="width: 24%;">Service</th>
-            <th scope="col" style="width: 16%;">Done</th>
-            <th scope="col" style="width: 16%;">Left</th>
-            <th scope="col" style="width: 22%;">Pace</th>
-            <th scope="col" style="width: 22%;">Time left</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each j.svc as s (s.name)}
-            <tr>
-              <td>{s.name}</td>
-              <td><span class="cq-mono">{s.done}</span></td>
-              <td><span class="cq-mono">{s.left}</span></td>
-              <td><span class={s.paceCls}>{s.pace}</span></td>
-              <td><span class="cq-mono">{s.time}</span></td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    <div class="cq-actions">
-      {#if job.state === 'done'}
-        <button
-          type="button"
-          class="cq-btn cq-btn--quiet"
-          onclick={() => {
-            job.state = 'running';
-            say('Matching started');
-          }}>Match new music again</button
-        >
-      {:else}
-        <button type="button" class="cq-btn cq-btn--primary" onclick={toggle}>{job.state === 'paused' ? 'Resume' : 'Pause'}</button>
-        <button
-          type="button"
-          class="cq-btn cq-btn--ghost"
-          onclick={() => {
-            job.state = 'paused';
-            say('Stops after the current album · the rest stays queued');
-          }}>Stop after this album</button
-        >
-      {/if}
-    </div>
   </section>
 
   <div class="cq-grid2">
-    <section class="cq-card" aria-label="Up next" data-unwired="ph-health-report">
-      <SectionLabel count={2}>Up next</SectionLabel>
+    <section class="cq-card" aria-label="Up next">
+      <SectionLabel count={waiting.length}>Up next</SectionLabel>
       <div class="cq-list">
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Health check · Music</span><span class="cq-li__meta">Reads every file, changes nothing · queued from Home</span></div><button type="button" class="cq-btn cq-btn--ghost" onclick={() => say('Removed from the queue')}>Remove</button></div>
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">First check · Incoming</span><span class="cq-li__meta">Waits for the current job</span></div><button type="button" class="cq-btn cq-btn--ghost" onclick={() => say('Removed from the queue')}>Remove</button></div>
+        {#each waiting as j (j.id)}
+          <div class="cq-li">
+            <div class="cq-li__main"><span class="cq-li__title">{name(j)}</span><span class="cq-li__meta">{j.state === 'paused' ? 'Paused' : 'Waits for the current job'}</span></div>
+            <button type="button" class="cq-btn cq-btn--ghost" onclick={() => cancel(j.id)}>Cancel</button>
+          </div>
+        {:else}
+          <p class="cq-hint">Nothing is waiting.</p>
+        {/each}
       </div>
     </section>
 
-    <section class="cq-card" aria-label="Earlier jobs" data-unwired="ph-health-report">
-      <SectionLabel count={3}>Earlier</SectionLabel>
+    <section class="cq-card" aria-label="Earlier jobs">
+      <SectionLabel count={earlier.length}>Earlier</SectionLabel>
       <div class="cq-list">
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Apply · Music · 14 December, 22:50</span><span class="cq-li__meta">16 albums written · undo kept</span></div><button type="button" class="cq-btn cq-btn--ghost" data-unwired="ph-apply-undo" onclick={() => say('Undo queued · 16 albums go back to their tags, covers and names from before 22:50')}>Undo</button></div>
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Match · Music · 14 December, 21:58</span><span class="cq-li__meta">76 albums · 54 ready · 6 for review · 16 up to date</span></div><button type="button" class="cq-btn cq-btn--quiet" onclick={() => (report = true)}>Report</button></div>
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">First check · Music · 14 December, 21:40</span><span class="cq-li__meta">772 files read · nothing changed</span></div><button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('health')}>Report</button></div>
+        {#each earlier as j (j.id)}
+          <div class="cq-li">
+            <div class="cq-li__main">
+              <span class="cq-li__title">{name(j)} · {when(j.finished ?? j.created)}</span>
+              <span class="cq-li__meta">{j.state === 'cancelled' ? 'Cancelled' : j.kind === 'scan' ? `${j.units.done} ${j.units.done === 1 ? 'album' : 'albums'} read · nothing changed` : 'Report written'}{j.units.failed ? ` · ${j.units.failed} failed` : ''}</span>
+            </div>
+            <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('health')}>Report</button>
+          </div>
+        {:else}
+          <p class="cq-hint">Nothing has run yet.</p>
+        {/each}
       </div>
     </section>
   </div>
 
   {#if report}
-    <section class="cq-card" aria-label="Job report" data-unwired="ph-health-report">
+    <section class="cq-card" aria-label="Job report" data-unwired="ph-matching">
       <div class="cq-row" style="justify-content: space-between;">
         <div>
           <span class="gx-label">Job report</span>
