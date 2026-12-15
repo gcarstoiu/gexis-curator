@@ -64,6 +64,8 @@ class _Lane:
     # (0 for a request someone waits for, 1 for background; arrival order; its turn)
     waiting: list[tuple[int, int, asyncio.Future[None]]] = field(default_factory=list)
     runner: asyncio.Task[None] | None = None
+    # When the host last refused a request as busy, by the limiter's clock.
+    refused_at: float | None = None
 
 
 class Limiter:
@@ -125,12 +127,20 @@ class Limiter:
         """What the host answered; a refusal slows every request to it."""
         lane = self.lane(host)
         if status in REFUSALS:
+            lane.refused_at = self.clock()
             lane.interval = min(MAX_INTERVAL, max(lane.base, lane.interval * 2))
             lane.next_at = max(lane.next_at, self.clock() + max(lane.interval, wait or 0.0))
         else:
             narrowed = lane.base + (lane.interval - lane.base) * 0.75
             # Back at the published limit once within 1% of it.
             lane.interval = lane.base if narrowed - lane.base < lane.base * 0.01 else narrowed
+
+    def refused_lately(self, host: str, within: float = MAX_INTERVAL) -> bool:
+        """Whether the host refused a request as busy within the longest wait it is given."""
+        lane = self.lanes.get(host)
+        return bool(
+            lane and lane.refused_at is not None and self.clock() - lane.refused_at < within
+        )
 
     def through(self) -> ClientMiddlewareType:
         """A client middleware: the service's own requests take their turn too.

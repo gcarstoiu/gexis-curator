@@ -9,9 +9,9 @@
   import { match, matching } from '../lib/matching.svelte.js';
   import { undo, loadUndo, undoJob, jobUnits, writingJob, albumName } from '../lib/applying.svelte.js';
 
-  // The library's checks (Phase 4), matches (Phase 5), and applying and undo (Phase 6, as
-  // drawn on the canvas, version 53). Time left per service comes with Phase 8, so the
-  // services' table isn't shown yet.
+  // The library's checks (Phase 4), matches (Phase 5), applying and undo (Phase 6, as
+  // drawn on the canvas, version 53), and each service's progress and time left (Phase 8,
+  // as the approved design draws it).
   /** @type {import('../lib/library.svelte.js').Job | null} */
   let report = $state(null);
   /** @type {Record<number, import('../lib/applying.svelte.js').Unit[]>} */
@@ -27,7 +27,11 @@
   // A check's report job is part of the check, and a look-up part of the review: they show
   // on their own only if they failed.
   const own = $derived(lib.jobs.filter((j) => !['report', 'pick'].includes(j.kind) || j.units.failed > 0));
-  const left = $derived(match.proposals.filter((p) => p.state === 'failed'));
+  // The open match report's albums that got no answer.
+  const skipped = $derived.by(() => {
+    const open = /** @type {import('../lib/library.svelte.js').Job | null} */ (report);
+    return open ? (units[open.id] ?? []).filter((u) => u.state === 'failed') : [];
+  });
 
   /** @param {'pause' | 'resume'} action */
   async function changeMatch(action) {
@@ -48,6 +52,13 @@
   });
   $effect(() => {
     if (earlier.some((j) => j.kind === 'apply')) loadUndo();
+  });
+  // A match's report says what that run did (Phase 8, M11): its units, loaded when it opens.
+  $effect(() => {
+    const open = /** @type {import('../lib/library.svelte.js').Job | null} */ (report);
+    if (open && open.kind === 'match' && !units[open.id]) {
+      jobUnits(open.id).then((found) => (units = { ...units, [open.id]: found }));
+    }
   });
   /** @param {number} id @param {string} state */
   const count = (id, state) => (units[id] ?? []).filter((u) => u.result?.state === state).length;
@@ -105,6 +116,46 @@
     say(paused ? 'Resumed from the next album' : 'Paused · the current album finishes first');
   }
 
+  /** A length of time as the job card says it. @param {number} seconds */
+  function span(seconds) {
+    if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
+    if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.round((seconds % 3600) / 60);
+    return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
+  }
+
+  /** How often the limiter lets a request go to a service. @param {number} every */
+  function pace(every) {
+    if (every <= 0) return 'no limit';
+    if (every < 1) return `${Math.round(1 / every)} a second`;
+    if (every === 1) return '1 a second';
+    return `1 every ${Number.isInteger(every) ? every : every.toFixed(1)} s`;
+  }
+
+  const paused = $derived(running?.state === 'paused');
+  const slowed = $derived((running?.services ?? []).filter((s) => s.busy));
+  const services = $derived(
+    (running?.services ?? []).map((s) => ({
+      name: s.name,
+      done: s.done,
+      left: s.left ?? '–',
+      pace: paused ? 'paused' : s.busy ? (s.every >= 1 ? `busy · retry every ${Math.round(s.every)} s` : 'busy') : pace(s.every),
+      paceCls: !paused && s.busy ? 'cq-warn' : '',
+      time: paused ? '–' : s.left === 0 ? 'done' : s.busy ? 'unknown' : s.seconds_left == null ? '–' : span(s.seconds_left),
+    }))
+  );
+  const sub = $derived.by(() => {
+    if (!running) return '';
+    const name = library?.name ?? '';
+    const { done, total } = running.units;
+    if (paused) return `${name} · paused at ${done} of ${total} albums · carries on from album ${done + 1}`;
+    if (slowed.length) return `${name} · ${done} of ${total} albums · waiting for ${slowed.map((s) => s.name).join(' and ')}`;
+    const started = running.started ? ` · started ${new Date(running.started).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : '';
+    const left = running.kind === 'match' && running.seconds_left ? ` · about ${span(running.seconds_left)} left` : '';
+    return running.kind === 'match' ? `${name} · ${done} of ${total} albums${started}${left}` : `${name} · ${done} of ${total} albums · ${DOING[running.kind]}`;
+  });
+
   /** @param {number} id */
   async function cancel(id) {
     await api(`/api/jobs/${id}/cancel`, {});
@@ -125,11 +176,43 @@
       <div class="cq-row" style="justify-content: space-between;">
         <div>
           <h2 class="cq-h2">{TITLES[running.kind]}</h2>
-          <p class="cq-sub" style="margin: 2px 0 0;">{library?.name ?? ''} · {running.units.done} of {running.units.total} albums · {DOING[running.kind]}</p>
+          <p class="cq-sub" style="margin: 2px 0 0;">{sub}</p>
         </div>
-        <span class="cq-chip {running.state === 'paused' ? '' : 'cq-chip--ok'}">{running.state}</span>
+        <span class="cq-chip {paused ? '' : slowed.length ? 'cq-chip--warn' : 'cq-chip--ok'}">{paused ? 'paused' : slowed.length ? 'slowed down' : running.state}</span>
       </div>
-      <div class="cq-bar {running.state === 'paused' ? 'cq-bar--idle' : ''}" aria-hidden="true"><span style="width: {running.units.total ? Math.round((100 * running.units.done) / running.units.total) : 0}%;"></span></div>
+      <div class="cq-bar {paused ? 'cq-bar--idle' : slowed.length ? 'cq-bar--warn' : ''}" aria-hidden="true"><span style="width: {running.units.total ? Math.round((100 * running.units.done) / running.units.total) : 0}%;"></span></div>
+      {#if slowed.length && !paused}
+        <div class="cq-banner" style="margin: 0;">
+          <span class="cq-dot" aria-hidden="true"></span>
+          <span>{slowed.map((s) => s.name).join(' and ')} {slowed.length > 1 ? 'are' : 'is'} refusing requests as busy. The job sends nothing faster, waits, and tries again every 30 seconds at most. Albums it can’t finish are retried in the next pass, never marked as unmatched.</span>
+        </div>
+      {/if}
+      {#if services.length}
+        <div class="cq-tablebox">
+          <table class="cq-t" style="min-width: 600px;">
+            <thead>
+              <tr>
+                <th scope="col" style="width: 24%;">Service</th>
+                <th scope="col" style="width: 16%;">Done</th>
+                <th scope="col" style="width: 16%;">Left</th>
+                <th scope="col" style="width: 22%;">Pace</th>
+                <th scope="col" style="width: 22%;">Time left</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each services as s (s.name)}
+                <tr>
+                  <td>{s.name}</td>
+                  <td><span class="cq-mono">{s.done}</span></td>
+                  <td><span class="cq-mono">{s.left}</span></td>
+                  <td><span class={s.paceCls}>{s.pace}</span></td>
+                  <td><span class="cq-mono">{s.time}</span></td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
       <div class="cq-actions">
         <button type="button" class="cq-btn cq-btn--primary" onclick={() => changeMatch(running.state === 'paused' ? 'resume' : 'pause')}>{running.state === 'paused' ? 'Resume' : 'Pause'}</button>
       </div>
@@ -261,17 +344,21 @@
         <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (report = null)}>Close</button>
       </div>
       <div class="cq-grid">
-        <button type="button" class="cq-tile" onclick={() => go('preview')}><span class="cq-tile__num">{(match.counts.sure ?? 0) + (match.counts.picked ?? 0)}</span><span class="cq-tile__label">ready in the preview</span><span class="cq-hint">Matched with confidence, or chosen by you.</span></button>
-        <button type="button" class="cq-tile" onclick={() => go('review')}><span class="cq-tile__num">{match.counts.review ?? 0}</span><span class="cq-tile__label">wait for review</span><span class="cq-hint">No candidate was sure enough to apply without asking.</span></button>
-        <div class="cq-tile"><span class="cq-tile__num">{match.counts['up to date'] ?? 0}</span><span class="cq-tile__label">already up to date</span><span class="cq-hint">Their tags already match the release.</span></div>
+        <button type="button" class="cq-tile" onclick={() => go('preview')}><span class="cq-tile__num">{count(report.id, 'sure') + count(report.id, 'picked')}</span><span class="cq-tile__label">ready in the preview</span><span class="cq-hint">Matched with confidence, or chosen by you.</span></button>
+        <button type="button" class="cq-tile" onclick={() => go('review')}><span class="cq-tile__num">{count(report.id, 'review')}</span><span class="cq-tile__label">wait for review</span><span class="cq-hint">No candidate was sure enough to apply without asking.</span></button>
+        <div class="cq-tile"><span class="cq-tile__num">{count(report.id, 'up to date')}</span><span class="cq-tile__label">already up to date</span><span class="cq-hint">Their tags already match the release.</span></div>
       </div>
-      <SectionLabel>Skipped, and why</SectionLabel>
+      <SectionLabel count={skipped.length}>Skipped, and why</SectionLabel>
       <div class="cq-list">
-        {#each left as p (p.id)}
-          <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">{p.artist ? p.artist + ' · ' : ''}{p.title}</span><span class="cq-li__meta">{p.error ?? 'An outside service didn’t answer'}. Retried in the next match.</span></div></div>
+        {#each skipped.slice(0, 50) as u (u.seq)}
+          {@const p = match.proposals.find((x) => x.folder === u.subject)}
+          <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">{p ? (p.artist ? p.artist + ' · ' : '') + p.title : albumName(u.subject)}</span><span class="cq-li__meta">{u.error ?? 'An outside service didn’t answer'}. Retried in the next match.</span></div></div>
         {:else}
-          <p class="cq-hint">None: every album got an answer.</p>
+          <p class="cq-hint">{units[report.id] ? 'None: every album got an answer.' : 'Reading the report…'}</p>
         {/each}
+        {#if skipped.length > 50}
+          <p class="cq-hint">And {skipped.length - 50} more, retried in the next match too.</p>
+        {/if}
       </div>
     </section>
   {/if}

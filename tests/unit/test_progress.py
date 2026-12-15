@@ -63,3 +63,17 @@ def test_hosts_are_named_as_their_services() -> None:
     assert service_name("musicbrainz.org") == "MusicBrainz"
     assert service_name("ia601605.us.archive.org") == "Cover Art Archive"
     assert service_name("example.org") == "example.org"
+
+
+def test_a_host_refusing_lately_is_busy_whatever_its_gap(tmp_path: Path) -> None:
+    jobs, job = jobs_with(tmp_path, 4, ["2026-12-15T22:00:00+00:00"])
+    jobs.count_requests(job, {"mirror.local": 6})
+    now = [100.0]
+    limiter = Limiter({"mirror.local": 0.0}, clock=lambda: now[0])
+    limiter.answered("mirror.local", 503)
+    [service] = progress(jobs, limiter, jobs.get(job) or {})["services"]
+    assert service["busy"] and service["seconds_left"] is None
+    now[0] += 31
+    [service] = progress(jobs, limiter, jobs.get(job) or {})["services"]
+    assert not service["busy"]
+    assert service["seconds_left"] is None  # no limit: no time to give

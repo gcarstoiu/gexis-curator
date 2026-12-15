@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The library, its checks and its health report, from the service (Phase 4).
-// Jobs are asked for every 2 seconds while a check runs, and every 20 otherwise.
+// Jobs are asked for every 2 seconds while a job runs, and every 20 otherwise.
 import { api } from './api.js';
 
 /**
@@ -12,7 +12,9 @@ import { api } from './api.js';
  *   set_by: number | null, several: Several,
  *   counts: { albums: number, files: number, bytes: number } }} Library
  * @typedef {{ id: number, library: string, kind: string, state: string, created: string,
- *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } }} Job
+ *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } ,
+ *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, seconds_left: number | null }[],
+ *   seconds_left?: number | null }} Job
  * @typedef {{ album: string, message: string, file?: string }} Finding
  * @typedef {{ section: string, title: string, about: string, source: string, findings: Finding[], error: string | null }} Section
  * @typedef {{ id: number, created: string, summary: Record<string, number>, sections: Section[],
@@ -126,7 +128,9 @@ async function poll() {
     await loadLibraries();
     await loadReport();
   }
-  if (watching) timer = setTimeout(poll, now ? 2000 : 20000);
+  // Every 2 seconds while any job runs, so its progress per service stays current.
+  const busy = !!now || lib.jobs.some((j) => j.state === 'running' || j.state === 'queued');
+  if (watching) timer = setTimeout(poll, busy ? 2000 : 20000);
 }
 
 /** Keep the jobs current while logged in. */

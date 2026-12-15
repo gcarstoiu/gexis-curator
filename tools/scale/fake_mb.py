@@ -2,7 +2,8 @@
 """A stand-in for MusicBrainz for the scale checks (Phase 8): it answers beets' release
 search and release lookup for the albums make_library.py generates, from one real search
 and one real lookup recorded as templates (recorded/search.json, recorded/release.json).
-It counts what it is asked, and can wait before each answer to play a slower server.
+It counts what it is asked, can wait before each answer to play a slower server, and
+refuses as busy (HTTP 503) between /busy?on=1 and /busy?on=0.
 Usage: fake_mb.py <recorded folder> <port> [seconds per answer]"""
 
 import asyncio
@@ -17,7 +18,9 @@ from make_library import album_name, artist_name
 
 TRACKS = 10
 LENGTH_MS = 1045  # the fixture's length, as mutagen reads it
-asked = {"search": 0, "release": 0, "other": 0}
+asked = {"search": 0, "release": 0, "other": 0, "refused": 0}
+# Set by /busy?on=1: every answer is MusicBrainz's "busy" refusal, until /busy?on=0.
+busy = {"on": False}
 
 
 def release_id(k: int) -> str:
@@ -67,6 +70,12 @@ def main(recorded: Path, port: int, delay: float) -> None:
         if delay:
             await asyncio.sleep(delay)
         path = request.path.rstrip("/")
+        if path == "/busy":
+            busy["on"] = request.query.get("on") == "1"
+            return web.json_response(busy)
+        if busy["on"] and path.startswith("/ws/2/"):
+            asked["refused"] += 1
+            return web.json_response({"error": "busy"}, status=503, headers={"Retry-After": "2"})
         if path == "/ws/2/release":
             asked["search"] += 1
             found = re.search(r"scale album (\d+)", request.query.get("query", ""))

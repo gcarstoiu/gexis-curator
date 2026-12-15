@@ -375,7 +375,8 @@ def progress(jobs: Jobs, limiter: Limiter, job: dict[str, Any]) -> dict[str, Any
         every = max((lane.interval for lane in lanes), default=limiter.base(entry["hosts"][0]))
         base = max((lane.base for lane in lanes), default=every)
         left = round(entry["done"] / done * left_units) if done else None
-        busy = every > base * 1.01  # refused lately: the limiter has widened the gap
+        # Refused lately, or still waiting longer than its limit since a refusal.
+        busy = any(limiter.refused_lately(h) for h in entry["hosts"]) or every > base * 1.01
         services.append(
             {
                 "name": name,
@@ -383,7 +384,7 @@ def progress(jobs: Jobs, limiter: Limiter, job: dict[str, Any]) -> dict[str, Any
                 "left": left,
                 "every": every,
                 "busy": busy,
-                "seconds_left": None if busy or left is None else round(left * every),
+                "seconds_left": None if busy or left is None or every <= 0 else round(left * every),
             }
         )
     pace = jobs.recent(job["id"])

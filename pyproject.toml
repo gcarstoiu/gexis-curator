@@ -38,7 +38,7 @@ line-length = 100
 target-version = "py314"
 src = ["src", "tests", "tools"]
 # Phase 0's research scripts are kept as they were run.
-extend-exclude = ["tools/sample", "tools/prototype", "tools/players"]
+extend-exclude = ["tools/sample", "tools/prototype", "tools/players", "tools/scale"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
