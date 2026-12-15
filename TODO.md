@@ -22,7 +22,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide how a library's tag style is set: it ticks the players that read it ([0022](docs/decisions/0022-players-that-read-a-library.md)).
 - [x] Decide what happens to clean copies that land in another library: they follow it ([0023](docs/decisions/0023-copies-follow-the-library-they-land-in.md)).
 - [x] Approve UI design options once Claude prepares them: the whole-app design, with review layout A ([0024](docs/decisions/0024-whole-app-design-approved.md)).
-- [ ] Merge the Phase 2 pull request and give the go-ahead for Phase 3 (`ph-foundations`).
+- [ ] Merge the Phase 2 pull request (#9) and give the go-ahead for Phase 3 (`ph-foundations`).
 - [ ] Decide the defaults still open in the design: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
 - [x] Choose how big the test sample is: 89 albums, MusicBrainz's licence accepted where the source states none ([0016](docs/decisions/0016-sample-licence-from-musicbrainz.md)).
 - [x] Decide which countries' albums stay out of the test sample: Russia, China, Iran, North Korea ([0017](docs/decisions/0017-sample-excludes-four-countries.md)).
