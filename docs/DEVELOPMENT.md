@@ -164,7 +164,7 @@ Nothing is written to files in this phase.
 2. Artwork is embedded and saved in the album folder by default, with the size and squareness rules.
 3. One naming template for folders and files, with the resulting paths previewed. The base folder is never deleted.
 4. Undo restores tags and names for any folder, including after a restart. The audio data stays the same throughout, by checksum.
-5. Both library modes work: in place, and building a clean copy with the originals untouched.
+5. Both library modes work: in place, and building a clean copy with the originals untouched. Copies that land in another library's folder are written with that library's settings ([0023](decisions/0023-copies-follow-the-library-they-land-in.md)).
 
 **Needs George:** the default naming template and tag choices.
 
@@ -176,8 +176,9 @@ Nothing is written to files in this phase.
 
 1. Profiles for Gexis Player, Lyrion, Jellyfin and Plex, each a plugin.
 2. Sample files written with each profile show correctly in that player, checked by George. Gexis Player takes its library from Lyrion ([research](research/2026-12-13-planning-research.md), section 11), so its check runs through Lyrion.
+3. A library that ticks several players ([0022](decisions/0022-players-that-read-a-library.md)) gets tags every one of them shows correctly. Where they can't agree, as [Finding 005](findings/005-what-players-read.md) found for several artists with Plex, the favoured player's form is written and the settings say what the others show; checked on each ticked player, including what Plex shows for several artists.
 
-**Needs George:** where Jellyfin and Plex run for these checks. If Plex needs an account, that is a new outside service.
+**Needs George:** where Jellyfin and Plex run for these checks. If Plex needs an account, that is a new outside service. Which player is favoured by default when ticked players disagree on several artists.
 
 ### Phase 8 — Library scale
 

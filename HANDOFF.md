@@ -1,6 +1,6 @@
 # Handoff
 
-As of 14 December 2026.
+As of 15 December 2026.
 
 ## Where we are
 
@@ -52,9 +52,17 @@ Phase 2 work, on branch `phase-2/design`: design options in Claude Design for ea
 - George leaned towards A on 14 December 2026, but asked for a fuller view of the whole application, at a higher level of finish, before committing to anything.
 - The same canvas now has a "Whole app" page, a navigable prototype with layout A as the review screen. It has Home, Review, Preview, Jobs with the job report, Health, Settings, Plugins with the catalogue, first start and log in, at desktop, tablet and phone widths, plus an overview frame for each screen. A mock-up strip reaches first start, log in, and a job running, paused, busy or finished.
 - The design raised a product question: should sure matches be written straight away or held in the preview? George decided they wait in the preview ([0021](docs/decisions/0021-sure-matches-wait-in-preview.md)).
+- On 15 December 2026 George reviewed the whole app with comments on the canvas, and said more would follow; the mock-ups are updated as they come. The comments aren't sent to Claude, so they are read on request and stay open on the canvas. The first six were applied:
+  - the preview opens on the full list of 54 sure matches (the real Phase 0 figures);
+  - Apply all appears only on that list;
+  - albums are ticked with checkboxes, a new component, rather than toggles;
+  - a clean-copy library sets where its copies go.
+- Two of them led to decisions: each library ticks the players that read it ([0022](docs/decisions/0022-players-that-read-a-library.md)), and copies that land in another library are written the way that library is ([0023](docs/decisions/0023-copies-follow-the-library-they-land-in.md)). [Finding 005](docs/findings/005-what-players-read.md) has the evidence: only tracks with several artists differ between the players, when Plex reads the same folder as the others. The research's copies of the players' source files are in `~/projects/scratch/curator-tag-research`.
 
 ## Waiting for George
 
+- More comments on the whole-app prototype, then the pick of a review layout (he leans towards A) and approval of the designs.
+- Defaults for the settings inventory, asked one at a time when the settings details are designed: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
 - Where previews run, so he can check changes. Needed before Phase 3.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
 

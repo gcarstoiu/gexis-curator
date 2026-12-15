@@ -19,7 +19,10 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).
 - [x] Register gexis-curator at acoustid.org and pass Claude the application key.
 - [ ] Get personal test keys when Claude asks for them: AcoustID user key, Discogs token, Last.fm API key, fanart.tv personal key.
-- [ ] Approve UI design options once Claude prepares them.
+- [x] Decide how a library's tag style is set: it ticks the players that read it ([0022](docs/decisions/0022-players-that-read-a-library.md)).
+- [x] Decide what happens to clean copies that land in another library: they follow it ([0023](docs/decisions/0023-copies-follow-the-library-they-land-in.md)).
+- [ ] Approve UI design options once Claude prepares them: finish the whole-app comments, pick a review layout.
+- [ ] Decide the defaults still open in the design: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
 - [x] Choose how big the test sample is: 89 albums, MusicBrainz's licence accepted where the source states none ([0016](docs/decisions/0016-sample-licence-from-musicbrainz.md)).
 - [x] Decide which countries' albums stay out of the test sample: Russia, China, Iran, North Korea ([0017](docs/decisions/0017-sample-excludes-four-countries.md)).
 - [x] Approve the test sample of 76 albums ([tests/sample](tests/sample/README.md)): pull request #5, merged on 14 December 2026 (`ph-evidence`).

@@ -27,6 +27,8 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0019](0019-password-at-first-start.md) | 2026-12-14 | The web page needs a password, set at first start |
 | [0020](0020-screens-on-gexis-design.md) | 2026-12-14 | The screens build on Gexis Player's design system and work on every screen size |
 | [0021](0021-sure-matches-wait-in-preview.md) | 2026-12-14 | Sure matches wait in the preview |
+| [0022](0022-players-that-read-a-library.md) | 2026-12-15 | Each library lists the players that read it |
+| [0023](0023-copies-follow-the-library-they-land-in.md) | 2026-12-15 | Clean copies follow the library they land in |
 
 ## Technical log (Claude)
 
