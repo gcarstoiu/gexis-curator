@@ -28,6 +28,14 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
 - **One process that switches beets' settings per job:** the caches above mean a switch wouldn't reliably take effect.
 - **Calling beets' internals with settings passed in, without its configuration:** the matching functions read the global configuration themselves. Working round that means patching internals, while [0005](decisions/0005-build-on-beets.md) has the code use beets' current interfaces.
 
+**As built in Phase 5:**
+
+- A match job's unit is one album folder. The worker reads it with beets' `Item.from_path`, asks AcoustID for each file's recordings when the user has a key, and runs `tag_album` with beets' MusicBrainz source only, `raise_on_error` on (`matching.py`). It keeps the top 5 candidates: release, title, artist, year, country, label, format, track count, distance, each penalty's weight, and how many files AcoustID agrees on, with each file's pairing.
+- **Sure** means the top candidate is within 0.04 and AcoustID agrees on every file it has a recording for: the rule Finding 004 tried on Phase 0's results. Without a user key no lookups are made, and distance decides. Everything else waits for review.
+- For a sure or chosen release, the worker works out the changes in memory: beets applies the release to its own items, and the curator compares 16 fields before and after; the new path comes from the naming template; the Cover Art Archive is asked for a front cover when the album lacks one. Nothing is written.
+- Every request the worker sends, beets' included, passes one hook on urllib3: it sets the curator's User-Agent, waits for the host's turn and reports the answer. A request beets still can't get answered after its own 6 retries fails the album, which the next match tries again.
+- A pick or a pasted link runs on a second worker for the library (`<id>:you`), so it doesn't wait behind a long match.
+
 **For users:** a changed library setting applies from that library's next job. Starting a worker took 0.18 seconds in each of three runs, and 58 MB of memory: importing beets 2.15.0 and loading its MusicBrainz plugin on R2D2 on 14 December 2026. Libraries can run jobs side by side, but they share MusicBrainz's single allowance, so together they finish no faster than one after the other. Phase 2's design of the job screen should show this.
 
 ## 2. The job queue and the limits on outside services

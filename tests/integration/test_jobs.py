@@ -162,3 +162,20 @@ async def test_jobs_need_a_login(aiohttp_client: ClientMaker, config_dir: Path) 
     client = await aiohttp_client(make_app(config_dir))
     assert (await client.get("/api/jobs")).status == 401
     assert (await client.post("/api/jobs/1/pause", json={})).status == 401
+
+
+async def test_what_the_user_waits_for_goes_ahead_of_background_work(
+    aiohttp_client: ClientMaker, config_dir: Path, tmp_path: Path
+) -> None:
+    client = await aiohttp_client(make_app(config_dir, {"example.test": 0.3}))
+    log = tmp_path / "log"
+    background = add(client, "music", "ask", ["bg"], log=str(log), host="example.test", asks=5)
+    await until(lambda: log.exists() and len(log.read_text().splitlines()) >= 1)
+    mine = add(client, "music:you", "ask", ["you"], log=str(log), host="example.test", asks=1)
+    await until(lambda: all(state(client, job) == "finished" for job in (background, mine)))
+    order = [
+        line.split()[1]
+        for line in sorted(log.read_text().splitlines(), key=lambda entry: float(entry.split()[0]))
+    ]
+    # The pick's one request leaves before most of the five background ones.
+    assert order.index("you") <= 3

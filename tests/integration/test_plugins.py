@@ -66,14 +66,17 @@ async def test_plugins_need_a_login(aiohttp_client: ClientMaker, config_dir: Pat
 
 async def test_a_plugin_in_the_folder_is_listed_switched_off(client: Client) -> None:
     listed = await (await client.get("/api/plugins")).json()
-    assert [p["id"] for p in listed["plugins"]] == ["example", "short-tracks"]
+    ids = [p["id"] for p in listed["plugins"]]
+    assert ids == ["acoustid", "musicbrainz", "example", "short-tracks"]
+    assert [p["builtin"] for p in listed["plugins"]] == [True, True, False, False]
+    assert [p["enabled"] for p in listed["plugins"][:2]] == [True, True]
     assert listed["refused"] == [
         {
             "folder": "newer-contract",
             "reason": "Its plugin.json asks for contract 1. This curator knows contract 0.",
         }
     ]
-    plugin = listed["plugins"][0]
+    plugin = next(p for p in listed["plugins"] if p["id"] == "example")
     assert plugin["enabled"] is False
     assert plugin["hosts"] == [{"host": "example.org", "per_second": 0.5}]
     assert [(s["key"], s["value"], s["set"]) for s in plugin["settings"]] == [
@@ -94,7 +97,7 @@ async def test_a_plugin_placed_while_running_is_found(client: Client, config_dir
         data.replace('"example"', '"second"', 1)
     )
     listed = await (await client.get("/api/plugins")).json()
-    assert [p["id"] for p in listed["plugins"]] == ["example", "second", "short-tracks"]
+    assert [p["id"] for p in listed["plugins"]][2:] == ["example", "second", "short-tracks"]
 
 
 async def test_switch_and_settings_are_kept(
@@ -153,3 +156,20 @@ async def test_unknown_plugins_and_settings(client: Client) -> None:
     assert (await client.post("/api/plugins/newer/switch", json={"on": True})).status == 404
     response = await client.post("/api/plugins/example/settings", json={"key": "nope", "value": 1})
     assert response.status == 404
+
+
+async def test_built_in_plugins_switch_off_and_on_and_keep_their_place(
+    client: Client, config_dir: Path
+) -> None:
+    off = await client.post("/api/plugins/acoustid/switch", json={"on": False})
+    assert (await off.json())["plugin"]["enabled"] is False
+    shutil.copytree(FIXTURES / "example", config_dir / "plugins" / "imposter")
+    data = (config_dir / "plugins" / "imposter" / "plugin.json").read_text()
+    (config_dir / "plugins" / "imposter" / "plugin.json").write_text(
+        data.replace('"example"', '"musicbrainz"', 1)
+    )
+    listed = await (await client.get("/api/plugins")).json()
+    assert {
+        "folder": "imposter",
+        "reason": "A built-in plugin already has the id musicbrainz.",
+    } in listed["refused"]

@@ -14,7 +14,7 @@
   let { view: v } = $props();
 </script>
 
-<div class="cq-stack" style="font-family: var(--font-ui); color: var(--ink); min-width: 0; padding: 0;" data-unwired="ph-matching">
+<div class="cq-stack" style="font-family: var(--font-ui); color: var(--ink); min-width: 0; padding: 0;">
   <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0;">
     <span class="cq-mono cq-quiet" style="font-size: 14px;">{v.meta}</span>
     <h1 class="cq-h1" style="overflow-wrap: anywhere;">{v.title}</h1>
@@ -26,7 +26,7 @@
   {#if v.busy}
     <div class="cq-banner" style="margin: 0;">
       <span class="cq-dot" aria-hidden="true"></span>
-      <span>No candidates yet. Last try: 14 December, 280 requests refused by MusicBrainz as busy.</span>
+      <span>No candidates yet: an outside service didn’t answer. The album is tried again in the next match.</span>
     </div>
   {/if}
 

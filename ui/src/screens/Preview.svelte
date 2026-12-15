@@ -1,65 +1,128 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Ports design/screens/Preview.dc.html. -->
 <script>
+  import { onMount, untrack } from 'svelte';
   import Artwork from '../lib/ds/Artwork.svelte';
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
-  import { ALBUMS, DRAWN, FIRST } from './preview/mock.js';
+  import { api } from '../lib/api.js';
+  import { match, loadDetail, loadProposals, tagRows, region } from '../lib/matching.svelte.js';
 
+  // The albums matching chose, or the user picked, with every change they propose (Phase 5).
+  // Nothing is written until applied (Phase 6).
+  const FIRST = 20;
   const d3 = (/** @type {number} */ x) => x.toFixed(3);
 
   let view = $state('list');
-  /** @type {string | null} */
+  /** @type {number | null} */
   let sel = $state(null);
   let tab = $state('tags');
-  /** @type {string[]} */
+  /** @type {number[]} */
   let off = $state([]);
-  /** @type {string[]} */
-  let done = $state([]);
   let sort = $state('least');
   let all = $state(false);
 
-  const left = $derived(ALBUMS.filter((a) => !done.includes(a.id)));
+  // The app keeps the proposals current; opening the page asks once more.
+  onMount(loadProposals);
+
+  const left = $derived(
+    match.proposals
+      .filter((p) => p.state === 'sure' || p.state === 'picked')
+      .map((p) => ({
+        id: p.id,
+        title: p.title,
+        artist: p.artist,
+        files: p.files,
+        dist: p.chosen?.distance ?? p.top?.distance ?? 0,
+        agree: p.chosen?.acoustid.agree ?? 0,
+        known: p.chosen?.acoustid.files ?? 0,
+        picked: p.state === 'picked',
+      })),
+  );
   const ticked = $derived(left.filter((a) => !off.includes(a.id)));
   const n = $derived(ticked.length);
   const ordered = $derived(
     [...left].sort(
       sort === 'least'
         ? (a, b) => b.dist - a.dist || a.title.localeCompare(b.title)
-        : (a, b) => a.artist.localeCompare(b.artist, undefined, { sensitivity: 'base' }) || a.title.localeCompare(b.title)
-    )
+        : (a, b) => a.artist.localeCompare(b.artist, undefined, { sensitivity: 'base' }) || a.title.localeCompare(b.title),
+    ),
   );
   const shown = $derived(all ? ordered : ordered.slice(0, FIRST));
   const allOn = $derived(n === left.length);
   const noneOn = $derived(n === 0);
-  const curA = $derived(left.find((a) => a.id === sel) || left[0] || ALBUMS[0]);
-  const dr = $derived(/** @type {Record<string, any>} */ (DRAWN)[curA.title]);
-  const curOn = $derived(!off.includes(curA.id));
+  const curA = $derived(left.find((a) => a.id === sel) ?? left[0] ?? null);
+  $effect(() => {
+    const a = curA;
+    if (a && view === 'album') untrack(() => loadDetail(a.id));
+  });
+  const detail = $derived(curA ? match.details[curA.id] : null);
+  const curOn = $derived(curA ? !off.includes(curA.id) : false);
   const isList = $derived(view === 'list' || left.length === 0);
 
-  /** @param {string} id */
+  /** @param {{ known: number, agree: number }} a */
+  const prints = (a) => (a.known ? `${a.agree} of ${a.known} files` : 'not compared');
+
+  // The open album's changes, as the preview shows them.
+  const dr = $derived.by(() => {
+    const chosen = detail?.proposal?.chosen;
+    if (!chosen || !curA) return null;
+    const candidate = (detail.proposal.candidates ?? []).find((/** @type {any} */ c) => c.release === chosen.release);
+    const changes = /** @type {any[]} */ (chosen.changes);
+    const embedded = (detail.files ?? []).filter((/** @type {any} */ f) => f.images).length;
+    const total = changes.length;
+    const folder = detail.proposal.folder;
+    const renamed = changes.filter((c) => c.path);
+    const newFolder = renamed.length ? renamed[0].path.to.split('/').slice(0, -1).join('/') : folder;
+    const coverFile = detail.cover_file;
+    const artNow = embedded === total && coverFile
+      ? `Every file carries a cover, and the folder has ${coverFile}.`
+      : embedded === total
+        ? 'Every file already carries a cover. None is saved in the folder.'
+        : embedded
+          ? `${embedded} of ${total} files carry a cover${coverFile ? `, and the folder has ${coverFile}` : ''}.`
+          : coverFile
+            ? `No file carries a cover; the folder has ${coverFile}.`
+            : 'No cover in any file, and none in the folder.';
+    return {
+      release: [candidate?.year, region(candidate?.country), candidate?.media].filter(Boolean).join(' · '),
+      tags: tagRows(changes),
+      artNowNote: embedded ? 'embedded' : 'none embedded',
+      artNow,
+      artAfter: chosen.cover
+        ? `Front cover from the Cover Art Archive, embedded in all ${total} files and saved as cover.jpg.`
+        : embedded === total
+          ? coverFile
+            ? 'The covers are kept as they are.'
+            : 'The embedded cover is kept, and also saved as cover.jpg in the folder.'
+          : 'No cover is added: the Cover Art Archive has none for this release.',
+      folder: folder ? `/${folder}/` : '/',
+      newFolder: `/${newFolder}/`,
+      files: renamed.map((c) => [c.path.from.split('/').pop(), c.path.to.split('/').pop()]),
+    };
+  });
+
+  /** @param {number} id */
   function flip(id) {
     off = off.includes(id) ? off.filter((x) => x !== id) : [...off, id];
   }
-  /** @param {string} id */
+  /** @param {number} id */
   function open(id) {
     view = 'album';
     sel = id;
     tab = 'tags';
   }
   function applyAll() {
-    const count = n;
-    done = [...done, ...ticked.map((a) => a.id)];
-    view = 'list';
-    say('Applied ' + count + (count === 1 ? ' album' : ' albums') + ' · undo kept for every file');
+    say('Applying comes in the next step of the work · nothing is written yet');
   }
   function applyOne() {
-    const title = curA.title;
-    done = [...done, curA.id];
-    view = 'list';
-    say('Applied ' + title + ' · undo kept');
+    say('Applying comes in the next step of the work · nothing is written yet');
   }
-  function backToReview() {
+  async function backToReview() {
+    if (!curA) return;
+    await api(`/api/proposals/${curA.id}/review`, {});
+    await loadProposals();
+    view = 'list';
     go('review');
     say('Opened in review · pick another release there');
   }
@@ -70,7 +133,7 @@
     <div class="cq-pagehead">
       <div>
         <h1 class="cq-h1">Preview</h1>
-        <p class="cq-sub" data-unwired="ph-matching">
+        <p class="cq-sub">
           {left.length ? 'Nothing is written until it is applied · ' + n + ' of ' + left.length + ' albums ticked' : 'Up to date'}
         </p>
       </div>
@@ -101,7 +164,7 @@
         <p class="cq-hint">Distance 0 is a perfect match. Every album here is below 0.04, sure enough to be chosen without asking.</p>
       </div>
 
-      <div class="cq-plist" role="list" aria-label="Albums in the preview" data-unwired="ph-matching">
+      <div class="cq-plist" role="list" aria-label="Albums in the preview">
         <div class="cq-prow cq-prow--head">
           <button
             type="button"
@@ -134,11 +197,11 @@
               <span class="cq-prow__main">
                 <span class="cq-qrow__title">{a.title}</span>
                 <span class="cq-qrow__meta">{a.artist}</span>
-                <span class="cq-prow__sub">{a.files + ' files · distance ' + d3(a.dist) + ' · ' + a.agree + ' of ' + a.files + ' fingerprints'}</span>
+                <span class="cq-prow__sub">{a.files + ' files · distance ' + d3(a.dist) + ' · fingerprints ' + prints(a)}</span>
               </span>
               <span class="cq-prow__fact cq-mono">{a.files}</span>
               <span class="cq-prow__fact cq-mono">{d3(a.dist)}</span>
-              <span class="cq-prow__fact">{a.agree + ' of ' + a.files + ' files'}</span>
+              <span class="cq-prow__fact">{prints(a)}</span>
               <span class="cq-quiet" aria-hidden="true">›</span>
             </button>
           </div>
@@ -150,15 +213,15 @@
     </div>
   {/if}
 
-  {#if !isList}
+  {#if !isList && curA}
     <div class="cq-stack">
       <button type="button" class="cq-btn cq-btn--ghost" style="align-self: flex-start; margin-left: -12px;" onclick={() => (view = 'list')}
         >‹ All albums in the preview · {left.length}</button
       >
       <div class="cq-pagehead">
         <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0;">
-          <span class="cq-mono cq-quiet" style="font-size: 14px;" data-unwired="ph-matching"
-            >{'Matched with confidence · distance ' + d3(curA.dist) + ' · ' + curA.agree + ' of ' + curA.files + ' fingerprints'}</span
+          <span class="cq-mono cq-quiet" style="font-size: 14px;"
+            >{(curA.picked ? 'Chosen by you' : 'Matched with confidence') + ' · distance ' + d3(curA.dist) + ' · fingerprints ' + prints(curA)}</span
           >
           <h1 class="cq-h1" style="overflow-wrap: anywhere;">{curA.title}</h1>
           <p class="cq-sub" style="margin: 0;">{curA.artist}{dr ? ' · ' + dr.release : ''}</p>
@@ -173,7 +236,7 @@
       </div>
 
       {#if dr}
-        <div class="cq-stack" data-unwired="ph-matching">
+        <div class="cq-stack">
           <div class="cq-seg" role="tablist" aria-label="Changes" style="align-self: flex-start;">
             {#each [['tags', 'Tags'], ['art', 'Artwork'], ['files', 'File names']] as [id, label] (id)}
               <button type="button" role="tab" aria-selected={tab === id} class={tab === id ? 'is-on' : ''} onclick={() => (tab = id)}>{label}</button>
@@ -192,12 +255,12 @@
                   </tr>
                 </thead>
                 <tbody>
-                  {#each dr.tags as r}
+                  {#each dr.tags as r, i (i)}
                     <tr>
                       <td><span class="cq-mono">{r.where}</span></td>
                       <td>{r.field}</td>
                       <td><span class={r.nowCls}>{r.now}</span></td>
-                      <td><span class={r.afterCls}>{r.after}</span><span class="cq-small cq-warn">{r.flag}</span></td>
+                      <td><span class={r.afterCls}>{r.after}</span></td>
                     </tr>
                   {/each}
                 </tbody>
@@ -224,7 +287,7 @@
             <div class="cq-card" style="gap: 10px;">
               <span class="cq-hint">Folder <span class="cq-path cq-before">{dr.folder}</span> becomes <span class="cq-path cq-after">{dr.newFolder}</span></span>
               <div class="cq-list">
-                {#each dr.files as f}
+                {#each dr.files as f, i (i)}
                   <div class="cq-li">
                     <span class="cq-path cq-before" style="flex: 1 1 260px;">{dr.folder + f[0]}</span>
                     <span class="cq-quiet" aria-hidden="true">→</span>
@@ -240,7 +303,7 @@
       <p class="cq-hint">Before any file is written, the undo record keeps every tag it had, its cover and its name. Files are written to a copy and swapped in.</p>
       <div class="cq-actions">
         <button type="button" class="cq-btn cq-btn--primary" data-unwired="ph-apply-undo" onclick={applyOne}>Apply this album</button>
-        <button type="button" class="cq-btn cq-btn--ghost" data-unwired="ph-matching" onclick={backToReview}>Choose another release</button>
+        <button type="button" class="cq-btn cq-btn--ghost" onclick={backToReview}>Choose another release</button>
       </div>
     </div>
   {/if}

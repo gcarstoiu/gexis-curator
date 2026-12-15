@@ -95,6 +95,12 @@ The `metadata_source` kind is how a beets source such as Discogs (S8) or beetcam
 - **Each host** a plugin names joins the limiter at the lower rate of the plugin's own and any limit the curator already knows.
 - **Loading a plugin's code** comes with the phases whose kinds it has: metadata sources and identifiers in Phase 5.
 
+## As built in Phase 5: the built-in sources
+
+- MusicBrainz (`metadata_source`) and AcoustID (`identifier`) are plugins shipped with the curator, in `src/gexis_curator/builtin_plugins`, with manifests like any other. They are listed first, start switched on, and can be switched off. A plugin in the plugins folder can't take a built-in's `id`.
+- MusicBrainz's `entry` names beets' own plugin, which the worker loads into beets by name. Loading another `metadata_source` from its folder comes with the contract's proof (Phase 10).
+- Switching MusicBrainz off stops matching. Switching AcoustID off stops fingerprint lookups, and then distance alone decides what is sure.
+
 ## As built in Phase 4: `report_check`
 
 - A switched-on `report_check` plugin of the `python` form runs in the library's worker, after the curator's own checks, each time the library is checked. Its folder joins the import path, and its `entry` class is made with one argument: its settings' values, defaults filled in.

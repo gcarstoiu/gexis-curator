@@ -9,7 +9,8 @@
   import { onMount, untrack } from 'svelte';
   import { PAGES, route, go } from './lib/router.svelte.js';
   import { toast, say } from './lib/toast.svelte.js';
-  import { lib, current, loadLibraries, loadReport, progress, watch, unwatch, describeLibrary } from './lib/library.svelte.js';
+  import { lib, current, loadLibraries, loadReport, activity, watch, unwatch, describeLibrary } from './lib/library.svelte.js';
+  import { match, follow, unfollow } from './lib/matching.svelte.js';
   import { api } from './lib/api.js';
   import { session } from './lib/session.svelte.js';
   import Home from './screens/Home.svelte';
@@ -38,6 +39,7 @@
   $effect(() => {
     if (session.state !== 'in') {
       unwatch();
+      unfollow();
       return;
     }
     untrack(async () => {
@@ -48,14 +50,17 @@
       }
       if (route.page === 'start' || route.page === 'login') go('home');
       watch();
+      follow();
       loadReport();
     });
   });
   const outside = $derived(route.page === 'start' || route.page === 'login');
   const library = $derived(lib.libraries[0] ?? null);
-  const now = $derived(progress());
+  const now = $derived(activity());
   const live = $derived(!!now?.running);
   const described = $derived(library ? describeLibrary(library) : null);
+  const waiting = $derived((match.counts.review ?? 0) + (match.counts.working ?? 0) + (match.counts.failed ?? 0));
+  const ready = $derived((match.counts.sure ?? 0) + (match.counts.picked ?? 0));
   const pageName = $derived((PAGES.find(([id]) => id === route.page) ?? PAGES[0])[1]);
 
   /** @param {import('./lib/router.svelte.js').Page} page */
@@ -79,9 +84,8 @@
   <nav class="cq-navlist">
     {#each PAGES as [id, label] (id)}
       <button type="button" class="cq-navitem {route.page === id ? 'is-on' : ''}" onclick={() => open(id)}
-        >{label}{#if id === 'review'}<span class="cq-count" data-unwired="ph-matching">6</span>{:else if id === 'preview'}<span
-            class="cq-count"
-            data-unwired="ph-matching">54</span
+        >{label}{#if id === 'review' && waiting}<span class="cq-count">{waiting}</span>{:else if id === 'preview' && ready}<span
+            class="cq-count">{ready}</span
           >{/if}{#if id === 'jobs' && live}<span class="cq-livedot" aria-hidden="true"></span>{/if}</button
       >
     {/each}

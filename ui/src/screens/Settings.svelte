@@ -53,11 +53,13 @@
   {/if}
 
   {#if tab === 'matching'}
-    <div class="cq-card" style="gap: 0;" data-unwired="ph-matching">
+    <!-- The values in use (decision 0007, docs/SETTINGS.md); changing them waits for the
+         settings sheets, which aren't drawn yet. -->
+    <div class="cq-card" style="gap: 0;">
       <SettingRow type="group" label="Matching" accent="var(--group-display)" />
-      <SettingRow type="number" label="Sure enough below distance" value="0.04" note="Decision 0007. Tuned on measured accuracy once the curator’s own scoring is built." marks="R" onTap={sheet} />
+      <SettingRow type="number" label="Sure enough below distance" value="0.04" note="Decision 0007. A match within it also needs AcoustID to agree on every file it knows (Finding 004)." marks="R" />
       <SettingRow type="readonly" label="Matches that are sure enough" value="Wait in the preview" note="Chosen without asking, written only when applied (decision 0021)." marks="R" />
-      <SettingRow type="number" label="Gap between MusicBrainz requests" value="2 s" note="Never below 1 s, MusicBrainz’s limit. Leaves room for other tools on the same connection." marks="R" onTap={sheet} />
+      <SettingRow type="number" label="Gap between MusicBrainz requests" value="2 s" note="Never below 1 s, MusicBrainz’s limit. Leaves room for other tools on the same connection." marks="R" />
     </div>
   {/if}
 

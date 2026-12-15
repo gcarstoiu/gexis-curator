@@ -35,3 +35,54 @@ def fussy(subject: str, _params: Mapping[str, Any], _slots: SlotClient) -> str:
     if subject == "bad":
         raise ValueError("no such album")
     return subject
+
+
+def _chosen(release: str, changed: bool) -> dict[str, Any]:
+    tags = [{"field": "title", "from": "tmp", "to": "Star"}] if changed else []
+    return {
+        "release": release,
+        "changes": [{"file": "01.mp3", "tags": tags, "path": None}],
+        "cover": None,
+    }
+
+
+def _candidate(release: str, distance: float) -> dict[str, Any]:
+    return {
+        "release": release,
+        "title": release.title(),
+        "artist": "A",
+        "year": 2009,
+        "distance": distance,
+        "acoustid": {"files": 1, "agree": 1},
+    }
+
+
+def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """Stands in for matching.match_album, by the album folder's name."""
+    seen = {"acoustid": bool(params.get("acoustid")), "files": 1, "recordings": 0}
+    if subject == "Busy":
+        raise RuntimeError("Failed: MusicBrainz answered HTTP 503")
+    if subject == "Hard":
+        return {
+            **seen,
+            "state": "review",
+            "candidates": [_candidate("hard-a", 0.3), _candidate("hard-b", 0.31)],
+        }
+    return {
+        **seen,
+        "state": "sure",
+        "candidates": [_candidate(subject.lower(), 0.01)],
+        "chosen": _chosen(subject.lower(), changed=subject != "Same"),
+    }
+
+
+def fake_pick(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """Stands in for matching.pick."""
+    release = params["release"]
+    if release.startswith("00000000"):
+        return {"state": "not found", "release": release}
+    return {
+        "state": "picked",
+        "candidate": _candidate(release, 0.2),
+        "chosen": _chosen(release, changed=True),
+    }

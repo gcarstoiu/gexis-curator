@@ -106,6 +106,21 @@ SCHEMA: list[list[str]] = [
             report TEXT NOT NULL
         )""",
     ],
+    # 7: proposals (Phase 5): each album's candidates, its state and the chosen changes, in JSON.
+    [
+        """CREATE TABLE proposals (
+            id INTEGER PRIMARY KEY,
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            folder TEXT NOT NULL,
+            state TEXT NOT NULL,
+            candidates TEXT NOT NULL,
+            chosen TEXT,
+            detail TEXT,
+            job_id INTEGER,
+            updated TEXT NOT NULL,
+            UNIQUE (library_id, folder)
+        )""",
+    ],
 ]
 
 

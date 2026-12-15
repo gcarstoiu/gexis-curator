@@ -1,0 +1,407 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Proposals: what matching found for each album, and what the user chose (Phase 5;
+roadmap M2, M4, M6; docs/ARCHITECTURE.md, section 3).
+
+A match job runs over every album not matched yet, and those a busy service
+made fail before. Each album's proposal keeps its ranked candidates and why,
+and its state:
+
+- sure: chosen without asking, waiting in the preview (decision 0021)
+- review: waiting for the user to pick, paste a link or skip
+- picked: chosen by the user, waiting in the preview
+- up to date: its tags already are what the chosen release gives
+- skipped, failed (a service didn't answer; tried again next time), empty
+- working: a pick or a pasted link is being looked up
+
+A pick runs on a second worker for the library, so it doesn't wait behind a
+long match, and its requests count as ones the user waits for.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from aiohttp import web
+
+from .body import read_json
+from .checks import describe
+from .jobs import SCHEDULER_KEY, Hooks, Jobs
+from .keys import KeyService
+from .library import Libraries
+from .outside import USER_AGENT
+from .plugins import PluginService
+
+# Decision 0007, confirmed in docs/SETTINGS.md.
+THRESHOLD = 0.04
+# The naming template as the approved design shows it (Settings → Libraries).
+TEMPLATE = "%albumartist%/%year% - %album%/%track% %title%"
+IN_PREVIEW = ("sure", "picked")
+DONE = ("sure", "picked", "up to date", "skipped", "review", "working", "empty")
+_RELEASE = re.compile(
+    r"(?:musicbrainz\.org/release/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+)
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def release_id(text: str) -> str | None:
+    """A MusicBrainz release ID from a pasted link or the ID itself."""
+    found = _RELEASE.search(text.strip().lower())
+    return found.group(1) if found else None
+
+
+class Proposals:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+
+    def keep(
+        self,
+        library: int,
+        folder: str,
+        state: str,
+        candidates: list[Any],
+        chosen: Any,
+        detail: Any,
+        job: int | None,
+    ) -> None:
+        self.conn.execute(
+            "INSERT INTO proposals"
+            " (library_id, folder, state, candidates, chosen, detail, job_id, updated)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (library_id, folder) DO UPDATE SET"
+            " state = excluded.state, candidates = excluded.candidates, chosen = excluded.chosen,"
+            " detail = excluded.detail, job_id = excluded.job_id, updated = excluded.updated",
+            (
+                library,
+                folder,
+                state,
+                json.dumps(candidates),
+                json.dumps(chosen) if chosen is not None else None,
+                json.dumps(detail),
+                job,
+                _now(),
+            ),
+        )
+
+    def get(self, proposal: int) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "SELECT id, library_id, folder, state, candidates, chosen, detail, updated"
+            " FROM proposals WHERE id = ?",
+            (proposal,),
+        ).fetchone()
+        return self._shown(row) if row else None
+
+    def find(self, library: int, folder: str) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "SELECT id, library_id, folder, state, candidates, chosen, detail, updated"
+            " FROM proposals WHERE library_id = ? AND folder = ?",
+            (library, folder),
+        ).fetchone()
+        return self._shown(row) if row else None
+
+    def all(self, library: int) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT id, library_id, folder, state, candidates, chosen, detail, updated"
+            " FROM proposals WHERE library_id = ? ORDER BY folder",
+            (library,),
+        ).fetchall()
+        return [self._shown(row) for row in rows]
+
+    def set_state(self, proposal: int, state: str, detail: Any = None) -> None:
+        if detail is None:
+            self.conn.execute(
+                "UPDATE proposals SET state = ?, updated = ? WHERE id = ?",
+                (state, _now(), proposal),
+            )
+        else:
+            self.conn.execute(
+                "UPDATE proposals SET state = ?, detail = ?, updated = ? WHERE id = ?",
+                (state, json.dumps(detail), _now(), proposal),
+            )
+
+    @staticmethod
+    def _shown(row: tuple[Any, ...]) -> dict[str, Any]:
+        out = dict(
+            zip(
+                ("id", "library", "folder", "state", "candidates", "chosen", "detail", "updated"),
+                row,
+                strict=True,
+            )
+        )
+        out["candidates"] = json.loads(out["candidates"])
+        out["chosen"] = json.loads(out["chosen"]) if out["chosen"] else None
+        out["detail"] = json.loads(out["detail"]) if out["detail"] else {}
+        return out
+
+
+def _state(result: dict[str, Any]) -> str:
+    """'sure' becomes 'up to date' when the chosen release would change nothing."""
+    state = str(result["state"])
+    chosen = result.get("chosen")
+    if (
+        state == "sure"
+        and chosen
+        and not any(f["tags"] or f["path"] for f in chosen["changes"])
+        and not chosen.get("cover")
+    ):
+        return "up to date"
+    return state
+
+
+@dataclass
+class MatchService:
+    proposals: Proposals
+    libraries: Libraries
+    jobs: Jobs
+    keys: KeyService
+    plugins: PluginService
+
+    def params(self, library: dict[str, Any], folder: str) -> dict[str, Any]:
+        """What a match or pick unit needs: the keys travel to the worker only, never to a log."""
+        on = {p.id for p in self.plugins.scan()[0] if self.plugins.on(p)}
+        user_key = self.keys.keys.get("acoustid")
+        album = next(
+            (a for a in self.libraries.albums(library["id"]) if a["folder"] == folder), None
+        )
+        # The Cover Art Archive is asked only when a file has no cover of its own; one
+        # every file carries is kept, and saved to the folder when applied (Phase 6).
+        every_file = album is not None and all(
+            f.get("images") for f in album["files"] if not f.get("error")
+        )
+        return {
+            "user_agent": USER_AGENT,
+            "template": TEMPLATE,
+            "threshold": THRESHOLD,
+            "covers": not every_file,
+            "acoustid": {"app": self.keys.app_key, "user": user_key}
+            if "acoustid" in on and user_key and self.keys.app_key
+            else None,
+        }
+
+    def matchable(self, library: dict[str, Any]) -> list[str]:
+        """Albums with no proposal yet, and those a busy service made fail."""
+        known = {p["folder"]: p["state"] for p in self.proposals.all(library["id"])}
+        folders = [a["folder"] for a in self.libraries.albums(library["id"])]
+        return [f for f in folders if known.get(f) not in DONE]
+
+
+def match_hooks(service: MatchService) -> Hooks:
+    def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
+        library = service.libraries.get(job["params"]["library"])
+        return service.params(library, folder) if library else {}
+
+    def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
+        library = job["params"]["library"]
+        if outcome != "done":
+            service.proposals.keep(
+                library, folder, "failed", [], None, {"error": str(detail)}, job["id"]
+            )
+            return detail
+        state = _state(detail)
+        extra = {k: detail.get(k) for k in ("acoustid", "files", "recordings")}
+        service.proposals.keep(
+            library,
+            folder,
+            state,
+            detail.get("candidates", []),
+            detail.get("chosen"),
+            extra,
+            job["id"],
+        )
+        return {"state": state}
+
+    return Hooks(prepare=prepare, record=record)
+
+
+def pick_hooks(service: MatchService) -> Hooks:
+    def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
+        library = service.libraries.get(job["params"]["library"])
+        return service.params(library, folder) if library else {}
+
+    def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
+        library = job["params"]["library"]
+        found = service.proposals.find(library, folder)
+        if found is None:
+            return detail
+        if outcome != "done" or detail.get("state") != "picked":
+            why = "not found" if outcome == "done" else str(detail)
+            service.proposals.set_state(
+                found["id"], "review", {**found["detail"], "pick_error": why}
+            )
+            return {"state": "review", "error": why}
+        candidates = found["candidates"]
+        if not any(c["release"] == detail["candidate"]["release"] for c in candidates):
+            candidates = [*candidates, detail["candidate"]]
+        extra = {**found["detail"], "pick_error": None}
+        service.proposals.keep(
+            library, folder, "picked", candidates, detail["chosen"], extra, job["id"]
+        )
+        return {"state": "picked"}
+
+    return Hooks(prepare=prepare, record=record)
+
+
+MATCH_KEY = web.AppKey("matching", MatchService)
+
+
+def _summary(
+    service: MatchService, library: int, proposal: dict[str, Any], names: dict[str, Any]
+) -> dict[str, Any]:
+    chosen = proposal["chosen"]
+    top = proposal["candidates"][0] if proposal["candidates"] else None
+    named = names.get(proposal["folder"], {})
+    return {
+        "id": proposal["id"],
+        "folder": proposal["folder"],
+        "state": proposal["state"],
+        "title": named.get("title") or proposal["folder"],
+        "artist": named.get("artist") or "",
+        "files": named.get("files", 0),
+        "top": {k: top[k] for k in ("release", "title", "artist", "year", "distance", "acoustid")}
+        if top
+        else None,
+        "release": chosen["release"] if chosen else None,
+        "chosen": next(
+            (
+                {k: c[k] for k in ("release", "title", "artist", "year", "distance", "acoustid")}
+                for c in proposal["candidates"]
+                if chosen and c["release"] == chosen["release"]
+            ),
+            None,
+        ),
+        "changed_files": sum(1 for f in chosen["changes"] if f["tags"] or f["path"])
+        if chosen
+        else 0,
+        "cover": bool(chosen and chosen.get("cover")),
+        "error": proposal["detail"].get("error") or proposal["detail"].get("pick_error"),
+    }
+
+
+async def start_match(request: web.Request) -> web.Response:
+    """Match new music: every album without a proposal yet, in the library's worker."""
+    service = request.app[MATCH_KEY]
+    await read_json(request, {})
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    if not any(p.id == "musicbrainz" and service.plugins.on(p) for p in service.plugins.scan()[0]):
+        return web.json_response({"error": "no source"}, status=409)
+    busy = [
+        j
+        for j in service.jobs.runnable()
+        if j["library"] == str(library["id"]) and j["kind"] == "match"
+    ]
+    if busy:
+        return web.json_response({"error": "running", "job": busy[0]["id"]}, status=409)
+    folders = service.matchable(library)
+    job = service.jobs.add(
+        str(library["id"]), "match", folders, {"library": library["id"], "root": library["folder"]}
+    )
+    if SCHEDULER_KEY in request.app:
+        request.app[SCHEDULER_KEY].poke()
+    return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+async def list_proposals(request: web.Request) -> web.Response:
+    service = request.app[MATCH_KEY]
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    names = {a["folder"]: describe(a) for a in service.libraries.albums(library["id"])}
+    shown = [
+        _summary(service, library["id"], p, names) for p in service.proposals.all(library["id"])
+    ]
+    counts: dict[str, int] = {}
+    for p in shown:
+        counts[p["state"]] = counts.get(p["state"], 0) + 1
+    return web.json_response({"counts": counts, "proposals": shown})
+
+
+async def show_proposal(request: web.Request) -> web.Response:
+    service = request.app[MATCH_KEY]
+    found = service.proposals.get(int(request.match_info["pid"]))
+    if found is None:
+        return web.json_response({"error": "not found"}, status=404)
+    album = next(
+        (a for a in service.libraries.albums(found["library"]) if a["folder"] == found["folder"]),
+        None,
+    )
+    return web.json_response(
+        {
+            "proposal": found,
+            "album": describe(album) if album else None,
+            "cover_file": album["cover"] if album else None,
+            "files": [
+                {"name": f["name"], "tags": f["tags"], "length": f["length"], "images": f["images"]}
+                for f in (album or {}).get("files", [])
+            ],
+        }
+    )
+
+
+def _queue_pick(
+    request: web.Request, service: MatchService, found: dict[str, Any], release: str
+) -> web.Response:
+    library = service.libraries.get(found["library"])
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    service.proposals.set_state(found["id"], "working")
+    params = {"library": library["id"], "root": library["folder"], "release": release}
+    service.jobs.add(f"{library['id']}:you", "pick", [found["folder"]], params)
+    if SCHEDULER_KEY in request.app:
+        request.app[SCHEDULER_KEY].poke()
+    return web.json_response({"proposal": service.proposals.get(found["id"])}, status=202)
+
+
+async def pick_candidate(request: web.Request) -> web.Response:
+    """Use this release for the album: one of its candidates, or a pasted MusicBrainz link."""
+    service = request.app[MATCH_KEY]
+    found = service.proposals.get(int(request.match_info["pid"]))
+    if found is None:
+        return web.json_response({"error": "not found"}, status=404)
+    body = await read_json(request, {"release": str})
+    release = release_id(body["release"])
+    if release is None:
+        return web.json_response({"error": "link"}, status=422)
+    if found["state"] == "working":
+        return web.json_response({"error": "working"}, status=409)
+    return _queue_pick(request, service, found, release)
+
+
+async def skip_album(request: web.Request) -> web.Response:
+    service = request.app[MATCH_KEY]
+    await read_json(request, {})
+    found = service.proposals.get(int(request.match_info["pid"]))
+    if found is None:
+        return web.json_response({"error": "not found"}, status=404)
+    service.proposals.set_state(found["id"], "skipped")
+    return web.json_response({"proposal": service.proposals.get(found["id"])})
+
+
+async def back_to_review(request: web.Request) -> web.Response:
+    """Choose another release: the album leaves the preview and waits in review again."""
+    service = request.app[MATCH_KEY]
+    await read_json(request, {})
+    found = service.proposals.get(int(request.match_info["pid"]))
+    if found is None:
+        return web.json_response({"error": "not found"}, status=404)
+    if found["state"] not in ("sure", "picked", "up to date", "skipped"):
+        return web.json_response({"error": "state", "state": found["state"]}, status=409)
+    service.proposals.set_state(found["id"], "review")
+    return web.json_response({"proposal": service.proposals.get(found["id"])})
+
+
+def add_routes(app: web.Application) -> None:
+    app.router.add_post(r"/api/libraries/{id:\d+}/match", start_match)
+    app.router.add_get(r"/api/libraries/{id:\d+}/proposals", list_proposals)
+    app.router.add_get(r"/api/proposals/{pid:\d+}", show_proposal)
+    app.router.add_post(r"/api/proposals/{pid:\d+}/pick", pick_candidate)
+    app.router.add_post(r"/api/proposals/{pid:\d+}/skip", skip_album)
+    app.router.add_post(r"/api/proposals/{pid:\d+}/review", back_to_review)

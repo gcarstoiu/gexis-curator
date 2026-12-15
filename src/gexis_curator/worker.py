@@ -11,7 +11,9 @@ client.
 
 from __future__ import annotations
 
+import faulthandler
 import importlib
+import signal
 from collections.abc import Callable, Mapping
 from multiprocessing.connection import Connection
 from typing import Any
@@ -27,8 +29,12 @@ def _load(path: str) -> Unit:
     return function
 
 
-def main(kinds: Mapping[str, str], units: Connection, address: str, authkey: bytes) -> None:
-    slots = SlotClient(address, authkey)
+def main(
+    kinds: Mapping[str, str], units: Connection, address: str, authkey: bytes, urgent: bool = False
+) -> None:
+    # `kill -USR1 <worker>` prints every thread's stack to the service's log, for diagnosis.
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
+    slots = SlotClient(address, authkey, urgent)
     loaded: dict[str, Unit] = {}
     while True:
         try:

@@ -1,23 +1,34 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Ports design/screens/Jobs.dc.html. -->
 <script>
-  // The design's matching job report opens only for a matching job; none exists before Phase 5.
-  let report = $state(false);
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import { lib, progress, changeCheck, when } from '../lib/library.svelte.js';
   import { api } from '../lib/api.js';
+  import { match, matching } from '../lib/matching.svelte.js';
 
-  // The library's checks (Phase 4). Matching's job report, with its services, is the
-  // design's and comes with matching jobs (Phase 5).
+  // The library's checks (Phase 4) and matches (Phase 5). Time left per service comes
+  // with Phase 8, so the services' table isn't shown yet.
+  /** @type {import('../lib/library.svelte.js').Job | null} */
+  let report = $state(null);
+  const running = $derived(matching());
   const now = $derived(progress());
   const library = $derived(lib.libraries[0] ?? null);
-  const NAMES = /** @type {Record<string, string>} */ ({ scan: 'Check', report: 'Health report' });
+  const NAMES = /** @type {Record<string, string>} */ ({ scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up' });
   const name = (/** @type {import('../lib/library.svelte.js').Job} */ j) =>
     `${NAMES[j.kind] ?? j.kind} · ${library && String(library.id) === j.library ? library.name : 'library ' + j.library}`;
-  // A check's report job is part of the check: it shows on its own only if it failed.
-  const own = $derived(lib.jobs.filter((j) => j.kind !== 'report' || j.units.failed > 0));
+  // A check's report job is part of the check, and a look-up part of the review: they show
+  // on their own only if they failed.
+  const own = $derived(lib.jobs.filter((j) => !['report', 'pick'].includes(j.kind) || j.units.failed > 0));
+  const left = $derived(match.proposals.filter((p) => p.state === 'failed'));
+
+  /** @param {'pause' | 'resume'} action */
+  async function changeMatch(action) {
+    if (!running) return;
+    await api(`/api/jobs/${running.id}/${action}`, {});
+    say(action === 'pause' ? 'Paused · the current album finishes first' : 'Resumed from the next album');
+  }
   const waiting = $derived(own.filter((j) => j.state === 'queued' || j.state === 'paused').reverse());
   const earlier = $derived(own.filter((j) => j.state === 'finished' || j.state === 'cancelled').slice(0, 6));
 
@@ -43,7 +54,19 @@
   </div>
 
   <section class="cq-card" aria-label="Current job">
-    {#if now}
+    {#if running}
+      <div class="cq-row" style="justify-content: space-between;">
+        <div>
+          <h2 class="cq-h2">Matching new music</h2>
+          <p class="cq-sub" style="margin: 2px 0 0;">{library?.name ?? ''} · {running.units.done} of {running.units.total} albums · nothing is written</p>
+        </div>
+        <span class="cq-chip {running.state === 'paused' ? '' : 'cq-chip--ok'}">{running.state}</span>
+      </div>
+      <div class="cq-bar {running.state === 'paused' ? 'cq-bar--idle' : ''}" aria-hidden="true"><span style="width: {running.units.total ? Math.round((100 * running.units.done) / running.units.total) : 0}%;"></span></div>
+      <div class="cq-actions">
+        <button type="button" class="cq-btn cq-btn--primary" onclick={() => changeMatch(running.state === 'paused' ? 'resume' : 'pause')}>{running.state === 'paused' ? 'Resume' : 'Pause'}</button>
+      </div>
+    {:else if now}
       <div class="cq-row" style="justify-content: space-between;">
         <div>
           <h2 class="cq-h2">{now.state === 'finished' ? 'Library checked' : 'Checking the library'}</h2>
@@ -88,9 +111,9 @@
           <div class="cq-li">
             <div class="cq-li__main">
               <span class="cq-li__title">{name(j)} · {when(j.finished ?? j.created)}</span>
-              <span class="cq-li__meta">{j.state === 'cancelled' ? 'Cancelled' : j.kind === 'scan' ? `${j.units.done} ${j.units.done === 1 ? 'album' : 'albums'} read · nothing changed` : 'Report written'}{j.units.failed ? ` · ${j.units.failed} failed` : ''}</span>
+              <span class="cq-li__meta">{j.state === 'cancelled' ? 'Cancelled' : j.kind === 'scan' ? `${j.units.done} ${j.units.done === 1 ? 'album' : 'albums'} read · nothing changed` : j.kind === 'match' ? `${j.units.done} ${j.units.done === 1 ? 'album' : 'albums'} matched · nothing written` : 'Report written'}{j.units.failed ? ` · ${j.units.failed} failed` : ''}</span>
             </div>
-            <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('health')}>Report</button>
+            <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (j.kind === 'match' ? (report = j) : go('health'))}>Report</button>
           </div>
         {:else}
           <p class="cq-hint">Nothing has run yet.</p>
@@ -100,28 +123,26 @@
   </div>
 
   {#if report}
-    <section class="cq-card" aria-label="Job report" data-unwired="ph-matching">
+    <section class="cq-card" aria-label="Job report">
       <div class="cq-row" style="justify-content: space-between;">
         <div>
           <span class="gx-label">Job report</span>
-          <h2 class="cq-h2">Match · Music · 14 December, 21:58</h2>
+          <h2 class="cq-h2">{name(report)} · {when(report.finished)}</h2>
         </div>
-        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (report = false)}>Close</button>
+        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (report = null)}>Close</button>
       </div>
       <div class="cq-grid">
-        <button type="button" class="cq-tile" data-unwired="ph-matching" onclick={() => go('preview')}><span class="cq-tile__num">54</span><span class="cq-tile__label">ready in the preview</span><span class="cq-hint">Matched with confidence. Nothing written yet.</span></button>
-        <button type="button" class="cq-tile" data-unwired="ph-matching" onclick={() => go('review')}><span class="cq-tile__num">6</span><span class="cq-tile__label">wait for review</span><span class="cq-hint">No candidate sure enough.</span></button>
-        <div class="cq-tile" data-unwired="ph-matching"><span class="cq-tile__num">16</span><span class="cq-tile__label">already up to date</span><span class="cq-hint">Their tags already match the release.</span></div>
+        <button type="button" class="cq-tile" onclick={() => go('preview')}><span class="cq-tile__num">{(match.counts.sure ?? 0) + (match.counts.picked ?? 0)}</span><span class="cq-tile__label">ready in the preview</span><span class="cq-hint">Matched with confidence, or chosen by you.</span></button>
+        <button type="button" class="cq-tile" onclick={() => go('review')}><span class="cq-tile__num">{match.counts.review ?? 0}</span><span class="cq-tile__label">wait for review</span><span class="cq-hint">No candidate was sure enough to apply without asking.</span></button>
+        <div class="cq-tile"><span class="cq-tile__num">{match.counts['up to date'] ?? 0}</span><span class="cq-tile__label">already up to date</span><span class="cq-hint">Their tags already match the release.</span></div>
       </div>
       <SectionLabel>Skipped, and why</SectionLabel>
       <div class="cq-list">
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Tom Fahy · 5 Minutes to Midnight</span><span class="cq-li__meta">MusicBrainz refused all 280 requests as busy. Retried in the next pass.</span></div><span class="cq-chip cq-chip--warn">retry pending</span></div>
-      </div>
-      <SectionLabel>Requests</SectionLabel>
-      <div class="cq-list">
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">MusicBrainz</span><span class="cq-li__meta">532 answered · 2271 refused as busy · at least 2 s apart</span></div></div>
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">AcoustID</span><span class="cq-li__meta">772 answered · 1 per file · with your user key</span></div></div>
-        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Cover Art Archive</span><span class="cq-li__meta">76 answered · 31 covers found</span></div></div>
+        {#each left as p (p.id)}
+          <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">{p.artist ? p.artist + ' · ' : ''}{p.title}</span><span class="cq-li__meta">{p.error ?? 'An outside service didn’t answer'}. Retried in the next match.</span></div></div>
+        {:else}
+          <p class="cq-hint">None: every album got an answer.</p>
+        {/each}
       </div>
     </section>
   {/if}

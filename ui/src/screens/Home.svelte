@@ -5,6 +5,7 @@
   import { say } from '../lib/toast.svelte.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import { lib, latestCheck, progress, checkLibrary, changeCheck, describeLibrary, when } from '../lib/library.svelte.js';
+  import { match, matchNew, matching } from '../lib/matching.svelte.js';
 
   // The library and its check (Phase 4); matching's parts stay the design's, marked for Phase 5.
   const library = $derived(lib.libraries[0] ?? null);
@@ -16,6 +17,15 @@
 
   async function checkNow() {
     if (await checkLibrary()) say('Checking the library · it reads every file and changes nothing');
+  }
+
+  const running = $derived(matching());
+  const waiting = $derived((match.counts.review ?? 0) + (match.counts.working ?? 0) + (match.counts.failed ?? 0));
+  const ready = $derived((match.counts.sure ?? 0) + (match.counts.picked ?? 0));
+
+  async function matchNow() {
+    const status = await matchNew();
+    say(status === 202 ? 'Matching new music · it starts after the current job' : status === 409 ? 'A match is already running' : 'Matching couldn’t start');
   }
 
   async function toggle() {
@@ -36,19 +46,19 @@
     </div>
     <div class="cq-row">
       <button type="button" class="cq-btn cq-btn--quiet" disabled={!!check?.active} onclick={checkNow}>Check the library</button>
-      <button type="button" class="cq-btn cq-btn--primary" data-unwired="ph-matching" onclick={() => say('Matching queued · it starts after the current job')}>Match new music</button>
+      <button type="button" class="cq-btn cq-btn--primary" disabled={!!matching()} onclick={matchNow}>Match new music</button>
     </div>
   </div>
 
   <SectionLabel>Needs you</SectionLabel>
   <div class="cq-grid">
-    <button type="button" class="cq-tile" data-unwired="ph-matching" onclick={() => go('review')}>
-      <span class="cq-tile__num">6</span>
+    <button type="button" class="cq-tile" onclick={() => go('review')}>
+      <span class="cq-tile__num">{waiting}</span>
       <span class="cq-tile__label">albums wait for review</span>
       <span class="cq-hint">No candidate was sure enough to apply without asking.</span>
     </button>
-    <button type="button" class="cq-tile" data-unwired="ph-matching" onclick={() => go('preview')}>
-      <span class="cq-tile__num">54</span>
+    <button type="button" class="cq-tile" onclick={() => go('preview')}>
+      <span class="cq-tile__num">{ready}</span>
       <span class="cq-tile__label">albums ready in the preview</span>
       <span class="cq-hint">Nothing is written to a file until applied.</span>
     </button>
@@ -61,7 +71,17 @@
 
   <div class="cq-grid2">
     <section class="cq-card" aria-label="Current job">
-      {#if now}
+      {#if running}
+        <div class="cq-row" style="justify-content: space-between;">
+          <h2 class="cq-h2">Matching new music</h2>
+          <span class="cq-chip {running.state === 'paused' ? '' : 'cq-chip--ok'}">{running.state}</span>
+        </div>
+        <p class="cq-sub" style="margin: 0;">{running.units.done} of {running.units.total} albums · nothing is written</p>
+        <div class="cq-bar {running.state === 'paused' ? 'cq-bar--idle' : ''}" aria-hidden="true"><span style="width: {running.units.total ? Math.round((100 * running.units.done) / running.units.total) : 0}%;"></span></div>
+        <div class="cq-actions">
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('jobs')}>Open the job</button>
+        </div>
+      {:else if now}
         <div class="cq-row" style="justify-content: space-between;">
           <h2 class="cq-h2">{now.state === 'finished' ? 'Library checked' : 'Checking the library'}</h2>
           <span class="cq-chip {now.chip}">{now.state}</span>
