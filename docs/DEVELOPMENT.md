@@ -164,7 +164,7 @@ Nothing is written to files in this phase.
 
 **Why together.** No code writes a user's file before recording what it replaces.
 
-**In progress since 15 December 2026,** carried on from Phase 5 under [0029](decisions/0029-claude-merges-and-carries-on.md).
+**Complete** (15 December 2026, pull request #20), carried on from Phase 5 under [0029](decisions/0029-claude-merges-and-carries-on.md).
 
 **Acceptance (draft)**
 
