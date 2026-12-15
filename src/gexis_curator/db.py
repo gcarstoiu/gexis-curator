@@ -51,6 +51,17 @@ SCHEMA: list[list[str]] = [
             PRIMARY KEY (job_id, seq)
         )""",
     ],
+    # 4: plugins from the plugins folder (Phase 3, criterion 6): each one's switch,
+    # and the values set for its settings, as JSON.
+    [
+        "CREATE TABLE plugins (id TEXT PRIMARY KEY, enabled INTEGER NOT NULL)",
+        """CREATE TABLE plugin_settings (
+            plugin TEXT NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            PRIMARY KEY (plugin, key)
+        )""",
+    ],
 ]
 
 

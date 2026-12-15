@@ -25,6 +25,12 @@ class Config:
     ui_dir: Path
     # The curator's own AcoustID application key (decision 0015), if this build has one.
     acoustid_app_key: str | None = None
+    # Where plugins are placed; by default the plugins folder in the data folder.
+    plugins_dir: Path | None = None
+
+    @property
+    def plugin_folder(self) -> Path:
+        return self.plugins_dir or self.config_dir / "plugins"
 
 
 def _app_key(env: Mapping[str, str]) -> str | None:
@@ -54,4 +60,5 @@ def from_env(env: Mapping[str, str]) -> Config:
         config_dir=Path(env.get("CURATOR_CONFIG", "/config")),
         ui_dir=Path(env.get("CURATOR_UI", str(_CHECKOUT_UI))),
         acoustid_app_key=_app_key(env),
+        plugins_dir=Path(env["CURATOR_PLUGINS"]) if env.get("CURATOR_PLUGINS") else None,
     )

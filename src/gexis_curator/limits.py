@@ -72,13 +72,30 @@ class Limiter:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.intervals = dict(intervals)
+        # Limits plugins ask for, for hosts they name (docs/PLUGIN-CONTRACT.md).
+        self.asked: dict[str, float] = {}
         self.clock = clock
         self.lanes: dict[str, _Lane] = {}
         self._order = itertools.count()
 
+    def base(self, host: str) -> float:
+        known, asked = self.intervals.get(host), self.asked.get(host)
+        if known is not None and asked is not None:
+            return max(known, asked)  # the lower rate of the two
+        return asked if asked is not None else (known if known is not None else DEFAULT_INTERVAL)
+
+    def at_most(self, host: str, interval: float) -> None:
+        """A plugin's own limit for a host it names: the lower rate of that and any
+        limit the curator already knows applies."""
+        self.asked[host] = interval
+        lane = self.lanes.get(host)
+        if lane is not None:
+            lane.base = self.base(host)
+            lane.interval = max(lane.interval, lane.base)
+
     def lane(self, host: str) -> _Lane:
         if host not in self.lanes:
-            base = self.intervals.get(host, DEFAULT_INTERVAL)
+            base = self.base(host)
             self.lanes[host] = _Lane(base=base, interval=base)
         return self.lanes[host]
 

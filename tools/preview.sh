@@ -58,8 +58,12 @@ rm -rf "$here/image"
 docker rm -f "$name" >/dev/null 2>&1 || true
 # Never a real library (decision 0011): a fresh copy of the free test sample.
 rm -rf "$here/music" "$here/config"
-mkdir -p "$here/config"
+mkdir -p "$here/config/plugins"
 cp -a "$sample" "$here/music"
+# The example plugins (tests/plugins): one to switch on and set, one refused.
+for plugin in "$(git rev-parse --show-toplevel)"/tests/plugins/*/; do
+    cp -a "$plugin" "$here/config/plugins/"
+done
 
 app_key=$(sed -n 's/^ACOUSTID_APP_KEY=//p' "$(git rev-parse --show-toplevel)/.env" 2>/dev/null || true)
 # Passed by name, so the key never appears in a command line.

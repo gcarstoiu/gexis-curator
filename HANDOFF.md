@@ -86,7 +86,13 @@ Phase 3 work: parts 1 and 2 were merged in #10 on 15 December 2026; part 3 is on
   - End-to-end checks: `~/projects/scratch/curator-e2e/keys_service.py` runs the service against a stand-in for AcoustID (ports 8486 and 8487), driven by `keys_flow.txt` and `poll_stop.txt`; `keys_real.txt` runs against the real AcoustID on port 8488.
 - George merged #12 on 15 December 2026 and decided that Claude merges its own pull requests and doesn't wait for him within a phase; he hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). The primary-button colour change went in with #12.
 - Part 4 (criterion 5), pull request #13 on branch `phase-3/jobs`: the limiter (`limits.py`), the slot socket for workers (`slots.py`), the job queue and scheduler (`jobs.py`) and the worker process (`worker.py`). No kind of job ships yet: the scan comes in Phase 4, so the job screens' markers now say `ph-health-report` (and Home's Match new music, `ph-matching`). Tests run real worker processes with kinds from `tests/integration/kinds_for_tests.py`.
-- Next parts: plugins found in the plugins folder (criterion 6), and the sheet for changing the password, the last part marked for this phase.
+- Part 4 was merged in #13 on 15 December 2026, by Claude ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)).
+- Part 5 (criterion 6), pull request #PR on branch `phase-3/plugins`: `plugins.py` reads each `plugin.json` in the plugins folder against contract 0; the Plugins page lists them with their switch, a Settings sheet with their settings, and refused folders with the reason. The built-in rows and the catalogue stay the design's, marked for their phases. Example plugins in `tests/plugins` are copied into each preview.
+- Calls Claude made in George's place this phase, for the Phase 3 report ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)):
+  - the plugin sheet and the not-loaded row on the Plugins page, drawn on the canvas (version 47) and built;
+  - a plugin placed in the folder starts switched off ([SETTINGS.md](docs/SETTINGS.md));
+  - hints marked as a warning or as good now show amber or teal, as the design's classes ask; they were grey, on approved screens too (first start's Not now note, the Plugins notes).
+- Next part: the sheet for changing the password, the last part marked for this phase. Then the Phase 3 report.
 - Not tested until the first release: publishing to GitHub's container registry from a `v*` tag. A new package there may start private; making it public can't be undone, so that is George's call at the first release.
 
 ## Waiting for George

@@ -44,6 +44,10 @@ def main() -> int:
     except OSError as error:
         log.error("Can't create the data folder %s: %s", config.config_dir, error.strerror)
         return 2
+    try:  # where plugins are placed, so it's there to be found
+        config.plugin_folder.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        log.warning("Can't create the plugins folder %s: %s", config.plugin_folder, error.strerror)
     if not os.access(config.config_dir, os.W_OK):
         log.error(
             "The data folder %s can't be written by user %d.", config.config_dir, os.geteuid()

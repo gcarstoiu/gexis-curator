@@ -195,6 +195,9 @@ button.cq-tile { cursor: pointer; }
 .cq-choice.is-on .cq-radio { border-color: var(--accent-lms); background: var(--accent-lms); box-shadow: inset 0 0 0 4px var(--bg-panel); }
 .cq-field { display: flex; flex-direction: column; gap: 6px; }
 .cq-hint { font-size: 14px; color: var(--ink-quiet); margin: 0; }
+/* A hint marked as good or as a warning keeps that colour. */
+.cq-hint.cq-ok { color: var(--accent-lms); }
+.cq-hint.cq-warn { color: var(--accent-warn); }
 
 @media (hover: hover) {
   .cq-navitem:hover, .cq-seg button:hover { background: var(--fill-raised); color: var(--ink); }

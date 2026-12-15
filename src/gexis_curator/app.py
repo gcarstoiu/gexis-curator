@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Mapping
 
 from aiohttp import web
 
-from . import __version__, access, acoustid, jobs, keys, limits
+from . import __version__, access, acoustid, jobs, keys, limits, plugins
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .breach import seen_in_breach
 from .config import Config
@@ -18,6 +18,7 @@ from .jobs import SCHEDULER_KEY, Jobs, Scheduler
 from .keys import KEYS_KEY, Keys, KeyService
 from .limits import Limiter
 from .outside import CLIENT_KEY, new_client
+from .plugins import PLUGINS_KEY, PluginService, PluginStore
 from .slots import SlotServer
 
 CONFIG_KEY = web.AppKey("config", Config)
@@ -118,6 +119,7 @@ def create_app(
     app[KEYS_KEY] = KeyService(Keys(conn), config.acoustid_app_key, acoustid_api)
     app[LIMITER_KEY] = Limiter(intervals)
     app[JOBS_KEY] = Jobs(conn)
+    app[PLUGINS_KEY] = PluginService(config.plugin_folder, PluginStore(conn), app[LIMITER_KEY])
 
     async def close_database(_app: web.Application) -> None:
         conn.close()
@@ -130,6 +132,7 @@ def create_app(
     access.add_routes(app)
     keys.add_routes(app)
     jobs.add_routes(app)
+    plugins.add_routes(app)
     app.router.add_route("*", "/api/{tail:.*}", api_not_found)
     assets = config.ui_dir / "assets"
     if assets.is_dir():

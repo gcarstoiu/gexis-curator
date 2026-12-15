@@ -57,7 +57,7 @@ Every plugin ships a `plugin.json`:
 | `hosts` | Every outside host the plugin contacts, and the most requests per second it asks for there. The service applies the lower of that and any limit it already knows for the host. |
 | `settings` | The plugin's own settings, as below. |
 
-**Settings rows** use the same vocabulary as Gexis Player's: `key`, `type` (`toggle`, `text`, `number`, `choice`), `label`, `default`, `secret` and `onlyWhen`. The curator adds one field:
+**Settings rows** use the same vocabulary as Gexis Player's: `key`, `type` (`toggle`, `text`, `number`, `choice`), `label`, `default`, `secret`, `onlyWhen`, `options` (a `choice` row's values, as strings) and `note` (a line under the label). The curator adds one field:
 
 - **`scope`:** `global`, or `library` for a value each library sets for itself ([0004](decisions/0004-library-mode-per-library.md)).
 - **Prefixed keys:** keys are stored prefixed with the plugin's ID, such as `discogs.token`, but the plugin sees its own key.
@@ -87,9 +87,17 @@ The `metadata_source` kind is how a beets source such as Discogs (S8) or beetcam
 - `contract` is an integer. Version 0 is a draft: anything in it may change, and a plugin written against it is not promised to keep working.
 - From version 1, as in Gexis Player, fields are added within a version and never removed or repurposed, and a plugin ignores fields it doesn't know. A change that can't be made that way is version 2. The service states which versions it serves.
 
+## As built in Phase 3
+
+- **The plugins folder** is `plugins` in the data folder (`/config/plugins`), or the folder `CURATOR_PLUGINS` names. Each subfolder holding a `plugin.json` is a plugin, found when the Plugins page opens.
+- **A manifest that fails** the checks above is listed with the reason and not loaded. The other plugins carry on. Two plugins with the same `id`: the first, by folder name, is kept. A row with the key `enabled` is left out, because the switch is the curator's own.
+- **The switch** is off until the user turns it on, and the values set for a plugin's settings are kept in the database. A `secret` value is shown to the screens only by its last four characters, and is hidden from the log.
+- **Each host** a plugin names joins the limiter at the lower rate of the plugin's own and any limit the curator already knows.
+- **Loading a plugin's code** comes with the phases whose kinds it has: metadata sources and identifiers in Phase 5, report checks in Phase 4.
+
 ## Deliberately not here yet
 
 - **Installing and updating from the catalogue** (M18) comes in Phase 9: the signed index, package checksums, and who reviews a listing.
 - **Isolating a `python` plugin.** It runs inside a worker with the service's own user, so it can read and write what the service can. Until Phase 9 decides otherwise, the guard is the reviewed catalogue. The `container` form isolates through Docker.
-- **The settings screens** for plugins are designed in Phase 2.
+- **Per-library values.** A `library` row's value is, for now, the starting value for every library; each library setting its own comes with the library settings.
 - **A test pinning this document to the code** comes with version 1 (Phase 10, criterion 1).

@@ -1,0 +1,380 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Plugins found in the plugins folder (Phase 3, criterion 6; docs/PLUGIN-CONTRACT.md).
+
+Each subfolder holding a plugin.json is a plugin. Its manifest is checked
+against contract version 0; one that fails is listed with the reason and
+never loaded, and the others carry on. Every plugin gets a switch it doesn't
+declare, off until the user turns it on, and the settings its manifest
+declares. The hosts it names are added to the limiter, at the lower of its
+own rate and any limit the curator already knows. Loading a plugin's code
+comes with the phases whose kinds it has.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+
+from .body import read_json
+from .keys import hide
+from .limits import Limiter
+
+CONTRACTS = frozenset({0})
+KINDS = frozenset(
+    {
+        "metadata_source",
+        "identifier",
+        "artwork_source",
+        "player_profile",
+        "report_check",
+        "tag_enricher",
+        "fix_rule",
+        "notifier",
+        "exporter",
+    }
+)
+FORMS = frozenset({"python", "container"})
+TYPES = frozenset({"toggle", "text", "number", "choice"})
+SCOPES = frozenset({"global", "library"})
+_NAME = re.compile(r"[a-z][a-z0-9_-]*")
+_KEY = re.compile(r"[a-z][a-z0-9_]*")
+
+
+class Refused(ValueError):
+    """Why a plugin isn't loaded, in words for the Plugins screen."""
+
+
+@dataclass(frozen=True)
+class Setting:
+    key: str
+    type: str
+    label: str
+    default: Any
+    secret: bool
+    scope: str
+    options: tuple[str, ...]
+    only_when: tuple[str, Any] | None
+    note: str
+
+
+@dataclass(frozen=True)
+class Plugin:
+    id: str
+    name: str
+    version: str
+    licence: str
+    kinds: tuple[str, ...]
+    form: str
+    entry: str
+    hosts: tuple[tuple[str, float], ...]
+    settings: tuple[Setting, ...]
+
+
+def _text(manifest: dict[str, Any], field: str) -> str:
+    value = manifest.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise Refused(f"Its plugin.json has no {field}.")
+    return value.strip()
+
+
+def _fits(kind: str, value: Any, options: tuple[str, ...] = ()) -> bool:
+    if kind == "toggle":
+        return isinstance(value, bool)
+    if kind == "number":
+        return isinstance(value, int | float) and not isinstance(value, bool)
+    if kind == "choice":
+        return isinstance(value, str) and value in options
+    return isinstance(value, str)
+
+
+def _setting(row: Any) -> Setting:
+    if not isinstance(row, dict):
+        raise Refused("Each of its settings must be an object.")
+    key = row.get("key")
+    if not isinstance(key, str) or not _KEY.fullmatch(key):
+        raise Refused(f"A setting's key, {key!r}, isn't allowed: lower-case letters, digits and _.")
+    kind = row.get("type")
+    if kind not in TYPES:
+        raise Refused(
+            f"The setting {key} has the type {kind!r}; it must be toggle, text, number or choice."
+        )
+    label = row.get("label")
+    if not isinstance(label, str) or not label.strip():
+        raise Refused(f"The setting {key} has no label.")
+    options: tuple[str, ...] = ()
+    if kind == "choice":
+        raw = row.get("options")
+        if not isinstance(raw, list) or not raw or not all(isinstance(o, str) for o in raw):
+            raise Refused(f"The setting {key} is a choice without a list of options.")
+        options = tuple(raw)
+    default = row.get(
+        "default",
+        {"toggle": False, "text": "", "number": 0}.get(str(kind), options[:1] and options[0]),
+    )
+    if not _fits(str(kind), default, options):
+        raise Refused(f"The default of the setting {key} doesn't fit its type.")
+    scope = row.get("scope", "global")
+    if scope not in SCOPES:
+        raise Refused(f"The setting {key} has the scope {scope!r}; it must be global or library.")
+    only_when = row.get("onlyWhen")
+    if only_when is not None and (
+        not isinstance(only_when, list) or len(only_when) != 2 or not isinstance(only_when[0], str)
+    ):
+        raise Refused(f"The setting {key} has an onlyWhen that isn't [key, value].")
+    note = row.get("note", "")
+    return Setting(
+        key=key,
+        type=str(kind),
+        label=label.strip(),
+        default=default,
+        secret=row.get("secret") is True,
+        scope=str(scope),
+        options=options,
+        only_when=(only_when[0], only_when[1]) if only_when else None,
+        note=note if isinstance(note, str) else "",
+    )
+
+
+def read_manifest(folder: Path) -> Plugin:
+    """The plugin in this folder, or Refused with the reason."""
+    path = folder / "plugin.json"
+    if not path.is_file():
+        raise Refused("There is no plugin.json in it.")
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, UnicodeDecodeError:
+        raise Refused("Its plugin.json can't be read.") from None
+    except json.JSONDecodeError as error:
+        raise Refused(f"Its plugin.json isn't valid JSON (line {error.lineno}).") from None
+    if not isinstance(manifest, dict):
+        raise Refused("Its plugin.json isn't a JSON object.")
+    contract = manifest.get("contract")
+    if contract not in CONTRACTS or isinstance(contract, bool):
+        known = ", ".join(str(c) for c in sorted(CONTRACTS))
+        raise Refused(
+            f"Its plugin.json asks for contract {contract}. This curator knows contract {known}."
+        )
+    plugin_id = _text(manifest, "id")
+    if not _NAME.fullmatch(plugin_id):
+        raise Refused(
+            f"Its id, {plugin_id!r}, isn't allowed: lower-case letters, digits, - and _,"
+            " starting with a letter."
+        )
+    licence = _text(manifest, "licence")
+    kinds = manifest.get("kinds")
+    if not isinstance(kinds, list) or not kinds:
+        raise Refused("Its plugin.json names no kinds.")
+    unknown = [k for k in kinds if k not in KINDS]
+    if unknown:
+        raise Refused(f"It names a kind this curator doesn't know: {unknown[0]}.")
+    form = manifest.get("form")
+    if form not in FORMS:
+        raise Refused(f"Its form must be python or container, not {form!r}.")
+    if "AGPL" in licence.upper() and form != "container":
+        raise Refused("An AGPL-licensed plugin has to run as its own container (form container).")
+    hosts = manifest.get("hosts", [])
+    if not isinstance(hosts, list):
+        raise Refused("Its hosts must be a list.")
+    named: list[tuple[str, float]] = []
+    for host in hosts:
+        name = host.get("host") if isinstance(host, dict) else None
+        rate = host.get("per_second") if isinstance(host, dict) else None
+        if (
+            not isinstance(name, str)
+            or not name
+            or isinstance(rate, bool)
+            or not isinstance(rate, int | float)
+            or rate <= 0
+        ):
+            raise Refused("Each of its hosts needs a host name and a per_second above 0.")
+        named.append((name.lower(), float(rate)))
+    rows = manifest.get("settings", [])
+    if not isinstance(rows, list):
+        raise Refused("Its settings must be a list.")
+    # The switch is the curator's own: a row called enabled is left out (as in Gexis Player).
+    settings = tuple(s for s in (_setting(row) for row in rows) if s.key != "enabled")
+    keys = [s.key for s in settings]
+    if len(set(keys)) != len(keys):
+        raise Refused("Two of its settings have the same key.")
+    for setting in settings:
+        if setting.only_when and setting.only_when[0] not in {*keys, "enabled"}:
+            raise Refused(
+                f"The setting {setting.key} shows only when {setting.only_when[0]} is set, "
+                "which isn't one of its settings."
+            )
+    return Plugin(
+        id=plugin_id,
+        name=_text(manifest, "name"),
+        version=_text(manifest, "version"),
+        licence=licence,
+        kinds=tuple(kinds),
+        form=str(form),
+        entry=_text(manifest, "entry"),
+        hosts=tuple(named),
+        settings=settings,
+    )
+
+
+def discover(root: Path) -> tuple[list[Plugin], list[dict[str, str]]]:
+    """The plugins in the folder, and the folders refused with their reasons."""
+    found: list[Plugin] = []
+    refused: list[dict[str, str]] = []
+    if not root.is_dir():
+        return found, refused
+    for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
+        try:
+            plugin = read_manifest(folder)
+        except Refused as reason:
+            refused.append({"folder": folder.name, "reason": str(reason)})
+            continue
+        if any(p.id == plugin.id for p in found):
+            refused.append(
+                {"folder": folder.name, "reason": f"Another plugin already has the id {plugin.id}."}
+            )
+            continue
+        found.append(plugin)
+    return found, refused
+
+
+class PluginStore:
+    """Each plugin's switch and the values set for its settings, in the database."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+        for (value,) in conn.execute("SELECT value FROM plugin_settings"):
+            loaded = json.loads(value)
+            if isinstance(loaded, str):
+                hide(loaded)
+
+    def enabled(self, plugin: str) -> bool:
+        row = self.conn.execute("SELECT enabled FROM plugins WHERE id = ?", (plugin,)).fetchone()
+        return bool(row and row[0])
+
+    def switch(self, plugin: str, on: bool) -> None:
+        self.conn.execute(
+            "INSERT INTO plugins (id, enabled) VALUES (?, ?)"
+            " ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled",
+            (plugin, int(on)),
+        )
+
+    def values(self, plugin: str) -> dict[str, Any]:
+        rows = self.conn.execute(
+            "SELECT key, value FROM plugin_settings WHERE plugin = ?", (plugin,)
+        ).fetchall()
+        return {key: json.loads(value) for key, value in rows}
+
+    def set(self, plugin: str, key: str, value: Any) -> None:
+        if value is None:
+            self.conn.execute(
+                "DELETE FROM plugin_settings WHERE plugin = ? AND key = ?", (plugin, key)
+            )
+            return
+        if isinstance(value, str):
+            hide(value)
+        self.conn.execute(
+            "INSERT INTO plugin_settings (plugin, key, value) VALUES (?, ?, ?)"
+            " ON CONFLICT (plugin, key) DO UPDATE SET value = excluded.value",
+            (plugin, key, json.dumps(value)),
+        )
+
+
+@dataclass
+class PluginService:
+    root: Path
+    store: PluginStore
+    limiter: Limiter
+
+    def scan(self) -> tuple[list[Plugin], list[dict[str, str]]]:
+        found, refused = discover(self.root)
+        for plugin in found:
+            for host, per_second in plugin.hosts:
+                self.limiter.at_most(host, 1 / per_second)
+        return found, refused
+
+    def shown(self, plugin: Plugin) -> dict[str, Any]:
+        values = self.store.values(plugin.id)
+        rows = []
+        for setting in plugin.settings:
+            value = values.get(setting.key, setting.default)
+            row: dict[str, Any] = {
+                "key": setting.key,
+                "type": setting.type,
+                "label": setting.label,
+                "scope": setting.scope,
+                "secret": setting.secret,
+                "note": setting.note,
+                "options": list(setting.options),
+                "onlyWhen": list(setting.only_when) if setting.only_when else None,
+                "set": setting.key in values,
+            }
+            if setting.secret:
+                row["value"] = None
+                row["end"] = (
+                    value[-4:] if setting.key in values and isinstance(value, str) else None
+                )
+            else:
+                row["value"] = value
+            rows.append(row)
+        return {
+            "id": plugin.id,
+            "name": plugin.name,
+            "version": plugin.version,
+            "licence": plugin.licence,
+            "kinds": list(plugin.kinds),
+            "form": plugin.form,
+            "hosts": [{"host": h, "per_second": r} for h, r in plugin.hosts],
+            "enabled": self.store.enabled(plugin.id),
+            "settings": rows,
+        }
+
+
+PLUGINS_KEY = web.AppKey("plugins", PluginService)
+
+
+def _find(service: PluginService, plugin_id: str) -> Plugin | None:
+    return next((p for p in service.scan()[0] if p.id == plugin_id), None)
+
+
+async def list_plugins(request: web.Request) -> web.Response:
+    service = request.app[PLUGINS_KEY]
+    found, refused = service.scan()
+    return web.json_response({"plugins": [service.shown(p) for p in found], "refused": refused})
+
+
+async def switch_plugin(request: web.Request) -> web.Response:
+    service = request.app[PLUGINS_KEY]
+    on = (await read_json(request, {"on": bool}))["on"]
+    plugin = _find(service, request.match_info["id"])
+    if plugin is None:
+        return web.json_response({"error": "not found"}, status=404)
+    service.store.switch(plugin.id, on)
+    return web.json_response({"plugin": service.shown(plugin)})
+
+
+async def set_setting(request: web.Request) -> web.Response:
+    """One setting's value; null puts it back to its default."""
+    service = request.app[PLUGINS_KEY]
+    body = await read_json(request, {"key": str, "value": object})
+    plugin = _find(service, request.match_info["id"])
+    setting = next((s for s in plugin.settings if s.key == body["key"]), None) if plugin else None
+    if plugin is None or setting is None:
+        return web.json_response({"error": "not found"}, status=404)
+    value = body["value"]
+    if isinstance(value, str) and setting.type == "text":
+        value = value.strip() or None
+    if value is not None and not _fits(setting.type, value, setting.options):
+        return web.json_response({"error": "value"}, status=422)
+    service.store.set(plugin.id, setting.key, value)
+    return web.json_response({"plugin": service.shown(plugin)})
+
+
+def add_routes(app: web.Application) -> None:
+    app.router.add_get("/api/plugins", list_plugins)
+    app.router.add_post(r"/api/plugins/{id:[a-z][a-z0-9_-]*}/switch", switch_plugin)
+    app.router.add_post(r"/api/plugins/{id:[a-z][a-z0-9_-]*}/settings", set_setting)

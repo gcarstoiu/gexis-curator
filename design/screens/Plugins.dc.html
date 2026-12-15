@@ -36,6 +36,9 @@
             <span class="cq-li__meta">{{ p.kinds }} · {{ p.origin }}</span>
             <span class="cq-hint {{ p.noteCls }}">{{ p.note }}</span>
           </div>
+          <sc-if value="{{ p.hasSettings }}" hint-placeholder-val="{{ false }}">
+            <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ p.open }}">Settings</button>
+          </sc-if>
           <sc-if value="{{ p.canRemove }}" hint-placeholder-val="{{ false }}">
             <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ p.remove }}">Remove</button>
           </sc-if>
@@ -45,6 +48,50 @@
           <x-import component-from-global-scope="DesignSystem_0d24b8.Toggle" checked="{{ p.on }}" on-change="{{ p.flip }}" label="{{ p.toggleLabel }}"></x-import>
         </div>
       </sc-for>
+      <sc-for list="{{ refused }}" as="r" hint-placeholder-count="1">
+        <div class="cq-li" style="padding: 14px 2px;">
+          <div class="cq-li__main">
+            <span class="cq-li__title">{{ r.folder }}</span>
+            <span class="cq-li__meta">Not loaded · plugins/{{ r.folder }}</span>
+            <span class="cq-hint cq-warn">{{ r.reason }}</span>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+    <p class="cq-hint" style="margin: 0;">Plugins placed in the plugins folder are listed here when this page opens, switched off until you switch them on.</p>
+  </sc-if>
+
+  <sc-if value="{{ ps.open }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ ps.close }}"></button>
+    <div class="cq-modal cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="ps-title">
+      <div class="cq-stack" style="gap: 16px;">
+        <div class="cq-row" style="justify-content: space-between;">
+          <h2 id="ps-title" class="cq-h2">{{ ps.name }}</h2>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ ps.close }}">Close</button>
+        </div>
+        <div class="cq-stack" style="gap: 4px;">
+          <span class="cq-li__meta">{{ ps.meta }}</span>
+          <span class="cq-hint">{{ ps.hosts }}</span>
+        </div>
+        <div class="cq-card" style="gap: 0; padding: 0; border: 0; background: transparent;">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="toggle" label="{{ ps.useLabel }}" value="{{ ps.on }}" note="{{ ps.useNote }}" marks="N" on-change="{{ ps.flip }}"></x-import>
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Its settings" accent="var(--group-enrich)"></x-import>
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="Personal access token" value="{{ ps.tokenValue }}" note="Kept on this server and never shown in full." marks="N" on-tap="{{ ps.editToken }}"></x-import>
+          <sc-if value="{{ ps.editingToken }}" hint-placeholder-val="{{ false }}">
+            <div class="cq-field" style="padding: 12px 4px 4px;">
+              <label class="cq-label" for="ps-token">Personal access token</label>
+              <input id="ps-token" class="cq-input" type="text" autocomplete="off" spellcheck="false" placeholder="from your Discogs account settings">
+              <div class="cq-row" style="margin-top: 6px;">
+                <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ ps.saveToken }}">Save</button>
+                <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ ps.cancel }}">Cancel</button>
+              </div>
+            </div>
+          </sc-if>
+          <sc-if value="{{ ps.on }}" hint-placeholder-val="{{ false }}">
+            <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="toggle" label="Use Discogs images" value="{{ ps.images }}" note="The starting value for every library. Shown while Discogs is on." marks="N" on-change="{{ ps.flipImages }}"></x-import>
+          </sc-if>
+        </div>
+      </div>
     </div>
   </sc-if>
 
@@ -68,7 +115,7 @@
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"$preview":{"width":1280,"height":1200}}'>
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"open":{"editor":"enum","options":["","discogs"],"default":""},"$preview":{"width":1280,"height":1200}}'>
 const BUILT = [
   ['musicbrainz', 'MusicBrainz', 'metadata source', 'Matches albums on tags, track count and lengths.'],
   ['acoustid', 'AcoustID', 'identifier', 'Identifies files by their sound, with your user key.'],
@@ -86,16 +133,17 @@ const CATALOGUE = [
 class Component extends DCLogic {
   constructor(props) {
     super(props);
-    this.state = { tab: 'installed', installed: ['discogs'], on: { musicbrainz: true, acoustid: true, caa: true, profiles: true, discogs: false }, updated: false };
+    this.state = { tab: 'installed', installed: ['discogs'], on: { musicbrainz: true, acoustid: true, caa: true, profiles: true, discogs: false }, updated: false, sheet: props.open === 'discogs' ? 'discogs' : '', editing: '', token: '', images: false };
   }
   renderVals() {
     const say = this.props.say || (() => {});
     const st = this.state;
     const flip = (id, name) => (next) => { this.setState({ on: { ...st.on, [id]: next } }); say(name + (next ? ' switched on' : ' switched off')); };
-    const installed = BUILT.map(([id, name, kinds, note]) => ({ name, kinds, origin: 'built in', note, noteCls: '', on: st.on[id] !== false, flip: flip(id, name), toggleLabel: 'Use ' + name, canRemove: false, hasUpdate: false }))
+    const installed = BUILT.map(([id, name, kinds, note]) => ({ name, kinds, origin: 'built in', note, noteCls: '', on: st.on[id] !== false, flip: flip(id, name), toggleLabel: 'Use ' + name, canRemove: false, hasUpdate: false, hasSettings: false }))
       .concat(CATALOGUE.filter((c) => st.installed.includes(c[0])).map(([id, name, what, kinds, hosts, licence, container, needs]) => ({
         name, kinds, origin: (id === 'discogs' ? (st.updated ? '0.1.1' : '0.1.0') : '0.1.0') + ' · ' + licence, note: st.on[id] ? what : 'Switched off. ' + (needs || 'Check its settings, then switch it on.'), noteCls: st.on[id] ? '' : 'cq-warn',
         on: !!st.on[id], flip: flip(id, name), toggleLabel: 'Use ' + name, canRemove: true,
+        hasSettings: id === 'discogs', open: () => this.setState({ sheet: id, editing: '' }),
         remove: () => { this.setState({ installed: st.installed.filter((x) => x !== id) }); say(name + ' removed · its settings are kept for a reinstall'); },
         hasUpdate: id === 'discogs' && !st.updated, next: '0.1.1', update: () => { this.setState({ updated: true }); say('Discogs updated to 0.1.1'); }
       })));
@@ -110,7 +158,23 @@ class Component extends DCLogic {
         }
       };
     });
+    // A plugin's sheet (Phase 3, criterion 6): its switch, what it contacts, and the
+    // settings its plugin.json declares; a row with onlyWhen shows only while that holds.
+    const on = !!st.on.discogs;
+    const ps = {
+      open: st.sheet === 'discogs', close: () => this.setState({ sheet: '', editing: '' }),
+      name: 'Discogs', meta: 'metadata source, artwork source · ' + (st.updated ? '0.1.1' : '0.1.0') + ' · MIT (mock)',
+      hosts: 'Contacts api.discogs.com, at most 1 request a second.',
+      useLabel: 'Use Discogs', on, useNote: on ? 'Used from the next job.' : 'Switched off. Fill in its settings, then switch it on.',
+      flip: flip('discogs', 'Discogs'),
+      tokenValue: st.token ? '•••• ' + st.token : 'Not set', editingToken: st.editing === 'token',
+      editToken: () => this.setState({ editing: 'token' }), cancel: () => this.setState({ editing: '' }),
+      saveToken: () => { this.setState({ token: '9f3a', editing: '' }); say('Saved'); },
+      images: st.images, flipImages: (next) => { this.setState({ images: next }); say(next ? 'Discogs images on' : 'Discogs images off'); }
+    };
+    const refused = [{ folder: 'lyrics-old', reason: 'Its plugin.json asks for contract 1. This curator knows contract 0.' }];
     return {
+      ps, refused,
       tabs: [['installed', 'Installed'], ['catalogue', 'Catalogue']].map(([id, label]) => ({ label, cls: st.tab === id ? 'is-on' : '', go: () => this.setState({ tab: id }) })),
       showInstalled: st.tab === 'installed', showCatalogue: st.tab === 'catalogue', installed, catalogue
     };

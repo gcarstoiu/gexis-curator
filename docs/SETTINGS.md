@@ -9,3 +9,4 @@ Every setting the curator has, and its default. Defaults need George's go-ahead 
 | How long undo records are kept | global | Until the user clears them; the settings show the space undo uses | George, 14 December 2026 |
 | Whether a plugin installed from the catalogue starts switched on | global | Off until the user switches it on; built-in plugins are not affected | George, 14 December 2026 |
 | Web port | container template: the listening port, as an environment variable, and the host port it is mapped to | 8484 | George, 14 December 2026: 8484 by default, changeable in the container template |
+| Whether a plugin placed in the plugins folder starts switched on | global | Off until the user switches it on, as for the catalogue's | Claude's call, 15 December 2026, under [0029](decisions/0029-claude-merges-and-carries-on.md); for George's review at Phase 3's end |
