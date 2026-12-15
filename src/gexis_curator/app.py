@@ -7,11 +7,13 @@ import asyncio
 import re
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
+from typing import Any
 
 from aiohttp import web
 
-from . import __version__, access, acoustid, jobs, keys, library, limits, plugins, proposals
+from . import __version__, access, acoustid, apply, jobs, keys, library, limits, plugins, proposals
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
+from .apply import APPLY_KEY, ApplyService, apply_hooks, undo_hooks
 from .breach import seen_in_breach
 from .config import Config
 from .db import open_database
@@ -30,6 +32,7 @@ from .outside import CLIENT_KEY, new_client
 from .plugins import PLUGINS_KEY, PluginService, PluginStore
 from .proposals import MATCH_KEY, MatchService, Proposals, match_hooks, pick_hooks
 from .slots import SlotServer
+from .undo import UndoStore
 
 CONFIG_KEY = web.AppKey("config", Config)
 
@@ -88,11 +91,14 @@ async def _client(app: web.Application) -> AsyncIterator[None]:
     await app[CLIENT_KEY].close()
 
 
-def _queue(kinds: Mapping[str, str], hooks: Mapping[str, Hooks]) -> object:
+def _queue(
+    kinds: Mapping[str, str], hooks: Mapping[str, Hooks], calls: Mapping[str, Any]
+) -> object:
     """The slot socket for workers, and the scheduler, for the life of the service."""
 
     async def run(app: web.Application) -> AsyncIterator[None]:
         slots = SlotServer(app[LIMITER_KEY], asyncio.get_running_loop())
+        slots.calls.update(calls)
         scheduler = Scheduler(app[JOBS_KEY], kinds, slots, hooks)
         app[SCHEDULER_KEY] = scheduler
         task = asyncio.create_task(scheduler.run())
@@ -148,12 +154,17 @@ def create_app(
         "match": match_hooks(app[MATCH_KEY]),
         "pick": pick_hooks(app[MATCH_KEY]),
     }
+    undo = UndoStore(conn, config.config_dir / "undo-images")
+    app[APPLY_KEY] = ApplyService(app[MATCH_KEY].proposals, libraries, app[JOBS_KEY], undo)
+    hooks["apply"] = apply_hooks(app[APPLY_KEY])
+    hooks["undo"] = undo_hooks(app[APPLY_KEY])
+    calls = {"undo.keep": undo.keep, "undo.written": undo.written}
 
     async def close_database(_app: web.Application) -> None:
         conn.close()
 
     app.cleanup_ctx.append(_client)
-    app.cleanup_ctx.append(_queue({**jobs.KINDS, **kinds}, hooks))  # type: ignore[arg-type]
+    app.cleanup_ctx.append(_queue({**jobs.KINDS, **kinds}, hooks, calls))  # type: ignore[arg-type]
     app.on_cleanup.append(close_database)
     app.on_response_prepare.append(_add_security_headers)
     app.router.add_get("/api/health", health)
@@ -163,6 +174,7 @@ def create_app(
     plugins.add_routes(app)
     library.add_routes(app)
     proposals.add_routes(app)
+    apply.add_routes(app)
     app.router.add_route("*", "/api/{tail:.*}", api_not_found)
     assets = config.ui_dir / "assets"
     if assets.is_dir():

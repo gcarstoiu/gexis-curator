@@ -7,9 +7,11 @@
   import { say } from '../lib/toast.svelte.js';
   import { api } from '../lib/api.js';
   import { match, loadDetail, loadProposals, tagRows, region } from '../lib/matching.svelte.js';
+  import { applyAlbums, applyAlbum } from '../lib/applying.svelte.js';
 
   // The albums matching chose, or the user picked, with every change they propose (Phase 5).
-  // Nothing is written until applied (Phase 6).
+  // Nothing is written until applied (Phase 6): an apply job in the library's queue, each
+  // file written to a copy, checked and swapped in, its undo record kept first.
   const FIRST = 20;
   const d3 = (/** @type {number} */ x) => x.toFixed(3);
 
@@ -112,11 +114,24 @@
     sel = id;
     tab = 'tags';
   }
-  function applyAll() {
-    say('Applying comes in the next step of the work · nothing is written yet');
+  let sending = $state(false);
+  async function applyAll() {
+    if (sending || n === 0) return;
+    sending = true;
+    const count = n;
+    const status = await applyAlbums(ticked.map((a) => a.id));
+    sending = false;
+    off = [];
+    say(status === 202 ? `Applying ${count} ${count === 1 ? 'album' : 'albums'} · undo kept for every file` : 'Nothing was applied · the preview changed meanwhile');
   }
-  function applyOne() {
-    say('Applying comes in the next step of the work · nothing is written yet');
+  async function applyOne() {
+    if (sending || !curA) return;
+    sending = true;
+    const title = curA.title;
+    const status = await applyAlbum(curA.id);
+    sending = false;
+    view = 'list';
+    say(status === 202 ? `Applying ${title} · undo kept` : 'Nothing was applied · the album left the preview meanwhile');
   }
   async function backToReview() {
     if (!curA) return;
@@ -138,7 +153,7 @@
         </p>
       </div>
       {#if n > 0}
-        <button type="button" class="cq-btn cq-btn--primary" data-unwired="ph-apply-undo" onclick={applyAll}
+        <button type="button" class="cq-btn cq-btn--primary" disabled={sending} onclick={applyAll}
           >Apply {n}{n === 1 ? ' album' : ' albums'}</button
         >
       {/if}
@@ -302,7 +317,7 @@
 
       <p class="cq-hint">Before any file is written, the undo record keeps every tag it had, its cover and its name. Files are written to a copy and swapped in.</p>
       <div class="cq-actions">
-        <button type="button" class="cq-btn cq-btn--primary" data-unwired="ph-apply-undo" onclick={applyOne}>Apply this album</button>
+        <button type="button" class="cq-btn cq-btn--primary" disabled={sending} onclick={applyOne}>Apply this album</button>
         <button type="button" class="cq-btn cq-btn--ghost" onclick={backToReview}>Choose another release</button>
       </div>
     </div>

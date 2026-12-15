@@ -19,7 +19,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 
 ## Next
 
-The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is complete** (15 December 2026, pull requests #10 to #15). From #13 on, Claude merges and carries on, and George hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). **Phase 4 (`ph-health-report`) is complete** (15 December 2026, pull requests #16 to #18). **Phase 5 (`ph-matching`) is in progress** since 15 December 2026, on branch `phase-5/matching`.
+The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is complete** (15 December 2026, pull requests #10 to #15). From #13 on, Claude merges and carries on, and George hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). **Phase 4 (`ph-health-report`) is complete** (15 December 2026, pull requests #16 to #18). **Phase 5 (`ph-matching`)** was merged on 15 December 2026 (pull request #19); it is complete once the accuracy run on the sample (criterion 5) lands. **Phase 6 (`ph-apply-undo`) is in progress** since 15 December 2026, on branch `phase-6/apply`.
 
 Phase 0's results, which Phase 1 builds on:
 
@@ -129,10 +129,26 @@ Phase 5 work, pull request #19 on branch `phase-5/matching`, merged by Claude wh
   - Settings → Matching shows the values in use, read-only until the settings sheets are drawn;
   - the preview's Apply buttons say applying comes next (Phase 6).
 
+Phase 6 work, pull request #20 on branch `phase-6/apply`:
+
+- Writing (`writing.py`, in workers): each format's audio is found from its own layout; a write copies the file, changes the copy's tags with mediafile, compares the audio's SHA-256 and swaps the copy in (0018). Undo rebuilds a file from the bytes it had around its audio. The generated test files, one per format mediafile 0.18.0 lists, are in `tests/fixtures/free/silence` (`make.sh`, `make_rare.py`).
+- The undo record (`undo.py`, schema 8): kept by the service before each change, through the slot socket's `undo.keep` call; images once each in `undo-images/` beside the database. Undone records are forgotten.
+- Apply and undo (`applying.py` in workers, `apply.py` in the service): jobs in the library's queue, one album per unit, an album whole or not at all. Covers from the Cover Art Archive at 1200 pixels, else 500. Clean copies follow the library they land in (0023).
+- Screens, as drawn on the canvas (version 53): Apply in the preview; on Jobs, the running or finished apply, its report with undo per album or for the job; Settings → Undo with the space used and clearing after asking.
+- Checked on R2D2, 15 December 2026, on a copy of the four test albums matching was sure of (44 files): applied from the browser, every file's audio was unchanged and all 476 tag changes were as proposed; after undo, all 44 files were the same byte for byte under their old names. The undo record for the four albums took 445 KB, 355 KB of it images. Three of them were then matched again with M9's tags: sort names, original year, release type, several artists and the MusicBrainz track and artist IDs were proposed, applied and read back from the files. The test service and copy are in `~/projects/scratch/curator-apply`.
+- Calls Claude made in George's place in Phase 6, for the Phase 6 report:
+  - ID3v2.4 for MP3 by default, beets' own default; the naming template as drawn; Cover Art Archive covers used at 500 pixels or more and within 5% of square, else the files keep theirs; `cover.jpg` in the folder ([SETTINGS.md](docs/SETTINGS.md));
+  - the tags written: M9's list (sort names, original year, release type, several artists, MusicBrainz IDs) plus the compilation flag, label and country;
+  - an album is applied whole or not at all, and is refused, with nothing written, when a file changed since the match, a name is taken, or a file can't be written safely;
+  - what else the album's folder holds moves with it (copied, in a clean copy), but never a subfolder with audio, and nothing from the library's own folder; emptied old folders go, never the library's own;
+  - undo leaves a file that changed after it was written, and says so;
+  - the apply job's report, undo per album, a finished apply in the current-job card, and the question before clearing undo, drawn on the canvas first;
+  - the ID3 version and naming template are per-library values with no screen yet, until the libraries' settings sheets are drawn.
+
 ## Waiting for George
 
 - From the Phase 3 report: confirming or reversing Claude's calls (listed above), and connecting a real AcoustID account on the preview, the one step of part 3 only George can run. Work doesn't wait for these ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)).
-- Defaults for the settings inventory, asked one at a time when the settings details are designed: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
+- Which player is favoured when ticked players disagree on several artists, asked when the settings details are designed. The ID3 version became Claude's call in Phase 6 (ID3v2.4), for George's review.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
 
 ## Facts checked on 13 December 2026

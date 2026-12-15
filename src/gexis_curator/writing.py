@@ -1,0 +1,496 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Changing a music file safely, in a worker (decision 0018; docs/ARCHITECTURE.md, section 3).
+
+A file is read as three parts: what comes before the audio, the audio, and what comes
+after it. Tags live in the first and last parts; the audio part is never touched.
+
+- Writing: the file is copied, the copy's tags are changed, the copy's audio is checked
+  against the original's, and only then does the copy replace the original, in one step.
+- Undo: the original's first and last parts are kept, so a file is put back as it was,
+  byte for byte, around the audio it carries now.
+
+Ogg files are the exception to "never touched": when a tag grows by a page, every later
+page is numbered anew, so for Ogg the audio is compared page by page without the page
+numbers and checksums, and undo numbers the pages back.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import os
+import shutil
+import struct
+import zlib
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import BinaryIO
+
+import mutagen
+
+CHUNK = 1 << 20
+# Images at least this big are kept once in the undo store, not inside every file's record.
+IMAGE_MIN = 1024
+
+# mutagen's file types, by the way the curator finds their audio.
+ID3_AT_START = ("MP3",)
+APE_AT_END = ("MonkeysAudio", "Musepack", "WavPack")
+OGG_HEADERS = {"OggVorbis": 3, "OggOpus": 2}  # header packets before the audio
+OTHERS = ("FLAC", "MP4", "WAVE", "AIFF", "DSF", "ASF")
+
+
+class Unsupported(Exception):
+    """The file's layout isn't one the curator can write safely."""
+
+
+class AudioChanged(Exception):
+    """Writing would have changed the audio; nothing was replaced."""
+
+
+@dataclass(frozen=True)
+class Layout:
+    """Where a file's audio is: bytes start to end. For Ogg, the pages from start on."""
+
+    kind: str
+    start: int
+    end: int
+    ogg: bool = False
+
+
+@dataclass(frozen=True)
+class Examined:
+    layout: Layout
+    digest: str  # the audio's SHA-256, as compared before and after a write
+    sha256: str  # the whole file's
+    size: int
+
+
+def layout(path: Path) -> Layout:
+    """Find a file's audio, by the type mutagen (and so mediafile) reads it as."""
+    try:
+        opened = mutagen.File(str(path))
+    except mutagen.MutagenError as error:
+        raise Unsupported(f"mutagen can't read it: {error}") from error
+    if opened is None:
+        raise Unsupported("not a format mutagen knows")
+    kind = type(opened).__name__
+    size = path.stat().st_size
+    with path.open("rb") as f:
+        if kind in ID3_AT_START:
+            start = _id3v2_size(f.read(10))
+            return Layout(kind, start, max(start, _trailing(f, size)))
+        if kind in APE_AT_END:
+            start = _id3v2_size(f.read(10))
+            return Layout(kind, start, max(start, _trailing(f, size)))
+        if kind in OGG_HEADERS:
+            return Layout(kind, _ogg_audio_start(f, size, OGG_HEADERS[kind]), size, ogg=True)
+        if kind == "FLAC":
+            return _flac(f, size)
+        if kind == "MP4":
+            return _mp4(f, size)
+        if kind == "WAVE":
+            return _chunks(f, size, kind, b"RIFF", (b"WAVE",), b"data", "<I")
+        if kind == "AIFF":
+            return _chunks(f, size, kind, b"FORM", (b"AIFF", b"AIFC"), b"SSND", ">I")
+        if kind == "DSF":
+            return _dsf(f, size)
+        if kind == "ASF":
+            return _asf(f, size)
+    raise Unsupported(f"{kind} files aren't written")
+
+
+def _id3v2_size(head: bytes) -> int:
+    if len(head) < 10 or head[:3] != b"ID3":
+        return 0
+    size = (head[6] << 21) | (head[7] << 14) | (head[8] << 7) | head[9]
+    return 10 + size + (10 if head[5] & 0x10 else 0)
+
+
+def _read_at(f: BinaryIO, offset: int, count: int) -> bytes:
+    f.seek(offset)
+    return f.read(count)
+
+
+def _trailing(f: BinaryIO, end: int) -> int:
+    """Where the tags at the end of a file begin: ID3v1 (and its extended block),
+    Lyrics3v2 and APEv2, in any order taggers stack them."""
+    while end > 0:
+        if end >= 128 and _read_at(f, end - 128, 3) == b"TAG":
+            end -= 128
+            if end >= 227 and _read_at(f, end - 227, 4) == b"TAG+":
+                end -= 227
+            continue
+        if end >= 15 and _read_at(f, end - 9, 9) == b"LYRICS200":
+            digits = _read_at(f, end - 15, 6)
+            if not digits.isdigit() or int(digits) + 15 > end:
+                break
+            end -= int(digits) + 15
+            continue
+        if end >= 32:
+            footer = _read_at(f, end - 32, 32)
+            if footer[:8] == b"APETAGEX":
+                size, flags = struct.unpack("<I4xI", footer[12:24])
+                total = size + (32 if flags & 0x80000000 else 0)
+                if total > end:
+                    break
+                end -= total
+                continue
+        break
+    return end
+
+
+def _flac(f: BinaryIO, size: int) -> Layout:
+    pos = _id3v2_size(f.read(10))
+    if _read_at(f, pos, 4) != b"fLaC":
+        raise Unsupported("no FLAC stream marker")
+    pos += 4
+    while True:
+        header = _read_at(f, pos, 4)
+        if len(header) < 4:
+            raise Unsupported("the FLAC metadata ends early")
+        pos += 4 + int.from_bytes(header[1:4], "big")
+        if header[0] & 0x80:
+            break
+    return Layout("FLAC", pos, max(pos, _trailing(f, size)))
+
+
+def _mp4(f: BinaryIO, size: int) -> Layout:
+    pos, media = 0, []
+    while pos + 8 <= size:
+        length, name = struct.unpack(">I4s", _read_at(f, pos, 8))
+        header = 8
+        if length == 1:
+            length = struct.unpack(">Q", f.read(8))[0]
+            header = 16
+        elif length == 0:
+            length = size - pos
+        if length < header:
+            raise Unsupported("a broken MP4 atom")
+        if name == b"mdat":
+            media.append((pos + header, min(pos + length, size)))
+        pos += length
+    if not media:
+        raise Unsupported("no audio atom in the MP4 file")
+    return Layout("MP4", media[0][0], media[-1][1])
+
+
+def _chunks(
+    f: BinaryIO, size: int, kind: str, magic: bytes, forms: tuple[bytes, ...], data: bytes, fmt: str
+) -> Layout:
+    head = f.read(12)
+    if head[:4] != magic or head[8:12] not in forms:
+        raise Unsupported(f"not a plain {kind} file")
+    pos = 12
+    while pos + 8 <= size:
+        name = _read_at(f, pos, 4)
+        length = struct.unpack(fmt, f.read(4))[0]
+        if name == data:
+            return Layout(kind, pos + 8, min(pos + 8 + length, size))
+        pos += 8 + length + (length & 1)
+    raise Unsupported(f"no audio chunk in the {kind} file")
+
+
+def _dsf(f: BinaryIO, size: int) -> Layout:
+    head = f.read(28)
+    if head[:4] != b"DSD ":
+        raise Unsupported("not a DSF file")
+    fmt_size = struct.unpack("<Q", _read_at(f, 28 + 4, 8))[0]
+    pos = 28 + fmt_size
+    if _read_at(f, pos, 4) != b"data":
+        raise Unsupported("no audio chunk in the DSF file")
+    length = struct.unpack("<Q", f.read(8))[0]
+    return Layout("DSF", pos + 12, min(pos + length, size))
+
+
+ASF_HEADER = bytes.fromhex("3026b2758e66cf11a6d900aa0062ce6c")
+
+
+def _asf(f: BinaryIO, size: int) -> Layout:
+    head = f.read(24)
+    if head[:16] != ASF_HEADER:
+        raise Unsupported("not an ASF file")
+    start = struct.unpack("<Q", head[16:24])[0]
+    return Layout("ASF", min(start, size), size)
+
+
+# Ogg: pages of "OggS", version, flags, granule position, serial, sequence, checksum,
+# segment count and segment table, then the segments.
+def _ogg_pages(f: BinaryIO, pos: int, size: int) -> Iterator[tuple[int, bytes, bytes, int]]:
+    while pos < size:
+        header = _read_at(f, pos, 27)
+        if len(header) < 27 or header[:4] != b"OggS":
+            raise Unsupported("a broken Ogg page")
+        table = f.read(header[26])
+        length = sum(table)
+        yield pos, header, table, length
+        pos += 27 + len(table) + length
+
+
+def _ogg_audio_start(f: BinaryIO, size: int, headers: int) -> int:
+    serial, packets = None, 0
+    for pos, header, table, length in _ogg_pages(f, 0, size):
+        if serial is None:
+            serial = header[14:18]
+        elif header[14:18] != serial:
+            raise Unsupported("an Ogg file with several streams")
+        packets += sum(1 for lace in table if lace < 255)
+        if packets >= headers:
+            if packets > headers or (table and table[-1] == 255):
+                raise Unsupported("the audio begins inside a header page")
+            return pos + 27 + len(table) + length
+    raise Unsupported("the Ogg headers never end")
+
+
+_BITSWAP = bytes(int(f"{i:08b}"[::-1], 2) for i in range(256))
+
+
+def _ogg_checksum(page: bytes) -> bytes:
+    """Ogg's page checksum, as mutagen computes it (mutagen/ogg.py, OggPage.write)."""
+    blank = page[:22] + b"\0\0\0\0" + page[26:]
+    crc = (~zlib.crc32(blank.translate(_BITSWAP), -1)) & 0xFFFFFFFF
+    return crc.to_bytes(4, "big").translate(_BITSWAP)
+
+
+def examine(path: Path, found: Layout | None = None) -> Examined:
+    """The file's layout, its audio's digest and its own checksum."""
+    where = found or layout(path)
+    whole, audio = hashlib.sha256(), hashlib.sha256()
+    size = path.stat().st_size
+    with path.open("rb") as f:
+        pos = 0
+        while chunk := f.read(CHUNK):
+            whole.update(chunk)
+            if not where.ogg:
+                lo, hi = max(where.start - pos, 0), min(where.end - pos, len(chunk))
+                if lo < hi:
+                    audio.update(chunk[lo:hi])
+            pos += len(chunk)
+        if where.ogg:
+            for _, header, table, length in _ogg_pages(f, where.start, size):
+                # Everything but the page's number and checksum.
+                audio.update(header[4:18] + header[26:27] + table + f.read(length))
+    return Examined(where, audio.hexdigest(), whole.hexdigest(), size)
+
+
+def envelope(path: Path, where: Layout) -> tuple[bytes, bytes]:
+    """What comes before the audio and after it."""
+    with path.open("rb") as f:
+        head = f.read(where.start)
+        tail = _read_at(f, where.end, path.stat().st_size - where.end) if not where.ogg else b""
+    return head, tail
+
+
+def cut_images(part: bytes, images: list[bytes]) -> tuple[bytes, list[tuple[int, int, str]]]:
+    """Take each image out of a part, wherever it appears whole, leaving its place:
+    (offset, length, SHA-256). An image found nowhere stays in the part."""
+    found: list[tuple[int, int, str]] = []
+    for image in sorted({i for i in images if len(i) >= IMAGE_MIN}, key=len, reverse=True):
+        digest = hashlib.sha256(image).hexdigest()
+        at = part.find(image)
+        while at >= 0:
+            if not any(o <= at < o + n or at <= o < at + len(image) for o, n, _ in found):
+                found.append((at, len(image), digest))
+            at = part.find(image, at + len(image))
+    found.sort()
+    kept, pos = [], 0
+    for offset, length, _ in found:
+        kept.append(part[pos:offset])
+        pos = offset + length
+    kept.append(part[pos:])
+    return b"".join(kept), found
+
+
+def put_images(kept: bytes, cuts: list[tuple[int, int, str]], images: Mapping[str, bytes]) -> bytes:
+    """The part as it was, with its images back in their places."""
+    out, pos, was = [], 0, 0  # pos: in what was kept; was: in the original part
+    for offset, length, digest in cuts:
+        take = offset - was
+        out.append(kept[pos : pos + take])
+        pos += take
+        out.append(images[digest])
+        was = offset + length
+    out.append(kept[pos:])
+    return b"".join(out)
+
+
+@dataclass
+class Packed:
+    """A file's head and tail as the undo record keeps them: images out, and for Ogg
+    the page headers apart from what the pages carry, since a picture there is text
+    that runs across pages."""
+
+    head: bytes
+    tail: bytes
+    pages: bytes  # Ogg only: each header page's own header and segment table
+    cuts: list[tuple[str, int, int, str]]  # (part, offset, length, SHA-256)
+
+
+def pack(
+    head: bytes, tail: bytes, images: list[bytes], ogg: bool
+) -> tuple[Packed, dict[str, bytes]]:
+    pages = b""
+    if ogg:
+        pages, head = _split_pages(head)
+        images = images + _ogg_pictures(head)
+    head, head_cuts = cut_images(head, images)
+    tail, tail_cuts = cut_images(tail, images)
+    cuts = [("head", *c) for c in head_cuts] + [("tail", *c) for c in tail_cuts]
+    wanted = {c[3] for c in cuts}
+    pieces = {hashlib.sha256(i).hexdigest(): i for i in images if len(i) >= IMAGE_MIN}
+    return Packed(head, tail, pages, cuts), {k: v for k, v in pieces.items() if k in wanted}
+
+
+def unpack(packed: Packed, images: Mapping[str, bytes]) -> tuple[bytes, bytes]:
+    def back(part: str, kept: bytes) -> bytes:
+        cuts = [(o, n, d) for p, o, n, d in packed.cuts if p == part]
+        return put_images(kept, cuts, images)
+
+    head = back("head", packed.head)
+    if packed.pages:
+        head = _join_pages(packed.pages, head)
+    return head, back("tail", packed.tail)
+
+
+def _split_pages(head: bytes) -> tuple[bytes, bytes]:
+    headers, payload, pos = [], [], 0
+    while pos + 27 <= len(head):
+        top = pos + 27 + head[pos + 26]
+        length = sum(head[pos + 27 : top])
+        headers.append(head[pos:top])
+        payload.append(head[top : top + length])
+        pos = top + length
+    return b"".join(headers), b"".join(payload)
+
+
+def _join_pages(headers: bytes, payload: bytes) -> bytes:
+    out, pos, at = [], 0, 0
+    while pos + 27 <= len(headers):
+        top = pos + 27 + headers[pos + 26]
+        length = sum(headers[pos + 27 : top])
+        out.append(headers[pos:top] + payload[at : at + length])
+        pos, at = top, at + length
+    return b"".join(out)
+
+
+def _ogg_pictures(payload: bytes) -> list[bytes]:
+    """Pictures in Vorbis comments: each METADATA_BLOCK_PICTURE value, as written."""
+    key = b"metadata_block_picture="
+    found, lower, at = [], payload.lower(), payload.lower().find(key)
+    while at >= 4:
+        length = int.from_bytes(payload[at - 4 : at], "little")
+        value = payload[at + len(key) : at + length]
+        if len(value) == length - len(key):
+            found.append(value)
+        at = lower.find(key, at + len(key))
+    return found
+
+
+def _fsync(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def same_owner(source: Path, target: Path) -> None:
+    """The original's permissions and, where the service may set them, its owner."""
+    stat = source.stat()
+    shutil.copymode(source, target)
+    with contextlib.suppress(PermissionError):
+        os.chown(target, stat.st_uid, stat.st_gid)
+
+
+def _beside(target: Path) -> Path:
+    return target.parent / f".{target.name}.curator-new"
+
+
+def write_copy(
+    source: Path, target: Path, edit: Callable[[Path], None], before: Examined
+) -> Examined:
+    """Copy source, let edit() change the copy's tags, check the copy's audio against
+    the original's, and put the copy at target in one step (target may be source).
+    Nothing at target is touched unless every check passes."""
+    temp = _beside(target)
+    shutil.copyfile(source, temp)
+    try:
+        same_owner(source, temp)
+        edit(temp)
+        after = examine(temp)
+        if after.digest != before.digest:
+            raise AudioChanged("writing the tags would have changed the audio")
+        _fsync(temp)
+        os.replace(temp, target)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+    _fsync(target.parent)
+    return after
+
+
+def move(source: Path, target: Path) -> list[Path]:
+    """Rename a file, never over another. Returns the folders it had to make."""
+    made = []
+    for folder in reversed(target.parents):
+        if not folder.exists():
+            folder.mkdir()
+            made.append(folder)
+    if target.exists():
+        raise FileExistsError(f"{target.name} is already there")
+    os.rename(source, target)
+    _fsync(target.parent)
+    if source.parent != target.parent:
+        _fsync(source.parent)
+    return made
+
+
+def rebuild(current: Path, head: bytes, tail: bytes, digest: str) -> Examined:
+    """Put a file back as it was: its old head and tail around the audio it has now.
+    The audio is checked first and again after."""
+    now = examine(current)
+    if now.digest != digest:
+        raise AudioChanged("its audio isn't the audio that was written")
+    temp = _beside(current)
+    try:
+        with current.open("rb") as f, temp.open("wb") as out:
+            out.write(head)
+            if now.layout.ogg:
+                _renumber(f, now.layout.start, now.size, out, _pages_in(head))
+            else:
+                f.seek(now.layout.start)
+                left = now.layout.end - now.layout.start
+                while left > 0:
+                    chunk = f.read(min(CHUNK, left))
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    left -= len(chunk)
+            out.write(tail)
+        same_owner(current, temp)
+        restored = examine(temp)
+        if restored.digest != digest:
+            raise AudioChanged("putting the old tags back would have changed the audio")
+        _fsync(temp)
+        os.replace(temp, current)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+    _fsync(current.parent)
+    return restored
+
+
+def _pages_in(head: bytes) -> int:
+    count, pos = 0, 0
+    while pos + 27 <= len(head) and head[pos : pos + 4] == b"OggS":
+        segments = head[pos + 26]
+        pos += 27 + segments + sum(head[pos + 27 : pos + 27 + segments])
+        count += 1
+    return count
+
+
+def _renumber(f: BinaryIO, start: int, size: int, out: BinaryIO, first: int) -> None:
+    for number, (_, header, table, length) in enumerate(_ogg_pages(f, start, size), first):
+        page = header[:18] + struct.pack("<I", number) + b"\0\0\0\0" + header[26:27] + table
+        page += f.read(length)
+        out.write(page[:22] + _ogg_checksum(page) + page[26:])

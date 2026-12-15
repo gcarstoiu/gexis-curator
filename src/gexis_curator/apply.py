@@ -1,0 +1,234 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Applying the preview and undoing it, the service's side (Phase 6; M2, M3).
+
+Apply and undo are jobs in the library's own queue, one album per unit, so they never
+run beside a match of the same library. The undo record is the UndoStore's; workers hand
+records over through the slot socket ('undo.keep', 'undo.written') before each change.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from aiohttp import web
+
+from .body import read_json
+from .jobs import SCHEDULER_KEY, Hooks, Jobs
+from .library import Libraries, cover_file
+from .outside import USER_AGENT
+from .proposals import IN_PREVIEW, Proposals
+from .undo import UndoStore
+
+# ID3 version for MP3s when a library sets none: ID3v2.4, beets' own default.
+ID3_DEFAULT = "2.4"
+
+
+@dataclass
+class ApplyService:
+    proposals: Proposals
+    libraries: Libraries
+    jobs: Jobs
+    undo: UndoStore
+
+    def busy(self) -> set[int]:
+        return {j["id"] for j in self.jobs.runnable() if j["kind"] in ("apply", "undo")}
+
+    def poke(self, request: web.Request) -> None:
+        if SCHEDULER_KEY in request.app:
+            request.app[SCHEDULER_KEY].poke()
+
+
+def apply_hooks(service: ApplyService) -> Hooks:
+    def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
+        library = service.libraries.get(job["params"]["library"])
+        found = service.proposals.find(job["params"]["library"], folder)
+        if library is None or found is None or found["state"] != "applying" or not found["chosen"]:
+            return {"gone": True}
+        landing = service.libraries.landing(library)
+        copy = library["mode"] == "copy" and bool(library["copy_to"])
+        album = next(
+            (a for a in service.libraries.albums(library["id"]) if a["folder"] == folder), {}
+        )
+        return {
+            "job": job["id"],
+            "library": library["id"],
+            "root": library["folder"],
+            "target": library["copy_to"] if copy else library["folder"],
+            "mode": "copy" if copy else "inplace",
+            "changes": found["chosen"]["changes"],
+            "cover": found["chosen"].get("cover"),
+            "release": found["chosen"]["release"],
+            "id3v23": (landing.get("id3") or ID3_DEFAULT) == "2.3",
+            "cover_file": album.get("cover"),
+            "user_agent": USER_AGENT,
+        }
+
+    def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
+        library = job["params"]["library"]
+        found = service.proposals.find(library, folder)
+        was = (found or {}).get("detail", {}).get("was", "sure")
+        if outcome != "done" or detail.get("state") != "applied":
+            if outcome == "done" and detail.get("state") == "failed":
+                for result in detail.get("results", []):
+                    service.undo.mark(result["id"], result["outcome"], result["note"] or None)
+            why = detail.get("reason") if isinstance(detail, dict) else str(detail)
+            if found:
+                service.proposals.set_state(
+                    found["id"], was, {**found["detail"], "apply_error": why}
+                )
+            return {"state": "not applied", "reason": why}
+        if "files" in detail:  # in place: the album's folder is now its new one
+            service.libraries.moved(
+                library, folder, detail["to"], detail["files"], cover_file(detail["names"])
+            )
+        if found:
+            service.proposals.move(
+                found["id"],
+                detail["to"] if "files" in detail else folder,
+                "applied",
+                {**found["detail"], "apply_error": None, "applied_by": job["id"], "from": folder},
+            )
+        keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note")
+        return {"state": "applied", **{k: detail.get(k) for k in keep}}
+
+    return Hooks(prepare=prepare, record=record)
+
+
+def undo_hooks(service: ApplyService) -> Hooks:
+    def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
+        records, images = service.undo.records(job["params"]["of"], folder)
+        library = service.libraries.get(job["params"]["library"])
+        in_place = library is not None and library["mode"] != "copy"
+        return {
+            "records": records,
+            "images": images,
+            "root": library["folder"] if library and in_place else None,
+        }
+
+    def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
+        if outcome != "done":
+            return detail
+        library, of = job["params"]["library"], job["params"]["of"]
+        for result in detail["results"]:
+            service.undo.mark(result["id"], result["outcome"], result["note"] or None)
+        applied = (
+            next((r["result"] for r in service.jobs.results(of) if r["subject"] == folder), None)
+            or {}
+        )
+        moved_to = applied.get("to", folder)
+        if "files" in detail:
+            service.libraries.moved(
+                library, moved_to, folder, detail["files"], cover_file(detail["names"])
+            )
+        found = service.proposals.find(library, moved_to if "files" in detail else folder)
+        if found and found["state"] == "applied":
+            back = {k: v for k, v in found["detail"].items() if k not in ("applied_by", "from")}
+            service.proposals.move(found["id"], folder, back.pop("was", "sure"), back)
+        service.undo.prune()
+        left = [r for r in detail["results"] if r["outcome"] != "undone"]
+        return {
+            "state": "undone" if not left else "partly undone",
+            "left": [r["note"] for r in left],
+        }
+
+    return Hooks(prepare=prepare, record=record)
+
+
+APPLY_KEY = web.AppKey("apply", ApplyService)
+
+
+def _queue_apply(
+    request: web.Request,
+    service: ApplyService,
+    library: dict[str, Any],
+    chosen: list[dict[str, Any]],
+) -> web.Response:
+    if not chosen:
+        return web.json_response({"error": "nothing"}, status=409)
+    for found in chosen:
+        service.proposals.set_state(
+            found["id"], "applying", {**found["detail"], "was": found["state"]}
+        )
+    job = service.jobs.add(
+        str(library["id"]),
+        "apply",
+        [f["folder"] for f in chosen],
+        {"library": library["id"], "albums": len(chosen)},
+    )
+    service.poke(request)
+    return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+async def apply_preview(request: web.Request) -> web.Response:
+    """Apply the albums ticked in the preview, or every album in it."""
+    service = request.app[APPLY_KEY]
+    body = await read_json(request, {"proposals": list}, optional=("proposals",))
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    wanted = body.get("proposals")
+    chosen = [
+        p
+        for p in service.proposals.all(library["id"])
+        if p["state"] in IN_PREVIEW and p["chosen"] and (wanted is None or p["id"] in wanted)
+    ]
+    return _queue_apply(request, service, library, chosen)
+
+
+async def apply_one(request: web.Request) -> web.Response:
+    service = request.app[APPLY_KEY]
+    await read_json(request, {})
+    found = service.proposals.get(int(request.match_info["pid"]))
+    if found is None:
+        return web.json_response({"error": "not found"}, status=404)
+    if found["state"] not in IN_PREVIEW or not found["chosen"]:
+        return web.json_response({"error": "state", "state": found["state"]}, status=409)
+    library = service.libraries.get(found["library"])
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    return _queue_apply(request, service, library, [found])
+
+
+async def undo_job(request: web.Request) -> web.Response:
+    """Put back what an apply job changed: every album, or the one named."""
+    service = request.app[APPLY_KEY]
+    body = await read_json(request, {"folder": str}, optional=("folder",))
+    of = service.jobs.get(int(request.match_info["job"]))
+    if of is None or of["kind"] != "apply":
+        return web.json_response({"error": "not found"}, status=404)
+    if of["state"] in ("queued", "running", "paused"):
+        return web.json_response({"error": "running"}, status=409)
+    folders = service.undo.folders(of["id"])
+    if body.get("folder") is not None:
+        folders = [f for f in folders if f == body["folder"]]
+    if not folders:
+        return web.json_response({"error": "nothing"}, status=409)
+    params = {"library": of["params"]["library"], "of": of["id"], "albums": len(folders)}
+    job = service.jobs.add(of["library"], "undo", folders, params)
+    service.poke(request)
+    return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+async def undo_space(request: web.Request) -> web.Response:
+    service = request.app[APPLY_KEY]
+    jobs: dict[str, dict[str, int]] = {}
+    for library in service.libraries.all():
+        jobs.update({str(k): v for k, v in service.undo.jobs(library["id"]).items()})
+    return web.json_response({**service.undo.space(), "jobs": jobs})
+
+
+async def clear_undo(request: web.Request) -> web.Response:
+    """Clear the undo records. Records of a job still running stay."""
+    service = request.app[APPLY_KEY]
+    await read_json(request, {})
+    service.undo.clear(service.busy())
+    return web.json_response(service.undo.space())
+
+
+def add_routes(app: web.Application) -> None:
+    app.router.add_post(r"/api/libraries/{id:\d+}/apply", apply_preview)
+    app.router.add_post(r"/api/proposals/{pid:\d+}/apply", apply_one)
+    app.router.add_post(r"/api/jobs/{job:\d+}/undo", undo_job)
+    app.router.add_get("/api/undo", undo_space)
+    app.router.add_post("/api/undo/clear", clear_undo)

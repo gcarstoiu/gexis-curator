@@ -121,6 +121,31 @@ SCHEMA: list[list[str]] = [
             UNIQUE (library_id, folder)
         )""",
     ],
+    # 8: undo records (Phase 6), each kept before its change is made. What a file had
+    # around its audio is kept as it was; images once each, in the undo-images folder.
+    # A library's naming template and ID3 version: empty means the default.
+    [
+        """CREATE TABLE undo (
+            id INTEGER PRIMARY KEY,
+            job_id INTEGER NOT NULL,
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            folder TEXT NOT NULL,
+            action TEXT NOT NULL,
+            path_before TEXT,
+            path_after TEXT,
+            detail TEXT NOT NULL,
+            head BLOB,
+            tail BLOB,
+            pages BLOB,
+            images TEXT NOT NULL,
+            state TEXT NOT NULL,
+            created TEXT NOT NULL,
+            changed TEXT
+        )""",
+        "CREATE INDEX undo_by_job ON undo (job_id, folder)",
+        "ALTER TABLE libraries ADD COLUMN template TEXT",
+        "ALTER TABLE libraries ADD COLUMN id3 TEXT",
+    ],
 ]
 
 

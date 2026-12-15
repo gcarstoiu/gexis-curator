@@ -20,6 +20,7 @@ export const lib = $state({
   libraries: [],
   /** @type {Job[]} */
   jobs: [],
+  jobsLoaded: false,
   /** @type {Report | null} */
   report: null,
   /** @type {Report | null} */
@@ -71,11 +72,13 @@ export function when(iso) {
   return `${date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
 }
 
-/** A running match, as the shell shows it; else the check's progress. */
+const DOING = /** @type {Record<string, string>} */ ({ match: 'Matching', apply: 'Applying', undo: 'Putting back' });
+
+/** A running match, apply or undo, as the shell shows it; else the check's progress. */
 export function activity() {
   const library = current();
   const running = library
-    ? lib.jobs.find((j) => j.library === String(library.id) && j.kind === 'match' && ['running', 'queued', 'paused'].includes(j.state))
+    ? lib.jobs.find((j) => j.library === String(library.id) && ['match', 'apply', 'undo'].includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state))
     : null;
   if (!running) return progress();
   const { done, total } = running.units;
@@ -83,8 +86,8 @@ export function activity() {
   const paused = running.state === 'paused';
   return {
     state: paused ? 'paused' : 'running', running: !paused, pct, bar: paused ? 'cq-bar--idle' : '', chip: paused ? '' : 'cq-chip--ok',
-    line: `${paused ? 'Matching paused' : 'Matching'} · ${done} of ${total} albums`,
-    sub: `${done} of ${total} albums · nothing is written`,
+    line: `${DOING[running.kind]}${paused ? ' paused' : ''} · ${done} of ${total} albums`,
+    sub: `${done} of ${total} albums · ${running.kind === 'match' ? 'nothing is written' : 'undo kept for every file'}`,
   };
 }
 
@@ -109,7 +112,10 @@ export function progress() {
 async function poll() {
   const was = latestCheck()?.active;
   const { status, data } = await api('/api/jobs');
-  if (status === 200) lib.jobs = data.jobs;
+  if (status === 200) {
+    lib.jobs = data.jobs;
+    lib.jobsLoaded = true;
+  }
   const now = latestCheck()?.active;
   if (was && !now) {
     await loadLibraries();

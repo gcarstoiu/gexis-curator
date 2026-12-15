@@ -37,6 +37,9 @@ KINDS: Mapping[str, str] = {
     # Phase 5: match an album; look up the release the user chose for it.
     "match": "gexis_curator.matching:match_album",
     "pick": "gexis_curator.matching:pick",
+    # Phase 6: write an album's chosen changes; put an album back from its undo record.
+    "apply": "gexis_curator.applying:apply_album",
+    "undo": "gexis_curator.applying:undo_album",
 }
 
 RUNNABLE = ("queued", "running")
@@ -325,6 +328,16 @@ async def change_job(request: web.Request) -> web.Response:
     return web.json_response({"job": scheduler.jobs.get(number)})
 
 
+async def job_units(request: web.Request) -> web.Response:
+    """A job's units and what each returned: what a job report lists."""
+    jobs = request.app[SCHEDULER_KEY].jobs
+    number = int(request.match_info["id"])
+    if jobs.get(number) is None:
+        return web.json_response({"error": "not found"}, status=404)
+    return web.json_response({"units": jobs.results(number)})
+
+
 def add_routes(app: web.Application) -> None:
     app.router.add_get("/api/jobs", list_jobs)
+    app.router.add_get(r"/api/jobs/{id:\d+}/units", job_units)
     app.router.add_post(r"/api/jobs/{id:\d+}/{action:pause|resume|cancel}", change_job)

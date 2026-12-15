@@ -147,7 +147,7 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 
 Nothing is written to files in this phase.
 
-**In progress since 15 December 2026,** on George's word to start. Part 1: matching, the review queue and the preview, with MusicBrainz and AcoustID as built-in plugins (criteria 1 to 6).
+**Merged on 15 December 2026** (pull request #19). Complete once the accuracy run on the sample (criterion 5) lands; MusicBrainz was shedding load that day.
 
 **Acceptance (draft)**
 
@@ -163,6 +163,8 @@ Nothing is written to files in this phase.
 **ID:** `ph-apply-undo` · **Covers:** M2 (apply), M3, M7, M8, M9; decisions [0003](decisions/0003-all-common-formats.md), [0004](decisions/0004-library-mode-per-library.md) and [0006](decisions/0006-artwork-embedded-and-folder.md)
 
 **Why together.** No code writes a user's file before recording what it replaces.
+
+**In progress since 15 December 2026,** carried on from Phase 5 under [0029](decisions/0029-claude-merges-and-carries-on.md).
 
 **Acceptance (draft)**
 

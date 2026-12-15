@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Workers ask the service for a turn before each request (docs/ARCHITECTURE.md,
-section 2), so one limit per host holds across every library and job.
+section 2), so one limit per host holds across every library and job. They also hand
+the service what it must keep before they go on, such as a file's undo record before
+the file is changed (section 3): the call returns once the service has kept it.
 
 They talk over Python's multiprocessing.connection on a Unix socket, in a folder
 only the service's user can open, with a key made fresh at each start: nothing
@@ -16,8 +18,10 @@ import secrets
 import shutil
 import tempfile
 import threading
+from collections.abc import Callable
 from multiprocessing.connection import Client, Connection, Listener
 from pathlib import Path
+from typing import Any
 
 from .limits import Limiter
 
@@ -30,6 +34,8 @@ class SlotServer:
     def __init__(self, limiter: Limiter, loop: asyncio.AbstractEventLoop) -> None:
         self.limiter = limiter
         self.loop = loop
+        # Calls workers may make, by name; each runs in the service's event loop.
+        self.calls: dict[str, Callable[[Any], Any]] = {}
         self.folder = Path(tempfile.mkdtemp(prefix="curator-slots-"))  # mode 0700
         self.address = str(self.folder / "slots")
         self.authkey = secrets.token_bytes(32)
@@ -65,10 +71,24 @@ class SlotServer:
                 elif message[0] == "answered":
                     _, host, status, wait = message
                     self.loop.call_soon_threadsafe(self.limiter.answered, host, status, wait)
+                elif message[0] == "call":
+                    _, name, payload = message
+                    done = asyncio.run_coroutine_threadsafe(self._call(name, payload), self.loop)
+                    conn.send(done.result())
         except EOFError, OSError, RuntimeError:
             pass  # the worker stopped, or the service is stopping
         finally:
             conn.close()
+
+    async def _call(self, name: str, payload: Any) -> tuple[str, Any]:
+        handler = self.calls.get(name)
+        if handler is None:
+            return ("error", f"no call named {name}")
+        try:
+            return ("ok", handler(payload))
+        except Exception as error:
+            log.exception("A worker's %s call failed", name)
+            return ("error", str(error))
 
     def close(self) -> None:
         self.closing = True
@@ -104,3 +124,16 @@ class SlotClient:
 
     def answered(self, host: str, status: int, wait: float | None = None) -> None:
         self._conn().send(("answered", host, status, wait))
+
+    def call(self, name: str, payload: Any) -> Any:
+        """Hand the service something to keep; returns its answer once it is kept."""
+        conn = self._conn()
+        conn.send(("call", name, payload))
+        outcome, answer = conn.recv()
+        if outcome != "ok":
+            raise CallFailed(answer)
+        return answer
+
+
+class CallFailed(Exception):
+    """The service couldn't do what a worker asked."""

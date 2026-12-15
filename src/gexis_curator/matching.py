@@ -28,24 +28,37 @@ from typing import Any
 from .limits import retry_after
 from .slots import SlotClient
 
-# The fields the curator proposes, by beets' names.
+# The fields the curator proposes, by beets' names: M9's tags every player reads
+# (MusicBrainz IDs, album artist, sort names, original year, release type, disc and
+# track numbers, several artists), the compilation flag, and label and country.
 FIELDS = (
     "title",
     "artist",
+    "artists",
+    "artist_sort",
     "album",
     "albumartist",
+    "albumartists",
+    "albumartist_sort",
     "track",
     "tracktotal",
     "disc",
     "disctotal",
     "year",
+    "original_year",
+    "albumtype",
+    "albumtypes",
+    "comp",
     "label",
     "country",
     "mb_trackid",
+    "mb_releasetrackid",
     "mb_albumid",
     "mb_releasegroupid",
     "mb_artistid",
+    "mb_artistids",
     "mb_albumartistid",
+    "mb_albumartistids",
 )
 AUDIO = frozenset(
     {
