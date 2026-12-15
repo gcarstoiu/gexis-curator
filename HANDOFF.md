@@ -94,7 +94,7 @@ Phase 3 work: parts 1 and 2 were merged in #10 on 15 December 2026; part 3 is on
   - hints marked as a warning or as good now show amber or teal, as the design's classes ask; they were grey, on approved screens too (first start's Not now note, the Plugins notes).
   - the change-password sheet: the current password first, then first start's rules and messages; changing it logs out every other browser, and this one stays logged in.
 - Part 5 was merged in #14, by Claude.
-- Part 6, pull request #PR on branch `phase-3/password`: the sheet for changing the password (Settings → Access), drawn on the canvas (version 49) and built. Nothing in the screens is marked `ph-foundations` any more.
+- Part 6, pull request #15 on branch `phase-3/password`: the sheet for changing the password (Settings → Access), drawn on the canvas (version 49) and built. Nothing in the screens is marked `ph-foundations` any more.
 - Then the Phase 3 report.
 - Not tested until the first release: publishing to GitHub's container registry from a `v*` tag. A new package there may start private; making it public can't be undone, so that is George's call at the first release.
 
