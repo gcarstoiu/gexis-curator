@@ -17,6 +17,7 @@ A self-hosted service that identifies, tags and organises a music library, so th
 | [CLAUDE.md](CLAUDE.md) | Working rules for Claude sessions |
 | [docs/REVIEW.md](docs/REVIEW.md) | The weekly review checklist |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the curator is built, and why |
+| [design](design/README.md) | The approved screens from Claude Design, for reference when building them |
 | [docs/PLUGIN-CONTRACT.md](docs/PLUGIN-CONTRACT.md) | What a plugin declares and may do (version 0, a draft) |
 | [docs/findings](docs/findings/README.md) | What measurements and code readings returned, numbered |
 | [docs/research](docs/research/2026-12-13-planning-research.md) | Evidence gathered during planning: tools, limits, estimates |

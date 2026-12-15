@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library health</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="cq-app cq-page" style="font-family: var(--font-ui); color: var(--ink);">
+  <div class="cq-pagehead">
+    <div>
+      <h1 class="cq-h1">Library health</h1>
+      <p class="cq-sub">Music · read from the files, nothing changed · checked 14 December, 21:40 · 772 files</p>
+    </div>
+    <div class="cq-row">
+      <div class="cq-seg" role="tablist" aria-label="Compare">
+        <sc-for list="{{ modes }}" as="m" hint-placeholder-count="2">
+          <button type="button" role="tab" class="{{ m.cls }}" onClick="{{ m.go }}">{{ m.label }}</button>
+        </sc-for>
+      </div>
+      <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ check }}">Check again</button>
+    </div>
+  </div>
+
+  <div class="cq-grid">
+    <sc-for list="{{ tiles }}" as="t" hint-placeholder-count="6">
+      <div class="cq-tile">
+        <span class="cq-tile__num">{{ t.num }}<span class="cq-quiet" style="font-size: 16px;"> {{ t.of }}</span></span>
+        <span class="cq-tile__label">{{ t.label }}</span>
+        <span class="cq-hint {{ t.deltaCls }}">{{ t.delta }}</span>
+      </div>
+    </sc-for>
+  </div>
+
+  <div class="cq-grid2">
+    <section class="cq-card" aria-label="No tags at all">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ four }}">No tags at all</x-import>
+      <div class="cq-list">
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Aerotrio</span><span class="cq-li__meta">Aerotrio · 10 files · Ogg Vorbis</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ match }}">Match</button></div>
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">The Pink and Black Album</span><span class="cq-li__meta">Dog Park Dissidents · 13 files · MP3</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ match }}">Match</button></div>
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Urban Life</span><span class="cq-li__meta">Electro Outlet · 4 files · waits for review</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ toReview }}">Review</button></div>
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Lost and Salvaged #05: Tiny Pill-Sized Plasma Bulb</span><span class="cq-li__meta">Yukiga Futte Uresii · 5 files · FLAC</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ match }}">Match</button></div>
+      </div>
+    </section>
+
+    <section class="cq-card" aria-label="Title tags that name another track">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ two }}">Title tags that name another track</x-import>
+      <p class="cq-hint">The fingerprint says one recording, the title tag names another track of the same album.</p>
+      <div class="cq-list">
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Age of Feminine</span><span class="cq-li__meta">Kellee Maize · 7 of 11 files · waits for review</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ toReview }}">Review</button></div>
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">.geom</span><span class="cq-li__meta">Lalo · 2 of 5 files, which hold each other’s audio · waits for review</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ toReview }}">Review</button></div>
+      </div>
+    </section>
+
+    <section class="cq-card" aria-label="Some tags missing">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ four }}">Some tags missing</x-import>
+      <div class="cq-list">
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Improvisions</span><span class="cq-li__meta">Hydra feat. Stereorent · only title tags, every one reads “tmp”</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ toReview }}">Review</button></div>
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Songs of the Stars</span><span class="cq-li__meta">Nezumi · no album tag, every track number is 1</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ match }}">Match</button></div>
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Terribly Good</span><span class="cq-li__meta">zczero · 3 files without a track number, 2 share track 2 · in the preview</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ toPreview }}">Preview</button></div>
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title cq-quiet">1 more</span></div></div>
+      </div>
+    </section>
+
+    <section class="cq-card" aria-label="Artwork">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ artCount }}">Without a front cover</x-import>
+      <p class="cq-hint">Mock figures. A cover counts when it is embedded in every file and saved in the folder.</p>
+      <div class="cq-list">
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Galaxy Sleep</span><span class="cq-li__meta">AAGSF · {{ galaxyArt }}</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ toPreview }}">Preview</button></div>
+        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Adjusted For Low Noise Tape</span><span class="cq-li__meta">Bluebridge Quartet · in the preview, cover found</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ toPreview }}">Preview</button></div>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"$preview":{"width":1280,"height":1300}}'>
+const TILES = [
+  ['68', '72', 'of 76', 'albums with title, artist, album and track number on every file', '+4 after the last apply'],
+  ['0', '16', 'of 76', 'albums carrying MusicBrainz IDs', '+16 after the last apply'],
+  ['4', '4', 'of 76', 'albums without any tags', 'unchanged · 1 waits for review'],
+  ['2', '2', 'albums', 'whose title tags name another track (9 files)', 'unchanged · both wait for review'],
+  ['45', '33', 'of 76', 'albums without a front cover (mock)', '−12 after the last apply'],
+  ['0', '0', 'albums', 'split across folders (mock)', 'none found']
+];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { now: true }; }
+  renderVals() {
+    const go = this.props.go || (() => {});
+    const say = this.props.say || (() => {});
+    const now = this.state.now;
+    return {
+      modes: [['Before the last apply', false], ['Now', true]].map(([label, v]) => ({ label, cls: now === v ? 'is-on' : '', go: () => this.setState({ now: v }) })),
+      tiles: TILES.map(([before, after, of, label, delta]) => ({ num: now ? after : before, of, label, delta: now ? delta : 'as checked on 14 December, 21:40', deltaCls: now && delta.startsWith('+') ? 'cq-ok' : '' })),
+      artCount: now ? 33 : 45, galaxyArt: now ? 'in the preview, cover found' : 'no cover in any file',
+      check: () => say('Health check queued · it reads every file and changes nothing'),
+      match: () => say('Queued for matching · it shows up in review or the preview'),
+      toReview: () => go('review'), toPreview: () => go('preview'),
+      two: 2, four: 4
+    };
+  }
+}
+</script>
+</body>
+</html>

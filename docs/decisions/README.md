@@ -29,6 +29,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0021](0021-sure-matches-wait-in-preview.md) | 2026-12-14 | Sure matches wait in the preview |
 | [0022](0022-players-that-read-a-library.md) | 2026-12-15 | Each library lists the players that read it |
 | [0023](0023-copies-follow-the-library-they-land-in.md) | 2026-12-15 | Clean copies follow the library they land in |
+| [0024](0024-whole-app-design-approved.md) | 2026-12-15 | The whole-app design is approved, with review layout A |
 
 ## Technical log (Claude)
 

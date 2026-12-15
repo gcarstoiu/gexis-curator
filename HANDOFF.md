@@ -19,7 +19,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 
 ## Next
 
-The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is in progress** since 14 December 2026, on George's go-ahead.
+The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), and its pull request is open.
 
 Phase 0's results, which Phase 1 builds on:
 
@@ -48,7 +48,7 @@ George merged pull request #8 on 14 December 2026, and gave the go-ahead for Pha
 Phase 2 work, on branch `phase-2/design`: design options in Claude Design for each first-release screen, with mock data only. George picks every option.
 
 - The canvas is "Curator screens" in Claude Design. Its link is in `docs/SESSIONS.local.md`, never in the repository. It builds on Gexis Player's design system ([0020](docs/decisions/0020-screens-on-gexis-design.md)), and the new components are in the canvas's `curator.css`.
-- First screen: the review queue, with three layouts. A puts the queue beside the album, B shows one album at a time, and C is table first with the album in a sheet. Each is shown at desktop, tablet and phone widths. Every frame is interactive, and a strip marked as mock-up only jumps to the hard cases. Waiting for George to pick.
+- First screen: the review queue, with three layouts. A puts the queue beside the album, B shows one album at a time, and C is table first with the album in a sheet. Each is shown at desktop, tablet and phone widths. Every frame is interactive, and a strip marked as mock-up only jumps to the hard cases. George approved A with the whole app.
 - George leaned towards A on 14 December 2026, but asked for a fuller view of the whole application, at a higher level of finish, before committing to anything.
 - The same canvas now has a "Whole app" page, a navigable prototype with layout A as the review screen. It has Home, Review, Preview, Jobs with the job report, Health, Settings, Plugins with the catalogue, first start and log in, at desktop, tablet and phone widths, plus an overview frame for each screen. A mock-up strip reaches first start, log in, and a job running, paused, busy or finished.
 - The design raised a product question: should sure matches be written straight away or held in the preview? George decided they wait in the preview ([0021](docs/decisions/0021-sure-matches-wait-in-preview.md)).
@@ -59,10 +59,13 @@ Phase 2 work, on branch `phase-2/design`: design options in Claude Design for ea
   - a clean-copy library sets where its copies go.
   - each library card shows where its tidied files end up (from → to), with the two modes as choices in the card; first start picks the copy folder from the folders mounted with write access.
 - Two of them led to decisions: each library ticks the players that read it ([0022](docs/decisions/0022-players-that-read-a-library.md)), and copies that land in another library are written the way that library is ([0023](docs/decisions/0023-copies-follow-the-library-they-land-in.md)). [Finding 005](docs/findings/005-what-players-read.md) has the evidence: only tracks with several artists differ between the players, when Plex reads the same folder as the others. The research's copies of the players' source files are in `~/projects/scratch/curator-tag-research`.
+- On 15 December 2026 George approved the prototype as it stands, with more polishing to come while the screens are built ([0024](docs/decisions/0024-whole-app-design-approved.md)). The review queue is layout A; B and C are not built.
+- The approved files are in [design](design/README.md): the ten screen files, `curator.css`, and the design system's tokens and the five components the screens import. The bundle's other parts are left out: Gexis Player's panel components and demo screens, which carry sample artist names. The canvas index is left out too, because it holds a claude.ai link.
+- Changes are still drawn on the canvas first; approved ones are copied into `design/` in the same pull request. Not drawn yet: the sheets for changing a setting, adding a library and changing the password.
 
 ## Waiting for George
 
-- More comments on the whole-app prototype, then the pick of a review layout (he leans towards A) and approval of the designs.
+- Merging the Phase 2 pull request, and the go-ahead for Phase 3 (`ph-foundations`).
 - Defaults for the settings inventory, asked one at a time when the settings details are designed: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
 - Where previews run, so he can check changes. Needed before Phase 3.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.

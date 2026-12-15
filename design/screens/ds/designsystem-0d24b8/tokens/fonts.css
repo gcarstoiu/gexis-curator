@@ -1,0 +1,29 @@
+/* Fonts — Nunito Sans (300–800 variable) and IBM Plex Mono (400/600/700).
+
+   NO @font-face RULES HERE, AND NO REMOTE @import. Both are deliberate.
+
+   A remote CSS @import is render-blocking and, chained behind styles.css,
+   it gated every specimen card on a third-party response — a slow or
+   blocked fonts.googleapis.com left the cards blank. The families now load
+   from a <link> in each card's own <head>, which the browser fetches in
+   parallel with this stylesheet instead of after it. See any card's head,
+   or ui_kits/panel/index.html.
+
+   The webfont binaries are not vendored. They are absent from the
+   gexis-player handoff package too — design/README.md, "Fonts", says so and
+   names the four files it expects:
+
+     assets/fonts/NunitoSans-Variable.woff2
+     assets/fonts/IBMPlexMono-Regular.woff2
+     assets/fonts/IBMPlexMono-SemiBold.woff2
+     assets/fonts/IBMPlexMono-Bold.woff2
+
+   THE PANEL MUST NOT RELY ON THE <link>: it has no network at runtime.
+   Drop those four files into assets/fonts/, restore the @font-face rules
+   here (the handoff's design/fonts.css has them verbatim), and drop the
+   <link> tags. Both families are SIL Open Font License, so vendoring is
+   permitted — Nunito Sans from Google Fonts, IBM Plex Mono from IBM/plex.
+
+   The family names are declared in tokens/typography.css as --font-ui and
+   --font-mono, each with a system fallback stack for when the fonts are
+   unavailable. */

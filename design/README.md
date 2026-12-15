@@ -1,0 +1,57 @@
+# Approved interface design
+
+The first release's screens as George approved them on 15 December 2026 ([0024](../docs/decisions/0024-whole-app-design-approved.md)). They were copied from the Claude Design canvas "Curator screens" the same day. The canvas's link is kept outside the repository.
+
+This folder is a reference for building the screens. Nothing in it is built or shipped. The files render only in Claude Design, which supplies `support.js` and the `x-dc` runtime; on GitHub they read as markup.
+
+## The screens
+
+All in [screens](screens). Each was drawn at desktop width (1280 px); the whole app was also shown at tablet (834 px) and phone (390 px) widths.
+
+| File | Screen |
+| --- | --- |
+| `App.dc.html` | The shell: sidebar, top bar, toasts, and the mock-up strip that reaches first start, log in, and a job running, paused, busy or finished. It loads the screens below. |
+| `Home.dc.html` | Home: what needs the user, matching new music, the last runs and the libraries |
+| `Main.dc.html` | Review queue, layout A: the queue beside the album (`layout="split"`) |
+| `AlbumDetail.dc.html` | One album in the review: candidates and files |
+| `Preview.dc.html` | Preview: the list of proposed changes first, then one album; Apply all only on the list ([0021](../docs/decisions/0021-sure-matches-wait-in-preview.md)) |
+| `Jobs.dc.html` | Jobs and the job report |
+| `Health.dc.html` | Library health report |
+| `Settings.dc.html` | Settings: libraries (mode, where the tidied files end up, the players that read each one), matching, services and keys, undo, and access |
+| `Plugins.dc.html` | Plugins and the catalogue |
+| `Start.dc.html` | First start and log in |
+
+`Main.dc.html` also holds the two review layouts that were not chosen: B (`layout="focus"`) and C (`layout="table"`). Only A is built.
+
+## Reading a file
+
+- The markup uses `{{ }}` bindings, `sc-if` and `sc-for`.
+- `dc-import` places another file of this folder; `x-import` places a design-system component.
+- The logic is the `class Component extends DCLogic` script at the end, whose `renderVals()` gives the values the markup binds.
+- [curator.css](screens/curator.css) holds the components made for the curator, all prefixed `cq-`: the checkbox (`cq-check`), the preview list (`cq-plist`, `cq-prow`), the from → to strip (`cq-flow`), setting rows with choices (`cq-setrow`, `cq-choices`), the review queue, and the mock-up strip and notes.
+
+## Mock-up only
+
+These are not part of the product:
+
+- the dashed strip marked "Mock-up only" at the top of the shell;
+- the dashed notes and hints (`cq-mocknote`, `cq-mockhint`);
+- every figure marked mock.
+
+Album names, tags, candidates, distances and fingerprints come from the freely licensed [test sample](../tests/sample/README.md) and Phase 0's results ([Finding 004](../docs/findings/004-beets-on-the-sample.md)). Library counts are mock, sized like the 76-album sample.
+
+## Still open
+
+- Setting rows with an amber dot (a `?` in their `marks`) are not decided: the ID3 version for MP3, and which player is favoured when a library's ticked players disagree on tracks with several artists ([0022](../docs/decisions/0022-players-that-read-a-library.md)). George decides them before the phase that builds them.
+- Not drawn yet: the sheets for changing a setting, adding a library and changing the password. They are drawn on the canvas and shown to George before the phase that builds them.
+
+Changes George approves on the canvas are copied here in the same pull request.
+
+## Design system
+
+The screens build on Gexis Player's design system ([0020](../docs/decisions/0020-screens-on-gexis-design.md)), namespace `designsystem-0d24b8`, in [screens/ds](screens/ds/designsystem-0d24b8):
+
+- `styles.css` and `tokens/`: colours, type, sizes, radii, motion and the brand tokens, unchanged.
+- `components.js`: the five components the screens import (Toggle, Artwork, SectionLabel, Icon and SettingRow), copied unchanged from the design system's bundle.
+
+Not copied: the rest of the bundle (Gexis Player's panel components and its demo screens), and the fonts. The mock-ups load Nunito Sans and IBM Plex Mono from Google Fonts. The wordmark's Bricolage Grotesque is in Gexis Player's repository, under the SIL Open Font Licence 1.1.

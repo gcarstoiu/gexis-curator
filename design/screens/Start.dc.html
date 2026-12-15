@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First start and log in</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="cq-app cq-centre" style="font-family: var(--font-ui); color: var(--ink);">
+  <sc-if value="{{ isLogin }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-panel" style="width: min(440px, 100%);">
+      <div class="cq-brand">gexis <span>curator</span></div>
+      <h1 class="cq-h1">Log in</h1>
+      <div class="cq-field">
+        <label class="cq-label" for="li-pw">Password</label>
+        <input id="li-pw" class="cq-input" type="password" autocomplete="current-password">
+      </div>
+      <button type="button" class="cq-btn cq-btn--primary" onClick="{{ login }}">Log in</button>
+      <p class="cq-hint">Forgotten it? Remove /config/password on the server and open this page again to set a new one.</p>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ isFirst }}" hint-placeholder-val="{{ true }}">
+    <div class="cq-panel">
+      <div class="cq-row" style="justify-content: space-between;">
+        <div class="cq-brand">gexis <span>curator</span></div>
+        <span class="cq-mono cq-quiet" style="font-size: 14px;">Step {{ stepNo }} of 4</span>
+      </div>
+      <div class="cq-steps" aria-label="Steps">
+        <sc-for list="{{ steps }}" as="s" hint-placeholder-count="4">
+          <span class="cq-step {{ s.cls }}">{{ s.label }}</span>
+        </sc-for>
+      </div>
+
+      <sc-if value="{{ at.pw }}" hint-placeholder-val="{{ true }}">
+        <div class="cq-stack" style="gap: 14px;">
+          <h1 class="cq-h1">Set a password</h1>
+          <p class="cq-sub" style="margin: 0;">Anyone who can open this page can change your library, so it asks for this every time.</p>
+          <div class="cq-field"><label class="cq-label" for="fs-pw">Password</label><input id="fs-pw" class="cq-input" type="password" autocomplete="new-password"></div>
+          <div class="cq-field"><label class="cq-label" for="fs-pw2">The same again</label><input id="fs-pw2" class="cq-input" type="password" autocomplete="new-password"></div>
+          <p class="cq-hint">Forgotten later? Remove /config/password on the server to set a new one.</p>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ at.lib }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-stack" style="gap: 14px;">
+          <h1 class="cq-h1">Add your first library</h1>
+          <span class="cq-label">Folder</span>
+          <sc-for list="{{ folders }}" as="f" hint-placeholder-count="2">
+            <button type="button" class="cq-choice {{ f.cls }}" onClick="{{ f.pick }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><span class="cq-path cq-after">{{ f.path }}</span><span class="cq-hint">{{ f.note }}</span></span></button>
+          </sc-for>
+          <span class="cq-label">What it does with the files</span>
+          <sc-for list="{{ modes }}" as="m" hint-placeholder-count="2">
+            <button type="button" class="cq-choice {{ m.cls }}" onClick="{{ m.pick }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{{ m.title }}</strong><span class="cq-hint">{{ m.note }}</span></span></button>
+          </sc-for>
+          <sc-if value="{{ isCopy }}" hint-placeholder-val="{{ false }}">
+            <span class="cq-label">Copies go to</span>
+            <sc-for list="{{ dests }}" as="d" hint-placeholder-count="2">
+              <button type="button" class="cq-choice {{ d.cls }}" onClick="{{ d.pick }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><span class="cq-path cq-after">{{ d.path }}</span><span class="cq-hint">{{ d.note }}</span></span></button>
+            </sc-for>
+            <p class="cq-hint">Only folders mounted into the container with write access are listed, never the library’s own folder. To use another, add it in the container template.</p>
+            <div class="cq-flow">
+              <div class="cq-flow__end"><span class="gx-label">Originals</span><span class="cq-path cq-after">{{ srcPath }}</span><span class="cq-hint">Never written to.</span></div>
+              <span class="cq-flow__arrow" aria-hidden="true">→</span>
+              <div class="cq-flow__end cq-flow__end--to"><span class="gx-label">Tidied copy</span><span class="cq-path cq-after">{{ destPath }}</span><span class="cq-hint">Every album copied here, then tagged and named.</span></div>
+            </div>
+          </sc-if>
+          <span class="cq-label">The players that read it</span>
+          <div class="cq-checks" role="group" aria-label="Players that read it">
+            <sc-for list="{{ players }}" as="p" hint-placeholder-count="4">
+              <button type="button" role="checkbox" aria-checked="{{ p.aria }}" class="cq-checkrow cq-checkrow--plain {{ p.checkCls }}" onClick="{{ p.flip }}"><span class="cq-check__box" aria-hidden="true"></span>{{ p.label }}</button>
+            </sc-for>
+          </div>
+          <p class="cq-hint">Tags are written so every ticked player reads them. Gexis Player reads its library through Lyrion.</p>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ at.key }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-stack" style="gap: 14px;">
+          <h1 class="cq-h1">Identify songs by their sound</h1>
+          <p class="cq-sub" style="margin: 0;">AcoustID recognises files whose tags are wrong or missing. From 1 January 2027 it needs your own key.</p>
+          <sc-for list="{{ keys }}" as="k" hint-placeholder-count="3">
+            <button type="button" class="cq-choice {{ k.cls }}" onClick="{{ k.pick }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{{ k.title }}</strong><span class="cq-hint {{ k.noteCls }}">{{ k.note }}</span></span></button>
+          </sc-for>
+          <sc-if value="{{ pasting }}" hint-placeholder-val="{{ false }}">
+            <div class="cq-field"><label class="cq-label" for="fs-key">AcoustID user key</label><input id="fs-key" class="cq-input" type="text" placeholder="from acoustid.org, after signing in"></div>
+          </sc-if>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ at.check }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-stack" style="gap: 14px;">
+          <h1 class="cq-h1">A first look, changing nothing</h1>
+          <p class="cq-sub" style="margin: 0;">It reads every file and reports what it finds: missing tags, missing covers, albums split across folders. Nothing is written until you have seen a preview.</p>
+          <div class="cq-list">
+            <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Library</span><span class="cq-path cq-after">{{ sumFolder }}</span></div></div>
+            <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Mode</span><span class="cq-li__title">{{ sumMode }}</span></div></div>
+            <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Players</span><span class="cq-li__title">{{ sumPlayer }}</span></div></div>
+            <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Fingerprints</span><span class="cq-li__title">{{ sumKey }}</span></div></div>
+          </div>
+        </div>
+      </sc-if>
+
+      <div class="cq-actions" style="justify-content: space-between;">
+        <sc-if value="{{ canBack }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ back }}">Back</button></sc-if>
+        <span></span>
+        <button type="button" class="cq-btn cq-btn--primary" onClick="{{ next }}">{{ nextLabel }}</button>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["first","login"],"default":"first"},"done":{"editor":null},"$preview":{"width":1280,"height":1300}}'>
+const STEPS = [['pw', 'Password'], ['lib', 'Library'], ['key', 'AcoustID'], ['check', 'First check']];
+const FOLDERS = [['/music', 'Mounted with write access · 9.5 GB'], ['/downloads', 'Mounted with write access · 2.1 GB'], ['/music-clean', 'Mounted with write access · empty']];
+const MODES = [['inplace', 'Clean in place', 'Changes the files themselves, after a preview. The undo record keeps what they had.'], ['copy', 'Build a clean copy', 'Leaves the originals untouched and writes a tidied copy into another folder. Needs room for both.']];
+const PLAYERS = ['Gexis Player', 'Lyrion', 'Jellyfin', 'Plex'];
+const KEYS = [['connect', 'Connect with AcoustID', 'Opens acoustid.org to approve. The key arrives by itself.', ''], ['paste', 'Paste a key', 'Copy it from acoustid.org after signing in.', ''], ['skip', 'Not now', 'Files with wrong or missing tags can’t be identified until a key is added.', 'cq-warn']];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { step: 0, folder: 0, mode: 'inplace', dest: 2, players: ['Lyrion'], key: 'connect' }; }
+  renderVals() {
+    const st = this.state;
+    const done = this.props.done || (() => {});
+    const cur = STEPS[st.step][0];
+    const at = {};
+    STEPS.forEach(([id]) => { at[id] = id === cur; });
+    const destI = st.dest !== st.folder ? st.dest : FOLDERS.findIndex((f, i) => i !== st.folder);
+    const keyTitle = (KEYS.find((k) => k[0] === st.key) || KEYS[0])[1];
+    return {
+      isLogin: this.props.mode === 'login', isFirst: this.props.mode !== 'login', at, stepNo: st.step + 1,
+      steps: STEPS.map(([id, label], i) => ({ label, cls: i === st.step ? 'is-on' : (i < st.step ? 'is-done' : '') })),
+      folders: FOLDERS.map(([path, note], i) => ({ path, note, cls: st.folder === i ? 'is-on' : '', pick: () => this.setState({ folder: i }) })),
+      modes: MODES.map(([id, title, note]) => ({ title, note, cls: st.mode === id ? 'is-on' : '', pick: () => this.setState({ mode: id }) })),
+      players: PLAYERS.map((label) => { const on = st.players.includes(label); return { label, aria: on ? 'true' : 'false', checkCls: on ? 'is-on' : '', flip: () => this.setState({ players: on ? (st.players.length > 1 ? st.players.filter((x) => x !== label) : st.players) : [...st.players, label] }) }; }),
+      isCopy: st.mode === 'copy', srcPath: FOLDERS[st.folder][0], destPath: FOLDERS[destI][0],
+      dests: FOLDERS.map(([path, note], i) => ({ i, path, note, cls: destI === i ? 'is-on' : '', pick: () => this.setState({ dest: i }) })).filter((d) => d.i !== st.folder),
+      keys: KEYS.map(([id, title, note, noteCls]) => ({ title, note, noteCls, cls: st.key === id ? 'is-on' : '', pick: () => this.setState({ key: id }) })),
+      pasting: st.key === 'paste',
+      sumFolder: FOLDERS[st.folder][0] + (st.mode === 'copy' ? ' → ' + FOLDERS[destI][0] : ''),
+      sumMode: st.mode === 'copy' ? 'Build a clean copy' : 'Clean in place', sumPlayer: PLAYERS.filter((p) => st.players.includes(p)).join(', '),
+      sumKey: st.key === 'skip' ? 'Off until a key is added' : (st.key === 'paste' ? 'Your pasted key' : 'Connected through acoustid.org'),
+      canBack: st.step > 0, back: () => this.setState({ step: Math.max(0, st.step - 1) }),
+      nextLabel: st.step === 3 ? 'Start the first check' : 'Continue',
+      next: () => { if (st.step === 3) { done(true); this.setState({ step: 0 }); } else { this.setState({ step: st.step + 1 }); } },
+      login: () => done(false), keyTitle
+    };
+  }
+}
+</script>
+</body>
+</html>

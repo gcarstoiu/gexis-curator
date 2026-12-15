@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gexis curator</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="cq-app" style="font-family: var(--font-ui); color: var(--ink);">
+
+  <div class="cq-mockbar" aria-label="Mock-up states">
+    <span class="cq-mockbar__label">Mock-up only · states</span>
+    <sc-for list="{{ chips }}" as="chip" hint-placeholder-count="7">
+      <button type="button" class="cq-mockchip {{ chip.cls }}" onClick="{{ chip.go }}">{{ chip.label }}</button>
+    </sc-for>
+  </div>
+
+  <sc-if value="{{ showStart }}" hint-placeholder-val="{{ false }}">
+    <dc-import name="Start" mode="{{ mode }}" done="{{ startDone }}" hint-size="100%,900px"></dc-import>
+  </sc-if>
+
+  <sc-if value="{{ showApp }}" hint-placeholder-val="{{ true }}">
+    <div class="cq-frame">
+      <aside class="cq-side" aria-label="Sections">
+        <div class="cq-brand" style="padding: 0 12px;">gexis <span>curator</span></div>
+        <nav class="cq-navlist">
+          <sc-for list="{{ nav }}" as="n" hint-placeholder-count="7">
+            <button type="button" class="cq-navitem {{ n.cls }}" onClick="{{ n.go }}">{{ n.label }}<sc-if value="{{ n.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ n.count }}</span></sc-if><sc-if value="{{ n.live }}" hint-placeholder-val="{{ false }}"><span class="{{ n.liveCls }}" aria-hidden="true"></span></sc-if></button>
+          </sc-for>
+        </nav>
+        <div class="cq-sidefoot">
+          <span class="gx-label">Library</span>
+          <strong style="color: var(--ink); font-size: 16px;">Music</strong>
+          <span>76 albums · cleaned in place · Lyrion, Plex</span>
+          <div class="cq-bar {{ barCls }}" aria-hidden="true"><span style="width: {{ jobPct }};"></span></div>
+          <span class="cq-quiet">{{ jobLine }}</span>
+        </div>
+      </aside>
+
+      <div style="min-width: 0;">
+        <header class="cq-mtop">
+          <div class="cq-brand">gexis <span>curator</span></div>
+          <span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">{{ pageName }}</span>
+          <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ openMenu }}">Menu</button>
+        </header>
+
+        <sc-if value="{{ menuOpen }}" hint-placeholder-val="{{ false }}">
+          <button type="button" class="cq-scrim" aria-label="Close the menu" onClick="{{ closeMenu }}"></button>
+          <aside class="cq-drawer" aria-label="Sections">
+            <div class="cq-row" style="justify-content: space-between;">
+              <div class="cq-brand">gexis <span>curator</span></div>
+              <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeMenu }}">Close</button>
+            </div>
+            <nav class="cq-navlist">
+              <sc-for list="{{ nav }}" as="n" hint-placeholder-count="7">
+                <button type="button" class="cq-navitem {{ n.cls }}" onClick="{{ n.go }}">{{ n.label }}<sc-if value="{{ n.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ n.count }}</span></sc-if><sc-if value="{{ n.live }}" hint-placeholder-val="{{ false }}"><span class="{{ n.liveCls }}" aria-hidden="true"></span></sc-if></button>
+              </sc-for>
+            </nav>
+            <div class="cq-sidefoot">
+              <strong style="color: var(--ink);">Music</strong>
+              <div class="cq-bar {{ barCls }}" aria-hidden="true"><span style="width: {{ jobPct }};"></span></div>
+              <span class="cq-quiet">{{ jobLine }}</span>
+            </div>
+          </aside>
+        </sc-if>
+
+        <sc-if value="{{ on.home }}" hint-placeholder-val="{{ true }}">
+          <dc-import name="Home" go="{{ go }}" say="{{ say }}" job="{{ job }}" set-job="{{ setJob }}" hint-size="100%,1000px"></dc-import>
+        </sc-if>
+        <sc-if value="{{ on.review }}" hint-placeholder-val="{{ false }}">
+          <dc-import name="Main" layout="split" embedded="{{ yes }}" hint-size="100%,1500px"></dc-import>
+        </sc-if>
+        <sc-if value="{{ on.preview }}" hint-placeholder-val="{{ false }}">
+          <dc-import name="Preview" go="{{ go }}" say="{{ say }}" hint-size="100%,1300px"></dc-import>
+        </sc-if>
+        <sc-if value="{{ on.jobs }}" hint-placeholder-val="{{ false }}">
+          <dc-import name="Jobs" go="{{ go }}" say="{{ say }}" job="{{ job }}" set-job="{{ setJob }}" hint-size="100%,1100px"></dc-import>
+        </sc-if>
+        <sc-if value="{{ on.health }}" hint-placeholder-val="{{ false }}">
+          <dc-import name="Health" go="{{ go }}" say="{{ say }}" hint-size="100%,1300px"></dc-import>
+        </sc-if>
+        <sc-if value="{{ on.settings }}" hint-placeholder-val="{{ false }}">
+          <dc-import name="Settings" go="{{ go }}" say="{{ say }}" hint-size="100%,1500px"></dc-import>
+        </sc-if>
+        <sc-if value="{{ on.plugins }}" hint-placeholder-val="{{ false }}">
+          <dc-import name="Plugins" go="{{ go }}" say="{{ say }}" hint-size="100%,1200px"></dc-import>
+        </sc-if>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ toastOn }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-toast" role="status">{{ toast }}</div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"start":{"editor":"enum","options":["home","review","preview","jobs","health","settings","plugins","first","login"],"default":"home"},"$preview":{"width":1280,"height":1250}}'>
+const PAGES = [['home', 'Home'], ['review', 'Review'], ['preview', 'Preview'], ['jobs', 'Jobs'], ['health', 'Health'], ['settings', 'Settings'], ['plugins', 'Plugins']];
+const JOB = {
+  running: { pct: '60%', line: 'Matching · 46 of 76 albums · about 7 min left', bar: '' },
+  paused: { pct: '60%', line: 'Matching paused · 46 of 76 albums', bar: 'cq-bar--idle' },
+  busy: { pct: '60%', line: 'Matching · MusicBrainz busy, slowed down', bar: 'cq-bar--warn' },
+  done: { pct: '100%', line: 'Last job finished · 14 December, 22:41', bar: '' }
+};
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const s = props.start || 'home';
+    const mode = s === 'first' || s === 'login' ? s : 'app';
+    this.state = { page: mode === 'app' ? s : 'home', mode, job: 'running', menu: false, toast: '' };
+  }
+  say(text) {
+    this.setState({ toast: text });
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.setState({ toast: '' }), 2800);
+  }
+  renderVals() {
+    const st = this.state;
+    const go = (page) => this.setState({ page, menu: false, mode: 'app' });
+    const live = st.job === 'running' || st.job === 'busy';
+    const nav = PAGES.map(([id, label]) => ({
+      label, cls: st.page === id ? 'is-on' : '', go: () => go(id),
+      hasCount: id === 'review' || id === 'preview', count: id === 'review' ? '6' : '54',
+      live: id === 'jobs' && live, liveCls: st.job === 'busy' ? 'cq-livedot cq-livedot--warn' : 'cq-livedot'
+    }));
+    const on = {};
+    PAGES.forEach(([id]) => { on[id] = st.page === id; });
+    const j = JOB[st.job];
+    const chip = (label, active, fn) => ({ label, cls: active ? 'is-on' : '', go: fn });
+    const chips = [
+      chip('First start', st.mode === 'first', () => this.setState({ mode: 'first' })),
+      chip('Log in', st.mode === 'login', () => this.setState({ mode: 'login' })),
+      chip('Job running', st.mode === 'app' && st.job === 'running', () => this.setState({ mode: 'app', job: 'running' })),
+      chip('Job paused', st.mode === 'app' && st.job === 'paused', () => this.setState({ mode: 'app', job: 'paused' })),
+      chip('MusicBrainz busy', st.mode === 'app' && st.job === 'busy', () => this.setState({ mode: 'app', job: 'busy' })),
+      chip('Job finished', st.mode === 'app' && st.job === 'done', () => this.setState({ mode: 'app', job: 'done' })),
+      chip('Reset', false, () => this.setState({ mode: 'app', page: 'home', job: 'running', menu: false }))
+    ];
+    return {
+      chips, nav, on, job: st.job, mode: st.mode,
+      showStart: st.mode !== 'app', showApp: st.mode === 'app',
+      pageName: (PAGES.find(([id]) => id === st.page) || PAGES[0])[1],
+      jobPct: j.pct, jobLine: j.line, barCls: j.bar,
+      menuOpen: st.menu, openMenu: () => this.setState({ menu: true }), closeMenu: () => this.setState({ menu: false }),
+      go, say: (t) => this.say(t), setJob: (job) => this.setState({ job }),
+      startDone: (fromFirst) => { this.setState({ mode: 'app', page: 'home', job: fromFirst ? 'running' : st.job }); this.say(fromFirst ? 'First check started · nothing is changed' : 'Logged in'); },
+      toastOn: !!st.toast, toast: st.toast, yes: true
+    };
+  }
+}
+</script>
+</body>
+</html>

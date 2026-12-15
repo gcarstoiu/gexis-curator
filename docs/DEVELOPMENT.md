@@ -98,7 +98,7 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 
 **ID:** `ph-design` · **Covers:** the screens of M1, M2, M6, M10, M11, M12, M14 and M18, and the Plugins settings
 
-**In progress since 14 December 2026,** on George's go-ahead.
+**Complete on 15 December 2026,** started on 14 December 2026 on George's go-ahead. Criterion 1: the screens on the Claude Design canvas. Criterion 2: George approved the whole-app design, with review layout A ([0024](decisions/0024-whole-app-design-approved.md)); the files are in [design](../design/README.md). Criterion 3 is carried out from Phase 3 onwards.
 
 **Acceptance (draft)**
 

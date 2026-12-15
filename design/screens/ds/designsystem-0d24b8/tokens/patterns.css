@@ -1,0 +1,32 @@
+/* Patterns that cannot live in a token: one container query and two
+   keyframes. Everything else in this system is a custom property. */
+
+/* A settings row reflows on its OWN width, not the viewport's — the same row
+   is 1168px wide on the panel and ~378px on a phone. Below 520px the value
+   drops onto its own line rather than squeezing the label; order keeps the
+   toggle or chevron up on the label's line, so the affordance is never
+   stranded alone on a second row. */
+@container srow (max-width: 520px) {
+  [data-sbody]  { flex-wrap: wrap; }
+  [data-svalue] { order: 9; width: 100%; text-align: left; padding-top: 8px; }
+}
+
+/* A service that is reachable but not yet playing. The only indefinite
+   animation in the system, and opacity-only so three at once stay inside the
+   Raspberry Pi 4 budget. */
+@keyframes gx-pulse {
+  0%, 100% { opacity: 0.45; }
+  50%      { opacity: 1; }
+}
+
+/* Screen and rail transitions. Transform and opacity only — never layout,
+   never filter. */
+@keyframes gx-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* Hidden scrollbars. The panel is touch-only and a scrollbar is both
+   unusable and a 14px tax on every list. Fade masks signal overflow instead. */
+[data-noscrollbar] { scrollbar-width: none; -ms-overflow-style: none; }
+[data-noscrollbar]::-webkit-scrollbar { display: none; }
