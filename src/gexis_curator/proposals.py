@@ -41,7 +41,17 @@ THRESHOLD = 0.04
 # The naming template as the approved design shows it (Settings → Libraries).
 TEMPLATE = "%albumartist%/%year% - %album%/%track% %title%"
 IN_PREVIEW = ("sure", "picked")
-DONE = ("sure", "picked", "up to date", "skipped", "review", "working", "empty")
+DONE = (
+    "sure",
+    "picked",
+    "up to date",
+    "skipped",
+    "review",
+    "working",
+    "empty",
+    "applying",
+    "applied",
+)
 _RELEASE = re.compile(
     r"(?:musicbrainz\.org/release/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
 )
@@ -125,6 +135,20 @@ class Proposals:
                 "UPDATE proposals SET state = ?, detail = ?, updated = ? WHERE id = ?",
                 (state, json.dumps(detail), _now(), proposal),
             )
+
+    def move(self, proposal: int, folder: str, state: str, detail: Any) -> None:
+        """The album's folder changed (applied in place, or put back): its proposal follows."""
+        self.conn.execute("BEGIN")
+        self.conn.execute(
+            "DELETE FROM proposals WHERE folder = ? AND id != ?"
+            " AND library_id = (SELECT library_id FROM proposals WHERE id = ?)",
+            (folder, proposal, proposal),
+        )
+        self.conn.execute(
+            "UPDATE proposals SET folder = ?, state = ?, detail = ?, updated = ? WHERE id = ?",
+            (folder, state, json.dumps(detail), _now(), proposal),
+        )
+        self.conn.execute("COMMIT")
 
     @staticmethod
     def _shown(row: tuple[Any, ...]) -> dict[str, Any]:

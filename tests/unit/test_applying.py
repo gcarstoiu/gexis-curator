@@ -1,0 +1,227 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""An apply unit in-process, with a stand-in for the service's side of the slot socket:
+an album is applied whole or put back, covers follow the rules (Phase 6, criteria 2-4)."""
+
+from __future__ import annotations
+
+import hashlib
+import shutil
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mediafile import Image, ImageType, MediaFile
+from test_writing import png
+
+from gexis_curator import applying, writing
+
+AUDIO = Path(__file__).parents[1] / "audio"
+NAMES = ("a.mp3", "b.flac", "c.ogg")
+
+
+class Slots:
+    """Keeps undo records as the service would, and checks each comes before its change."""
+
+    def __init__(self) -> None:
+        self.records: dict[int, dict[str, Any]] = {}
+
+    def call(self, name: str, payload: Any) -> Any:
+        if name == "undo.keep":
+            number = len(self.records) + 1
+            self.records[number] = payload | {"state": "kept"}
+            return number
+        if name == "undo.written":
+            record = self.records[payload["id"]]
+            record["state"] = "written"
+            record["path_after"] = payload["path_after"] or record["path_after"]
+            record["detail"] = record["detail"] | payload["detail"]
+            return None
+        raise AssertionError(name)
+
+    def slot(self, host: str) -> None:
+        raise AssertionError(f"no request expected, but one went to {host}")
+
+
+def album(root: Path, cover: bytes | None = None) -> None:
+    folder = root / "Old"
+    folder.mkdir(parents=True)
+    for name in NAMES:
+        shutil.copyfile(AUDIO / name.replace(name[0], "silence", 1), folder / name)
+        media = MediaFile(str(folder / name))
+        media.title = name[0]
+        if cover:
+            media.images = [Image(cover, type=ImageType.front)]
+        media.save()
+
+
+def params(root: Path, **more: Any) -> dict[str, Any]:
+    changes = [
+        {
+            "file": name,
+            "tags": [{"field": "title", "from": name[0], "to": name[0] * 3}],
+            "path": {"from": f"Old/{name}", "to": f"New/{name[0] * 3}{Path(name).suffix}"},
+        }
+        for name in NAMES
+    ]
+    return {
+        "job": 1,
+        "library": 1,
+        "root": str(root),
+        "target": str(root),
+        "mode": "inplace",
+        "changes": changes,
+        "cover": None,
+        "release": "rel",
+        "id3v23": False,
+        "cover_file": None,
+        "user_agent": "test",
+    } | more
+
+
+def snapshot(root: Path) -> dict[str, str]:
+    return {
+        p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_an_album_that_fails_half_way_is_put_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    album(tmp_path)
+    before = snapshot(tmp_path)
+    real, calls = writing.write_copy, []
+
+    def failing(*args: Any) -> writing.Examined:
+        calls.append(args)
+        if len(calls) == 3:
+            raise OSError("No space left on device")
+        return real(*args)
+
+    monkeypatch.setattr(writing, "write_copy", failing)
+    slots = Slots()
+    result = applying.apply_album("Old", params(tmp_path), slots)  # type: ignore[arg-type]
+    assert result["state"] == "failed"
+    assert result["reason"] == "OSError: No space left on device (what was written was put back)"
+    assert {r["outcome"] for r in result["results"]} == {"undone"}
+    assert snapshot(tmp_path) == before
+    assert not (tmp_path / "New").exists()
+
+
+def test_every_record_is_kept_before_its_change(tmp_path: Path) -> None:
+    album(tmp_path)
+    slots = Slots()
+    result = applying.apply_album("Old", params(tmp_path), slots)  # type: ignore[arg-type]
+    assert result["state"] == "applied"
+    assert result["to"] == "New"
+    actions = [r["action"] for r in slots.records.values()]
+    assert actions.count("tags") == 3
+    assert {r["state"] for r in slots.records.values()} == {"written"}
+    assert not (tmp_path / "Old").exists()
+
+
+def test_names_that_follow_each_other_are_taken_in_order(tmp_path: Path) -> None:
+    album(tmp_path)
+    p = params(tmp_path)
+    # b.flac takes a.mp3's name, which is free only once a.mp3 has become z.mp3.
+    p["changes"] = [
+        {"file": "a.mp3", "tags": [], "path": {"from": "Old/a.mp3", "to": "Old/z.mp3"}},
+        {"file": "b.flac", "tags": [], "path": {"from": "Old/b.flac", "to": "Old/a.mp3"}},
+        {"file": "c.ogg", "tags": [], "path": None},
+    ]
+    result = applying.apply_album("Old", p, Slots())  # type: ignore[arg-type]
+    assert result["state"] == "applied", result
+    assert sorted(x.name for x in (tmp_path / "Old").iterdir()) == ["a.mp3", "c.ogg", "z.mp3"]
+    assert (tmp_path / "Old" / "a.mp3").read_bytes()[:4] == b"fLaC"  # b.flac's content
+
+
+def test_files_that_would_swap_names_are_refused(tmp_path: Path) -> None:
+    album(tmp_path)
+    before = snapshot(tmp_path)
+    p = params(tmp_path)
+    p["changes"] = [
+        {"file": "a.mp3", "tags": [], "path": {"from": "Old/a.mp3", "to": "Old/b.flac"}},
+        {"file": "b.flac", "tags": [], "path": {"from": "Old/b.flac", "to": "Old/a.mp3"}},
+    ]
+    result = applying.apply_album("Old", p, Slots())  # type: ignore[arg-type]
+    assert result == {
+        "state": "refused",
+        "reason": "The album’s files would swap names. Nothing was written.",
+    }
+    assert snapshot(tmp_path) == before
+
+
+def test_a_cover_from_the_archive_is_embedded_and_saved_then_undone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    album(tmp_path)
+    before = snapshot(tmp_path)
+    cover = png(600, 3)
+    monkeypatch.setattr(applying, "fetch_cover", lambda *_args: (cover, ""))
+    slots = Slots()
+    result = applying.apply_album(
+        "Old",
+        params(tmp_path, cover={"url": "x"}),
+        slots,  # type: ignore[arg-type]
+    )
+    assert result["state"] == "applied" and result["cover"] == "cover.png"
+    assert (tmp_path / "New" / "cover.png").read_bytes() == cover
+    for path in (tmp_path / "New").glob("*.*"):
+        if path.suffix != ".png":
+            assert MediaFile(str(path)).images[0].data == cover
+    records = sorted(slots.records.items(), reverse=True)
+    images: dict[str, bytes] = {}
+    for _, record in records:
+        images.update(record.get("images") or {})
+    done = [
+        {**r, "id": n, "detail": r["detail"], "head": r["head"], "tail": r["tail"]}
+        for n, r in records
+    ]
+    outcomes = applying.undo_records(done, images)
+    assert {o["outcome"] for o in outcomes} == {"undone"}
+    assert snapshot(tmp_path) == before
+
+
+def test_a_cover_every_file_carries_is_saved_to_the_folder(tmp_path: Path) -> None:
+    cover = png(500, 4)
+    album(tmp_path, cover=cover)
+    result = applying.apply_album("Old", params(tmp_path), Slots())  # type: ignore[arg-type]
+    assert result["cover"] == "cover.png"
+    assert (tmp_path / "New" / "cover.png").read_bytes() == cover
+    album(tmp_path / "again", cover=cover)
+    kept = applying.apply_album(
+        "Old",
+        params(tmp_path / "again", cover_file="folder.jpg"),
+        Slots(),  # type: ignore[arg-type]
+    )
+    assert kept["cover"] is None
+
+
+@pytest.mark.parametrize(
+    ("side", "other", "why"),
+    [
+        (1200, 1200, ""),
+        (499, 499, "is 499 × 499 pixels, smaller than 500"),
+        (1000, 900, "is 1000 × 900 pixels, not square"),
+        (1000, 960, ""),
+    ],
+)
+def test_the_cover_rules(side: int, other: int, why: str) -> None:
+    header = (
+        b"\x89PNG\r\n\x1a\n"
+        + b"\0\0\0\x0dIHDR"
+        + side.to_bytes(4, "big")
+        + other.to_bytes(4, "big")
+    )
+    assert applying.cover_rules(header + bytes(20)) == why
+
+
+def test_a_jpeg_s_size_is_read_from_its_frame_header() -> None:
+    jpeg = (
+        b"\xff\xd8"
+        + b"\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+        + b"\xff\xc0\x00\x11\x08\x04\xb0\x04\xb0\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01"
+    )
+    assert applying.dimensions(jpeg) == (1200, 1200)
+    assert applying.cover_rules(b"GIF89a") == "isn’t a JPEG or PNG image"

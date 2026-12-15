@@ -185,20 +185,36 @@ class Libraries:
 
     def all(self) -> list[dict[str, Any]]:
         rows = self.conn.execute(
-            "SELECT id, name, folder, mode, copy_to, players, created FROM libraries ORDER BY id"
+            "SELECT id, name, folder, mode, copy_to, players, created, template, id3"
+            " FROM libraries ORDER BY id"
         ).fetchall()
         return [self._shown(row) for row in rows]
 
     def get(self, library: int) -> dict[str, Any] | None:
         row = self.conn.execute(
-            "SELECT id, name, folder, mode, copy_to, players, created FROM libraries WHERE id = ?",
+            "SELECT id, name, folder, mode, copy_to, players, created, template, id3"
+            " FROM libraries WHERE id = ?",
             (library,),
         ).fetchone()
         return self._shown(row) if row else None
 
     def _shown(self, row: tuple[Any, ...]) -> dict[str, Any]:
         library = dict(
-            zip(("id", "name", "folder", "mode", "copy_to", "players", "created"), row, strict=True)
+            zip(
+                (
+                    "id",
+                    "name",
+                    "folder",
+                    "mode",
+                    "copy_to",
+                    "players",
+                    "created",
+                    "template",
+                    "id3",
+                ),
+                row,
+                strict=True,
+            )
         )
         library["players"] = json.loads(library["players"])
         albums, files, size = self.conn.execute(
@@ -279,6 +295,38 @@ class Libraries:
             ],
         )
         self.conn.execute("COMMIT")
+
+    def moved(
+        self, library: int, gone: str, folder: str, files: list[dict[str, Any]], cover: str | None
+    ) -> None:
+        """An album moved (applied, or put back by undo): its old folder leaves the
+        index, and its new one comes in as just read."""
+        self.conn.execute("BEGIN")
+        for old in {gone, folder}:
+            self.conn.execute(
+                "DELETE FROM files WHERE library_id = ? AND folder = ?", (library, old)
+            )
+            self.conn.execute(
+                "DELETE FROM folders WHERE library_id = ? AND folder = ?", (library, old)
+            )
+        self.conn.execute(
+            "INSERT INTO folders (library_id, folder, cover) VALUES (?, ?, ?)",
+            (library, folder, cover),
+        )
+        self.conn.execute("COMMIT")
+        self.keep(library, folder, files)
+
+    def landing(self, library: dict[str, Any]) -> dict[str, Any]:
+        """The library whose settings written files follow ([0023]): its own, or for a
+        clean copy built in another library's folder, that library's."""
+        if library["mode"] != "copy" or not library["copy_to"]:
+            return library
+        to = Path(library["copy_to"])
+        for other in self.all():
+            home = Path(other["folder"])
+            if other["id"] != library["id"] and (to == home or home in to.parents):
+                return other
+        return library
 
     def albums(self, library: int) -> list[dict[str, Any]]:
         """The index as the report's checks read it: every album (folder), its cover

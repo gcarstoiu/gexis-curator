@@ -37,6 +37,9 @@ KINDS: Mapping[str, str] = {
     # Phase 5: match an album; look up the release the user chose for it.
     "match": "gexis_curator.matching:match_album",
     "pick": "gexis_curator.matching:pick",
+    # Phase 6: write an album's chosen changes; put an album back from its undo record.
+    "apply": "gexis_curator.applying:apply_album",
+    "undo": "gexis_curator.applying:undo_album",
 }
 
 RUNNABLE = ("queued", "running")

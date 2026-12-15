@@ -43,6 +43,8 @@ extend-exclude = ["tools/sample", "tools/prototype"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
 ignore = ["S101"]
+# Messages people read use typographic apostrophes and signs, as the screens do.
+allowed-confusables = ["’", "×", "–"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S"]

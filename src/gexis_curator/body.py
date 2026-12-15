@@ -17,16 +17,19 @@ def _bad(detail: str, status: int = 400) -> web.HTTPException:
     )
 
 
-async def read_json(request: web.Request, shape: dict[str, type]) -> dict[str, Any]:
+async def read_json(
+    request: web.Request, shape: dict[str, type], optional: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    """The body, with every key of the shape but the optional ones."""
     if request.content_type != "application/json":
         raise _bad("send JSON", 415)
     try:
         data = await request.json()
     except ValueError:
         raise _bad("not valid JSON") from None
-    if not isinstance(data, dict) or set(data) != set(shape):
+    if not isinstance(data, dict) or not set(shape) - set(optional) <= set(data) <= set(shape):
         raise _bad("expected the keys " + ", ".join(sorted(shape)))
     for key, kind in shape.items():
-        if not isinstance(data[key], kind):
+        if key in data and not isinstance(data[key], kind):
             raise _bad(f"{key} must be a {kind.__name__}")
     return data

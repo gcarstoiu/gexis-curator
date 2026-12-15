@@ -1,0 +1,524 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Applying an album's proposal, and putting albums back, in a worker (Phase 6: M2, M3,
+M7, M8, M9; decisions 0004, 0006, 0018 and 0023).
+
+Before anything is written, the whole album is checked: its files are as they were
+when it was matched, each can be written safely, and no new name is taken. Then each
+change is handed to the service as an undo record first, and made second. If a change
+fails half way through an album, what was already changed is put back, so an album is
+applied whole or not at all.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import os
+import shutil
+import struct
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+from mediafile import Image, ImageType, MediaFile
+
+from . import matching, writing
+from .scan import read_file
+from .slots import SlotClient
+
+# The Cover Art Archive's front cover, at 1200 and else 500 pixels, the sizes it makes
+# (musicbrainz.org/doc/Cover_Art_Archive/API, read 15 December 2026).
+FRONT = "https://coverartarchive.org/release/{}/front-{}"
+SIZES = (1200, 500)
+# A cover is used when its shorter side is at least this many pixels and its sides
+# differ by no more than this share of the longer one.
+MIN_SIDE = 500
+SQUARE = 0.05
+
+
+class Refused(Exception):
+    """The album can't be applied as it stands; nothing was written."""
+
+
+def _same(a: Any, b: Any) -> bool:
+    def norm(value: Any) -> Any:
+        if value is None or value == "" or value == 0 or value == []:
+            return None
+        if isinstance(value, list | tuple):
+            return [str(v) for v in value]
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        return str(value)
+
+    return bool(norm(a) == norm(b))
+
+
+def _sha(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(writing.CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def dimensions(data: bytes) -> tuple[int, int] | None:
+    """A JPEG's or PNG's width and height, from its header."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR":
+        width, height = struct.unpack(">II", data[16:24])
+        return int(width), int(height)
+    if data[:2] != b"\xff\xd8":
+        return None
+    pos = 2
+    while pos + 9 <= len(data):
+        if data[pos] != 0xFF:
+            return None
+        marker = data[pos + 1]
+        if marker == 0xFF:
+            pos += 1
+            continue
+        if marker in (0x01, 0xD8) or 0xD0 <= marker <= 0xD7:
+            pos += 2
+            continue
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            height, width = struct.unpack(">HH", data[pos + 5 : pos + 9])
+            return int(width), int(height)
+        pos += 2 + int.from_bytes(data[pos + 2 : pos + 4], "big")
+    return None
+
+
+def cover_rules(data: bytes) -> str:
+    """Why a cover isn't used, or '' when it is."""
+    size = dimensions(data)
+    if size is None:
+        return "isn’t a JPEG or PNG image"
+    width, height = size
+    if min(width, height) < MIN_SIDE:
+        return f"is {width} × {height} pixels, smaller than {MIN_SIDE}"
+    if abs(width - height) > SQUARE * max(width, height):
+        return f"is {width} × {height} pixels, not square"
+    return ""
+
+
+def fetch_cover(release: str, slots: SlotClient, user_agent: str) -> tuple[bytes | None, str]:
+    """The release's front cover by the rules, or why there is none."""
+    matching.setup(slots, user_agent)  # every request waits its turn and names the curator
+    session = matching._session()
+    for size in SIZES:
+        response = session.get(FRONT.format(release, size), timeout=60)
+        if response.status_code == 404:
+            continue
+        if response.status_code != 200:
+            raise matching.Failed(f"The Cover Art Archive answered HTTP {response.status_code}")
+        why = cover_rules(response.content)
+        if why:
+            return None, f"The Cover Art Archive’s cover {why}; the files keep what they have."
+        return response.content, ""
+    return None, "The Cover Art Archive has no front cover for this release."
+
+
+def cover_name(data: bytes) -> str:
+    return "cover.png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "cover.jpg"
+
+
+class Album:
+    """One album's changes, each kept as an undo record before it is made."""
+
+    def __init__(self, subject: str, params: Mapping[str, Any], slots: SlotClient) -> None:
+        self.slots = slots
+        self.base = {"job": params["job"], "library": params["library"], "folder": subject}
+        self.sent: set[str] = set()
+        self.done: list[dict[str, Any]] = []  # newest last
+        self.images: dict[str, bytes] = {}
+
+    def keep(
+        self,
+        action: str,
+        before: Path | None,
+        after: Path | None,
+        detail: dict[str, Any],
+        packed: writing.Packed | None = None,
+        pieces: Mapping[str, bytes] | None = None,
+    ) -> dict[str, Any]:
+        pieces = dict(pieces or {})
+        self.images.update(pieces)
+        record = {
+            **self.base,
+            "action": action,
+            "path_before": str(before) if before else None,
+            "path_after": str(after) if after else None,
+            "detail": detail | ({"cuts": packed.cuts} if packed else {}),
+            "head": packed.head if packed else None,
+            "tail": packed.tail if packed else None,
+            "pages": packed.pages if packed else None,
+            "uses": sorted(pieces),
+            "images": {k: v for k, v in pieces.items() if k not in self.sent},
+        }
+        record["id"] = self.slots.call("undo.keep", record)
+        self.sent.update(pieces)
+        record.update(state="kept", images=None)
+        self.done.append(record)
+        return record
+
+    def written(self, record: dict[str, Any], after: Path, detail: dict[str, Any]) -> None:
+        self.slots.call(
+            "undo.written", {"id": record["id"], "path_after": str(after), "detail": detail}
+        )
+        record.update(state="written", path_after=str(after))
+        record["detail"] = record["detail"] | detail
+
+
+def _plan(
+    root: Path, target: Path, subject: str, changes: list[dict[str, Any]], copy: bool
+) -> list[dict[str, Any]]:
+    """Each file's source, new place and tag changes, in an order where no file is
+    moved onto a name another file still holds."""
+    here = root / subject
+    plan = []
+    for change in changes:
+        source = here / change["file"]
+        if not source.is_file():
+            raise Refused(f"{change['file']} is gone since the album was matched. Match it again.")
+        if change["path"]:
+            dest = target / change["path"]["to"]
+        else:
+            dest = target / subject / change["file"] if copy else source
+        plan.append({"source": source, "dest": dest, "tags": change["tags"]})
+    dests = [p["dest"] for p in plan]
+    if len(set(dests)) != len(dests):
+        raise Refused("Two files would get the same name. Nothing was written.")
+    if not copy and len({d.parent for d in dests}) > 1:
+        raise Refused("The naming template puts the album’s files in several folders.")
+    taken = {p["source"] for p in plan}
+    for p in plan:
+        if p["dest"] != p["source"] and p["dest"] not in taken and os.path.lexists(p["dest"]):
+            raise Refused(
+                f"{p['dest'].name} is already in {p['dest'].parent}. Nothing was written."
+            )
+    ordered, pending = [], list(plan)
+    while pending:
+        ready = [p for p in pending if p["dest"] == p["source"] or p["dest"] not in taken]
+        if not ready:
+            raise Refused("The album’s files would swap names. Nothing was written.")
+        for p in ready:
+            ordered.append(p)
+            pending.remove(p)
+            taken.discard(p["source"])
+            taken.add(p["dest"])
+    return ordered
+
+
+def _check(plan: list[dict[str, Any]], copy: bool) -> None:
+    """Every file is as it was when matched, and can be written safely."""
+    for p in plan:
+        if p["tags"]:
+            media = MediaFile(str(p["source"]))
+            for tag in p["tags"]:
+                if not _same(getattr(media, tag["field"], None), tag["from"]):
+                    raise Refused(
+                        f"{p['source'].name} changed since the album was matched. Match it again."
+                    )
+        if p["tags"] or copy:
+            try:
+                writing.layout(p["source"])
+            except writing.Unsupported as error:
+                raise Refused(f"{p['source'].name} can’t be written safely: {error}.") from error
+
+
+def _edit(tags: list[dict[str, Any]], cover: bytes | None, v23: bool) -> Callable[[Path], None]:
+    def edit(copy: Path) -> None:
+        media = MediaFile(str(copy), id3v23=v23)
+        for tag in tags:
+            if tag["to"] is None:
+                delattr(media, tag["field"])
+            else:
+                setattr(media, tag["field"], tag["to"])
+        if cover is not None:
+            others = [i for i in media.images or [] if i.type != ImageType.front]
+            media.images = [Image(cover, type=ImageType.front), *others]
+        media.save()
+
+    return edit
+
+
+def _embedded(plan: list[dict[str, Any]]) -> bytes | None:
+    """The cover every file carries, to save in the folder, if every file has one."""
+    found = None
+    for p in plan:
+        images = MediaFile(str(p["source"])).images or []
+        if not images:
+            return None
+        if found is None:
+            front = [i for i in images if i.type == ImageType.front]
+            found = (front or images)[0].data
+    return found
+
+
+def _audio(folder: Path) -> list[dict[str, Any]]:
+    return [
+        read_file(folder / name)
+        for name in sorted(os.listdir(folder))
+        if not name.startswith(".")
+        and Path(name).suffix.lower() in matching.AUDIO
+        and (folder / name).is_file()
+    ]
+
+
+def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """An apply unit: write one album's chosen changes, in place or as a clean copy."""
+    if params.get("gone"):
+        return {"state": "refused", "reason": "The album is no longer in the preview."}
+    root, target = Path(params["root"]), Path(params["target"])
+    copy = params["mode"] == "copy"
+    here = root / subject
+    try:
+        plan = _plan(root, target, subject, params["changes"], copy)
+        _check(plan, copy)
+    except Refused as error:
+        return {"state": "refused", "reason": str(error)}
+    cover, note = (None, "")
+    if params.get("cover"):
+        cover, note = fetch_cover(params["release"], slots, params["user_agent"])
+    keep_cover = None if cover else _embedded(plan)
+    album = Album(subject, params, slots)
+    try:
+        counts = _write(album, plan, cover, bool(params.get("id3v23")), copy)
+        new = plan[0]["dest"].parent if plan else here
+        if new != here:
+            counts["moved"] = _extras(album, here, new, copy)
+        saved = cover or keep_cover
+        name = None
+        if saved and not (keep_cover and params.get("cover_file")):
+            name = _cover_file(album, new / cover_name(saved), saved)
+        if not copy:
+            _tidy(album, here, root)
+    except Exception as error:
+        results = undo_records(list(reversed(album.done)), album.images)
+        left = [r for r in results if r["outcome"] != "undone"]
+        why = (
+            str(error) if isinstance(error, matching.Failed) else f"{type(error).__name__}: {error}"
+        )
+        put_back = (
+            "what was written was put back" if not left else "some files couldn’t be put back"
+        )
+        return {"state": "failed", "reason": f"{why} ({put_back})", "results": results}
+    out: dict[str, Any] = {
+        "state": "applied",
+        "from": subject,
+        "to": new.relative_to(target).as_posix() if new != target else "",
+        "cover": name,
+        "cover_note": note,
+        **counts,
+    }
+    if not copy:
+        out["files"] = _audio(new)
+        out["names"] = sorted(os.listdir(new))
+    return out
+
+
+def _write(
+    album: Album, plan: list[dict[str, Any]], cover: bytes | None, v23: bool, copy: bool
+) -> dict[str, int]:
+    written = renamed = 0
+    for p in plan:
+        source, dest, tags = p["source"], p["dest"], p["tags"]
+        if copy:
+            before = writing.examine(source)
+            for folder in [f for f in reversed(dest.parents) if not f.exists()]:
+                made = album.keep("folder", None, folder, {"made": True})
+                folder.mkdir()
+                album.written(made, folder, {})
+            record = album.keep("copy", None, dest, {"digest": before.digest})
+            after = writing.write_copy(source, dest, _edit(tags, cover, v23), before)
+            album.written(record, dest, {"sha_after": after.sha256})
+            written += 1
+            continue
+        if tags or cover is not None:
+            before = writing.examine(source)
+            head, tail = writing.envelope(source, before.layout)
+            images = [i.data for i in MediaFile(str(source)).images or []]
+            packed, pieces = writing.pack(head, tail, images, before.layout.ogg)
+            detail = {"digest": before.digest, "sha_before": before.sha256, "to": str(dest)}
+            record = album.keep("tags", source, None, detail, packed, pieces)
+            after = writing.write_copy(source, source, _edit(tags, cover, v23), before)
+            album.written(record, source, {"sha_after": after.sha256})
+            written += 1
+            if dest != source:
+                _rename(album, record, source, dest)
+                renamed += 1
+        elif dest != source:
+            record = album.keep("move", source, dest, {})
+            _rename(album, record, source, dest)
+            renamed += 1
+    return {"written": written, "renamed": renamed}
+
+
+def _rename(album: Album, record: dict[str, Any], source: Path, dest: Path) -> None:
+    folders = [f for f in reversed(dest.parents) if not f.exists()]
+    made = [album.keep("folder", None, folder, {"made": True}) for folder in folders]
+    writing.move(source, dest)
+    for folder_record, folder in zip(made, folders, strict=True):
+        album.written(folder_record, folder, {})
+    album.written(record, dest, {})
+
+
+def _extras(album: Album, here: Path, new: Path, copy: bool) -> int:
+    """What else the album's folder holds goes with it: covers, booklets, files beets
+    didn't match. In a copy, files only; in place, folders too."""
+    count = 0
+    for name in sorted(os.listdir(here)):
+        source, dest = here / name, new / name
+        if name.endswith(".curator-new") or os.path.lexists(dest) or source.is_symlink():
+            continue
+        if copy:
+            if not source.is_file():
+                continue
+            record = album.keep("copy", None, dest, {})
+            shutil.copyfile(source, dest)
+            writing.same_owner(source, dest)
+            album.written(record, dest, {"sha_after": _sha(dest)})
+        else:
+            record = album.keep("move", source, dest, {})
+            writing.move(source, dest)
+            album.written(record, dest, {})
+        count += 1
+    return count
+
+
+def _cover_file(album: Album, path: Path, data: bytes) -> str | None:
+    """Save the cover in the album's folder; an older file of that name is kept for undo."""
+    digest = hashlib.sha256(data).hexdigest()
+    old = None
+    if path.exists():
+        current = path.read_bytes()
+        if current == data:
+            return path.name
+        old = hashlib.sha256(current).hexdigest()
+        record = album.keep("cover", path, path, {"replaced": old}, pieces={old: current})
+    else:
+        record = album.keep("cover", None, path, {})
+    temp = path.with_name(f".{path.name}.curator-new")
+    with temp.open("wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(temp, path)
+    album.written(record, path, {"sha_after": digest})
+    return path.name
+
+
+def _tidy(album: Album, here: Path, root: Path) -> None:
+    """Remove the album's old folder once empty, and its parents up to the library's
+    own folder, which is never removed."""
+    folder = here
+    while (
+        folder != root and root in folder.parents and folder.is_dir() and not any(folder.iterdir())
+    ):
+        album.keep("folder", folder, None, {"made": False})
+        folder.rmdir()
+        album.written(album.done[-1], folder, {})
+        folder = folder.parent
+
+
+def undo_records(
+    records: list[dict[str, Any]], images: Mapping[str, bytes]
+) -> list[dict[str, Any]]:
+    """Put back what records say was changed, newest first. Folders the change made go
+    once they are empty."""
+    results: list[dict[str, Any]] = []
+    made: list[Path] = []
+    for record in records:
+        try:
+            outcome, note = _undo(record, images, made)
+        except Exception as error:
+            outcome, note = "left", f"{type(error).__name__}: {error}"
+        results.append({"id": record["id"], "outcome": outcome, "note": note})
+    for folder in sorted(made, key=lambda f: len(f.parts), reverse=True):
+        with contextlib.suppress(OSError):
+            folder.rmdir()
+    return results
+
+
+def _undo(record: dict[str, Any], images: Mapping[str, bytes], made: list[Path]) -> tuple[str, str]:
+    action, detail, state = record["action"], record["detail"], record["state"]
+    before = Path(record["path_before"]) if record["path_before"] else None
+    after = Path(record["path_after"]) if record["path_after"] else None
+    if action == "folder":
+        if detail.get("made") and after:
+            made.append(after)
+        elif before and not before.exists():
+            before.mkdir(parents=True)
+        return "undone", ""
+    if action == "tags" and before:
+        return _undo_tags(record, before, after, images)
+    if action == "copy" and after:
+        if not after.exists():
+            return "undone", ""
+        sha = detail.get("sha_after")
+        ours = _sha(after) == sha if sha else writing.examine(after).digest == detail.get("digest")
+        if not ours:
+            return "left", f"{after.name} changed since it was written, so it was left as it is."
+        after.unlink()
+        return "undone", ""
+    if action == "move" and before and after:
+        if after.exists() and not os.path.lexists(before):
+            writing.move(after, before)
+            return "undone", ""
+        if os.path.lexists(before) and not after.exists():
+            return "undone", ""
+        return "left", f"{before.name} couldn’t go back: another file has its old name."
+    if action == "cover" and after:
+        if after.exists() and state == "written" and _sha(after) != detail.get("sha_after"):
+            return "left", f"{after.name} changed since it was saved, so it was left as it is."
+        if detail.get("replaced"):
+            temp = after.with_name(f".{after.name}.curator-new")
+            temp.write_bytes(images[detail["replaced"]])
+            os.replace(temp, after)
+        elif after.exists():
+            after.unlink()
+        return "undone", ""
+    return "left", f"An undo record of an unknown kind ({action})."
+
+
+def _undo_tags(
+    record: dict[str, Any], before: Path, after: Path | None, images: Mapping[str, bytes]
+) -> tuple[str, str]:
+    detail = record["detail"]
+    planned = Path(detail["to"]) if detail.get("to") else None
+    current = None
+    for place in (after, planned, before):
+        if place and place.exists():
+            current = place
+            break
+    if current is None:
+        return "left", f"{before.name} is gone, so its tags couldn’t be put back."
+    whole = _sha(current)
+    if whole == detail["sha_before"]:
+        if current != before:
+            writing.move(current, before)
+        return "undone", ""
+    if record["state"] == "written" and whole not in (detail.get("sha_after"), None):
+        return "left", f"{current.name} changed since it was written, so it was left as it is."
+    if current != before:
+        if os.path.lexists(before):
+            return "left", f"{before.name} couldn’t go back: another file has its old name."
+        writing.move(current, before)
+    packed = writing.Packed(
+        record["head"] or b"",
+        record["tail"] or b"",
+        record["pages"] or b"",
+        [(str(c[0]), int(c[1]), int(c[2]), str(c[3])) for c in detail.get("cuts", [])],
+    )
+    head, tail = writing.unpack(packed, images)
+    writing.rebuild(before, head, tail, detail["digest"])
+    return "undone", ""
+
+
+def undo_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """An undo unit: put one album back as its records say, and read it again."""
+    results = undo_records(params["records"], params["images"])
+    out: dict[str, Any] = {"results": results}
+    if params.get("root"):
+        folder = Path(params["root"]) / subject
+        out["files"] = _audio(folder) if folder.is_dir() else []
+        out["names"] = sorted(os.listdir(folder)) if folder.is_dir() else []
+    return out
