@@ -15,14 +15,14 @@ def jobs_with(tmp_path: Path, total: int, finished: list[str]) -> tuple[Jobs, in
     job = jobs.add("1", "match", [f"album {i}" for i in range(total)])
     for seq, when in enumerate(finished):
         jobs.unit_finished(job, seq, "done", {"state": "sure"})
-        jobs.conn.execute("UPDATE units SET finished = ? WHERE job_id = ? AND seq = ?", (when, job, seq))
+        jobs.conn.execute(
+            "UPDATE units SET finished = ? WHERE job_id = ? AND seq = ?", (when, job, seq)
+        )
     return jobs, job
 
 
 def test_requests_left_follow_the_job_s_own_average(tmp_path: Path) -> None:
-    jobs, job = jobs_with(
-        tmp_path, 10, ["2026-12-15T22:00:00+00:00", "2026-12-15T22:00:12+00:00"]
-    )
+    jobs, job = jobs_with(tmp_path, 10, ["2026-12-15T22:00:00+00:00", "2026-12-15T22:00:12+00:00"])
     jobs.count_requests(job, {"musicbrainz.org": 7, "coverartarchive.org": 1})
     jobs.count_requests(job, {"musicbrainz.org": 5, "ia800.us.archive.org": 1})
     limiter = Limiter({"musicbrainz.org": 2.0, "coverartarchive.org": 1.0})

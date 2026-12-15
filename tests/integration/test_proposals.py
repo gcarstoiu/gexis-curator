@@ -149,6 +149,4 @@ async def test_a_later_match_takes_only_what_changed_and_what_was_skipped(
     assert sorted(u["subject"] for u in units) == ["Busy", "Hard", "Same"]
     await idle(client)
     nothing_new = (await (await client.post("/api/libraries/1/match", json={})).json())["job"]
-    assert sorted(u["subject"] for u in client.app[JOBS_KEY].results(nothing_new["id"])) == [
-        "Busy"
-    ]
+    assert sorted(u["subject"] for u in client.app[JOBS_KEY].results(nothing_new["id"])) == ["Busy"]
