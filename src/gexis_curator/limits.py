@@ -34,8 +34,9 @@ INTERVALS: Mapping[str, float] = {
 }
 # Any other host, including each archive.org image host.
 DEFAULT_INTERVAL = 1.0
-# A host that keeps refusing is never asked more often than this.
-MAX_INTERVAL = 120.0
+# A host that keeps refusing is still asked every 30 seconds, as the approved design says
+# of MusicBrainz when busy, and as Phase 0 resent (Finding 004).
+MAX_INTERVAL = 30.0
 REFUSALS = frozenset({429, 503})
 
 

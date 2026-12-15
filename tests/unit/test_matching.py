@@ -1,0 +1,253 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The curator's side of matching, with beets' objects but no outside service."""
+
+import json
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from gexis_curator import matching
+from gexis_curator.outside import USER_AGENT
+
+
+class Slots:
+    """Records the turns asked for and the answers reported, as the service would see them."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+        self.answered: list[tuple[str, int, float | None]] = []
+
+    def slot(self, host: str, *, urgent: bool = False) -> None:
+        self.asked.append(host)
+
+    def answered_(self, host: str, status: int, wait: float | None = None) -> None:
+        self.answered.append((host, status, wait))
+
+
+@pytest.fixture
+def server() -> Iterator[tuple[str, list[dict[str, Any]], dict[str, Any]]]:
+    seen: list[dict[str, Any]] = []
+    reply: dict[str, Any] = {"status": 200, "body": "{}", "headers": {}}
+
+    class Handler(BaseHTTPRequestHandler):
+        def _answer(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            seen.append(
+                {
+                    "path": self.path,
+                    "headers": dict(self.headers),
+                    "body": self.rfile.read(length).decode(),
+                }
+            )
+            self.send_response(reply["status"])
+            for key, value in reply["headers"].items():
+                self.send_header(key, value)
+            self.end_headers()
+            self.wfile.write(reply["body"].encode())
+
+        do_GET = do_POST = _answer
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    httpd = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{httpd.server_port}", seen, reply
+    httpd.shutdown()
+
+
+@pytest.fixture
+def hooked() -> Iterator[Slots]:
+    import urllib3.connectionpool
+
+    pool = urllib3.connectionpool.HTTPConnectionPool
+    original = pool._make_request
+    slots = Slots()
+    shim: Any = type("S", (), {"slot": slots.slot, "answered": slots.answered_})()
+    matching.install_hook(shim, USER_AGENT)
+    yield slots
+    pool._make_request = original  # type: ignore[method-assign]
+
+
+def test_every_request_waits_its_turn_and_names_the_curator(
+    hooked: Slots, server: tuple[str, list[dict[str, Any]], dict[str, Any]]
+) -> None:
+    import requests
+
+    url, seen, reply = server
+    reply.update(status=503, headers={"Retry-After": "7"})
+    assert (
+        requests.get(url + "/x", headers={"User-Agent": "beets/2.15.0"}, timeout=5).status_code
+        == 503
+    )
+    assert seen[0]["headers"]["User-Agent"] == USER_AGENT
+    assert hooked.asked == ["127.0.0.1"]
+    assert hooked.answered == [("127.0.0.1", 503, 7.0)]
+
+
+def test_identify_sends_keys_in_headers_and_keeps_the_best_result(
+    hooked: Slots,
+    server: tuple[str, list[dict[str, Any]], dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url, seen, reply = server
+    monkeypatch.setattr(matching, "fingerprint", lambda path: (180, "AQAAfingerprint"))
+    reply["body"] = json.dumps(
+        {
+            "status": "ok",
+            "results": [
+                {"score": 0.4, "recordings": [{"id": "weak"}]},
+                {"score": 0.93, "recordings": [{"id": "rec-1"}, {"id": "rec-2"}]},
+            ],
+        }
+    )
+    assert matching.identify(Path("a.mp3"), "APPKEY9", "USERKEY9", url + "/v2/lookup") == [
+        "rec-1",
+        "rec-2",
+    ]
+    request = seen[0]
+    assert (request["headers"]["Acoustid-App-Key"], request["headers"]["Acoustid-User-Key"]) == (
+        "APPKEY9",
+        "USERKEY9",
+    )
+    assert "KEY9" not in request["path"] + request["body"]
+    assert "fingerprint=AQAAfingerprint" in request["body"]
+    reply["body"] = json.dumps(
+        {"status": "ok", "results": [{"score": 0.3, "recordings": [{"id": "x"}]}]}
+    )
+    assert matching.identify(Path("a.mp3"), "A", "U", url + "/v2/lookup") == []
+    reply.update(status=429, body=json.dumps({"status": "error", "error": {"code": 14}}))
+    with pytest.raises(matching.Failed, match="error code 14"):
+        matching.identify(Path("a.mp3"), "A", "U", url + "/v2/lookup")
+
+
+def test_front_cover(
+    hooked: Slots, server: tuple[str, list[dict[str, Any]], dict[str, Any]]
+) -> None:
+    url, _seen, reply = server
+    reply["body"] = json.dumps(
+        {
+            "images": [
+                {"front": False, "image": "back.jpg"},
+                {
+                    "front": True,
+                    "image": "https://ia/front.jpg",
+                    "thumbnails": {"250": "https://ia/front-250.jpg"},
+                },
+            ]
+        }
+    )
+    assert matching.front_cover("r1", url + "/release/{}") == {
+        "url": "https://ia/front.jpg",
+        "thumbnail": "https://ia/front-250.jpg",
+    }
+    reply.update(status=404, body="")
+    assert matching.front_cover("r1", url + "/release/{}") is None
+    reply.update(status=503)
+    with pytest.raises(matching.Failed):
+        matching.front_cover("r1", url + "/release/{}")
+
+
+def candidate(distance: float, files: int, agree: int) -> dict[str, Any]:
+    return {"distance": distance, "acoustid": {"files": files, "agree": agree}}
+
+
+def test_sure_needs_the_threshold_and_acoustid_on_every_file_it_knows() -> None:
+    assert matching.sure(candidate(0.0013, 10, 10), 0.04)
+    assert matching.sure(candidate(0.04, 0, 0), 0.04)  # no recordings: distance decides
+    assert not matching.sure(candidate(0.041, 10, 10), 0.04)
+    assert not matching.sure(candidate(0.01, 10, 9), 0.04)
+
+
+def test_the_naming_template() -> None:
+    template = "%albumartist%/%year% - %album%/%track% %title%"
+    fields = {
+        "albumartist": "AC/DC",
+        "year": 2009,
+        "album": "Galaxy: Sleep?",
+        "track": 3,
+        "title": "Star",
+    }
+    assert matching.path_for(template, fields, ".mp3") == "AC_DC/2009 - Galaxy_ Sleep_/03 Star.mp3"
+    assert matching.path_for(template, {"title": "x"}, ".flac") == "Unknown/Unknown/x.flac"
+    assert (
+        matching.path_for(template, {"albumartist": "Blink-182", "album": "A"}, ".mp3")
+        == "Blink-182/A/Unknown.mp3"
+    )
+    assert matching.path_for("%albumartist%/%title%", {}, ".ogg") == "Unknown/Unknown.ogg"
+
+
+def _match(tmp_path: Path) -> Any:
+    import os
+
+    os.environ["BEETSDIR"] = str(tmp_path / "beets")
+    from beets.autotag.distance import Distance
+    from beets.autotag.hooks import AlbumInfo, TrackInfo
+    from beets.autotag.match import AlbumMatch
+    from beets.library import Item
+
+    tracks = [
+        TrackInfo(title="Star", track_id="rec-1", index=1, length=200.0, artist="AAGSF"),
+        TrackInfo(title="Moon", track_id="rec-2", index=2, length=210.0, artist="AAGSF"),
+    ]
+    info = AlbumInfo(
+        tracks=tracks,
+        album="Galaxy Sleep",
+        album_id="rel-1",
+        artist="AAGSF",
+        year=2009,
+        releasegroup_id="rg-1",
+        country="DE",
+        label="Netlabel",
+    )
+    items = [
+        Item(
+            path=str(tmp_path / "01 tmp.mp3").encode(),
+            title="tmp",
+            track=1,
+            album="Galaxy Sleep",
+            artist="AAGSF",
+        ),
+        Item(
+            path=str(tmp_path / "02 Moon.mp3").encode(),
+            title="Moon",
+            track=2,
+            album="Galaxy Sleep",
+            artist="AAGSF",
+        ),
+    ]
+    distance = Distance()
+    distance.add("tracks", 0.1)
+    return AlbumMatch(distance, info, dict(zip(items, tracks, strict=True)), [], [])
+
+
+def test_describe_shows_why_and_whether_acoustid_agrees(tmp_path: Path) -> None:
+    shown = matching.describe(_match(tmp_path), {"01 tmp.mp3": ["rec-1"], "02 Moon.mp3": ["rec-9"]})
+    assert (shown["release"], shown["title"], shown["year"], shown["tracks"]) == (
+        "rel-1",
+        "Galaxy Sleep",
+        2009,
+        2,
+    )
+    assert shown["acoustid"] == {"files": 2, "agree": 1}
+    assert [(f["file"], f["track"], f["agrees"]) for f in shown["files"]] == [
+        ("01 tmp.mp3", 1, True),
+        ("02 Moon.mp3", 2, False),
+    ]
+    assert shown["penalties"] and shown["distance"] > 0
+
+
+def test_changes_are_worked_out_in_memory(tmp_path: Path) -> None:
+    found = matching.changes(
+        _match(tmp_path), "%albumartist%/%year% - %album%/%track% %title%", "In"
+    )
+    first = found[0]
+    assert first["file"] == "01 tmp.mp3"
+    assert {"field": "title", "from": "tmp", "to": "Star"} in first["tags"]
+    assert {"field": "mb_albumid", "from": None, "to": "rel-1"} in first["tags"]
+    assert first["path"] == {"from": "In/01 tmp.mp3", "to": "AAGSF/2009 - Galaxy Sleep/01 Star.mp3"}
+    assert not (tmp_path / "01 tmp.mp3").exists()  # nothing was written anywhere

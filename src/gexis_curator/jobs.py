@@ -34,6 +34,9 @@ KINDS: Mapping[str, str] = {
     # Phase 4: read a folder's new or changed files; then run the health report's checks.
     "scan": "gexis_curator.scan:read_folder",
     "report": "gexis_curator.checks:report",
+    # Phase 5: match an album; look up the release the user chose for it.
+    "match": "gexis_curator.matching:match_album",
+    "pick": "gexis_curator.matching:pick",
 }
 
 RUNNABLE = ("queued", "running")
@@ -164,11 +167,13 @@ class Jobs:
 class Worker:
     """One library's worker process."""
 
-    def __init__(self, kinds: Mapping[str, str], slots: SlotServer) -> None:
+    def __init__(self, kinds: Mapping[str, str], slots: SlotServer, urgent: bool = False) -> None:
         context = multiprocessing.get_context("spawn")
         self.conn, child = context.Pipe()
         self.process = context.Process(
-            target=worker.main, args=(dict(kinds), child, slots.address, slots.authkey), daemon=True
+            target=worker.main,
+            args=(dict(kinds), child, slots.address, slots.authkey, urgent),
+            daemon=True,
         )
         self.process.start()
         child.close()
@@ -262,7 +267,10 @@ class Scheduler:
             if hooks.prepare:
                 params.update(hooks.prepare(job, subject))
             if library not in self.workers:
-                self.workers[library] = Worker(self.kinds, self.slots)
+                # A library's second worker ('<id>:you') does what the user waits for.
+                self.workers[library] = Worker(
+                    self.kinds, self.slots, urgent=library.endswith(":you")
+                )
             outcome, detail = await self.workers[library].run(job["kind"], subject, params)
             if outcome == "failed":
                 log.warning("Job %d, unit %d failed: %s", number, seq, detail)

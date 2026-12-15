@@ -10,7 +10,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import __version__, access, acoustid, jobs, keys, library, limits, plugins
+from . import __version__, access, acoustid, jobs, keys, library, limits, plugins, proposals
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .breach import seen_in_breach
 from .config import Config
@@ -28,6 +28,7 @@ from .library import (
 from .limits import Limiter
 from .outside import CLIENT_KEY, new_client
 from .plugins import PLUGINS_KEY, PluginService, PluginStore
+from .proposals import MATCH_KEY, MatchService, Proposals, match_hooks, pick_hooks
 from .slots import SlotServer
 
 CONFIG_KEY = web.AppKey("config", Config)
@@ -138,7 +139,15 @@ def create_app(
         )
     )
     app[SERVICE_KEY] = LibraryService(libraries, app[JOBS_KEY], folders)
-    hooks = {"scan": scan_hooks(libraries), "report": report_hooks(libraries, app[PLUGINS_KEY])}
+    app[MATCH_KEY] = MatchService(
+        Proposals(conn), libraries, app[JOBS_KEY], app[KEYS_KEY], app[PLUGINS_KEY]
+    )
+    hooks = {
+        "scan": scan_hooks(libraries),
+        "report": report_hooks(libraries, app[PLUGINS_KEY]),
+        "match": match_hooks(app[MATCH_KEY]),
+        "pick": pick_hooks(app[MATCH_KEY]),
+    }
 
     async def close_database(_app: web.Application) -> None:
         conn.close()
@@ -153,6 +162,7 @@ def create_app(
     jobs.add_routes(app)
     plugins.add_routes(app)
     library.add_routes(app)
+    proposals.add_routes(app)
     app.router.add_route("*", "/api/{tail:.*}", api_not_found)
     assets = config.ui_dir / "assets"
     if assets.is_dir():

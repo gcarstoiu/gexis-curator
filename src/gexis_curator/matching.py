@@ -1,0 +1,404 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Matching an album, in a library's worker (Phase 5; docs/ARCHITECTURE.md, section 1;
+Finding 004).
+
+beets finds and ranks the candidates (its tag_album). The curator decides
+which are sure: the top candidate's distance is within the threshold (0.04,
+decision 0007) and AcoustID agrees with it on every file it has a recording
+for. Finding 004 found every album so chosen right on the test sample. Every
+other album waits for review. Nothing is written to any file: the proposed
+changes are worked out on beets' in-memory items.
+
+Every request beets or the curator sends from here passes one hook, below
+beets' threads, that names the curator in its User-Agent and asks the service
+for a turn for its host.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import tempfile
+import threading
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from .limits import retry_after
+from .slots import SlotClient
+
+# The fields the curator proposes, by beets' names.
+FIELDS = (
+    "title",
+    "artist",
+    "album",
+    "albumartist",
+    "track",
+    "tracktotal",
+    "disc",
+    "disctotal",
+    "year",
+    "label",
+    "country",
+    "mb_trackid",
+    "mb_albumid",
+    "mb_releasegroupid",
+    "mb_artistid",
+    "mb_albumartistid",
+)
+AUDIO = frozenset(
+    {
+        ".mp3",
+        ".flac",
+        ".ogg",
+        ".oga",
+        ".opus",
+        ".m4a",
+        ".mp4",
+        ".aac",
+        ".wav",
+        ".aif",
+        ".aiff",
+        ".wma",
+        ".ape",
+        ".wv",
+        ".mpc",
+        ".dsf",
+    }
+)
+LOOKUP = "https://api.acoustid.org/v2/lookup"
+COVERS = "https://coverartarchive.org/release/{}"
+# beets' chroma plugin keeps AcoustID's best result only from this score (beetsplug/chroma.py).
+MIN_SCORE = 0.5
+_lock = threading.Lock()
+_ready: dict[str, Any] = {}
+
+
+class Failed(RuntimeError):
+    """An outside service didn't answer; the album is tried again in a later pass."""
+
+
+def setup(slots: SlotClient, user_agent: str) -> None:
+    """Once per worker: beets with only its MusicBrainz source, failures raised rather
+    than candidates silently dropped (Finding 004), and the request hook."""
+    with _lock:
+        if _ready:
+            return
+        os.environ.setdefault("BEETSDIR", tempfile.mkdtemp(prefix="curator-beets-"))
+        from beets import config, plugins
+
+        config["plugins"] = ["musicbrainz"]
+        config["raise_on_error"] = True
+        plugins.load_plugins()
+        install_hook(slots, user_agent)
+        _ready["beets"] = True
+
+
+def install_hook(slots: SlotClient, user_agent: str) -> None:
+    """Every request urllib3 sends from this worker waits its turn for its host, and
+    names the curator; its answer is reported to the limiter."""
+    import urllib3.connectionpool
+
+    pool = urllib3.connectionpool.HTTPConnectionPool
+    original = pool._make_request
+
+    def _make_request(
+        self: Any, conn: Any, method: str, url: str, *args: Any, headers: Any = None, **kwargs: Any
+    ) -> Any:
+        host = str(self.host)
+        slots.slot(host)
+        headers = dict(headers or {})
+        headers["User-Agent"] = user_agent
+        status, wait = 0, None
+        try:
+            response = original(self, conn, method, url, *args, headers=headers, **kwargs)  # type: ignore[misc]
+            status = int(response.status)
+            wait = retry_after(response.headers.get("Retry-After"))
+            return response
+        finally:
+            slots.answered(host, status, wait)
+
+    pool._make_request = _make_request  # type: ignore[method-assign]
+
+
+def _session() -> Any:
+    import requests
+
+    return requests.Session()
+
+
+def fingerprint(path: Path) -> tuple[int, str] | None:
+    """Chromaprint's fingerprint and the length it measured, from fpcalc."""
+    try:
+        # fpcalc from Chromaprint, on the path; the file is the only input.
+        done = subprocess.run(  # noqa: S603
+            ["fpcalc", "-json", "-length", "120", str(path)],  # noqa: S607
+            capture_output=True,
+            timeout=120,
+            check=False,
+            text=True,
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return None
+    if done.returncode != 0:
+        return None
+    import json
+
+    data = json.loads(done.stdout)
+    return int(data["duration"]), str(data["fingerprint"])
+
+
+def identify(path: Path, app_key: str, user_key: str, url: str = LOOKUP) -> list[str]:
+    """AcoustID's recordings for a file: those of its best result, if that scores at least
+    0.5, as beets' chroma plugin keeps them. Keys go in headers, never the URL."""
+    measured = fingerprint(path)
+    if measured is None:
+        return []
+    duration, print_ = measured
+    response = _session().post(
+        url,
+        data={"format": "json", "meta": "recordings", "duration": duration, "fingerprint": print_},
+        headers={"Acoustid-App-Key": app_key, "Acoustid-User-Key": user_key},
+        timeout=30,
+    )
+    try:
+        answer = response.json()
+    except ValueError:
+        answer = {}
+    if response.status_code != 200 or answer.get("status") != "ok":
+        code = (answer.get("error") or {}).get("code") if isinstance(answer, dict) else None
+        raise Failed(f"AcoustID answered HTTP {response.status_code}, error code {code}")
+    results = sorted(answer.get("results") or [], key=lambda r: r.get("score", 0), reverse=True)
+    best = results[0] if results else None
+    if not best or best.get("score", 0) < MIN_SCORE:
+        return []
+    return [r["id"] for r in best.get("recordings") or [] if r.get("id")]
+
+
+def front_cover(release: str, url: str = COVERS) -> dict[str, str] | None:
+    """The Cover Art Archive's front cover for a release, if it has one."""
+    response = _session().get(
+        url.format(release), timeout=30, headers={"Accept": "application/json"}
+    )
+    if response.status_code == 404:
+        return None
+    if response.status_code != 200:
+        raise Failed(f"The Cover Art Archive answered HTTP {response.status_code}")
+    for image in response.json().get("images") or []:
+        if image.get("front"):
+            thumbs = image.get("thumbnails") or {}
+            return {
+                "url": str(image.get("image", "")),
+                "thumbnail": str(thumbs.get("250") or thumbs.get("small") or ""),
+            }
+    return None
+
+
+def _penalties(distance: Any) -> dict[str, float]:
+    return {
+        key: round(sum(values) * distance._weights[key], 4)
+        for key, values in distance._penalties.items()
+        if sum(values)
+    }
+
+
+def describe(match: Any, recordings: Mapping[str, list[str]]) -> dict[str, Any]:
+    """A candidate as the review queue shows it, with why it ranks where it does."""
+    info = match.info
+    known = [
+        (item, track)
+        for item, track in match.mapping.items()
+        if _name(item) in recordings and recordings[_name(item)]
+    ]
+    return {
+        "release": info.album_id,
+        "release_group": info.get("releasegroup_id"),
+        "title": info.get("album"),
+        "artist": info.get("artist"),
+        "year": info.get("year") or None,
+        "country": info.get("country"),
+        "label": info.get("label"),
+        "media": info.get("media"),
+        "disambiguation": info.get("albumdisambig"),
+        "tracks": len(info.tracks),
+        "distance": round(float(match.distance), 4),
+        "penalties": _penalties(match.distance),
+        "acoustid": {
+            "files": len(known),
+            "agree": sum(track.track_id in recordings[_name(item)] for item, track in known),
+        },
+        "files": [
+            {
+                "file": _name(item),
+                "track": track.index,
+                "title": track.title,
+                "length": round(float(track.length), 1) if track.length else None,
+                "file_track": item.get("track") or None,
+                "file_title": item.get("title") or None,
+                "file_length": round(float(item.get("length") or 0), 1) or None,
+                "recording": track.track_id,
+                "agrees": (track.track_id in recordings[_name(item)])
+                if recordings.get(_name(item))
+                else None,
+            }
+            for item, track in sorted(match.mapping.items(), key=lambda pair: pair[1].index or 0)
+        ],
+        "extra_files": [_name(item) for item in match.extra_items],
+        "missing_tracks": len(match.extra_tracks),
+    }
+
+
+def _name(item: Any) -> str:
+    path = item.path
+    return os.path.basename(path.decode() if isinstance(path, bytes) else path)
+
+
+def sure(candidate: Mapping[str, Any], threshold: float) -> bool:
+    """The curator's rule (Finding 004, its last column): within the threshold, and
+    AcoustID agrees on every file it has a recording for."""
+    acoustid = candidate["acoustid"]
+    return bool(candidate["distance"] <= threshold and acoustid["agree"] == acoustid["files"])
+
+
+_UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+
+def _part(value: Any, fallback: str) -> str:
+    """One folder or file name: unsafe characters replaced, and separators left over from
+    missing fields trimmed, so "%year% - %album%" with neither set is the fallback."""
+    text = _UNSAFE.sub("_", str(value or "")).strip(" -.")
+    return text or fallback
+
+
+def path_for(template: str, fields: Mapping[str, Any], extension: str) -> str:
+    """A file's place in the library by the naming template, %field% replaced, each
+    folder name made safe."""
+
+    def value(match: re.Match[str]) -> str:
+        name = match.group(1)
+        raw = fields.get(name)
+        if name in ("track", "disc") and raw:
+            return f"{int(raw):02d}"
+        return str(raw) if raw not in (None, "", 0) else ""
+
+    parts = [_part(re.sub(r"%(\w+)%", value, piece), "Unknown") for piece in template.split("/")]
+    return "/".join(parts) + extension
+
+
+def changes(match: Any, template: str, folder: str) -> list[dict[str, Any]]:
+    """What applying the candidate would change on each file, worked out in memory."""
+    before = {_name(item): {f: item.get(f) for f in FIELDS} for item in match.items}
+    match.apply_metadata()
+    out = []
+    for item in sorted(match.items, key=lambda i: (i.get("disc") or 0, i.get("track") or 0)):
+        name = _name(item)
+        after = {f: item.get(f) for f in FIELDS}
+        tags = [
+            # beets reads a missing number as 0 and a missing text as "": both are "none".
+            {"field": f, "from": before[name][f] or None, "to": after[f] or None}
+            for f in FIELDS
+            if (before[name][f] or None) != (after[f] or None)
+        ]
+        old_path = f"{folder}/{name}" if folder else name
+        new_path = path_for(template, after, os.path.splitext(name)[1].lower())
+        out.append(
+            {
+                "file": name,
+                "tags": tags,
+                "path": {"from": old_path, "to": new_path} if new_path != old_path else None,
+            }
+        )
+    return out
+
+
+def _items(root: Path, folder: str) -> list[Any]:
+    from beets.library import Item
+
+    here = root / folder
+    return [
+        Item.from_path(str(here / name))
+        for name in sorted(os.listdir(here))
+        if not name.startswith(".")
+        and Path(name).suffix.lower() in AUDIO
+        and (here / name).is_file()
+    ]
+
+
+def _recordings(items: Sequence[Any], params: Mapping[str, Any]) -> dict[str, list[str]]:
+    keys = params.get("acoustid")
+    if not keys:
+        return {}
+    return {
+        _name(item): identify(
+            Path(item.path.decode() if isinstance(item.path, bytes) else item.path),
+            keys["app"],
+            keys["user"],
+        )
+        for item in items
+    }
+
+
+def _proposal(
+    match: Any, recordings: Mapping[str, list[str]], params: Mapping[str, Any], subject: str
+) -> dict[str, Any]:
+    candidate = describe(match, recordings)
+    cover = front_cover(candidate["release"]) if params.get("covers") else None
+    return {
+        "release": candidate["release"],
+        "changes": changes(match, params["template"], subject),
+        "cover": cover,
+    }
+
+
+def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """A match unit: candidates for one album folder, and the curator's decision."""
+    from beets.autotag import Source
+    from beets.autotag.match import tag_album
+
+    setup(slots, params["user_agent"])
+    items = _items(Path(params["root"]), subject)
+    if not items:
+        return {"state": "empty", "candidates": []}
+    recordings = _recordings(items, params)
+    try:
+        proposal = tag_album(Source.from_items(items))
+    except Exception as error:  # raise_on_error: a source that failed fails the album
+        raise Failed(f"{type(error).__name__}: {error}") from error
+    matches = list(proposal.candidates)[:5]
+    candidates = [describe(m, recordings) for m in matches]
+    result: dict[str, Any] = {
+        "candidates": candidates,
+        "acoustid": bool(params.get("acoustid")),
+        "files": len(items),
+        "recordings": sum(1 for r in recordings.values() if r),
+    }
+    if candidates and sure(candidates[0], float(params["threshold"])):
+        result["state"] = "sure"
+        result["chosen"] = _proposal(matches[0], recordings, params, subject)
+    else:
+        result["state"] = "review"
+    return result
+
+
+def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """A release the user chose, from the candidates or by its MusicBrainz link: its
+    match to this album and what it would change."""
+    from beets.autotag import Source
+    from beets.autotag.match import tag_album
+
+    setup(slots, params["user_agent"])
+    items = _items(Path(params["root"]), subject)
+    recordings = _recordings(items, params)
+    try:
+        proposal = tag_album(Source.from_items(items), search_ids=[params["release"]])
+    except Exception as error:
+        raise Failed(f"{type(error).__name__}: {error}") from error
+    matches = list(proposal.candidates)
+    if not matches:
+        return {"state": "not found", "release": params["release"]}
+    return {
+        "state": "picked",
+        "candidate": describe(matches[0], recordings),
+        "chosen": _proposal(matches[0], recordings, params, subject),
+    }

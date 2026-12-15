@@ -1,0 +1,12 @@
+{
+  "contract": 0,
+  "id": "acoustid",
+  "name": "AcoustID",
+  "version": "0.1.0",
+  "licence": "GPL-3.0-or-later",
+  "kinds": ["identifier"],
+  "form": "python",
+  "entry": "gexis_curator.matching:identify",
+  "hosts": [{"host": "api.acoustid.org", "per_second": 3.0}],
+  "settings": []
+}

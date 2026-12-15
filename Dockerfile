@@ -22,6 +22,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     CURATOR_UI=/app/ui \
     CURATOR_ACOUSTID_APP_KEY_FILE=/app/acoustid-app-key
 WORKDIR /app
+# Chromaprint's fpcalc, for AcoustID fingerprints (docs/ARCHITECTURE.md, section 5).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libchromaprint-tools \
+    && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 COPY tools/licences.py ./tools/licences.py

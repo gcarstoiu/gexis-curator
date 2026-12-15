@@ -13,6 +13,7 @@ requires-python = ">=3.14"
 # Exact pins, upgraded on purpose (docs/ARCHITECTURE.md, section 4).
 dependencies = [
     "aiohttp==3.14.5",
+    "beets==2.15.0",
     "mediafile==0.18.0",
 ]
 

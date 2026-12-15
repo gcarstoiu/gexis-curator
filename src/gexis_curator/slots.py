@@ -82,9 +82,11 @@ class SlotClient:
     """A worker's side. beets runs its searches in threads, so each thread has its own
     connection, and a thread waiting for a turn holds up no other."""
 
-    def __init__(self, address: str, authkey: bytes) -> None:
+    def __init__(self, address: str, authkey: bytes, urgent: bool = False) -> None:
         self.address = address
         self.authkey = authkey
+        # A worker doing what the user waits for (a pick) asks ahead of background work.
+        self.urgent = urgent
         self._local = threading.local()
 
     def _conn(self) -> Connection:
@@ -94,10 +96,10 @@ class SlotClient:
             self._local.conn = conn
         return conn
 
-    def slot(self, host: str, *, urgent: bool = False) -> None:
+    def slot(self, host: str, *, urgent: bool | None = None) -> None:
         """Block until a request to this host may leave."""
         conn = self._conn()
-        conn.send(("slot", host, urgent))
+        conn.send(("slot", host, self.urgent if urgent is None else urgent))
         conn.recv()
 
     def answered(self, host: str, status: int, wait: float | None = None) -> None:

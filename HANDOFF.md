@@ -19,7 +19,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 
 ## Next
 
-The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is complete** (15 December 2026, pull requests #10 to #15). From #13 on, Claude merges and carries on, and George hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). **Phase 4 (`ph-health-report`) is complete** (15 December 2026, pull requests #16 to #18). **Phase 5 (`ph-matching`) is next.**
+The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is complete** (15 December 2026, pull requests #10 to #15). From #13 on, Claude merges and carries on, and George hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). **Phase 4 (`ph-health-report`) is complete** (15 December 2026, pull requests #16 to #18). **Phase 5 (`ph-matching`) is in progress** since 15 December 2026, on branch `phase-5/matching`.
 
 Phase 0's results, which Phase 1 builds on:
 
@@ -112,6 +112,22 @@ Phase 4 work:
   - long section labels wrap on narrow screens instead of running off them;
   - adding a second library (Home's tile, Settings) waits for the library settings in Phase 6.
 - Not tested until the first release: publishing to GitHub's container registry from a `v*` tag. A new package there may start private; making it public can't be undone, so that is George's call at the first release.
+
+Phase 5 work, pull request #19 on branch `phase-5/matching`, merged by Claude while the accuracy run went on:
+
+- Matching (`matching.py`, in workers): beets' `tag_album` with its MusicBrainz source, `raise_on_error` on; AcoustID lookups with the user's key, through `fpcalc`; the curator's rule for sure (within 0.04, AcoustID agreeing on every file it knows); changes worked out in memory; the Cover Art Archive asked for a front cover when a file lacks one. A urllib3 hook gives every request the User-Agent and the limiter's turn; `kill -USR1 <worker>` dumps a worker's stacks to the service log.
+- Proposals (`proposals.py`, schema 7): sure, review, picked, up to date, skipped, failed, working. A pick or a pasted link runs on the library's second worker (`<id>:you`), whose requests go first.
+- MusicBrainz and AcoustID are built-in plugins (`src/gexis_curator/builtin_plugins`), listed first on the Plugins page.
+- Screens: the review queue (layout A) and the preview, built from proposals; Home, the sidebar and Jobs show matching; Settings → Matching shows the values in use.
+- Accuracy on the sample (criterion 5): `~/projects/scratch/curator-e2e/sample_match.py` matches the sample copy through the API, up to three passes, and scores against `tests/sample/answers.json`. On 15 December 2026 MusicBrainz was shedding load (HTTP 503, zones `global` and `search-shed`), so the run was slow and many albums failed for a pass.
+- Calls Claude made in George's place in Phase 5, for the Phase 5 report:
+  - the review queue's reasons and notes are worded from the data (the design's were written per album), with two new states: a release being looked up, and a service that was busy; a pasted address that isn't a release is refused in place;
+  - without the user's AcoustID key no lookups are made, and distance alone decides what is sure;
+  - a refused service is asked at most every 30 seconds, as the design's busy state says;
+  - the Cover Art Archive is asked only when a file lacks a cover; a cover every file carries is kept and saved to the folder;
+  - the naming template as drawn, with a missing part named Unknown;
+  - Settings → Matching shows the values in use, read-only until the settings sheets are drawn;
+  - the preview's Apply buttons say applying comes next (Phase 6).
 
 ## Waiting for George
 

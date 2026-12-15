@@ -24,5 +24,6 @@ export type Plugin = {
   form: string;
   hosts: { host: string; per_second: number }[];
   enabled: boolean;
+  builtin: boolean;
   settings: Row[];
 };

@@ -1,0 +1,12 @@
+{
+  "contract": 0,
+  "id": "musicbrainz",
+  "name": "MusicBrainz",
+  "version": "2.15.0",
+  "licence": "MIT",
+  "kinds": ["metadata_source"],
+  "form": "python",
+  "entry": "beetsplug.musicbrainz:MusicBrainzPlugin",
+  "hosts": [{"host": "musicbrainz.org", "per_second": 1.0}],
+  "settings": []
+}

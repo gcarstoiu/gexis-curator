@@ -2,154 +2,208 @@
 <!-- Ports design/screens/Main.dc.html, layout A only (layout="split", embedded):
      the review queue beside the album. Layouts B and C are not built. -->
 <script>
+  import { onMount, untrack } from 'svelte';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import Artwork from '../lib/ds/Artwork.svelte';
   import { go as goPage } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
+  import { when } from '../lib/library.svelte.js';
+  import { match, loadDetail, loadProposals, pickRelease, skipAlbum, differs, matchNew, lastMatch, region } from '../lib/matching.svelte.js';
   import AlbumDetail from './review/AlbumDetail.svelte';
-  import { ALBUMS, judge, bestIndex, same } from './review/mock.js';
 
+  // Albums matching left for the user (Phase 5): their ranked candidates and why.
   /** @type {{ startView?: 'detail' | 'list' }} */
   let { startView = 'detail' } = $props();
 
-  let sel = $state('kellee');
-  /** @type {Record<string, number>} */
+  const THRESHOLD = 0.04;
+  const WAITING = ['review', 'working', 'failed'];
+  /** @type {number | null} */
+  let sel = $state(null);
+  /** @type {Record<number, number>} */
   let pick = $state({});
   // svelte-ignore state_referenced_locally
   let view = $state(startView);
   let modal = $state(false);
-  /** @type {string[]} */
-  let done = $state([]);
-  // The busy banner and the empty queue were switched by the mock-up strip only; the empty queue is also reached when every album is done.
-  let banner = $state(false);
+  let link = $state('');
 
-  const list = $derived(ALBUMS.filter((a) => !done.includes(a.id)));
-  const empty = $derived(list.length === 0);
-  const album = $derived(list.find((a) => a.id === sel) || list[0] || ALBUMS[0]);
-  const best = $derived(bestIndex(album));
-  const ci = $derived(pick[album.id] ?? best);
-  const cand = $derived(album.cands[ci]);
+  // The app keeps the proposals current; opening the page asks once more.
+  onMount(loadProposals);
 
-  /** @param {string} id */
+  const list = $derived(match.proposals.filter((p) => WAITING.includes(p.state)));
+  const empty = $derived(match.loaded && list.length === 0);
+  const album = $derived(list.find((a) => a.id === sel) ?? list[0] ?? null);
+  const detail = $derived(album ? match.details[album.id] : null);
+  // The detail again whenever the album's state changes (a pick finished, a retry).
+  $effect(() => {
+    const a = album;
+    if (a) untrack(() => loadDetail(a.id));
+  });
+  const cands = $derived(/** @type {any[]} */ (detail?.proposal?.candidates ?? []));
+  const ci = $derived(album ? Math.min(pick[album.id] ?? 0, Math.max(cands.length - 1, 0)) : 0);
+  const cand = $derived(cands[ci] ?? null);
+
+  /** @param {number | null} seconds */
+  const clock = (seconds) => (seconds ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}` : '–');
+
+  /** @param {import('../lib/matching.svelte.js').Summary} a */
+  function why(a) {
+    if (a.state === 'failed') return { text: 'A service was busy', warn: true };
+    if (a.state === 'working') return { text: 'Looking up the release', warn: false };
+    if (!a.top) return { text: 'No candidate found', warn: true };
+    const second = a.id === album?.id ? cands[1] : null;
+    if (second && second.distance - a.top.distance < 0.002) return { text: 'Two editions within 0.002', warn: true };
+    if (a.top.acoustid.files && a.top.acoustid.agree < a.top.acoustid.files) return { text: `Fingerprints disagree on ${a.top.acoustid.files - a.top.acoustid.agree} files`, warn: true };
+    return { text: `Closest is ${a.top.distance.toFixed(3)} away`, warn: false };
+  }
+
+  /** @param {import('../lib/matching.svelte.js').Summary} a */
+  function note(a) {
+    if (a.state === 'failed') return `${a.error ?? 'An outside service didn’t answer'}. The album is tried again in the next match.`;
+    if (a.state === 'working') return 'The release you chose is being looked up. The album moves to the preview once it is found.';
+    if (!a.top) return 'MusicBrainz found no release for these files. Paste a link to the right release, or skip the album.';
+    const agree = a.top.acoustid.files ? ` Fingerprints agree on ${a.top.acoustid.agree} of ${a.top.acoustid.files} files.` : '';
+    const pickError = detail?.proposal?.detail?.pick_error ? ' The release you chose last time wasn’t found.' : '';
+    return `The closest release is ${a.top.distance.toFixed(3)} away; sure enough is ${THRESHOLD} or less.${agree}${pickError}`;
+  }
+
+  const cur = $derived.by(() => {
+    if (!album) return null;
+    const files = /** @type {any[]} */ (detail?.files ?? []);
+    const cards = cands.map((c, i) => {
+      const moved = (c.files ?? []).filter((/** @type {any} */ f) => f.file_track && f.file_track !== f.track).length;
+      return {
+        title: c.title ?? '',
+        artist: c.artist ?? '',
+        meta: [c.year ?? 'no year', region(c.country) || '–', `${c.tracks} tracks`].join(' · '),
+        dist: Number(c.distance).toFixed(3),
+        fp: c.acoustid.files ? `${c.acoustid.agree} of ${c.acoustid.files} files` : 'not compared',
+        order: moved === 0 ? 'same as the files' : `${moved} files renumbered`,
+        orderCls: moved > 0 ? 'cq-warn' : '',
+        diffs: differs(c.penalties ?? {}),
+        best: i === 0,
+        cls: i === ci ? 'is-sel' : '',
+        pick: () => {
+          pick = { ...pick, [album.id]: i };
+        },
+      };
+    });
+    const rows = (cand?.files ?? []).map((/** @type {any} */ r) => {
+      const tag = r.file_title ?? '';
+      const same = tag.trim().toLowerCase() === String(r.title ?? '').trim().toLowerCase();
+      const tagSays = !tag ? 'no tag' : same ? '' : `tag says ${tag}`;
+      return {
+        pos: String(r.track ?? '–'),
+        file: r.file,
+        title: r.title ?? '',
+        tagSays,
+        tagCls: tagSays && tagSays !== 'no tag' ? 'cq-warn' : 'cq-quiet',
+        moved: r.file_track && r.file_track !== r.track ? `was ${r.file_track}` : '',
+        len: clock(r.file_length),
+        rel: clock(r.length),
+        fp: r.agrees === true ? 'matches' : r.agrees === false ? 'differs' : 'not checked',
+        fpCls: r.agrees === true ? 'cq-ok' : r.agrees === false ? 'cq-warn' : 'cq-quiet',
+      };
+    });
+    const w = why(album);
+    return {
+      title: album.title,
+      artist: album.artist,
+      meta: `${album.files} files${detail?.album?.formats?.length ? ' · ' + detail.album.formats.join(', ') : ''}`,
+      why: w.text,
+      whyCls: w.warn ? 'cq-chip--warn' : '',
+      note: note(album),
+      busy: album.state === 'failed',
+      hasCands: cards.length > 0,
+      candCount: cards.length,
+      cards,
+      hasRows: rows.length > 0,
+      noRows: !!cand && rows.length === 0,
+      rows,
+    };
+  });
+
+  function next() {
+    const i = list.findIndex((a) => a.id === album?.id);
+    const rest = list.filter((a) => a.id !== album?.id);
+    sel = rest[Math.min(i, rest.length - 1)]?.id ?? null;
+  }
+
+  async function useRelease() {
+    if (!album || !cand) return;
+    const title = album.title;
+    await pickRelease(album.id, cand.release);
+    say(`Looking up ${title} · it moves to the preview once found`);
+  }
+
+  async function skip() {
+    if (!album) return;
+    const id = album.id;
+    next();
+    await skipAlbum(id);
+    say('Skipped · asked again after the next scan');
+  }
+
+  async function retry() {
+    const status = await matchNew();
+    say(status === 202 ? 'Matching again · busy albums are tried first' : 'A match is already running');
+  }
+
+  const actions = $derived(
+    album?.state === 'failed'
+      ? [
+          { label: 'Retry now', cls: 'cq-btn--primary', go: retry },
+          { label: 'Skip', cls: 'cq-btn--ghost', go: skip },
+        ]
+      : album?.state === 'working'
+        ? []
+        : [
+            ...(cand ? [{ label: 'Use this release', cls: 'cq-btn--primary', go: useRelease }] : []),
+            { label: 'Paste a MusicBrainz link', cls: 'cq-btn--quiet', go: () => (modal = true) },
+            { label: 'Skip', cls: 'cq-btn--ghost', go: skip },
+          ],
+  );
+
+  const queue = $derived(
+    list.map((a) => {
+      const w = why(a);
+      return { id: a.id, title: a.title, artist: a.artist, why: w.text, whyCls: w.warn ? 'cq-chip--warn' : '', cls: a.id === album?.id ? 'is-sel' : '' };
+    }),
+  );
+
+  /** @param {number} id */
   function open(id) {
     sel = id;
     view = 'detail';
   }
 
-  /** @param {string} message */
-  function finish(message) {
-    const i = list.findIndex((a) => a.id === sel);
-    const rest = list.filter((a) => a.id !== sel);
-    const nextAlbum = rest[Math.min(i, rest.length - 1)];
-    done = [...done, sel];
-    if (nextAlbum) sel = nextAlbum.id;
-    say(message);
-  }
-
-  const cur = $derived.by(() => {
-    const cards = album.cands.map((c, i) => {
-      const j = judge(album, c);
-      return {
-        title: c.title,
-        artist: c.artist,
-        meta: c.date + ' · ' + c.country + ' · ' + c.tracks + ' tracks',
-        dist: c.dist.toFixed(3),
-        fp: c.rows.length ? j.fpOn + ' of ' + album.nfiles + ' files' : '0 of ' + album.nfiles + ' files',
-        order: !c.rows.length ? 'not compared' : j.moved === 0 ? 'same as the files' : j.moved + ' files renumbered',
-        orderCls: c.rows.length && j.moved > 0 ? 'cq-warn' : '',
-        diffs: c.diffs.join(', '),
-        best: i === best,
-        cls: i === ci ? 'is-sel' : '',
-        pick: () => {
-          pick = { ...pick, [album.id]: i };
-        }
-      };
-    });
-    const rows = cand
-      ? cand.rows.map((r, i) => {
-          const files = 'files' in album ? album.files : undefined;
-          const file = files ? files[i] : String(r.n).padStart(2, '0') + ' · ' + r.tag;
-          const tagSays = r.tag && r.tag !== 'tmp' && !same(r.tag, r.title) ? 'tag says ' + r.tag : r.tag === 'tmp' ? 'tag says tmp' : r.tag ? '' : 'no tag';
-          return {
-            pos: String(r.pos),
-            file,
-            title: r.title,
-            tagSays,
-            tagCls: tagSays && tagSays !== 'no tag' ? 'cq-warn' : 'cq-quiet',
-            moved: r.n != null && r.pos !== r.n ? 'was ' + r.n : '',
-            len: r.len,
-            rel: r.rel,
-            fp: r.fp === 'match' ? 'matches' : 'no match',
-            fpCls: r.fp === 'match' ? 'cq-ok' : 'cq-quiet'
-          };
-        })
-      : [];
-    return {
-      title: album.title,
-      artist: album.artist,
-      meta: album.nfiles + ' files · ' + album.fmt,
-      why: album.why,
-      whyCls: album.warn ? 'cq-chip--warn' : '',
-      note: album.note,
-      busy: !!('busy' in album && album.busy),
-      hasCands: album.cands.length > 0,
-      candCount: album.cands.length,
-      cards,
-      hasRows: rows.length > 0,
-      noRows: !!cand && rows.length === 0,
-      rows
-    };
-  });
-
-  const busyAlbum = $derived('busy' in album && !!album.busy);
-  const actions = $derived(
-    busyAlbum
-      ? [
-          { label: 'Retry now', cls: 'cq-btn--primary', go: () => say('Retrying ' + album.title + ' now') },
-          { label: 'Skip', cls: 'cq-btn--ghost', go: () => finish('Skipped · asked again after the next scan') }
-        ]
-      : [
-          { label: 'Use this release', cls: 'cq-btn--primary', go: () => finish('Sent to the preview · ' + album.title + ', ' + (cand ? cand.date.slice(0, 4) : '')) },
-          { label: 'Paste a MusicBrainz link', cls: 'cq-btn--quiet', go: () => (modal = true) },
-          { label: 'Skip', cls: 'cq-btn--ghost', go: () => finish('Skipped · asked again after the next scan') }
-        ]
-  );
-
-  const queue = $derived(
-    list.map((a) => ({
-      id: a.id,
-      title: a.title,
-      artist: a.artist,
-      why: a.why,
-      whyCls: a.warn ? 'cq-chip--warn' : '',
-      cls: a.id === album.id ? 'is-sel' : ''
-    }))
-  );
-
-  function lookUp() {
+  let linkBad = $state(false);
+  async function lookUp() {
+    if (!album) return;
+    const status = await pickRelease(album.id, link);
+    if (status === 422) {
+      linkBad = true;
+      return;
+    }
     modal = false;
+    link = '';
+    linkBad = false;
     say('Looked up · shown as a candidate when the release is found');
   }
-</script>
 
-{#if banner}
-  <div class="cq-banner" role="status">
-    <span class="cq-dot" aria-hidden="true"></span>
-    <span><strong>MusicBrainz is busy.</strong> It refused 2271 requests in the last hour. Matching slows down until it recovers; albums it couldn't answer are retried in the next pass.</span>
-  </div>
-{/if}
+  const last = $derived(lastMatch());
+</script>
 
 <main class="cq-main">
   {#if empty}
     <div class="cq-empty">
       <h1 class="cq-h1">Nothing waiting for review</h1>
       <p class="cq-sub">Every album from the last scan was matched or is in the preview.</p>
-      <p class="cq-mono cq-quiet" style="margin: 0;" data-unwired="ph-matching">Last scan · 14 December · 76 albums</p>
+      {#if last}<p class="cq-mono cq-quiet" style="margin: 0;">Last match · {when(last.finished)} · {last.units.total} albums</p>{/if}
       <button type="button" class="cq-btn cq-btn--quiet" onclick={() => goPage('preview')}>Open the preview</button>
     </div>
-  {:else}
+  {:else if album && cur}
     <div class="cq-split {view === 'list' ? 'v-list' : 'v-detail'}">
-      <section class="cq-queue" aria-label="Waiting for review" data-unwired="ph-matching">
+      <section class="cq-queue" aria-label="Waiting for review">
         <SectionLabel count={list.length}>Waiting for review</SectionLabel>
         {#each queue as item (item.id)}
           <button type="button" class="cq-qrow {item.cls}" onclick={() => open(item.id)}>
@@ -167,7 +221,7 @@
           >‹ All waiting · {list.length}</button
         >
         <AlbumDetail view={cur} />
-        <div class="cq-actions" data-unwired="ph-matching">
+        <div class="cq-actions">
           {#each actions as act (act.label)}
             <button type="button" class="cq-btn {act.cls}" onclick={act.go}>{act.label}</button>
           {/each}
@@ -179,11 +233,12 @@
 
 {#if modal}
   <button type="button" class="cq-scrim" aria-label="Cancel" onclick={() => (modal = false)}></button>
-  <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="pl-title" data-unwired="ph-matching">
+  <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="pl-title">
     <h2 class="cq-h2" id="pl-title">Match to a MusicBrainz release</h2>
     <p class="cq-sub" style="margin: 0;">Paste the address of a release page. It is looked up and shown as a candidate, with the same checks as the others.</p>
     <label class="cq-label" for="pl-input">Release address</label>
-    <input id="pl-input" class="cq-input" type="url" placeholder="https://musicbrainz.org/release/…" />
+    <input id="pl-input" class="cq-input {linkBad ? 'is-bad' : ''}" type="url" placeholder="https://musicbrainz.org/release/…" aria-invalid={linkBad ? 'true' : 'false'} aria-describedby="pl-err" bind:value={link} />
+    {#if linkBad}<p id="pl-err" class="cq-fielderr" role="alert">That isn’t the address of a MusicBrainz release.</p>{/if}
     <div class="cq-actions" style="justify-content: flex-end;">
       <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (modal = false)}>Cancel</button>
       <button type="button" class="cq-btn cq-btn--primary" onclick={lookUp}>Look up</button>

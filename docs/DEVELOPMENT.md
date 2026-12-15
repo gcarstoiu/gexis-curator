@@ -147,6 +147,8 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 
 Nothing is written to files in this phase.
 
+**In progress since 15 December 2026,** on George's word to start. Part 1: matching, the review queue and the preview, with MusicBrainz and AcoustID as built-in plugins (criteria 1 to 6).
+
 **Acceptance (draft)**
 
 1. Albums are matched against MusicBrainz on tags, track count and durations. Matches within the threshold (0.04, or the value Phase 0 supports, per 0007) are chosen without asking and wait in the preview ([0021](decisions/0021-sure-matches-wait-in-preview.md)). The rest go to the review queue.

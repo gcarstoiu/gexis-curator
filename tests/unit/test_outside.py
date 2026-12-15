@@ -24,8 +24,11 @@ def test_only_outside_py_makes_a_client() -> None:
 
 
 def test_no_other_http_library_is_used() -> None:
+    """Workers send through beets' own library, requests over urllib3; matching.py hooks
+    urllib3 so each of those requests names the curator and waits its turn
+    (tests/unit/test_matching.py). No other module may use one."""
     users = [path.name for path in SOURCE.rglob("*.py") if OTHER_CLIENTS.search(path.read_text())]
-    assert users == []
+    assert users == ["matching.py"]
 
 
 async def test_the_client_names_the_curator() -> None:

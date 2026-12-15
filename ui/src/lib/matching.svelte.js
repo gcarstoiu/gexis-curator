@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Matching's proposals for the review queue and the preview (Phase 5).
+import { api } from './api.js';
+import { lib, current } from './library.svelte.js';
+
+/**
+ * @typedef {{ id: number, folder: string, state: string, title: string, artist: string, files: number,
+ *   top: { release: string, title: string, artist: string, year: number | null, distance: number,
+ *   acoustid: { files: number, agree: number } } | null, release: string | null,
+ *   chosen: { release: string, title: string, artist: string, year: number | null, distance: number,
+ *   acoustid: { files: number, agree: number } } | null, changed_files: number,
+ *   cover: boolean, error: string | null }} Summary
+ */
+
+export const match = $state({
+  loaded: false,
+  /** @type {Summary[]} */
+  proposals: [],
+  /** @type {Record<string, number>} */
+  counts: {},
+  /** @type {Record<number, any>} */
+  details: {},
+});
+
+export async function loadProposals() {
+  const library = current();
+  if (!library) return;
+  const { status, data } = await api(`/api/libraries/${library.id}/proposals`);
+  if (status === 200) {
+    match.proposals = data.proposals;
+    match.counts = data.counts;
+  }
+  match.loaded = true;
+}
+
+/** @param {number} id */
+export async function loadDetail(id) {
+  const { status, data } = await api(`/api/proposals/${id}`);
+  if (status === 200) match.details = { ...match.details, [id]: data };
+  return status === 200 ? data : null;
+}
+
+/** The library's match job, while it runs. */
+export function matching() {
+  const library = current();
+  if (!library) return null;
+  return lib.jobs.find((j) => j.library === String(library.id) && j.kind === 'match' && ['running', 'queued', 'paused'].includes(j.state)) ?? null;
+}
+
+/** The last match job that finished. */
+export function lastMatch() {
+  const library = current();
+  if (!library) return null;
+  return lib.jobs.find((j) => j.library === String(library.id) && j.kind === 'match' && j.state === 'finished') ?? null;
+}
+
+/** Match new music: albums without a proposal yet, and those a busy service left. */
+export async function matchNew() {
+  const library = current();
+  if (!library) return 0;
+  const { status } = await api(`/api/libraries/${library.id}/match`, {});
+  return status;
+}
+
+/** @param {number} id @param {string} release a release ID or a MusicBrainz link */
+export async function pickRelease(id, release) {
+  const { status } = await api(`/api/proposals/${id}/pick`, { release });
+  await loadProposals();
+  return status;
+}
+
+/** @param {number} id */
+export async function skipAlbum(id) {
+  const { status } = await api(`/api/proposals/${id}/skip`, {});
+  await loadProposals();
+  return status;
+}
+
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let timer;
+/** Keep the proposals current while a match or a pick runs; every 20 seconds otherwise. */
+export function follow() {
+  clearTimeout(timer);
+  const busy = !!matching() || match.proposals.some((p) => p.state === 'working');
+  loadProposals().finally(() => {
+    timer = setTimeout(follow, busy ? 2000 : 20000);
+  });
+}
+
+export function unfollow() {
+  clearTimeout(timer);
+}
+
+const REGIONS = new Intl.DisplayNames(undefined, { type: 'region' });
+/** A release country as MusicBrainz codes it, by name: XW is Worldwide, XE Europe. @param {string | null | undefined} code */
+export function region(code) {
+  if (!code) return '';
+  if (code === 'XW') return 'Worldwide';
+  if (code === 'XE') return 'Europe';
+  try {
+    return REGIONS.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+// beets' penalty names, as the review queue says them.
+const PENALTIES = /** @type {Record<string, string>} */ ({
+  album: 'title', artist: 'artist', album_id: 'release', tracks: 'tracks', track_title: 'track titles',
+  track_length: 'lengths', track_index: 'track numbers', track_id: 'recordings', year: 'year',
+  country: 'country', label: 'label', catalognum: 'catalogue number', media: 'format', mediums: 'discs',
+  missing_tracks: 'missing tracks', unmatched_tracks: 'unmatched files', albumdisambig: 'edition',
+  data_source: 'source', comp: 'compilation',
+});
+
+/** @param {Record<string, number>} penalties */
+export function differs(penalties) {
+  const names = Object.entries(penalties)
+    .sort((a, b) => b[1] - a[1])
+    .map(([key]) => PENALTIES[key] ?? key.replaceAll('_', ' '));
+  return names.length ? names.join(', ') : 'nothing';
+}
+
+// The fields a proposal changes, as the preview names them.
+export const FIELD_NAMES = /** @type {Record<string, string>} */ ({
+  title: 'Title', artist: 'Artist', album: 'Album', albumartist: 'Album artist', track: 'Track number',
+  tracktotal: 'Tracks', disc: 'Disc', disctotal: 'Discs', year: 'Year', label: 'Label',
+  country: 'Release country', mb_trackid: 'MusicBrainz recording', mb_albumid: 'MusicBrainz release',
+  mb_releasegroupid: 'MusicBrainz release group', mb_artistid: 'MusicBrainz artist',
+  mb_albumartistid: 'MusicBrainz album artist',
+});
+const PER_FILE = new Set(['title', 'artist', 'track', 'disc', 'mb_trackid', 'mb_artistid']);
+
+/**
+ * A proposal's tag changes as the preview lists them: a change made to every file once,
+ * as "album" or "all N"; the rest per track.
+ * @param {{ file: string, tags: { field: string, from: any, to: any }[] }[]} changes
+ */
+export function tagRows(changes) {
+  const count = changes.length;
+  /** @type {Map<string, { field: string, from: any, to: any, files: number[] }>} */
+  const groups = new Map();
+  changes.forEach((file, i) => {
+    for (const t of file.tags) {
+      const key = PER_FILE.has(t.field) && t.field.startsWith('mb_') ? `${t.field}|${t.from}|*` : `${t.field}|${t.from}|${t.to}`;
+      const g = groups.get(key) ?? { field: t.field, from: t.from, to: t.to, files: [] };
+      g.files.push(i);
+      groups.set(key, g);
+    }
+  });
+  const rows = [];
+  for (const g of groups.values()) {
+    const every = g.files.length === count;
+    const where = every ? (PER_FILE.has(g.field) ? `all ${count}` : 'album') : g.files.length === 1 ? `track ${g.files[0] + 1}` : `${g.files.length} files`;
+    const perFileId = PER_FILE.has(g.field) && g.field.startsWith('mb_');
+    rows.push({
+      where,
+      field: FIELD_NAMES[g.field] ?? g.field,
+      now: g.from || g.from === 0 ? String(g.from) : 'none',
+      after: perFileId ? (g.from ? 'changed on each file' : 'added to each file') : String(g.to ?? ''),
+      nowCls: g.from ? 'cq-before' : 'cq-quiet',
+      afterCls: g.from ? 'cq-after' : 'cq-new',
+    });
+  }
+  return rows;
+}

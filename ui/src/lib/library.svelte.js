@@ -71,6 +71,23 @@ export function when(iso) {
   return `${date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
 }
 
+/** A running match, as the shell shows it; else the check's progress. */
+export function activity() {
+  const library = current();
+  const running = library
+    ? lib.jobs.find((j) => j.library === String(library.id) && j.kind === 'match' && ['running', 'queued', 'paused'].includes(j.state))
+    : null;
+  if (!running) return progress();
+  const { done, total } = running.units;
+  const pct = `${total ? Math.round((100 * done) / total) : 0}%`;
+  const paused = running.state === 'paused';
+  return {
+    state: paused ? 'paused' : 'running', running: !paused, pct, bar: paused ? 'cq-bar--idle' : '', chip: paused ? '' : 'cq-chip--ok',
+    line: `${paused ? 'Matching paused' : 'Matching'} · ${done} of ${total} albums`,
+    sub: `${done} of ${total} albums · nothing is written`,
+  };
+}
+
 /** The check's progress as the shell, Home and Jobs show it. */
 export function progress() {
   const check = latestCheck();

@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -76,6 +76,8 @@ class Plugin:
     settings: tuple[Setting, ...]
     # Where it was found, so a worker can load its code.
     folder: str = ""
+    # Shipped with the curator: on until switched off, and not removable.
+    builtin: bool = False
 
 
 def _text(manifest: dict[str, Any], field: str) -> str:
@@ -224,10 +226,22 @@ def read_manifest(folder: Path) -> Plugin:
     )
 
 
-def discover(root: Path) -> tuple[list[Plugin], list[dict[str, str]]]:
-    """The plugins in the folder, and the folders refused with their reasons."""
+# The curator's own sources, as plugins under the contract (Phase 5, criterion 6).
+BUILTIN = Path(__file__).parent / "builtin_plugins"
+# In the order the Plugins page lists them, as drawn.
+BUILTIN_ORDER = ("musicbrainz", "acoustid")
+
+
+def discover(root: Path, builtin: Path | None = None) -> tuple[list[Plugin], list[dict[str, str]]]:
+    """The built-in plugins, then those in the folder, and the folders refused with their
+    reasons."""
     found: list[Plugin] = []
     refused: list[dict[str, str]] = []
+    if builtin is not None and builtin.is_dir():
+        folders = [p for p in builtin.iterdir() if p.is_dir()]
+        rank = {name: i for i, name in enumerate(BUILTIN_ORDER)}
+        for folder in sorted(folders, key=lambda p: (rank.get(p.name, len(rank)), p.name)):
+            found.append(replace(read_manifest(folder), builtin=True))
     if not root.is_dir():
         return found, refused
     for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
@@ -235,6 +249,14 @@ def discover(root: Path) -> tuple[list[Plugin], list[dict[str, str]]]:
             plugin = read_manifest(folder)
         except Refused as reason:
             refused.append({"folder": folder.name, "reason": str(reason)})
+            continue
+        if any(p.id == plugin.id and p.builtin for p in found):
+            refused.append(
+                {
+                    "folder": folder.name,
+                    "reason": f"A built-in plugin already has the id {plugin.id}.",
+                }
+            )
             continue
         if any(p.id == plugin.id for p in found):
             refused.append(
@@ -255,9 +277,10 @@ class PluginStore:
             if isinstance(loaded, str):
                 hide(loaded)
 
-    def enabled(self, plugin: str) -> bool:
+    def enabled(self, plugin: str, default: bool = False) -> bool:
+        """Switched on? A plugin never switched keeps its default: off, or on for a built-in."""
         row = self.conn.execute("SELECT enabled FROM plugins WHERE id = ?", (plugin,)).fetchone()
-        return bool(row and row[0])
+        return bool(row[0]) if row else default
 
     def switch(self, plugin: str, on: bool) -> None:
         self.conn.execute(
@@ -292,9 +315,13 @@ class PluginService:
     root: Path
     store: PluginStore
     limiter: Limiter
+    builtin: Path | None = BUILTIN
+
+    def on(self, plugin: Plugin) -> bool:
+        return self.store.enabled(plugin.id, default=plugin.builtin)
 
     def scan(self) -> tuple[list[Plugin], list[dict[str, str]]]:
-        found, refused = discover(self.root)
+        found, refused = discover(self.root, self.builtin)
         for plugin in found:
             for host, per_second in plugin.hosts:
                 self.limiter.at_most(host, 1 / per_second)
@@ -305,7 +332,7 @@ class PluginService:
         the values of their settings, defaults filled in."""
         found = []
         for plugin in self.scan()[0]:
-            if kind in plugin.kinds and plugin.form == "python" and self.store.enabled(plugin.id):
+            if kind in plugin.kinds and plugin.form == "python" and self.on(plugin):
                 values = self.store.values(plugin.id)
                 found.append(
                     {
@@ -350,7 +377,8 @@ class PluginService:
             "kinds": list(plugin.kinds),
             "form": plugin.form,
             "hosts": [{"host": h, "per_second": r} for h, r in plugin.hosts],
-            "enabled": self.store.enabled(plugin.id),
+            "enabled": self.on(plugin),
+            "builtin": plugin.builtin,
             "settings": rows,
         }
 

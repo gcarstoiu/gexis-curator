@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Matching jobs, the review queue and the preview's proposals over HTTP, with
+stand-ins for the matching units (Phase 5, criteria 1 and 3)."""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient
+from audio_for_tests import make
+
+from gexis_curator.access import Scrypt
+from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.config import Config
+
+Client = TestClient[web.Request, web.Application]
+ClientMaker = Callable[[web.Application], Awaitable[Client]]
+KINDS = {"match": "kinds_for_tests:fake_match", "pick": "kinds_for_tests:fake_pick"}
+RELEASE = "6d3f1a2b-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
+
+
+async def never_breached(_password: str) -> bool:
+    return False
+
+
+@pytest.fixture
+async def client(aiohttp_client: ClientMaker, tmp_path: Path) -> Client:
+    music = tmp_path / "music"
+    for album in ("Sure", "Same", "Hard", "Busy"):
+        make(music / album / "01.mp3", title="tmp", album=album)
+    (tmp_path / "config").mkdir()
+    config = Config(
+        8484, tmp_path / "config", tmp_path / "no-ui", folders=(music,), acoustid_app_key="APPKEY"
+    )
+    client = await aiohttp_client(
+        create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached, kinds=KINDS)
+    )
+    password = "a fairly long test passphrase"
+    await client.post("/api/setup", json={"password": password, "again": password})
+    body = {"folder": str(music), "mode": "inplace", "copy_to": None, "players": ["Lyrion"]}
+    await client.post("/api/libraries", json=body)
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    return client
+
+
+async def idle(client: Client) -> None:
+    for _ in range(400):
+        if not client.app[JOBS_KEY].runnable():
+            return
+        await asyncio.sleep(0.05)
+    raise TimeoutError
+
+
+async def proposals(client: Client) -> dict[str, Any]:
+    return dict(await (await client.get("/api/libraries/1/proposals")).json())
+
+
+def by_folder(listed: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {p["folder"]: p for p in listed["proposals"]}
+
+
+async def test_a_match_proposes_each_album(client: Client) -> None:
+    response = await client.post("/api/libraries/1/match", json={})
+    assert response.status == 202
+    await idle(client)
+    listed = await proposals(client)
+    assert listed["counts"] == {"sure": 1, "up to date": 1, "review": 1, "failed": 1}
+    shown = by_folder(listed)
+    assert (shown["Sure"]["release"], shown["Sure"]["changed_files"]) == ("sure", 1)
+    assert shown["Hard"]["top"]["release"] == "hard-a"
+    assert "503" in shown["Busy"]["error"]
+    # The next match takes only what a busy service left.
+    again = await (await client.post("/api/libraries/1/match", json={})).json()
+    assert again["job"]["units"]["total"] == 1
+
+
+async def test_pick_a_candidate_or_a_link_or_skip(client: Client) -> None:
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    hard = by_folder(await proposals(client))["Hard"]["id"]
+    picking = await client.post(
+        f"/api/proposals/{hard}/pick",
+        json={"release": f"https://musicbrainz.org/release/{RELEASE}"},
+    )
+    assert (await picking.json())["proposal"]["state"] == "working"
+    await idle(client)
+    detail = (await (await client.get(f"/api/proposals/{hard}")).json())["proposal"]
+    assert detail["state"] == "picked"
+    assert detail["chosen"]["release"] == RELEASE
+    assert [c["release"] for c in detail["candidates"]] == ["hard-a", "hard-b", RELEASE]
+    gone = await client.post(
+        f"/api/proposals/{hard}/pick", json={"release": "00000000-0000-0000-0000-000000000000"}
+    )
+    assert gone.status == 202
+    await idle(client)
+    detail = (await (await client.get(f"/api/proposals/{hard}")).json())["proposal"]
+    assert (detail["state"], detail["detail"]["pick_error"]) == ("review", "not found")
+    bad = await client.post(f"/api/proposals/{hard}/pick", json={"release": "not a link"})
+    assert (bad.status, await bad.json()) == (422, {"error": "link"})
+    skipped = await client.post(f"/api/proposals/{hard}/skip", json={})
+    assert (await skipped.json())["proposal"]["state"] == "skipped"
+
+
+async def test_picks_run_beside_the_match_on_a_worker_of_their_own(client: Client) -> None:
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    hard = by_folder(await proposals(client))["Hard"]["id"]
+    await client.post(f"/api/proposals/{hard}/pick", json={"release": RELEASE})
+    jobs = client.app[JOBS_KEY].all()
+    assert jobs[0]["kind"] == "pick" and jobs[0]["library"] == "1:you"
+
+
+async def test_acoustid_only_with_the_users_key_and_keys_never_kept(client: Client) -> None:
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    assert by_folder(await proposals(client))["Sure"] is not None
+    conn = client.app[JOBS_KEY].conn
+    details = [row[0] for row in conn.execute("SELECT detail FROM proposals")]
+    assert all('"acoustid": false' in d for d in details if d and "acoustid" in d)
+    assert not any("APPKEY" in (d or "") for d in details)
+
+
+async def test_matching_needs_musicbrainz_and_a_login(client: Client) -> None:
+    await client.post("/api/plugins/musicbrainz/switch", json={"on": False})
+    refused = await client.post("/api/libraries/1/match", json={})
+    assert (refused.status, await refused.json()) == (409, {"error": "no source"})
+    client.session.cookie_jar.clear()
+    assert (await client.get("/api/libraries/1/proposals")).status == 401

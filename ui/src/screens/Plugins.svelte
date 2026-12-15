@@ -11,7 +11,10 @@
   import { BUILT, CATALOGUE } from './plugins/mock.js';
 
   // The phase that builds each built-in.
-  const BUILT_IN = { musicbrainz: 'ph-matching', acoustid: 'ph-matching', caa: 'ph-apply-undo', profiles: 'ph-player-profiles' };
+  // MusicBrainz and AcoustID come from the service as built-in plugins (Phase 5); the other
+  // built-ins are the design's rows until their phases build them.
+  const BUILT_IN = { caa: 'ph-apply-undo', profiles: 'ph-player-profiles' };
+  const NOTES = /** @type {Record<string, string>} */ (Object.fromEntries(BUILT.map(([id, , , note]) => [id, note])));
 
   /** @type {import('./plugins/types').Plugin[]} */
   let found = $state([]);
@@ -84,7 +87,7 @@
   }
 
   const installed = $derived([
-    ...BUILT.map(([id, name, kinds, note]) => ({
+    ...BUILT.filter(([id]) => id in BUILT_IN).map(([id, name, kinds, note]) => ({
       id, name, kinds, origin: 'built in', note, noteCls: '', on: on[id] !== false, canRemove: false, hasUpdate: false,
       unwired: BUILT_IN[/** @type {keyof typeof BUILT_IN} */ (id)]
     })),
@@ -103,6 +106,20 @@
   ]);
 </script>
 
+{#snippet plugin(/** @type {import('./plugins/types').Plugin} */ p)}
+        <div class="cq-li" style="padding: 14px 2px;">
+          <div class="cq-li__main">
+            <span class="cq-li__title">{p.name}</span>
+            <span class="cq-li__meta">{p.kinds.map((k) => k.replace('_', ' ')).join(', ')} · {p.builtin ? 'built in' : `${p.version} · ${p.licence}`}</span>
+            <span class="cq-hint {p.enabled ? '' : 'cq-warn'}">{p.builtin ? (p.enabled ? NOTES[p.id] : `Switched off. ${p.id === 'musicbrainz' ? 'Matching can’t run without it.' : 'Fingerprints aren’t looked up.'}`) : p.enabled ? contacts(p.hosts) : 'Switched off. Check its settings, then switch it on.'}</span>
+          </div>
+          {#if p.settings.length}
+            <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (sheet = p.id)}>Settings</button>
+          {/if}
+          <Toggle checked={p.enabled} onChange={(next) => flipFound(p, next)} label={'Use ' + p.name} />
+        </div>
+{/snippet}
+
 <div class="cq-page">
   <div class="cq-pagehead">
     <div>
@@ -118,6 +135,7 @@
 
   {#if tab === 'installed'}
     <div class="cq-card" style="gap: 0;">
+      {#each found.filter((p) => p.builtin) as p (p.id)}{@render plugin(p)}{/each}
       {#each installed as p (p.id)}
         {@const name = p.name}
         <div class="cq-li" style="padding: 14px 2px;" data-unwired={p.unwired}>
@@ -135,19 +153,7 @@
           <Toggle checked={p.on} onChange={(next) => flip(p.id, name, next)} label={'Use ' + p.name} />
         </div>
       {/each}
-      {#each found as p (p.id)}
-        <div class="cq-li" style="padding: 14px 2px;">
-          <div class="cq-li__main">
-            <span class="cq-li__title">{p.name}</span>
-            <span class="cq-li__meta">{p.kinds.map((k) => k.replace('_', ' ')).join(', ')} · {p.version} · {p.licence}</span>
-            <span class="cq-hint {p.enabled ? '' : 'cq-warn'}">{p.enabled ? contacts(p.hosts) : 'Switched off. Check its settings, then switch it on.'}</span>
-          </div>
-          {#if p.settings.length}
-            <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (sheet = p.id)}>Settings</button>
-          {/if}
-          <Toggle checked={p.enabled} onChange={(next) => flipFound(p, next)} label={'Use ' + p.name} />
-        </div>
-      {/each}
+      {#each found.filter((p) => !p.builtin) as p (p.id)}{@render plugin(p)}{/each}
       {#each refused as r (r.folder)}
         <div class="cq-li" style="padding: 14px 2px;">
           <div class="cq-li__main">
