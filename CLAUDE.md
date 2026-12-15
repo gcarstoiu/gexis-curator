@@ -7,11 +7,11 @@ Read these before starting any work, in this order:
 3. [docs/decisions/README.md](docs/decisions/README.md): what has been decided
 4. [ROADMAP.md](ROADMAP.md), [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and [TODO.md](TODO.md)
 
-The full agreement is [decision 0009](docs/decisions/0009-roles-and-working-agreement.md). The rules below are its working summary.
+The full agreement is [decision 0009](docs/decisions/0009-roles-and-working-agreement.md), amended by [0029](docs/decisions/0029-claude-merges-and-carries-on.md): work doesn't stop to wait for George. The rules below are its working summary.
 
 ## Roles
 
-- **George:** product manager and functional QA. He sets direction and outcomes, decides on user experience, and merges every pull request. He does not review code; he checks behaviour.
+- **George:** product manager and functional QA. He sets direction and outcomes, decides on user experience, and hears from Claude at the end of each phase ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). He does not review code; he checks behaviour.
 - **Claude:** architect, designer, developer, analyst and researcher. Claude makes technical decisions and explains why.
 
 ## Decisions that need George's go-ahead
@@ -23,7 +23,7 @@ George gives these in claude.ai chat or in a Claude Code session. They are recor
 - New outside services, accounts or API keys
 - Default settings, and adding or dropping roadmap outcomes
 
-If George is not available, build the safest option on a branch. List it in the pull request under "Needs George's go-ahead" and do not treat it as decided.
+These no longer hold the work up ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). Claude takes the option it would have recommended, records it as Claude's call for George's review, and lists it in the report at the phase's end, where George confirms or reverses it. UI is still drawn on the design canvas before it is built. Adding or dropping roadmap outcomes waits for the phase report.
 
 ## Evidence
 
@@ -59,7 +59,7 @@ Claude decides, explains the reasoning to George in chat, and adds one line to t
 - Tests pass.
 - The description has "How to check" steps George can follow without reading code.
 - HANDOFF.md, decisions, LESSONS.md, ROADMAP.md and TODO.md are updated where relevant.
-- George merges. Never merge your own pull request.
+- Claude merges once CI passes and its own checks are done ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). No force pushes.
 - No Claude session or claude.ai artifact links in commits, pull requests or committed files. The mapping from sessions to commits goes in `docs/SESSIONS.local.md`, which is not committed.
 
 ## Lessons

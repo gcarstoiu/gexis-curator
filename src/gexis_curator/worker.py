@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""A library's worker process (docs/ARCHITECTURE.md, section 1).
+
+The service starts one per library with work to do. It runs one unit (one
+album) at a time and returns the result as data; it never writes to a
+user's file, and asks the service for a turn before each outside request.
+A job's kind names the function that does one unit, as 'module:function';
+it is called with the unit's subject, the job's parameters and the slot
+client.
+"""
+
+from __future__ import annotations
+
+import importlib
+from collections.abc import Callable, Mapping
+from multiprocessing.connection import Connection
+from typing import Any
+
+from .slots import SlotClient
+
+Unit = Callable[[str, Mapping[str, Any], SlotClient], Any]
+
+
+def _load(path: str) -> Unit:
+    module, _, name = path.partition(":")
+    function: Unit = getattr(importlib.import_module(module), name)
+    return function
+
+
+def main(kinds: Mapping[str, str], units: Connection, address: str, authkey: bytes) -> None:
+    slots = SlotClient(address, authkey)
+    loaded: dict[str, Unit] = {}
+    while True:
+        try:
+            message = units.recv()
+        except EOFError:
+            return  # the service stopped
+        if message[0] == "stop":
+            return
+        _, kind, subject, params = message
+        try:
+            if kind not in loaded:
+                loaded[kind] = _load(kinds[kind])
+            units.send(("done", loaded[kind](subject, params, slots)))
+        except Exception as error:  # any failure fails only this unit
+            units.send(("failed", f"{type(error).__name__}: {error}"))

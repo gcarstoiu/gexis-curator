@@ -1,0 +1,290 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The job queue (docs/ARCHITECTURE.md, section 2; Phase 3, criterion 5).
+
+A job is one run over one library, split into units of one album. Jobs and
+units live in the database, and a unit's result is saved as soon as it
+finishes, so a job stopped by a restart carries on from its next unfinished
+unit. One scheduler hands each library's worker one unit at a time; libraries
+run side by side. Pausing stops the handing out; the unit in progress finishes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import multiprocessing
+import sqlite3
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from typing import Any
+
+from aiohttp import web
+
+from . import worker
+from .body import read_json
+from .slots import SlotServer
+
+log = logging.getLogger(__name__)
+
+# What each kind of job runs for one unit, as 'module:function' (see worker.py).
+# The first kinds come with the phases that need them: the scan in Phase 4.
+KINDS: Mapping[str, str] = {}
+
+RUNNABLE = ("queued", "running")
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+class Jobs:
+    """The jobs and their units, in the database."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+
+    def add(
+        self, library: str, kind: str, subjects: list[str], params: Mapping[str, Any] | None = None
+    ) -> int:
+        self.conn.execute("BEGIN")
+        cursor = self.conn.execute(
+            "INSERT INTO jobs (library, kind, state, params, created)"
+            " VALUES (?, ?, 'queued', ?, ?)",
+            (library, kind, json.dumps(params or {}), _now()),
+        )
+        job = int(cursor.lastrowid or 0)
+        self.conn.executemany(
+            "INSERT INTO units (job_id, seq, subject, state) VALUES (?, ?, ?, 'pending')",
+            [(job, seq, subject) for seq, subject in enumerate(subjects)],
+        )
+        self.conn.execute("COMMIT")
+        return job
+
+    def get(self, job: int) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "SELECT id, library, kind, state, params, created, started, finished FROM jobs"
+            " WHERE id = ?",
+            (job,),
+        ).fetchone()
+        return self._shown(row) if row else None
+
+    def all(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT id, library, kind, state, params, created, started, finished FROM jobs"
+            " ORDER BY id DESC"
+        ).fetchall()
+        return [self._shown(row) for row in rows]
+
+    def _shown(self, row: tuple[Any, ...]) -> dict[str, Any]:
+        job = dict(
+            zip(
+                ("id", "library", "kind", "state", "params", "created", "started", "finished"),
+                row,
+                strict=True,
+            )
+        )
+        job["params"] = json.loads(job["params"])
+        counts = dict(
+            self.conn.execute(
+                "SELECT state, COUNT(*) FROM units WHERE job_id = ? GROUP BY state", (job["id"],)
+            ).fetchall()
+        )
+        job["units"] = {
+            "total": sum(counts.values()),
+            "done": counts.get("done", 0),
+            "failed": counts.get("failed", 0),
+        }
+        return job
+
+    def runnable(self) -> list[dict[str, Any]]:
+        """For each library, its oldest job that is queued or running."""
+        rows = self.conn.execute(
+            "SELECT id, library, kind, state, params, created, started, finished FROM jobs"
+            " WHERE state IN ('queued', 'running') ORDER BY id"
+        ).fetchall()
+        first: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            first.setdefault(row[1], self._shown(row))
+        return list(first.values())
+
+    def next_unit(self, job: int) -> tuple[int, str] | None:
+        row = self.conn.execute(
+            "SELECT seq, subject FROM units WHERE job_id = ? AND state = 'pending' ORDER BY seq"
+            " LIMIT 1",
+            (job,),
+        ).fetchone()
+        return (int(row[0]), str(row[1])) if row else None
+
+    def unit_finished(self, job: int, seq: int, outcome: str, detail: Any) -> None:
+        """Save a unit's result the moment it finishes (outcome 'done' or 'failed')."""
+        result, error = (json.dumps(detail), None) if outcome == "done" else (None, str(detail))
+        self.conn.execute(
+            "UPDATE units SET state = ?, result = ?, error = ?, finished = ?"
+            " WHERE job_id = ? AND seq = ?",
+            (outcome, result, error, _now(), job, seq),
+        )
+
+    def results(self, job: int) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT seq, subject, state, result, error FROM units WHERE job_id = ? ORDER BY seq",
+            (job,),
+        ).fetchall()
+        return [
+            {
+                "seq": seq,
+                "subject": subject,
+                "state": state,
+                "result": json.loads(result) if result is not None else None,
+                "error": error,
+            }
+            for seq, subject, state, result, error in rows
+        ]
+
+    def set_state(self, job: int, state: str) -> None:
+        now = _now()
+        self.conn.execute(
+            "UPDATE jobs SET state = ?,"
+            " started = CASE WHEN ? = 'running' THEN COALESCE(started, ?) ELSE started END,"
+            " finished = CASE WHEN ? = 'finished' THEN ? ELSE finished END"
+            " WHERE id = ?",
+            (state, state, now, state, now, job),
+        )
+
+    def state(self, job: int) -> str | None:
+        row = self.conn.execute("SELECT state FROM jobs WHERE id = ?", (job,)).fetchone()
+        return str(row[0]) if row else None
+
+
+class Worker:
+    """One library's worker process."""
+
+    def __init__(self, kinds: Mapping[str, str], slots: SlotServer) -> None:
+        context = multiprocessing.get_context("spawn")
+        self.conn, child = context.Pipe()
+        self.process = context.Process(
+            target=worker.main, args=(dict(kinds), child, slots.address, slots.authkey), daemon=True
+        )
+        self.process.start()
+        child.close()
+
+    async def run(self, kind: str, subject: str, params: Mapping[str, Any]) -> tuple[str, Any]:
+        try:
+            self.conn.send(("unit", kind, subject, dict(params)))
+            reply: tuple[str, Any] = await asyncio.to_thread(self.conn.recv)
+        except EOFError, OSError:
+            return ("failed", "The worker stopped.")
+        return reply
+
+    def stop(self) -> None:
+        with contextlib.suppress(OSError):
+            self.conn.send(("stop",))
+        self.process.join(timeout=2)
+        if self.process.is_alive():
+            self.process.terminate()
+            self.process.join(timeout=2)
+        self.conn.close()
+
+
+class Scheduler:
+    def __init__(self, jobs: Jobs, kinds: Mapping[str, str], slots: SlotServer) -> None:
+        self.jobs = jobs
+        self.kinds = kinds
+        self.slots = slots
+        self.wake = asyncio.Event()
+        self.running: dict[str, asyncio.Task[None]] = {}
+        self.workers: dict[str, Worker] = {}
+
+    def poke(self) -> None:
+        """Look for work now: a job was added or resumed."""
+        self.wake.set()
+
+    async def run(self) -> None:
+        while True:
+            for job in self.jobs.runnable():
+                library = job["library"]
+                if library not in self.running:
+                    self.running[library] = asyncio.create_task(self._run_job(job))
+            self.wake.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.wake.wait(), timeout=5)
+
+    async def _run_job(self, job: dict[str, Any]) -> None:
+        library, number = job["library"], job["id"]
+        try:
+            await self._units(library, number, job)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Job %d stopped", number)
+        finally:
+            del self.running[library]
+            # Its next job, if any, starts at once; an idle library's worker stops.
+            if library in self.workers and not any(
+                j["library"] == library for j in self.jobs.runnable()
+            ):
+                self.workers.pop(library).stop()
+            self.poke()
+
+    async def _units(self, library: str, number: int, job: dict[str, Any]) -> None:
+        self.jobs.set_state(number, "running")
+        while self.jobs.state(number) == "running":
+            unit = self.jobs.next_unit(number)
+            if unit is None:
+                self.jobs.set_state(number, "finished")
+                break
+            seq, subject = unit
+            if library not in self.workers:
+                self.workers[library] = Worker(self.kinds, self.slots)
+            outcome, detail = await self.workers[library].run(job["kind"], subject, job["params"])
+            if outcome == "failed":
+                log.warning("Job %d, unit %d failed: %s", number, seq, detail)
+                if detail == "The worker stopped.":
+                    self.workers.pop(library).stop()
+            self.jobs.unit_finished(number, seq, outcome, detail)
+
+    async def stop(self) -> None:
+        """Stop with the service. The unit in progress is abandoned, and done again at
+        the next start."""
+        tasks = list(self.running.values())
+        for task in tasks:
+            task.cancel()
+        for process in list(self.workers.values()):
+            process.stop()
+        self.workers.clear()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+SCHEDULER_KEY = web.AppKey("scheduler", Scheduler)
+
+
+async def list_jobs(request: web.Request) -> web.Response:
+    return web.json_response({"jobs": request.app[SCHEDULER_KEY].jobs.all()})
+
+
+async def change_job(request: web.Request) -> web.Response:
+    """Pause, resume or cancel a job. The unit in progress always finishes."""
+    scheduler = request.app[SCHEDULER_KEY]
+    await read_json(request, {})
+    number, action = int(request.match_info["id"]), request.match_info["action"]
+    state = scheduler.jobs.state(number)
+    if state is None:
+        return web.json_response({"error": "not found"}, status=404)
+    allowed = {
+        "pause": ("queued", "running"),
+        "resume": ("paused",),
+        "cancel": ("queued", "running", "paused"),
+    }
+    if state not in allowed[action]:
+        return web.json_response({"error": "state", "state": state}, status=409)
+    scheduler.jobs.set_state(
+        number, {"pause": "paused", "resume": "queued", "cancel": "cancelled"}[action]
+    )
+    scheduler.poke()
+    return web.json_response({"job": scheduler.jobs.get(number)})
+
+
+def add_routes(app: web.Application) -> None:
+    app.router.add_get("/api/jobs", list_jobs)
+    app.router.add_post(r"/api/jobs/{id:\d+}/{action:pause|resume|cancel}", change_job)

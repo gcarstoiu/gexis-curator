@@ -1,0 +1,118 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""One limit per host (docs/ARCHITECTURE.md, section 2; Phase 3, criterion 5)."""
+
+import asyncio
+import itertools
+import time
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+
+from gexis_curator.limits import MAX_INTERVAL, Limiter, retry_after
+from gexis_curator.outside import new_client
+
+ServerMaker = Callable[[web.Application], Awaitable[TestServer]]
+
+
+def test_retry_after_in_both_forms() -> None:
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    assert retry_after("120") == 120.0
+    assert retry_after("Tue, 15 Dec 2026 12:00:30 GMT", now) == 30.0
+    assert retry_after("Tue, 15 Dec 2026 11:00:00 GMT", now) == 0.0
+    assert retry_after("soon") is None
+    assert retry_after("") is None
+    assert retry_after(None) is None
+
+
+async def grants(limiter: Limiter, host: str, count: int) -> list[float]:
+    times: list[float] = []
+
+    async def one() -> None:
+        await limiter.slot(host)
+        times.append(time.monotonic())
+
+    await asyncio.gather(*(one() for _ in range(count)))
+    return times
+
+
+async def test_requests_to_a_host_are_spaced() -> None:
+    times = await grants(Limiter({"h": 0.05}), "h", 5)
+    gaps = [b - a for a, b in itertools.pairwise(times)]
+    assert min(gaps) >= 0.045
+
+
+async def test_hosts_have_lanes_of_their_own() -> None:
+    limiter = Limiter({"a": 0.5, "b": 0.5})
+    start = time.monotonic()
+    await limiter.slot("a")
+    await limiter.slot("b")
+    assert time.monotonic() - start < 0.1
+
+
+async def test_a_request_someone_waits_for_goes_first() -> None:
+    limiter = Limiter({"h": 0.05})
+    await limiter.slot("h")
+    order: list[str] = []
+
+    async def one(name: str, urgent: bool) -> None:
+        await limiter.slot("h", urgent=urgent)
+        order.append(name)
+
+    background = [asyncio.create_task(one(name, False)) for name in ("first", "second")]
+    await asyncio.sleep(0)
+    await asyncio.gather(one("user", True), *background)
+    assert order == ["user", "first", "second"]
+
+
+async def test_a_refusal_slows_the_host_down_and_answers_narrow_it_again() -> None:
+    now = [100.0]
+    limiter = Limiter({"h": 1.0}, clock=lambda: now[0])
+    lane = limiter.lane("h")
+    limiter.answered("h", 503)
+    assert (lane.interval, lane.next_at) == (2.0, 102.0)
+    limiter.answered("h", 429, wait=30.0)
+    assert (lane.interval, lane.next_at) == (4.0, 130.0)
+    limiter.answered("h", 200)
+    assert lane.interval == 1.0 + 3.0 * 0.75
+    for _ in range(100):
+        limiter.answered("h", 200)
+    assert lane.interval == 1.0
+    for _ in range(20):
+        limiter.answered("h", 503)
+    assert lane.interval == MAX_INTERVAL
+
+
+async def test_the_services_own_requests_wait_their_turn(aiohttp_server: ServerMaker) -> None:
+    async def busy(_request: web.Request) -> web.Response:
+        return web.Response(status=503, headers={"Retry-After": "1"})
+
+    async def fine(_request: web.Request) -> web.Response:
+        return web.Response(text="ok")
+
+    app = web.Application()
+    app.router.add_get("/busy", busy)
+    app.router.add_get("/fine", fine)
+    server = await aiohttp_server(app)
+    limiter = Limiter({"127.0.0.1": 0.2})
+    async with new_client(limiter) as client:
+        start = time.monotonic()
+        for _ in range(2):
+            async with client.get(server.make_url("/fine")) as response:
+                assert response.status == 200
+        assert time.monotonic() - start >= 0.19
+        async with client.get(server.make_url("/busy")) as response:
+            assert response.status == 503
+        refused = time.monotonic()
+        async with client.get(server.make_url("/fine")):
+            pass
+        # Retry-After: 1 is honoured, though the doubled interval is only 0.4 s.
+        assert time.monotonic() - refused >= 0.95
+    assert limiter.lane("127.0.0.1").interval < 0.4
+
+
+def test_dates_without_a_zone_are_read_as_utc() -> None:
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    later = (now + timedelta(seconds=10)).strftime("%a, %d %b %Y %H:%M:%S")
+    assert retry_after(later, now) == 10.0

@@ -84,13 +84,14 @@ Phase 3 work: parts 1 and 2 were merged in #10 on 15 December 2026; part 3 is on
   - The AcoustID application key ships in the image: George agreed on 15 December 2026 that Claude adds it as the Actions secret `ACOUSTID_APP_KEY` (done the same day); the build passes it as a build secret, and CI checks it is in the image and not in the build history. R2D2's Docker has no buildx, so images with build secrets build only on GitHub.
   - Primary buttons now show the dark text their style sets: a reset rule from the design gave them light text on the accent, about 1.5:1 contrast. The fix is in `design/` and on the canvas too; listed for George in the pull request.
   - End-to-end checks: `~/projects/scratch/curator-e2e/keys_service.py` runs the service against a stand-in for AcoustID (ports 8486 and 8487), driven by `keys_flow.txt` and `poll_stop.txt`; `keys_real.txt` runs against the real AcoustID on port 8488.
-- Next parts: the job queue and its limits (criterion 5), and plugins found in the plugins folder (criterion 6). The Pwned Passwords and AcoustID key requests go through the limiter once it exists.
+- George merged #12 on 15 December 2026 and decided that Claude merges its own pull requests and doesn't wait for him within a phase; he hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). The primary-button colour change went in with #12.
+- Part 4 (criterion 5), pull request #13 on branch `phase-3/jobs`: the limiter (`limits.py`), the slot socket for workers (`slots.py`), the job queue and scheduler (`jobs.py`) and the worker process (`worker.py`). No kind of job ships yet: the scan comes in Phase 4, so the job screens' markers now say `ph-health-report` (and Home's Match new music, `ph-matching`). Tests run real worker processes with kinds from `tests/integration/kinds_for_tests.py`.
+- Next parts: plugins found in the plugins folder (criterion 6), and the sheet for changing the password, the last part marked for this phase.
 - Not tested until the first release: publishing to GitHub's container registry from a `v*` tag. A new package there may start private; making it public can't be undone, so that is George's call at the first release.
 
 ## Waiting for George
 
-- Checking and merging pull request #12 (Phase 3, part 3; preview at R2D2's address, port 8484), including connecting a real AcoustID account.
-- Resolving the six whole-app comments on the canvas, or sending them to Claude to resolve: they were applied, but aren't sent to Claude, so Claude can't close them.
+- Nothing within the phase ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). At Phase 3's end: the report, with every call Claude made in George's place, and connecting a real AcoustID account on the preview (part 3).
 - Defaults for the settings inventory, asked one at a time when the settings details are designed: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
 

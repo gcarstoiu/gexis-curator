@@ -4,6 +4,7 @@
 - **Decided by:** George (paraphrased, not his exact words)
 - **Status:** Accepted
 - **Amended:** 2026-12-13: go-aheads given in a Claude Code session count too
+- **Amended:** 2026-12-15: Claude merges and doesn't wait for George within a phase ([0029](0029-claude-merges-and-carries-on.md))
 
 ## Decision
 

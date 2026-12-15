@@ -63,7 +63,7 @@
           >{/if}{#if id === 'jobs' && live}<span
             class="cq-livedot {job.state === 'busy' ? 'cq-livedot--warn' : ''}"
             aria-hidden="true"
-            data-unwired="ph-foundations"
+            data-unwired="ph-health-report"
           ></span>{/if}</button
       >
     {/each}
@@ -84,8 +84,8 @@
           <span class="gx-label">Library</span>
           <strong style="color: var(--ink); font-size: 16px;" data-unwired="ph-health-report">Music</strong>
           <span data-unwired="ph-health-report">76 albums · cleaned in place · Lyrion, Plex</span>
-          <div class="cq-bar {now.bar}" aria-hidden="true" data-unwired="ph-foundations"><span style="width: {now.pct};"></span></div>
-          <span class="cq-quiet" data-unwired="ph-foundations">{now.line}</span>
+          <div class="cq-bar {now.bar}" aria-hidden="true" data-unwired="ph-health-report"><span style="width: {now.pct};"></span></div>
+          <span class="cq-quiet" data-unwired="ph-health-report">{now.line}</span>
         </div>
       </aside>
 
@@ -106,8 +106,8 @@
             {@render navlist()}
             <div class="cq-sidefoot">
               <strong style="color: var(--ink);" data-unwired="ph-health-report">Music</strong>
-              <div class="cq-bar {now.bar}" aria-hidden="true" data-unwired="ph-foundations"><span style="width: {now.pct};"></span></div>
-              <span class="cq-quiet" data-unwired="ph-foundations">{now.line}</span>
+              <div class="cq-bar {now.bar}" aria-hidden="true" data-unwired="ph-health-report"><span style="width: {now.pct};"></span></div>
+              <span class="cq-quiet" data-unwired="ph-health-report">{now.line}</span>
             </div>
           </aside>
         {/if}
