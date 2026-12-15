@@ -57,6 +57,7 @@ Phase 2 work, on branch `phase-2/design`: design options in Claude Design for ea
   - Apply all appears only on that list;
   - albums are ticked with checkboxes, a new component, rather than toggles;
   - a clean-copy library sets where its copies go.
+  - each library card shows where its tidied files end up (from → to), with the two modes as choices in the card; first start picks the copy folder from the folders mounted with write access.
 - Two of them led to decisions: each library ticks the players that read it ([0022](docs/decisions/0022-players-that-read-a-library.md)), and copies that land in another library are written the way that library is ([0023](docs/decisions/0023-copies-follow-the-library-they-land-in.md)). [Finding 005](docs/findings/005-what-players-read.md) has the evidence: only tracks with several artists differ between the players, when Plex reads the same folder as the others. The research's copies of the players' source files are in `~/projects/scratch/curator-tag-research`.
 
 ## Waiting for George
