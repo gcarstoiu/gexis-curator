@@ -123,13 +123,27 @@ export function differs(penalties) {
 
 // The fields a proposal changes, as the preview names them.
 export const FIELD_NAMES = /** @type {Record<string, string>} */ ({
-  title: 'Title', artist: 'Artist', album: 'Album', albumartist: 'Album artist', track: 'Track number',
-  tracktotal: 'Tracks', disc: 'Disc', disctotal: 'Discs', year: 'Year', label: 'Label',
-  country: 'Release country', mb_trackid: 'MusicBrainz recording', mb_albumid: 'MusicBrainz release',
-  mb_releasegroupid: 'MusicBrainz release group', mb_artistid: 'MusicBrainz artist',
-  mb_albumartistid: 'MusicBrainz album artist',
+  title: 'Title', artist: 'Artist', artists: 'Artists', artist_sort: 'Artist sort', album: 'Album',
+  albumartist: 'Album artist', albumartists: 'Album artists', albumartist_sort: 'Album artist sort',
+  track: 'Track number', tracktotal: 'Tracks', disc: 'Disc', disctotal: 'Discs', year: 'Year',
+  original_year: 'Original year', albumtype: 'Release type', albumtypes: 'Release types',
+  comp: 'Compilation', label: 'Label', country: 'Release country',
+  mb_trackid: 'MusicBrainz recording', mb_releasetrackid: 'MusicBrainz track',
+  mb_albumid: 'MusicBrainz release', mb_releasegroupid: 'MusicBrainz release group',
+  mb_artistid: 'MusicBrainz artist', mb_artistids: 'MusicBrainz artists',
+  mb_albumartistid: 'MusicBrainz album artist', mb_albumartistids: 'MusicBrainz album artists',
 });
-const PER_FILE = new Set(['title', 'artist', 'track', 'disc', 'mb_trackid', 'mb_artistid']);
+const PER_FILE = new Set([
+  'title', 'artist', 'artists', 'artist_sort', 'track', 'disc',
+  'mb_trackid', 'mb_releasetrackid', 'mb_artistid', 'mb_artistids',
+]);
+
+/** A tag's value as the preview shows it: several values joined, a flag as yes or no. @param {any} value */
+function shown(value) {
+  if (Array.isArray(value)) return value.join('; ');
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  return String(value);
+}
 
 /**
  * A proposal's tag changes as the preview lists them: a change made to every file once,
@@ -156,8 +170,8 @@ export function tagRows(changes) {
     rows.push({
       where,
       field: FIELD_NAMES[g.field] ?? g.field,
-      now: g.from || g.from === 0 ? String(g.from) : 'none',
-      after: perFileId ? (g.from ? 'changed on each file' : 'added to each file') : String(g.to ?? ''),
+      now: g.from || g.from === 0 ? shown(g.from) : 'none',
+      after: perFileId ? (g.from ? 'changed on each file' : 'added to each file') : g.to === null || g.to === undefined ? 'none' : shown(g.to),
       nowCls: g.from ? 'cq-before' : 'cq-quiet',
       afterCls: g.from ? 'cq-after' : 'cq-new',
     });

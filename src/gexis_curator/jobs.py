@@ -328,6 +328,16 @@ async def change_job(request: web.Request) -> web.Response:
     return web.json_response({"job": scheduler.jobs.get(number)})
 
 
+async def job_units(request: web.Request) -> web.Response:
+    """A job's units and what each returned: what a job report lists."""
+    jobs = request.app[SCHEDULER_KEY].jobs
+    number = int(request.match_info["id"])
+    if jobs.get(number) is None:
+        return web.json_response({"error": "not found"}, status=404)
+    return web.json_response({"units": jobs.results(number)})
+
+
 def add_routes(app: web.Application) -> None:
     app.router.add_get("/api/jobs", list_jobs)
+    app.router.add_get(r"/api/jobs/{id:\d+}/units", job_units)
     app.router.add_post(r"/api/jobs/{id:\d+}/{action:pause|resume|cancel}", change_job)

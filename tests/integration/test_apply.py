@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+import mutagen.id3
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
@@ -159,6 +160,8 @@ async def test_apply_then_undo_gives_every_file_back(
     listed = await (await client.get("/api/libraries/1/proposals")).json()
     assert [(p["folder"], p["state"]) for p in listed["proposals"]] == [("Mixed", "sure")]
     assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 409
+    # What was put back is forgotten, its images too.
+    assert await (await client.get("/api/undo")).json() == {"bytes": 0, "albums": 0, "jobs": {}}
 
 
 async def test_a_file_changed_since_the_match_stops_the_album(
@@ -219,13 +222,29 @@ async def test_a_clean_copy_leaves_the_originals_and_undo_removes_it(
     assert snapshot(music) == before
 
 
+async def test_a_copy_in_another_library_follows_its_settings(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    client, _music = await setup(aiohttp_client, tmp_path, mode="copy")
+    copies = tmp_path / "clean"
+    body = {"folder": str(copies), "mode": "inplace", "copy_to": None, "players": ["Lyrion"]}
+    assert (await client.post("/api/libraries", json=body)).status == 201
+    conn = client.app[MATCH_KEY].libraries.conn
+    conn.execute("UPDATE libraries SET id3 = '2.3' WHERE id = 2")
+    conn.execute("UPDATE libraries SET id3 = '2.4' WHERE id = 1")
+    await client.post("/api/libraries/1/apply", json={})
+    await idle(client)
+    written = mutagen.id3.ID3(str(copies / NEW / "01 Alpha.mp3"))  # type: ignore[no-untyped-call]
+    assert written.version[:2] == (2, 3)
+
+
 async def test_clearing_undo_forgets_the_records(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
     client, _music = await setup(aiohttp_client, tmp_path)
     job = (await (await client.post("/api/libraries/1/apply", json={})).json())["job"]["id"]
     await idle(client)
-    cleared = await (await client.delete("/api/undo")).json()
+    cleared = await (await client.post("/api/undo/clear", json={})).json()
     assert cleared == {"bytes": 0, "albums": 0}
     assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 409
 

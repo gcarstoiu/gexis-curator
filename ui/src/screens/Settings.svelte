@@ -10,9 +10,15 @@
   import Libraries from './settings/Libraries.svelte';
   import KeySheet from './settings/KeySheet.svelte';
   import PasswordSheet from './settings/PasswordSheet.svelte';
+  import ClearUndoSheet from './settings/ClearUndoSheet.svelte';
+  import { undo, loadUndo, size } from '../lib/applying.svelte.js';
   import { TABS } from './settings/mock.js';
 
   let tab = $state('libraries');
+  let clearSheet = $state(false);
+  $effect(() => {
+    if (tab === 'undo') loadUndo();
+  });
   const sheet = () => say('Opens a sheet to change it · designed with the settings details');
   let version = $state('');
   /** @type {import('../lib/acoustid.svelte.js').Shown} */
@@ -88,12 +94,16 @@
     <PasswordSheet close={() => (passwordSheet = false)} />
   {/if}
 
+  {#if clearSheet}
+    <ClearUndoSheet close={() => (clearSheet = false)} />
+  {/if}
+
   {#if tab === 'undo'}
-    <div class="cq-card" style="gap: 0;" data-unwired="ph-apply-undo">
+    <div class="cq-card" style="gap: 0;">
       <SettingRow type="group" label="Undo" accent="var(--group-handoff)" />
       <SettingRow type="readonly" label="Keep undo records" value="Until cleared" marks="R" />
-      <SettingRow type="readonly" label="Space used" value="182 MB · 16 albums" note="Mock figure. Old tags, file names and each distinct cover once." marks="N" />
-      <SettingRow type="action" label="Clear undo records" danger={true} marks="N" onTap={() => say('Asks first: cleared records can’t be brought back')} />
+      <SettingRow type="readonly" label="Space used" value={undo.loaded ? `${size(undo.bytes)} · ${undo.albums} ${undo.albums === 1 ? 'album' : 'albums'}` : '…'} note="What each file had around its audio, and each distinct cover once." marks="N" />
+      <SettingRow type="action" label="Clear undo records" danger={true} marks="N" onTap={() => (undo.albums || undo.bytes ? (clearSheet = true) : say('Nothing to clear'))} />
     </div>
   {/if}
 

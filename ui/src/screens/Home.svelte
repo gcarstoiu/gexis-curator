@@ -6,6 +6,7 @@
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import { lib, latestCheck, progress, checkLibrary, changeCheck, describeLibrary, when } from '../lib/library.svelte.js';
   import { match, matchNew, matching } from '../lib/matching.svelte.js';
+  import { writingJob } from '../lib/applying.svelte.js';
 
   // The library and its check (Phase 4); matching's parts stay the design's, marked for Phase 5.
   const library = $derived(lib.libraries[0] ?? null);
@@ -19,7 +20,8 @@
     if (await checkLibrary()) say('Checking the library · it reads every file and changes nothing');
   }
 
-  const running = $derived(matching());
+  const running = $derived(matching() ?? writingJob());
+  const TITLES = /** @type {Record<string, string>} */ ({ match: 'Matching new music', apply: 'Applying the preview', undo: 'Putting albums back' });
   const waiting = $derived((match.counts.review ?? 0) + (match.counts.working ?? 0) + (match.counts.failed ?? 0));
   const ready = $derived((match.counts.sure ?? 0) + (match.counts.picked ?? 0));
 
@@ -73,10 +75,10 @@
     <section class="cq-card" aria-label="Current job">
       {#if running}
         <div class="cq-row" style="justify-content: space-between;">
-          <h2 class="cq-h2">Matching new music</h2>
+          <h2 class="cq-h2">{TITLES[running.kind]}</h2>
           <span class="cq-chip {running.state === 'paused' ? '' : 'cq-chip--ok'}">{running.state}</span>
         </div>
-        <p class="cq-sub" style="margin: 0;">{running.units.done} of {running.units.total} albums · nothing is written</p>
+        <p class="cq-sub" style="margin: 0;">{running.units.done} of {running.units.total} albums · {running.kind === 'match' ? 'nothing is written' : 'undo kept for every file'}</p>
         <div class="cq-bar {running.state === 'paused' ? 'cq-bar--idle' : ''}" aria-hidden="true"><span style="width: {running.units.total ? Math.round((100 * running.units.done) / running.units.total) : 0}%;"></span></div>
         <div class="cq-actions">
           <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('jobs')}>Open the job</button>

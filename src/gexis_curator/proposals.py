@@ -199,9 +199,11 @@ class MatchService:
         every_file = album is not None and all(
             f.get("images") for f in album["files"] if not f.get("error")
         )
+        # Names follow the library the files are written to ([0023]).
+        landing = self.libraries.landing(library)
         return {
             "user_agent": USER_AGENT,
-            "template": TEMPLATE,
+            "template": landing.get("template") or TEMPLATE,
             "threshold": THRESHOLD,
             "covers": not every_file,
             "acoustid": {"app": self.keys.app_key, "user": user_key}

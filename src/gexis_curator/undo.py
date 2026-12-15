@@ -151,14 +151,32 @@ class UndoStore:
         return {job: {"albums": albums} for job, albums in rows}
 
     def space(self) -> dict[str, int]:
-        """What undo holds: the records' bytes and the images', and how many albums."""
-        records, albums = self.conn.execute(
+        """What undo holds on disk: the records' bytes and the images', and how many
+        albums can still be put back."""
+        records = self.conn.execute(
             "SELECT COALESCE(SUM(LENGTH(detail) + COALESCE(LENGTH(head), 0)"
-            " + COALESCE(LENGTH(tail), 0) + COALESCE(LENGTH(pages), 0)), 0),"
-            " COUNT(DISTINCT job_id || ':' || folder) FROM undo WHERE state IN ('kept', 'written')"
-        ).fetchone()
+            " + COALESCE(LENGTH(tail), 0) + COALESCE(LENGTH(pages), 0)), 0) FROM undo"
+        ).fetchone()[0]
+        albums = self.conn.execute(
+            "SELECT COUNT(DISTINCT job_id || ':' || folder) FROM undo"
+            " WHERE state IN ('kept', 'written')"
+        ).fetchone()[0]
         images = sum(p.stat().st_size for p in self.images.iterdir() if not p.name.startswith("."))
         return {"bytes": int(records) + images, "albums": int(albums)}
+
+    def prune(self) -> None:
+        """Forget what was put back, and images no record uses any more."""
+        self.conn.execute("DELETE FROM undo WHERE state = 'undone'")
+        self._unused_images()
+
+    def _unused_images(self) -> None:
+        used: set[str] = set()
+        for (uses,) in self.conn.execute("SELECT images FROM undo"):
+            used.update(json.loads(uses))
+        for path in self.images.iterdir():
+            if path.name not in used and not path.name.startswith("."):
+                with contextlib.suppress(OSError):
+                    path.unlink()
 
     def clear(self, busy: set[int]) -> None:
         """Forget every record but those of jobs still running, and images no record uses."""
@@ -166,10 +184,4 @@ class UndoStore:
             "DELETE FROM undo WHERE job_id NOT IN (SELECT value FROM json_each(?))",
             (json.dumps(sorted(busy)),),
         )
-        used: set[str] = set()
-        for (uses,) in self.conn.execute("SELECT images FROM undo"):
-            used.update(json.loads(uses))
-        for path in self.images.iterdir():
-            if path.name not in used:
-                with contextlib.suppress(OSError):
-                    path.unlink()
+        self._unused_images()

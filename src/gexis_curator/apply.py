@@ -125,6 +125,7 @@ def undo_hooks(service: ApplyService) -> Hooks:
         if found and found["state"] == "applied":
             back = {k: v for k, v in found["detail"].items() if k not in ("applied_by", "from")}
             service.proposals.move(found["id"], folder, back.pop("was", "sure"), back)
+        service.undo.prune()
         left = [r for r in detail["results"] if r["outcome"] != "undone"]
         return {
             "state": "undone" if not left else "partly undone",
@@ -220,6 +221,7 @@ async def undo_space(request: web.Request) -> web.Response:
 async def clear_undo(request: web.Request) -> web.Response:
     """Clear the undo records. Records of a job still running stay."""
     service = request.app[APPLY_KEY]
+    await read_json(request, {})
     service.undo.clear(service.busy())
     return web.json_response(service.undo.space())
 
@@ -229,4 +231,4 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/proposals/{pid:\d+}/apply", apply_one)
     app.router.add_post(r"/api/jobs/{job:\d+}/undo", undo_job)
     app.router.add_get("/api/undo", undo_space)
-    app.router.add_delete("/api/undo", clear_undo)
+    app.router.add_post("/api/undo/clear", clear_undo)
