@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The fonts ship with the screens, so nothing is fetched from elsewhere. The
+   packages register their variable families under their own names, which go
+   first; the tokens' stacks follow as fallbacks. */
+:root {
+  --font-ui: 'Nunito Sans Variable', 'Nunito Sans', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --logo-face: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', var(--font-ui);
+}

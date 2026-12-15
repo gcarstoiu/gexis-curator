@@ -1,0 +1,25 @@
+{
+  "name": "gexis-curator-ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The curator's screens, built from the approved design (design/README.md). The image ships only the built output.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/licences.mjs",
+    "check": "svelte-check --tsconfig ./jsconfig.json --fail-on-warnings"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "5.3.2",
+    "@fontsource-variable/nunito-sans": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "svelte": "5.61.1"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "svelte-check": "4.8.0",
+    "typescript": "6.0.3",
+    "vite": "8.4.3"
+  }
+}

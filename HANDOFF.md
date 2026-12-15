@@ -63,6 +63,20 @@ Phase 2 work, on branch `phase-2/design`: design options in Claude Design for ea
 - The approved files are in [design](design/README.md): the ten screen files, `curator.css`, and the design system's tokens and the five components the screens import. The bundle's other parts are left out: Gexis Player's panel components and demo screens, which carry sample artist names. The canvas index is left out too, because it holds a claude.ai link.
 - Changes are still drawn on the canvas first; approved ones are copied into `design/` in the same pull request. Not drawn yet: the sheets for changing a setting, adding a library and changing the password.
 
+Phase 3 work, on branch `phase-3/foundations`. George chose on 15 December 2026 that previews run on R2D2, started by Claude ([0025](docs/decisions/0025-previews-run-on-r2d2.md)).
+
+- Part 1 (criteria 1, 2 and 7):
+  - the service skeleton in `src/gexis_curator`;
+  - the screens in `ui`: the whole approved design ported into Svelte, with every part not yet wired marked `data-unwired="<phase id>"`;
+  - CI for tiers 0 to 2 (`.github/workflows/tests.yml`);
+  - the image (`Dockerfile`, `.github/workflows/image.yml`), kept 7 days per branch run;
+  - the licence line on every source file, and the licence lists each image build writes.
+- The screens were ported by Sonnet agents, one per screen group, from a shared brief (`~/projects/scratch/curator-port-brief.md`), then checked by Claude: every visible string and class against the design, and screenshots at 1280, 834 and 390 px from headless Firefox (profile and caches in `~/projects/scratch/ffhome`).
+- A preview: `tools/preview.sh` downloads the branch's image, copies the test sample to `~/projects/scratch/curator-preview/music`, and starts it at `http://localhost:8484`. `tools/preview.sh --stop` stops it.
+- Development environment: `~/projects/scratch/curator-dev-venv` (Python 3.14, `pip install -e '.[dev]'`). The screens' packages were installed with `npm install --cache ~/projects/gexis-build-cache/npm --logs-max=0`.
+- Next parts: the password and log in (criterion 4), keys and the User-Agent (criterion 3), the job queue and its limits (criterion 5), and plugins found in the plugins folder (criterion 6).
+- Not tested until the first release: publishing to GitHub's container registry from a `v*` tag. A new package there may start private; making it public can't be undone, so that is George's call at the first release.
+
 ## Waiting for George
 
 - Defaults for the settings inventory, asked one at a time when the settings details are designed: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.

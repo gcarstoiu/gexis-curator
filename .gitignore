@@ -31,3 +31,6 @@ build/
 *.wma
 *.dsf
 !tests/fixtures/free/**
+
+# The screens
+node_modules/

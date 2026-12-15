@@ -1,0 +1,12 @@
+# Only what the image build reads: see the COPY lines in Dockerfile.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!src/
+!tools/licences.py
+!docker/entrypoint.sh
+!ui/
+ui/node_modules/
+ui/dist/
+**/__pycache__/

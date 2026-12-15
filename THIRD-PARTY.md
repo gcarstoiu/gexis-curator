@@ -1,6 +1,8 @@
 # Third-party components
 
-Every component the curator uses, its licence, and whether that licence is compatible with the curator's own (GPL-3.0-or-later, [0010](docs/decisions/0010-repository-name-visibility-licence.md)). Roadmap item M16. This is the list as chosen in Phase 1. Versions are pinned when the code is written in Phase 3, and the list is completed for release in Phase 11.
+Every component the curator uses, its licence, and whether that licence is compatible with the curator's own (GPL-3.0-or-later, [0010](docs/decisions/0010-repository-name-visibility-licence.md)). Roadmap item M16. This is the list as chosen in Phase 1, with the screens' packages pinned in Phase 3. It is completed for release in Phase 11.
+
+Since Phase 3 every image build also writes the list of what it actually holds, and stops on a licence that isn't on the list of compatible ones: `/app/licences/python.json` from `tools/licences.py`, and `/app/licences/screens.json` from `ui/scripts/licences.mjs`. The image workflow keeps both with each run.
 
 **Checked on 14 December 2026.**
 
@@ -69,10 +71,17 @@ Every component the curator uses, its licence, and whether that licence is compa
 
 ## Screens
 
+Pinned in `ui/package.json` on 15 December 2026; versions and licences from the npm registry.
+
 | Package | Version | Licence | Role |
 | --- | --- | --- | --- |
-| svelte | 5.61.0 | MIT | Bundled into the screens |
-| vite | 8.4.3 | MIT | Builds the screens. Which of its parts end up in the bundle is checked in Phase 3 |
+| svelte | 5.61.1 | MIT | Bundled into the screens, with the small packages it depends on (all MIT or Apache-2.0, listed in `screens.json`) |
+| @fontsource-variable/nunito-sans | 5.3.1 | OFL-1.1 | The text font, shipped with the screens |
+| @fontsource/ibm-plex-mono | 5.3.2 | OFL-1.1 | The mono font, shipped with the screens |
+| @fontsource-variable/bricolage-grotesque | 5.3.2 | OFL-1.1 | The wordmark's font, shipped with the screens |
+| vite | 8.4.3 | MIT | Builds the screens. Its small module-preload helper is bundled into them |
 | @sveltejs/vite-plugin-svelte | 7.3.3 | MIT | Used only to build |
+| svelte-check | 4.8.0 | MIT | Used only to check |
+| typescript | 6.0.3 | Apache-2.0 | Used only by svelte-check |
 
-Vite's own dependencies are used only for building. They are checked from the lockfile in Phase 3.
+The SIL Open Font License 1.1 allows the fonts to be bundled and redistributed with other software; the FSF's list counts it as a free licence for fonts. The packages used only to build or check don't reach the image.

@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# One image (docs/ARCHITECTURE.md, section 5). Base images are pinned by
+# digest and upgraded on purpose. Checked on 15 December 2026:
+# python:3.14-slim (Debian 13) and node:24-slim, both last updated in December 2026.
+
+# 1. The screens, built with Node; Node does not reach the final image.
+FROM node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS screens
+WORKDIR /ui
+COPY ui/package.json ui/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY ui/ ./
+RUN npm run check && npm run build
+
+# 2. The service.
+FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    CURATOR_PORT=8484 \
+    CURATOR_CONFIG=/config \
+    CURATOR_UI=/app/ui
+WORKDIR /app
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+COPY tools/licences.py ./tools/licences.py
+# The licence list of everything installed, checked against GPL-3.0 (Phase 3, criterion 7).
+RUN pip install --no-compile . \
+    && mkdir -p /app/licences \
+    && python tools/licences.py /app/licences/python.json
+COPY --from=screens /ui/dist /app/ui
+RUN mv /app/ui/licences.json /app/licences/screens.json
+COPY docker/entrypoint.sh /usr/local/bin/curator-entrypoint
+EXPOSE 8484
+VOLUME ["/config"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/api/health' % os.environ['CURATOR_PORT'], timeout=4)"]
+ENTRYPOINT ["curator-entrypoint"]
+CMD ["python", "-m", "gexis_curator"]
