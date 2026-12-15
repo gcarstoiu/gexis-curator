@@ -284,7 +284,7 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         counts = _write(album, plan, cover, bool(params.get("id3v23")), copy)
         new = plan[0]["dest"].parent if plan else here
         if new != here:
-            counts["moved"] = _extras(album, here, new, copy)
+            counts["moved"] = _extras(album, here, new, copy, root)
         saved = cover or keep_cover
         name = None
         if saved and not (keep_cover and params.get("cover_file")):
@@ -361,17 +361,33 @@ def _rename(album: Album, record: dict[str, Any], source: Path, dest: Path) -> N
     album.written(record, dest, {})
 
 
-def _extras(album: Album, here: Path, new: Path, copy: bool) -> int:
+def _has_audio(folder: Path) -> bool:
+    return any(
+        Path(name).suffix.lower() in matching.AUDIO
+        for _, _, names in os.walk(folder)
+        for name in names
+    )
+
+
+def _extras(album: Album, here: Path, new: Path, copy: bool, root: Path) -> int:
     """What else the album's folder holds goes with it: covers, booklets, files beets
-    didn't match. In a copy, files only; in place, folders too."""
+    didn't match, and in place, subfolders without audio. Nothing goes from the library's
+    own folder, whose other contents aren't this album's."""
+    if here == root:
+        return 0
     count = 0
     for name in sorted(os.listdir(here)):
         source, dest = here / name, new / name
-        if name.endswith(".curator-new") or os.path.lexists(dest) or source.is_symlink():
+        if name.endswith(".curator-new") or source.is_symlink() or os.path.lexists(dest):
+            continue
+        if source == new or source in new.parents:
+            continue
+        if source.is_dir():
+            if copy or _has_audio(source):
+                continue
+        elif not source.is_file():
             continue
         if copy:
-            if not source.is_file():
-                continue
             record = album.keep("copy", None, dest, {})
             shutil.copyfile(source, dest)
             writing.same_owner(source, dest)

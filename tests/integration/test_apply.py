@@ -164,6 +164,25 @@ async def test_apply_then_undo_gives_every_file_back(
     assert await (await client.get("/api/undo")).json() == {"bytes": 0, "albums": 0, "jobs": {}}
 
 
+async def test_undo_works_after_a_restart(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
+    client, music = await setup(aiohttp_client, tmp_path)
+    before = snapshot(music)
+    job = (await (await client.post("/api/libraries/1/apply", json={})).json())["job"]["id"]
+    await idle(client)
+    await client.close()
+    config = Config(
+        8484, tmp_path / "config", tmp_path / "no-ui", folders=(music, tmp_path / "clean")
+    )
+    again = await aiohttp_client(
+        create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached)
+    )
+    password = "a fairly long test passphrase"
+    assert (await again.post("/api/login", json={"password": password})).status == 200
+    assert (await again.post(f"/api/jobs/{job}/undo", json={})).status == 202
+    await idle(again)
+    assert snapshot(music) == before
+
+
 async def test_a_file_changed_since_the_match_stops_the_album(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:

@@ -225,3 +225,15 @@ def test_a_jpeg_s_size_is_read_from_its_frame_header() -> None:
     )
     assert applying.dimensions(jpeg) == (1200, 1200)
     assert applying.cover_rules(b"GIF89a") == "isn’t a JPEG or PNG image"
+
+
+def test_the_library_s_own_folder_is_never_removed(tmp_path: Path) -> None:
+    album(tmp_path)
+    root = tmp_path / "Old"  # the album's files sit in the library's own folder
+    p = params(root)
+    for change in p["changes"]:
+        change["path"]["to"] = "New/" + change["path"]["to"].split("/")[-1]
+    result = applying.apply_album("", p, Slots())  # type: ignore[arg-type]
+    assert result["state"] == "applied", result
+    assert root.is_dir()
+    assert sorted(x.name for x in root.iterdir()) == ["New"]
