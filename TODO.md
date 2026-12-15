@@ -16,7 +16,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide whether sure matches are written straight away or wait in the preview: they wait ([0021](docs/decisions/0021-sure-matches-wait-in-preview.md)).
 - [x] Decide where previews run, before Phase 3 (`ph-foundations`): on R2D2, started by Claude ([0025](docs/decisions/0025-previews-run-on-r2d2.md)).
 - [ ] Decide whether to add a check on Unraid to the release checklist.
-- [ ] Check and merge the Phase 3 pull requests: #10 (part 1), then #11 (part 2).
+- [ ] Check and merge the Phase 3 pull request #10, which now holds parts 1 and 2 (#11 was merged into it on 15 December 2026).
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).
 - [x] Register gexis-curator at acoustid.org and pass Claude the application key.
 - [ ] Get personal test keys when Claude asks for them: AcoustID user key, Discogs token, Last.fm API key, fanart.tv personal key.
