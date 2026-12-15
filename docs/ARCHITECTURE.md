@@ -167,9 +167,11 @@ Weighed on what this service needs. George asked on 14 December 2026 whether the
 
 **Access** ([0019](decisions/0019-password-at-first-start.md), George, 14 December 2026). The first visit sets a password. After that, every page and API call needs a login, except the login itself and the health check.
 
-- **The password** is kept only as a salted scrypt hash, from Python's standard library (`hashlib.scrypt`), in a file in `/config`. Removing that file resets it.
-- **A login gives a session cookie** that scripts on the page can't read and other sites can't send (`HttpOnly`, `SameSite=Strict`).
-- **Failed logins are slowed down,** to hold off guessing.
+- **The password** is kept only as a salted scrypt hash, from Python's standard library (`hashlib.scrypt`), in `/config/password`. Removing that file resets it. It is at least 15 characters ([0026](decisions/0026-password-at-least-15-characters.md)), and one found in Have I Been Pwned's Pwned Passwords is refused ([0028](decisions/0028-new-passwords-checked-for-breaches.md)).
+  - The cost is OWASP's minimum for scrypt (Password Storage Cheat Sheet, read on 15 December 2026): N=2^17, r=8, p=1, about 128 MiB per hash. One hash took 0.24 seconds on R2D2, in each of three runs on 15 December 2026. Only one hash runs at a time.
+- **A login gives a session cookie** that scripts on the page can't read and other sites can't send (`HttpOnly`, `SameSite=Strict`). It lasts until the user logs out ([0027](decisions/0027-login-lasts-until-log-out.md)): only a SHA-256 hash of its token is kept, in the database, and the cookie is renewed on each visit, because Chrome caps a cookie's life at 400 days.
+- **Failed logins are slowed down,** to hold off guessing: from the fifth wrong password in a row, each try waits 30 seconds, for every browser together.
+- **Request bodies** must be JSON with exactly the declared keys and types (`body.py`).
 - **The workers' socket** (decision 2) is local to the container and isn't reachable from the network.
 
 **For users:** nothing changes in what they see; that is Phase 2's design. Screens load once and then update live, with job progress and review items appearing without a reload. Installing takes one extra step: setting the password.

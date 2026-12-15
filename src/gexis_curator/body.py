@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Request bodies are checked against a declared shape before use (docs/ARCHITECTURE.md,
+section 4): JSON, an object with exactly the declared keys, each of the declared type."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from aiohttp import web
+
+
+def _bad(detail: str, status: int = 400) -> web.HTTPException:
+    kind = web.HTTPUnsupportedMediaType if status == 415 else web.HTTPBadRequest
+    return kind(
+        text=json.dumps({"error": "body", "detail": detail}), content_type="application/json"
+    )
+
+
+async def read_json(request: web.Request, shape: dict[str, type]) -> dict[str, Any]:
+    if request.content_type != "application/json":
+        raise _bad("send JSON", 415)
+    try:
+        data = await request.json()
+    except ValueError:
+        raise _bad("not valid JSON") from None
+    if not isinstance(data, dict) or set(data) != set(shape):
+        raise _bad("expected the keys " + ", ".join(sorted(shape)))
+    for key, kind in shape.items():
+        if not isinstance(data[key], kind):
+            raise _bad(f"{key} must be a {kind.__name__}")
+    return data

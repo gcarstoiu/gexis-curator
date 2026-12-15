@@ -6,9 +6,12 @@
      alone on the canvas; here only the shell has it. A second one inside
      would paint its fixed background over the sidebar. -->
 <script>
+  import { onMount } from 'svelte';
   import { PAGES, route, go } from './lib/router.svelte.js';
   import { toast, say } from './lib/toast.svelte.js';
   import { JOB, job } from './lib/mock.svelte.js';
+  import { api } from './lib/api.js';
+  import { session } from './lib/session.svelte.js';
   import Home from './screens/Home.svelte';
   import Review from './screens/Review.svelte';
   import Preview from './screens/Preview.svelte';
@@ -19,6 +22,18 @@
   import Start from './screens/Start.svelte';
 
   let menuOpen = $state(false);
+
+  // Where the browser lands: first start until a password is set, then log
+  // in until this browser is logged in (decision 0019).
+  onMount(() => {
+    api('/api/session').then(({ data }) => {
+      session.state = data.state;
+      session.wait = data.wait ?? 0;
+      if (data.state === 'setup' && route.page !== 'start') go('start');
+      else if (data.state === 'login' && route.page !== 'login') go('login');
+      else if (data.state === 'in' && (route.page === 'start' || route.page === 'login')) go('home');
+    });
+  });
   const outside = $derived(route.page === 'start' || route.page === 'login');
   const live = $derived(job.state === 'running' || job.state === 'busy');
   const now = $derived(JOB[job.state]);
@@ -56,7 +71,9 @@
 {/snippet}
 
 <div class="cq-app" style="font-family: var(--font-ui); color: var(--ink);">
-  {#if outside}
+  {#if session.state === 'loading'}
+    <!-- Nothing until the service says where to start. -->
+  {:else if outside}
     <Start mode={route.page === 'login' ? 'login' : 'first'} done={startDone} />
   {:else}
     <div class="cq-frame">

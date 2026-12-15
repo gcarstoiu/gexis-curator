@@ -1,7 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Ports design/screens/Start.dc.html: first start and log in. -->
 <script>
+  import { onDestroy, onMount } from 'svelte';
   import { STEPS, FOLDERS, MODES, PLAYERS, KEYS } from './start/mock.js';
+  import { api } from '../lib/api.js';
+  import { go } from '../lib/router.svelte.js';
+  import { session } from '../lib/session.svelte.js';
 
   /** @type {{ mode?: 'first' | 'login', done?: (fromFirst: boolean) => void }} */
   let { mode = 'first', done } = $props();
@@ -12,6 +16,86 @@
   let dest = $state(2);
   let players = $state(['Lyrion']);
   let key = $state('connect');
+
+  // The password and log in: the messages George approved on 15 December 2026.
+  let pw = $state('');
+  let pw2 = $state('');
+  let pwFault = $state(/** @type {'' | 'short' | 'differ' | 'breached'} */ (''));
+  let pwLength = $state(0);
+  let passwordSet = $state(false);
+  let loginPw = $state('');
+  let loginFault = $state(/** @type {'' | 'wrong'} */ (''));
+  let waitLeft = $state(0);
+  let busy = $state(false);
+  /** @type {ReturnType<typeof setInterval> | undefined} */
+  let ticker;
+
+  const pwMessage = $derived(
+    pwFault === 'short'
+      ? `At least 15 characters. This one has ${pwLength}.`
+      : pwFault === 'breached'
+        ? 'This password has turned up in a data breach, so it’s easy to guess. Choose another one.'
+        : '',
+  );
+  const waitMessage = $derived(`Too many wrong passwords. Try again in ${waitLeft} ${waitLeft === 1 ? 'second' : 'seconds'}.`);
+
+  /** @param {number} seconds */
+  function countDown(seconds) {
+    clearInterval(ticker);
+    waitLeft = seconds;
+    ticker = setInterval(() => {
+      waitLeft = Math.max(0, waitLeft - 1);
+      if (waitLeft === 0) clearInterval(ticker);
+    }, 1000);
+  }
+  onMount(() => {
+    if (session.wait > 0) countDown(session.wait);
+  });
+  onDestroy(() => clearInterval(ticker));
+
+  async function logIn() {
+    if (busy || waitLeft > 0) return;
+    busy = true;
+    const { status, data } = await api('/api/login', { password: loginPw });
+    busy = false;
+    if (status === 200) {
+      loginPw = '';
+      loginFault = '';
+      session.state = 'in';
+      done?.(false);
+    } else if (status === 429) {
+      loginFault = '';
+      countDown(data.seconds ?? 30);
+    } else if (status === 401) {
+      loginFault = 'wrong';
+    } else if (status === 409) {
+      session.state = 'setup';
+      go('start');
+    }
+  }
+
+  async function setPassword() {
+    if (passwordSet) return true;
+    busy = true;
+    const { status, data } = await api('/api/setup', { password: pw, again: pw2 });
+    busy = false;
+    if (status === 200) {
+      pw = '';
+      pw2 = '';
+      pwFault = '';
+      passwordSet = true;
+      session.state = 'in';
+      return true;
+    }
+    if (status === 409) {
+      session.state = 'login';
+      go('login');
+    } else if (status === 422) {
+      pwFault = data.error;
+      pwLength = data.length ?? 0;
+    }
+    return false;
+  }
 
   const cur = $derived(STEPS[step][0]);
   const isCopy = $derived(modeId === 'copy');
@@ -28,7 +112,9 @@
     players = on ? (players.length > 1 ? players.filter((x) => x !== label) : players) : [...players, label];
   }
 
-  function next() {
+  async function next() {
+    if (busy) return;
+    if (step === 0 && !(await setPassword())) return;
     if (step === 3) {
       done?.(true);
       step = 0;
@@ -43,11 +129,33 @@
     <div class="cq-panel" style="width: min(440px, 100%);">
       <div class="cq-brand">gexis <span>curator</span></div>
       <h1 class="cq-h1">Log in</h1>
-      <div class="cq-field" data-unwired="ph-foundations">
-        <label class="cq-label" for="li-pw">Password</label>
-        <input id="li-pw" class="cq-input" type="password" autocomplete="current-password" />
-      </div>
-      <button type="button" class="cq-btn cq-btn--primary" data-unwired="ph-foundations" onclick={() => done?.(false)}>Log in</button>
+      <form
+        class="cq-stack"
+        style="gap: inherit;"
+        onsubmit={(event) => {
+          event.preventDefault();
+          logIn();
+        }}
+      >
+        <div class="cq-field">
+          <label class="cq-label" for="li-pw">Password</label>
+          <input
+            id="li-pw"
+            class="cq-input {loginFault ? 'is-bad' : ''}"
+            type="password"
+            autocomplete="current-password"
+            aria-invalid={loginFault ? 'true' : 'false'}
+            aria-describedby="li-err"
+            bind:value={loginPw}
+          />
+          {#if waitLeft > 0}
+            <p id="li-err" class="cq-fielderr" role="alert">{waitMessage}</p>
+          {:else if loginFault}
+            <p id="li-err" class="cq-fielderr" role="alert">That password isn’t right.</p>
+          {/if}
+        </div>
+        <button type="submit" class="cq-btn cq-btn--primary" disabled={waitLeft > 0 || busy}>Log in</button>
+      </form>
       <p class="cq-hint">Forgotten it? Remove /config/password on the server and open this page again to set a new one.</p>
     </div>
   {:else}
@@ -63,11 +171,43 @@
       </div>
 
       {#if cur === 'pw'}
-        <div class="cq-stack" style="gap: 14px;" data-unwired="ph-foundations">
+        <div class="cq-stack" style="gap: 14px;">
           <h1 class="cq-h1">Set a password</h1>
           <p class="cq-sub" style="margin: 0;">Anyone who can open this page can change your library, so it asks for this every time.</p>
-          <div class="cq-field"><label class="cq-label" for="fs-pw">Password</label><input id="fs-pw" class="cq-input" type="password" autocomplete="new-password" /></div>
-          <div class="cq-field"><label class="cq-label" for="fs-pw2">The same again</label><input id="fs-pw2" class="cq-input" type="password" autocomplete="new-password" /></div>
+          <div class="cq-field">
+            <label class="cq-label" for="fs-pw">Password</label>
+            <input
+              id="fs-pw"
+              class="cq-input {pwMessage ? 'is-bad' : ''}"
+              type="password"
+              autocomplete="new-password"
+              aria-invalid={pwMessage ? 'true' : 'false'}
+              aria-describedby="fs-pw-note"
+              bind:value={pw}
+              onkeydown={(event) => event.key === 'Enter' && next()}
+            />
+            {#if pwMessage}
+              <p id="fs-pw-note" class="cq-fielderr" role="alert">{pwMessage}</p>
+            {:else}
+              <p id="fs-pw-note" class="cq-hint" style="margin: 0;">At least 15 characters. A long one from a password manager works well.</p>
+            {/if}
+          </div>
+          <div class="cq-field">
+            <label class="cq-label" for="fs-pw2">The same again</label>
+            <input
+              id="fs-pw2"
+              class="cq-input {pwFault === 'differ' ? 'is-bad' : ''}"
+              type="password"
+              autocomplete="new-password"
+              aria-invalid={pwFault === 'differ' ? 'true' : 'false'}
+              aria-describedby="fs-pw2-err"
+              bind:value={pw2}
+              onkeydown={(event) => event.key === 'Enter' && next()}
+            />
+            {#if pwFault === 'differ'}
+              <p id="fs-pw2-err" class="cq-fielderr" role="alert">The two passwords aren’t the same.</p>
+            {/if}
+          </div>
           <p class="cq-hint">Forgotten later? Remove /config/password on the server to set a new one.</p>
         </div>
       {/if}
@@ -141,7 +281,7 @@
       <div class="cq-actions" style="justify-content: space-between;">
         {#if step > 0}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (step = Math.max(0, step - 1))}>Back</button>{/if}
         <span></span>
-        <button type="button" class="cq-btn cq-btn--primary" onclick={next}>{step === 3 ? 'Start the first check' : 'Continue'}</button>
+        <button type="button" class="cq-btn cq-btn--primary" disabled={busy} onclick={next}>{step === 3 ? 'Start the first check' : 'Continue'}</button>
       </div>
     </div>
   {/if}

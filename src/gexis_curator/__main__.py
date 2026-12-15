@@ -32,6 +32,9 @@ def main() -> int:
             "Refusing to run as root. Set PUID and PGID to the user and group that own the music."
         )
         return 2
+    # Everything the service creates in its data folder is its own: the
+    # database holds the logins and, later, the keys.
+    os.umask(0o077)
     try:
         config.config_dir.mkdir(parents=True, exist_ok=True)
     except OSError as error:
