@@ -180,6 +180,8 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-player-profiles` · **Covers:** M9, M15; decision [0002](decisions/0002-first-release-players.md)
 
+**Merged on 15 December 2026** (pull request #22), under [0029](decisions/0029-claude-merges-and-carries-on.md). Criterion 1: the four profiles are built-in plugins. Criteria 2 and 3: Claude checked Lyrion 9.1.1, Jellyfin 12.4.0 and Plex 1.43.6 in Docker ([Finding 006](findings/006-players-checked.md)); the files the curator wrote for six sets of players showed in every player as the profiles predict. George's own look at the players, which the criteria ask for, is offered in the Phase 7 report.
+
 **Acceptance (draft)**
 
 1. Profiles for Gexis Player, Lyrion, Jellyfin and Plex, each a plugin.

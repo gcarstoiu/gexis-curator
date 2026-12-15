@@ -56,6 +56,20 @@ Run on R2D2 on 15 December 2026, in Docker 29.8.0, with [tools/players](../../to
 
 **One check that misled:** in a first run, with 1-second files, Lyrion left out an Ogg Vorbis file with an embedded cover. Its tag reader gave that file a length of 0 ms. Tried again with 30-second files and a 1.1 MB cover, Ogg Vorbis and Opus files read with their full length. It came from files with almost no audio, not from the cover. The checks above use 30-second files, except Monkey's Audio, Musepack and DSF.
 
+## The curator's own files
+
+Once the profiles were built from the checks above, the curator wrote files for six sets of players, and the three players read them, on 15 December 2026:
+
+- **Each set** was a library of one album in seven formats (MP3, FLAC, M4A, Ogg Vorbis, Opus, WavPack, WMA), its tracks credited to two made-up artists ("Kim Pair feat. Lou Pair") and the album too ("Kim Pair & Lou Pair"). The curator's apply job wrote each album with the forms its players take ([tools/players/curator_written.py](../../tools/players/curator_written.py)).
+- **The sets:** Lyrion; Jellyfin; Plex; Lyrion and Plex; Lyrion and Plex with Plex favoured; Lyrion and Jellyfin.
+- **Result:** for every set, format, player and tag, the player showed what its profile predicts: 252 of 252 ([predicted.py](../../tools/players/predicted.py)). In particular:
+  - Written for Lyrion: Lyrion showed each artist on its own in all seven formats, M4A included, where the curator wrote "Kim Pair; Lou Pair" for Lyrion to split.
+  - Written for Jellyfin: Jellyfin showed each artist on its own in six formats. WMA got the credit as printed, since Jellyfin reads only the first of several values there.
+  - Written for Plex: all three showed the printed credit.
+  - Lyrion and Plex, Lyrion favoured: Lyrion showed each artist on its own in every format. Plex showed every name, run together as one, and in no format only the first.
+  - Lyrion and Jellyfin: both showed each artist on its own in five formats. In M4A and WMA, Lyrion did, and Jellyfin showed one name, "Kim Pair; Lou Pair".
+- Jellyfin read the rewritten files again only after a full metadata refresh of the library (`/Items/{id}/Refresh` with `ReplaceAllMetadata`). Its library scan alone kept the old tags.
+
 ## Not checked
 
 - The Monkey's Audio fixture is a hand-made header with no audio frames. Jellyfin reading no tags from it, and Plex not listing it, say nothing about real Monkey's Audio files.
@@ -69,3 +83,4 @@ Run on R2D2 on 15 December 2026, in Docker 29.8.0, with [tools/players](../../to
 - New since 005: Lyrion and Jellyfin also disagree, in MP4 (Lyrion reads the first value) and in WMA (Jellyfin reads the first value). In ID3v2.3 none of the three keeps several artists apart, but Lyrion splits `; `.
 - Where a player shows "the first only", an artist disappears. "One name" keeps every name visible. A profile must say which, per tag family, and for the album artist where it differs (Plex in ID3v2.4).
 - Covers, compilations and release types need no profile: one way of writing them is shown by all three.
+- The profiles built from these checks predict what the three players show for the files the curator writes, in every case checked.

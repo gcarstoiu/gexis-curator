@@ -109,6 +109,18 @@ The `metadata_source` kind is how a beets source such as Discogs (S8) or beetcam
 - A check that raises is listed with its error, and the other checks still run. Its findings are never taken as none.
 - The example is `tests/plugins/short-tracks`.
 
+## As built in Phase 7: `player_profile`
+
+- A plugin whose only kind is `player_profile` is data: it needs no `entry`. Its `profile` block says what the player shows, as [Finding 006](findings/006-players-checked.md) checked it:
+  - `several_values`: for each tag family (`id3v24`, `id3v23`, `vorbis`, `mp4`, `ape`, `asf`), what the player shows for several values in one artist tag: `apart`, `joined` (one name) or `first`. A family it doesn't name counts as `joined`.
+  - `several_album_artists`: the same for the album artist, where it differs.
+  - `splits`: the separators it splits one value on, such as `;`.
+  - `reads_through`: instead of the above, another profile's id, for a player that reads its library through that one.
+  - `checked`: which version was checked, and when.
+- The four built-ins are always on: libraries name their players, so switching one off is refused. A profile from the plugins folder or the catalogue is switched like any plugin.
+- The service, not the profile, combines a library's ticked players: per tag and family, a form every one shows apart, else the favoured player's ([decisions log](decisions/README.md)).
+- The Cover Art Archive is a built-in `artwork_source`; its code is the curator's own, as MusicBrainz's is beets'.
+
 ## Deliberately not here yet
 
 - **Installing and updating from the catalogue** (M18) comes in Phase 9: the signed index, package checksums, and who reviews a listing.

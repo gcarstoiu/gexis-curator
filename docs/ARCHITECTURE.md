@@ -127,6 +127,9 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
   - `writing.py` finds where each format keeps its audio and what surrounds it. A write copies the file, lets mediafile change the copy, compares the audio's SHA-256 and swaps the copy in. For Ogg, the audio is compared page by page without page numbers and checksums, because mutagen renumbers pages when a tag grows.
   - The undo record (`undo`, schema 8) is what a file had before and after its audio, byte for byte, with each image found whole in it kept once in `undo-images/`. Undo rebuilds the file around the audio it carries now. On the 13 generated test files, one per format mediafile 0.18.0 lists, undo gave every file back byte for byte.
   - Workers hand each record to the service over the slot socket and wait until it is kept, then make the change. Apply and undo are jobs in the library's queue, one album per unit. An album is checked whole first: its files' tags are as they were when matched, every file can be laid out, and no new name is taken. A failure half way puts back what was written.
+- **As built in Phase 7:**
+  - Each proposed file carries its artist credit, printed and as names, and the artist tags it has now. The artist and album artist changes are worked out from them with the forms the library's players take, in the worker when matching and in the service when the players change, so the preview follows a change of players without asking MusicBrainz again.
+  - `several.py` reads and writes several values in those two tags with mutagen, per format; the stale check before applying reads every value.
 
 **Why.**
 
