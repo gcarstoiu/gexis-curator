@@ -1,0 +1,17 @@
+{
+  "contract": 0,
+  "id": "plex",
+  "name": "Plex",
+  "version": "0.1.0",
+  "licence": "GPL-3.0-or-later",
+  "kinds": ["player_profile"],
+  "form": "python",
+  "hosts": [],
+  "settings": [],
+  "profile": {
+    "checked": "Plex Media Server 1.43.6.11212, its Personal Media agent, on 15 December 2026 (Finding 006).",
+    "several_values": {"id3v24": "joined", "id3v23": "joined", "vorbis": "joined", "mp4": "first", "ape": "first", "asf": "first"},
+    "several_album_artists": {"id3v24": "first", "id3v23": "joined", "vorbis": "joined", "mp4": "first", "ape": "first", "asf": "first"},
+    "splits": []
+  }
+}
