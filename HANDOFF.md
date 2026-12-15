@@ -82,6 +82,8 @@ Phase 3 work, on branch `phase-3/foundations`. George chose on 15 December 2026 
 
 ## Waiting for George
 
+- Checking and merging pull request #10 (Phase 3, part 1; preview at `http://localhost:8484`) and then #11 (part 2; preview at `http://localhost:8485`).
+- Resolving the six whole-app comments on the canvas, or sending them to Claude to resolve: they were applied, but aren't sent to Claude, so Claude can't close them.
 - Defaults for the settings inventory, asked one at a time when the settings details are designed: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
 
