@@ -1,0 +1,17 @@
+{
+  "contract": 0,
+  "id": "example",
+  "name": "Example plugin",
+  "version": "0.1.0",
+  "licence": "GPL-3.0-or-later",
+  "kinds": ["tag_enricher"],
+  "form": "python",
+  "entry": "curator_example.plugin:ExamplePlugin",
+  "hosts": [{"host": "example.org", "per_second": 0.5}],
+  "settings": [
+    {"key": "token", "type": "text", "secret": true, "scope": "global", "label": "Access token"},
+    {"key": "style", "type": "choice", "options": ["Short", "Full"], "default": "Short", "scope": "global", "label": "Tag style"},
+    {"key": "limit", "type": "number", "default": 10, "scope": "global", "label": "Tags per album"},
+    {"key": "covers", "type": "toggle", "default": false, "scope": "library", "label": "Also suggest covers", "onlyWhen": ["enabled", true]}
+  ]
+}

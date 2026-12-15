@@ -1,16 +1,54 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Ports design/screens/Plugins.dc.html -->
+<!-- Ports design/screens/Plugins.dc.html. Plugins placed in the plugins folder are
+     real (Phase 3, criterion 6); the built-in rows and the catalogue are still the
+     design's, marked for the phases that build them. -->
 <script>
+  import { onMount } from 'svelte';
   import Toggle from '../lib/ds/Toggle.svelte';
   import { say } from '../lib/toast.svelte.js';
+  import { api } from '../lib/api.js';
+  import PluginSheet from './plugins/PluginSheet.svelte';
   import { BUILT, CATALOGUE } from './plugins/mock.js';
+
+  // The phase that builds each built-in.
+  const BUILT_IN = { musicbrainz: 'ph-matching', acoustid: 'ph-matching', caa: 'ph-apply-undo', profiles: 'ph-player-profiles' };
+
+  /** @type {import('./plugins/types').Plugin[]} */
+  let found = $state([]);
+  /** @type {{ folder: string, reason: string }[]} */
+  let refused = $state([]);
+  let sheet = $state('');
+  const open = $derived(found.find((p) => p.id === sheet));
+
+  onMount(async () => {
+    const { status, data } = await api('/api/plugins');
+    if (status !== 200) return;
+    found = data.plugins;
+    refused = data.refused;
+  });
+
+  /** @param {import('./plugins/types').Plugin} plugin */
+  function changed(plugin) {
+    found = found.map((p) => (p.id === plugin.id ? plugin : p));
+  }
+
+  /** @param {import('./plugins/types').Plugin} plugin @param {boolean} on */
+  async function flipFound(plugin, on) {
+    const { status, data } = await api(`/api/plugins/${plugin.id}/switch`, { on });
+    if (status !== 200) return;
+    changed(data.plugin);
+    say(plugin.name + (on ? ' switched on' : ' switched off'));
+  }
+
+  /** @param {{ host: string }[]} hosts */
+  const contacts = (hosts) => (hosts.length ? 'Contacts ' + hosts.map((h) => h.host).join(', ') + '.' : 'Contacts nothing outside.');
 
   const tabs = [
     ['installed', 'Installed'],
     ['catalogue', 'Catalogue']
   ];
   let tab = $state('installed');
-  let installedIds = $state(['discogs']);
+  let installedIds = $state(/** @type {string[]} */ ([]));
   /** @type {Record<string, boolean>} */
   let on = $state({ musicbrainz: true, acoustid: true, caa: true, profiles: true, discogs: false });
   let updated = $state(false);
@@ -47,7 +85,8 @@
 
   const installed = $derived([
     ...BUILT.map(([id, name, kinds, note]) => ({
-      id, name, kinds, origin: 'built in', note, noteCls: '', on: on[id] !== false, canRemove: false, hasUpdate: false
+      id, name, kinds, origin: 'built in', note, noteCls: '', on: on[id] !== false, canRemove: false, hasUpdate: false,
+      unwired: BUILT_IN[/** @type {keyof typeof BUILT_IN} */ (id)]
     })),
     ...CATALOGUE.filter((c) => installedIds.includes(c[0])).map(([id, name, what, kinds, , licence, , needs]) => ({
       id,
@@ -58,7 +97,8 @@
       noteCls: on[id] ? '' : 'cq-warn',
       on: !!on[id],
       canRemove: true,
-      hasUpdate: id === 'discogs' && !updated
+      hasUpdate: id === 'discogs' && !updated,
+      unwired: 'ph-plugin-catalogue'
     }))
   ]);
 </script>
@@ -77,10 +117,10 @@
   </div>
 
   {#if tab === 'installed'}
-    <div class="cq-card" style="gap: 0;" data-unwired="ph-foundations">
+    <div class="cq-card" style="gap: 0;">
       {#each installed as p (p.id)}
         {@const name = p.name}
-        <div class="cq-li" style="padding: 14px 2px;">
+        <div class="cq-li" style="padding: 14px 2px;" data-unwired={p.unwired}>
           <div class="cq-li__main">
             <span class="cq-li__title">{p.name}</span>
             <span class="cq-li__meta">{p.kinds} · {p.origin}</span>
@@ -95,7 +135,34 @@
           <Toggle checked={p.on} onChange={(next) => flip(p.id, name, next)} label={'Use ' + p.name} />
         </div>
       {/each}
+      {#each found as p (p.id)}
+        <div class="cq-li" style="padding: 14px 2px;">
+          <div class="cq-li__main">
+            <span class="cq-li__title">{p.name}</span>
+            <span class="cq-li__meta">{p.kinds.map((k) => k.replace('_', ' ')).join(', ')} · {p.version} · {p.licence}</span>
+            <span class="cq-hint {p.enabled ? '' : 'cq-warn'}">{p.enabled ? contacts(p.hosts) : 'Switched off. Check its settings, then switch it on.'}</span>
+          </div>
+          {#if p.settings.length}
+            <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (sheet = p.id)}>Settings</button>
+          {/if}
+          <Toggle checked={p.enabled} onChange={(next) => flipFound(p, next)} label={'Use ' + p.name} />
+        </div>
+      {/each}
+      {#each refused as r (r.folder)}
+        <div class="cq-li" style="padding: 14px 2px;">
+          <div class="cq-li__main">
+            <span class="cq-li__title">{r.folder}</span>
+            <span class="cq-li__meta">Not loaded · plugins/{r.folder}</span>
+            <span class="cq-hint cq-warn">{r.reason}</span>
+          </div>
+        </div>
+      {/each}
     </div>
+    <p class="cq-hint" style="margin: 0;">Plugins placed in the plugins folder are listed here when this page opens, switched off until you switch them on.</p>
+  {/if}
+
+  {#if open}
+    <PluginSheet plugin={open} {changed} close={() => (sheet = '')} />
   {/if}
 
   {#if tab === 'catalogue'}
