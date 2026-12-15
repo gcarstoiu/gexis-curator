@@ -2,12 +2,28 @@
 <!-- Ports design/screens/Settings.dc.html. -->
 <script>
   import SettingRow from '../lib/ds/SettingRow.svelte';
+  import { onMount } from 'svelte';
   import { say } from '../lib/toast.svelte.js';
+  import { go } from '../lib/router.svelte.js';
+  import { api } from '../lib/api.js';
+  import { session } from '../lib/session.svelte.js';
   import Libraries from './settings/Libraries.svelte';
   import { TABS } from './settings/mock.js';
 
   let tab = $state('libraries');
   const sheet = () => say('Opens a sheet to change it · designed with the settings details');
+  let version = $state('');
+
+  onMount(() => {
+    api('/api/health').then(({ data }) => (version = data.version ?? ''));
+  });
+
+  async function logOut() {
+    await api('/api/logout', {});
+    session.state = 'login';
+    go('login');
+    say('Logged out');
+  }
 </script>
 
 <div class="cq-page">
@@ -56,12 +72,14 @@
   {/if}
 
   {#if tab === 'account'}
-    <div class="cq-card" style="gap: 0;" data-unwired="ph-foundations">
+    <div class="cq-card" style="gap: 0;">
       <SettingRow type="group" label="Access" accent="var(--group-system)" />
-      <SettingRow type="action" label="Change the password" marks="R" onTap={sheet} />
-      <SettingRow type="action" label="Log out" marks="R" onTap={() => say('Logged out')} />
+      <div style="display: contents;" data-unwired="ph-foundations">
+        <SettingRow type="action" label="Change the password" marks="R" onTap={sheet} />
+      </div>
+      <SettingRow type="action" label="Log out" marks="R" onTap={logOut} />
       <SettingRow type="readonly" label="Forgotten the password" value="Remove /config/password on the server" marks="R" />
-      <SettingRow type="readonly" label="Version" value="0.1.0 (mock)" marks="N" />
+      <SettingRow type="readonly" label="Version" value={version} marks="N" />
     </div>
   {/if}
 </div>

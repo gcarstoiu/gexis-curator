@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The service's one SQLite database (docs/ARCHITECTURE.md, section 3).
+
+Only the service opens it. Each schema version is a list of statements,
+applied in order and recorded in SQLite's user_version.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+SCHEMA: list[list[str]] = [
+    # 1: logins (decision 0027). Only a hash of each login's token is kept.
+    [
+        """CREATE TABLE sessions (
+            token_hash TEXT PRIMARY KEY,
+            created TEXT NOT NULL,
+            seen TEXT NOT NULL
+        )""",
+    ],
+]
+
+
+def open_database(path: Path) -> sqlite3.Connection:
+    """Open the database, creating or upgrading it to the current schema."""
+    conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA foreign_keys = ON")
+    version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    if version > len(SCHEMA):
+        conn.close()
+        raise RuntimeError(
+            f"The database {path} is from a newer version of the curator (schema {version})."
+        )
+    for number, statements in enumerate(SCHEMA[version:], start=version + 1):
+        conn.execute("BEGIN")
+        for statement in statements:
+            conn.execute(statement)
+        conn.execute(f"PRAGMA user_version = {number}")
+        conn.execute("COMMIT")
+    return conn

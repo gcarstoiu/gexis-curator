@@ -4,13 +4,19 @@
 from __future__ import annotations
 
 import re
+from collections.abc import AsyncIterator
 
-from aiohttp import web
+from aiohttp import ClientSession, web
 
-from . import __version__
+from . import __version__, access
+from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
+from .breach import seen_in_breach
 from .config import Config
+from .db import open_database
+from .outside import new_client
 
 CONFIG_KEY = web.AppKey("config", Config)
+CLIENT_KEY = web.AppKey("client", ClientSession)
 
 # Sent with every response, errors included. Svelte sets inline styles, hence
 # 'unsafe-inline' for styles only; no script comes from anywhere but the service.
@@ -57,11 +63,37 @@ async def screens(request: web.Request) -> web.StreamResponse:
     return response
 
 
-def create_app(config: Config) -> web.Application:
-    app = web.Application()
+async def _client(app: web.Application) -> AsyncIterator[None]:
+    app[CLIENT_KEY] = new_client()
+    yield
+    await app[CLIENT_KEY].close()
+
+
+def create_app(
+    config: Config, *, cost: Scrypt | None = None, breach_check: BreachCheck | None = None
+) -> web.Application:
+    """The service. Tests pass a cheaper scrypt cost and a stand-in for the breach check."""
+    app = web.Application(middlewares=[access.require_login])
     app[CONFIG_KEY] = config
+    conn = open_database(config.config_dir / "curator.db")
+
+    async def ask_pwned_passwords(password: str) -> bool | None:
+        return await seen_in_breach(password, app[CLIENT_KEY])
+
+    app[ACCESS_KEY] = Access(
+        PasswordFile(config.config_dir / "password", cost or Scrypt()),
+        Sessions(conn),
+        breach_check or ask_pwned_passwords,
+    )
+
+    async def close_database(_app: web.Application) -> None:
+        conn.close()
+
+    app.cleanup_ctx.append(_client)
+    app.on_cleanup.append(close_database)
     app.on_response_prepare.append(_add_security_headers)
     app.router.add_get("/api/health", health)
+    access.add_routes(app)
     app.router.add_route("*", "/api/{tail:.*}", api_not_found)
     assets = config.ui_dir / "assets"
     if assets.is_dir():

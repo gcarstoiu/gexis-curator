@@ -278,3 +278,10 @@ button.cq-tile { cursor: pointer; }
   .cq-flow { grid-template-columns: minmax(0, 1fr); }
   .cq-flow__arrow { justify-self: center; transform: rotate(90deg); }
 }
+
+/* ── a field the service refused: first start and log in ─────────────────
+   Amber, the system's colour for "needs you"; there is no red. The message
+   sits under its field and is announced as it appears. */
+.cq-input.is-bad { border-color: var(--accent-warn); box-shadow: 0 0 0 1px var(--accent-warn); }
+.cq-fielderr { margin: 0; font-size: 14px; line-height: var(--lh-body); color: var(--accent-warn); }
+.cq-btn:disabled { opacity: 0.45; cursor: not-allowed; }

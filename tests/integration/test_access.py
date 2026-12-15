@@ -1,0 +1,168 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""First start, log in and log out over HTTP (decisions 0019, 0026, 0027, 0028)."""
+
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+
+import pytest
+from aiohttp import ClientResponse, web
+from aiohttp.test_utils import TestClient
+
+from gexis_curator.access import ACCESS_KEY, COOKIE, COOKIE_MAX_AGE, Scrypt
+from gexis_curator.app import SECURITY_HEADERS, create_app
+from gexis_curator.config import Config
+
+Client = TestClient[web.Request, web.Application]
+ClientMaker = Callable[[web.Application], Awaitable[Client]]
+
+GOOD = "a fairly long test passphrase"
+BREACHED = "breached but long enough"
+
+
+async def stand_in_check(password: str) -> bool:
+    return password == BREACHED
+
+
+def make_app(config_dir: Path) -> web.Application:
+    config = Config(port=8484, config_dir=config_dir, ui_dir=config_dir / "no-ui")
+    return create_app(config, cost=Scrypt(n=2**10), breach_check=stand_in_check)
+
+
+@pytest.fixture
+def config_dir(tmp_path: Path) -> Path:
+    path = tmp_path / "config"
+    path.mkdir()
+    return path
+
+
+@pytest.fixture
+async def client(aiohttp_client: ClientMaker, config_dir: Path) -> Client:
+    return await aiohttp_client(make_app(config_dir))
+
+
+async def state(client: Client) -> str:
+    return str((await (await client.get("/api/session")).json())["state"])
+
+
+async def set_password(
+    client: Client, password: str = GOOD, again: str | None = None
+) -> ClientResponse:
+    return await client.post("/api/setup", json={"password": password, "again": again or password})
+
+
+async def test_first_start_asks_for_a_password(client: Client) -> None:
+    assert await state(client) == "setup"
+
+
+@pytest.mark.parametrize(
+    ("password", "again", "answer"),
+    [
+        ("only nine", "only nine", {"error": "short", "length": 9}),
+        ("fourteen chars", "fourteen chars", {"error": "short", "length": 14}),
+        (GOOD, GOOD + "!", {"error": "differ"}),
+        (BREACHED, BREACHED, {"error": "breached"}),
+    ],
+)
+async def test_refused_passwords(
+    client: Client, password: str, again: str, answer: dict[str, object]
+) -> None:
+    response = await set_password(client, password, again)
+    assert response.status == 422
+    assert await response.json() == answer
+    assert await state(client) == "setup"
+
+
+async def test_fifteen_characters_are_enough_and_long_ones_work(client: Client) -> None:
+    assert (await set_password(client, "fifteen chars!!")).status == 200
+
+
+async def test_setting_the_password_logs_in(client: Client, config_dir: Path) -> None:
+    response = await set_password(client)
+    assert response.status == 200
+    assert await response.json() == {"state": "in"}
+    cookie = response.cookies[COOKIE]
+    assert cookie["httponly"]
+    assert cookie["samesite"] == "Strict"
+    assert cookie["max-age"] == str(COOKIE_MAX_AGE)
+    assert cookie["path"] == "/"
+    assert await state(client) == "in"
+    assert (config_dir / "password").is_file()
+
+
+async def test_the_password_is_set_only_once(client: Client) -> None:
+    await set_password(client)
+    response = await set_password(client, "another long passphrase")
+    assert response.status == 409
+    client.session.cookie_jar.clear()
+    assert (await client.post("/api/login", json={"password": GOOD})).status == 200
+
+
+async def test_log_out_and_in(client: Client) -> None:
+    await set_password(client)
+    assert (await client.post("/api/logout")).status == 200
+    assert await state(client) == "login"
+    assert (await client.post("/api/logout")).status == 401
+    wrong = await client.post("/api/login", json={"password": "not the password at all"})
+    assert wrong.status == 401
+    assert await wrong.json() == {"error": "wrong"}
+    right = await client.post("/api/login", json={"password": GOOD})
+    assert right.status == 200
+    assert await state(client) == "in"
+
+
+async def test_fifth_wrong_password_starts_the_wait(client: Client) -> None:
+    await set_password(client)
+    await client.post("/api/logout")
+    now = [1000.0]
+    client.app[ACCESS_KEY].throttle.clock = lambda: now[0]
+    for _ in range(4):
+        assert (
+            await client.post("/api/login", json={"password": "wrong but long enough"})
+        ).status == 401
+    fifth = await client.post("/api/login", json={"password": "wrong but long enough"})
+    assert fifth.status == 429
+    assert await fifth.json() == {"error": "wait", "seconds": 30}
+    assert (await (await client.get("/api/session")).json()) == {"state": "login", "wait": 30}
+    # Even the right password waits.
+    early = await client.post("/api/login", json={"password": GOOD})
+    assert early.status == 429
+    now[0] += 30
+    assert (await client.post("/api/login", json={"password": GOOD})).status == 200
+
+
+async def test_a_login_survives_a_restart(aiohttp_client: ClientMaker, config_dir: Path) -> None:
+    first = await aiohttp_client(make_app(config_dir))
+    response = await set_password(first)
+    token = response.cookies[COOKIE].value
+    second = await aiohttp_client(make_app(config_dir))
+    second.session.cookie_jar.update_cookies({COOKIE: token})
+    assert await state(second) == "in"
+
+
+async def test_a_new_password_ends_every_login(client: Client, config_dir: Path) -> None:
+    await set_password(client)
+    (config_dir / "password").unlink()
+    assert await state(client) == "setup"
+    old = client.session.cookie_jar.filter_cookies(client.make_url("/"))[COOKIE].value
+    await set_password(client, "a different long passphrase")
+    assert not client.app[ACCESS_KEY].sessions.valid(old)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "status"),
+    [
+        ({"data": "password=x"}, 415),
+        ({"data": "{not json", "headers": {"Content-Type": "application/json"}}, 400),
+        ({"json": ["a list"]}, 400),
+        ({"json": {"password": GOOD}}, 400),
+        ({"json": {"password": GOOD, "again": GOOD, "extra": 1}}, 400),
+        ({"json": {"password": 123456789012345, "again": GOOD}}, 400),
+    ],
+)
+async def test_bodies_are_checked(client: Client, kwargs: dict[str, object], status: int) -> None:
+    response = await client.post("/api/setup", **kwargs)  # type: ignore[arg-type]
+    assert response.status == status
+    assert (await response.json())["error"] == "body"
+    for name, value in SECURITY_HEADERS.items():
+        assert response.headers[name] == value
+    assert await state(client) == "setup"

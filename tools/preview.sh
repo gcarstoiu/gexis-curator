@@ -7,14 +7,21 @@
 #   tools/preview.sh [branch]   start it (default: the current branch)
 #   tools/preview.sh --stop     stop it and remove its container
 #
+# CURATOR_PREVIEW_PORT=8485 runs a second preview beside the first, with its
+# own container and folders, for a branch that waits on another.
+#
 # Uses gh, docker and the downloaded test sample (tools/sample/download.py).
 set -euo pipefail
 
 scratch=${CURATOR_SCRATCH:-$HOME/projects/scratch}
 sample=${CURATOR_SAMPLE:-$scratch/curator-audio}
-here=$scratch/curator-preview
 port=${CURATOR_PREVIEW_PORT:-8484}
+here=$scratch/curator-preview
 name=gexis-curator-preview
+if [ "$port" != "8484" ]; then
+    here=$here-$port
+    name=$name-$port
+fi
 
 if [ "${1:-}" = "--stop" ]; then
     docker rm -f "$name" >/dev/null 2>&1 && echo "Preview stopped." || echo "No preview was running."

@@ -9,8 +9,16 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient
 
 from gexis_curator import __version__
+from gexis_curator.access import Scrypt
 from gexis_curator.app import SECURITY_HEADERS, create_app
 from gexis_curator.config import Config
+
+CHEAP = Scrypt(n=2**10)
+
+
+async def never_breached(_password: str) -> bool:
+    return False
+
 
 ClientMaker = Callable[[web.Application], Awaitable[TestClient[web.Request, web.Application]]]
 
@@ -30,8 +38,9 @@ def ui_dir(tmp_path: Path) -> Path:
 async def client(
     aiohttp_client: ClientMaker, ui_dir: Path, tmp_path: Path
 ) -> TestClient[web.Request, web.Application]:
+    (tmp_path / "config").mkdir()
     config = Config(port=8484, config_dir=tmp_path / "config", ui_dir=ui_dir)
-    return await aiohttp_client(create_app(config))
+    return await aiohttp_client(create_app(config, cost=CHEAP, breach_check=never_breached))
 
 
 async def test_health(client: TestClient[web.Request, web.Application]) -> None:
@@ -65,12 +74,12 @@ async def test_nothing_outside_the_screens_is_served(
     assert "outside the screens" not in await response.text()
 
 
-async def test_unknown_api_path_is_json_404(
+async def test_api_needs_a_login_before_anything_else(
     client: TestClient[web.Request, web.Application],
 ) -> None:
     response = await client.post("/api/nothing-here")
-    assert response.status == 404
-    assert await response.json() == {"error": "not found"}
+    assert response.status == 401
+    assert await response.json() == {"error": "login"}
 
 
 @pytest.mark.parametrize("path", ["/", "/api/health", "/api/nothing-here", "/assets/missing.js"])
@@ -83,8 +92,9 @@ async def test_security_headers_on_every_response(
 
 
 async def test_unbuilt_screens_say_so(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
+    (tmp_path / "config").mkdir()
     config = Config(port=8484, config_dir=tmp_path / "config", ui_dir=tmp_path / "missing")
-    client = await aiohttp_client(create_app(config))
+    client = await aiohttp_client(create_app(config, cost=CHEAP, breach_check=never_breached))
     response = await client.get("/")
     assert response.status == 503
     assert (await client.get("/api/health")).status == 200

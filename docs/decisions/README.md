@@ -31,6 +31,9 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0023](0023-copies-follow-the-library-they-land-in.md) | 2026-12-15 | Clean copies follow the library they land in |
 | [0024](0024-whole-app-design-approved.md) | 2026-12-15 | The whole-app design is approved, with review layout A |
 | [0025](0025-previews-run-on-r2d2.md) | 2026-12-15 | Previews run on R2D2, started by Claude |
+| [0026](0026-password-at-least-15-characters.md) | 2026-12-15 | The password is at least 15 characters |
+| [0027](0027-login-lasts-until-log-out.md) | 2026-12-15 | A login lasts until the user logs out |
+| [0028](0028-new-passwords-checked-for-breaches.md) | 2026-12-15 | New passwords are checked against Have I Been Pwned |
 
 ## Technical log (Claude)
 
@@ -57,3 +60,5 @@ One line per decision: date, what was decided, link to the pull request.
 | 2026-12-15 | The service reads `CURATOR_PORT` (default 8484), `CURATOR_CONFIG` and `CURATOR_UI`, refuses to run as root, and answers every path outside `/api/` with the screens; the image has no default `PUID` and `PGID`: started as root without them it stops with a message, and with them it drops to that user with `setpriv` | [#10](https://github.com/gcarstoiu/gexis-curator/pull/10) |
 | 2026-12-15 | CI runs tier 0 (ruff, mypy strict, the SPDX check, svelte-check with warnings as errors) and tiers 1 and 2 (pytest) on every push and pull request; the image is built from digest-pinned bases, checked to start, answer and run as PUID and PGID, and kept 7 days as a run artifact for previews; a `v*` tag publishes it to GitHub's container registry | [#10](https://github.com/gcarstoiu/gexis-curator/pull/10) |
 | 2026-12-15 | Each image build writes the licence list of what it holds (`/app/licences`) and stops on a licence outside the GPL-3.0-compatible list | [#10](https://github.com/gcarstoiu/gexis-curator/pull/10) |
+| 2026-12-15 | Access: the password as `scrypt:N:r:p:salt:hash` in `/config/password` (mode 0600), at OWASP's minimum cost, one hash at a time; logins as SHA-256 hashes of random tokens in the database's `sessions` table; every `/api/` path but health, session, setup and login needs a login; the throttle counts wrong passwords for all browsers together, in memory; the service creates its files with umask 077 | [#11](https://github.com/gcarstoiu/gexis-curator/pull/11) |
+| 2026-12-15 | The database is created and upgraded by numbered schema steps, recorded in SQLite's `user_version`; a database from a newer curator is refused rather than read | [#11](https://github.com/gcarstoiu/gexis-curator/pull/11) |
