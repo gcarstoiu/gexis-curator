@@ -1,0 +1,196 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Keys for outside services (Phase 3, criterion 3; docs/ARCHITECTURE.md, section 3).
+
+A key is entered once and kept in the database, which only the service's
+user can read. It is never logged (Redact scrubs any record that would
+carry one), never put in a URL, and never sent back to the screens in full:
+they get its last four characters.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+from aiohttp import web
+
+from . import acoustid
+from .body import read_json
+from .outside import CLIENT_KEY
+
+# Printable ASCII without spaces. AcoustID publishes no format for its keys,
+# so this only keeps what can't be a key from being sent at all.
+_KEY_SHAPE = re.compile(r"[!-~]{1,128}")
+
+_hidden: set[str] = set()
+
+
+def hide(value: str) -> None:
+    """Never let this value reach a log."""
+    if value:
+        _hidden.add(value)
+
+
+def scrub(text: str) -> str:
+    for value in sorted(_hidden, key=len, reverse=True):
+        text = text.replace(value, "[key]")
+    return text
+
+
+class Redact(logging.Filter):
+    """Replaces every hidden value in a log record, its traceback included."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not _hidden:
+            return True
+        message = record.getMessage()
+        cleaned = scrub(message)
+        if cleaned != message:
+            record.msg, record.args = cleaned, ()
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = scrub(record.exc_text)
+        if record.stack_info:
+            record.stack_info = scrub(record.stack_info)
+        return True
+
+
+class Keys:
+    """The stored keys, one per service."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+        for (value,) in conn.execute("SELECT value FROM keys"):
+            hide(value)
+
+    def get(self, service: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM keys WHERE service = ?", (service,)).fetchone()
+        return str(row[0]) if row else None
+
+    def put(self, service: str, value: str) -> None:
+        hide(value)
+        self.conn.execute(
+            "INSERT OR REPLACE INTO keys (service, value, added) VALUES (?, ?, ?)",
+            (service, value, datetime.now(UTC).isoformat(timespec="seconds")),
+        )
+
+    def remove(self, service: str) -> None:
+        self.conn.execute("DELETE FROM keys WHERE service = ?", (service,))
+
+    def shown(self, service: str) -> dict[str, object]:
+        """What the screens may see of a key: whether there is one, and its end."""
+        value = self.get(service)
+        return {"set": value is not None, "end": value[-4:] if value else None}
+
+
+@dataclass
+class KeyService:
+    keys: Keys
+    # The curator's own AcoustID application key (decision 0015); None if this build has none.
+    app_key: str | None
+    api: str = acoustid.API
+    clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
+    # A key requested from AcoustID and waiting for the user's approval.
+    linking: acoustid.Link | None = None
+
+    def __post_init__(self) -> None:
+        if self.app_key:
+            hide(self.app_key)
+
+
+KEYS_KEY = web.AppKey("keys", KeyService)
+
+
+def _answer(body: dict[str, object], status: int = 200) -> web.Response:
+    return web.json_response(body, status=status)
+
+
+def _waiting(link: acoustid.Link) -> dict[str, str]:
+    return {"url": link.url, "expires": link.expires.isoformat()}
+
+
+async def list_keys(request: web.Request) -> web.Response:
+    service = request.app[KEYS_KEY]
+    linking = service.linking
+    return _answer(
+        {
+            "acoustid": service.keys.shown("acoustid"),
+            "linking": _waiting(linking) if linking else None,
+        }
+    )
+
+
+async def set_acoustid(request: web.Request) -> web.Response:
+    """A pasted key, saved once AcoustID says it knows it."""
+    service = request.app[KEYS_KEY]
+    key = (await read_json(request, {"key": str}))["key"].strip()
+    if not _KEY_SHAPE.fullmatch(key):
+        return _answer({"error": "unknown"}, 422)
+    if not service.app_key:
+        return _answer({"error": "unavailable"}, 503)
+    state = await acoustid.key_state(request.app[CLIENT_KEY], service.app_key, key, service.api)
+    if state is None:
+        return _answer({"error": "unreachable"}, 503)
+    if state != "approved":
+        return _answer({"error": "unknown"}, 422)
+    service.keys.put("acoustid", key)
+    service.linking = None
+    return _answer({"acoustid": service.keys.shown("acoustid")})
+
+
+async def remove_acoustid(request: web.Request) -> web.Response:
+    service = request.app[KEYS_KEY]
+    await read_json(request, {})
+    service.keys.remove("acoustid")
+    return _answer({"acoustid": service.keys.shown("acoustid")})
+
+
+async def start_link(request: web.Request) -> web.Response:
+    """Ask AcoustID for a key and the page where the user approves it."""
+    service = request.app[KEYS_KEY]
+    await read_json(request, {})
+    if not service.app_key:
+        return _answer({"error": "unavailable"}, 503)
+    link = await acoustid.request_link(request.app[CLIENT_KEY], service.app_key, service.api)
+    if link is None:
+        return _answer({"error": "unreachable"}, 503)
+    hide(link.key)
+    service.linking = link
+    return _answer(dict(_waiting(link)))
+
+
+async def link_state(request: web.Request) -> web.Response:
+    """Whether the user has approved the key yet; the screens ask every few seconds."""
+    service = request.app[KEYS_KEY]
+    link = service.linking
+    if link is None or not service.app_key:
+        return _answer({"state": "none"})
+    if service.clock() >= link.expires:
+        service.linking = None
+        return _answer({"state": "expired"})
+    state = await acoustid.key_state(
+        request.app[CLIENT_KEY], service.app_key, link.key, service.api
+    )
+    if state is None:
+        return _answer({"state": "unreachable", **_waiting(link)})
+    if state == "pending":
+        return _answer({"state": "pending", **_waiting(link)})
+    service.linking = None
+    if state == "approved":
+        service.keys.put("acoustid", link.key)
+        return _answer({"state": "approved", "acoustid": service.keys.shown("acoustid")})
+    # Declined on acoustid.org, or the key is gone (expired, revoked, unknown).
+    return _answer({"state": "declined" if state == "declined" else "expired"})
+
+
+def add_routes(app: web.Application) -> None:
+    app.router.add_get("/api/keys", list_keys)
+    app.router.add_post("/api/keys/acoustid", set_acoustid)
+    app.router.add_post("/api/keys/acoustid/remove", remove_acoustid)
+    app.router.add_post("/api/keys/acoustid/link", start_link)
+    app.router.add_get("/api/keys/acoustid/link", link_state)

@@ -19,7 +19,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     CURATOR_PORT=8484 \
     CURATOR_CONFIG=/config \
-    CURATOR_UI=/app/ui
+    CURATOR_UI=/app/ui \
+    CURATOR_ACOUSTID_APP_KEY_FILE=/app/acoustid-app-key
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
@@ -28,6 +29,13 @@ COPY tools/licences.py ./tools/licences.py
 RUN pip install --no-compile . \
     && mkdir -p /app/licences \
     && python tools/licences.py /app/licences/python.json
+# The curator's AcoustID application key (decision 0015), from the build secret
+# acoustid_app_key: it ships in the image, but stays out of Git and of the
+# build history. Readable by whichever PUID the service runs as.
+RUN --mount=type=secret,id=acoustid_app_key,required=false \
+    if [ -s /run/secrets/acoustid_app_key ]; then \
+        install -m 0644 /run/secrets/acoustid_app_key /app/acoustid-app-key; \
+    fi
 COPY --from=screens /ui/dist /app/ui
 RUN mv /app/ui/licences.json /app/licences/screens.json
 COPY docker/entrypoint.sh /usr/local/bin/curator-entrypoint

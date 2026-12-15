@@ -5,18 +5,24 @@ import { go } from './router.svelte.js';
 import { session } from './session.svelte.js';
 
 /**
- * GET the path, or POST the body as JSON.
+ * GET the path, or POST the body as JSON. Status 0 means the service couldn't be reached.
  * @param {string} path
  * @param {object} [body]
  * @returns {Promise<{ status: number, data: Record<string, any> }>}
  */
 export async function api(path, body) {
-  const response = await fetch(
-    path,
-    body === undefined
-      ? { credentials: 'same-origin' }
-      : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
-  );
+  let response;
+  try {
+    response = await fetch(
+      path,
+      body === undefined
+        ? { credentials: 'same-origin' }
+        : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+    );
+  } catch {
+    // The service couldn't be reached: status 0, which every caller treats as a failure.
+    return { status: 0, data: {} };
+  }
   /** @type {Record<string, any>} */
   let data = {};
   try {

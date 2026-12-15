@@ -26,7 +26,24 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build
-        run: docker build -t "$IMAGE" .
+        env:
+          ACOUSTID_APP_KEY: ${{ secrets.ACOUSTID_APP_KEY }}
+        # The curator's AcoustID application key ships in the image (decision 0015)
+        # as a build secret, which stays out of the build history. Runs without
+        # the secret, such as pull requests from forks, build without it.
+        run: |
+          secret=()
+          if [ -n "$ACOUSTID_APP_KEY" ]; then secret=(--secret id=acoustid_app_key,env=ACOUSTID_APP_KEY); fi
+          docker build "${secret[@]}" -t "$IMAGE" .
+      - name: Carries the AcoustID application key, outside the build history
+        if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          ACOUSTID_APP_KEY: ${{ secrets.ACOUSTID_APP_KEY }}
+        run: |
+          docker run --rm --entrypoint sh "$IMAGE" -c 'test -s /app/acoustid-app-key'
+          if docker history --no-trunc "$IMAGE" | grep -qF "$ACOUSTID_APP_KEY"; then
+            echo "The key is in the build history"; exit 1
+          fi
       - name: Starts, answers, and runs as PUID and PGID
         run: |
           docker run -d --name smoke -e PUID=1234 -e PGID=2345 -p 127.0.0.1:8484:8484 "$IMAGE"

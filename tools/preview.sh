@@ -14,6 +14,8 @@
 # own container and folders, for a branch that waits on another.
 #
 # Uses gh, docker and the downloaded test sample (tools/sample/download.py).
+# The curator's AcoustID application key (decision 0015) comes from the
+# repository's .env, which Git ignores, until image builds carry it.
 set -euo pipefail
 
 scratch=${CURATOR_SCRATCH:-$HOME/projects/scratch}
@@ -59,8 +61,10 @@ rm -rf "$here/music" "$here/config"
 mkdir -p "$here/config"
 cp -a "$sample" "$here/music"
 
-docker run -d --name "$name" -p "$address:$port:8484" \
-    -e PUID="$(id -u)" -e PGID="$(id -g)" \
+app_key=$(sed -n 's/^ACOUSTID_APP_KEY=//p' "$(git rev-parse --show-toplevel)/.env" 2>/dev/null || true)
+# Passed by name, so the key never appears in a command line.
+CURATOR_ACOUSTID_APP_KEY=$app_key docker run -d --name "$name" -p "$address:$port:8484" \
+    -e PUID="$(id -u)" -e PGID="$(id -g)" -e CURATOR_ACOUSTID_APP_KEY \
     -v "$here/config:/config" -v "$here/music:/music" "$image" >/dev/null
 for _ in $(seq 1 30); do
     if curl -fsS "http://$address:$port/api/health" >/dev/null 2>&1; then

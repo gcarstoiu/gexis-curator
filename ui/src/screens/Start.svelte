@@ -1,11 +1,12 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Ports design/screens/Start.dc.html: first start and log in. -->
 <script>
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { STEPS, FOLDERS, MODES, PLAYERS, KEYS } from './start/mock.js';
   import { api } from '../lib/api.js';
   import { go } from '../lib/router.svelte.js';
   import { session } from '../lib/session.svelte.js';
+  import { DECLINED, EXPIRED, UNKNOWN, linker, saveKey } from '../lib/acoustid.svelte.js';
 
   /** @type {{ mode?: 'first' | 'login', done?: (fromFirst: boolean) => void }} */
   let { mode = 'first', done } = $props();
@@ -16,6 +17,17 @@
   let dest = $state(2);
   let players = $state(['Lyrion']);
   let key = $state('connect');
+
+  // The AcoustID step, as drawn and approved on 15 December 2026.
+  const LINK_MSG = { declined: DECLINED, expired: EXPIRED, unreachable: 'AcoustID couldn’t be reached. Try again in a minute, or choose Not now.' };
+  const PASTE_MSG = { unknown: UNKNOWN, unreachable: 'AcoustID couldn’t be reached, so the key isn’t saved. Try again in a minute, or choose Not now.' };
+  const connecting = linker();
+  const link = connecting.link;
+  let pasted = $state('');
+  let paste = $state(/** @type {'' | 'checking' | 'unknown' | 'unreachable'} */ (''));
+  let pastedEnd = $state('');
+  const linkMsg = $derived(link.state === 'declined' || link.state === 'expired' || link.state === 'unreachable' ? LINK_MSG[link.state] : '');
+  const pasteMsg = $derived(paste === 'unknown' || paste === 'unreachable' ? PASTE_MSG[paste] : '');
 
   // The password and log in: the messages George approved on 15 December 2026.
   let pw = $state('');
@@ -51,7 +63,10 @@
   onMount(() => {
     if (session.wait > 0) countDown(session.wait);
   });
-  onDestroy(() => clearInterval(ticker));
+  onDestroy(() => {
+    clearInterval(ticker);
+    connecting.pause();
+  });
 
   async function logIn() {
     if (busy || waitLeft > 0) return;
@@ -104,7 +119,17 @@
   const sumFolder = $derived(FOLDERS[folder][0] + (isCopy ? ' → ' + FOLDERS[destI][0] : ''));
   const sumMode = $derived(isCopy ? 'Build a clean copy' : 'Clean in place');
   const sumPlayer = $derived(PLAYERS.filter((p) => players.includes(p)).join(', '));
-  const sumKey = $derived(key === 'skip' ? 'Off until a key is added' : key === 'paste' ? 'Your pasted key' : 'Connected through acoustid.org');
+  const sumKey = $derived(key === 'skip' ? 'Off until a key is added' : key === 'paste' ? `Your pasted key · •••• ${pastedEnd}` : 'Connected through acoustid.org');
+  // Connecting starts when the step shows with it chosen, and waits while another choice is picked.
+  $effect(() => {
+    const active = cur === 'key' && key === 'connect';
+    untrack(() => {
+      if (!active) connecting.pause();
+      else if (link.state === '') connecting.start();
+      else connecting.resume();
+    });
+  });
+  const holdNext = $derived(cur === 'key' && ((key === 'connect' && link.state !== 'approved') || (key === 'paste' && paste === 'checking')));
 
   /** @param {string} label */
   function flip(label) {
@@ -115,6 +140,13 @@
   async function next() {
     if (busy) return;
     if (step === 0 && !(await setPassword())) return;
+    if (cur === 'key' && key === 'paste' && !pastedEnd) {
+      paste = 'checking';
+      const result = await saveKey(pasted);
+      paste = result.fault;
+      if (!result.shown) return;
+      pastedEnd = result.shown.end ?? '';
+    }
     if (step === 3) {
       done?.(true);
       step = 0;
@@ -253,14 +285,41 @@
       {/if}
 
       {#if cur === 'key'}
-        <div class="cq-stack" style="gap: 14px;" data-unwired="ph-foundations">
+        <div class="cq-stack" style="gap: 14px;">
           <h1 class="cq-h1">Identify songs by their sound</h1>
           <p class="cq-sub" style="margin: 0;">AcoustID recognises files whose tags are wrong or missing. From 1 January 2027 it needs your own key.</p>
           {#each KEYS as [id, title, note, noteCls] (id)}
             <button type="button" class="cq-choice {key === id ? 'is-on' : ''}" onclick={() => (key = id)}><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{title}</strong><span class="cq-hint {noteCls}">{note}</span></span></button>
           {/each}
+          {#if key === 'connect'}
+            {#if link.state === 'waiting' && link.url}
+              <div class="cq-row"><a class="cq-btn cq-btn--primary" href={link.url} target="_blank" rel="noopener noreferrer">Open acoustid.org to approve</a></div>
+              <p class="cq-hint cq-row" style="gap: 8px; flex-wrap: nowrap;" role="status"><span class="cq-livedot" aria-hidden="true"></span>Waiting for your approval. The link works until {link.until}.</p>
+            {:else if link.state === 'approved'}
+              <p class="cq-hint cq-ok" role="status">Connected. The key arrived from acoustid.org.</p>
+            {:else if linkMsg}
+              <p class="cq-fielderr" role="alert">{linkMsg}</p>
+              <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={() => connecting.start()}>Connect again</button></div>
+            {/if}
+          {/if}
           {#if key === 'paste'}
-            <div class="cq-field"><label class="cq-label" for="fs-key">AcoustID user key</label><input id="fs-key" class="cq-input" type="text" placeholder="from acoustid.org, after signing in" /></div>
+            <div class="cq-field">
+              <label class="cq-label" for="fs-key">AcoustID user key</label>
+              <input
+                id="fs-key"
+                class="cq-input {paste === 'unknown' ? 'is-bad' : ''}"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="from acoustid.org, after signing in"
+                aria-invalid={paste === 'unknown' ? 'true' : 'false'}
+                aria-describedby="fs-key-err"
+                bind:value={pasted}
+                oninput={() => (pastedEnd = '')}
+                onkeydown={(event) => event.key === 'Enter' && next()}
+              />
+              {#if pasteMsg}<p id="fs-key-err" class="cq-fielderr" role="alert">{pasteMsg}</p>{/if}
+            </div>
           {/if}
         </div>
       {/if}
@@ -281,7 +340,7 @@
       <div class="cq-actions" style="justify-content: space-between;">
         {#if step > 0}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (step = Math.max(0, step - 1))}>Back</button>{/if}
         <span></span>
-        <button type="button" class="cq-btn cq-btn--primary" disabled={busy} onclick={next}>{step === 3 ? 'Start the first check' : 'Continue'}</button>
+        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || holdNext} onclick={next}>{step === 3 ? 'Start the first check' : cur === 'key' && key === 'paste' && paste === 'checking' ? 'Checking with AcoustID…' : 'Continue'}</button>
       </div>
     </div>
   {/if}

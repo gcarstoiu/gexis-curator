@@ -8,14 +8,21 @@
   import { api } from '../lib/api.js';
   import { session } from '../lib/session.svelte.js';
   import Libraries from './settings/Libraries.svelte';
+  import KeySheet from './settings/KeySheet.svelte';
   import { TABS } from './settings/mock.js';
 
   let tab = $state('libraries');
   const sheet = () => say('Opens a sheet to change it · designed with the settings details');
   let version = $state('');
+  /** @type {import('../lib/acoustid.svelte.js').Shown} */
+  let acoustid = $state({ set: false, end: null });
+  let keySheet = $state(/** @type {'' | 'open' | 'connect'} */ (''));
 
   onMount(() => {
     api('/api/health').then(({ data }) => (version = data.version ?? ''));
+    api('/api/keys').then(({ status, data }) => {
+      if (status === 200) acoustid = data.acoustid;
+    });
   });
 
   async function logOut() {
@@ -53,13 +60,24 @@
   {/if}
 
   {#if tab === 'keys'}
-    <div class="cq-card" style="gap: 0;" data-unwired="ph-foundations">
+    <div class="cq-card" style="gap: 0;">
       <SettingRow type="group" label="Services and keys" accent="var(--group-device)" />
-      <SettingRow type="text" label="AcoustID user key" value="•••• •••• 3f2a" note="Connected. AcoustID needs it for fingerprint lookups from 1 January 2027." marks="N" onTap={sheet} />
-      <SettingRow type="action" label="Connect with AcoustID instead of pasting a key" marks="N" onTap={() => say('Opens acoustid.org to approve the link · the key arrives by itself')} />
+      <SettingRow
+        type="text"
+        label="AcoustID user key"
+        value={acoustid.set ? `•••• •••• ${acoustid.end}` : 'None'}
+        note={acoustid.set ? 'Connected. AcoustID needs it for fingerprint lookups from 1 January 2027.' : 'Files with wrong or missing tags can’t be identified until a key is added.'}
+        marks="N"
+        onTap={() => (keySheet = 'open')}
+      />
+      <SettingRow type="action" label="Connect with AcoustID instead of pasting a key" marks="N" onTap={() => (keySheet = 'connect')} />
       <SettingRow type="readonly" label="MusicBrainz" value="No key needed · sends as gexis-curator" marks="R" />
       <SettingRow type="readonly" label="Cover Art Archive" value="No key needed" marks="R" />
     </div>
+  {/if}
+
+  {#if keySheet}
+    <KeySheet shown={acoustid} connect={keySheet === 'connect'} changed={(next) => (acoustid = next)} close={() => (keySheet = '')} />
   {/if}
 
   {#if tab === 'undo'}
