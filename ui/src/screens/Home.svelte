@@ -26,7 +26,7 @@
     </div>
     <div class="cq-row">
       <button type="button" class="cq-btn cq-btn--quiet" data-unwired="ph-health-report" onclick={() => say('Health check queued · it reads every file and changes nothing')}>Check the library</button>
-      <button type="button" class="cq-btn cq-btn--primary" data-unwired="ph-foundations" onclick={() => say('Matching queued · it starts after the current job')}>Match new music</button>
+      <button type="button" class="cq-btn cq-btn--primary" data-unwired="ph-matching" onclick={() => say('Matching queued · it starts after the current job')}>Match new music</button>
     </div>
   </div>
 
@@ -50,7 +50,7 @@
   </div>
 
   <div class="cq-grid2">
-    <section class="cq-card" aria-label="Current job" data-unwired="ph-foundations">
+    <section class="cq-card" aria-label="Current job" data-unwired="ph-health-report">
       <div class="cq-row" style="justify-content: space-between;">
         <h2 class="cq-h2">Matching new music</h2>
         <span class="cq-chip {t[1]}">{t[0]}</span>
@@ -76,7 +76,7 @@
       </div>
     </section>
 
-    <section class="cq-card" aria-label="Last runs" data-unwired="ph-foundations">
+    <section class="cq-card" aria-label="Last runs" data-unwired="ph-health-report">
       <h2 class="cq-h2">Last runs</h2>
       <div class="cq-list">
         <div class="cq-li">

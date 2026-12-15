@@ -69,7 +69,14 @@ async def fake(aiohttp_server: ServerMaker) -> tuple[AcoustID, str]:
 
 def make_app(config_dir: Path, api: str, app_key: str | None = APP_KEY) -> web.Application:
     config = Config(8484, config_dir, config_dir / "no-ui", acoustid_app_key=app_key)
-    return create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached, acoustid_api=api)
+    return create_app(
+        config,
+        cost=Scrypt(n=2**10),
+        breach_check=never_breached,
+        acoustid_api=api,
+        # The stand-in for AcoustID needs no gap between requests.
+        intervals={"127.0.0.1": 0.0},
+    )
 
 
 async def logged_in(aiohttp_client: ClientMaker, app: web.Application) -> Client:

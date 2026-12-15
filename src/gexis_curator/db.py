@@ -28,6 +28,29 @@ SCHEMA: list[list[str]] = [
             added TEXT NOT NULL
         )""",
     ],
+    # 3: the job queue (Phase 3, criterion 5): jobs and their one-album units.
+    [
+        """CREATE TABLE jobs (
+            id INTEGER PRIMARY KEY,
+            library TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            state TEXT NOT NULL,
+            params TEXT NOT NULL,
+            created TEXT NOT NULL,
+            started TEXT,
+            finished TEXT
+        )""",
+        """CREATE TABLE units (
+            job_id INTEGER NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+            seq INTEGER NOT NULL,
+            subject TEXT NOT NULL,
+            state TEXT NOT NULL,
+            result TEXT,
+            error TEXT,
+            finished TEXT,
+            PRIMARY KEY (job_id, seq)
+        )""",
+    ],
 ]
 
 

@@ -77,6 +77,14 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
 - The review screen stays responsive during a long job.
 - The time left is shown per service. The screen is designed in Phase 2.
 
+**As built in Phase 3** (criterion 5):
+
+- `limits.py`: one lane per host, with the intervals in the table above; any other host, such as each archive.org image host, gets 1 second. A request someone waits for goes first. A refusal doubles the host's interval, up to 120 seconds, and honours `Retry-After` in either of its forms. Each answer that isn't a refusal brings the interval a quarter of the way back, and it snaps back to the published limit once within 1% of it.
+- The service's own requests (Pwned Passwords, AcoustID's key methods) pass through the limiter as a client middleware of `outside.py`'s client, and count as requests someone waits for.
+- `slots.py`: workers ask for a turn over a Unix socket in a folder only the service's user can open, with a key made fresh at each start. Each thread of a worker has its own connection, so a thread waiting for its turn holds up no other.
+- `jobs.py` and `worker.py`: jobs and units are tables in the database (schema 3). A unit's result or error is saved when it finishes. One worker process per library is started for its job and stopped once that library has no more work. At a restart, a job still marked running carries on from its first unfinished unit; the unit that was in progress is done again. A failed unit fails alone, and the job carries on. Pausing and cancelling take effect after the unit in progress.
+- The kinds of job come with the phases that need them, starting with the scan in Phase 4. Until then the job screens keep their mock data, marked for Phase 4. Time left per service is counted once real jobs run.
+
 ## 3. Storage: settings, jobs, proposals and the undo record
 
 **Decision.** One SQLite database, through Python's standard library (`sqlite3`), in the service's data folder.

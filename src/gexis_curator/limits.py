@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""One limit per outside host, for every request the curator sends
+(docs/ARCHITECTURE.md, section 2; Phase 3, criterion 5).
+
+Each host has a lane: requests wait their turn, one per interval, and a
+request the user is waiting for goes ahead of background ones. A refusal
+(HTTP 429 or 503) widens the host's interval for everyone and honours
+Retry-After; answers that aren't refusals narrow it again, a quarter of the
+way back to the published limit each time.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import heapq
+import itertools
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+
+from aiohttp import ClientHandlerType, ClientMiddlewareType, ClientRequest, ClientResponse
+
+# Seconds between requests to each host, from the limits in docs/ARCHITECTURE.md:
+# MusicBrainz's default gap is the setting confirmed by George on 14 December 2026
+# (docs/SETTINGS.md); AcoustID allows 3 requests a second; the Cover Art Archive
+# and the archive.org hosts it redirects to state no limit, so 1 a second each.
+INTERVALS: Mapping[str, float] = {
+    "musicbrainz.org": 2.0,
+    "api.acoustid.org": 1 / 3,
+    "coverartarchive.org": 1.0,
+    "api.pwnedpasswords.com": 1.0,
+}
+# Any other host, including each archive.org image host.
+DEFAULT_INTERVAL = 1.0
+# A host that keeps refusing is never asked more often than this.
+MAX_INTERVAL = 120.0
+REFUSALS = frozenset({429, 503})
+
+
+def retry_after(value: str | None, now: datetime | None = None) -> float | None:
+    """Retry-After in seconds, from either of its two forms; None if absent or unreadable."""
+    if not value:
+        return None
+    value = value.strip()
+    if value.isdigit():
+        return float(value)
+    try:
+        when = parsedate_to_datetime(value)
+    except TypeError, ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, (when - (now or datetime.now(UTC))).total_seconds())
+
+
+@dataclass
+class _Lane:
+    base: float
+    interval: float
+    next_at: float = 0.0
+    # (0 for a request someone waits for, 1 for background; arrival order; its turn)
+    waiting: list[tuple[int, int, asyncio.Future[None]]] = field(default_factory=list)
+    runner: asyncio.Task[None] | None = None
+
+
+class Limiter:
+    def __init__(
+        self,
+        intervals: Mapping[str, float] = INTERVALS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.intervals = dict(intervals)
+        self.clock = clock
+        self.lanes: dict[str, _Lane] = {}
+        self._order = itertools.count()
+
+    def lane(self, host: str) -> _Lane:
+        if host not in self.lanes:
+            base = self.intervals.get(host, DEFAULT_INTERVAL)
+            self.lanes[host] = _Lane(base=base, interval=base)
+        return self.lanes[host]
+
+    async def slot(self, host: str, *, urgent: bool = False) -> None:
+        """Wait until a request to this host may leave."""
+        lane = self.lane(host)
+        turn: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        heapq.heappush(lane.waiting, (0 if urgent else 1, next(self._order), turn))
+        if lane.runner is None or lane.runner.done():
+            lane.runner = asyncio.create_task(self._run(lane))
+        await turn
+
+    async def _run(self, lane: _Lane) -> None:
+        while lane.waiting:
+            wait = lane.next_at - self.clock()
+            if wait > 0:
+                await asyncio.sleep(wait)
+                continue
+            _, _, turn = heapq.heappop(lane.waiting)
+            if turn.done():  # given up while waiting
+                continue
+            turn.set_result(None)
+            lane.next_at = self.clock() + lane.interval
+
+    def answered(self, host: str, status: int, wait: float | None = None) -> None:
+        """What the host answered; a refusal slows every request to it."""
+        lane = self.lane(host)
+        if status in REFUSALS:
+            lane.interval = min(MAX_INTERVAL, max(lane.base, lane.interval * 2))
+            lane.next_at = max(lane.next_at, self.clock() + max(lane.interval, wait or 0.0))
+        else:
+            narrowed = lane.base + (lane.interval - lane.base) * 0.75
+            # Back at the published limit once within 1% of it.
+            lane.interval = lane.base if narrowed - lane.base < lane.base * 0.01 else narrowed
+
+    def through(self) -> ClientMiddlewareType:
+        """A client middleware: the service's own requests take their turn too.
+        Someone is waiting for each of them, so they go ahead of background work."""
+
+        async def middleware(request: ClientRequest, handler: ClientHandlerType) -> ClientResponse:
+            host = request.url.host or ""
+            await self.slot(host, urgent=True)
+            response = await handler(request)
+            self.answered(host, response.status, retry_after(response.headers.get("Retry-After")))
+            return response
+
+        return middleware

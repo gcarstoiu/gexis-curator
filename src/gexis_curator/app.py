@@ -3,18 +3,22 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 
 from aiohttp import web
 
-from . import __version__, access, acoustid, keys
+from . import __version__, access, acoustid, jobs, keys, limits
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .breach import seen_in_breach
 from .config import Config
 from .db import open_database
+from .jobs import SCHEDULER_KEY, Jobs, Scheduler
 from .keys import KEYS_KEY, Keys, KeyService
+from .limits import Limiter
 from .outside import CLIENT_KEY, new_client
+from .slots import SlotServer
 
 CONFIG_KEY = web.AppKey("config", Config)
 
@@ -63,10 +67,30 @@ async def screens(request: web.Request) -> web.StreamResponse:
     return response
 
 
+LIMITER_KEY = web.AppKey("limiter", Limiter)
+JOBS_KEY = web.AppKey("jobs", Jobs)
+
+
 async def _client(app: web.Application) -> AsyncIterator[None]:
-    app[CLIENT_KEY] = new_client()
+    app[CLIENT_KEY] = new_client(app[LIMITER_KEY])
     yield
     await app[CLIENT_KEY].close()
+
+
+def _queue(kinds: Mapping[str, str]) -> object:
+    """The slot socket for workers, and the scheduler, for the life of the service."""
+
+    async def run(app: web.Application) -> AsyncIterator[None]:
+        slots = SlotServer(app[LIMITER_KEY], asyncio.get_running_loop())
+        scheduler = Scheduler(app[JOBS_KEY], kinds, slots)
+        app[SCHEDULER_KEY] = scheduler
+        task = asyncio.create_task(scheduler.run())
+        yield
+        task.cancel()
+        await scheduler.stop()
+        slots.close()
+
+    return run
 
 
 def create_app(
@@ -75,6 +99,8 @@ def create_app(
     cost: Scrypt | None = None,
     breach_check: BreachCheck | None = None,
     acoustid_api: str = acoustid.API,
+    kinds: Mapping[str, str] = jobs.KINDS,
+    intervals: Mapping[str, float] = limits.INTERVALS,
 ) -> web.Application:
     """The service. Tests pass a cheaper scrypt cost and stand-ins for outside services."""
     app = web.Application(middlewares=[access.require_login])
@@ -90,16 +116,20 @@ def create_app(
         breach_check or ask_pwned_passwords,
     )
     app[KEYS_KEY] = KeyService(Keys(conn), config.acoustid_app_key, acoustid_api)
+    app[LIMITER_KEY] = Limiter(intervals)
+    app[JOBS_KEY] = Jobs(conn)
 
     async def close_database(_app: web.Application) -> None:
         conn.close()
 
     app.cleanup_ctx.append(_client)
+    app.cleanup_ctx.append(_queue(kinds))  # type: ignore[arg-type]
     app.on_cleanup.append(close_database)
     app.on_response_prepare.append(_add_security_headers)
     app.router.add_get("/api/health", health)
     access.add_routes(app)
     keys.add_routes(app)
+    jobs.add_routes(app)
     app.router.add_route("*", "/api/{tail:.*}", api_not_found)
     assets = config.ui_dir / "assets"
     if assets.is_dir():

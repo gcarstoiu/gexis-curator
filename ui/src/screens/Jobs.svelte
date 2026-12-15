@@ -26,7 +26,7 @@
     </div>
   </div>
 
-  <section class="cq-card" aria-label="Current job" data-unwired="ph-foundations">
+  <section class="cq-card" aria-label="Current job" data-unwired="ph-health-report">
     <div class="cq-row" style="justify-content: space-between;">
       <div>
         <h2 class="cq-h2">Matching new music</h2>
@@ -90,7 +90,7 @@
   </section>
 
   <div class="cq-grid2">
-    <section class="cq-card" aria-label="Up next" data-unwired="ph-foundations">
+    <section class="cq-card" aria-label="Up next" data-unwired="ph-health-report">
       <SectionLabel count={2}>Up next</SectionLabel>
       <div class="cq-list">
         <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Health check · Music</span><span class="cq-li__meta">Reads every file, changes nothing · queued from Home</span></div><button type="button" class="cq-btn cq-btn--ghost" onclick={() => say('Removed from the queue')}>Remove</button></div>
@@ -98,7 +98,7 @@
       </div>
     </section>
 
-    <section class="cq-card" aria-label="Earlier jobs" data-unwired="ph-foundations">
+    <section class="cq-card" aria-label="Earlier jobs" data-unwired="ph-health-report">
       <SectionLabel count={3}>Earlier</SectionLabel>
       <div class="cq-list">
         <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">Apply · Music · 14 December, 22:50</span><span class="cq-li__meta">16 albums written · undo kept</span></div><button type="button" class="cq-btn cq-btn--ghost" data-unwired="ph-apply-undo" onclick={() => say('Undo queued · 16 albums go back to their tags, covers and names from before 22:50')}>Undo</button></div>
@@ -109,7 +109,7 @@
   </div>
 
   {#if report}
-    <section class="cq-card" aria-label="Job report" data-unwired="ph-foundations">
+    <section class="cq-card" aria-label="Job report" data-unwired="ph-health-report">
       <div class="cq-row" style="justify-content: space-between;">
         <div>
           <span class="gx-label">Job report</span>
