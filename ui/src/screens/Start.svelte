@@ -2,20 +2,26 @@
 <!-- Ports design/screens/Start.dc.html: first start and log in. -->
 <script>
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { STEPS, FOLDERS, MODES, PLAYERS, KEYS } from './start/mock.js';
+  import { STEPS, MODES, PLAYERS, KEYS } from './start/mock.js';
   import { api } from '../lib/api.js';
   import { go } from '../lib/router.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { DECLINED, EXPIRED, UNKNOWN, linker, saveKey } from '../lib/acoustid.svelte.js';
 
-  /** @type {{ mode?: 'first' | 'login', done?: (fromFirst: boolean) => void }} */
-  let { mode = 'first', done } = $props();
+  /** @type {{ mode?: 'first' | 'login', from?: number, done?: (fromFirst: boolean) => void }} */
+  let { mode = 'first', from = 0, done } = $props();
 
-  let step = $state(0);
+  // A browser that set the password but has no library yet carries on at the library step.
+  let step = $state(untrack(() => from));
+  // The folders mounted into the container, from the service (Phase 4).
+  /** @type {{ path: string, writable: boolean, library: boolean }[]} */
+  let mounted = $state([]);
+  let foldersRead = $state(false);
   let folder = $state(0);
   let modeId = $state('inplace');
-  let dest = $state(2);
+  let dest = $state(-1);
   let players = $state(['Lyrion']);
+  let libraryFault = $state('');
   let key = $state('connect');
 
   // The AcoustID step, as drawn and approved on 15 December 2026.
@@ -114,9 +120,14 @@
 
   const cur = $derived(STEPS[step][0]);
   const isCopy = $derived(modeId === 'copy');
-  const destI = $derived(dest !== folder ? dest : FOLDERS.findIndex((f, i) => i !== folder));
-  const dests = $derived(FOLDERS.map(([path, note], i) => ({ i, path, note })).filter((d) => d.i !== folder));
-  const sumFolder = $derived(FOLDERS[folder][0] + (isCopy ? ' → ' + FOLDERS[destI][0] : ''));
+  const FOLDERS = $derived(
+    mounted.filter((f) => !f.library).map((f) => [f.path, f.writable ? 'Mounted with write access' : 'Mounted read-only', f.writable]),
+  );
+  const dests = $derived(FOLDERS.map(([path, note, writable], i) => ({ i, path: String(path), note: String(note), writable })).filter((d) => d.i !== folder && d.writable));
+  const destI = $derived(dests.some((d) => d.i === dest) ? dest : (dests[0]?.i ?? -1));
+  const folderPath = $derived(String(FOLDERS[folder]?.[0] ?? ''));
+  const destPath = $derived(String(FOLDERS[destI]?.[0] ?? ''));
+  const sumFolder = $derived(folderPath + (isCopy ? ' → ' + destPath : ''));
   const sumMode = $derived(isCopy ? 'Build a clean copy' : 'Clean in place');
   const sumPlayer = $derived(PLAYERS.filter((p) => players.includes(p)).join(', '));
   const sumKey = $derived(key === 'skip' ? 'Off until a key is added' : key === 'paste' ? `Your pasted key · •••• ${pastedEnd}` : 'Connected through acoustid.org');
@@ -137,9 +148,36 @@
     players = on ? (players.length > 1 ? players.filter((x) => x !== label) : players) : [...players, label];
   }
 
+  $effect(() => {
+    if (cur === 'lib' && !foldersRead) {
+      untrack(async () => {
+        const { status, data } = await api('/api/folders');
+        if (status === 200) mounted = data.folders;
+        foldersRead = true;
+      });
+    }
+  });
+  const libraryReady = $derived(foldersRead && FOLDERS.length > 0 && (!isCopy || destI >= 0));
+
+  /** Add the library and start its first check (Phase 4). */
+  async function startFirstCheck() {
+    busy = true;
+    const body = { folder: folderPath, mode: modeId, copy_to: isCopy ? destPath : null, players };
+    const { status, data } = await api('/api/libraries', body);
+    if (status !== 201) {
+      busy = false;
+      libraryFault = 'The library couldn’t be added. Go back to the library step and check its folder.';
+      return false;
+    }
+    await api(`/api/libraries/${data.library.id}/scan`, {});
+    busy = false;
+    return true;
+  }
+
   async function next() {
     if (busy) return;
     if (step === 0 && !(await setPassword())) return;
+    if (cur === 'lib' && !libraryReady) return;
     if (cur === 'key' && key === 'paste' && !pastedEnd) {
       paste = 'checking';
       const result = await saveKey(pasted);
@@ -148,6 +186,7 @@
       pastedEnd = result.shown.end ?? '';
     }
     if (step === 3) {
+      if (!(await startFirstCheck())) return;
       done?.(true);
       step = 0;
     } else {
@@ -248,33 +287,39 @@
         <div class="cq-stack" style="gap: 14px;">
           <h1 class="cq-h1">Add your first library</h1>
           <span class="cq-label">Folder</span>
-          <div class="cq-stack" style="gap: 14px;" data-unwired="ph-health-report">
+          {#if foldersRead && FOLDERS.length === 0}
+            <p class="cq-fielderr" role="alert">No folder is mounted into the container yet. Add your music folder in the container template, then open this page again.</p>
+          {/if}
+          <div class="cq-stack" style="gap: 14px;">
             {#each FOLDERS as [path, note], i (path)}
               <button type="button" class="cq-choice {folder === i ? 'is-on' : ''}" onclick={() => (folder = i)}><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><span class="cq-path cq-after">{path}</span><span class="cq-hint">{note}</span></span></button>
             {/each}
           </div>
           <span class="cq-label">What it does with the files</span>
-          <div class="cq-stack" style="gap: 14px;" data-unwired="ph-apply-undo">
+          <div class="cq-stack" style="gap: 14px;">
             {#each MODES as [id, title, note] (id)}
               <button type="button" class="cq-choice {modeId === id ? 'is-on' : ''}" onclick={() => (modeId = id)}><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{title}</strong><span class="cq-hint">{note}</span></span></button>
             {/each}
           </div>
           {#if isCopy}
-            <div class="cq-stack" style="gap: 14px;" data-unwired="ph-apply-undo">
+            <div class="cq-stack" style="gap: 14px;">
               <span class="cq-label">Copies go to</span>
+              {#if dests.length === 0}
+                <p class="cq-fielderr" role="alert">No other folder is mounted with write access. Add one in the container template, or clean in place.</p>
+              {/if}
               {#each dests as d (d.i)}
                 <button type="button" class="cq-choice {destI === d.i ? 'is-on' : ''}" onclick={() => (dest = d.i)}><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><span class="cq-path cq-after">{d.path}</span><span class="cq-hint">{d.note}</span></span></button>
               {/each}
               <p class="cq-hint">Only folders mounted into the container with write access are listed, never the library’s own folder. To use another, add it in the container template.</p>
               <div class="cq-flow">
-                <div class="cq-flow__end"><span class="gx-label">Originals</span><span class="cq-path cq-after">{FOLDERS[folder][0]}</span><span class="cq-hint">Never written to.</span></div>
+                <div class="cq-flow__end"><span class="gx-label">Originals</span><span class="cq-path cq-after">{folderPath}</span><span class="cq-hint">Never written to.</span></div>
                 <span class="cq-flow__arrow" aria-hidden="true">→</span>
-                <div class="cq-flow__end cq-flow__end--to"><span class="gx-label">Tidied copy</span><span class="cq-path cq-after">{FOLDERS[destI][0]}</span><span class="cq-hint">Every album copied here, then tagged and named.</span></div>
+                <div class="cq-flow__end cq-flow__end--to"><span class="gx-label">Tidied copy</span><span class="cq-path cq-after">{destPath}</span><span class="cq-hint">Every album copied here, then tagged and named.</span></div>
               </div>
             </div>
           {/if}
           <span class="cq-label">The players that read it</span>
-          <div class="cq-checks" role="group" aria-label="Players that read it" data-unwired="ph-player-profiles">
+          <div class="cq-checks" role="group" aria-label="Players that read it">
             {#each PLAYERS as label (label)}
               {@const on = players.includes(label)}
               <button type="button" role="checkbox" aria-checked={on ? 'true' : 'false'} class="cq-checkrow cq-checkrow--plain {on ? 'is-on' : ''}" onclick={() => flip(label)}><span class="cq-check__box" aria-hidden="true"></span>{label}</button>
@@ -328,19 +373,20 @@
         <div class="cq-stack" style="gap: 14px;">
           <h1 class="cq-h1">A first look, changing nothing</h1>
           <p class="cq-sub" style="margin: 0;">It reads every file and reports what it finds: missing tags, missing covers, albums split across folders. Nothing is written until you have seen a preview.</p>
-          <div class="cq-list" data-unwired="ph-health-report">
+          <div class="cq-list">
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Library</span><span class="cq-path cq-after">{sumFolder}</span></div></div>
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Mode</span><span class="cq-li__title">{sumMode}</span></div></div>
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Players</span><span class="cq-li__title">{sumPlayer}</span></div></div>
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Fingerprints</span><span class="cq-li__title">{sumKey}</span></div></div>
           </div>
+          {#if libraryFault}<p class="cq-fielderr" role="alert">{libraryFault}</p>{/if}
         </div>
       {/if}
 
       <div class="cq-actions" style="justify-content: space-between;">
-        {#if step > 0}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (step = Math.max(0, step - 1))}>Back</button>{/if}
+        {#if step > from}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (step = Math.max(from, step - 1))}>Back</button>{/if}
         <span></span>
-        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || holdNext} onclick={next}>{step === 3 ? 'Start the first check' : cur === 'key' && key === 'paste' && paste === 'checking' ? 'Checking with AcoustID…' : 'Continue'}</button>
+        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || holdNext || (cur === 'lib' && !libraryReady)} onclick={next}>{step === 3 ? 'Start the first check' : cur === 'key' && key === 'paste' && paste === 'checking' ? 'Checking with AcoustID…' : 'Continue'}</button>
       </div>
     </div>
   {/if}

@@ -3,17 +3,25 @@
 <script>
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
-  import { job } from '../lib/mock.svelte.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { SVC, TOP } from './home/mock.js';
+  import { lib, latestCheck, progress, checkLibrary, changeCheck, describeLibrary, when } from '../lib/library.svelte.js';
 
-  const t = $derived(TOP[job.state]);
-  const services = $derived(SVC[job.state].map(([name, pct, barCls, left]) => ({ name, pct, barCls, left })));
+  // The library and its check (Phase 4); matching's parts stay the design's, marked for Phase 5.
+  const library = $derived(lib.libraries[0] ?? null);
+  const described = $derived(library ? describeLibrary(library) : null);
+  const now = $derived(progress());
+  const check = $derived(latestCheck());
+  const checks = $derived(lib.jobs.filter((j) => j.kind === 'scan' && j.state === 'finished').slice(0, 3));
+  const gb = $derived(library ? (library.counts.bytes / 1e9).toFixed(1) : '0');
 
-  function toggle() {
-    const paused = job.state === 'paused';
-    job.state = paused ? 'running' : 'paused';
-    say(paused ? 'Resumed from album 47' : 'Paused · the current album finishes first');
+  async function checkNow() {
+    if (await checkLibrary()) say('Checking the library · it reads every file and changes nothing');
+  }
+
+  async function toggle() {
+    const paused = now?.state === 'paused';
+    await changeCheck(paused ? 'resume' : 'pause');
+    say(paused ? 'Resumed from the next album' : 'Paused · the current album finishes first');
   }
 </script>
 
@@ -21,11 +29,13 @@
   <div class="cq-pagehead">
     <div>
       <span class="gx-label">Library</span>
-      <h1 class="cq-h1" data-unwired="ph-health-report">Music</h1>
-      <p class="cq-sub" data-unwired="ph-health-report">76 albums · 772 tracks · 9.5 GB · cleaned in place · read by Lyrion and Plex</p>
+      <h1 class="cq-h1">{library?.name ?? ''}</h1>
+      {#if library && described}
+        <p class="cq-sub">{library.counts.albums} albums · {library.counts.files} tracks · {gb} GB · {described.mode} · read by {described.players}</p>
+      {/if}
     </div>
     <div class="cq-row">
-      <button type="button" class="cq-btn cq-btn--quiet" data-unwired="ph-health-report" onclick={() => say('Health check queued · it reads every file and changes nothing')}>Check the library</button>
+      <button type="button" class="cq-btn cq-btn--quiet" disabled={!!check?.active} onclick={checkNow}>Check the library</button>
       <button type="button" class="cq-btn cq-btn--primary" data-unwired="ph-matching" onclick={() => say('Matching queued · it starts after the current job')}>Match new music</button>
     </div>
   </div>
@@ -42,76 +52,71 @@
       <span class="cq-tile__label">albums ready in the preview</span>
       <span class="cq-hint">Nothing is written to a file until applied.</span>
     </button>
-    <button type="button" class="cq-tile" data-unwired="ph-health-report" onclick={() => go('health')}>
-      <span class="cq-tile__num">4</span>
+    <button type="button" class="cq-tile" onclick={() => go('health')}>
+      <span class="cq-tile__num">{lib.report ? lib.report.summary.untagged : '–'}</span>
       <span class="cq-tile__label">albums without any tags</span>
       <span class="cq-hint">From the health report.</span>
     </button>
   </div>
 
   <div class="cq-grid2">
-    <section class="cq-card" aria-label="Current job" data-unwired="ph-health-report">
-      <div class="cq-row" style="justify-content: space-between;">
-        <h2 class="cq-h2">Matching new music</h2>
-        <span class="cq-chip {t[1]}">{t[0]}</span>
-      </div>
-      <p class="cq-sub" style="margin: 0;">{t[2]}</p>
-      <div class="cq-bar {t[4]}" aria-hidden="true"><span style="width: {t[3]};"></span></div>
-      <div class="cq-stack" style="gap: 12px;">
-        {#each services as s (s.name)}
-          <div class="cq-svc">
-            <span>{s.name}</span>
-            <div class="cq-bar {s.barCls}" aria-hidden="true"><span style="width: {s.pct};"></span></div>
-            <span class="cq-mono cq-quiet" style="font-size: 14px; text-align: right;">{s.left}</span>
-          </div>
-        {/each}
-      </div>
-      <div class="cq-actions">
-        {#if job.state === 'done'}
-          <button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('jobs')}>Open the report</button>
-        {:else}
-          <button type="button" class="cq-btn cq-btn--quiet" onclick={toggle}>{job.state === 'paused' ? 'Resume' : 'Pause'}</button>
-          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('jobs')}>Open the job</button>
-        {/if}
-      </div>
+    <section class="cq-card" aria-label="Current job">
+      {#if now}
+        <div class="cq-row" style="justify-content: space-between;">
+          <h2 class="cq-h2">{now.state === 'finished' ? 'Library checked' : 'Checking the library'}</h2>
+          <span class="cq-chip {now.chip}">{now.state}</span>
+        </div>
+        <p class="cq-sub" style="margin: 0;">{now.sub}</p>
+        <div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>
+        <div class="cq-actions">
+          {#if now.state === 'finished'}
+            <button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('health')}>Open the report</button>
+          {:else}
+            <button type="button" class="cq-btn cq-btn--quiet" onclick={toggle}>{now.state === 'paused' ? 'Resume' : 'Pause'}</button>
+            <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('jobs')}>Open the job</button>
+          {/if}
+        </div>
+      {:else}
+        <h2 class="cq-h2">Not checked yet</h2>
+        <p class="cq-sub" style="margin: 0;">A check reads every file’s tags and covers, and changes nothing.</p>
+        <div class="cq-actions"><button type="button" class="cq-btn cq-btn--quiet" onclick={checkNow}>Check the library</button></div>
+      {/if}
     </section>
 
-    <section class="cq-card" aria-label="Last runs" data-unwired="ph-health-report">
+    <section class="cq-card" aria-label="Last runs">
       <h2 class="cq-h2">Last runs</h2>
       <div class="cq-list">
-        <div class="cq-li">
-          <div class="cq-li__main">
-            <span class="cq-li__title">Match · 14 December, 21:58</span>
-            <span class="cq-li__meta">54 ready in the preview · 6 for review · 16 up to date · 1 retried later</span>
+        {#each checks as run, n (run.id)}
+          <div class="cq-li">
+            <div class="cq-li__main">
+              <span class="cq-li__title">{n === checks.length - 1 && lib.jobs.filter((j) => j.kind === 'scan').length === checks.length ? 'First check' : 'Check'} · {when(run.finished)}</span>
+              <span class="cq-li__meta">{run.units.done} {run.units.done === 1 ? 'album' : 'albums'} read · nothing changed</span>
+            </div>
+            <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('health')}>Report</button>
           </div>
-          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('jobs')}>Report</button>
-        </div>
-        <div class="cq-li">
-          <div class="cq-li__main">
-            <span class="cq-li__title">First check · 14 December, 21:40</span>
-            <span class="cq-li__meta">772 files read · nothing changed</span>
-          </div>
-          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('health')}>Report</button>
-        </div>
+        {:else}
+          <p class="cq-hint">Nothing has run yet.</p>
+        {/each}
       </div>
     </section>
   </div>
 
-  <SectionLabel count={2}>Libraries</SectionLabel>
-  <div class="cq-grid" data-unwired="ph-health-report">
-    <div class="cq-tile">
-      <span class="cq-li__title">Music</span>
-      <span class="cq-path cq-quiet">/music</span>
-      <span class="cq-tile__label">Cleaned in place · Lyrion, Plex · 76 albums</span>
-      <span class="cq-chip cq-chip--ok" style="align-self: flex-start;">checked 14 December</span>
-    </div>
-    <div class="cq-tile">
-      <span class="cq-li__title">Incoming</span>
-      <span class="cq-path cq-quiet">/downloads → /music</span>
-      <span class="cq-tile__label">Clean copy into Music · originals untouched</span>
-      <span class="cq-chip" style="align-self: flex-start;">not checked yet</span>
-    </div>
-    <button type="button" class="cq-tile" style="border-style: dashed; align-items: flex-start; justify-content: center;" onclick={() => go('settings')}>
+  <SectionLabel count={lib.libraries.length}>Libraries</SectionLabel>
+  <div class="cq-grid">
+    {#each lib.libraries as each (each.id)}
+      {@const d = describeLibrary(each)}
+      <div class="cq-tile">
+        <span class="cq-li__title">{each.name}</span>
+        <span class="cq-path cq-quiet">{each.folder}{each.copy_to ? ' → ' + each.copy_to : ''}</span>
+        <span class="cq-tile__label">{d.mode[0].toUpperCase() + d.mode.slice(1)} · {each.players.join(', ')} · {each.counts.albums} albums</span>
+        {#if check?.finished && each.id === library?.id}
+          <span class="cq-chip cq-chip--ok" style="align-self: flex-start;">checked {when(check.finished).split(',')[0]}</span>
+        {:else}
+          <span class="cq-chip" style="align-self: flex-start;">not checked yet</span>
+        {/if}
+      </div>
+    {/each}
+    <button type="button" class="cq-tile" data-unwired="ph-apply-undo" style="border-style: dashed; align-items: flex-start; justify-content: center;" onclick={() => go('settings')}>
       <span class="cq-li__title">Add a library</span>
       <span class="cq-hint">A folder, a mode and the players that read it.</span>
     </button>

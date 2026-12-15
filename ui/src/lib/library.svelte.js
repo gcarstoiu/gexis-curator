@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The library, its checks and its health report, from the service (Phase 4).
+// Jobs are asked for every 2 seconds while a check runs, and every 20 otherwise.
+import { api } from './api.js';
+
+/**
+ * @typedef {{ id: number, name: string, folder: string, mode: 'inplace' | 'copy', copy_to: string | null,
+ *   players: string[], counts: { albums: number, files: number, bytes: number } }} Library
+ * @typedef {{ id: number, library: string, kind: string, state: string, created: string,
+ *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } }} Job
+ * @typedef {{ album: string, message: string, file?: string }} Finding
+ * @typedef {{ section: string, title: string, about: string, source: string, findings: Finding[], error: string | null }} Section
+ * @typedef {{ id: number, created: string, summary: Record<string, number>, sections: Section[],
+ *   albums: Record<string, { title: string, artist: string, files: number, formats: string[] }> }} Report
+ */
+
+export const lib = $state({
+  loaded: false,
+  /** @type {Library[]} */
+  libraries: [],
+  /** @type {Job[]} */
+  jobs: [],
+  /** @type {Report | null} */
+  report: null,
+  /** @type {Report | null} */
+  previous: null,
+});
+
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let timer;
+let watching = false;
+
+/** The one library so far; more come with the libraries' own settings. */
+export function current() {
+  return lib.libraries[0] ?? null;
+}
+
+export async function loadLibraries() {
+  const { status, data } = await api('/api/libraries');
+  if (status === 200) lib.libraries = data.libraries;
+  lib.loaded = true;
+}
+
+export async function loadReport() {
+  const library = current();
+  if (!library) return;
+  const { status, data } = await api(`/api/libraries/${library.id}/report`);
+  if (status === 200) {
+    lib.report = data.report;
+    lib.previous = data.previous;
+  }
+}
+
+/** The latest check of a library: its scan and the report job queued behind it. */
+export function latestCheck() {
+  const library = current();
+  if (!library) return null;
+  const mine = lib.jobs.filter((j) => j.library === String(library.id));
+  const scan = mine.find((j) => j.kind === 'scan');
+  if (!scan) return null;
+  const report = mine.find((j) => j.kind === 'report' && j.id > scan.id) ?? null;
+  const parts = [scan, report].filter((j) => j !== null);
+  const active = parts.find((j) => ['running', 'queued', 'paused'].includes(j.state)) ?? null;
+  return { scan, report, active, finished: !active && report?.state === 'finished' ? report.finished : null };
+}
+
+/** @param {string | null} iso @returns {string} as 14 December, 21:40 */
+export function when(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  return `${date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+/** The check's progress as the shell, Home and Jobs show it. */
+export function progress() {
+  const check = latestCheck();
+  if (!check) return null;
+  const { scan, active } = check;
+  const read = `${scan.units.done} of ${scan.units.total} ${scan.units.total === 1 ? 'album' : 'albums'} read`;
+  if (!active) {
+    return { state: 'finished', running: false, pct: '100%', bar: '', chip: 'cq-chip--ok', line: `Checked · ${when(check.finished)}`, sub: `${scan.units.done} ${scan.units.done === 1 ? 'album' : 'albums'} read · nothing changed · finished ${when(check.finished)}` };
+  }
+  const writing = active.kind === 'report';
+  const pct = writing ? '100%' : `${scan.units.total ? Math.round((100 * scan.units.done) / scan.units.total) : 0}%`;
+  if (active.state === 'paused') {
+    return { state: 'paused', running: false, pct, bar: 'cq-bar--idle', chip: '', line: `Check paused · ${read}`, sub: `Paused at ${read}. It carries on from the next album.` };
+  }
+  const doing = writing ? 'writing the report' : read;
+  return { state: 'running', running: true, pct, bar: '', chip: 'cq-chip--ok', line: `Checking · ${doing}`, sub: `${doing[0].toUpperCase()}${doing.slice(1)} · nothing is changed` };
+}
+
+async function poll() {
+  const was = latestCheck()?.active;
+  const { status, data } = await api('/api/jobs');
+  if (status === 200) lib.jobs = data.jobs;
+  const now = latestCheck()?.active;
+  if (was && !now) {
+    await loadLibraries();
+    await loadReport();
+  }
+  if (watching) timer = setTimeout(poll, now ? 2000 : 20000);
+}
+
+/** Keep the jobs current while logged in. */
+export function watch() {
+  if (watching) return;
+  watching = true;
+  poll();
+}
+
+export function unwatch() {
+  watching = false;
+  clearTimeout(timer);
+}
+
+/** Check the library now: it reads every file and changes nothing. */
+export async function checkLibrary() {
+  const library = current();
+  if (!library) return false;
+  const { status } = await api(`/api/libraries/${library.id}/scan`, {});
+  clearTimeout(timer);
+  if (watching) await poll();
+  return status === 202 || status === 409;
+}
+
+/** @param {'pause' | 'resume'} action */
+export async function changeCheck(action) {
+  const active = latestCheck()?.active;
+  if (!active) return;
+  await api(`/api/jobs/${active.id}/${action}`, {});
+  clearTimeout(timer);
+  if (watching) await poll();
+}
+
+/** The library's mode and players, as Home and the sidebar say them. */
+export function describeLibrary(/** @type {Library} */ library) {
+  const mode = library.mode === 'copy' ? `clean copy into ${library.copy_to}` : 'cleaned in place';
+  const players = library.players.length > 1 ? library.players.slice(0, -1).join(', ') + ' and ' + library.players.at(-1) : library.players[0];
+  return { mode, players };
+}

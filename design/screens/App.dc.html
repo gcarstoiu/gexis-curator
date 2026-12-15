@@ -108,7 +108,9 @@ const JOB = {
   running: { pct: '60%', line: 'Matching · 46 of 76 albums · about 7 min left', bar: '' },
   paused: { pct: '60%', line: 'Matching paused · 46 of 76 albums', bar: 'cq-bar--idle' },
   busy: { pct: '60%', line: 'Matching · MusicBrainz busy, slowed down', bar: 'cq-bar--warn' },
-  done: { pct: '100%', line: 'Last job finished · 14 December, 22:41', bar: '' }
+  done: { pct: '100%', line: 'Last job finished · 14 December, 22:41', bar: '' },
+  check: { pct: '60%', line: 'Checking · 46 of 76 albums read', bar: '' },
+  checked: { pct: '100%', line: 'Checked · 14 December, 22:41', bar: '' }
 };
 class Component extends DCLogic {
   constructor(props) {
@@ -125,7 +127,7 @@ class Component extends DCLogic {
   renderVals() {
     const st = this.state;
     const go = (page) => this.setState({ page, menu: false, mode: 'app' });
-    const live = st.job === 'running' || st.job === 'busy';
+    const live = st.job === 'running' || st.job === 'busy' || st.job === 'check';
     const nav = PAGES.map(([id, label]) => ({
       label, cls: st.page === id ? 'is-on' : '', go: () => go(id),
       hasCount: id === 'review' || id === 'preview', count: id === 'review' ? '6' : '54',
@@ -147,6 +149,8 @@ class Component extends DCLogic {
       chip('Job paused', st.mode === 'app' && st.job === 'paused', () => this.setState({ mode: 'app', job: 'paused' })),
       chip('MusicBrainz busy', st.mode === 'app' && st.job === 'busy', () => this.setState({ mode: 'app', job: 'busy' })),
       chip('Job finished', st.mode === 'app' && st.job === 'done', () => this.setState({ mode: 'app', job: 'done' })),
+      chip('Check running', st.mode === 'app' && st.job === 'check', () => this.setState({ mode: 'app', job: 'check' })),
+      chip('Check finished', st.mode === 'app' && st.job === 'checked', () => this.setState({ mode: 'app', job: 'checked' })),
       chip('Reset', false, () => this.setState({ mode: 'app', page: 'home', job: 'running', menu: false, fault: '' }))
     ];
     return {
