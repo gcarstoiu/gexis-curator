@@ -306,7 +306,7 @@ def changes(
     match: Any,
     template: str,
     folder: str,
-    forms: Mapping[str, str] | None = None,
+    forms: Mapping[str, Mapping[str, str]] | None = None,
     v23: bool = False,
 ) -> list[dict[str, Any]]:
     """What applying the candidate would change on each file, worked out in memory.

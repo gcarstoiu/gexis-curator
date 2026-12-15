@@ -296,7 +296,7 @@ def _two_artists(tmp_path: Path) -> Any:
     [
         # Lyrion alone: several values where it shows them apart, '; ' in M4A.
         (
-            {"vorbis": "values", "mp4": "semicolon", "id3v24": "values"},
+            {"artist": {"vorbis": "values", "mp4": "semicolon", "id3v24": "values"}},
             ["Tryad", "Joana Smith"],
             "Tryad; Joana Smith",
         ),
@@ -305,7 +305,7 @@ def _two_artists(tmp_path: Path) -> Any:
     ],
 )
 def test_several_artists_take_the_library_s_form(
-    tmp_path: Path, forms: dict[str, str], flac: Any, m4a: Any
+    tmp_path: Path, forms: dict[str, dict[str, str]], flac: Any, m4a: Any
 ) -> None:
     found = {c["file"]: c for c in matching.changes(_two_artists(tmp_path), "%title%", "", forms)}
     artist = {

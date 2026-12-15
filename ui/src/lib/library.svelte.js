@@ -4,7 +4,7 @@
 import { api } from './api.js';
 
 /**
- * @typedef {{ names: string[], shows: Record<string, string[]> }} Outcome
+ * @typedef {{ names: string[], shows: Record<string, string[]>, album: Record<string, string[]> | null }} Outcome
  * @typedef {{ conflicts: string[], favour: string | null, options: { id: string, names: string[], outcomes: Outcome[] }[],
  *   outcomes: Outcome[] }} Several
  * @typedef {{ id: number, name: string, folder: string, mode: 'inplace' | 'copy', copy_to: string | null,

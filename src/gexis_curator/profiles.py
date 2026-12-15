@@ -142,55 +142,57 @@ def shows(profile: Profile, family: str, form: str, tag: str = "artist") -> str:
     return profile.values.get(family, "joined")
 
 
-def both(profile: Profile, family: str, form: str) -> str:
-    """The worse of what the player shows for the artist and the album artist."""
-    return max((shows(profile, family, form, f) for f in several.FIELDS), key=SHOWS.index)
-
-
 def _rank(outcome: str) -> int:
     return SHOWS.index(outcome)
 
 
-def best(profile: Profile, family: str, others: list[Profile]) -> str:
-    """The form that shows the artists apart in this player, the others' worst outcome
-    the least bad; printed if no form does."""
-    apart = [f for f in ("values", "semicolon") if both(profile, family, f) == "apart"]
+def best(profile: Profile, family: str, others: list[Profile], tag: str = "artist") -> str:
+    """The form that shows the tag's artists apart in this player, the others' worst
+    outcome the least bad; printed if no form does."""
+    apart = [f for f in ("values", "semicolon") if shows(profile, family, f, tag) == "apart"]
     if not apart:
         return "printed"
     return min(
         apart,
         key=lambda f: (
-            max((_rank(both(o, family, f)) for o in others), default=0),
-            sum(_rank(both(o, family, f)) for o in others),
+            max((_rank(shows(o, family, f, tag)) for o in others), default=0),
+            sum(_rank(shows(o, family, f, tag)) for o in others),
             FORMS.index(f),
         ),
     )
 
 
-def agreed(players: list[Profile], family: str) -> str | None:
+def agreed(players: list[Profile], family: str, tag: str = "artist") -> str | None:
     """A form every player shows apart, if there is one."""
     for form in ("values", "semicolon"):
-        if all(both(p, family, form) == "apart" for p in players):
+        if all(shows(p, family, form, tag) == "apart" for p in players):
             return form
-    if all(best(p, family, []) == "printed" for p in players):
+    if all(best(p, family, [], tag) == "printed" for p in players):
         return "printed"
     return None
 
 
-def decide(players: list[Profile], favoured: str | None, families: Iterable[str]) -> dict[str, str]:
-    """family -> form, for a library's ticked players and the one it favours."""
+def decide(
+    players: list[Profile], favoured: str | None, families: Iterable[str]
+) -> dict[str, dict[str, str]]:
+    """tag -> family -> form, for a library's ticked players and the one it favours. Each
+    tag is decided apart: Plex, for one, reads several track artists as one name but only
+    the first of several album artists in ID3."""
     lead = next((p for p in players if p.id == favoured), players[0] if players else None)
-    out = {}
-    for family in families:
-        found = agreed(players, family)
-        if found is None and lead is not None:
-            found = best(lead, family, [p for p in players if p is not lead])
-        out[family] = found or "printed"
+    out: dict[str, dict[str, str]] = {}
+    for tag in several.FIELDS:
+        out[tag] = {}
+        for family in families:
+            found = agreed(players, family, tag)
+            if found is None and lead is not None:
+                found = best(lead, family, [p for p in players if p is not lead], tag)
+            out[tag][family] = found or "printed"
     return out
 
 
 def conflicts(players: list[Profile], families: Iterable[str]) -> list[str]:
-    return [f for f in families if agreed(players, f) is None]
+    """The families where the players agree on no form, for either tag."""
+    return [f for f in families if any(agreed(players, f, tag) is None for tag in several.FIELDS)]
 
 
 def families_of(formats: Iterable[str], v23: bool) -> list[str]:
@@ -205,13 +207,15 @@ def families_of(formats: Iterable[str], v23: bool) -> list[str]:
     return sorted(out, key=several.FAMILIES.index)
 
 
-def shape(credit: Mapping[str, Any], forms: Mapping[str, str], v23: bool) -> list[dict[str, Any]]:
+def shape(
+    credit: Mapping[str, Any], forms: Mapping[str, Mapping[str, str]], v23: bool
+) -> list[dict[str, Any]]:
     """The artist and album artist changes for one file: its credit written in the form its
-    family takes. A value that is one name is a string; several, a list."""
+    family takes for each tag. A value that is one name is a string; several, a list."""
     family = several.family(str(credit["kind"]), v23)
-    form = forms.get(family, "printed")
     out = []
     for name in several.FIELDS:
+        form = (forms.get(name) or {}).get(family, "printed")
         given = credit.get(name) or {}
         values = [v for v in given.get("values") or [] if v]
         printed = given.get("printed") or None
@@ -229,7 +233,10 @@ def shape(credit: Mapping[str, Any], forms: Mapping[str, str], v23: bool) -> lis
 
 
 def reshaped(
-    change: Mapping[str, Any], forms: Mapping[str, str], v23: bool, order: Sequence[str]
+    change: Mapping[str, Any],
+    forms: Mapping[str, Mapping[str, str]],
+    v23: bool,
+    order: Sequence[str],
 ) -> dict[str, Any]:
     """One file's proposed changes with its artist and album artist in the form the
     library's players now take; the rest as they were. A file matched before Phase 7

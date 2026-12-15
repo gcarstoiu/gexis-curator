@@ -34,7 +34,7 @@ def test_lyrion_and_jellyfin_agree_where_both_show_several_values(
 ) -> None:
     players = ticked(every, "lyrion", "jellyfin")
     assert profiles.conflicts(players, ("id3v24", "vorbis", "ape")) == []
-    assert profiles.decide(players, None, ("id3v24", "vorbis", "ape")) == {
+    assert profiles.decide(players, None, ("id3v24", "vorbis", "ape"))["artist"] == {
         "id3v24": "values",
         "vorbis": "values",
         "ape": "values",
@@ -50,17 +50,25 @@ def test_favouring_lyrion_keeps_the_others_from_losing_an_artist(
     players = ticked(every, "lyrion", "jellyfin")
     forms = profiles.decide(players, "lyrion", ("mp4", "asf"))
     # '; ' shows apart in Lyrion and as one name in Jellyfin, never only the first.
-    assert forms == {"mp4": "semicolon", "asf": "semicolon"}
+    assert forms["artist"] == forms["albumartist"] == {"mp4": "semicolon", "asf": "semicolon"}
     forms = profiles.decide(players, "jellyfin", ("mp4", "asf"))
-    assert forms == {"mp4": "values", "asf": "printed"}
+    assert forms["artist"] == {"mp4": "values", "asf": "printed"}
+
+
+def test_each_tag_is_decided_for_what_the_others_show(every: dict[str, profiles.Profile]) -> None:
+    # Plex shows several ID3v2.4 track artists as one name, but only the first of several
+    # album artists. Favouring Lyrion, which splits '; ', track artists stay values (Plex
+    # shows them as one name either way) and album artists take '; ', so Plex loses none.
+    forms = profiles.decide(ticked(every, "lyrion", "plex"), "lyrion", ("id3v24",))
+    assert forms == {"artist": {"id3v24": "values"}, "albumartist": {"id3v24": "semicolon"}}
 
 
 def test_one_player_alone_gets_its_best_form(every: dict[str, profiles.Profile]) -> None:
-    assert profiles.decide(ticked(every, "lyrion"), None, ("mp4", "id3v23")) == {
+    assert profiles.decide(ticked(every, "lyrion"), None, ("mp4", "id3v23"))["artist"] == {
         "mp4": "semicolon",
         "id3v23": "semicolon",
     }
-    assert profiles.decide(ticked(every, "jellyfin"), None, ("mp4", "id3v23")) == {
+    assert profiles.decide(ticked(every, "jellyfin"), None, ("mp4", "id3v23"))["artist"] == {
         "mp4": "values",
         "id3v23": "printed",
     }
@@ -77,7 +85,8 @@ def test_a_credit_is_shaped_by_its_family_s_form(form: str, to: object) -> None:
         "albumartist": {"printed": "A", "values": ["A"]},
         "now": {"artist": ["Old"], "albumartist": ["A"]},
     }
-    assert profiles.shape(credit, {"vorbis": form}, v23=False) == [
+    forms = {"artist": {"vorbis": form}, "albumartist": {"vorbis": form}}
+    assert profiles.shape(credit, forms, v23=False) == [
         {"field": "artist", "from": "Old", "to": to}
     ]
 
@@ -89,8 +98,10 @@ def test_a_file_already_in_the_form_needs_no_change() -> None:
         "albumartist": {"printed": "A", "values": ["A"]},
         "now": {"artist": ["A", "B"], "albumartist": ["A"]},
     }
-    assert profiles.shape(credit, {"id3v24": "values"}, v23=False) == []
-    assert profiles.shape(credit, {"id3v24": "printed"}, v23=False) == [
+    values = {"artist": {"id3v24": "values"}, "albumartist": {"id3v24": "values"}}
+    printed = {"artist": {"id3v24": "printed"}, "albumartist": {"id3v24": "printed"}}
+    assert profiles.shape(credit, values, v23=False) == []
+    assert profiles.shape(credit, printed, v23=False) == [
         {"field": "artist", "from": ["A", "B"], "to": "A feat. B"}
     ]
 

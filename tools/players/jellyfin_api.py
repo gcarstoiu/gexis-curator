@@ -61,7 +61,8 @@ def read():
         albums[a["Name"]] = {"album_artists": [x["Name"] for x in a.get("AlbumArtists", [])], "album_shown": a.get("AlbumArtist"),
                              "comp": None, "type": None, "cover": colour(image), "tracks": []}
     for i in call("GET", q + "&IncludeItemTypes=Audio", token=token)["Items"]:
-        albums[i["Album"]]["tracks"].append({"title": i["Name"], "artists": i.get("Artists", [])})
+        if i.get("Album") in albums:  # a file it read no tags from has no album
+            albums[i["Album"]]["tracks"].append({"title": i["Name"], "artists": i.get("Artists", [])})
     info = call("GET", "/System/Info/Public")
     artists = sorted(a["Name"] for a in call("GET", f"/Artists?userId={me}&Limit=500", token=token)["Items"])
     json.dump({"player": "Jellyfin " + info["Version"], "albums": albums, "artists": artists},

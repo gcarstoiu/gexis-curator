@@ -89,7 +89,7 @@ class PlayerService:
     def families(v23: bool) -> list[str]:
         return [f for f in several.FAMILIES if f != ("id3v24" if v23 else "id3v23")]
 
-    def forms(self, library: dict[str, Any]) -> tuple[dict[str, str], bool]:
+    def forms(self, library: dict[str, Any]) -> tuple[dict[str, dict[str, str]], bool]:
         """The form each tag family takes in the files a library writes: by its own
         players, or for a clean copy in another library's folder, that one's (0023)."""
         landing = self.libraries.landing(library)
@@ -128,15 +128,25 @@ class PlayerService:
         lead = self._favoured(landing, groups)
 
         def outcomes(favoured: str | None) -> list[dict[str, Any]]:
+            """What each player shows, the favoured first: for track artists, and for
+            album artists where that differs."""
             forms = profiles.decide(groups, favoured, families)
             first = [g for g in groups if g.id == favoured]
             out = []
             for group in first + [g for g in groups if g.id != favoured]:
-                shows: dict[str, list[str]] = {}
-                for family in families:
-                    seen = profiles.both(group, family, forms[family])
-                    shows.setdefault(seen, []).extend(present[family])
-                out.append({"names": list(group.names), "shows": shows})
+                shown: dict[str, dict[str, list[str]]] = {tag: {} for tag in several.FIELDS}
+                for tag in several.FIELDS:
+                    for family in families:
+                        seen = profiles.shows(group, family, forms[tag][family], tag)
+                        shown[tag].setdefault(seen, []).extend(present[family])
+                album = shown["albumartist"]
+                out.append(
+                    {
+                        "names": list(group.names),
+                        "shows": shown["artist"],
+                        "album": album if album != shown["artist"] else None,
+                    }
+                )
             return out
 
         return {

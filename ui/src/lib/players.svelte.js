@@ -56,17 +56,25 @@ const PHRASE = /** @type {Record<string, string>} */ ({
   first: 'only the first artist',
 });
 
-/** What each player shows, the favoured first. @param {Outcome[]} outcomes */
+/** @param {Record<string, string[]>} shows */
+function what(shows) {
+  const kinds = Object.keys(shows).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+  return kinds.length === 1 ? PHRASE[kinds[0]] : kinds.map((k) => PHRASE[k] + ' in ' + andList(shows[k])).join(', but ');
+}
+
+/**
+ * What each player shows for a track with several artists, the favoured first, and for an
+ * album credited to several where that differs. @param {Outcome[]} outcomes
+ */
 export function outcomeText(outcomes) {
-  if (outcomes.every((o) => Object.keys(o.shows).length === 1 && o.shows.printed)) {
+  if (outcomes.every((o) => Object.keys(o.shows).length === 1 && o.shows.printed && !o.album)) {
     return 'Written as the release prints it, such as “Tryad feat. Joana Smith”. ' + andList(outcomes.flatMap((o) => o.names)) + ' show it as one artist.';
   }
   return outcomes
     .map((o) => {
-      const kinds = Object.keys(o.shows).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
       const verb = o.names.length > 1 ? ' show ' : ' shows ';
-      const what = kinds.length === 1 ? PHRASE[kinds[0]] : kinds.map((k) => PHRASE[k] + ' in ' + andList(o.shows[k])).join(', but ');
-      return andList(o.names) + verb + what + '.';
+      const album = o.album ? ` For an album credited to several artists, ${andList(o.names)}${verb}${what(o.album)}.` : '';
+      return andList(o.names) + verb + what(o.shows) + '.' + album;
     })
     .join(' ');
 }

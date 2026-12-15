@@ -141,7 +141,7 @@ class Proposals:
                 (state, json.dumps(detail), _now(), proposal),
             )
 
-    def reshape(self, library: int, forms: dict[str, str], v23: bool) -> int:
+    def reshape(self, library: int, forms: dict[str, dict[str, str]], v23: bool) -> int:
         """Albums not applied yet take the artist form their library's players now give
         (Phase 7), worked out from what each file was matched with: no new requests.
         A sure album whose files then need nothing is up to date, and the reverse."""
@@ -207,7 +207,7 @@ def _state(result: dict[str, Any]) -> str:
     return state
 
 
-def _printed(_library: dict[str, Any]) -> tuple[dict[str, str], bool]:
+def _printed(_library: dict[str, Any]) -> tuple[dict[str, dict[str, str]], bool]:
     return {}, False
 
 
@@ -220,7 +220,7 @@ class MatchService:
     plugins: PluginService
     # The form each tag family's artist tags take, and whether MP3s are ID3v2.3: from the
     # player service (players.py), set when the app is made. Without it, as printed.
-    forms: Callable[[dict[str, Any]], tuple[dict[str, str], bool]] = _printed
+    forms: Callable[[dict[str, Any]], tuple[dict[str, dict[str, str]], bool]] = _printed
 
     def params(self, library: dict[str, Any], folder: str) -> dict[str, Any]:
         """What a match or pick unit needs: the keys travel to the worker only, never to a log."""
