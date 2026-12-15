@@ -66,7 +66,6 @@ Phase 2 work, on branch `phase-2/design`: design options in Claude Design for ea
 ## Waiting for George
 
 - Defaults for the settings inventory, asked one at a time when the settings details are designed: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
-- Where previews run, so he can check changes. Needed before Phase 3.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
 
 ## Facts checked on 13 December 2026

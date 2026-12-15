@@ -14,7 +14,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Confirm the first defaults in the settings inventory ([docs/SETTINGS.md](docs/SETTINGS.md)).
 - [x] Give the go-ahead for Phase 2 (`ph-design`): 14 December 2026, after Phase 1's pull request (#8) was merged.
 - [x] Decide whether sure matches are written straight away or wait in the preview: they wait ([0021](docs/decisions/0021-sure-matches-wait-in-preview.md)).
-- [ ] Decide where previews run, before Phase 3 (`ph-foundations`).
+- [x] Decide where previews run, before Phase 3 (`ph-foundations`): on R2D2, started by Claude ([0025](docs/decisions/0025-previews-run-on-r2d2.md)).
 - [ ] Decide whether to add a check on Unraid to the release checklist.
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).
 - [x] Register gexis-curator at acoustid.org and pass Claude the application key.
