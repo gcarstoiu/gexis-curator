@@ -253,6 +253,36 @@ async def login(request: web.Request) -> web.Response:
     return response
 
 
+async def change_password(request: web.Request) -> web.Response:
+    """Settings → Access: the current password first, then the rules of first start.
+    Every other login ends; this browser gets a new one."""
+    access = request.app[ACCESS_KEY]
+    body = await read_json(request, {"current": str, "password": str, "again": str})
+    if left := access.throttle.seconds_left():
+        return _refused("wait", status=429, seconds=left)
+    async with access.hashing:
+        right = await asyncio.to_thread(access.password.matches, body["current"])
+    if not right:
+        access.throttle.wrong()
+        if left := access.throttle.seconds_left():
+            return _refused("wait", status=429, seconds=left)
+        return _refused("wrong", status=403)
+    access.throttle.right()
+    password, again = body["password"], body["again"]
+    if len(password) < MIN_LENGTH:
+        return _refused("short", length=len(password))
+    if again != password:
+        return _refused("differ")
+    if await access.breach_check(password):
+        return _refused("breached")
+    async with access.hashing:
+        await asyncio.to_thread(access.password.write, password)
+    access.sessions.end_all()
+    response = web.json_response({"state": "in"})
+    set_cookie(response, access.sessions.start())
+    return response
+
+
 async def logout(request: web.Request) -> web.Response:
     access = request.app[ACCESS_KEY]
     access.sessions.end(request.cookies.get(COOKIE))
@@ -275,7 +305,8 @@ async def require_login(
     if not request.app[ACCESS_KEY].logged_in(token):
         return web.json_response({"error": "login"}, status=401)
     response = await handler(request)
-    if token and request.path != "/api/logout":
+    # Renewed on every visit, unless the handler set the cookie itself (log out, a new password).
+    if token and COOKIE not in response.cookies:
         set_cookie(response, token)
     return response
 
@@ -285,3 +316,4 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post("/api/setup", setup)
     app.router.add_post("/api/login", login)
     app.router.add_post("/api/logout", logout)
+    app.router.add_post("/api/password", change_password)

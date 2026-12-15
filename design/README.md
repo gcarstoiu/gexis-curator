@@ -43,7 +43,7 @@ Album names, tags, candidates, distances and fingerprints come from the freely l
 ## Still open
 
 - Setting rows with an amber dot (a `?` in their `marks`) are not decided: the ID3 version for MP3, and which player is favoured when a library's ticked players disagree on tracks with several artists ([0022](../docs/decisions/0022-players-that-read-a-library.md)). George decides them before the phase that builds them.
-- Not drawn yet: the sheets for changing the other settings, adding a library and changing the password. They are drawn on the canvas and shown to George before the phase that builds them.
+- Not drawn yet: the sheets for changing the other settings, and adding a library. They are drawn on the canvas and shown to George before the phase that builds them.
 
 Changes George approves on the canvas are copied here in the same pull request.
 
@@ -56,6 +56,7 @@ Changed since, as Claude's calls for George's review at Phase 3's end ([0029](..
 
 - `Plugins.dc.html`: each plugin from the plugins folder has a Settings sheet with its switch, the hosts it contacts and its declared settings; a folder that can't be loaded is listed with the reason.
 - `.cq-hint.cq-ok` and `.cq-hint.cq-warn` in `curator.css`: hints marked good or as a warning show teal or amber; the hint's own colour had made them grey.
+- `Settings.dc.html`: the sheet for changing the password, from Settings → Access.
 - `.cq-app .cq-btn--primary` in `curator.css` gives primary buttons the dark text their style sets (merged with #12 on 15 December 2026). A reset rule had given them the page's light text on the light accent, about 1.5:1 contrast.
 
 ## Design system

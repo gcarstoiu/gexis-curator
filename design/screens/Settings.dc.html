@@ -222,6 +222,44 @@
     </div>
   </sc-if>
 
+  <sc-if value="{{ pw.open }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ pw.close }}"></button>
+    <div class="cq-modal cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="pw-title">
+      <div class="cq-stack" style="gap: 16px;">
+        <div class="cq-row" style="justify-content: space-between;">
+          <h2 id="pw-title" class="cq-h2">Change the password</h2>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ pw.close }}">Close</button>
+        </div>
+        <div class="cq-field">
+          <label class="cq-label" for="pw-now">Current password</label>
+          <input id="pw-now" class="cq-input {{ pw.nowBad }}" type="password" autocomplete="current-password" aria-invalid="{{ pw.nowInvalid }}" aria-describedby="pw-now-err">
+          <sc-if value="{{ pw.nowErr }}" hint-placeholder-val="{{ false }}"><p id="pw-now-err" class="cq-fielderr" role="alert">{{ pw.nowMsg }}</p></sc-if>
+        </div>
+        <div class="cq-field">
+          <label class="cq-label" for="pw-new">New password</label>
+          <input id="pw-new" class="cq-input {{ pw.newBad }}" type="password" autocomplete="new-password" aria-invalid="{{ pw.newInvalid }}" aria-describedby="pw-new-note">
+          <sc-if value="{{ pw.newErr }}" hint-placeholder-val="{{ false }}"><p id="pw-new-note" class="cq-fielderr" role="alert">{{ pw.newMsg }}</p></sc-if>
+          <sc-if value="{{ pw.newOk }}" hint-placeholder-val="{{ true }}"><p id="pw-new-note" class="cq-hint">At least 15 characters. A long one from a password manager works well.</p></sc-if>
+        </div>
+        <div class="cq-field">
+          <label class="cq-label" for="pw-again">The same again</label>
+          <input id="pw-again" class="cq-input {{ pw.againBad }}" type="password" autocomplete="new-password" aria-invalid="{{ pw.againInvalid }}" aria-describedby="pw-again-err">
+          <sc-if value="{{ pw.againErr }}" hint-placeholder-val="{{ false }}"><p id="pw-again-err" class="cq-fielderr" role="alert">The two passwords aren’t the same.</p></sc-if>
+        </div>
+        <p class="cq-hint">Other browsers are logged out. This one stays logged in.</p>
+        <div class="cq-row">
+          <sc-if value="{{ pw.canTry }}" hint-placeholder-val="{{ true }}"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ pw.submit }}">Change the password</button></sc-if>
+          <sc-if value="{{ pw.waiting }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--primary" disabled>Change the password</button></sc-if>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ pw.close }}">Cancel</button>
+        </div>
+        <div class="cq-mockhint cq-row" style="gap: 8px;">
+          <span class="cq-hint">Mock-up only · the service answers:</span>
+          <sc-for list="{{ pw.answers }}" as="a" hint-placeholder-count="6"><button type="button" class="cq-mockchip" onClick="{{ a.go }}">{{ a.label }}</button></sc-for>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
   <sc-if value="{{ on.undo }}" hint-placeholder-val="{{ false }}">
     <div class="cq-card" style="gap: 0;">
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Undo" accent="var(--group-handoff)"></x-import>
@@ -234,7 +272,7 @@
   <sc-if value="{{ on.account }}" hint-placeholder-val="{{ false }}">
     <div class="cq-card" style="gap: 0;">
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Access" accent="var(--group-system)"></x-import>
-      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Change the password" marks="R" on-tap="{{ sheet }}"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Change the password" marks="R" on-tap="{{ pw.openSheet }}"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Log out" marks="R" on-tap="{{ logout }}"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Forgotten the password" value="Remove /config/password on the server" marks="R"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Version" value="0.1.0 (mock)" marks="N"></x-import>
@@ -242,11 +280,11 @@
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"open":{"editor":"enum","options":["","key"],"default":""},"$preview":{"width":1280,"height":2400}}'>
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"open":{"editor":"enum","options":["","key","password"],"default":""},"$preview":{"width":1280,"height":2400}}'>
 const PLAYERS = ['Gexis Player', 'Lyrion', 'Jellyfin', 'Plex'];
 const TABS = [['libraries', 'Libraries'], ['matching', 'Matching'], ['keys', 'Services and keys'], ['undo', 'Undo'], ['account', 'Access']];
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { tab: props.open === 'key' ? 'keys' : 'libraries', musicMode: 'inplace', incMode: 'copy', intoLib: true, music: ['Lyrion', 'Plex'], inc: ['Plex'], favour: { music: 'apart', inc: 'apart' }, key: '3f2a', ks: props.open === 'key' ? 'open' : '', link: '', paste: '', askRemove: false }; }
+  constructor(props) { super(props); this.state = { tab: props.open === 'key' ? 'keys' : props.open === 'password' ? 'account' : 'libraries', musicMode: 'inplace', incMode: 'copy', intoLib: true, music: ['Lyrion', 'Plex'], inc: ['Plex'], favour: { music: 'apart', inc: 'apart' }, key: '3f2a', ks: props.open === 'key' ? 'open' : '', pwSheet: props.open === 'password', pwFault: '', link: '', paste: '', askRemove: false }; }
   players(key) {
     const say = this.props.say || (() => {});
     const set = this.state[key];
@@ -320,6 +358,28 @@ class Component extends DCLogic {
       remove: () => { this.setState({ key: '', ks: '', askRemove: false }); say('Key removed'); }
     };
   }
+  passwordSheet() {
+    // Changing the password (Phase 3): the current one first, then the rules of first
+    // start (decisions 0026, 0028) and its approved messages. The chips stand in for the service.
+    const say = this.props.say || (() => {});
+    const f = this.state.pwFault;
+    const NOW = { wrong: 'That password isn’t right.', wait: 'Too many wrong passwords. Try again in 30 seconds.' };
+    const NEW = { short: 'At least 15 characters. This one has 11.', breached: 'This password has turned up in a data breach, so it’s easy to guess. Choose another one.' };
+    const set = (pwFault) => () => this.setState({ pwFault });
+    return {
+      open: this.state.pwSheet, openSheet: () => this.setState({ pwSheet: true, pwFault: '' }), close: () => this.setState({ pwSheet: false, pwFault: '' }),
+      nowErr: !!NOW[f], nowMsg: NOW[f] || '', nowBad: f === 'wrong' ? 'is-bad' : '', nowInvalid: f === 'wrong' ? 'true' : 'false',
+      newErr: !!NEW[f], newOk: !NEW[f], newMsg: NEW[f] || '', newBad: NEW[f] ? 'is-bad' : '', newInvalid: NEW[f] ? 'true' : 'false',
+      againErr: f === 'differ', againBad: f === 'differ' ? 'is-bad' : '', againInvalid: f === 'differ' ? 'true' : 'false',
+      canTry: f !== 'wait', waiting: f === 'wait',
+      submit: () => { this.setState({ pwSheet: false, pwFault: '' }); say('Password changed · other browsers are logged out'); },
+      answers: [
+        { label: 'Changed', go: () => { this.setState({ pwSheet: false, pwFault: '' }); say('Password changed · other browsers are logged out'); } },
+        { label: 'Wrong password', go: set('wrong') }, { label: 'Too short', go: set('short') },
+        { label: 'Not the same', go: set('differ') }, { label: 'Breached', go: set('breached') }, { label: 'Too many tries', go: set('wait') }
+      ]
+    };
+  }
   renderVals() {
     const say = this.props.say || (() => {});
     const on = {};
@@ -361,7 +421,7 @@ class Component extends DCLogic {
       on, tabs: TABS.map(([id, label]) => ({ label, cls: this.state.tab === id ? 'is-on' : '', go: () => this.setState({ tab: id }) })),
       sheet: () => say('Opens a sheet to change it · designed with the settings details'),
       addLib: () => say('Add a library: a folder, what it does with the files, and the players that read it'),
-      ks: this.keySheet(),
+      ks: this.keySheet(), pw: this.passwordSheet(),
       clearUndo: () => say('Asks first: cleared records can’t be brought back'),
       logout: () => say('Logged out'),
       yes: true

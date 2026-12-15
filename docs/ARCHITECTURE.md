@@ -180,6 +180,7 @@ Weighed on what this service needs. George asked on 14 December 2026 whether the
   - The cost is OWASP's minimum for scrypt (Password Storage Cheat Sheet, read on 15 December 2026): N=2^17, r=8, p=1, about 128 MiB per hash. One hash took 0.24 seconds on R2D2, in each of three runs on 15 December 2026. Only one hash runs at a time.
 - **A login gives a session cookie** that scripts on the page can't read and other sites can't send (`HttpOnly`, `SameSite=Strict`). It lasts until the user logs out ([0027](decisions/0027-login-lasts-until-log-out.md)): only a SHA-256 hash of its token is kept, in the database, and the cookie is renewed on each visit, because Chrome caps a cookie's life at 400 days.
 - **Failed logins are slowed down,** to hold off guessing: from the fifth wrong password in a row, each try waits 30 seconds, for every browser together.
+- **Changing the password** (Settings → Access) asks for the current one, counted with wrong logins, then applies first start's rules. It ends every other login and gives this browser a new one.
 - **Request bodies** must be JSON with exactly the declared keys and types (`body.py`).
 - **Keys for outside services** (Phase 3, criterion 3) are entered once and kept in the database's `keys` table, one per service.
   - The database and its `-wal` and `-shm` files are readable by the service's user only: mode 0600, set each time it opens.
