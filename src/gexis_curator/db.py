@@ -146,6 +146,14 @@ SCHEMA: list[list[str]] = [
         "ALTER TABLE libraries ADD COLUMN template TEXT",
         "ALTER TABLE libraries ADD COLUMN id3 TEXT",
     ],
+    # 9: Phase 7, player profiles. Players are kept by their profile plugin's id, and a
+    # library favours one of them where they disagree.
+    [
+        "ALTER TABLE libraries ADD COLUMN favour TEXT",
+        """UPDATE libraries SET players = replace(replace(replace(replace(players,
+            '"Gexis Player"', '"gexis-player"'), '"Lyrion"', '"lyrion"'),
+            '"Jellyfin"', '"jellyfin"'), '"Plex"', '"plex"')""",
+    ],
 ]
 
 

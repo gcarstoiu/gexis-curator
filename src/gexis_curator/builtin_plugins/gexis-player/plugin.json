@@ -1,0 +1,15 @@
+{
+  "contract": 0,
+  "id": "gexis-player",
+  "name": "Gexis Player",
+  "version": "0.1.0",
+  "licence": "GPL-3.0-or-later",
+  "kinds": ["player_profile"],
+  "form": "python",
+  "hosts": [],
+  "settings": [],
+  "profile": {
+    "reads_through": "lyrion",
+    "checked": "Reads its library through Lyrion, so it shows what Lyrion shows."
+  }
+}

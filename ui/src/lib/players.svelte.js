@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The players that read a library (Phase 7): the profiles on offer, changing a library's
+// players, the one it favours and its ID3 version, and how the settings say what each
+// player shows for a track with several artists.
+import { api } from './api.js';
+import { lib } from './library.svelte.js';
+
+/** @typedef {import('./library.svelte.js').Library} Library */
+/** @typedef {import('./library.svelte.js').Outcome} Outcome */
+
+export const players = $state({
+  loaded: false,
+  /** @type {{ id: string, name: string }[]} */
+  offered: [],
+});
+
+export async function loadPlayers() {
+  const { status, data } = await api('/api/players');
+  if (status === 200) players.offered = data.players;
+  players.loaded = true;
+}
+
+/** @param {Library} library */
+function replace(library) {
+  lib.libraries = lib.libraries.map((l) => (l.id === library.id ? library : l));
+}
+
+/**
+ * Saves a library's players and the one it favours; null favours the first ticked.
+ * @param {Library} library @param {string[]} ids @param {string | null} favour
+ * @returns {Promise<number | null>} how many albums in the preview changed, or null if refused
+ */
+export async function setPlayers(library, ids, favour) {
+  const { status, data } = await api(`/api/libraries/${library.id}/players`, { players: ids, favour });
+  if (status !== 200) return null;
+  replace(data.library);
+  return data.reshaped;
+}
+
+/** @param {Library} library @param {string} id3 @returns {Promise<number | null>} */
+export async function setId3(library, id3) {
+  const { status, data } = await api(`/api/libraries/${library.id}/id3`, { id3 });
+  if (status !== 200) return null;
+  replace(data.library);
+  return data.reshaped;
+}
+
+/** @param {string[]} xs */
+export const andList = (xs) => (xs.length > 1 ? xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1] : (xs[0] ?? ''));
+
+const ORDER = ['apart', 'printed', 'joined', 'first'];
+const PHRASE = /** @type {Record<string, string>} */ ({
+  apart: 'each artist on its own',
+  printed: 'the credit as printed, as one artist',
+  joined: 'the names run together as one artist',
+  first: 'only the first artist',
+});
+
+/** @param {Record<string, string[]>} shows */
+function what(shows) {
+  const kinds = Object.keys(shows).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+  return kinds.length === 1 ? PHRASE[kinds[0]] : kinds.map((k) => PHRASE[k] + ' in ' + andList(shows[k])).join(', but ');
+}
+
+/**
+ * What each player shows for a track with several artists, the favoured first, and for an
+ * album credited to several where that differs. @param {Outcome[]} outcomes
+ */
+export function outcomeText(outcomes) {
+  if (outcomes.every((o) => Object.keys(o.shows).length === 1 && o.shows.printed && !o.album)) {
+    return 'Written as the release prints it, such as “Tryad feat. Joana Smith”. ' + andList(outcomes.flatMap((o) => o.names)) + ' show it as one artist.';
+  }
+  return outcomes
+    .map((o) => {
+      const verb = o.names.length > 1 ? ' show ' : ' shows ';
+      const album = o.album ? ` For an album credited to several artists, ${andList(o.names)}${verb}${what(o.album)}.` : '';
+      return andList(o.names) + verb + what(o.shows) + '.' + album;
+    })
+    .join(' ');
+}
+
+/**
+ * The "Tracks with several artists" row: a choice where the ticked players disagree on
+ * the library's formats, otherwise what every one of them shows.
+ * @param {Library} library
+ */
+export function severalRow(library) {
+  const s = library.several;
+  if (s.conflicts.length) {
+    const lead = s.options.find((o) => o.id === s.favour) ?? s.options[0];
+    return { conflict: true, value: 'Favour ' + andList(lead.names), note: outcomeText(lead.outcomes) };
+  }
+  const names = s.outcomes.flatMap((o) => o.names);
+  const printed = [...new Set(s.outcomes.flatMap((o) => o.shows.printed ?? []))];
+  const apart = s.outcomes.some((o) => o.shows.apart);
+  if (!apart) {
+    return { conflict: false, value: 'As printed', note: 'Written as the release prints it, such as “Tryad feat. Joana Smith”, which is how ' + andList(names) + (names.length > 1 ? ' show' : ' shows') + ' it best.' };
+  }
+  if (printed.length) {
+    return {
+      conflict: false,
+      value: 'Kept apart, except ' + andList(printed),
+      note: 'Written as separate artists; in ' + andList(printed) + ' files as the release prints it, since a ticked player reads only the first of several artists there.',
+    };
+  }
+  return { conflict: false, value: 'Kept apart', note: 'Written as separate artists. ' + (names.length > 1 ? 'Every ticked player shows each one.' : andList(names) + ' shows each one.') };
+}

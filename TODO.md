@@ -21,7 +21,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide how the AcoustID application key reaches the image: Claude added it as an Actions secret, 15 December 2026.
 - [x] Check and merge the Phase 3 pull request #12 (part 3: keys and the User-Agent): merged 15 December 2026.
 - [ ] Connect a real AcoustID account on the preview (the one step of part 3 only George can run); asked in the Phase 3 report.
-- [ ] Read the Phase 3 to 6 reports and confirm or reverse the calls Claude made in George's place ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)); they are listed in HANDOFF.md.
+- [ ] Read the Phase 3 to 7 reports and confirm or reverse the calls Claude made in George's place ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)); they are listed in HANDOFF.md.
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).
 - [x] Register gexis-curator at acoustid.org and pass Claude the application key.
 - [ ] Get personal test keys when Claude asks for them: AcoustID user key, Discogs token, Last.fm API key, fanart.tv personal key.
@@ -29,7 +29,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide what happens to clean copies that land in another library: they follow it ([0023](docs/decisions/0023-copies-follow-the-library-they-land-in.md)).
 - [x] Approve UI design options once Claude prepares them: the whole-app design, with review layout A ([0024](docs/decisions/0024-whole-app-design-approved.md)).
 - [x] Merge the Phase 2 pull request (#9) and give the go-ahead for Phase 3 (`ph-foundations`): 15 December 2026.
-- [ ] Decide which player is favoured when ticked players disagree on several artists (Phase 7). The ID3 version became Claude's call in Phase 6: ID3v2.4, for review.
+- [x] Decide which player is favoured when ticked players disagree on several artists: Claude's call in Phase 7, the first ticked of Gexis Player and Lyrion, Jellyfin, Plex, for review.
+- [ ] Look at the curator's files in the players (Phase 7, criteria 2 and 3); say whether to sign Plex's check server in to a Plex account.
 - [x] Choose how big the test sample is: 89 albums, MusicBrainz's licence accepted where the source states none ([0016](docs/decisions/0016-sample-licence-from-musicbrainz.md)).
 - [x] Decide which countries' albums stay out of the test sample: Russia, China, Iran, North Korea ([0017](docs/decisions/0017-sample-excludes-four-countries.md)).
 - [x] Approve the test sample of 76 albums ([tests/sample](tests/sample/README.md)): pull request #5, merged on 14 December 2026 (`ph-evidence`).
@@ -46,4 +47,4 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Set up CI on GitHub Actions: tests and linting (`ph-foundations`, pull request #10).
 - [ ] List every dependency's licence and check it against GPL-3.0 (roadmap M16; `ph-architecture`, `ph-first-release`).
 - [x] Prepare UI design options for the first screens, starting with the review queue and the library health report (`ph-design`; approved as [0024](docs/decisions/0024-whole-app-design-approved.md), files in [design](design/README.md)).
-- [ ] Draw the sheets for changing a setting and adding a library, before the phase that builds them (the password sheet was drawn and built in Phase 3).
+- [ ] Draw the sheets for changing a setting and adding a library, before the phase that builds them (the password sheet was drawn and built in Phase 3; the favoured player and the ID3 version in Phase 7).

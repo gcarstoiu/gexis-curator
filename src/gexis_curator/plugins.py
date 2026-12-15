@@ -21,6 +21,7 @@ from typing import Any
 
 from aiohttp import web
 
+from . import profiles
 from .body import read_json
 from .keys import hide
 from .limits import Limiter
@@ -78,6 +79,8 @@ class Plugin:
     folder: str = ""
     # Shipped with the curator: on until switched off, and not removable.
     builtin: bool = False
+    # A player_profile's data: what the player shows (Phase 7).
+    profile: profiles.Profile | None = None
 
 
 def _text(manifest: dict[str, Any], field: str) -> str:
@@ -212,6 +215,17 @@ def read_manifest(folder: Path) -> Plugin:
                 f"The setting {setting.key} shows only when {setting.only_when[0]} is set, "
                 "which isn't one of its settings."
             )
+    # A plugin that is only a player profile is data, with no code to load.
+    data_only = set(kinds) == {"player_profile"}
+    entry = str(manifest.get("entry") or "").strip() if data_only else _text(manifest, "entry")
+    profile = None
+    if "player_profile" in kinds:
+        try:
+            profile = profiles.from_manifest(
+                plugin_id, _text(manifest, "name"), manifest.get("profile")
+            )
+        except profiles.Invalid as reason:
+            raise Refused(str(reason)) from reason
     return Plugin(
         id=plugin_id,
         name=_text(manifest, "name"),
@@ -219,17 +233,18 @@ def read_manifest(folder: Path) -> Plugin:
         licence=licence,
         kinds=tuple(kinds),
         form=str(form),
-        entry=_text(manifest, "entry"),
+        entry=entry,
         hosts=tuple(named),
         settings=settings,
         folder=str(folder),
+        profile=profile,
     )
 
 
 # The curator's own sources, as plugins under the contract (Phase 5, criterion 6).
 BUILTIN = Path(__file__).parent / "builtin_plugins"
 # In the order the Plugins page lists them, as drawn.
-BUILTIN_ORDER = ("musicbrainz", "acoustid")
+BUILTIN_ORDER = ("musicbrainz", "acoustid", "caa", "gexis-player", "lyrion", "jellyfin", "plex")
 
 
 def discover(root: Path, builtin: Path | None = None) -> tuple[list[Plugin], list[dict[str, str]]]:
@@ -320,6 +335,9 @@ class PluginService:
     def on(self, plugin: Plugin) -> bool:
         return self.store.enabled(plugin.id, default=plugin.builtin)
 
+    def is_on(self, plugin_id: str) -> bool:
+        return any(p.id == plugin_id and self.on(p) for p in self.scan()[0])
+
     def scan(self) -> tuple[list[Plugin], list[dict[str, str]]]:
         found, refused = discover(self.root, self.builtin)
         for plugin in found:
@@ -402,6 +420,9 @@ async def switch_plugin(request: web.Request) -> web.Response:
     plugin = _find(service, request.match_info["id"])
     if plugin is None:
         return web.json_response({"error": "not found"}, status=404)
+    if plugin.builtin and plugin.profile is not None:
+        # Libraries name their players; the built-in profiles stay on (Phase 7).
+        return web.json_response({"error": "always on"}, status=409)
     service.store.switch(plugin.id, on)
     return web.json_response({"plugin": service.shown(plugin)})
 

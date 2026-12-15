@@ -1,0 +1,12 @@
+{
+  "contract": 0,
+  "id": "caa",
+  "name": "Cover Art Archive",
+  "version": "0.1.0",
+  "licence": "GPL-3.0-or-later",
+  "kinds": ["artwork_source"],
+  "form": "python",
+  "entry": "gexis_curator.matching:front_cover",
+  "hosts": [{"host": "coverartarchive.org", "per_second": 1.0}],
+  "settings": []
+}

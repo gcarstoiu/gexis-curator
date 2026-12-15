@@ -141,9 +141,12 @@ const PER_FILE = new Set([
   'mb_trackid', 'mb_releasetrackid', 'mb_artistid', 'mb_artistids',
 ]);
 
-/** A tag's value as the preview shows it: several values joined, a flag as yes or no. @param {any} value */
+/**
+ * A tag's value as the preview shows it: several values joined with a dot, so they read
+ * apart from one value such as "A; B"; a flag as yes or no. @param {any} value
+ */
 function shown(value) {
-  if (Array.isArray(value)) return value.join('; ');
+  if (Array.isArray(value)) return value.join(' · ');
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   return String(value);
 }

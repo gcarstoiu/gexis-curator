@@ -15,7 +15,7 @@ import asyncio
 import json
 import os
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -50,7 +50,6 @@ AUDIO = frozenset(
 IMAGES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif"})
 # A folder's cover file, by its name without extension, as players look for it.
 COVER_NAMES = ("cover", "folder", "front", "album", "albumart")
-PLAYERS = ("Gexis Player", "Lyrion", "Jellyfin", "Plex")
 MODES = ("inplace", "copy")
 # Mount points that are the system's, not the user's.
 _SYSTEM = (
@@ -185,14 +184,14 @@ class Libraries:
 
     def all(self) -> list[dict[str, Any]]:
         rows = self.conn.execute(
-            "SELECT id, name, folder, mode, copy_to, players, created, template, id3"
+            "SELECT id, name, folder, mode, copy_to, players, created, template, id3, favour"
             " FROM libraries ORDER BY id"
         ).fetchall()
         return [self._shown(row) for row in rows]
 
     def get(self, library: int) -> dict[str, Any] | None:
         row = self.conn.execute(
-            "SELECT id, name, folder, mode, copy_to, players, created, template, id3"
+            "SELECT id, name, folder, mode, copy_to, players, created, template, id3, favour"
             " FROM libraries WHERE id = ?",
             (library,),
         ).fetchone()
@@ -211,6 +210,7 @@ class Libraries:
                     "created",
                     "template",
                     "id3",
+                    "favour",
                 ),
                 row,
                 strict=True,
@@ -224,6 +224,23 @@ class Libraries:
         ).fetchone()
         library["counts"] = {"albums": albums, "files": files, "bytes": size}
         return library
+
+    def set_players(self, library: int, players: list[str], favour: str | None) -> None:
+        self.conn.execute(
+            "UPDATE libraries SET players = ?, favour = ? WHERE id = ?",
+            (json.dumps(players), favour, library),
+        )
+
+    def set_id3(self, library: int, id3: str) -> None:
+        self.conn.execute("UPDATE libraries SET id3 = ? WHERE id = ?", (id3, library))
+
+    def formats(self, library: int) -> list[str]:
+        """The formats its files are in, as mediafile names them."""
+        rows = self.conn.execute(
+            "SELECT DISTINCT format FROM files WHERE library_id = ? AND format IS NOT NULL",
+            (library,),
+        ).fetchall()
+        return sorted(str(r[0]) for r in rows)
 
     def indexed(self, library: int, folder: str) -> dict[str, tuple[int, int]]:
         rows = self.conn.execute(
@@ -441,12 +458,24 @@ def walk_one(root: Path, folder: str) -> dict[str, tuple[int, int]]:
     return files
 
 
+def _no_players() -> list[str]:
+    return []
+
+
+def _as_is(library: dict[str, Any]) -> dict[str, Any]:
+    return library
+
+
 @dataclass
 class LibraryService:
     libraries: Libraries
     jobs: Jobs
     # The folders mounted into the container, found when the service starts.
     folders: list[Path]
+    # The player profiles a library can tick, and what the screens are told about its
+    # players: both from the player service (players.py), set when the app is made.
+    players: Callable[[], list[str]] = _no_players
+    shown: Callable[[dict[str, Any]], dict[str, Any]] = _as_is
 
     def offered(self) -> list[dict[str, Any]]:
         used = {lib["folder"] for lib in self.libraries.all()}
@@ -461,7 +490,8 @@ async def list_folders(request: web.Request) -> web.Response:
 
 
 async def list_libraries(request: web.Request) -> web.Response:
-    return web.json_response({"libraries": request.app[SERVICE_KEY].libraries.all()})
+    service = request.app[SERVICE_KEY]
+    return web.json_response({"libraries": [service.shown(lib) for lib in service.libraries.all()]})
 
 
 async def add_library(request: web.Request) -> web.Response:
@@ -486,12 +516,14 @@ async def add_library(request: web.Request) -> web.Response:
     else:
         copy_to = None
     players = body["players"]
-    if not players or any(p not in PLAYERS for p in players) or len(set(players)) != len(players):
+    known = service.players()
+    if not players or any(p not in known for p in players) or len(set(players)) != len(players):
         return web.json_response({"error": "players"}, status=422)
     library = service.libraries.add(
         Path(folder), body["mode"], Path(copy_to) if copy_to else None, players
     )
-    return web.json_response({"library": service.libraries.get(library)}, status=201)
+    added = service.libraries.get(library)
+    return web.json_response({"library": service.shown(added) if added else None}, status=201)
 
 
 async def start_scan(request: web.Request) -> web.Response:

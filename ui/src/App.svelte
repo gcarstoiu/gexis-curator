@@ -106,7 +106,7 @@
           <span class="gx-label">Library</span>
           {#if library && described}
             <strong style="color: var(--ink); font-size: 16px;">{library.name}</strong>
-            <span>{library.counts.albums} albums · {described.mode} · {library.players.join(', ')}</span>
+            <span>{library.counts.albums} albums · {described.mode} · {library.player_names.join(', ')}</span>
           {/if}
           {#if now}
             <div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>

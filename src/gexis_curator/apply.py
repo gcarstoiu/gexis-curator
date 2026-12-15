@@ -8,6 +8,7 @@ records over through the slot socket ('undo.keep', 'undo.written') before each c
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,11 +18,15 @@ from .body import read_json
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries, cover_file
 from .outside import USER_AGENT
+
+# ID3 version for MP3s when a library sets none: ID3v2.4, beets' own default.
+from .players import ID3_DEFAULT
 from .proposals import IN_PREVIEW, Proposals
 from .undo import UndoStore
 
-# ID3 version for MP3s when a library sets none: ID3v2.4, beets' own default.
-ID3_DEFAULT = "2.4"
+
+def _always() -> bool:
+    return True
 
 
 @dataclass
@@ -30,6 +35,8 @@ class ApplyService:
     libraries: Libraries
     jobs: Jobs
     undo: UndoStore
+    # Whether the Cover Art Archive plugin is on; set when the app is made.
+    covers: Callable[[], bool] = _always
 
     def busy(self) -> set[int]:
         return {j["id"] for j in self.jobs.runnable() if j["kind"] in ("apply", "undo")}
@@ -57,7 +64,7 @@ def apply_hooks(service: ApplyService) -> Hooks:
             "target": library["copy_to"] if copy else library["folder"],
             "mode": "copy" if copy else "inplace",
             "changes": found["chosen"]["changes"],
-            "cover": found["chosen"].get("cover"),
+            "cover": found["chosen"].get("cover") if service.covers() else None,
             "release": found["chosen"]["release"],
             "id3v23": (landing.get("id3") or ID3_DEFAULT) == "2.3",
             "cover_file": album.get("cover"),

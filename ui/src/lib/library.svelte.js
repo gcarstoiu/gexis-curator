@@ -4,8 +4,13 @@
 import { api } from './api.js';
 
 /**
+ * @typedef {{ names: string[], shows: Record<string, string[]>, album: Record<string, string[]> | null }} Outcome
+ * @typedef {{ conflicts: string[], favour: string | null, options: { id: string, names: string[], outcomes: Outcome[] }[],
+ *   outcomes: Outcome[] }} Several
  * @typedef {{ id: number, name: string, folder: string, mode: 'inplace' | 'copy', copy_to: string | null,
- *   players: string[], counts: { albums: number, files: number, bytes: number } }} Library
+ *   players: string[], player_names: string[], favour: string | null, id3: string, template: string | null,
+ *   set_by: number | null, several: Several,
+ *   counts: { albums: number, files: number, bytes: number } }} Library
  * @typedef {{ id: number, library: string, kind: string, state: string, created: string,
  *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } }} Job
  * @typedef {{ album: string, message: string, file?: string }} Finding
@@ -158,6 +163,7 @@ export async function changeCheck(action) {
 /** The library's mode and players, as Home and the sidebar say them. */
 export function describeLibrary(/** @type {Library} */ library) {
   const mode = library.mode === 'copy' ? `clean copy into ${library.copy_to}` : 'cleaned in place';
-  const players = library.players.length > 1 ? library.players.slice(0, -1).join(', ') + ' and ' + library.players.at(-1) : library.players[0];
+  const names = library.player_names;
+  const players = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
   return { mode, players };
 }

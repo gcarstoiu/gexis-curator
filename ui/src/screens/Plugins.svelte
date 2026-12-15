@@ -8,13 +8,18 @@
   import { say } from '../lib/toast.svelte.js';
   import { api } from '../lib/api.js';
   import PluginSheet from './plugins/PluginSheet.svelte';
+  import { andList } from '../lib/players.svelte.js';
   import { BUILT, CATALOGUE } from './plugins/mock.js';
 
-  // The phase that builds each built-in.
-  // MusicBrainz and AcoustID come from the service as built-in plugins (Phase 5); the other
-  // built-ins are the design's rows until their phases build them.
-  const BUILT_IN = { caa: 'ph-apply-undo', profiles: 'ph-player-profiles' };
+  // The built-ins come from the service: MusicBrainz and AcoustID (Phase 5), the Cover Art
+  // Archive and the player profiles (Phase 7), the profiles as one row with no switch
+  // (canvas version 55).
   const NOTES = /** @type {Record<string, string>} */ (Object.fromEntries(BUILT.map(([id, , , note]) => [id, note])));
+  const OFF = /** @type {Record<string, string>} */ ({
+    musicbrainz: 'Matching can’t run without it.',
+    acoustid: 'Fingerprints aren’t looked up.',
+    caa: 'Albums keep the covers their files have.',
+  });
 
   /** @type {import('./plugins/types').Plugin[]} */
   let found = $state([]);
@@ -22,6 +27,7 @@
   let refused = $state([]);
   let sheet = $state('');
   const open = $derived(found.find((p) => p.id === sheet));
+  const profiles = $derived(found.filter((p) => p.builtin && p.kinds.includes('player_profile')));
 
   onMount(async () => {
     const { status, data } = await api('/api/plugins');
@@ -53,7 +59,7 @@
   let tab = $state('installed');
   let installedIds = $state(/** @type {string[]} */ ([]));
   /** @type {Record<string, boolean>} */
-  let on = $state({ musicbrainz: true, acoustid: true, caa: true, profiles: true, discogs: false });
+  let on = $state({ discogs: false });
   let updated = $state(false);
 
   const strip = (/** @type {string} */ s) => s.replace(' (mock)', '');
@@ -87,10 +93,6 @@
   }
 
   const installed = $derived([
-    ...BUILT.filter(([id]) => id in BUILT_IN).map(([id, name, kinds, note]) => ({
-      id, name, kinds, origin: 'built in', note, noteCls: '', on: on[id] !== false, canRemove: false, hasUpdate: false,
-      unwired: BUILT_IN[/** @type {keyof typeof BUILT_IN} */ (id)]
-    })),
     ...CATALOGUE.filter((c) => installedIds.includes(c[0])).map(([id, name, what, kinds, , licence, , needs]) => ({
       id,
       name,
@@ -111,12 +113,29 @@
           <div class="cq-li__main">
             <span class="cq-li__title">{p.name}</span>
             <span class="cq-li__meta">{p.kinds.map((k) => k.replace('_', ' ')).join(', ')} · {p.builtin ? 'built in' : `${p.version} · ${p.licence}`}</span>
-            <span class="cq-hint {p.enabled ? '' : 'cq-warn'}">{p.builtin ? (p.enabled ? NOTES[p.id] : `Switched off. ${p.id === 'musicbrainz' ? 'Matching can’t run without it.' : 'Fingerprints aren’t looked up.'}`) : p.enabled ? contacts(p.hosts) : 'Switched off. Check its settings, then switch it on.'}</span>
+            <span class="cq-hint {p.enabled ? '' : 'cq-warn'}">{p.builtin ? (p.enabled ? NOTES[p.id] : `Switched off. ${OFF[p.id] ?? ''}`) : p.enabled ? contacts(p.hosts) : 'Switched off. Check its settings, then switch it on.'}</span>
           </div>
           {#if p.settings.length}
             <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (sheet = p.id)}>Settings</button>
           {/if}
           <Toggle checked={p.enabled} onChange={(next) => flipFound(p, next)} label={'Use ' + p.name} />
+        </div>
+{/snippet}
+
+{#snippet mockRow(/** @type {(typeof installed)[number]} */ p)}
+        <div class="cq-li" style="padding: 14px 2px;" data-unwired={p.unwired}>
+          <div class="cq-li__main">
+            <span class="cq-li__title">{p.name}</span>
+            <span class="cq-li__meta">{p.kinds} · {p.origin}</span>
+            <span class="cq-hint {p.noteCls}">{p.note}</span>
+          </div>
+          {#if p.canRemove}
+            <button type="button" class="cq-btn cq-btn--ghost" data-unwired="ph-plugin-catalogue" onclick={() => remove(p.id, p.name)}>Remove</button>
+          {/if}
+          {#if p.hasUpdate}
+            <button type="button" class="cq-btn cq-btn--quiet" data-unwired="ph-plugin-catalogue" onclick={update}>Update to 0.1.1</button>
+          {/if}
+          <Toggle checked={p.on} onChange={(next) => flip(p.id, p.name, next)} label={'Use ' + p.name} />
         </div>
 {/snippet}
 
@@ -135,24 +154,18 @@
 
   {#if tab === 'installed'}
     <div class="cq-card" style="gap: 0;">
-      {#each found.filter((p) => p.builtin) as p (p.id)}{@render plugin(p)}{/each}
-      {#each installed as p (p.id)}
-        {@const name = p.name}
-        <div class="cq-li" style="padding: 14px 2px;" data-unwired={p.unwired}>
+      {#each found.filter((p) => p.builtin && !p.kinds.includes('player_profile')) as p (p.id)}{@render plugin(p)}{/each}
+      {#if profiles.length}
+        <div class="cq-li" style="padding: 14px 2px;">
           <div class="cq-li__main">
-            <span class="cq-li__title">{p.name}</span>
-            <span class="cq-li__meta">{p.kinds} · {p.origin}</span>
-            <span class="cq-hint {p.noteCls}">{p.note}</span>
+            <span class="cq-li__title">Player profiles</span>
+            <span class="cq-li__meta">player profile · built in</span>
+            <span class="cq-hint">{andList(profiles.map((p) => p.name))}, as checked on running players. Always on: each library picks the players that read it, in Settings.</span>
           </div>
-          {#if p.canRemove}
-            <button type="button" class="cq-btn cq-btn--ghost" data-unwired="ph-plugin-catalogue" onclick={() => remove(p.id, name)}>Remove</button>
-          {/if}
-          {#if p.hasUpdate}
-            <button type="button" class="cq-btn cq-btn--quiet" data-unwired="ph-plugin-catalogue" onclick={update}>Update to 0.1.1</button>
-          {/if}
-          <Toggle checked={p.on} onChange={(next) => flip(p.id, name, next)} label={'Use ' + p.name} />
         </div>
-      {/each}
+      {/if}
+      {#each installed as p (p.id)}{@render mockRow(p)}{/each}
+      {#each found.filter((p) => !p.builtin) as p (p.id)}{@render plugin(p)}{/each}
       {#each found.filter((p) => !p.builtin) as p (p.id)}{@render plugin(p)}{/each}
       {#each refused as r (r.folder)}
         <div class="cq-li" style="padding: 14px 2px;">

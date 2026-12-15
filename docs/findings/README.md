@@ -9,3 +9,4 @@ What a measurement or a code reading returned, with its scope and method, apart 
 | [003](003-expected-answers.md) | 2026-12-14 | `ph-evidence` | Expected answers for the test sample |
 | [004](004-beets-on-the-sample.md) | 2026-12-14 | `ph-evidence` | beets 2.15.0 on the test sample |
 | [005](005-what-players-read.md) | 2026-12-15 | `ph-design` | What Lyrion, Jellyfin and Plex read from tags |
+| [006](006-players-checked.md) | 2026-12-15 | `ph-player-profiles` | What Lyrion, Jellyfin and Plex show, checked on running players |

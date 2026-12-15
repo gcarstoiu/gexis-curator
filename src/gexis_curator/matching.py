@@ -25,6 +25,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import mutagen
+
+from . import profiles, several
 from .limits import retry_after
 from .slots import SlotClient
 
@@ -299,8 +302,18 @@ def path_for(template: str, fields: Mapping[str, Any], extension: str) -> str:
     return "/".join(parts) + extension
 
 
-def changes(match: Any, template: str, folder: str) -> list[dict[str, Any]]:
-    """What applying the candidate would change on each file, worked out in memory."""
+def changes(
+    match: Any,
+    template: str,
+    folder: str,
+    forms: Mapping[str, Mapping[str, str]] | None = None,
+    v23: bool = False,
+) -> list[dict[str, Any]]:
+    """What applying the candidate would change on each file, worked out in memory.
+
+    The artist and album artist take the form the library's players need (Phase 7): each
+    file keeps its credit, printed and as separate names, and what the file has now, so
+    a later change of players reshapes the proposal without asking again."""
     before = {_name(item): {f: item.get(f) for f in FIELDS} for item in match.items}
     match.apply_metadata()
     out = []
@@ -313,6 +326,11 @@ def changes(match: Any, template: str, folder: str) -> list[dict[str, Any]]:
             for f in FIELDS
             if (before[name][f] or None) != (after[f] or None)
         ]
+        credit = _credit(item, after)
+        if credit is not None:
+            tags = profiles.reshaped({"tags": tags, "credit": credit}, forms or {}, v23, FIELDS)[
+                "tags"
+            ]
         old_path = f"{folder}/{name}" if folder else name
         new_path = path_for(template, after, os.path.splitext(name)[1].lower())
         out.append(
@@ -320,9 +338,31 @@ def changes(match: Any, template: str, folder: str) -> list[dict[str, Any]]:
                 "file": name,
                 "tags": tags,
                 "path": {"from": old_path, "to": new_path} if new_path != old_path else None,
+                **({"credit": credit} if credit is not None else {}),
             }
         )
     return out
+
+
+def _credit(item: Any, after: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The file's artist credits as the release gives them, and its artist tags now."""
+    path = Path(item.path.decode() if isinstance(item.path, bytes) else item.path)
+    try:
+        opened = mutagen.File(str(path))
+        now = several.read(path)
+    except mutagen.MutagenError, OSError, ValueError, KeyError:
+        return None
+    if opened is None or type(opened).__name__ not in several.FAMILY:
+        return None
+    return {
+        "kind": type(opened).__name__,
+        "artist": {"printed": after["artist"] or None, "values": list(after["artists"] or [])},
+        "albumartist": {
+            "printed": after["albumartist"] or None,
+            "values": list(after["albumartists"] or []),
+        },
+        "now": now,
+    }
 
 
 def _items(root: Path, folder: str) -> list[Any]:
@@ -359,7 +399,9 @@ def _proposal(
     cover = front_cover(candidate["release"]) if params.get("covers") else None
     return {
         "release": candidate["release"],
-        "changes": changes(match, params["template"], subject),
+        "changes": changes(
+            match, params["template"], subject, params.get("forms"), bool(params.get("v23"))
+        ),
         "cover": cover,
     }
 

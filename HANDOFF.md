@@ -19,7 +19,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 
 ## Next
 
-The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is complete** (15 December 2026, pull requests #10 to #15). From #13 on, Claude merges and carries on, and George hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). **Phase 4 (`ph-health-report`) is complete** (15 December 2026, pull requests #16 to #18). **Phase 5 (`ph-matching`)** was merged on 15 December 2026 (pull request #19); it is complete once the accuracy run on the sample (criterion 5) lands. **Phase 6 (`ph-apply-undo`) is complete** (15 December 2026, pull request #20); the preview gets it once Phase 5's accuracy run, which reads the preview's music folder, has ended. **Phase 7 (`ph-player-profiles`)** is next.
+The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is complete** (15 December 2026, pull requests #10 to #15). From #13 on, Claude merges and carries on, and George hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). **Phase 4 (`ph-health-report`) is complete** (15 December 2026, pull requests #16 to #18). **Phase 5 (`ph-matching`)** was merged on 15 December 2026 (pull request #19); it is complete once the accuracy run on the sample (criterion 5) lands. **Phase 6 (`ph-apply-undo`) is complete** (15 December 2026, pull request #20); the preview gets it once Phase 5's accuracy run, which reads the preview's music folder, has ended. **Phase 7 (`ph-player-profiles`)** was merged on 15 December 2026 (pull request #22); George's own look at the players (criteria 2 and 3) is offered in its report. **Phase 8 (`ph-scale`)** is next.
 
 Phase 0's results, which Phase 1 builds on:
 
@@ -145,10 +145,27 @@ Phase 6 work, pull request #20, merged by Claude on 15 December 2026:
   - the apply job's report, undo per album, a finished apply in the current-job card, and the question before clearing undo, drawn on the canvas first;
   - the ID3 version and naming template are per-library values with no screen yet, until the libraries' settings sheets are drawn.
 
+Phase 7 work, pull request #22, merged by Claude on 15 December 2026:
+
+- Checked first: Lyrion 9.1.1, Jellyfin 12.4.0 and Plex 1.43.6 in Docker on R2D2, on mock albums with made-up names, reaching only `127.0.0.1` and resolving no names ([Finding 006](docs/findings/006-players-checked.md), [tools/players](tools/players/README.md)). Plex ran unsigned, with no Plex account. Lyrion and Jellyfin disagree too, on M4A and WMA; Plex never shows several artists apart.
+- Profiles (`builtin_plugins/{gexis-player,lyrion,jellyfin,plex}`): data-only `player_profile` plugins, as the contract now describes. `profiles.py` combines a library's ticked players per tag and family; `several.py` writes several values per format.
+- Proposals keep each file's artist credit, so a change of players, favoured player or ID3 version reshapes the preview at once (`players.py`, schema 9). The Cover Art Archive became a built-in plugin whose switch works.
+- Screens, drawn on the canvas first (version 57): Settings → Libraries on the real libraries, players ticked there, a sheet to favour one player where they disagree and one for the ID3 version; first start offers the service's players; the profiles are one Plugins row without a switch.
+- Checked on R2D2, 15 December 2026: the curator wrote one album in seven formats for each of six sets of players; in all three players, all 252 results (set, format, player, tag) were as the profiles predict. In headless Firefox, ticking players, favouring one and changing the ID3 version reshaped the album in the preview, with no overflow at phone width. The players and their files are in `~/projects/scratch/curator-players`, the local runs in `~/projects/scratch/curator-ph7`.
+- Calls Claude made in George's place in Phase 7, for the Phase 7 report:
+  - where the ticked players disagree, the library favours one player, picked in a sheet that says what each other player then shows; the approved design had a two-way choice, "Kept apart" or "As printed", drawn when only Plex was thought to differ;
+  - by default the first ticked of Gexis Player and Lyrion, Jellyfin, Plex ([SETTINGS.md](docs/SETTINGS.md));
+  - for the favoured player's form, the one that loses the fewest artists in the others, and each tag decided on its own;
+  - the four profiles always on, one Plugins row with no switch; the Cover Art Archive's switch now stops cover lookups;
+  - the preview shows several values joined with " · ", so they read apart from one value "A; B";
+  - albums already applied keep their tags when the players change; only albums not yet applied follow;
+  - checking in Docker on R2D2 without a Plex account; a Plex check by George needs one;
+  - changing a library's mode, copy folder and names, and adding a second library, are marked for Phase 11 (M1): no phase's criteria cover them yet.
+
 ## Waiting for George
 
 - From the Phase 3 report: confirming or reversing Claude's calls (listed above), and connecting a real AcoustID account on the preview, the one step of part 3 only George can run. Work doesn't wait for these ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)).
-- Which player is favoured when ticked players disagree on several artists, asked when the settings details are designed. The ID3 version became Claude's call in Phase 6 (ID3v2.4), for George's review.
+- From the Phase 7 report: looking at the curator's files in the players (criteria 2 and 3). Lyrion and Jellyfin can be opened on R2D2's address; Plex's own page needs a Plex account to sign in, a new outside service, so that one is George's to decide. Which player is favoured by default became Claude's call (above).
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
 
 ## Facts checked on 13 December 2026
