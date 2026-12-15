@@ -228,6 +228,8 @@ def read_manifest(folder: Path) -> Plugin:
 
 # The curator's own sources, as plugins under the contract (Phase 5, criterion 6).
 BUILTIN = Path(__file__).parent / "builtin_plugins"
+# In the order the Plugins page lists them, as drawn.
+BUILTIN_ORDER = ("musicbrainz", "acoustid")
 
 
 def discover(root: Path, builtin: Path | None = None) -> tuple[list[Plugin], list[dict[str, str]]]:
@@ -236,7 +238,9 @@ def discover(root: Path, builtin: Path | None = None) -> tuple[list[Plugin], lis
     found: list[Plugin] = []
     refused: list[dict[str, str]] = []
     if builtin is not None and builtin.is_dir():
-        for folder in sorted(p for p in builtin.iterdir() if p.is_dir()):
+        folders = [p for p in builtin.iterdir() if p.is_dir()]
+        rank = {name: i for i, name in enumerate(BUILTIN_ORDER)}
+        for folder in sorted(folders, key=lambda p: (rank.get(p.name, len(rank)), p.name)):
             found.append(replace(read_manifest(folder), builtin=True))
     if not root.is_dir():
         return found, refused

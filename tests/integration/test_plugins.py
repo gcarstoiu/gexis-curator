@@ -67,7 +67,7 @@ async def test_plugins_need_a_login(aiohttp_client: ClientMaker, config_dir: Pat
 async def test_a_plugin_in_the_folder_is_listed_switched_off(client: Client) -> None:
     listed = await (await client.get("/api/plugins")).json()
     ids = [p["id"] for p in listed["plugins"]]
-    assert ids == ["acoustid", "musicbrainz", "example", "short-tracks"]
+    assert ids == ["musicbrainz", "acoustid", "example", "short-tracks"]
     assert [p["builtin"] for p in listed["plugins"]] == [True, True, False, False]
     assert [p["enabled"] for p in listed["plugins"][:2]] == [True, True]
     assert listed["refused"] == [
