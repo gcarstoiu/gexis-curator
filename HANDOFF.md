@@ -65,7 +65,7 @@ Phase 2 work, on branch `phase-2/design`: design options in Claude Design for ea
 
 Phase 3 work, on branch `phase-3/foundations`. George chose on 15 December 2026 that previews run on R2D2, started by Claude ([0025](docs/decisions/0025-previews-run-on-r2d2.md)).
 
-- Part 1 (criteria 1, 2 and 7):
+- Part 1 (criteria 1, 2 and 7), pull request #10:
   - the service skeleton in `src/gexis_curator`;
   - the screens in `ui`: the whole approved design ported into Svelte, with every part not yet wired marked `data-unwired="<phase id>"`;
   - CI for tiers 0 to 2 (`.github/workflows/tests.yml`);
