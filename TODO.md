@@ -31,6 +31,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Merge the Phase 2 pull request (#9) and give the go-ahead for Phase 3 (`ph-foundations`): 15 December 2026.
 - [x] Decide which player is favoured when ticked players disagree on several artists: Claude's call in Phase 7, the first ticked of Gexis Player and Lyrion, Jellyfin, Plex, for review.
 - [ ] Look at the curator's files in the players (Phase 7, criteria 2 and 3); say whether to sign Plex's check server in to a Plex account.
+- [ ] Local MusicBrainz copy on Unraid (S10): parked on 15 December 2026 at step 4 of 8 (save and check the compose file); Claude's draft compose file is in `~/projects/scratch/mbdocker-read/compose.yaml`. Decision 0008 unchanged: after the first release.
 - [x] Choose how big the test sample is: 89 albums, MusicBrainz's licence accepted where the source states none ([0016](docs/decisions/0016-sample-licence-from-musicbrainz.md)).
 - [x] Decide which countries' albums stay out of the test sample: Russia, China, Iran, North Korea ([0017](docs/decisions/0017-sample-excludes-four-countries.md)).
 - [x] Approve the test sample of 76 albums ([tests/sample](tests/sample/README.md)): pull request #5, merged on 14 December 2026 (`ph-evidence`).
