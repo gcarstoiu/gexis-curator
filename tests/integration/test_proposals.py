@@ -130,3 +130,25 @@ async def test_matching_needs_musicbrainz_and_a_login(client: Client) -> None:
     assert (refused.status, await refused.json()) == (409, {"error": "no source"})
     client.session.cookie_jar.clear()
     assert (await client.get("/api/libraries/1/proposals")).status == 401
+
+
+async def test_a_later_match_takes_only_what_changed_and_what_was_skipped(
+    client: Client, tmp_path: Path
+) -> None:
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    hard = by_folder(await proposals(client))["Hard"]["id"]
+    await client.post(f"/api/proposals/{hard}/skip", json={})
+    # Sure: unchanged. Same: its file is edited, then the library is checked again.
+    make(tmp_path / "music" / "Same" / "01.mp3", title="edited elsewhere", album="Same")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    again = (await (await client.post("/api/libraries/1/match", json={})).json())["job"]
+    units = client.app[JOBS_KEY].results(again["id"])
+    # Busy failed, Hard was skipped and Same changed; Sure is left alone.
+    assert sorted(u["subject"] for u in units) == ["Busy", "Hard", "Same"]
+    await idle(client)
+    nothing_new = (await (await client.post("/api/libraries/1/match", json={})).json())["job"]
+    assert sorted(u["subject"] for u in client.app[JOBS_KEY].results(nothing_new["id"])) == [
+        "Busy"
+    ]

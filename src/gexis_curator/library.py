@@ -12,6 +12,7 @@ scans compare size and time with the index, so they read only what changed
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import sqlite3
@@ -24,6 +25,7 @@ from typing import Any
 from aiohttp import web
 
 from .body import read_json
+from .checks import describe
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .plugins import PluginService
 
@@ -182,12 +184,14 @@ class Libraries:
         )
         return int(cursor.lastrowid or 0)
 
-    def all(self) -> list[dict[str, Any]]:
+    def all(self, counts: bool = True) -> list[dict[str, Any]]:
+        """Every library; without its counts, which read the whole index, when they
+        aren't needed."""
         rows = self.conn.execute(
             "SELECT id, name, folder, mode, copy_to, players, created, template, id3, favour"
             " FROM libraries ORDER BY id"
         ).fetchall()
-        return [self._shown(row) for row in rows]
+        return [self._shown(row, counts) for row in rows]
 
     def get(self, library: int) -> dict[str, Any] | None:
         row = self.conn.execute(
@@ -197,7 +201,7 @@ class Libraries:
         ).fetchone()
         return self._shown(row) if row else None
 
-    def _shown(self, row: tuple[Any, ...]) -> dict[str, Any]:
+    def _shown(self, row: tuple[Any, ...], counts: bool = True) -> dict[str, Any]:
         library = dict(
             zip(
                 (
@@ -217,6 +221,8 @@ class Libraries:
             )
         )
         library["players"] = json.loads(library["players"])
+        if not counts:
+            return library
         albums, files, size = self.conn.execute(
             "SELECT COUNT(DISTINCT folder), COUNT(*), COALESCE(SUM(size), 0) FROM files"
             " WHERE library_id = ?",
@@ -267,6 +273,11 @@ class Libraries:
                 "DELETE FROM files WHERE library_id = ? AND folder = ? AND name = ?",
                 [(library, folder, name) for name in gone],
             )
+            if gone:
+                self.conn.execute(
+                    "UPDATE folders SET named = NULL WHERE library_id = ? AND folder = ?",
+                    (library, folder),
+                )
         self.conn.execute(
             "DELETE FROM folders WHERE library_id = ?"
             " AND folder NOT IN (SELECT value FROM json_each(?))",
@@ -286,6 +297,9 @@ class Libraries:
 
     def keep(self, library: int, folder: str, files: list[dict[str, Any]]) -> None:
         self.conn.execute("BEGIN")
+        self.conn.execute(
+            "UPDATE folders SET named = NULL WHERE library_id = ? AND folder = ?", (library, folder)
+        )
         self.conn.executemany(
             "INSERT INTO files (library_id, folder, name, size, mtime_ns, format, length, tags,"
             " images, front, error, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -339,26 +353,40 @@ class Libraries:
         if library["mode"] != "copy" or not library["copy_to"]:
             return library
         to = Path(library["copy_to"])
-        for other in self.all():
+        for other in self.all(counts=False):
             home = Path(other["folder"])
             if other["id"] != library["id"] and (to == home or home in to.parents):
                 return other
         return library
 
-    def albums(self, library: int) -> list[dict[str, Any]]:
+    def albums(self, library: int, only: str | None = None) -> list[dict[str, Any]]:
         """The index as the report's checks read it: every album (folder), its cover
-        file and its files."""
-        covers = dict(
-            self.conn.execute(
-                "SELECT folder, cover FROM folders WHERE library_id = ?", (library,)
-            ).fetchall()
-        )
+        file and its files; or only one album's, read without the rest (Phase 8)."""
+        if only is None:
+            covers = dict(
+                self.conn.execute(
+                    "SELECT folder, cover FROM folders WHERE library_id = ?", (library,)
+                ).fetchall()
+            )
+            rows = self.conn.execute(
+                "SELECT folder, name, format, length, tags, images, front, error FROM files"
+                " WHERE library_id = ? ORDER BY folder, name",
+                (library,),
+            )
+        else:
+            covers = dict(
+                self.conn.execute(
+                    "SELECT folder, cover FROM folders WHERE library_id = ? AND folder = ?",
+                    (library, only),
+                ).fetchall()
+            )
+            rows = self.conn.execute(
+                "SELECT folder, name, format, length, tags, images, front, error FROM files"
+                " WHERE library_id = ? AND folder = ? ORDER BY name",
+                (library, only),
+            )
         albums: dict[str, dict[str, Any]] = {}
-        for folder, name, fmt, length, tags, images, front, error in self.conn.execute(
-            "SELECT folder, name, format, length, tags, images, front, error FROM files"
-            " WHERE library_id = ? ORDER BY folder, name",
-            (library,),
-        ):
+        for folder, name, fmt, length, tags, images, front, error in rows:
             album = albums.setdefault(
                 folder, {"folder": folder, "cover": covers.get(folder), "files": []}
             )
@@ -374,6 +402,66 @@ class Libraries:
                 }
             )
         return list(albums.values())
+
+    def signatures(self, library: int, only: str | None = None) -> dict[str, str]:
+        """Each album's files as the index last read them (names, sizes, times), as one
+        checksum: a match keeps it, and a later run matches the album again only if it
+        has changed (Phase 8, M13)."""
+        if only is None:
+            rows = self.conn.execute(
+                "SELECT folder, name, size, mtime_ns FROM files WHERE library_id = ?"
+                " ORDER BY folder, name",
+                (library,),
+            )
+        else:
+            rows = self.conn.execute(
+                "SELECT folder, name, size, mtime_ns FROM files"
+                " WHERE library_id = ? AND folder = ? ORDER BY name",
+                (library, only),
+            )
+        found: dict[str, Any] = {}
+        for folder, name, size, mtime in rows:
+            found.setdefault(folder, hashlib.sha256()).update(f"{name}\0{size}\0{mtime}\n".encode())
+        return {folder: digest.hexdigest() for folder, digest in found.items()}
+
+    def signature(self, library: int, folder: str) -> str | None:
+        return self.signatures(library, only=folder).get(folder)
+
+    def named(self, library: int) -> dict[str, dict[str, Any]]:
+        """Each album's name as the screens show it (checks.describe), kept with its
+        folder; those not worked out since their files were last read are, now."""
+        found = {
+            folder: json.loads(named) if named else None
+            for folder, named in self.conn.execute(
+                "SELECT folder, named FROM folders WHERE library_id = ?", (library,)
+            )
+        }
+        missing = [folder for folder, named in found.items() if named is None]
+        if missing:
+            # Many at once (after a scan) are read in one pass of the index.
+            albums = (
+                {a["folder"]: a for a in self.albums(library)}
+                if len(missing) > 100
+                else {f: a for f in missing if (a := self.album(library, f))}
+            )
+            fresh = {f: describe(albums[f]) for f in missing if f in albums}
+            self.conn.executemany(
+                "UPDATE folders SET named = ? WHERE library_id = ? AND folder = ?",
+                [(json.dumps(n), library, f) for f, n in fresh.items()],
+            )
+            found.update(fresh)
+        return {folder: named for folder, named in found.items() if named is not None}
+
+    def folders(self, library: int) -> list[str]:
+        """Every album folder the index holds, in order."""
+        rows = self.conn.execute(
+            "SELECT DISTINCT folder FROM files WHERE library_id = ? ORDER BY folder", (library,)
+        ).fetchall()
+        return [str(r[0]) for r in rows]
+
+    def album(self, library: int, folder: str) -> dict[str, Any] | None:
+        found = self.albums(library, only=folder)
+        return found[0] if found else None
 
     def keep_report(self, library: int, job: int, report: dict[str, Any]) -> None:
         """Keep the report, and the 20 before it for comparing."""

@@ -174,7 +174,7 @@ class PlayerService:
         if id3 is not None:
             self.libraries.set_id3(library["id"], id3)
         reshaped = 0
-        for other in self.libraries.all():
+        for other in self.libraries.all(counts=False):
             if self.libraries.landing(other)["id"] == library["id"]:
                 forms, v23 = self.forms(other)
                 reshaped += self.proposals.reshape(other["id"], forms, v23)
