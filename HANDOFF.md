@@ -129,7 +129,7 @@ Phase 5 work, pull request #19 on branch `phase-5/matching`, merged by Claude wh
   - Settings → Matching shows the values in use, read-only until the settings sheets are drawn;
   - the preview's Apply buttons say applying comes next (Phase 6).
 
-Phase 6 work, on branch `phase-6/apply`:
+Phase 6 work, pull request #20 on branch `phase-6/apply`:
 
 - Writing (`writing.py`, in workers): each format's audio is found from its own layout; a write copies the file, changes the copy's tags with mediafile, compares the audio's SHA-256 and swaps the copy in (0018). Undo rebuilds a file from the bytes it had around its audio. The generated test files, one per format mediafile 0.18.0 lists, are in `tests/fixtures/free/silence` (`make.sh`, `make_rare.py`).
 - The undo record (`undo.py`, schema 8): kept by the service before each change, through the slot socket's `undo.keep` call; images once each in `undo-images/` beside the database. Undone records are forgotten.
