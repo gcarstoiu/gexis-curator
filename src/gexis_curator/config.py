@@ -23,10 +23,12 @@ class Config:
     port: int
     config_dir: Path
     ui_dir: Path
+    # The curator's own AcoustID application key (decision 0015), if this build has one.
+    acoustid_app_key: str | None = None
 
 
 def from_env(env: Mapping[str, str]) -> Config:
-    """Read CURATOR_PORT, CURATOR_CONFIG and CURATOR_UI, with their defaults."""
+    """Read CURATOR_PORT, CURATOR_CONFIG, CURATOR_UI and CURATOR_ACOUSTID_APP_KEY."""
     text = env.get("CURATOR_PORT", str(DEFAULT_PORT)).strip()
     try:
         port = int(text)
@@ -38,4 +40,5 @@ def from_env(env: Mapping[str, str]) -> Config:
         port=port,
         config_dir=Path(env.get("CURATOR_CONFIG", "/config")),
         ui_dir=Path(env.get("CURATOR_UI", str(_CHECKOUT_UI))),
+        acoustid_app_key=env.get("CURATOR_ACOUSTID_APP_KEY", "").strip() or None,
     )

@@ -6,17 +6,17 @@ from __future__ import annotations
 import re
 from collections.abc import AsyncIterator
 
-from aiohttp import ClientSession, web
+from aiohttp import web
 
-from . import __version__, access
+from . import __version__, access, acoustid, keys
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .breach import seen_in_breach
 from .config import Config
 from .db import open_database
-from .outside import new_client
+from .keys import KEYS_KEY, Keys, KeyService
+from .outside import CLIENT_KEY, new_client
 
 CONFIG_KEY = web.AppKey("config", Config)
-CLIENT_KEY = web.AppKey("client", ClientSession)
 
 # Sent with every response, errors included. Svelte sets inline styles, hence
 # 'unsafe-inline' for styles only; no script comes from anywhere but the service.
@@ -70,9 +70,13 @@ async def _client(app: web.Application) -> AsyncIterator[None]:
 
 
 def create_app(
-    config: Config, *, cost: Scrypt | None = None, breach_check: BreachCheck | None = None
+    config: Config,
+    *,
+    cost: Scrypt | None = None,
+    breach_check: BreachCheck | None = None,
+    acoustid_api: str = acoustid.API,
 ) -> web.Application:
-    """The service. Tests pass a cheaper scrypt cost and a stand-in for the breach check."""
+    """The service. Tests pass a cheaper scrypt cost and stand-ins for outside services."""
     app = web.Application(middlewares=[access.require_login])
     app[CONFIG_KEY] = config
     conn = open_database(config.config_dir / "curator.db")
@@ -85,6 +89,7 @@ def create_app(
         Sessions(conn),
         breach_check or ask_pwned_passwords,
     )
+    app[KEYS_KEY] = KeyService(Keys(conn), config.acoustid_app_key, acoustid_api)
 
     async def close_database(_app: web.Application) -> None:
         conn.close()
@@ -94,6 +99,7 @@ def create_app(
     app.on_response_prepare.append(_add_security_headers)
     app.router.add_get("/api/health", health)
     access.add_routes(app)
+    keys.add_routes(app)
     app.router.add_route("*", "/api/{tail:.*}", api_not_found)
     assets = config.ui_dir / "assets"
     if assets.is_dir():

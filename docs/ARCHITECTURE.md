@@ -49,6 +49,7 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
   | MusicBrainz | at most 1 request per second per IP, the published limit; Phase 0 used 2 seconds because Gexis Player shares the connection | [Rate limiting](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting), opened 14 December 2026; default 2 seconds ([SETTINGS.md](SETTINGS.md)) |
   | AcoustID | 3 requests per second per user key | [Web service](https://acoustid.org/webservice), opened 13 December 2026 ([Finding 001](findings/001-acoustid-user-keys.md)) |
   | Cover Art Archive, and the archive.org hosts its images are redirected to | 1 request per second per host, and slower on refusals | [API](https://musicbrainz.org/doc/Cover_Art_Archive/API), opened 14 December 2026: it states no limit ("currently no rate limiting rules"), but lists HTTP 503 for exceeded limits |
+  | AcoustID's key methods, `user/request_link` and `user/link_status` | 1 request when a key is pasted or a link requested, then 1 every 3 seconds while a link waits | [Web service](https://acoustid.org/webservice), opened 15 December 2026: limited per IP address, no figure given |
   | Pwned Passwords ([0028](decisions/0028-new-passwords-checked-for-breaches.md)) | 1 request each time a password is set | [API v3](https://haveibeenpwned.com/API/v3), opened 15 December 2026: no authorisation required; no rate limit was found in the parts read |
 
 - **A refused request slows everyone down.** A refusal (HTTP 503 or 429) widens that host's interval for every worker, honouring `Retry-After`, and the interval narrows again gradually. In Phase 0, MusicBrainz refused 2,271 requests in its busy periods; sending again at full speed only adds to them.
@@ -172,6 +173,14 @@ Weighed on what this service needs. George asked on 14 December 2026 whether the
 - **A login gives a session cookie** that scripts on the page can't read and other sites can't send (`HttpOnly`, `SameSite=Strict`). It lasts until the user logs out ([0027](decisions/0027-login-lasts-until-log-out.md)): only a SHA-256 hash of its token is kept, in the database, and the cookie is renewed on each visit, because Chrome caps a cookie's life at 400 days.
 - **Failed logins are slowed down,** to hold off guessing: from the fifth wrong password in a row, each try waits 30 seconds, for every browser together.
 - **Request bodies** must be JSON with exactly the declared keys and types (`body.py`).
+- **Keys for outside services** (Phase 3, criterion 3) are entered once and kept in the database's `keys` table, one per service.
+  - The database and its `-wal` and `-shm` files are readable by the service's user only: mode 0600, set each time it opens.
+  - The screens never get a key back in full, only whether one is set and its last four characters.
+  - No key is logged. Every log record passes a filter that replaces any stored key, the application key and a key waiting for approval with `[key]`, tracebacks included. A test sends keys through every path and checks the log.
+  - No key goes in a URL. AcoustID's keys travel in its `Acoustid-App-Key` and `Acoustid-User-Key` headers, as its page asks (read on 15 December 2026).
+  - A pasted AcoustID user key is kept only once AcoustID's `user/link_status` answers `approved` for it; for a key it doesn't know, it answers `unknown`. Connecting uses `user/request_link` instead. Its answer holds a new key and an acoustid.org page where the user approves it. The screens ask every 3 seconds until the key is approved, declined or its time runs out. A key waiting for approval is held in memory only. Both methods were tried with the curator's application key on 15 December 2026.
+  - The curator's own AcoustID application key ([0015](decisions/0015-acoustid-application-key.md)) is read from `CURATOR_ACOUSTID_APP_KEY`. Previews get it from R2D2's `.env`, which Git ignores.
+- **Every outgoing request names the curator** in its User-Agent. Requests leave only through the one client `outside.py` makes, which carries it; a test fails if another module makes a client or imports another HTTP library.
 - **The workers' socket** (decision 2) is local to the container and isn't reachable from the network.
 
 **For users:** nothing changes in what they see; that is Phase 2's design. Screens load once and then update live, with job progress and review items appearing without a reload. Installing takes one extra step: setting the password.

@@ -7,6 +7,7 @@ applied in order and recorded in SQLite's user_version.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 
@@ -19,12 +20,23 @@ SCHEMA: list[list[str]] = [
             seen TEXT NOT NULL
         )""",
     ],
+    # 2: keys for outside services (Phase 3, criterion 3), one per service.
+    [
+        """CREATE TABLE keys (
+            service TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            added TEXT NOT NULL
+        )""",
+    ],
 ]
 
 
 def open_database(path: Path) -> sqlite3.Connection:
     """Open the database, creating or upgrading it to the current schema."""
     conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+    # It holds logins and keys: readable by the service's user only, whatever the umask.
+    # SQLite gives its -wal and -shm files the same permissions.
+    os.chmod(path, 0o600)
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
     version = int(conn.execute("PRAGMA user_version").fetchone()[0])

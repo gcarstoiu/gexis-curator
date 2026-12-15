@@ -12,6 +12,7 @@ from aiohttp import web
 from . import __version__
 from .app import create_app
 from .config import ConfigError, from_env
+from .keys import Redact
 
 log = logging.getLogger("gexis_curator")
 
@@ -20,6 +21,9 @@ def main() -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
+    # No key reaches the log, whichever module writes the record (Phase 3, criterion 3).
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(Redact())
     try:
         config = from_env(os.environ)
     except ConfigError as error:
@@ -33,7 +37,7 @@ def main() -> int:
         )
         return 2
     # Everything the service creates in its data folder is its own: the
-    # database holds the logins and, later, the keys.
+    # database holds the logins and the keys.
     os.umask(0o077)
     try:
         config.config_dir.mkdir(parents=True, exist_ok=True)
