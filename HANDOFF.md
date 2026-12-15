@@ -99,7 +99,7 @@ Phase 3 work: parts 1 and 2 were merged in #10 on 15 December 2026; part 3 is on
 
 Phase 4 work:
 
-- Part 1 (criteria 2 and 3), pull request #PR on branch `phase-4/scan`: libraries from the mounted folders (`library.py`), the file index (schema 5) and the scan, whose units read new or changed files in the library's worker (`scan.py`, with mediafile). The scheduler's `Hooks` let the service prepare each unit and keep its result. Tests make tiny MP3 and FLAC files on the spot (`tests/integration/audio_for_tests.py`). On the sample copy the scan changed no file (checksums, sizes and times compared) and a second scan read nothing; `~/projects/scratch/curator-e2e/sample_scan.py` runs it through the API.
+- Part 1 (criteria 2 and 3), pull request #16 on branch `phase-4/scan`: libraries from the mounted folders (`library.py`), the file index (schema 5) and the scan, whose units read new or changed files in the library's worker (`scan.py`, with mediafile). The scheduler's `Hooks` let the service prepare each unit and keep its result. Tests make tiny MP3 and FLAC files on the spot (`tests/integration/audio_for_tests.py`). On the sample copy the scan changed no file (checksums, sizes and times compared) and a second scan read nothing; `~/projects/scratch/curator-e2e/sample_scan.py` runs it through the API.
 - Next: part 2, the report's checks under the plugin contract (criteria 1 and 4); part 3, the screens.
 - Not tested until the first release: publishing to GitHub's container registry from a `v*` tag. A new package there may start private; making it public can't be undone, so that is George's call at the first release.
 
