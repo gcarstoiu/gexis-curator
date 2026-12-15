@@ -166,3 +166,70 @@ async def test_bodies_are_checked(client: Client, kwargs: dict[str, object], sta
     for name, value in SECURITY_HEADERS.items():
         assert response.headers[name] == value
     assert await state(client) == "setup"
+
+
+async def change(
+    client: Client, current: str, password: str, again: str | None = None
+) -> ClientResponse:
+    body = {"current": current, "password": password, "again": again or password}
+    return await client.post("/api/password", json=body)
+
+
+async def test_changing_the_password(
+    aiohttp_client: ClientMaker, client: Client, config_dir: Path
+) -> None:
+    await set_password(client)
+    other = await aiohttp_client(make_app(config_dir))
+    assert (await other.post("/api/login", json={"password": GOOD})).status == 200
+    response = await change(client, GOOD, "a brand new long passphrase")
+    assert (response.status, await response.json()) == (200, {"state": "in"})
+    assert response.cookies[COOKIE]["max-age"] == str(COOKIE_MAX_AGE)
+    assert await state(client) == "in"
+    assert await state(other) == "login"
+    client.session.cookie_jar.clear()
+    assert (await client.post("/api/login", json={"password": GOOD})).status == 401
+    assert (
+        await client.post("/api/login", json={"password": "a brand new long passphrase"})
+    ).status == 200
+
+
+@pytest.mark.parametrize(
+    ("current", "password", "again", "status", "answer"),
+    [
+        ("not the password at all", GOOD + "x", None, 403, {"error": "wrong"}),
+        (GOOD, "only eleven", None, 422, {"error": "short", "length": 11}),
+        (GOOD, GOOD + "x", GOOD + "y", 422, {"error": "differ"}),
+        (GOOD, BREACHED, None, 422, {"error": "breached"}),
+    ],
+)
+async def test_changes_refused(
+    client: Client,
+    current: str,
+    password: str,
+    again: str | None,
+    status: int,
+    answer: dict[str, object],
+) -> None:
+    await set_password(client)
+    response = await change(client, current, password, again)
+    assert (response.status, await response.json()) == (status, answer)
+    assert await state(client) == "in"
+    client.session.cookie_jar.clear()
+    assert (await client.post("/api/login", json={"password": GOOD})).status == 200
+
+
+async def test_wrong_current_passwords_share_the_wait_with_log_in(client: Client) -> None:
+    await set_password(client)
+    now = [1000.0]
+    client.app[ACCESS_KEY].throttle.clock = lambda: now[0]
+    for _ in range(4):
+        assert (await change(client, "wrong but long enough", GOOD)).status == 403
+    fifth = await change(client, "wrong but long enough", GOOD)
+    assert (fifth.status, await fifth.json()) == (429, {"error": "wait", "seconds": 30})
+    assert (await change(client, GOOD, "a brand new long passphrase")).status == 429
+
+
+async def test_changing_needs_a_login(client: Client) -> None:
+    await set_password(client)
+    client.session.cookie_jar.clear()
+    assert (await change(client, GOOD, "a brand new long passphrase")).status == 401

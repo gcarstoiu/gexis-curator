@@ -46,4 +46,4 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Set up CI on GitHub Actions: tests and linting (`ph-foundations`).
 - [ ] List every dependency's licence and check it against GPL-3.0 (roadmap M16; `ph-architecture`, `ph-first-release`).
 - [x] Prepare UI design options for the first screens, starting with the review queue and the library health report (`ph-design`; approved as [0024](docs/decisions/0024-whole-app-design-approved.md), files in [design](design/README.md)).
-- [ ] Draw the sheets for changing a setting, adding a library and changing the password, before the phase that builds them.
+- [ ] Draw the sheets for changing a setting and adding a library, before the phase that builds them (the password sheet was drawn and built in Phase 3).

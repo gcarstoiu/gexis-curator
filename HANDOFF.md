@@ -61,7 +61,7 @@ Phase 2 work, on branch `phase-2/design`: design options in Claude Design for ea
 - Two of them led to decisions: each library ticks the players that read it ([0022](docs/decisions/0022-players-that-read-a-library.md)), and copies that land in another library are written the way that library is ([0023](docs/decisions/0023-copies-follow-the-library-they-land-in.md)). [Finding 005](docs/findings/005-what-players-read.md) has the evidence: only tracks with several artists differ between the players, when Plex reads the same folder as the others. The research's copies of the players' source files are in `~/projects/scratch/curator-tag-research`.
 - On 15 December 2026 George approved the prototype as it stands, with more polishing to come while the screens are built ([0024](docs/decisions/0024-whole-app-design-approved.md)). The review queue is layout A; B and C are not built.
 - The approved files are in [design](design/README.md): the ten screen files, `curator.css`, and the design system's tokens and the five components the screens import. The bundle's other parts are left out: Gexis Player's panel components and demo screens, which carry sample artist names. The canvas index is left out too, because it holds a claude.ai link.
-- Changes are still drawn on the canvas first; approved ones are copied into `design/` in the same pull request. Not drawn yet: the sheets for changing a setting, adding a library and changing the password.
+- Changes are still drawn on the canvas first; approved ones are copied into `design/` in the same pull request. Not drawn yet: the sheets for changing a setting and adding a library.
 
 Phase 3 work: parts 1 and 2 were merged in #10 on 15 December 2026; part 3 is on branch `phase-3/keys`. George chose on 15 December 2026 that previews run on R2D2, started by Claude ([0025](docs/decisions/0025-previews-run-on-r2d2.md)).
 
@@ -92,7 +92,10 @@ Phase 3 work: parts 1 and 2 were merged in #10 on 15 December 2026; part 3 is on
   - the plugin sheet and the not-loaded row on the Plugins page, drawn on the canvas (version 47) and built;
   - a plugin placed in the folder starts switched off ([SETTINGS.md](docs/SETTINGS.md));
   - hints marked as a warning or as good now show amber or teal, as the design's classes ask; they were grey, on approved screens too (first start's Not now note, the Plugins notes).
-- Next part: the sheet for changing the password, the last part marked for this phase. Then the Phase 3 report.
+  - the change-password sheet: the current password first, then first start's rules and messages; changing it logs out every other browser, and this one stays logged in.
+- Part 5 was merged in #14, by Claude.
+- Part 6, pull request #PR on branch `phase-3/password`: the sheet for changing the password (Settings → Access), drawn on the canvas (version 49) and built. Nothing in the screens is marked `ph-foundations` any more.
+- Then the Phase 3 report.
 - Not tested until the first release: publishing to GitHub's container registry from a `v*` tag. A new package there may start private; making it public can't be undone, so that is George's call at the first release.
 
 ## Waiting for George
