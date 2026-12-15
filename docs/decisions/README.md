@@ -31,6 +31,9 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0023](0023-copies-follow-the-library-they-land-in.md) | 2026-12-15 | Clean copies follow the library they land in |
 | [0024](0024-whole-app-design-approved.md) | 2026-12-15 | The whole-app design is approved, with review layout A |
 | [0025](0025-previews-run-on-r2d2.md) | 2026-12-15 | Previews run on R2D2, started by Claude |
+| [0026](0026-password-at-least-15-characters.md) | 2026-12-15 | The password is at least 15 characters |
+| [0027](0027-login-lasts-until-log-out.md) | 2026-12-15 | A login lasts until the user logs out |
+| [0028](0028-new-passwords-checked-for-breaches.md) | 2026-12-15 | New passwords are checked against Have I Been Pwned |
 
 ## Technical log (Claude)
 
