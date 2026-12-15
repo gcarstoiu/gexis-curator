@@ -43,7 +43,7 @@ Since Phase 3 every image build also writes the list of what it actually holds, 
 | idna | 3.22 | BSD-3-Clause | aiohttp, beets |
 | jellyfish | 1.3.0 | MIT | beets |
 | lap | 0.5.14 | BSD-2-Clause | beets |
-| mediafile | 0.18.0 | MIT | beets |
+| mediafile | 0.18.0 | MIT | chosen (Phase 4, to read tags); also beets |
 | multidict | 7.2.1 | Apache-2.0 | aiohttp |
 | mutagen | 1.48.1 | GPL-2.0-or-later | beets |
 | numpy | 2.5.5 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | beets |

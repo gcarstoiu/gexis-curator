@@ -6,16 +6,18 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import AsyncIterator, Mapping
+from pathlib import Path
 
 from aiohttp import web
 
-from . import __version__, access, acoustid, jobs, keys, limits, plugins
+from . import __version__, access, acoustid, jobs, keys, library, limits, plugins
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .breach import seen_in_breach
 from .config import Config
 from .db import open_database
-from .jobs import SCHEDULER_KEY, Jobs, Scheduler
+from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .keys import KEYS_KEY, Keys, KeyService
+from .library import SERVICE_KEY, Libraries, LibraryService, mounted_folders, scan_hooks
 from .limits import Limiter
 from .outside import CLIENT_KEY, new_client
 from .plugins import PLUGINS_KEY, PluginService, PluginStore
@@ -78,12 +80,12 @@ async def _client(app: web.Application) -> AsyncIterator[None]:
     await app[CLIENT_KEY].close()
 
 
-def _queue(kinds: Mapping[str, str]) -> object:
+def _queue(kinds: Mapping[str, str], hooks: Mapping[str, Hooks]) -> object:
     """The slot socket for workers, and the scheduler, for the life of the service."""
 
     async def run(app: web.Application) -> AsyncIterator[None]:
         slots = SlotServer(app[LIMITER_KEY], asyncio.get_running_loop())
-        scheduler = Scheduler(app[JOBS_KEY], kinds, slots)
+        scheduler = Scheduler(app[JOBS_KEY], kinds, slots, hooks)
         app[SCHEDULER_KEY] = scheduler
         task = asyncio.create_task(scheduler.run())
         yield
@@ -120,12 +122,22 @@ def create_app(
     app[LIMITER_KEY] = Limiter(intervals)
     app[JOBS_KEY] = Jobs(conn)
     app[PLUGINS_KEY] = PluginService(config.plugin_folder, PluginStore(conn), app[LIMITER_KEY])
+    libraries = Libraries(conn)
+    folders = (
+        list(config.folders)
+        if config.folders is not None
+        else mounted_folders(
+            Path("/proc/self/mountinfo"), [config.config_dir, config.plugin_folder]
+        )
+    )
+    app[SERVICE_KEY] = LibraryService(libraries, app[JOBS_KEY], folders)
+    hooks = {"scan": scan_hooks(libraries)}
 
     async def close_database(_app: web.Application) -> None:
         conn.close()
 
     app.cleanup_ctx.append(_client)
-    app.cleanup_ctx.append(_queue(kinds))  # type: ignore[arg-type]
+    app.cleanup_ctx.append(_queue({**jobs.KINDS, **kinds}, hooks))  # type: ignore[arg-type]
     app.on_cleanup.append(close_database)
     app.on_response_prepare.append(_add_security_headers)
     app.router.add_get("/api/health", health)
@@ -133,6 +145,7 @@ def create_app(
     keys.add_routes(app)
     jobs.add_routes(app)
     plugins.add_routes(app)
+    library.add_routes(app)
     app.router.add_route("*", "/api/{tail:.*}", api_not_found)
     assets = config.ui_dir / "assets"
     if assets.is_dir():

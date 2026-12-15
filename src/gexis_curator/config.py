@@ -27,6 +27,8 @@ class Config:
     acoustid_app_key: str | None = None
     # Where plugins are placed; by default the plugins folder in the data folder.
     plugins_dir: Path | None = None
+    # The folders a library can be; by default those mounted into the container.
+    folders: tuple[Path, ...] | None = None
 
     @property
     def plugin_folder(self) -> Path:
@@ -61,4 +63,7 @@ def from_env(env: Mapping[str, str]) -> Config:
         ui_dir=Path(env.get("CURATOR_UI", str(_CHECKOUT_UI))),
         acoustid_app_key=_app_key(env),
         plugins_dir=Path(env["CURATOR_PLUGINS"]) if env.get("CURATOR_PLUGINS") else None,
+        folders=tuple(Path(p) for p in env["CURATOR_FOLDERS"].split(":") if p)
+        if env.get("CURATOR_FOLDERS")
+        else None,
     )

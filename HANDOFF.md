@@ -19,7 +19,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 
 ## Next
 
-The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is complete** (15 December 2026, pull requests #10 to #15). From #13 on, Claude merges and carries on, and George hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). **Phase 4 (`ph-health-report`) is next.**
+The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is complete** (15 December 2026, pull requests #10 to #15). From #13 on, Claude merges and carries on, and George hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). **Phase 4 (`ph-health-report`) is in progress** since 15 December 2026, on branch `phase-4/scan` for part 1.
 
 Phase 0's results, which Phase 1 builds on:
 
@@ -96,6 +96,11 @@ Phase 3 work: parts 1 and 2 were merged in #10 on 15 December 2026; part 3 is on
 - Part 5 was merged in #14, by Claude.
 - Part 6, pull request #15 on branch `phase-3/password`: the sheet for changing the password (Settings → Access), drawn on the canvas (version 49) and built. Nothing in the screens is marked `ph-foundations` any more.
 - The Phase 3 report went to George on 15 December 2026, with the calls above for him to confirm or reverse.
+
+Phase 4 work:
+
+- Part 1 (criteria 2 and 3), pull request #16 on branch `phase-4/scan`: libraries from the mounted folders (`library.py`), the file index (schema 5) and the scan, whose units read new or changed files in the library's worker (`scan.py`, with mediafile). The scheduler's `Hooks` let the service prepare each unit and keep its result. Tests make tiny MP3 and FLAC files on the spot (`tests/integration/audio_for_tests.py`). On the sample copy the scan changed no file (checksums, sizes and times compared) and a second scan read nothing; `~/projects/scratch/curator-e2e/sample_scan.py` runs it through the API.
+- Next: part 2, the report's checks under the plugin contract (criteria 1 and 4); part 3, the screens.
 - Not tested until the first release: publishing to GitHub's container registry from a `v*` tag. A new package there may start private; making it public can't be undone, so that is George's call at the first release.
 
 ## Waiting for George

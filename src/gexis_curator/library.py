@@ -1,0 +1,410 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Libraries, the folders they can be, and the index of their files (Phase 4;
+docs/ARCHITECTURE.md, section 3).
+
+A library is a folder mounted into the container. A scan walks it, which only
+reads each folder's listing and every file's size and time, and hands the
+folders whose files are new or changed to the library's worker to read. Later
+scans compare size and time with the index, so they read only what changed
+(M13). An album is a folder holding audio files.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sqlite3
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+
+from .body import read_json
+from .jobs import SCHEDULER_KEY, Hooks, Jobs
+
+AUDIO = frozenset(
+    {
+        ".mp3",
+        ".flac",
+        ".ogg",
+        ".oga",
+        ".opus",
+        ".m4a",
+        ".mp4",
+        ".aac",
+        ".wav",
+        ".aif",
+        ".aiff",
+        ".wma",
+        ".ape",
+        ".wv",
+        ".mpc",
+        ".dsf",
+    }
+)
+IMAGES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif"})
+# A folder's cover file, by its name without extension, as players look for it.
+COVER_NAMES = ("cover", "folder", "front", "album", "albumart")
+PLAYERS = ("Gexis Player", "Lyrion", "Jellyfin", "Plex")
+MODES = ("inplace", "copy")
+# Mount points that are the system's, not the user's.
+_SYSTEM = (
+    "/proc",
+    "/sys",
+    "/dev",
+    "/etc",
+    "/run",
+    "/boot",
+    "/usr",
+    "/var",
+    "/tmp",  # noqa: S108 - a mount point to leave out, not a file to write
+    "/app",
+    "/lib",
+    "/bin",
+    "/sbin",
+    "/opt",
+    "/snap",
+)
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _unescape(field: str) -> str:
+    """mountinfo writes spaces and the like as octal escapes, such as \\040."""
+    out, i = [], 0
+    while i < len(field):
+        if field[i] == "\\" and field[i + 1 : i + 4].isdigit():
+            out.append(chr(int(field[i + 1 : i + 4], 8)))
+            i += 4
+        else:
+            out.append(field[i])
+            i += 1
+    return "".join(out)
+
+
+def mounted_folders(
+    mountinfo: Path, exclude: Iterable[Path], system: Iterable[str] = _SYSTEM
+) -> list[Path]:
+    """Folders mounted into the container by the user: every mount point that is a
+    folder, apart from the root, the system's and the curator's own (/config)."""
+    try:
+        lines = mountinfo.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    skip = [p.resolve() for p in exclude]
+    found = []
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 5:
+            continue
+        point = Path(_unescape(fields[4]))
+        text = str(point)
+        if text == "/" or any(text == s or text.startswith(s + "/") for s in system):
+            continue
+        if any(point == s or s in point.parents or point in s.parents for s in skip):
+            continue
+        if point.is_dir() and point not in found:
+            found.append(point)
+    return sorted(found)
+
+
+def library_name(folder: Path) -> str:
+    name = folder.name or str(folder)
+    return name[:1].upper() + name[1:]
+
+
+def cover_file(names: Iterable[str]) -> str | None:
+    """The folder's cover image, if it has one by a name players look for."""
+    images = sorted(n for n in names if Path(n).suffix.lower() in IMAGES)
+    for wanted in COVER_NAMES:
+        for name in images:
+            if Path(name).stem.lower() == wanted:
+                return name
+    return None
+
+
+@dataclass(frozen=True)
+class Listing:
+    """One folder as a walk sees it: its audio files' size and time, and its cover file."""
+
+    files: dict[str, tuple[int, int]]
+    cover: str | None
+
+
+def walk(root: Path) -> dict[str, Listing]:
+    """Every folder under the root that holds audio files, by its path relative to the
+    root. Reads listings and sizes only; hidden files and links are left out."""
+    found: dict[str, Listing] = {}
+    for here, folders, names in os.walk(root, followlinks=False):
+        folders[:] = sorted(f for f in folders if not f.startswith("."))
+        files: dict[str, tuple[int, int]] = {}
+        for name in sorted(names):
+            if name.startswith(".") or Path(name).suffix.lower() not in AUDIO:
+                continue
+            path = Path(here) / name
+            try:
+                stat = path.lstat()
+            except OSError:
+                continue
+            if path.is_symlink() or not path.is_file():
+                continue
+            files[name] = (stat.st_size, stat.st_mtime_ns)
+        if files:
+            relative = os.path.relpath(here, root)
+            found["" if relative == "." else relative] = Listing(files, cover_file(names))
+    return found
+
+
+class Libraries:
+    """The libraries and the index of their files, in the database."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+
+    def add(self, folder: Path, mode: str, copy_to: Path | None, players: list[str]) -> int:
+        cursor = self.conn.execute(
+            "INSERT INTO libraries (name, folder, mode, copy_to, players, created)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                library_name(folder),
+                str(folder),
+                mode,
+                str(copy_to) if copy_to else None,
+                json.dumps(players),
+                _now(),
+            ),
+        )
+        return int(cursor.lastrowid or 0)
+
+    def all(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT id, name, folder, mode, copy_to, players, created FROM libraries ORDER BY id"
+        ).fetchall()
+        return [self._shown(row) for row in rows]
+
+    def get(self, library: int) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "SELECT id, name, folder, mode, copy_to, players, created FROM libraries WHERE id = ?",
+            (library,),
+        ).fetchone()
+        return self._shown(row) if row else None
+
+    def _shown(self, row: tuple[Any, ...]) -> dict[str, Any]:
+        library = dict(
+            zip(("id", "name", "folder", "mode", "copy_to", "players", "created"), row, strict=True)
+        )
+        library["players"] = json.loads(library["players"])
+        albums, files, size = self.conn.execute(
+            "SELECT COUNT(DISTINCT folder), COUNT(*), COALESCE(SUM(size), 0) FROM files"
+            " WHERE library_id = ?",
+            (library["id"],),
+        ).fetchone()
+        library["counts"] = {"albums": albums, "files": files, "bytes": size}
+        return library
+
+    def indexed(self, library: int, folder: str) -> dict[str, tuple[int, int]]:
+        rows = self.conn.execute(
+            "SELECT name, size, mtime_ns FROM files WHERE library_id = ? AND folder = ?",
+            (library, folder),
+        ).fetchall()
+        return {name: (size, mtime) for name, size, mtime in rows}
+
+    def plan(self, library: int, found: dict[str, Listing]) -> list[str]:
+        """Bring the index in line with a walk: forget what is gone, keep each folder's
+        cover file, and return the folders with files to read."""
+        self.conn.execute("BEGIN")
+        known = {
+            folder: set(names.split("\x1f"))
+            for folder, names in self.conn.execute(
+                "SELECT folder, group_concat(name, char(31)) FROM files WHERE library_id = ?"
+                " GROUP BY folder",
+                (library,),
+            )
+        }
+        for folder, names in known.items():
+            gone = names - set(found.get(folder, Listing({}, None)).files)
+            self.conn.executemany(
+                "DELETE FROM files WHERE library_id = ? AND folder = ? AND name = ?",
+                [(library, folder, name) for name in gone],
+            )
+        self.conn.execute(
+            "DELETE FROM folders WHERE library_id = ?"
+            " AND folder NOT IN (SELECT value FROM json_each(?))",
+            (library, json.dumps(list(found))),
+        )
+        self.conn.executemany(
+            "INSERT INTO folders (library_id, folder, cover) VALUES (?, ?, ?)"
+            " ON CONFLICT (library_id, folder) DO UPDATE SET cover = excluded.cover",
+            [(library, folder, listing.cover) for folder, listing in found.items()],
+        )
+        self.conn.execute("COMMIT")
+        return [
+            folder
+            for folder, listing in found.items()
+            if any(self.indexed(library, folder).get(n) != v for n, v in listing.files.items())
+        ]
+
+    def keep(self, library: int, folder: str, files: list[dict[str, Any]]) -> None:
+        self.conn.execute("BEGIN")
+        self.conn.executemany(
+            "INSERT INTO files (library_id, folder, name, size, mtime_ns, format, length, tags,"
+            " images, front, error, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (library_id, folder, name) DO UPDATE SET size = excluded.size,"
+            " mtime_ns = excluded.mtime_ns, format = excluded.format, length = excluded.length,"
+            " tags = excluded.tags, images = excluded.images, front = excluded.front,"
+            " error = excluded.error, read_at = excluded.read_at",
+            [
+                (
+                    library,
+                    folder,
+                    f["name"],
+                    f["size"],
+                    f["mtime_ns"],
+                    f.get("format"),
+                    f.get("length"),
+                    json.dumps(f.get("tags", {})),
+                    f.get("images", 0),
+                    int(bool(f.get("front"))),
+                    f.get("error"),
+                    _now(),
+                )
+                for f in files
+            ],
+        )
+        self.conn.execute("COMMIT")
+
+
+LIBRARIES_KEY = web.AppKey("libraries", Libraries)
+
+
+def scan_hooks(libraries: Libraries) -> Hooks:
+    """A scan unit reads one folder's new or changed files; what it read joins the index."""
+
+    def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
+        library, root = job["params"]["library"], Path(job["params"]["root"])
+        listing = walk_one(root, folder)
+        known = libraries.indexed(library, folder)
+        return {"read": [name for name, seen in listing.items() if known.get(name) != seen]}
+
+    def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
+        if outcome != "done":
+            return detail
+        files = detail["files"]
+        libraries.keep(job["params"]["library"], folder, files)
+        return {"read": len(files), "unreadable": sum(1 for f in files if "error" in f)}
+
+    return Hooks(prepare=prepare, record=record)
+
+
+def walk_one(root: Path, folder: str) -> dict[str, tuple[int, int]]:
+    """One folder's audio files, as walk() sees them."""
+    here = root / folder
+    files: dict[str, tuple[int, int]] = {}
+    try:
+        names = sorted(os.listdir(here))
+    except OSError:
+        return files
+    for name in names:
+        path = here / name
+        if name.startswith(".") or path.suffix.lower() not in AUDIO or path.is_symlink():
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        if path.is_file():
+            files[name] = (stat.st_size, stat.st_mtime_ns)
+    return files
+
+
+@dataclass
+class LibraryService:
+    libraries: Libraries
+    jobs: Jobs
+    # The folders mounted into the container, found when the service starts.
+    folders: list[Path]
+
+    def offered(self) -> list[dict[str, Any]]:
+        used = {lib["folder"] for lib in self.libraries.all()}
+        return [
+            {"path": str(f), "writable": os.access(f, os.W_OK), "library": str(f) in used}
+            for f in self.folders
+        ]
+
+
+async def list_folders(request: web.Request) -> web.Response:
+    return web.json_response({"folders": request.app[SERVICE_KEY].offered()})
+
+
+async def list_libraries(request: web.Request) -> web.Response:
+    return web.json_response({"libraries": request.app[SERVICE_KEY].libraries.all()})
+
+
+async def add_library(request: web.Request) -> web.Response:
+    """A library from one of the offered folders (first start, or Add a library)."""
+    service = request.app[SERVICE_KEY]
+    body = await read_json(
+        request, {"folder": str, "mode": str, "copy_to": object, "players": list}
+    )
+    offered = {f["path"]: f for f in service.offered()}
+    folder, copy_to = body["folder"], body["copy_to"]
+    if folder not in offered:
+        return web.json_response({"error": "folder"}, status=422)
+    if offered[folder]["library"]:
+        return web.json_response({"error": "taken"}, status=409)
+    if body["mode"] not in MODES:
+        return web.json_response({"error": "mode"}, status=422)
+    if body["mode"] == "copy":
+        # 0004: the copy goes to another mounted folder the service may write,
+        # never the library's own.
+        if copy_to not in offered or copy_to == folder or not offered[copy_to]["writable"]:
+            return web.json_response({"error": "copy_to"}, status=422)
+    else:
+        copy_to = None
+    players = body["players"]
+    if not players or any(p not in PLAYERS for p in players) or len(set(players)) != len(players):
+        return web.json_response({"error": "players"}, status=422)
+    library = service.libraries.add(
+        Path(folder), body["mode"], Path(copy_to) if copy_to else None, players
+    )
+    return web.json_response({"library": service.libraries.get(library)}, status=201)
+
+
+async def start_scan(request: web.Request) -> web.Response:
+    """Check the library: walk it, then read what is new or changed, in its worker."""
+    service = request.app[SERVICE_KEY]
+    await read_json(request, {})
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    busy = [
+        j
+        for j in service.jobs.runnable()
+        if j["library"] == str(library["id"]) and j["kind"] == "scan"
+    ]
+    if busy:
+        return web.json_response({"error": "running", "job": busy[0]["id"]}, status=409)
+    found = await asyncio.to_thread(walk, Path(library["folder"]))
+    folders = service.libraries.plan(library["id"], found)
+    job = service.jobs.add(
+        str(library["id"]), "scan", folders, {"library": library["id"], "root": library["folder"]}
+    )
+    if SCHEDULER_KEY in request.app:
+        request.app[SCHEDULER_KEY].poke()
+    return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+SERVICE_KEY = web.AppKey("library_service", LibraryService)
+
+
+def add_routes(app: web.Application) -> None:
+    app.router.add_get("/api/folders", list_folders)
+    app.router.add_get("/api/libraries", list_libraries)
+    app.router.add_post("/api/libraries", add_library)
+    app.router.add_post(r"/api/libraries/{id:\d+}/scan", start_scan)
