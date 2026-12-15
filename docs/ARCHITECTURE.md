@@ -49,6 +49,7 @@ How the curator is built: the technical decisions of Phase 1 (`ph-architecture`)
   | MusicBrainz | at most 1 request per second per IP, the published limit; Phase 0 used 2 seconds because Gexis Player shares the connection | [Rate limiting](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting), opened 14 December 2026; default 2 seconds ([SETTINGS.md](SETTINGS.md)) |
   | AcoustID | 3 requests per second per user key | [Web service](https://acoustid.org/webservice), opened 13 December 2026 ([Finding 001](findings/001-acoustid-user-keys.md)) |
   | Cover Art Archive, and the archive.org hosts its images are redirected to | 1 request per second per host, and slower on refusals | [API](https://musicbrainz.org/doc/Cover_Art_Archive/API), opened 14 December 2026: it states no limit ("currently no rate limiting rules"), but lists HTTP 503 for exceeded limits |
+  | Pwned Passwords ([0028](decisions/0028-new-passwords-checked-for-breaches.md)) | 1 request each time a password is set | [API v3](https://haveibeenpwned.com/API/v3), opened 15 December 2026: no authorisation required; no rate limit was found in the parts read |
 
 - **A refused request slows everyone down.** A refusal (HTTP 503 or 429) widens that host's interval for every worker, honouring `Retry-After`, and the interval narrows again gradually. In Phase 0, MusicBrainz refused 2,271 requests in its busy periods; sending again at full speed only adds to them.
 - **A request still refused after the retries fails its unit.** It never counts as an empty answer (decision 1). The album is marked as not matched because the service was busy, and is retried in a later pass (M13: skipped albums are retried, not forgotten).
@@ -166,9 +167,11 @@ Weighed on what this service needs. George asked on 14 December 2026 whether the
 
 **Access** ([0019](decisions/0019-password-at-first-start.md), George, 14 December 2026). The first visit sets a password. After that, every page and API call needs a login, except the login itself and the health check.
 
-- **The password** is kept only as a salted scrypt hash, from Python's standard library (`hashlib.scrypt`), in a file in `/config`. Removing that file resets it.
-- **A login gives a session cookie** that scripts on the page can't read and other sites can't send (`HttpOnly`, `SameSite=Strict`).
-- **Failed logins are slowed down,** to hold off guessing.
+- **The password** is kept only as a salted scrypt hash, from Python's standard library (`hashlib.scrypt`), in `/config/password`. Removing that file resets it. It is at least 15 characters ([0026](decisions/0026-password-at-least-15-characters.md)), and one found in Have I Been Pwned's Pwned Passwords is refused ([0028](decisions/0028-new-passwords-checked-for-breaches.md)).
+  - The cost is OWASP's minimum for scrypt (Password Storage Cheat Sheet, read on 15 December 2026): N=2^17, r=8, p=1, about 128 MiB per hash. One hash took 0.24 seconds on R2D2, in each of three runs on 15 December 2026. Only one hash runs at a time.
+- **A login gives a session cookie** that scripts on the page can't read and other sites can't send (`HttpOnly`, `SameSite=Strict`). It lasts until the user logs out ([0027](decisions/0027-login-lasts-until-log-out.md)): only a SHA-256 hash of its token is kept, in the database, and the cookie is renewed on each visit, because Chrome caps a cookie's life at 400 days.
+- **Failed logins are slowed down,** to hold off guessing: from the fifth wrong password in a row, each try waits 30 seconds, for every browser together.
+- **Request bodies** must be JSON with exactly the declared keys and types (`body.py`).
 - **The workers' socket** (decision 2) is local to the container and isn't reachable from the network.
 
 **For users:** nothing changes in what they see; that is Phase 2's design. Screens load once and then update live, with job progress and review items appearing without a reload. Installing takes one extra step: setting the password.

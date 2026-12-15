@@ -1,0 +1,87 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Ports design/screens/AlbumDetail.dc.html: one album, its candidates and its files. -->
+<script>
+  import SectionLabel from '../../lib/ds/SectionLabel.svelte';
+
+  /**
+   * @type {{ view: {
+   *   title: string, artist: string, meta: string, why: string, whyCls: string, note: string,
+   *   busy: boolean, hasCands: boolean, candCount: number, hasRows: boolean, noRows: boolean,
+   *   cards: { title: string, artist: string, meta: string, dist: string, fp: string, order: string, orderCls: string, diffs: string, best: boolean, cls: string, pick: () => void }[],
+   *   rows: { pos: string, moved: string, file: string, title: string, tagSays: string, tagCls: string, len: string, rel: string, fp: string, fpCls: string }[]
+   * } }}
+   */
+  let { view: v } = $props();
+</script>
+
+<div class="cq-stack" style="font-family: var(--font-ui); color: var(--ink); min-width: 0; padding: 0;" data-unwired="ph-matching">
+  <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0;">
+    <span class="cq-mono cq-quiet" style="font-size: 14px;">{v.meta}</span>
+    <h1 class="cq-h1" style="overflow-wrap: anywhere;">{v.title}</h1>
+    <p class="cq-sub" style="margin: 0;">{v.artist}</p>
+    <span class="cq-chip {v.whyCls}" style="align-self: flex-start; margin-top: 4px;">{v.why}</span>
+  </div>
+  <p style="margin: 0; max-width: 76ch; color: var(--ink-body);">{v.note}</p>
+
+  {#if v.busy}
+    <div class="cq-banner" style="margin: 0;">
+      <span class="cq-dot" aria-hidden="true"></span>
+      <span>No candidates yet. Last try: 14 December, 280 requests refused by MusicBrainz as busy.</span>
+    </div>
+  {/if}
+
+  {#if v.hasCands}
+    <div class="cq-stack">
+      <SectionLabel count={v.candCount}>Candidates</SectionLabel>
+      <div class="cq-cands">
+        {#each v.cards as c (c.title + c.meta)}
+          <button type="button" class="cq-cand {c.cls}" onclick={c.pick}>
+            {#if c.best}<span class="cq-badge">Best fit</span>{/if}
+            <span class="cq-cand__title">{c.title}</span>
+            <span class="cq-quiet" style="font-size: 14px; overflow-wrap: anywhere;">{c.artist}</span>
+            <span class="cq-mono cq-quiet" style="font-size: 13px;">{c.meta}</span>
+            <span class="cq-cand__dist"
+              >{c.dist} <span class="cq-quiet" style="font-family: var(--font-ui); font-size: 14px; font-weight: 400;">distance</span></span
+            >
+            <span class="cq-facts">
+              <span class="cq-quiet">Fingerprints</span><span>{c.fp}</span>
+              <span class="cq-quiet">Track order</span><span class={c.orderCls}>{c.order}</span>
+              <span class="cq-quiet">Differs in</span><span>{c.diffs}</span>
+            </span>
+          </button>
+        {/each}
+      </div>
+
+      <SectionLabel>Files on the chosen release</SectionLabel>
+      {#if v.hasRows}
+        <div class="cq-tablebox">
+          <table class="cq-t">
+            <thead>
+              <tr>
+                <th scope="col" style="width: 8%;">Track</th>
+                <th scope="col" style="width: 30%;">File</th>
+                <th scope="col" style="width: 34%;">Title on this release</th>
+                <th scope="col" style="width: 14%;">Length</th>
+                <th scope="col" style="width: 14%;">Fingerprint</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each v.rows as r, i (i)}
+                <tr>
+                  <td><span class="cq-mono">{r.pos}</span><span class="cq-small cq-mono" style="color: var(--accent-warn);">{r.moved}</span></td>
+                  <td><span style="overflow-wrap: anywhere;">{r.file}</span></td>
+                  <td><span style="overflow-wrap: anywhere;">{r.title}</span><span class="cq-small {r.tagCls}">{r.tagSays}</span></td>
+                  <td><span class="cq-mono">{r.len}</span><span class="cq-small cq-mono">release {r.rel}</span></td>
+                  <td><span class={r.fpCls}>{r.fp}</span></td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+      {#if v.noRows}
+        <p class="cq-quiet" style="margin: 0;">No file’s fingerprint is on this release: it is a different album, so its track list isn’t compared.</p>
+      {/if}
+    </div>
+  {/if}
+</div>

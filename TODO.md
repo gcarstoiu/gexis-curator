@@ -14,15 +14,16 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Confirm the first defaults in the settings inventory ([docs/SETTINGS.md](docs/SETTINGS.md)).
 - [x] Give the go-ahead for Phase 2 (`ph-design`): 14 December 2026, after Phase 1's pull request (#8) was merged.
 - [x] Decide whether sure matches are written straight away or wait in the preview: they wait ([0021](docs/decisions/0021-sure-matches-wait-in-preview.md)).
-- [ ] Decide where previews run, before Phase 3 (`ph-foundations`).
+- [x] Decide where previews run, before Phase 3 (`ph-foundations`): on R2D2, started by Claude ([0025](docs/decisions/0025-previews-run-on-r2d2.md)).
 - [ ] Decide whether to add a check on Unraid to the release checklist.
+- [ ] Check and merge the Phase 3 pull request #10, which now holds parts 1 and 2 (#11 was merged into it on 15 December 2026).
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).
 - [x] Register gexis-curator at acoustid.org and pass Claude the application key.
 - [ ] Get personal test keys when Claude asks for them: AcoustID user key, Discogs token, Last.fm API key, fanart.tv personal key.
 - [x] Decide how a library's tag style is set: it ticks the players that read it ([0022](docs/decisions/0022-players-that-read-a-library.md)).
 - [x] Decide what happens to clean copies that land in another library: they follow it ([0023](docs/decisions/0023-copies-follow-the-library-they-land-in.md)).
 - [x] Approve UI design options once Claude prepares them: the whole-app design, with review layout A ([0024](docs/decisions/0024-whole-app-design-approved.md)).
-- [ ] Merge the Phase 2 pull request (#9) and give the go-ahead for Phase 3 (`ph-foundations`).
+- [x] Merge the Phase 2 pull request (#9) and give the go-ahead for Phase 3 (`ph-foundations`): 15 December 2026.
 - [ ] Decide the defaults still open in the design: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
 - [x] Choose how big the test sample is: 89 albums, MusicBrainz's licence accepted where the source states none ([0016](docs/decisions/0016-sample-licence-from-musicbrainz.md)).
 - [x] Decide which countries' albums stay out of the test sample: Russia, China, Iran, North Korea ([0017](docs/decisions/0017-sample-excludes-four-countries.md)).

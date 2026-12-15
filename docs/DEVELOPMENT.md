@@ -112,6 +112,8 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 
 **ID:** `ph-foundations` · **Covers:** M1, M12, M14, M16
 
+**In progress since 15 December 2026,** on George's go-ahead. Part 1 covers criteria 1, 2 and 7, and builds the whole approved design with the parts not yet wired marked (Phase 2, criterion 3).
+
 **Acceptance (draft)**
 
 1. CI on GitHub Actions runs test tiers 0 to 2 on every pull request.
@@ -122,7 +124,7 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 6. A plugin placed in the plugins folder is found and listed with its switch, and its settings appear.
 7. Each source file starts with an SPDX `GPL-3.0-or-later` line, and CI generates the dependency licence list.
 
-**Needs George:** where previews run, so he can check changes.
+**Needs George:** where previews run, so he can check changes: on R2D2, started by Claude ([0025](decisions/0025-previews-run-on-r2d2.md)).
 
 ### Phase 4 — Library health report
 

@@ -1,0 +1,85 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Ports design/screens/Settings.dc.html. -->
+<script>
+  import SettingRow from '../lib/ds/SettingRow.svelte';
+  import { onMount } from 'svelte';
+  import { say } from '../lib/toast.svelte.js';
+  import { go } from '../lib/router.svelte.js';
+  import { api } from '../lib/api.js';
+  import { session } from '../lib/session.svelte.js';
+  import Libraries from './settings/Libraries.svelte';
+  import { TABS } from './settings/mock.js';
+
+  let tab = $state('libraries');
+  const sheet = () => say('Opens a sheet to change it · designed with the settings details');
+  let version = $state('');
+
+  onMount(() => {
+    api('/api/health').then(({ data }) => (version = data.version ?? ''));
+  });
+
+  async function logOut() {
+    await api('/api/logout', {});
+    session.state = 'login';
+    go('login');
+    say('Logged out');
+  }
+</script>
+
+<div class="cq-page">
+  <div class="cq-pagehead">
+    <div>
+      <h1 class="cq-h1">Settings</h1>
+      <p class="cq-sub">An amber dot marks a default that is not decided yet.</p>
+    </div>
+    <div class="cq-seg" role="tablist" aria-label="Settings sections">
+      {#each TABS as [id, label] (id)}
+        <button type="button" role="tab" aria-selected={tab === id} class={tab === id ? 'is-on' : ''} onclick={() => (tab = id)}>{label}</button>
+      {/each}
+    </div>
+  </div>
+
+  {#if tab === 'libraries'}
+    <Libraries />
+  {/if}
+
+  {#if tab === 'matching'}
+    <div class="cq-card" style="gap: 0;" data-unwired="ph-matching">
+      <SettingRow type="group" label="Matching" accent="var(--group-display)" />
+      <SettingRow type="number" label="Sure enough below distance" value="0.04" note="Decision 0007. Tuned on measured accuracy once the curator’s own scoring is built." marks="R" onTap={sheet} />
+      <SettingRow type="readonly" label="Matches that are sure enough" value="Wait in the preview" note="Chosen without asking, written only when applied (decision 0021)." marks="R" />
+      <SettingRow type="number" label="Gap between MusicBrainz requests" value="2 s" note="Never below 1 s, MusicBrainz’s limit. Leaves room for other tools on the same connection." marks="R" onTap={sheet} />
+    </div>
+  {/if}
+
+  {#if tab === 'keys'}
+    <div class="cq-card" style="gap: 0;" data-unwired="ph-foundations">
+      <SettingRow type="group" label="Services and keys" accent="var(--group-device)" />
+      <SettingRow type="text" label="AcoustID user key" value="•••• •••• 3f2a" note="Connected. AcoustID needs it for fingerprint lookups from 1 January 2027." marks="N" onTap={sheet} />
+      <SettingRow type="action" label="Connect with AcoustID instead of pasting a key" marks="N" onTap={() => say('Opens acoustid.org to approve the link · the key arrives by itself')} />
+      <SettingRow type="readonly" label="MusicBrainz" value="No key needed · sends as gexis-curator" marks="R" />
+      <SettingRow type="readonly" label="Cover Art Archive" value="No key needed" marks="R" />
+    </div>
+  {/if}
+
+  {#if tab === 'undo'}
+    <div class="cq-card" style="gap: 0;" data-unwired="ph-apply-undo">
+      <SettingRow type="group" label="Undo" accent="var(--group-handoff)" />
+      <SettingRow type="readonly" label="Keep undo records" value="Until cleared" marks="R" />
+      <SettingRow type="readonly" label="Space used" value="182 MB · 16 albums" note="Mock figure. Old tags, file names and each distinct cover once." marks="N" />
+      <SettingRow type="action" label="Clear undo records" danger={true} marks="N" onTap={() => say('Asks first: cleared records can’t be brought back')} />
+    </div>
+  {/if}
+
+  {#if tab === 'account'}
+    <div class="cq-card" style="gap: 0;">
+      <SettingRow type="group" label="Access" accent="var(--group-system)" />
+      <div style="display: contents;" data-unwired="ph-foundations">
+        <SettingRow type="action" label="Change the password" marks="R" onTap={sheet} />
+      </div>
+      <SettingRow type="action" label="Log out" marks="R" onTap={logOut} />
+      <SettingRow type="readonly" label="Forgotten the password" value="Remove /config/password on the server" marks="R" />
+      <SettingRow type="readonly" label="Version" value={version} marks="N" />
+    </div>
+  {/if}
+</div>

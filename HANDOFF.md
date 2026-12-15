@@ -19,7 +19,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 
 ## Next
 
-The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, waiting for George to merge it.
+The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is in progress** since 15 December 2026, on George's go-ahead, on branch `phase-3/foundations`.
 
 Phase 0's results, which Phase 1 builds on:
 
@@ -63,11 +63,28 @@ Phase 2 work, on branch `phase-2/design`: design options in Claude Design for ea
 - The approved files are in [design](design/README.md): the ten screen files, `curator.css`, and the design system's tokens and the five components the screens import. The bundle's other parts are left out: Gexis Player's panel components and demo screens, which carry sample artist names. The canvas index is left out too, because it holds a claude.ai link.
 - Changes are still drawn on the canvas first; approved ones are copied into `design/` in the same pull request. Not drawn yet: the sheets for changing a setting, adding a library and changing the password.
 
+Phase 3 work, on branch `phase-3/foundations`. George chose on 15 December 2026 that previews run on R2D2, started by Claude ([0025](docs/decisions/0025-previews-run-on-r2d2.md)).
+
+- Part 1 (criteria 1, 2 and 7), pull request #10:
+  - the service skeleton in `src/gexis_curator`;
+  - the screens in `ui`: the whole approved design ported into Svelte, with every part not yet wired marked `data-unwired="<phase id>"`;
+  - CI for tiers 0 to 2 (`.github/workflows/tests.yml`);
+  - the image (`Dockerfile`, `.github/workflows/image.yml`), kept 7 days per branch run;
+  - the licence line on every source file, and the licence lists each image build writes.
+- The screens were ported by Sonnet agents, one per screen group, from a shared brief (`~/projects/scratch/curator-port-brief.md`), then checked by Claude: every visible string and class against the design, and screenshots at 1280, 834 and 390 px from headless Firefox (profile and caches in `~/projects/scratch/ffhome`).
+- A preview: `tools/preview.sh` downloads the branch's image, copies the test sample to `~/projects/scratch/curator-preview/music`, and starts it at R2D2's address on the home network, port 8484 (George asked on 15 December 2026 to open previews from other devices; [0025](docs/decisions/0025-previews-run-on-r2d2.md) is amended). Docker's published ports bypass R2D2's input firewall, so the script publishes on that one address, never 0.0.0.0, and the address stays out of the repository. `tools/preview.sh --stop` stops it.
+- Development environment: `~/projects/scratch/curator-dev-venv` (Python 3.14, `pip install -e '.[dev]'`). The screens' packages were installed with `npm install --cache ~/projects/gexis-build-cache/npm --logs-max=0`.
+- Part 2 (criterion 4), pull request #11 on branch `phase-3/access`, merged by George into `phase-3/foundations` on 15 December 2026, so #10 now holds both parts: the password at first start and log in, as George decided on 15 December 2026: at least 15 characters ([0026](docs/decisions/0026-password-at-least-15-characters.md)), logged in until log out ([0027](docs/decisions/0027-login-lasts-until-log-out.md)), new passwords checked with Have I Been Pwned ([0028](docs/decisions/0028-new-passwords-checked-for-breaches.md)). He approved the refusal messages drawn on the canvas the same day; they are copied into `design/`.
+  - The flows were checked end to end in headless Firefox, driven over WebDriver BiDi by `~/projects/scratch/curator-e2e/bidi.py` (script `access_flow.txt`): every message, the wait after five wrong passwords, log out, and log in again.
+  - After a password is set, a reload during the rest of first start lands on Home. First start's other steps are wired with the phases that build them.
+- Next parts: keys and the User-Agent (criterion 3), the job queue and its limits (criterion 5), and plugins found in the plugins folder (criterion 6). The Pwned Passwords request goes through the limiter once it exists.
+- Not tested until the first release: publishing to GitHub's container registry from a `v*` tag. A new package there may start private; making it public can't be undone, so that is George's call at the first release.
+
 ## Waiting for George
 
-- Merging pull request #9 (Phase 2), and the go-ahead for Phase 3 (`ph-foundations`).
+- Checking and merging pull request #10 (Phase 3, parts 1 and 2; preview at R2D2's address, port 8484).
+- Resolving the six whole-app comments on the canvas, or sending them to Claude to resolve: they were applied, but aren't sent to Claude, so Claude can't close them.
 - Defaults for the settings inventory, asked one at a time when the settings details are designed: the ID3 version for MP3, and which player is favoured when ticked players disagree on several artists.
-- Where previews run, so he can check changes. Needed before Phase 3.
 - Whether to add a check on Unraid to the release checklist. Proposed on 13 December 2026, because all testing happens on R2D2.
 
 ## Facts checked on 13 December 2026

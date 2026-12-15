@@ -1,0 +1,86 @@
+# The image (Phase 3, criterion 2). Every branch push builds it and keeps it
+# for 7 days as the run's "curator-image" artifact: Claude starts previews from
+# it on R2D2 (decision 0025, tools/preview.sh). A v* tag also publishes it to
+# GitHub's container registry; that path runs first at the first release.
+name: Image
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE: gexis-curator:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: docker build -t "$IMAGE" .
+      - name: Starts, answers, and runs as PUID and PGID
+        run: |
+          docker run -d --name smoke -e PUID=1234 -e PGID=2345 -p 127.0.0.1:8484:8484 "$IMAGE"
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8484/api/health && break; sleep 1; done
+          echo
+          curl -fsS http://127.0.0.1:8484/api/health | grep -q '"status": "ok"'
+          curl -fsS http://127.0.0.1:8484/review | grep -q '<div id="app">'
+          docker exec smoke sh -c 'grep -E "^(Uid|Gid):" /proc/1/status'
+          test "$(docker exec smoke sh -c 'grep ^Uid: /proc/1/status' | awk '{print $2}')" = 1234
+          test "$(docker exec smoke sh -c 'grep ^Gid: /proc/1/status' | awk '{print $2}')" = 2345
+          docker cp smoke:/app/licences ./licences
+          docker logs smoke
+          docker rm -f smoke
+      - name: Refuses to start as root
+        run: |
+          set +e
+          docker run --rm "$IMAGE"; code=$?
+          test "$code" = 2 || { echo "Without PUID and PGID it exited $code, not 2"; exit 1; }
+          docker run --rm -e PUID=0 -e PGID=0 "$IMAGE"; code=$?
+          test "$code" = 2 || { echo "With PUID 0 it exited $code, not 2"; exit 1; }
+      - name: Keep the licence lists
+        uses: actions/upload-artifact@v7
+        with:
+          name: licences
+          path: licences/
+      - name: Save the image
+        run: docker save "$IMAGE" | gzip > curator-image.tar.gz
+      - name: Keep the image
+        uses: actions/upload-artifact@v7
+        with:
+          name: curator-image
+          path: curator-image.tar.gz
+          retention-days: 7
+          compression-level: 0
+
+  publish:
+    name: Publish the release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: curator-image
+      - name: Push to GitHub's container registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          loaded=$(gunzip -c curator-image.tar.gz | docker load | sed -n 's/^Loaded image: //p')
+          target="ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "$loaded" "$target"
+          docker push "$target"

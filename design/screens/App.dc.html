@@ -24,7 +24,7 @@
   </div>
 
   <sc-if value="{{ showStart }}" hint-placeholder-val="{{ false }}">
-    <dc-import name="Start" mode="{{ mode }}" done="{{ startDone }}" hint-size="100%,900px"></dc-import>
+    <dc-import name="Start" mode="{{ mode }}" fault="{{ fault }}" done="{{ startDone }}" hint-size="100%,900px"></dc-import>
   </sc-if>
 
   <sc-if value="{{ showApp }}" hint-placeholder-val="{{ true }}">
@@ -115,7 +115,7 @@ class Component extends DCLogic {
     super(props);
     const s = props.start || 'home';
     const mode = s === 'first' || s === 'login' ? s : 'app';
-    this.state = { page: mode === 'app' ? s : 'home', mode, job: 'running', menu: false, toast: '' };
+    this.state = { page: mode === 'app' ? s : 'home', mode, fault: '', job: 'running', menu: false, toast: '' };
   }
   say(text) {
     this.setState({ toast: text });
@@ -136,22 +136,27 @@ class Component extends DCLogic {
     const j = JOB[st.job];
     const chip = (label, active, fn) => ({ label, cls: active ? 'is-on' : '', go: fn });
     const chips = [
-      chip('First start', st.mode === 'first', () => this.setState({ mode: 'first' })),
-      chip('Log in', st.mode === 'login', () => this.setState({ mode: 'login' })),
-      chip('Job running', st.mode === 'app' && st.job === 'running', () => this.setState({ mode: 'app', job: 'running' })),
+      chip('First start', st.mode === 'first' && !st.fault, () => this.setState({ mode: 'first', fault: '' })),
+      chip('Too short', st.mode === 'first' && st.fault === 'short', () => this.setState({ mode: 'first', fault: 'short' })),
+      chip('Not the same', st.mode === 'first' && st.fault === 'differ', () => this.setState({ mode: 'first', fault: 'differ' })),
+      chip('Breached password', st.mode === 'first' && st.fault === 'common', () => this.setState({ mode: 'first', fault: 'common' })),
+      chip('Log in', st.mode === 'login' && !st.fault, () => this.setState({ mode: 'login', fault: '' })),
+      chip('Wrong password', st.mode === 'login' && st.fault === 'wrong', () => this.setState({ mode: 'login', fault: 'wrong' })),
+      chip('Too many tries', st.mode === 'login' && st.fault === 'wait', () => this.setState({ mode: 'login', fault: 'wait' })),
+      chip('Job running', st.mode === 'app' && st.job === 'running', () => this.setState({ mode: 'app', job: 'running', fault: '' })),
       chip('Job paused', st.mode === 'app' && st.job === 'paused', () => this.setState({ mode: 'app', job: 'paused' })),
       chip('MusicBrainz busy', st.mode === 'app' && st.job === 'busy', () => this.setState({ mode: 'app', job: 'busy' })),
       chip('Job finished', st.mode === 'app' && st.job === 'done', () => this.setState({ mode: 'app', job: 'done' })),
-      chip('Reset', false, () => this.setState({ mode: 'app', page: 'home', job: 'running', menu: false }))
+      chip('Reset', false, () => this.setState({ mode: 'app', page: 'home', job: 'running', menu: false, fault: '' }))
     ];
     return {
-      chips, nav, on, job: st.job, mode: st.mode,
+      chips, nav, on, job: st.job, mode: st.mode, fault: st.fault,
       showStart: st.mode !== 'app', showApp: st.mode === 'app',
       pageName: (PAGES.find(([id]) => id === st.page) || PAGES[0])[1],
       jobPct: j.pct, jobLine: j.line, barCls: j.bar,
       menuOpen: st.menu, openMenu: () => this.setState({ menu: true }), closeMenu: () => this.setState({ menu: false }),
       go, say: (t) => this.say(t), setJob: (job) => this.setState({ job }),
-      startDone: (fromFirst) => { this.setState({ mode: 'app', page: 'home', job: fromFirst ? 'running' : st.job }); this.say(fromFirst ? 'First check started · nothing is changed' : 'Logged in'); },
+      startDone: (fromFirst) => { this.setState({ mode: 'app', page: 'home', fault: '', job: fromFirst ? 'running' : st.job }); this.say(fromFirst ? 'First check started · nothing is changed' : 'Logged in'); },
       toastOn: !!st.toast, toast: st.toast, yes: true
     };
   }
