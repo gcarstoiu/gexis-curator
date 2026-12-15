@@ -43,9 +43,18 @@ Album names, tags, candidates, distances and fingerprints come from the freely l
 ## Still open
 
 - Setting rows with an amber dot (a `?` in their `marks`) are not decided: the ID3 version for MP3, and which player is favoured when a library's ticked players disagree on tracks with several artists ([0022](../docs/decisions/0022-players-that-read-a-library.md)). George decides them before the phase that builds them.
-- Not drawn yet: the sheets for changing a setting, adding a library and changing the password. They are drawn on the canvas and shown to George before the phase that builds them.
+- Not drawn yet: the sheets for changing the other settings, adding a library and changing the password. They are drawn on the canvas and shown to George before the phase that builds them.
 
 Changes George approves on the canvas are copied here in the same pull request.
+
+Approved since:
+
+- 15 December 2026: the refusal messages of first start and log in (`Start.dc.html`).
+- 15 December 2026: the AcoustID key sheet in Settings → Services and keys (`Settings.dc.html`), and first start's AcoustID step connecting through acoustid.org or checking a pasted key (`Start.dc.html`), with `cq-modal--tall` and `.cq-btn.cq-warn` added to `curator.css`. The dashed chips standing in for AcoustID's answers are mock-up only.
+
+Changed since, waiting for George's go-ahead:
+
+- `.cq-app .cq-btn--primary` in `curator.css` gives primary buttons the dark text their style sets. A reset rule had given them the page's light text on the light accent, about 1.5:1 contrast.
 
 ## Design system
 

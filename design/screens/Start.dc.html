@@ -101,8 +101,33 @@
           <sc-for list="{{ keys }}" as="k" hint-placeholder-count="3">
             <button type="button" class="cq-choice {{ k.cls }}" onClick="{{ k.pick }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{{ k.title }}</strong><span class="cq-hint {{ k.noteCls }}">{{ k.note }}</span></span></button>
           </sc-for>
+          <sc-if value="{{ kc.connecting }}" hint-placeholder-val="{{ true }}">
+            <sc-if value="{{ kc.waiting }}" hint-placeholder-val="{{ true }}">
+              <div class="cq-row"><a class="cq-btn cq-btn--primary" href="https://acoustid.org/" target="_blank" rel="noopener noreferrer">Open acoustid.org to approve</a></div>
+              <p class="cq-hint cq-row" style="gap: 8px; flex-wrap: nowrap;" role="status"><span class="cq-livedot" aria-hidden="true"></span>Waiting for your approval. The link works until 12:15.</p>
+              <div class="cq-mockhint cq-row" style="gap: 8px;">
+                <span class="cq-hint">Mock-up only · AcoustID answers:</span>
+                <sc-for list="{{ kc.linkAnswers }}" as="a" hint-placeholder-count="4"><button type="button" class="cq-mockchip" onClick="{{ a.go }}">{{ a.label }}</button></sc-for>
+              </div>
+            </sc-if>
+            <sc-if value="{{ kc.linked }}" hint-placeholder-val="{{ false }}"><p class="cq-hint cq-ok" role="status">Connected. The key arrived from acoustid.org.</p></sc-if>
+            <sc-if value="{{ kc.linkErr }}" hint-placeholder-val="{{ false }}">
+              <p class="cq-fielderr" role="alert">{{ kc.linkMsg }}</p>
+              <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ kc.again }}">Connect again</button></div>
+            </sc-if>
+          </sc-if>
           <sc-if value="{{ pasting }}" hint-placeholder-val="{{ false }}">
-            <div class="cq-field"><label class="cq-label" for="fs-key">AcoustID user key</label><input id="fs-key" class="cq-input" type="text" placeholder="from acoustid.org, after signing in"></div>
+            <div class="cq-field">
+              <label class="cq-label" for="fs-key">AcoustID user key</label>
+              <input id="fs-key" class="cq-input {{ kc.pasteBad }}" type="text" autocomplete="off" spellcheck="false" placeholder="from acoustid.org, after signing in" aria-invalid="{{ kc.pasteInvalid }}" aria-describedby="fs-key-err">
+              <sc-if value="{{ kc.pasteErr }}" hint-placeholder-val="{{ false }}"><p id="fs-key-err" class="cq-fielderr" role="alert">{{ kc.pasteMsg }}</p></sc-if>
+            </div>
+            <sc-if value="{{ kc.checking }}" hint-placeholder-val="{{ false }}">
+              <div class="cq-mockhint cq-row" style="gap: 8px;">
+                <span class="cq-hint">Mock-up only · AcoustID answers:</span>
+                <sc-for list="{{ kc.pasteAnswers }}" as="a" hint-placeholder-count="3"><button type="button" class="cq-mockchip" onClick="{{ a.go }}">{{ a.label }}</button></sc-for>
+              </div>
+            </sc-if>
           </sc-if>
         </div>
       </sc-if>
@@ -123,13 +148,14 @@
       <div class="cq-actions" style="justify-content: space-between;">
         <sc-if value="{{ canBack }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ back }}">Back</button></sc-if>
         <span></span>
-        <button type="button" class="cq-btn cq-btn--primary" onClick="{{ next }}">{{ nextLabel }}</button>
+        <sc-if value="{{ canNext }}" hint-placeholder-val="{{ true }}"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ next }}">{{ nextLabel }}</button></sc-if>
+        <sc-if value="{{ holdNext }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--primary" disabled>{{ nextLabel }}</button></sc-if>
       </div>
     </div>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["first","login"],"default":"first"},"fault":{"editor":"enum","options":["","wrong","wait","short","differ","common"],"default":""},"done":{"editor":null},"$preview":{"width":1280,"height":1300}}'>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["first","login"],"default":"first"},"fault":{"editor":"enum","options":["","wrong","wait","short","differ","common"],"default":""},"done":{"editor":null},"step":{"editor":"enum","options":["","key"],"default":""},"$preview":{"width":1280,"height":1300}}'>
 // What the service can refuse (decisions 0019, 0026): shown through the whole
 // app's mock-up strip.
 const FIRST_FAULTS = { short: 'At least 15 characters. This one has 9.', common: 'This password has turned up in a data breach, so it’s easy to guess. Choose another one.' };
@@ -140,7 +166,7 @@ const MODES = [['inplace', 'Clean in place', 'Changes the files themselves, afte
 const PLAYERS = ['Gexis Player', 'Lyrion', 'Jellyfin', 'Plex'];
 const KEYS = [['connect', 'Connect with AcoustID', 'Opens acoustid.org to approve. The key arrives by itself.', ''], ['paste', 'Paste a key', 'Copy it from acoustid.org after signing in.', ''], ['skip', 'Not now', 'Files with wrong or missing tags can’t be identified until a key is added.', 'cq-warn']];
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { step: 0, folder: 0, mode: 'inplace', dest: 2, players: ['Lyrion'], key: 'connect' }; }
+  constructor(props) { super(props); this.state = { step: props.step === 'key' ? 2 : 0, folder: 0, mode: 'inplace', dest: 2, players: ['Lyrion'], key: 'connect', link: 'waiting', paste: '' }; }
   renderVals() {
     const st = this.state;
     const done = this.props.done || (() => {});
@@ -151,6 +177,28 @@ class Component extends DCLogic {
     STEPS.forEach(([id]) => { at[id] = id === cur; });
     const destI = st.dest !== st.folder ? st.dest : FOLDERS.findIndex((f, i) => i !== st.folder);
     const keyTitle = (KEYS.find((k) => k[0] === st.key) || KEYS[0])[1];
+    // The AcoustID step (Phase 3, criterion 3). link: waiting | approved | declined | expired | unreachable;
+    // paste: '' | checking | unknown | unreachable | ok. The mock chips stand in for AcoustID's answers.
+    const LINK_MSG = { declined: 'You declined on acoustid.org, so no key was added.', expired: 'The link ran out before it was approved. Connect again for a new one.', unreachable: 'AcoustID couldn’t be reached. Try again in a minute, or choose Not now.' };
+    const PASTE_MSG = { unknown: 'AcoustID doesn’t know this key. Copy it again from acoustid.org.', unreachable: 'AcoustID couldn’t be reached, so the key isn’t saved. Try again in a minute, or choose Not now.' };
+    const kc = {
+      connecting: st.key === 'connect', waiting: st.link === 'waiting', linked: st.link === 'approved',
+      linkErr: !!LINK_MSG[st.link], linkMsg: LINK_MSG[st.link] || '', again: () => this.setState({ link: 'waiting' }),
+      linkAnswers: [
+        { label: 'Approved', go: () => this.setState({ link: 'approved' }) },
+        { label: 'Declined', go: () => this.setState({ link: 'declined' }) },
+        { label: 'Link ran out', go: () => this.setState({ link: 'expired' }) },
+        { label: 'Unreachable', go: () => this.setState({ link: 'unreachable' }) }
+      ],
+      checking: st.paste === 'checking', pasteErr: !!PASTE_MSG[st.paste], pasteMsg: PASTE_MSG[st.paste] || '',
+      pasteBad: st.paste === 'unknown' ? 'is-bad' : '', pasteInvalid: st.paste === 'unknown' ? 'true' : 'false',
+      pasteAnswers: [
+        { label: 'Key accepted', go: () => this.setState({ paste: 'ok', step: st.step + 1 }) },
+        { label: 'Unknown key', go: () => this.setState({ paste: 'unknown' }) },
+        { label: 'Unreachable', go: () => this.setState({ paste: 'unreachable' }) }
+      ]
+    };
+    const holdNext = cur === 'key' && ((st.key === 'connect' && st.link !== 'approved') || (st.key === 'paste' && st.paste === 'checking'));
     return {
       isLogin: this.props.mode === 'login', isFirst: this.props.mode !== 'login', at, stepNo: firstFault ? 1 : st.step + 1,
       steps: STEPS.map(([id, label], i) => ({ label, cls: (firstFault ? i === 0 : i === st.step) ? 'is-on' : (!firstFault && i < st.step ? 'is-done' : '') })),
@@ -162,14 +210,16 @@ class Component extends DCLogic {
       players: PLAYERS.map((label) => { const on = st.players.includes(label); return { label, aria: on ? 'true' : 'false', checkCls: on ? 'is-on' : '', flip: () => this.setState({ players: on ? (st.players.length > 1 ? st.players.filter((x) => x !== label) : st.players) : [...st.players, label] }) }; }),
       isCopy: st.mode === 'copy', srcPath: FOLDERS[st.folder][0], destPath: FOLDERS[destI][0],
       dests: FOLDERS.map(([path, note], i) => ({ i, path, note, cls: destI === i ? 'is-on' : '', pick: () => this.setState({ dest: i }) })).filter((d) => d.i !== st.folder),
-      keys: KEYS.map(([id, title, note, noteCls]) => ({ title, note, noteCls, cls: st.key === id ? 'is-on' : '', pick: () => this.setState({ key: id }) })),
+      keys: KEYS.map(([id, title, note, noteCls]) => ({ title, note, noteCls, cls: st.key === id ? 'is-on' : '', pick: () => this.setState({ key: id, paste: '', link: st.link === 'approved' ? 'approved' : 'waiting' }) })),
+      kc,
       pasting: st.key === 'paste',
       sumFolder: FOLDERS[st.folder][0] + (st.mode === 'copy' ? ' → ' + FOLDERS[destI][0] : ''),
       sumMode: st.mode === 'copy' ? 'Build a clean copy' : 'Clean in place', sumPlayer: PLAYERS.filter((p) => st.players.includes(p)).join(', '),
-      sumKey: st.key === 'skip' ? 'Off until a key is added' : (st.key === 'paste' ? 'Your pasted key' : 'Connected through acoustid.org'),
+      sumKey: st.key === 'skip' ? 'Off until a key is added' : (st.key === 'paste' ? 'Your pasted key · •••• 8c1d' : 'Connected through acoustid.org'),
       canBack: st.step > 0, back: () => this.setState({ step: Math.max(0, st.step - 1) }),
-      nextLabel: st.step === 3 ? 'Start the first check' : 'Continue',
-      next: () => { if (st.step === 3) { done(true); this.setState({ step: 0 }); } else { this.setState({ step: st.step + 1 }); } },
+      nextLabel: st.step === 3 ? 'Start the first check' : (cur === 'key' && st.key === 'paste' && st.paste === 'checking' ? 'Checking with AcoustID…' : 'Continue'),
+      canNext: !holdNext, holdNext,
+      next: () => { if (cur === 'key' && st.key === 'paste' && st.paste !== 'ok') { this.setState({ paste: 'checking' }); return; } if (st.step === 3) { done(true); this.setState({ step: 0 }); } else { this.setState({ step: st.step + 1 }); } },
       login: () => done(false), keyTitle
     };
   }

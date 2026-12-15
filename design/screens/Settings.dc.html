@@ -156,10 +156,69 @@
   <sc-if value="{{ on.keys }}" hint-placeholder-val="{{ false }}">
     <div class="cq-card" style="gap: 0;">
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Services and keys" accent="var(--group-device)"></x-import>
-      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="AcoustID user key" value="•••• •••• 3f2a" note="Connected. AcoustID needs it for fingerprint lookups from 1 January 2027." marks="N" on-tap="{{ sheet }}"></x-import>
-      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Connect with AcoustID instead of pasting a key" marks="N" on-tap="{{ connect }}"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="AcoustID user key" value="{{ ks.rowValue }}" note="{{ ks.rowNote }}" marks="N" on-tap="{{ ks.openSheet }}"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Connect with AcoustID instead of pasting a key" marks="N" on-tap="{{ ks.openConnect }}"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="MusicBrainz" value="No key needed · sends as gexis-curator" marks="R"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Cover Art Archive" value="No key needed" marks="R"></x-import>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ ks.open }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ ks.close }}"></button>
+    <div class="cq-modal cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="ks-title">
+      <div class="cq-stack" style="gap: 16px;">
+        <div class="cq-row" style="justify-content: space-between;">
+          <h2 id="ks-title" class="cq-h2">AcoustID user key</h2>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ ks.close }}">Close</button>
+        </div>
+        <p class="cq-sub" style="margin: 0;">AcoustID recognises files whose tags are wrong or missing. From 1 January 2027 it needs your own key.</p>
+        <div class="cq-li" style="padding-top: 0;"><div class="cq-li__main"><span class="cq-li__meta">Now</span><span class="cq-li__title {{ ks.nowCls }}">{{ ks.now }}</span></div></div>
+
+        <span class="cq-label">Connect with AcoustID</span>
+        <sc-if value="{{ ks.linkIdle }}" hint-placeholder-val="{{ true }}">
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ ks.startLink }}">{{ ks.connectLabel }}</button></div>
+          <p class="cq-hint">Opens acoustid.org to approve. The key arrives by itself.</p>
+        </sc-if>
+        <sc-if value="{{ ks.linkWaiting }}" hint-placeholder-val="{{ false }}">
+          <div class="cq-row">
+            <a class="cq-btn cq-btn--primary" href="https://acoustid.org/" target="_blank" rel="noopener noreferrer">Open acoustid.org to approve</a>
+            <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ ks.cancelLink }}">Cancel</button>
+          </div>
+          <p class="cq-hint cq-row" style="gap: 8px; flex-wrap: nowrap;" role="status"><span class="cq-livedot" aria-hidden="true"></span>Waiting for your approval. The link works until 12:15.</p>
+          <div class="cq-mockhint cq-row" style="gap: 8px;">
+            <span class="cq-hint">Mock-up only · AcoustID answers:</span>
+            <sc-for list="{{ ks.linkAnswers }}" as="a" hint-placeholder-count="4"><button type="button" class="cq-mockchip" onClick="{{ a.go }}">{{ a.label }}</button></sc-for>
+          </div>
+        </sc-if>
+        <sc-if value="{{ ks.linkErr }}" hint-placeholder-val="{{ false }}"><p class="cq-fielderr" role="alert">{{ ks.linkMsg }}</p></sc-if>
+
+        <div class="cq-field">
+          <label class="cq-label" for="ks-key">Or paste a key</label>
+          <input id="ks-key" class="cq-input {{ ks.pasteBad }}" type="text" autocomplete="off" spellcheck="false" placeholder="from acoustid.org, after signing in" aria-invalid="{{ ks.pasteInvalid }}" aria-describedby="ks-key-err">
+          <sc-if value="{{ ks.pasteErr }}" hint-placeholder-val="{{ false }}"><p id="ks-key-err" class="cq-fielderr" role="alert">{{ ks.pasteMsg }}</p></sc-if>
+        </div>
+        <sc-if value="{{ ks.pasteIdle }}" hint-placeholder-val="{{ true }}"><div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ ks.save }}">Save</button></div></sc-if>
+        <sc-if value="{{ ks.checking }}" hint-placeholder-val="{{ false }}">
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" disabled>Checking with AcoustID…</button></div>
+          <div class="cq-mockhint cq-row" style="gap: 8px;">
+            <span class="cq-hint">Mock-up only · AcoustID answers:</span>
+            <sc-for list="{{ ks.pasteAnswers }}" as="a" hint-placeholder-count="3"><button type="button" class="cq-mockchip" onClick="{{ a.go }}">{{ a.label }}</button></sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ ks.has }}" hint-placeholder-val="{{ true }}">
+          <sc-if value="{{ ks.askRemove }}" hint-placeholder-val="{{ false }}">
+            <p class="cq-sub" style="margin: 0;">Remove the key? Files with wrong or missing tags can’t be identified until a key is added again.</p>
+            <div class="cq-row">
+              <button type="button" class="cq-btn cq-btn--quiet cq-warn" onClick="{{ ks.remove }}">Remove the key</button>
+              <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ ks.keep }}">Keep it</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ ks.canRemove }}" hint-placeholder-val="{{ true }}">
+            <div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost cq-warn" onClick="{{ ks.ask }}">Remove the key</button></div>
+          </sc-if>
+        </sc-if>
+      </div>
     </div>
   </sc-if>
 
@@ -183,11 +242,11 @@
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"$preview":{"width":1280,"height":2400}}'>
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"open":{"editor":"enum","options":["","key"],"default":""},"$preview":{"width":1280,"height":2400}}'>
 const PLAYERS = ['Gexis Player', 'Lyrion', 'Jellyfin', 'Plex'];
 const TABS = [['libraries', 'Libraries'], ['matching', 'Matching'], ['keys', 'Services and keys'], ['undo', 'Undo'], ['account', 'Access']];
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { tab: 'libraries', musicMode: 'inplace', incMode: 'copy', intoLib: true, music: ['Lyrion', 'Plex'], inc: ['Plex'], favour: { music: 'apart', inc: 'apart' } }; }
+  constructor(props) { super(props); this.state = { tab: props.open === 'key' ? 'keys' : 'libraries', musicMode: 'inplace', incMode: 'copy', intoLib: true, music: ['Lyrion', 'Plex'], inc: ['Plex'], favour: { music: 'apart', inc: 'apart' }, key: '3f2a', ks: props.open === 'key' ? 'open' : '', link: '', paste: '', askRemove: false }; }
   players(key) {
     const say = this.props.say || (() => {});
     const set = this.state[key];
@@ -211,6 +270,55 @@ class Component extends DCLogic {
     return favour === 'apart'
       ? { conflict, agree: false, value: 'Kept apart · Plex differs', note: 'Written as separate artists: Tryad and Joana Smith. ' + names + verb + ' both. Plex shows them run together as one name.', flip }
       : { conflict, agree: false, value: 'As printed · for Plex', note: 'Written as “Tryad feat. Joana Smith”, as the release prints it. Plex shows that; ' + names + verb + ' one artist with that whole name.', flip };
+  }
+  keySheet() {
+    // The AcoustID key sheet (Phase 3, criterion 3). link: '' | waiting | declined | expired | unreachable;
+    // paste: '' | checking | unknown | unreachable. The mock chips stand in for AcoustID's answers.
+    const say = this.props.say || (() => {});
+    const st = this.state;
+    const has = !!st.key;
+    const LINK_MSG = {
+      declined: 'You declined on acoustid.org, so no key was added.',
+      expired: 'The link ran out before it was approved. Connect again for a new one.',
+      unreachable: 'AcoustID couldn’t be reached. Try again in a minute.'
+    };
+    const PASTE_MSG = {
+      unknown: 'AcoustID doesn’t know this key. Copy it again from acoustid.org.',
+      unreachable: 'AcoustID couldn’t be reached, so the key isn’t saved. Try again in a minute.'
+    };
+    const close = () => this.setState({ ks: '', link: st.link === 'waiting' ? '' : st.link, paste: '', askRemove: false });
+    const got = (end, msg) => { this.setState({ key: end, ks: '', link: '', paste: '', askRemove: false }); say(msg); };
+    return {
+      rowValue: has ? '•••• •••• ' + st.key : 'None',
+      rowNote: has ? 'Connected. AcoustID needs it for fingerprint lookups from 1 January 2027.' : 'Files with wrong or missing tags can’t be identified until a key is added.',
+      openSheet: () => this.setState({ ks: 'open', link: '', paste: '', askRemove: false }),
+      openConnect: () => this.setState({ ks: 'open', link: 'waiting', paste: '', askRemove: false }),
+      open: st.ks === 'open', close,
+      now: has ? 'Connected · •••• ' + st.key : 'No key', nowCls: has ? 'cq-ok' : 'cq-warn',
+      linkIdle: st.link !== 'waiting', linkWaiting: st.link === 'waiting',
+      connectLabel: LINK_MSG[st.link] ? 'Connect again' : 'Connect with AcoustID',
+      startLink: () => this.setState({ link: 'waiting', paste: '' }),
+      cancelLink: () => this.setState({ link: '' }),
+      linkErr: !!LINK_MSG[st.link], linkMsg: LINK_MSG[st.link] || '',
+      linkAnswers: [
+        { label: 'Approved', go: () => got('0J9x', 'Connected to AcoustID') },
+        { label: 'Declined', go: () => this.setState({ link: 'declined' }) },
+        { label: 'Link ran out', go: () => this.setState({ link: 'expired' }) },
+        { label: 'Unreachable', go: () => this.setState({ link: 'unreachable' }) }
+      ],
+      pasteIdle: st.paste !== 'checking', checking: st.paste === 'checking',
+      pasteErr: !!PASTE_MSG[st.paste], pasteMsg: PASTE_MSG[st.paste] || '',
+      pasteBad: st.paste === 'unknown' ? 'is-bad' : '', pasteInvalid: st.paste === 'unknown' ? 'true' : 'false',
+      save: () => this.setState({ paste: 'checking', link: st.link === 'waiting' ? '' : st.link }),
+      pasteAnswers: [
+        { label: 'Key accepted', go: () => got('8c1d', 'Key saved') },
+        { label: 'Unknown key', go: () => this.setState({ paste: 'unknown' }) },
+        { label: 'Unreachable', go: () => this.setState({ paste: 'unreachable' }) }
+      ],
+      has, askRemove: st.askRemove, canRemove: !st.askRemove,
+      ask: () => this.setState({ askRemove: true }), keep: () => this.setState({ askRemove: false }),
+      remove: () => { this.setState({ key: '', ks: '', askRemove: false }); say('Key removed'); }
+    };
   }
   renderVals() {
     const say = this.props.say || (() => {});
@@ -253,7 +361,7 @@ class Component extends DCLogic {
       on, tabs: TABS.map(([id, label]) => ({ label, cls: this.state.tab === id ? 'is-on' : '', go: () => this.setState({ tab: id }) })),
       sheet: () => say('Opens a sheet to change it · designed with the settings details'),
       addLib: () => say('Add a library: a folder, what it does with the files, and the players that read it'),
-      connect: () => say('Opens acoustid.org to approve the link · the key arrives by itself'),
+      ks: this.keySheet(),
       clearUndo: () => say('Asks first: cleared records can’t be brought back'),
       logout: () => say('Logged out'),
       yes: true

@@ -112,7 +112,7 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 
 **ID:** `ph-foundations` · **Covers:** M1, M12, M14, M16
 
-**In progress since 15 December 2026,** on George's go-ahead. Part 1 covers criteria 1, 2 and 7, and builds the whole approved design with the parts not yet wired marked (Phase 2, criterion 3).
+**In progress since 15 December 2026,** on George's go-ahead. Part 1 covers criteria 1, 2 and 7, and builds the whole approved design with the parts not yet wired marked (Phase 2, criterion 3). Part 2 covers criterion 4; both were merged in #10. Part 3 covers criterion 3.
 
 **Acceptance (draft)**
 
