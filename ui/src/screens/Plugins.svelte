@@ -11,11 +11,15 @@
   import { andList } from '../lib/players.svelte.js';
   import { BUILT, CATALOGUE } from './plugins/mock.js';
 
-  // MusicBrainz and AcoustID come from the service as built-in plugins (Phase 5), and so do
-  // the player profiles (Phase 7), shown as one row with no switch (canvas version 55). The
-  // Cover Art Archive row is still the design's.
-  const BUILT_IN = { caa: 'ph-first-release' };
+  // The built-ins come from the service: MusicBrainz and AcoustID (Phase 5), the Cover Art
+  // Archive and the player profiles (Phase 7), the profiles as one row with no switch
+  // (canvas version 55).
   const NOTES = /** @type {Record<string, string>} */ (Object.fromEntries(BUILT.map(([id, , , note]) => [id, note])));
+  const OFF = /** @type {Record<string, string>} */ ({
+    musicbrainz: 'Matching can’t run without it.',
+    acoustid: 'Fingerprints aren’t looked up.',
+    caa: 'Albums keep the covers their files have.',
+  });
 
   /** @type {import('./plugins/types').Plugin[]} */
   let found = $state([]);
@@ -55,7 +59,7 @@
   let tab = $state('installed');
   let installedIds = $state(/** @type {string[]} */ ([]));
   /** @type {Record<string, boolean>} */
-  let on = $state({ musicbrainz: true, acoustid: true, caa: true, profiles: true, discogs: false });
+  let on = $state({ discogs: false });
   let updated = $state(false);
 
   const strip = (/** @type {string} */ s) => s.replace(' (mock)', '');
@@ -89,10 +93,6 @@
   }
 
   const installed = $derived([
-    ...BUILT.filter(([id]) => id in BUILT_IN).map(([id, name, kinds, note]) => ({
-      id, name, kinds, origin: 'built in', note, noteCls: '', on: on[id] !== false, canRemove: false, hasUpdate: false,
-      unwired: BUILT_IN[/** @type {keyof typeof BUILT_IN} */ (id)]
-    })),
     ...CATALOGUE.filter((c) => installedIds.includes(c[0])).map(([id, name, what, kinds, , licence, , needs]) => ({
       id,
       name,
@@ -113,7 +113,7 @@
           <div class="cq-li__main">
             <span class="cq-li__title">{p.name}</span>
             <span class="cq-li__meta">{p.kinds.map((k) => k.replace('_', ' ')).join(', ')} · {p.builtin ? 'built in' : `${p.version} · ${p.licence}`}</span>
-            <span class="cq-hint {p.enabled ? '' : 'cq-warn'}">{p.builtin ? (p.enabled ? NOTES[p.id] : `Switched off. ${p.id === 'musicbrainz' ? 'Matching can’t run without it.' : 'Fingerprints aren’t looked up.'}`) : p.enabled ? contacts(p.hosts) : 'Switched off. Check its settings, then switch it on.'}</span>
+            <span class="cq-hint {p.enabled ? '' : 'cq-warn'}">{p.builtin ? (p.enabled ? NOTES[p.id] : `Switched off. ${OFF[p.id] ?? ''}`) : p.enabled ? contacts(p.hosts) : 'Switched off. Check its settings, then switch it on.'}</span>
           </div>
           {#if p.settings.length}
             <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (sheet = p.id)}>Settings</button>
@@ -155,7 +155,6 @@
   {#if tab === 'installed'}
     <div class="cq-card" style="gap: 0;">
       {#each found.filter((p) => p.builtin && !p.kinds.includes('player_profile')) as p (p.id)}{@render plugin(p)}{/each}
-      {#each installed.filter((p) => !p.canRemove) as p (p.id)}{@render mockRow(p)}{/each}
       {#if profiles.length}
         <div class="cq-li" style="padding: 14px 2px;">
           <div class="cq-li__main">
@@ -165,7 +164,7 @@
           </div>
         </div>
       {/if}
-      {#each installed.filter((p) => p.canRemove) as p (p.id)}{@render mockRow(p)}{/each}
+      {#each installed as p (p.id)}{@render mockRow(p)}{/each}
       {#each found.filter((p) => !p.builtin) as p (p.id)}{@render plugin(p)}{/each}
       {#each found.filter((p) => !p.builtin) as p (p.id)}{@render plugin(p)}{/each}
       {#each refused as r (r.folder)}

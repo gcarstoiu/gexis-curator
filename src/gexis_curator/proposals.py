@@ -243,7 +243,8 @@ class MatchService:
             "user_agent": USER_AGENT,
             "template": landing.get("template") or TEMPLATE,
             "threshold": THRESHOLD,
-            "covers": not every_file,
+            # Switched off, the Cover Art Archive isn't asked: files keep their covers.
+            "covers": not every_file and self.plugins.is_on("caa"),
             "acoustid": {"app": self.keys.app_key, "user": user_key}
             if "acoustid" in on and user_key and self.keys.app_key
             else None,

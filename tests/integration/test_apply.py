@@ -275,3 +275,23 @@ async def test_only_albums_in_the_preview_are_applied(
     client, _music = await setup(aiohttp_client, tmp_path)
     client.app[MATCH_KEY].proposals.set_state(1, "review")
     assert (await client.post("/api/libraries/1/apply", json=body)).status == 409
+
+
+async def test_with_the_cover_art_archive_off_no_cover_is_fetched(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    client, music = await setup(aiohttp_client, tmp_path)
+    proposals = client.app[MATCH_KEY].proposals
+    found = proposals.all(1)[0]
+    chosen = {**found["chosen"], "cover": {"url": "https://coverartarchive.org/x"}}
+    proposals.keep(1, "Mixed", "sure", [], chosen, {}, None)
+    assert (await client.post("/api/plugins/caa/switch", json={"on": False})).status == 200
+    library = client.app[MATCH_KEY].libraries.get(1)
+    assert library is not None
+    assert client.app[MATCH_KEY].params(library, "Mixed")["covers"] is False
+    job = (await (await client.post("/api/libraries/1/apply", json={})).json())["job"]["id"]
+    await idle(client)
+    [unit] = await results(client, job)
+    assert unit["result"]["state"] == "applied"
+    assert unit["result"]["cover"] is None
+    assert not any(p.suffix in (".jpg", ".png") for p in (music / NEW).iterdir())

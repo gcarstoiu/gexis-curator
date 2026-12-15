@@ -68,8 +68,8 @@ async def test_a_plugin_in_the_folder_is_listed_switched_off(client: Client) -> 
     listed = await (await client.get("/api/plugins")).json()
     ids = [p["id"] for p in listed["plugins"]]
     profiles = ["gexis-player", "lyrion", "jellyfin", "plex"]
-    assert ids == ["musicbrainz", "acoustid", *profiles, "example", "short-tracks"]
-    assert [p["builtin"] for p in listed["plugins"]] == [True] * 6 + [False, False]
+    assert ids == ["musicbrainz", "acoustid", "caa", *profiles, "example", "short-tracks"]
+    assert [p["builtin"] for p in listed["plugins"]] == [True] * 7 + [False, False]
     assert [p["enabled"] for p in listed["plugins"][:2]] == [True, True]
     assert listed["refused"] == [
         {
@@ -98,7 +98,7 @@ async def test_a_plugin_placed_while_running_is_found(client: Client, config_dir
         data.replace('"example"', '"second"', 1)
     )
     listed = await (await client.get("/api/plugins")).json()
-    assert [p["id"] for p in listed["plugins"]][6:] == ["example", "second", "short-tracks"]
+    assert [p["id"] for p in listed["plugins"]][7:] == ["example", "second", "short-tracks"]
 
 
 async def test_switch_and_settings_are_kept(

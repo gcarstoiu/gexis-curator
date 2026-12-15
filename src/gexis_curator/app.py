@@ -172,7 +172,13 @@ def create_app(
         "pick": pick_hooks(app[MATCH_KEY]),
     }
     undo = UndoStore(conn, config.config_dir / "undo-images")
-    app[APPLY_KEY] = ApplyService(app[MATCH_KEY].proposals, libraries, app[JOBS_KEY], undo)
+    app[APPLY_KEY] = ApplyService(
+        app[MATCH_KEY].proposals,
+        libraries,
+        app[JOBS_KEY],
+        undo,
+        covers=lambda: app[PLUGINS_KEY].is_on("caa"),
+    )
     hooks["apply"] = apply_hooks(app[APPLY_KEY])
     hooks["undo"] = undo_hooks(app[APPLY_KEY])
     calls = {"undo.keep": undo.keep, "undo.written": undo.written}

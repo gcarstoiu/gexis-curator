@@ -244,7 +244,7 @@ def read_manifest(folder: Path) -> Plugin:
 # The curator's own sources, as plugins under the contract (Phase 5, criterion 6).
 BUILTIN = Path(__file__).parent / "builtin_plugins"
 # In the order the Plugins page lists them, as drawn.
-BUILTIN_ORDER = ("musicbrainz", "acoustid", "gexis-player", "lyrion", "jellyfin", "plex")
+BUILTIN_ORDER = ("musicbrainz", "acoustid", "caa", "gexis-player", "lyrion", "jellyfin", "plex")
 
 
 def discover(root: Path, builtin: Path | None = None) -> tuple[list[Plugin], list[dict[str, str]]]:
@@ -334,6 +334,9 @@ class PluginService:
 
     def on(self, plugin: Plugin) -> bool:
         return self.store.enabled(plugin.id, default=plugin.builtin)
+
+    def is_on(self, plugin_id: str) -> bool:
+        return any(p.id == plugin_id and self.on(p) for p in self.scan()[0])
 
     def scan(self) -> tuple[list[Plugin], list[dict[str, str]]]:
         found, refused = discover(self.root, self.builtin)
