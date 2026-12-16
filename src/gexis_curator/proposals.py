@@ -381,6 +381,8 @@ class MatchService:
         landing = self.libraries.landing(library)
         forms, v23 = self.forms(library)
         return {
+            # Files that can't be read and are left as they are (Phase 12): not matched.
+            "skip": sorted(self.libraries.ignored(library["id"]).get(folder, set())),
             "forms": forms,
             "v23": v23,
             "user_agent": USER_AGENT,

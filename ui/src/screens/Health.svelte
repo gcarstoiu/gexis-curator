@@ -8,13 +8,16 @@
   import CheckSheet from './shared/CheckSheet.svelte';
   import EditSheet from './shared/EditSheet.svelte';
   import MatchSheet from './shared/MatchSheet.svelte';
+  import TogetherSheet from './health/TogetherSheet.svelte';
+  import UnreadableSheet from './health/UnreadableSheet.svelte';
+  import { api } from '../lib/api.js';
   import { untrack } from 'svelte';
   import { go } from '../lib/router.svelte.js';
   import { match } from '../lib/matching.svelte.js';
   import { albums, loadAlbums } from '../lib/albums.svelte.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import { say } from '../lib/toast.svelte.js';
-  import { lib, current, latestCheck, progress, checkLibrary, when } from '../lib/library.svelte.js';
+  import { lib, current, latestCheck, progress, checkLibrary, when, loadReport } from '../lib/library.svelte.js';
 
   const SHOWN = 3;
   const library = $derived(current());
@@ -69,8 +72,30 @@
   let editing = $state(null);
   /** @type {string[] | null} */
   let matching = $state(null);
+  /** @type {{ title: string, folders: string[] } | null} */
+  let together = $state(null);
+  /** @type {{ folder: string, name: string, why: string } | null} */
+  let unreadable = $state(null);
   /** @param {string} section @param {import('../lib/library.svelte.js').Finding} f */
   function action(section, f) {
+    if (section === 'ignored' && f.file) {
+      const name = f.file;
+      return { label: 'Flag it again', go: () => flagAgain(f.album, name) };
+    }
+    if (section === 'unreadable' && f.file) {
+      const name = f.file;
+      // The reader's own words, without its error's name and the file's path.
+      const why = f.message.slice(f.message.lastIndexOf(': ') + 2).trim();
+      return { label: 'Choose', go: () => (unreadable = { folder: f.album, name, why: `It couldn’t be read: ${why}.` }) };
+    }
+    if (section === 'split') {
+      // A clean copy puts the parts together itself (the section says so); a part moved
+      // since the check has no button until checked again.
+      const folders = f.folders ?? [];
+      if (library?.mode === 'copy' || folders.length < 2 || !folders.every((x) => known.has(x))) return null;
+      const title = report?.albums[f.album]?.title ?? f.album;
+      return { label: 'Put together', go: () => (together = { title, folders }) };
+    }
     const a = known.get(f.album);
     if (!a || !EDITABLE.includes(section) || ['working', 'editing', 'applying'].includes(a.state ?? '')) return null;
     if (section === 'artwork') return { label: 'Add a cover', go: () => (editing = { folder: a.folder, browse: true }) };
@@ -91,6 +116,13 @@
   }
 
   let asking = $state(false);
+  /** @param {string} folder @param {string} name */
+  async function flagAgain(folder, name) {
+    if (!library) return;
+    await api(`/api/libraries/${library.id}/leave`, { folder, name, ignore: false });
+    await loadReport();
+    say(`${name} is flagged again`);
+  }
   async function checkNow() {
     if (await checkLibrary()) say('Checking the library · it reads every file and changes nothing');
   }
@@ -149,6 +181,7 @@
         <section class="cq-card" aria-label={section.title}>
           <SectionLabel count={section.findings.length}>{section.title}</SectionLabel>
           {#if section.about}<p class="cq-hint">{section.about}</p>{/if}
+          {#if section.section === 'split' && library?.mode === 'copy'}<p class="cq-hint">This library builds a clean copy, whose originals are never moved: matched to the same release, the parts land in one folder of the copy.</p>{/if}
           {#if section.source !== 'built in'}<p class="cq-hint">From the plugin {section.source}.</p>{/if}
           {#if section.error}<p class="cq-hint cq-warn">Couldn’t run: {section.error}</p>{/if}
           <div class="cq-list">
@@ -173,6 +206,12 @@
 
 {#if asking}
   <CheckSheet go={checkNow} close={() => (asking = false)} />
+{/if}
+{#if together}
+  <TogetherSheet title={together.title} folders={together.folders} close={() => (together = null)} />
+{/if}
+{#if unreadable}
+  <UnreadableSheet folder={unreadable.folder} name={unreadable.name} why={unreadable.why} close={() => (unreadable = null)} />
 {/if}
 {#if editing}
   <EditSheet folder={editing.folder} browse={editing.browse} close={() => (editing = null)} />

@@ -454,7 +454,8 @@ def _credit(item: Any, after: Mapping[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _items(root: Path, folder: str) -> list[Any]:
+def _items(root: Path, folder: str, skip: Sequence[str] = ()) -> list[Any]:
+    """The album's files as beets reads them, less those left as they are (Phase 12)."""
     from beets.library import Item
 
     here = root / folder
@@ -462,6 +463,7 @@ def _items(root: Path, folder: str) -> list[Any]:
         Item.from_path(str(here / name))
         for name in sorted(os.listdir(here))
         if not name.startswith(".")
+        and name not in skip
         and Path(name).suffix.lower() in AUDIO
         and (here / name).is_file()
     ]
@@ -503,7 +505,7 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     from beets.autotag.match import tag_album
 
     setup(slots, params["user_agent"], params.get("sources", ()), params.get("musicbrainz"))
-    items = _items(Path(params["root"]), subject)
+    items = _items(Path(params["root"]), subject, params.get("skip", ()))
     if not items:
         return {"state": "empty", "candidates": []}
     recordings = _recordings(items, params)
@@ -541,7 +543,7 @@ def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
     from beets.autotag.match import tag_album
 
     setup(slots, params["user_agent"], params.get("sources", ()), params.get("musicbrainz"))
-    items = _items(Path(params["root"]), subject)
+    items = _items(Path(params["root"]), subject, params.get("skip", ()))
     recordings = _recordings(items, params)
     try:
         with _asking(first=None):

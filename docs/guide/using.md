@@ -32,7 +32,21 @@ Nothing is written by Edit. **Add to the preview** works the changes out from th
 
 Fields edited by hand stay as they were set once applied. A later match of the album leaves them alone. **Put back** returns the files as they were, and the fields count as edited no longer.
 
-An album with a file that can't be read can't be edited until that file is set aside.
+An album with a file that can't be read can't be edited until that file is set aside or left as it is.
+
+## From the health report
+
+Each finding of the **Health** page has a button for what can be done about it.
+
+- **Edit:** for an album with tags missing or disagreeing, track numbers missing or shared, or no release found by matching.
+- **Without MusicBrainz IDs:** **Match it** for an album not matched yet, **Open in Review** for one that waits there, **Edit** otherwise.
+- **Without a front cover:** **Add a cover** opens Edit at the album's folder.
+- **Split across folders:** **Put together** asks which folder the album goes into. When the preview is applied, the other folders' files move there. A file whose name is taken is kept as "name (2)". A folder emptied by the move is removed only if nothing else is in it. Not in a library that builds a clean copy: its originals are never moved. Matched to the same release, the parts land in one folder of the copy.
+- **Files that can't be read:** **Choose** between two things.
+  - **Move it aside:** into `.set-aside`, a hidden folder in the library's folder, when the preview is applied. Put back returns it. The curator's checks skip hidden folders; whether a player shows them depends on the player, which wasn't checked.
+  - **Leave it:** nothing changes on disk. The file moves to "Left as they are", where **Flag it again** undoes that. Matching and editing skip it, so the rest of its album can be matched and edited.
+
+Putting folders together and setting a file aside each change what an album is, so the next **Match new music** matches it again.
 
 ## Match new music
 

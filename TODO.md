@@ -61,4 +61,4 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Phase 12, part 1: the folder explorer for a library's folder, where copies go and first start; libraries inside a mount ([0040](docs/decisions/0040-edit-in-the-browser-now.md)).
 - [x] Phase 12, part 2: the Albums page, with Match again for chosen albums.
 - [x] Phase 12, part 3: Edit, covers from the folders or uploaded, Edit together, the health report's buttons.
-- [ ] Phase 12, part 4: Put together, and files that can't be read.
+- [x] Phase 12, part 4: Put together, and files that can't be read (set aside, or left as they are).

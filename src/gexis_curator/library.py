@@ -403,8 +403,13 @@ class Libraries:
         self, library: int, gone: str, folder: str, files: list[dict[str, Any]], cover: str | None
     ) -> None:
         """An album moved (applied, or put back by undo): its old folder leaves the
-        index, and its new one comes in as just read."""
+        index, and its new one comes in as just read. Files left as they are follow it."""
         self.conn.execute("BEGIN")
+        if gone != folder:
+            self.conn.execute(
+                "UPDATE OR REPLACE ignored SET folder = ? WHERE library_id = ? AND folder = ?",
+                (folder, library, gone),
+            )
         # When the album first came in stays with it (the Albums page's Recently added).
         first = self.conn.execute(
             "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
@@ -422,6 +427,35 @@ class Libraries:
         )
         self.conn.execute("COMMIT")
         self.keep(library, folder, files)
+
+    def replace(
+        self, library: int, folder: str, files: list[dict[str, Any]], cover: str | None
+    ) -> None:
+        """One album folder's files as just read, in place of what the index had: after a
+        folder put together with another is put back (Phase 12)."""
+        self.moved(library, folder, folder, files, cover)
+
+    def ignored(self, library: int) -> dict[str, set[str]]:
+        """Files that can't be read and are left as they are, by album folder."""
+        found: dict[str, set[str]] = {}
+        for folder, name in self.conn.execute(
+            "SELECT folder, name FROM ignored WHERE library_id = ?", (library,)
+        ):
+            found.setdefault(folder, set()).add(name)
+        return found
+
+    def ignore(self, library: int, folder: str, name: str, on: bool) -> None:
+        if on:
+            self.conn.execute(
+                "INSERT OR IGNORE INTO ignored (library_id, folder, name, created)"
+                " VALUES (?, ?, ?, ?)",
+                (library, folder, name, _now()),
+            )
+        else:
+            self.conn.execute(
+                "DELETE FROM ignored WHERE library_id = ? AND folder = ? AND name = ?",
+                (library, folder, name),
+            )
 
     def landing(self, library: dict[str, Any]) -> dict[str, Any]:
         """The library whose settings written files follow ([0023]): its own, or for a
@@ -741,12 +775,42 @@ async def show_report(request: web.Request) -> web.Response:
     if library is None:
         return web.json_response({"error": "not found"}, status=404)
     reports = service.libraries.reports(library["id"])
+    ignored = service.libraries.ignored(library["id"])
     return web.json_response(
         {
-            "report": reports[0] if reports else None,
+            "report": _sifted(reports[0], ignored) if reports else None,
             "previous": reports[1] if len(reports) > 1 else None,
         }
     )
+
+
+def _sifted(report: dict[str, Any], ignored: dict[str, set[str]]) -> dict[str, Any]:
+    """Files left as they are (Phase 12) move from "Files that can't be read" to a
+    section of their own, as soon as they are left, without a new check."""
+    if not ignored:
+        return report
+    sections, left = [], []
+    for section in report["sections"]:
+        if section["section"] == "unreadable":
+            kept = [
+                f for f in section["findings"] if f.get("file") not in ignored.get(f["album"], ())
+            ]
+            left = [f for f in section["findings"] if f.get("file") in ignored.get(f["album"], ())]
+            section = {**section, "findings": kept}
+        sections.append(section)
+    if left:
+        sections.append(
+            {
+                "section": "ignored",
+                "title": "Left as they are",
+                "about": "Files that can’t be read, no longer flagged at your choice. "
+                "Matching and editing skip them.",
+                "source": "built in",
+                "findings": left,
+                "error": None,
+            }
+        )
+    return {**report, "sections": sections}
 
 
 SERVICE_KEY = web.AppKey("library_service", LibraryService)

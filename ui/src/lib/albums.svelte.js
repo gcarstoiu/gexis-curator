@@ -10,7 +10,7 @@ import { current } from './library.svelte.js';
  *   genre: string, seconds: number, matched: boolean, embedded: number, unreadable: number, cover_file: string | null,
  *   added: string | null, state: string | null, proposal: number | null, found: boolean }} Album
  * @typedef {{ name: string, format: string | null, length: number | null, images: number, error: string | null,
- *   tags: Record<string, any> }} Track
+ *   ignored?: boolean, tags: Record<string, any> }} Track
  * @typedef {Album & { path: string, files: Track[], proposal: { id: number, state: string, found: boolean, error: string | null } | null }} Detail
  */
 

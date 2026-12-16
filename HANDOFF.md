@@ -28,8 +28,10 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull r
 
 1. the folder explorer: a library's folder, where copies go, first start; a library can be any folder inside a mount (pull request #39, merged);
 2. the Albums page: views, sort, search, filters, the album's panel, Match again for chosen albums, and Open in Review or the preview at the album (pull request #40, merged; #41 fixed its tests' types after it was merged with CI failing);
-3. Edit: hand edits as preview entries (`edited`), covers from the folders or uploaded, Edit together, the preview's Edit again and Remove the edit, and the health report's buttons;
-4. Put together, and files that can't be read.
+3. Edit: hand edits as preview entries (`edited`), covers from the folders or uploaded, Edit together, the preview's Edit again and Remove the edit, and the health report's buttons (pull request #42, merged);
+4. Put together, and files that can't be read: set aside into `.set-aside`, or left as they are and skipped by matching and editing.
+
+What George checks for Phase 12 is in each pull request's How to check, and his review of Claude's calls 1 to 7 in [0040](docs/decisions/0040-edit-in-the-browser-now.md). A release candidate carrying Phase 12 comes once he has looked at it.
 
 **Phase 13 (`ph-first-release`)** started on 16 December 2026 as Phase 12, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
 

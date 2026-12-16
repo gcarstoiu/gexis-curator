@@ -68,6 +68,9 @@ def apply_hooks(service: ApplyService) -> Hooks:
             # A cover chosen by hand, and whether the changes were edited by hand (Phase 12).
             "cover_path": found["chosen"].get("cover_path"),
             "by_hand": bool(found["chosen"].get("by_hand")),
+            # Files set aside, rather than the album's changes written (Phase 12).
+            "aside": found["chosen"].get("aside"),
+            "moves_only": found["chosen"].get("together") is not None,
             "id3v23": (landing.get("id3") or ID3_DEFAULT) == "2.3",
             "cover_file": album.get("cover"),
             "user_agent": USER_AGENT,
@@ -88,12 +91,17 @@ def apply_hooks(service: ApplyService) -> Hooks:
                 )
             return {"state": "not applied", "reason": why}
         seen = found["detail"].get("seen") if found else None
+        chosen = (found or {}).get("chosen") or {}
         if "files" in detail:  # in place: the album's folder is now its new one
             service.libraries.moved(
                 library, folder, detail["to"], detail["files"], cover_file(detail["names"])
             )
             # The curator's own writing is no change a later run should match again.
             seen = service.libraries.signature(library, detail["to"])
+            if chosen.get("aside") or chosen.get("together") is not None:
+                # A file set aside, or another folder's put with it, changes what the album
+                # is: the next match takes it again.
+                seen = ""
         if found:
             # Fields edited by hand stay edited when the album is matched again (0040).
             by_hand = (found.get("chosen") or {}).get("by_hand") or []
@@ -112,9 +120,11 @@ def apply_hooks(service: ApplyService) -> Hooks:
                 },
             )
         keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note")
-        # How it was written, so Put back follows it after the library's mode changes.
+        # How it was written, so Put back follows it after the library's mode changes; and
+        # the folder it was put together into, whose own files Put back leaves (Phase 12).
         how = "inplace" if "files" in detail else "copy"
-        return {"state": "applied", "mode": how, **{k: detail.get(k) for k in keep}}
+        together = {"together": chosen["together"]} if chosen.get("together") is not None else {}
+        return {"state": "applied", "mode": how, **{k: detail.get(k) for k in keep}, **together}
 
     return Hooks(prepare=prepare, record=record)
 
@@ -124,12 +134,14 @@ def undo_hooks(service: ApplyService) -> Hooks:
         records, images = service.undo.records(job["params"]["of"], folder)
         library = service.libraries.get(job["params"]["library"])
         # As the album was written; an apply from before Phase 13 by the library's mode.
-        written = (service.jobs.result(job["params"]["of"], folder) or {}).get("mode")
+        applied = service.jobs.result(job["params"]["of"], folder) or {}
+        written = applied.get("mode")
         in_place = library is not None and (written or library["mode"]) != "copy"
         return {
             "records": records,
             "images": images,
             "root": library["folder"] if library and in_place else None,
+            "also": applied.get("together"),
         }
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
@@ -144,6 +156,11 @@ def undo_hooks(service: ApplyService) -> Hooks:
             service.libraries.moved(
                 library, moved_to, folder, detail["files"], cover_file(detail["names"])
             )
+            if "also_files" in detail:
+                # The folder it was put together into keeps its own files.
+                service.libraries.replace(
+                    library, moved_to, detail["also_files"], cover_file(detail["also_names"])
+                )
         found = service.proposals.find(library, moved_to if "files" in detail else folder)
         if found and found["state"] == "applied":
             back = {k: v for k, v in found["detail"].items() if k not in ("applied_by", "from")}
