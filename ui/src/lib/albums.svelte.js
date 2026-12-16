@@ -118,3 +118,16 @@ export function status(a) {
   if (a.matched) return null;
   return { tag: 'Not matched yet', cls: '', line: 'Its files don’t name a MusicBrainz release yet.' };
 }
+
+/**
+ * Every tag of an album's files, read from the files now (Phase 14, decision 0042).
+ * @typedef {{ name: string, error?: string, tags?: Record<string, any>, audio?: Record<string, any>, other?: Record<string, string> }} Tagged
+ * @param {string} folder
+ * @returns {Promise<Tagged[] | null>}
+ */
+export async function loadTags(folder) {
+  const library = current();
+  if (!library) return null;
+  const { status, data } = await api(`/api/libraries/${library.id}/album/tags?${new URLSearchParams({ folder })}`);
+  return status === 200 ? data.files : null;
+}

@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Every tag shown and editable</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* Every tag shown and editable (Phase 14, decision 0042). Mock data only. */
+.et-wrap { display: grid; grid-template-columns: 360px minmax(0, 1fr); min-height: 100vh; }
+.et-panel { display: flex; flex-direction: column; gap: 14px; padding: 24px 20px; border-right: 1px solid var(--line-faint); background: rgba(8, 12, 16, 0.28); }
+.et-cover { width: 100%; aspect-ratio: 1 / 1; border-radius: 14px; background: linear-gradient(135deg, #3a6f86, #1f3a4a 60%, #e8a0b4); display: flex; align-items: flex-end; padding: 12px; box-sizing: border-box; font: 700 16px var(--font-mono); color: rgba(255,255,255,.85); }
+.et-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 14px; color: var(--ink-body); }
+.et-facts dt { color: var(--ink-quiet); }
+.et-facts dd { margin: 0; overflow-wrap: anywhere; }
+.et-link { color: var(--accent-lms); text-decoration: none; font-weight: 600; font-size: 14px; }
+.et-sheet { padding: 22px 28px 0; display: flex; flex-direction: column; gap: 16px; background: var(--bg-panel); box-shadow: var(--lift-sheet); min-width: 0; }
+.et-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.et-grid .is-2 { grid-column: span 2; }
+.et-grid .is-4 { grid-column: 1 / -1; }
+.et-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.et-field input, .et-field textarea { width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; }
+.et-field textarea { min-height: 84px; resize: vertical; }
+.et-field input::placeholder { color: var(--ink-quiet); font-style: italic; }
+.et-check { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--ink-body); }
+.et-check i { width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--fill-card); display: block; }
+.et-group { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 8px 2px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.et-group b { font-weight: 700; font-size: 16px; }
+.et-group span { flex: 1 1 auto; font-size: 14px; color: var(--ink-quiet); }
+.et-group i { width: 8px; height: 8px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); margin: 0 6px 4px; }
+.et-group.is-open i { transform: rotate(225deg); margin-bottom: -4px; }
+.et-ro { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--r-lg); border: 1px dashed var(--line-strong); }
+.et-ro .et-facts dd { font-family: var(--font-mono); font-size: 13px; }
+.et-ro p { margin: 0; }
+.et-trk { display: grid; grid-template-columns: 52px 52px minmax(0, 1.5fr) minmax(0, 1fr) 40px; gap: 8px; align-items: center; }
+.et-trk input { width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; }
+.et-trk .ed-n { text-align: center; }
+.et-more { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line-strong); background: transparent; display: grid; place-items: center; cursor: pointer; }
+.et-more i { width: 7px; height: 7px; border-right: 2px solid var(--ink-muted); border-bottom: 2px solid var(--ink-muted); transform: rotate(45deg); margin-bottom: 3px; }
+.et-more.is-open i { transform: rotate(225deg); margin: 3px 0 0; }
+.et-trkfile { grid-column: 3 / -1; margin-top: -4px; font: 12px var(--font-mono); color: var(--ink-quiet); }
+.et-trkopen { display: flex; flex-direction: column; gap: 14px; margin: 2px 0 6px; padding: 16px; border-radius: var(--r-lg); background: var(--fill-card); border: 1px solid var(--line-strong); }
+.k-changed { border-color: var(--accent-lms) !important; box-shadow: inset 0 0 0 1px var(--accent-lms); }
+.et-foot { position: sticky; bottom: 0; margin: 0 -28px; padding: 14px 28px; border-top: 1px solid var(--line-strong); background: var(--bg-panel); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+@media (max-width: 999px) {
+  .et-wrap { grid-template-columns: minmax(0, 1fr); }
+  .et-panel { border-right: 0; }
+  .et-cover { max-width: 240px; }
+}
+@media (max-width: 640px) {
+  .et-sheet { padding: 18px 16px 0; }
+  .et-grid { grid-template-columns: 1fr 1fr; }
+  .et-grid .is-2, .et-grid .is-4 { grid-column: 1 / -1; }
+  .et-trk { grid-template-columns: 52px minmax(0, 1fr) 40px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .et-trk.is-head { display: none; }
+  .et-trk .ed-disc, .et-trk .ed-art { grid-column: 2 / 3; }
+  .et-trkfile { grid-column: 1 / -1; margin-top: 0; }
+  .et-foot { margin: 0 -16px; padding: 12px 16px; }
+}
+</style>
+</helmet>
+
+<div class="cq-app">
+  <div class="cq-mockbar" aria-label="Mock-up">
+    <span class="cq-mockbar__label">Mock-up · Phase 14</span>
+    <span class="cq-hint">Every tag shown and editable. Left: an album on the Library page, now with its release. Right: Edit, with every group. Tap a group or a track’s arrow to open it.</span>
+  </div>
+  <div class="et-wrap">
+    <aside class="et-panel" aria-label="Paper Lanterns">
+      <div class="et-cover">PAPER LANTERNS</div>
+      <div class="cq-stack" style="gap: 4px;">
+        <h2 class="cq-h2">Paper Lanterns (mock)</h2>
+        <span class="cq-sub" style="margin: 0;">Example Duo · 2012 · Folk</span>
+        <span class="cq-chip cq-chip--ok" style="align-self: flex-start; margin-top: 6px;">identified · written 14 December</span>
+      </div>
+      <div class="cq-row" style="gap: 8px;"><button type="button" class="cq-btn cq-btn--primary">Edit</button><button type="button" class="cq-btn cq-btn--ghost">Match again</button></div>
+      <span class="gx-label">Release</span>
+      <dl class="et-facts">
+        <dt>Label</dt><dd>Harbour Records (mock)</dd>
+        <dt>Cat. no.</dt><dd>HR-0042</dd>
+        <dt>Released</dt><dd>4 May 2012 · Germany</dd>
+        <dt>First released</dt><dd>2011</dd>
+        <dt>Format</dt><dd>Digital Media · Album · Official</dd>
+        <dt>Barcode</dt><dd>4012345678901</dd>
+      </dl>
+      <a class="et-link" href="#" onClick="{{ say }}">Open the release on MusicBrainz ↗</a>
+      <span class="gx-label">Tracks · 10</span>
+      <div class="lb-tracks" style="display: flex; flex-direction: column; font-size: 14px; color: var(--ink-body);">
+        <span>1 · Lantern Song · 3:41</span><span>2 · Harbour Light · 4:02</span><span>3 · Song 3 · 4:12</span><span class="cq-quiet">and 7 more</span>
+      </div>
+      <span class="gx-label">Folder</span>
+      <span class="cq-path cq-quiet">Example Duo/2012 - Paper Lanterns</span>
+    </aside>
+
+    <section class="et-sheet" role="dialog" aria-label="Edit Paper Lanterns">
+      <div class="cq-row" style="justify-content: space-between; align-items: flex-start; flex-wrap: nowrap;">
+        <div class="cq-stack" style="gap: 4px; min-width: 0;">
+          <h2 class="cq-h2">Edit Paper Lanterns (mock)</h2>
+          <p class="cq-sub" style="margin: 0;">Nothing is written here: the changes go to the preview, like a match’s, and can be put back after they’re applied.</p>
+        </div>
+        <button type="button" class="cq-btn cq-btn--ghost">Close</button>
+      </div>
+
+      <div class="et-grid">
+        <label class="et-field is-2"><span class="cq-hint">Album</span><input value="Paper Lanterns (mock)"></label>
+        <label class="et-field is-2"><span class="cq-hint">Album artist</span><input value="Example Duo"></label>
+        <label class="et-field"><span class="cq-hint">Year</span><input value="2012" inputmode="numeric"></label>
+        <label class="et-field"><span class="cq-hint">Genre</span><input class="k-changed" value="Folk"></label>
+      </div>
+
+      <button type="button" class="et-group {{ rel.cls }}" aria-expanded="{{ rel.aria }}" onClick="{{ rel.go }}"><b>Release</b><span>label, catalogue number, dates, format, barcode</span><i aria-hidden="true"></i></button>
+      <sc-if value="{{ rel.open }}" hint-placeholder-val="{{ true }}">
+        <div class="et-grid">
+          <label class="et-field is-2"><span class="cq-hint">Label</span><input value="Harbour Records (mock)"></label>
+          <label class="et-field"><span class="cq-hint">Catalogue number</span><input class="k-changed" value="HR-0042"></label>
+          <label class="et-field"><span class="cq-hint">Barcode</span><input value="4012345678901" inputmode="numeric"></label>
+          <label class="et-field"><span class="cq-hint">Release date</span><input value="2012-05-04"></label>
+          <label class="et-field"><span class="cq-hint">First released</span><input value="2011"></label>
+          <label class="et-field"><span class="cq-hint">Country</span><input value="DE"></label>
+          <label class="et-field"><span class="cq-hint">Format</span><input value="Digital Media"></label>
+          <label class="et-field"><span class="cq-hint">Release type</span><input value="Album"></label>
+          <label class="et-field"><span class="cq-hint">Status</span><input value="Official"></label>
+          <label class="et-field"><span class="cq-hint">Language</span><input value="eng"></label>
+          <label class="et-field"><span class="cq-hint">Script</span><input value="Latn"></label>
+          <label class="et-field is-2"><span class="cq-hint">Disambiguation</span><input placeholder="none"></label>
+          <label class="et-field"><span class="cq-hint">ASIN</span><input placeholder="none"></label>
+          <span class="et-check" style="align-self: end; padding-bottom: 10px;"><i></i>Part of a compilation</span>
+        </div>
+      </sc-if>
+
+      <button type="button" class="et-group {{ more.cls }}" aria-expanded="{{ more.aria }}" onClick="{{ more.go }}"><b>More</b><span>sort name, grouping, comments, copyright, on every track</span><i aria-hidden="true"></i></button>
+      <sc-if value="{{ more.open }}" hint-placeholder-val="{{ false }}">
+        <div class="et-grid">
+          <label class="et-field is-2"><span class="cq-hint">Album artist, for sorting</span><input value="Example Duo"></label>
+          <label class="et-field is-2"><span class="cq-hint">Grouping</span><input placeholder="Mixed"></label>
+          <label class="et-field is-4"><span class="cq-hint">Comments</span><input placeholder="Mixed"></label>
+          <label class="et-field is-2"><span class="cq-hint">Copyright</span><input value="℗ 2012 Harbour Records (mock)"></label>
+          <label class="et-field is-2"><span class="cq-hint">Web address</span><input placeholder="none"></label>
+        </div>
+      </sc-if>
+
+      <button type="button" class="et-group {{ ids.cls }}" aria-expanded="{{ ids.aria }}" onClick="{{ ids.go }}"><b>Identifiers</b><span>shown, changed by choosing a release</span><i aria-hidden="true"></i></button>
+      <sc-if value="{{ ids.open }}" hint-placeholder-val="{{ false }}">
+        <div class="et-ro">
+          <dl class="et-facts">
+            <dt>MusicBrainz release</dt><dd>3f2a0c1e-…-9b1d (mock)</dd>
+            <dt>Release group</dt><dd>7c41e9d2-…-0a6f (mock)</dd>
+            <dt>Album artist</dt><dd>b1d08e44-…-52c3 (mock)</dd>
+          </dl>
+          <p class="cq-hint">A mistyped identifier would point every player and later match at another release, so they change only by choosing one: Match again, or paste a release link in Review.</p>
+          <a class="et-link" href="#" onClick="{{ say }}">Open the release on MusicBrainz ↗</a>
+        </div>
+      </sc-if>
+
+      <div class="cq-row" style="justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 6px;">
+        <span class="cq-label">Tracks · 10 files</span>
+        <div class="cq-row" style="gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="cq-btn cq-btn--ghost">Number in file order</button>
+          <button type="button" class="cq-btn cq-btn--ghost">Titles from file names</button>
+        </div>
+      </div>
+      <div class="cq-stack" style="gap: 10px;">
+        <div class="et-trk is-head ed-trk"><span class="ed-disc">Disc</span><span class="ed-num">No.</span><span class="ed-title">Title</span><span class="ed-art">Artist</span><span></span></div>
+        <sc-for list="{{ tracks }}" as="t" hint-placeholder-count="3">
+          <div class="et-trk">
+            <input class="ed-n ed-disc" value="1" aria-label="Disc">
+            <input class="ed-n ed-num" value="{{ t.n }}" aria-label="Track number">
+            <input class="ed-title" value="{{ t.title }}" aria-label="Title">
+            <input class="ed-art" value="Example Duo" aria-label="Artist">
+            <button type="button" class="et-more {{ t.cls }}" aria-label="{{ t.label }}" aria-expanded="{{ t.aria }}" onClick="{{ t.go }}"><i aria-hidden="true"></i></button>
+            <span class="et-trkfile">{{ t.file }}</span>
+          </div>
+          <sc-if value="{{ t.open }}" hint-placeholder-val="{{ false }}">
+            <div class="et-trkopen">
+              <div class="et-grid">
+                <label class="et-field is-2"><span class="cq-hint">Artist, for sorting</span><input value="Example Duo"></label>
+                <label class="et-field"><span class="cq-hint">Tracks on the disc</span><input value="10" inputmode="numeric"></label>
+                <label class="et-field"><span class="cq-hint">Discs</span><input value="1" inputmode="numeric"></label>
+                <label class="et-field is-2"><span class="cq-hint">Composer</span><input class="k-changed" value="A. Example (mock)"></label>
+                <label class="et-field is-2"><span class="cq-hint">Composer, for sorting</span><input placeholder="none"></label>
+                <label class="et-field"><span class="cq-hint">Lyricist</span><input placeholder="none"></label>
+                <label class="et-field"><span class="cq-hint">Arranger</span><input placeholder="none"></label>
+                <label class="et-field"><span class="cq-hint">Disc title</span><input placeholder="none"></label>
+                <label class="et-field"><span class="cq-hint">Subtitle</span><input placeholder="none"></label>
+                <label class="et-field"><span class="cq-hint">BPM</span><input value="96" inputmode="numeric"></label>
+                <label class="et-field"><span class="cq-hint">Key</span><input value="Am"></label>
+                <label class="et-field"><span class="cq-hint">Mood</span><input placeholder="none"></label>
+                <label class="et-field"><span class="cq-hint">ISRC</span><input value="DEX121200003"></label>
+                <label class="et-field is-4"><span class="cq-hint">Lyrics</span><textarea placeholder="none"></textarea></label>
+              </div>
+              <div class="et-ro">
+                <span class="gx-label">Shown, not edited</span>
+                <dl class="et-facts">
+                  <dt>Audio</dt><dd>FLAC · 4:12 · 912 kbps · 44.1 kHz · 16 bit · 2 channels · 28.6 MB</dd>
+                  <dt>Loudness</dt><dd>ReplayGain track −7.21 dB, peak 0.988 · album −7.40 dB</dd>
+                  <dt>MusicBrainz recording</dt><dd>9e1c77aa-…-d20f (mock)</dd>
+                  <dt>AcoustID</dt><dd>5d8b3f60-…-1c2e (mock)</dd>
+                  <dt>Other tags</dt><dd>DISCOGS_RELEASE_ID 123456 (mock) · ENCODEDBY dBpoweramp (mock)</dd>
+                </dl>
+                <p class="cq-hint">The audio’s own properties aren’t tags. Loudness is measured from the audio, so a typed value would change how loud players play the track. Other tags were written by other programs under names the curator doesn’t know; they are kept as they are.</p>
+              </div>
+            </div>
+          </sc-if>
+        </sc-for>
+      </div>
+
+      <span class="cq-label">Cover</span>
+      <div class="cq-row" style="gap: 14px; align-items: flex-start;"><div class="et-cover" style="width: 84px; font-size: 10px; padding: 6px;">PAPER</div><p class="cq-hint" style="margin: 0; flex: 1 1 200px;">Embedded in every file, and saved in the folder as cover.jpg.</p></div>
+
+      <div class="et-foot">
+        <span class="cq-hint">3 changes, marked in teal</span>
+        <div class="cq-row" style="gap: 10px;"><button type="button" class="cq-btn cq-btn--ghost">Cancel</button><button type="button" class="cq-btn cq-btn--primary">Add to the preview</button></div>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2300}}'>
+// Mock data only: a made-up album, never a real library.
+const TRACKS = [['1', 'Lantern Song', '01 Lantern Song.flac'], ['2', 'Harbour Light', '02 Harbour Light.flac'], ['3', 'Song 3', '03 Song 3.flac']];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { rel: true, more: false, ids: false, open: '3' }; }
+  renderVals() {
+    const st = this.state;
+    const fold = (key) => ({ open: st[key], cls: st[key] ? 'is-open' : '', aria: st[key] ? 'true' : 'false', go: () => this.setState({ [key]: !st[key] }) });
+    return {
+      rel: fold('rel'), more: fold('more'), ids: fold('ids'),
+      say: () => {},
+      tracks: TRACKS.map(([n, title, file]) => ({
+        n, title, file, open: st.open === n, cls: st.open === n ? 'is-open' : '', aria: st.open === n ? 'true' : 'false',
+        label: (st.open === n ? 'Close ' : 'Every tag of ') + title,
+        go: () => this.setState({ open: st.open === n ? null : n })
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>
