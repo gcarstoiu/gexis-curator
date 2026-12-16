@@ -176,6 +176,10 @@ def install_hook(slots: SlotClient, user_agent: str) -> None:
     import urllib3.connectionpool
 
     pool = urllib3.connectionpool.HTTPConnectionPool
+    # Once per worker, whichever kind of unit comes first (a match or an artist look-up).
+    if getattr(pool, "_curator_hooked", False):
+        return
+    pool._curator_hooked = True  # type: ignore[attr-defined]
     original = pool._make_request
 
     def _make_request(

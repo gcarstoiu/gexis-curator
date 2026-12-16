@@ -30,6 +30,16 @@ INTERVALS: Mapping[str, float] = {
     "musicbrainz.org": 2.0,
     "api.acoustid.org": 1 / 3,
     "coverartarchive.org": 1.0,
+    # Wikimedia allows 200 requests a minute to a client naming itself and a contact in
+    # its User-Agent (mediawiki.org, Wikimedia APIs/Rate limits, read by the S7 research,
+    # 16 December 2026). fanart.tv and TheAudioDB's paid keys publish no limit, or 100 a
+    # minute (theaudiodb.com/free_music_api): 1 a second each.
+    "www.wikidata.org": 0.3,
+    "commons.wikimedia.org": 0.3,
+    "upload.wikimedia.org": 0.3,
+    "en.wikipedia.org": 0.3,
+    "webservice.fanart.tv": 1.0,
+    "www.theaudiodb.com": 1.0,
     "api.pwnedpasswords.com": 1.0,
 }
 # Any other host, including each archive.org image host.

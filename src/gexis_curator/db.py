@@ -220,6 +220,19 @@ SCHEMA: list[list[str]] = [
             PRIMARY KEY (library_id, folder, name)
         )""",
     ],
+    # 18: Phase 15, what was found for each album artist: its facts, picture, background
+    # and biography, with their sources, waiting to be written into the artist's folder.
+    [
+        """CREATE TABLE artists (
+            id INTEGER PRIMARY KEY,
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            mbid TEXT NOT NULL,
+            state TEXT NOT NULL,
+            detail TEXT NOT NULL,
+            updated TEXT NOT NULL,
+            UNIQUE (library_id, mbid)
+        )""",
+    ],
 ]
 
 

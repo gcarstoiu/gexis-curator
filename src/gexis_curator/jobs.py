@@ -44,6 +44,8 @@ KINDS: Mapping[str, str] = {
     "undo": "gexis_curator.applying:undo_album",
     # Phase 12: work out an album's changes edited by hand, from its files.
     "edit": "gexis_curator.editing:edit_album",
+    # Phase 15: an album artist's picture, background and biography.
+    "artists": "gexis_curator.artists:look_up",
     # Phase 10: a message, through one notifier; a unit outside any job (Scheduler.call).
     "notify": "gexis_curator.notify:send_unit",
 }

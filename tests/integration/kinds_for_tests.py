@@ -86,3 +86,25 @@ def fake_pick(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> di
         "candidate": _candidate(release, 0.2),
         "chosen": _chosen(release, changed=True),
     }
+
+
+def fake_artist(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """Stands in for artists.look_up: a picture staged for the first artist, nothing for
+    the others; what it was given is kept in the result, to be checked."""
+    from pathlib import Path
+
+    given = {"order": params["order"], "keys": sorted(k for k, v in params["keys"].items() if v)}
+    if subject.startswith("a"):
+        staging = Path(params["staging"])
+        staging.mkdir(parents=True, exist_ok=True)
+        name = "a" * 64 + ".jpg"
+        (staging / name).write_bytes(b"\xff\xd8\xff\xe0 picture")
+        picture = {
+            "staged": name,
+            "source": "Wikimedia Commons",
+            "page": "",
+            "author": "A",
+            "licence": "CC0",
+        }
+        return {"state": "found", "facts": {"name": "Band"}, "picture": picture, "given": given}
+    return {"state": "nothing", "facts": {"name": "Other"}, "given": given}

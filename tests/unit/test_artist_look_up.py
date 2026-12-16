@@ -1,0 +1,316 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Looking an artist up (Phase 15): each topic from the first source in the user's order that
+has something, credits kept, keys only in headers, against a stand-in for the services."""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from gexis_curator import artists, matching
+
+MBID = "b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d"
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 200
+
+
+class Answer:
+    def __init__(
+        self, status: int = 200, data: Any = None, body: bytes = b"", kind: str = "application/json"
+    ) -> None:
+        self.status_code = status
+        self._data = data
+        self._body = body
+        self.headers = {"Content-Type": kind}
+
+    def json(self) -> Any:
+        if self._data is None:
+            raise ValueError("not JSON")
+        return self._data
+
+    def iter_content(self, _size: int) -> Any:
+        yield self._body
+
+
+class Services:
+    """Answers by host and path, as each service did on 16 December 2026."""
+
+    def __init__(self, answers: dict[str, Answer]) -> None:
+        self.answers = answers
+        self.asked: list[tuple[str, dict[str, Any], dict[str, str]]] = []
+
+    def get(
+        self,
+        url: str,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+        **_: Any,
+    ) -> Answer:
+        self.asked.append((url, dict(params or {}), dict(headers or {})))
+        key = url
+        if params and "titles" in params:
+            key = f"{url}#{params['titles']}"
+        for prefix, answer in self.answers.items():
+            if key.startswith(prefix):
+                return answer
+        return Answer(404, {})
+
+
+def musicbrainz(image: bool = True) -> Answer:
+    relations = [{"type": "wikidata", "url": {"resource": "https://www.wikidata.org/wiki/Q1299"}}]
+    if image:
+        relations.append(
+            {
+                "type": "image",
+                "url": {"resource": "https://commons.wikimedia.org/wiki/File:Band_Photo.jpg"},
+            }
+        )
+    return Answer(
+        200,
+        {
+            "name": "The Band",
+            "sort-name": "Band, The",
+            "type": "Group",
+            "area": {"name": "United Kingdom"},
+            "life-span": {"begin": "1960", "end": "1970"},
+            "relations": relations,
+        },
+    )
+
+
+WIKIDATA = Answer(
+    200,
+    {
+        "entities": {
+            "Q1299": {
+                "claims": {"P18": [{"mainsnak": {"datavalue": {"value": "Second Photo.jpg"}}}]},
+                "sitelinks": {"enwiki": {"title": "The Band"}},
+            }
+        }
+    },
+)
+WIKIPEDIA = Answer(
+    200,
+    {
+        "type": "standard",
+        "extract": "The Band were a made-up group.",
+        "content_urls": {"desktop": {"page": "https://en.wikipedia.org/wiki/The_Band"}},
+    },
+)
+
+
+def commons(file: str) -> Answer:
+    return Answer(
+        200,
+        {
+            "query": {
+                "pages": {
+                    "1": {
+                        "imageinfo": [
+                            {
+                                "mime": "image/jpeg",
+                                "url": "https://upload.wikimedia.org/full.jpg",
+                                "thumburl": f"https://upload.wikimedia.org/thumb/{file}",
+                                "thumbwidth": 1000,
+                                "thumbheight": 800,
+                                "descriptionurl": f"https://commons.wikimedia.org/wiki/File:{file}",
+                                "extmetadata": {
+                                    "Artist": {"value": "<a href='x'>A. Photographer</a>"},
+                                    "LicenseShortName": {"value": "CC BY-SA 4.0"},
+                                },
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+    )
+
+
+def run(
+    services: Services,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    order: dict[str, list[str]],
+    keys: dict[str, str | None],
+) -> dict[str, Any]:
+    monkeypatch.setattr(matching, "_session", lambda: services)
+    monkeypatch.setattr(matching, "install_hook", lambda *_: None)
+    params = {
+        "user_agent": "test",
+        "staging": str(tmp_path / "staging"),
+        "order": order,
+        "keys": keys,
+    }
+    return artists.look_up(MBID, params, None)  # type: ignore[arg-type]
+
+
+def test_each_topic_from_the_first_source_that_has_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    services = Services(
+        {
+            f"https://musicbrainz.org/ws/2/artist/{MBID}": musicbrainz(),
+            "https://www.wikidata.org/": WIKIDATA,
+            "https://en.wikipedia.org/": WIKIPEDIA,
+            # fanart.tv has a background but no portrait; TheAudioDB has a portrait.
+            f"https://webservice.fanart.tv/v3/music/{MBID}": Answer(
+                200,
+                {"artistbackground": [{"url": "https://assets.fanart.tv/bg.jpg", "likes": "3"}]},
+            ),
+            "https://assets.fanart.tv/": Answer(200, body=JPEG, kind="image/jpeg"),
+            "https://www.theaudiodb.com/api/v2/json/lookup/artist_mb/": Answer(
+                200,
+                {
+                    "lookup": [
+                        {
+                            "idArtist": "111",
+                            "strArtistThumb": "https://r2.theaudiodb.com/thumb.jpg",
+                            "strBiography": "From TheAudioDB.",
+                        }
+                    ]
+                },
+            ),
+            "https://r2.theaudiodb.com/": Answer(200, body=JPEG, kind="image/jpeg"),
+        }
+    )
+    found = run(
+        services,
+        tmp_path,
+        monkeypatch,
+        {
+            "picture": ["fanart", "theaudiodb", "commons"],
+            "background": ["fanart", "theaudiodb"],
+            "biography": ["wikipedia", "theaudiodb"],
+        },
+        {"fanart": "FANARTKEY", "theaudiodb": "ADBKEY"},
+    )
+    assert found["state"] == "found"
+    assert (found["picture"]["source"], found["picture"]["page"]) == (
+        "TheAudioDB",
+        "https://www.theaudiodb.com/artist/111",
+    )
+    assert found["background"]["source"] == "fanart.tv"
+    assert found["bio"] == {
+        "text": "The Band were a made-up group.",
+        "source": "Wikipedia",
+        "page": "https://en.wikipedia.org/wiki/The_Band",
+        "licence": "CC BY-SA 4.0",
+    }
+    assert found["facts"]["type"] == "Group" and found["facts"]["area"] == "United Kingdom"
+    staged = tmp_path / "staging" / found["picture"]["staged"]
+    assert staged.read_bytes() == JPEG
+    # Commons wasn't needed, so it wasn't asked. Keys went in headers only.
+    assert not any("commons.wikimedia.org" in url for url, _, _ in services.asked)
+    for url, params, _headers in services.asked:
+        assert "FANARTKEY" not in url + str(params) and "ADBKEY" not in url + str(params)
+    sent = {url.split("/")[2]: headers for url, _, headers in services.asked}
+    assert sent["webservice.fanart.tv"] == {"api-key": "FANARTKEY"}
+    assert sent["www.theaudiodb.com"] == {"X-API-KEY": "ADBKEY"}
+
+
+def test_the_order_decides_and_commons_keeps_its_credit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    services = Services(
+        {
+            f"https://musicbrainz.org/ws/2/artist/{MBID}": musicbrainz(),
+            "https://www.wikidata.org/": WIKIDATA,
+            "https://en.wikipedia.org/": WIKIPEDIA,
+            "https://commons.wikimedia.org/w/api.php#File:Band Photo.jpg": commons(
+                "Band Photo.jpg"
+            ),
+            "https://upload.wikimedia.org/": Answer(200, body=JPEG, kind="image/jpeg"),
+            "https://www.theaudiodb.com/": Answer(
+                200, {"lookup": [{"strBiography": "From TheAudioDB."}]}
+            ),
+        }
+    )
+    found = run(
+        services,
+        tmp_path,
+        monkeypatch,
+        # Commons first for the picture, TheAudioDB first for the biography.
+        {"picture": ["commons"], "background": [], "biography": ["theaudiodb", "wikipedia"]},
+        {"fanart": None, "theaudiodb": "ADBKEY"},
+    )
+    assert found["picture"]["source"] == "Wikimedia Commons"
+    assert (found["picture"]["author"], found["picture"]["licence"]) == (
+        "A. Photographer",
+        "CC BY-SA 4.0",
+    )
+    assert found["picture"]["page"] == "https://commons.wikimedia.org/wiki/File:Band Photo.jpg"
+    assert found["bio"]["source"] == "TheAudioDB" and "background" not in found
+    assert not any("fanart" in url for url, _, _ in services.asked)
+
+
+def test_a_source_that_cant_be_asked_is_passed_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers = {
+        f"https://musicbrainz.org/ws/2/artist/{MBID}": musicbrainz(image=False),
+        "https://www.wikidata.org/": WIKIDATA,
+        "https://en.wikipedia.org/": WIKIPEDIA,
+        "https://webservice.fanart.tv/": Answer(502, None),
+    }
+    found = run(
+        Services(answers),
+        tmp_path,
+        monkeypatch,
+        {"picture": ["fanart"], "background": [], "biography": ["wikipedia"]},
+        {"fanart": "K", "theaudiodb": None},
+    )
+    assert found["state"] == "found" and "picture" not in found
+    assert found["errors"] == ["webservice.fanart.tv answered HTTP 502"]
+    # With nothing found and a source that couldn't be asked, the artist is tried again.
+    answers["https://en.wikipedia.org/"] = Answer(503, None)
+    with pytest.raises(artists.Failed, match="HTTP 502"):
+        run(
+            Services(answers),
+            tmp_path,
+            monkeypatch,
+            {"picture": ["fanart"], "background": [], "biography": ["wikipedia"]},
+            {"fanart": "K", "theaudiodb": None},
+        )
+
+
+def test_an_unknown_artist_has_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    found = run(
+        Services({}),
+        tmp_path,
+        monkeypatch,
+        {"picture": ["commons"], "background": [], "biography": ["wikipedia"]},
+        {},
+    )
+    assert found == {"state": "nothing", "reason": "MusicBrainz doesn't know this artist"}
+
+
+def album(folder: str, mbid: str, artist: str) -> dict[str, Any]:
+    return {
+        "folder": folder,
+        "files": [{"tags": {"mb_albumartistid": mbid, "albumartist": artist}}],
+    }
+
+
+def test_an_artist_s_folder_holds_its_albums_and_no_one_else_s() -> None:
+    found = artists.album_artists(
+        [
+            album("Band/2001 - One", "a", "Band"),
+            album("Band/2003 - Two", "a", "Band"),
+            album("Various/Mix", "b", "Singer"),
+            album("Various/Other", "c", "Duo"),
+            album("Loose Album", "d", "Solo"),
+            album("Spread/A", "e", "Spread"),
+            album("Elsewhere/B", "e", "Spread"),
+        ]
+    )
+    assert {k: v["folder"] for k, v in found.items()} == {
+        "a": "Band",
+        "b": None,
+        "c": None,
+        "d": None,
+        "e": None,
+    }
+    assert found["a"]["name"] == "Band" and found["a"]["albums"] == [
+        "Band/2001 - One",
+        "Band/2003 - Two",
+    ]

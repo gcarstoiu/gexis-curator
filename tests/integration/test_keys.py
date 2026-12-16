@@ -111,6 +111,7 @@ async def test_a_pasted_key_is_checked_then_kept(
     assert await shown(client) == {
         "acoustid": {"set": False, "end": None},
         "fanart": {"set": False, "end": None},
+        "theaudiodb": {"set": False, "end": None},
         "linking": None,
     }
     response = await client.post("/api/keys/acoustid", json={"key": f"  {PASTED}\n"})
@@ -119,6 +120,7 @@ async def test_a_pasted_key_is_checked_then_kept(
     assert await shown(client) == {
         "acoustid": {"set": True, "end": "4567"},
         "fanart": {"set": False, "end": None},
+        "theaudiodb": {"set": False, "end": None},
         "linking": None,
     }
     assert fake[0].calls == ["link_status"]
@@ -179,6 +181,7 @@ async def test_connect_waits_for_approval(client: Client, fake: tuple[AcoustID, 
     assert await shown(client) == {
         "acoustid": {"set": True, "end": "8901"},
         "fanart": {"set": False, "end": None},
+        "theaudiodb": {"set": False, "end": None},
         "linking": None,
     }
 
@@ -195,6 +198,7 @@ async def test_connect_declined_or_gone(
     assert await shown(client) == {
         "acoustid": {"set": False, "end": None},
         "fanart": {"set": False, "end": None},
+        "theaudiodb": {"set": False, "end": None},
         "linking": None,
     }
 
@@ -297,3 +301,38 @@ async def test_a_fanart_key_is_checked_then_kept_and_removed(
     removed = await client.post("/api/keys/fanart/remove", json={})
     assert await removed.json() == {"fanart": {"set": False, "end": None}}
     assert fanart.keys == ["not-a-key", FANART, FANART]
+
+
+ADB = "ADBkey1357"
+
+
+async def test_a_paid_theaudiodb_key_is_checked_then_kept(
+    aiohttp_client: ClientMaker, aiohttp_server: ServerMaker, tmp_path: Path
+) -> None:
+    sent: list[str] = []
+
+    async def lookup(request: web.Request) -> web.Response:
+        key = request.headers.get("X-API-KEY", "")
+        sent.append(key)
+        if key != ADB:
+            # As TheAudioDB's v2 answered the free test key on 16 December 2026.
+            return web.json_response({"Message": "Invalid Premium API key"}, status=400)
+        return web.json_response({"lookup": [{"strArtist": "The Beatles"}]})
+
+    site = web.Application()
+    site.router.add_get("/api/v2/json/lookup/artist_mb/{mbid}", lookup)
+    server = await aiohttp_server(site)
+    config = Config(8484, tmp_path, tmp_path / "no-ui", acoustid_app_key=APP_KEY)
+    app = create_app(
+        config, cost=Scrypt(n=2**10), breach_check=never_breached, intervals={"127.0.0.1": 0.0}
+    )
+    app[KEYS_KEY].theaudiodb_api = str(server.make_url("/api/v2/json/"))
+    client = await logged_in(aiohttp_client, app)
+    free = await client.post("/api/keys/theaudiodb", json={"key": "123"})
+    assert (free.status, await free.json()) == (422, {"error": "unknown"})
+    paid = await client.post("/api/keys/theaudiodb", json={"key": ADB})
+    assert await paid.json() == {"theaudiodb": {"set": True, "end": "1357"}}
+    assert (await shown(client))["theaudiodb"] == {"set": True, "end": "1357"}
+    assert sent == ["123", ADB]
+    removed = await client.post("/api/keys/theaudiodb/remove", json={})
+    assert await removed.json() == {"theaudiodb": {"set": False, "end": None}}
