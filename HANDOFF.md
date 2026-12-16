@@ -26,8 +26,8 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull r
 
 **Phase 12 (`ph-edit-in-browser`)** started on 16 December 2026, when George gave the go-ahead to build what he had asked to be drawn: editing in the browser (S3), an Albums page and a folder explorer ([0040](docs/decisions/0040-edit-in-the-browser-now.md)). The designs are canvas versions 77 to 83, copied into `design/screens`. It lands in four pull requests:
 
-1. the folder explorer: a library's folder, where copies go, first start; a library can be any folder inside a mount;
-2. the Albums page: views, sort, search, filters, the album's panel, Match again;
+1. the folder explorer: a library's folder, where copies go, first start; a library can be any folder inside a mount (pull request #39, merged);
+2. the Albums page: views, sort, search, filters, the album's panel, Match again for chosen albums, and Open in Review or the preview at the album;
 3. Edit: hand edits as preview entries, covers from the folders or uploaded, Edit together, and the health report's Edit;
 4. Put together, and files that can't be read.
 

@@ -202,6 +202,13 @@ SCHEMA: list[list[str]] = [
     [
         "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     ],
+    # 16: Phase 12, the Albums page. When each album folder first came in, for its Recently
+    # added; folders already known take the time their files were first read.
+    [
+        "ALTER TABLE folders ADD COLUMN added TEXT",
+        """UPDATE folders SET added = (SELECT MIN(read_at) FROM files
+            WHERE files.library_id = folders.library_id AND files.folder = folders.folder)""",
+    ],
 ]
 
 

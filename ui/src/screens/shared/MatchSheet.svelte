@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Match new music, said before it starts (George, 16 December 2026): how many albums
-     and why, which services, and roughly how long, from the service's plan. -->
+     and why, which services, and roughly how long, from the service's plan. With folders,
+     the albums chosen on the Albums page, matched again (Phase 12). -->
 <script>
   import { onMount } from 'svelte';
   import { api } from '../../lib/api.js';
@@ -9,13 +10,13 @@
   import { checkLibrary } from '../../lib/library.svelte.js';
   import ConfirmSheet from './ConfirmSheet.svelte';
 
-  /** @type {{ library: number, close: () => void }} */
-  let { library, close } = $props();
+  /** @type {{ library: number, close: () => void, folders?: string[] | null, started?: () => void }} */
+  let { library, close, folders = null, started } = $props();
 
   /** @type {any} */
   let plan = $state(null);
   onMount(async () => {
-    const { status, data } = await api(`/api/libraries/${library}/match/plan`);
+    const { status, data } = await api(`/api/libraries/${library}/match/plan`, folders ? { folders } : undefined);
     if (status === 200) plan = data;
   });
 
@@ -26,6 +27,7 @@
     changed: 'changed since they were matched',
     failed: 'a busy service couldn’t finish',
     skipped: 'skipped in review',
+    again: 'chosen to match again',
   });
 
   /** @param {number} seconds */
@@ -51,7 +53,9 @@
       };
     }
     if (plan.albums === 0) {
-      return { title: 'Nothing to match', lines: ['Every album the check found is matched already. New, changed or skipped albums are matched next time.'], note: '', ready: false };
+      return folders
+        ? { title: 'Nothing to match', lines: ['The albums chosen are being looked up or written now. Try again once that has finished.'], note: '', ready: false }
+        : { title: 'Nothing to match', lines: ['Every album the check found is matched already. New, changed or skipped albums are matched next time.'], note: '', ready: false };
     }
     const why = Object.entries(plan.reasons)
       .filter(([, n]) => /** @type {number} */ (n) > 0)
@@ -63,10 +67,10 @@
       ? 'Your mirror sets the pace.'
       : `About ${duration(plan.seconds)} ${plan.basis === 'last' ? 'at the pace of the last match' : 'at the public MusicBrainz’s pace, longer while it is busy'}.`;
     return {
-      title: `Match ${count(plan.albums, 'album')}?`,
+      title: folders ? `Match ${count(plan.albums, 'album')} again?` : `Match ${count(plan.albums, 'album')}?`,
       lines: [
         `${why[0].toUpperCase()}${why.slice(1)}.`,
-        `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. Nothing is written: sure matches wait in the preview, the others in review.`,
+        `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. Nothing is written: sure matches wait in the preview, the others in review.${folders ? ' What they wait with now is replaced.' : ''}`,
       ],
       note: `${pace} You can pause it on Jobs; it carries on after a restart.`,
       ready: true,
@@ -80,8 +84,9 @@
   }
 
   async function start() {
-    const status = await matchNew();
+    const status = await matchNew(folders);
     say(status === 202 ? 'Matching started · nothing is written until you apply' : 'A match is already running');
+    if (status === 202) started?.();
   }
 </script>
 

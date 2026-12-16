@@ -28,6 +28,7 @@ from . import (
     proposals,
 )
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
+from .albums import add_routes as add_album_routes
 from .apply import APPLY_KEY, ApplyService, apply_hooks, undo_hooks
 from .breach import seen_in_breach
 from .catalogue import CATALOGUE_KEY, Catalogue, Installs
@@ -227,6 +228,7 @@ def create_app(
     mirror.add_routes(app)
     library.add_routes(app)
     add_browse_routes(app)
+    add_album_routes(app)
     proposals.add_routes(app)
     apply.add_routes(app)
     players.add_routes(app)

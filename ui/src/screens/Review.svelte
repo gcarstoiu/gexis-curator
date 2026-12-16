@@ -22,12 +22,15 @@
 
   const THRESHOLD = 0.04;
   const WAITING = ['review', 'working', 'failed'];
+  // An album opened from the Albums page shows first, on a phone too.
+  const focus = untrack(() => match.focus);
+  match.focus = null;
   /** @type {number | null} */
-  let sel = $state(null);
+  let sel = $state(focus);
   /** @type {Record<number, number>} */
   let pick = $state({});
   // svelte-ignore state_referenced_locally
-  let view = $state(startView);
+  let view = $state(focus ? 'detail' : startView);
   let modal = $state(false);
   let link = $state('');
 

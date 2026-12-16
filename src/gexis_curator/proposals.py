@@ -42,8 +42,9 @@ from .plugins import PluginService
 
 # Decision 0007, confirmed in docs/SETTINGS.md.
 THRESHOLD = 0.04
-# Why a match takes an album, in the order a plan names them.
-REASONS = ("new", "changed", "failed", "skipped")
+# Why a match takes an album, in the order a plan names them: "again" for albums the user
+# chose to match again, from the Albums page (Phase 12).
+REASONS = ("new", "changed", "failed", "skipped", "again")
 # The naming template as the approved design shows it (Settings → Libraries).
 TEMPLATE = "%albumartist%/%year% - %album%/%track% %title%"
 IN_PREVIEW = ("sure", "picked")
@@ -367,10 +368,22 @@ class MatchService:
     def matchable(self, library: dict[str, Any]) -> list[str]:
         return list(self.reasons(library))
 
-    def plan(self, library: dict[str, Any]) -> dict[str, Any]:
+    def chosen(self, library: dict[str, Any], folders: Sequence[str]) -> dict[str, str]:
+        """Albums the user chose to match again: those the index holds, apart from any
+        being looked up or written."""
+        known = set(self.libraries.folders(library["id"]))
+        busy = {
+            p["folder"]
+            for p in self.proposals.briefs(library["id"])
+            if p["state"] in ("working", "applying")
+        }
+        return {f: "again" for f in dict.fromkeys(folders) if f in known and f not in busy}
+
+    def plan(self, library: dict[str, Any], folders: Sequence[str] | None = None) -> dict[str, Any]:
         """What a match would do, said before it starts (George, 16 December 2026): how
-        many albums and why, which services, and roughly how long."""
-        reasons = self.reasons(library)
+        many albums and why, which services, and roughly how long. With folders, only
+        those albums, matched again."""
+        reasons = self.reasons(library) if folders is None else self.chosen(library, folders)
         why = {r: sum(1 for v in reasons.values() if v == r) for r in REASONS}
         on = {p.id: p for p in self.plugins.scan()[0] if self.plugins.on(p)}
         params = self.params(library, "")
@@ -524,9 +537,10 @@ def _summary(proposal: dict[str, Any], names: dict[str, Any]) -> dict[str, Any]:
 
 
 async def start_match(request: web.Request) -> web.Response:
-    """Match new music: every album without a proposal yet, in the library's worker."""
+    """Match new music: every album without a proposal yet, in the library's worker; or
+    the albums chosen on the Albums page, matched again (Phase 12)."""
     service = request.app[MATCH_KEY]
-    await read_json(request, {})
+    body = await read_json(request, {"folders": list}, optional=("folders",))
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return web.json_response({"error": "not found"}, status=404)
@@ -539,7 +553,14 @@ async def start_match(request: web.Request) -> web.Response:
     ]
     if busy:
         return web.json_response({"error": "running", "job": busy[0]["id"]}, status=409)
-    folders = service.matchable(library)
+    chosen = body.get("folders")
+    if chosen is not None and not all(isinstance(f, str) for f in chosen):
+        return web.json_response({"error": "folders"}, status=422)
+    folders = (
+        service.matchable(library) if chosen is None else list(service.chosen(library, chosen))
+    )
+    if chosen is not None and not folders:
+        return web.json_response({"error": "nothing"}, status=409)
     job = service.jobs.add(
         str(library["id"]), "match", folders, {"library": library["id"], "root": library["folder"]}
     )
@@ -549,11 +570,18 @@ async def start_match(request: web.Request) -> web.Response:
 
 
 async def match_plan(request: web.Request) -> web.Response:
+    """The plan for Match new music (GET), or for the albums chosen to match again (POST)."""
     service = request.app[MATCH_KEY]
+    folders = None
+    if request.method == "POST":
+        body = await read_json(request, {"folders": list})
+        if not all(isinstance(f, str) for f in body["folders"]):
+            return web.json_response({"error": "folders"}, status=422)
+        folders = body["folders"]
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return web.json_response({"error": "not found"}, status=404)
-    return web.json_response(service.plan(library))
+    return web.json_response(service.plan(library, folders))
 
 
 async def list_proposals(request: web.Request) -> web.Response:
@@ -643,6 +671,7 @@ async def back_to_review(request: web.Request) -> web.Response:
 def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/libraries/{id:\d+}/match", start_match)
     app.router.add_get(r"/api/libraries/{id:\d+}/match/plan", match_plan)
+    app.router.add_post(r"/api/libraries/{id:\d+}/match/plan", match_plan)
     app.router.add_get(r"/api/libraries/{id:\d+}/proposals", list_proposals)
     app.router.add_get(r"/api/proposals/{pid:\d+}", show_proposal)
     app.router.add_post(r"/api/proposals/{pid:\d+}/pick", pick_candidate)

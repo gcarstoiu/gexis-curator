@@ -1,12 +1,23 @@
 # Everyday use
 
-The curator works in four steps: check, match, review, apply. Each step that starts a job first shows a short sheet saying what will happen, and starts only when it is confirmed.
+The curator works in four steps: check, match, review, apply. The Albums page shows every album along the way. Each step that starts a job first shows a short sheet saying what will happen, and starts only when it is confirmed.
 
 ## Check the library
 
 **Check the library**, on Home or Health, reads every file's tags, covers and folder, and writes the health report. It changes no file. Later checks read only what is new or changed.
 
 The **Health** page lists what the check found, with a figure for each check, such as albums without any tags. Plugins can add checks of their own.
+
+## Albums
+
+The **Albums** page lists every album of the library shown, as the last check read it.
+
+- **Views:** Albums, By artist, By genre, By year (by decade) and Folders, as they sit on disk. Each shows covers or a list; the list's Album, Artist and Year headings sort it too.
+- **Sort:** artist then year, album title, newest or oldest first, or recently added.
+- **Search:** one box searches album and artist names, genres, folders, track titles and file names, in the whole library. An album found by a track or a file says which, such as "Track 3: Neon".
+- **Filters:** albums not matched yet (their files don't name a MusicBrainz release), and albums without a cover.
+- **An album** opens beside the list, or in its place on a phone. It shows its cover, what matching made of it, its folder and its tracks. Its buttons depend on that: Open in Review, Open the preview, Match it, or Match again.
+- **Select** picks several albums. **Match again** matches exactly those, after a sheet saying how many and roughly how long. Anything they wait with in review or the preview is replaced.
 
 ## Match new music
 

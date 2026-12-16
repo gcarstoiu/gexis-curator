@@ -266,7 +266,8 @@ async def test_the_report_follows_the_scan_with_a_plugins_check(
     )
     # The made-up files last about a second: every album has short tracks.
     assert sorted(f["album"] for f in plugin["findings"]) == ["Covered", "Galaxy Sleep", "Untagged"]
-    assert report["albums"]["Galaxy Sleep"] == {
+    galaxy = report["albums"]["Galaxy Sleep"]
+    assert {k: galaxy[k] for k in ("title", "artist", "files", "formats")} == {
         "title": "Galaxy Sleep",
         "artist": "AAGSF",
         "files": 2,

@@ -59,6 +59,6 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] After each curator change to `packages.py` or the manifest check, move `tools/curator-ref` in gexis-curator-plugins to it, so a listing is checked by the code curators run.
 - [x] Draw the sheets for changing a setting and adding a library, before the phase that builds them: the password sheet in Phase 3, the favoured player and the ID3 version in Phase 7, and the library's mode, copy folder and names, and Add a library, in Phase 13 ([0037](docs/decisions/0037-libraries-changed-through-sheets.md)).
 - [x] Phase 12, part 1: the folder explorer for a library's folder, where copies go and first start; libraries inside a mount ([0040](docs/decisions/0040-edit-in-the-browser-now.md)).
-- [ ] Phase 12, part 2: the Albums page.
+- [x] Phase 12, part 2: the Albums page, with Match again for chosen albums.
 - [ ] Phase 12, part 3: Edit, covers from the folders, Edit together, the health report's Edit.
 - [ ] Phase 12, part 4: Put together, and files that can't be read.

@@ -99,3 +99,31 @@ def test_an_album_s_checksum_changes_with_its_files(tmp_path: Path) -> None:
     assert libraries.signatures(library) == {"Album": before}
     libraries.keep(library, "Album", [_file("01.mp3", "Old", 2)])
     assert libraries.signature(library, "Album") not in (None, before)
+
+
+def test_albums_known_before_schema_16_take_when_their_files_were_first_read(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "curator.db"
+    conn = open_database(path)
+    conn.execute("ALTER TABLE folders DROP COLUMN added")
+    conn.execute("PRAGMA user_version = 15")
+    conn.execute(
+        "INSERT INTO libraries (name, folder, mode, players, created)"
+        " VALUES ('M', '/m', 'inplace', '[]', 'x')"
+    )
+    conn.execute("INSERT INTO folders (library_id, folder) VALUES (1, 'A')")
+    for name, read in (
+        ("1.mp3", "2026-12-02T10:00:00+00:00"),
+        ("2.mp3", "2026-12-01T09:00:00+00:00"),
+    ):
+        conn.execute(
+            "INSERT INTO files (library_id, folder, name, size, mtime_ns, tags, images, front,"
+            " read_at) VALUES (1, 'A', ?, 1, 1, '{}', 0, 0, ?)",
+            (name, read),
+        )
+    conn.close()
+    upgraded = open_database(path)
+    assert (
+        upgraded.execute("SELECT added FROM folders").fetchone()[0] == "2026-12-01T09:00:00+00:00"
+    )
