@@ -306,7 +306,8 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         counts = _write(album, plan, cover, bool(params.get("id3v23")), copy)
         new = plan[0]["dest"].parent if plan else here
         if new != here:
-            counts["moved"] = _extras(album, here, new, copy, root)
+            planned = {p["source"] for p in plan}
+            counts["moved"] = _extras(album, here, new, copy, root, planned)
         saved = cover or keep_cover
         name = None
         if saved and not (keep_cover and params.get("cover_file")):
@@ -391,16 +392,19 @@ def _has_audio(folder: Path) -> bool:
     )
 
 
-def _extras(album: Album, here: Path, new: Path, copy: bool, root: Path) -> int:
+def _extras(album: Album, here: Path, new: Path, copy: bool, root: Path, planned: set[Path]) -> int:
     """What else the album's folder holds goes with it: covers, booklets, files beets
     didn't match, and in place, subfolders without audio. Nothing goes from the library's
-    own folder, whose other contents aren't this album's."""
+    own folder, whose other contents aren't this album's, and the album's own tracks,
+    written already, never go twice (a copy leaves them in place under their old names)."""
     if here == root:
         return 0
     count = 0
     for name in sorted(os.listdir(here)):
         source, dest = here / name, new / name
         if name.endswith(".curator-new") or source.is_symlink() or os.path.lexists(dest):
+            continue
+        if source in planned:
             continue
         if source == new or source in new.parents:
             continue

@@ -54,4 +54,4 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] List every dependency's licence and check it against GPL-3.0 (roadmap M16; `ph-architecture`, `ph-first-release`).
 - [x] Prepare UI design options for the first screens, starting with the review queue and the library health report (`ph-design`; approved as [0024](docs/decisions/0024-whole-app-design-approved.md), files in [design](design/README.md)).
 - [ ] After each curator change to `packages.py` or the manifest check, move `tools/curator-ref` in gexis-curator-plugins to it, so a listing is checked by the code curators run.
-- [ ] Draw the sheets for changing a setting and adding a library, before the phase that builds them (the password sheet was drawn and built in Phase 3; the favoured player and the ID3 version in Phase 7).
+- [x] Draw the sheets for changing a setting and adding a library, before the phase that builds them: the password sheet in Phase 3, the favoured player and the ID3 version in Phase 7, and the library's mode, copy folder and names, and Add a library, in Phase 12 ([0037](docs/decisions/0037-libraries-changed-through-sheets.md)).

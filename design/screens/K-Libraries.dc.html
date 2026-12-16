@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Libraries: add one, change its mode and its names</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}
+.k-sheet{position:static;transform:none;margin:0;max-width:560px;max-height:none}
+.k-go{position:relative;padding-right:34px;cursor:pointer}
+.k-go::after{content:'';position:absolute;top:50%;margin-top:-4px;right:18px;width:6px;height:6px;border-left:2px solid rgba(233,238,242,.42);border-bottom:2px solid rgba(233,238,242,.42);transform:rotate(225deg)}
+.k-fields{display:flex;flex-wrap:wrap;gap:6px}
+.k-fields button{font-family:var(--font-mono);font-size:12px;padding:5px 9px;border-radius:999px;border:1px solid var(--line-strong);background:var(--fill-card);color:var(--ink-muted);cursor:pointer}
+.k-off{opacity:.55;cursor:default}
+</style>
+</helmet>
+<div class="cq-app cq-page" style="font-family: var(--font-ui); color: var(--ink);">
+  <p class="cq-mockhint" style="margin: 0;">Phase 12. Settings → Libraries: what was shown only is now changed through a sheet. Press the rows. Folders and counts are mock; the example album is Galaxy Sleep by AAGSF, from the test sample.</p>
+
+  <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Settings → Libraries</x-import>
+  <div class="cq-card" style="gap: 8px; max-width: 900px;">
+    <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Music" accent="#7fd8b6"></x-import>
+    <div class="cq-setrow k-go" role="button" tabindex="0" onClick="{{ openMode }}">
+      <div class="cq-stack" style="gap: 4px;"><span class="cq-setrow__label">What it does with the files</span><span class="cq-hint">{{ modeNow }}</span></div>
+    </div>
+    <sc-if value="{{ isCopy }}" hint-placeholder-val="{{ true }}">
+      <div class="cq-setrow k-go" role="button" tabindex="0" onClick="{{ openMode }}">
+        <div class="cq-stack" style="gap: 4px;"><span class="cq-setrow__label">Copies go to</span><span class="cq-path cq-quiet">/tidied</span></div>
+      </div>
+    </sc-if>
+    <div class="cq-setrow k-go" role="button" tabindex="0" onClick="{{ openNames }}">
+      <div class="cq-stack" style="gap: 4px;"><span class="cq-setrow__label">Folder and file names</span><span class="cq-path cq-quiet">{{ template }}</span><span class="cq-hint">Gives {{ example }}</span></div>
+    </div>
+    <div class="cq-row" style="padding-top: 6px;"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ openAdd }}">Add a library</button></div>
+  </div>
+
+  <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">The three sheets</x-import>
+  <div class="cq-grid2" style="align-items: start;">
+
+    <div class="cq-modal k-sheet" role="dialog" aria-labelledby="k-add" style="outline: {{ addRing }};">
+      <div class="cq-stack" style="gap: 14px;">
+        <h2 id="k-add" class="cq-h2">Add a library</h2>
+        <span class="cq-label">Folder</span>
+        <div class="cq-stack" style="gap: 10px;">
+          <button type="button" class="cq-choice is-on"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><span class="cq-path cq-after">/downloads</span><span class="cq-hint">Mounted with write access</span></span></button>
+          <button type="button" class="cq-choice k-off" disabled><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><span class="cq-path cq-after">/music</span><span class="cq-hint">Already the Music library</span></span></button>
+        </div>
+        <span class="cq-label">What it does with the files</span>
+        <div class="cq-stack" style="gap: 10px;">
+          <button type="button" class="cq-choice"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Clean in place</strong><span class="cq-hint">Changes the files where they are, after a preview. The undo record keeps what each file had.</span></span></button>
+          <button type="button" class="cq-choice is-on"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Build a clean copy</strong><span class="cq-hint">Leaves these files untouched and writes a tidied copy into another folder.</span></span></button>
+        </div>
+        <span class="cq-label">Copies go to</span>
+        <button type="button" class="cq-choice is-on"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><span class="cq-path cq-after">/music</span><span class="cq-hint">Into the Music library: written the way it is</span></span></button>
+        <span class="cq-label">The players that read it</span>
+        <p class="cq-hint" style="margin: 0;">Set by Music, where its copies land.</p>
+        <p class="cq-sub" style="margin: 0;">Nothing is read until you check it, and nothing is written before you have seen a preview.</p>
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Add the library</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+      </div>
+    </div>
+
+    <div class="cq-stack" style="gap: 24px;">
+      <div class="cq-modal k-sheet" role="dialog" aria-labelledby="k-mode" style="outline: {{ modeRing }};">
+        <div class="cq-stack" style="gap: 14px;">
+          <h2 id="k-mode" class="cq-h2">What Music does with the files</h2>
+          <div class="cq-stack" style="gap: 10px;">
+            <button type="button" class="cq-choice {{ inplaceOn }}" onClick="{{ pickInplace }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Clean in place</strong><span class="cq-hint">Changes the files where they are, after a preview.</span></span></button>
+            <button type="button" class="cq-choice {{ copyOn }}" onClick="{{ pickCopy }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Build a clean copy</strong><span class="cq-hint">Leaves these files untouched and writes a tidied copy into another folder.</span></span></button>
+          </div>
+          <sc-if value="{{ pickedCopy }}" hint-placeholder-val="{{ true }}">
+            <span class="cq-label">Copies go to</span>
+            <button type="button" class="cq-choice is-on"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><span class="cq-path cq-after">/tidied</span><span class="cq-hint">Mounted with write access</span></span></button>
+          </sc-if>
+          <p class="cq-sub" style="margin: 0;">{{ modeSays }}</p>
+          <p class="cq-hint" style="margin: 0;">Albums already written stay where they are, and Put back still returns each one as it was written.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" disabled="{{ modeSame }}" onClick="{{ saveMode }}">{{ modeButton }}</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </div>
+
+      <div class="cq-modal k-sheet" role="dialog" aria-labelledby="k-names" style="outline: {{ namesRing }};">
+        <div class="cq-stack" style="gap: 14px;">
+          <h2 id="k-names" class="cq-h2">Folder and file names</h2>
+          <label class="cq-field"><span class="cq-label">Names inside /music</span>
+            <input class="cq-input {{ badClass }}" value="{{ draft }}" onChange="{{ typed }}" spellcheck="false" style="font-family: var(--font-mono);"></label>
+          <div class="k-fields" aria-label="Fields">
+            <button type="button" onClick="{{ addAlbumartist }}">%albumartist%</button><button type="button" onClick="{{ addAlbum }}">%album%</button><button type="button" onClick="{{ addYear }}">%year%</button><button type="button" onClick="{{ addOriginal }}">%original_year%</button><button type="button" onClick="{{ addDisc }}">%disc%</button><button type="button" onClick="{{ addTrack }}">%track%</button><button type="button" onClick="{{ addTitle }}">%title%</button><button type="button" onClick="{{ addArtist }}">%artist%</button>
+          </div>
+          <sc-if value="{{ fault }}" hint-placeholder-val="{{ true }}"><p class="cq-fielderr" role="alert" style="margin: 0;">{{ fault }}</p></sc-if>
+          <sc-if value="{{ fine }}" hint-placeholder-val="{{ true }}"><p class="cq-sub" style="margin: 0;">Gives <span class="cq-path">{{ draftExample }}</span></p></sc-if>
+          <p class="cq-hint" style="margin: 0;">Folders take album fields only, so an album stays in one folder. Albums waiting in the preview take the new names; albums already written keep theirs.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" disabled="{{ cantSave }}" onClick="{{ saveNames }}">Save the names</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ resetNames }}">Back to the default</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">With two libraries: the sidebar's card picks the one every page shows</x-import>
+  <div class="cq-grid2" style="align-items: start;">
+    <div class="cq-stack" style="gap: 10px; max-width: 240px;">
+      <button type="button" class="cq-sidefoot k-go" style="text-align: left; width: 100%; font: inherit; color: inherit;" onClick="{{ openPick }}">
+        <span class="gx-label">Library · 1 of 2</span>
+        <strong style="color: var(--ink); font-size: 16px;">{{ shownName }}</strong>
+        <span>{{ shownLine }}</span>
+      </button>
+      <p class="cq-hint" style="margin: 0;">With one library the card shows it and does nothing; with two or more it opens the choice.</p>
+    </div>
+    <div class="cq-modal k-sheet" role="dialog" aria-labelledby="k-pick" style="outline: {{ pickRing }};">
+      <div class="cq-stack" style="gap: 14px;">
+        <h2 id="k-pick" class="cq-h2">Show a library</h2>
+        <p class="cq-sub" style="margin: 0;">Home, Review, Preview, Jobs and Health show the library picked here. Nothing is read or written by picking one.</p>
+        <button type="button" class="cq-choice {{ musicOn }}" onClick="{{ pickMusic }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Music</strong><span class="cq-hint">/music · 76 albums · cleaned in place</span></span></button>
+        <button type="button" class="cq-choice {{ incomingOn }}" onClick="{{ pickIncoming }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Incoming</strong><span class="cq-hint">/downloads → /music · 12 albums · clean copy into Music</span></span></button>
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost">Close</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1500}}'>
+const DEFAULT = '%albumartist%/%year% - %album%/%track% %title%';
+const SONG = { albumartist: 'AAGSF', artist: 'AAGSF', album: 'Galaxy Sleep', year: '2009', original_year: '2009', disc: '01', track: '01', title: 'Star' };
+const ALBUM = ['albumartist', 'album', 'year', 'original_year'];
+const ALL = Object.keys(SONG);
+function check(t) {
+  const parts = t.split('/');
+  const used = [...t.matchAll(/%(\w+)%/g)].map(m => m[1]);
+  const unknown = used.find(f => !ALL.includes(f));
+  if (!t.trim()) return 'Give the names a pattern, such as ' + DEFAULT + '.';
+  if (unknown) return '%' + unknown + '% isn’t a field the curator fills in.';
+  const folderOnly = parts.slice(0, -1).join('/');
+  const wrong = [...folderOnly.matchAll(/%(\w+)%/g)].map(m => m[1]).find(f => !ALBUM.includes(f));
+  if (wrong) return '%' + wrong + '% differs between an album’s tracks, so it can’t name a folder: the album would be split.';
+  const file = parts[parts.length - 1];
+  if (!/%(track|title)%/.test(file)) return 'The file name needs %track% or %title%, so two tracks never get the same name.';
+  return '';
+}
+function example(t) { return t.replace(/%(\w+)%/g, (_, f) => SONG[f] ?? '') + '.mp3'; }
+class Component extends DCLogic {
+  state = { mode: 'inplace', picked: 'inplace', template: DEFAULT, draft: DEFAULT, ring: '', shown: 'Music' };
+  add(f) { this.setState({ draft: this.state.draft + '%' + f + '%' }); }
+  renderVals() {
+    const s = this.state, fault = check(s.draft);
+    const ring = (k) => s.ring === k ? '2px solid var(--accent-lms)' : 'none';
+    return {
+      modeNow: s.mode === 'copy' ? 'Builds a clean copy · the originals are never written to' : 'Cleans in place · after a preview, with undo',
+      isCopy: s.mode === 'copy', pickedCopy: s.picked === 'copy',
+      inplaceOn: s.picked === 'inplace' ? 'is-on' : '', copyOn: s.picked === 'copy' ? 'is-on' : '',
+      modeSame: s.picked === s.mode,
+      modeButton: s.picked === s.mode ? 'No change' : s.picked === 'copy' ? 'Build clean copies' : 'Clean in place',
+      modeSays: s.picked === s.mode ? 'Pick the other way to change it.' : s.picked === 'copy'
+        ? '12 albums waiting in the preview are worked out again to be copied into /tidied, with no new lookups. The files in /music are never written to again.'
+        : '12 albums waiting in the preview are worked out again to be changed where they are, in /music, with no new lookups.',
+      template: s.template, example: example(s.template),
+      draft: s.draft, fault, fine: !fault, draftExample: example(s.draft), badClass: fault ? 'is-bad' : '', cantSave: !!fault || s.draft === s.template,
+      addRing: ring('add'), modeRing: ring('mode'), namesRing: ring('names'), pickRing: ring('pick'),
+      shownName: s.shown, shownLine: s.shown === 'Music' ? '76 albums · cleaned in place · Lyrion' : '12 albums · clean copy into Music',
+      musicOn: s.shown === 'Music' ? 'is-on' : '', incomingOn: s.shown === 'Incoming' ? 'is-on' : '',
+      openPick: () => this.setState({ ring: 'pick' }), pickMusic: () => this.setState({ shown: 'Music', ring: '' }), pickIncoming: () => this.setState({ shown: 'Incoming', ring: '' }),
+      openAdd: () => this.setState({ ring: 'add' }), openMode: () => this.setState({ ring: 'mode', picked: s.mode }), openNames: () => this.setState({ ring: 'names', draft: s.template }),
+      pickInplace: () => this.setState({ picked: 'inplace' }), pickCopy: () => this.setState({ picked: 'copy' }),
+      saveMode: () => this.setState({ mode: s.picked, ring: '' }),
+      typed: (e) => this.setState({ draft: e.target.value }),
+      saveNames: () => this.setState({ template: s.draft, ring: '' }), resetNames: () => this.setState({ draft: DEFAULT }),
+      addAlbumartist: () => this.add('albumartist'), addAlbum: () => this.add('album'), addYear: () => this.add('year'), addOriginal: () => this.add('original_year'),
+      addDisc: () => this.add('disc'), addTrack: () => this.add('track'), addTitle: () => this.add('title'), addArtist: () => this.add('artist'),
+    };
+  }
+}
+</script>
+</body>
+</html>

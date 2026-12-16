@@ -21,8 +21,13 @@ import { api } from './api.js';
  *   albums: Record<string, { title: string, artist: string, files: number, formats: string[] }> }} Report
  */
 
+// The library every page shows, kept in this browser (Phase 12).
+const SHOWN = 'curator.library';
+
 export const lib = $state({
   loaded: false,
+  /** @type {number | null} */
+  shown: Number(localStorage.getItem(SHOWN)) || null,
   /** @type {Library[]} */
   libraries: [],
   /** @type {Job[]} */
@@ -38,9 +43,17 @@ export const lib = $state({
 let timer;
 let watching = false;
 
-/** The one library so far; more come with the libraries' own settings. */
+/** The library every page shows: the one picked in the sidebar, else the first. */
 export function current() {
-  return lib.libraries[0] ?? null;
+  return lib.libraries.find((l) => l.id === lib.shown) ?? lib.libraries[0] ?? null;
+}
+
+/** Show another library on every page; nothing is read or written by it. @param {number} id */
+export function showLibrary(id) {
+  lib.shown = id;
+  localStorage.setItem(SHOWN, String(id));
+  lib.report = null;
+  lib.previous = null;
 }
 
 export async function loadLibraries() {

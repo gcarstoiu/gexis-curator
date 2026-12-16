@@ -104,7 +104,9 @@ def apply_hooks(service: ApplyService) -> Hooks:
                 },
             )
         keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note")
-        return {"state": "applied", **{k: detail.get(k) for k in keep}}
+        # How it was written, so Put back follows it after the library's mode changes.
+        how = "inplace" if "files" in detail else "copy"
+        return {"state": "applied", "mode": how, **{k: detail.get(k) for k in keep}}
 
     return Hooks(prepare=prepare, record=record)
 
@@ -113,7 +115,9 @@ def undo_hooks(service: ApplyService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         records, images = service.undo.records(job["params"]["of"], folder)
         library = service.libraries.get(job["params"]["library"])
-        in_place = library is not None and library["mode"] != "copy"
+        # As the album was written; an apply from before Phase 12 by the library's mode.
+        written = (service.jobs.result(job["params"]["of"], folder) or {}).get("mode")
+        in_place = library is not None and (written or library["mode"]) != "copy"
         return {
             "records": records,
             "images": images,

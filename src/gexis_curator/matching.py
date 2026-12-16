@@ -351,6 +351,29 @@ def _part(value: Any, fallback: str) -> str:
     return text or fallback
 
 
+# What a naming template can use (Phase 12): album fields, the same on every track of an
+# album, may name folders; the rest only the file. The file name needs %track% or %title%,
+# so two tracks never share a name.
+ALBUM_NAMING = ("albumartist", "album", "year", "original_year", "albumtype", "label", "country")
+FILE_NAMING = ("artist", "title", "track", "tracktotal", "disc", "disctotal")
+NAMING = ALBUM_NAMING + FILE_NAMING
+
+
+def template_fault(template: str) -> str | None:
+    """Why a naming template can't be used, or None."""
+    if not template.strip() or template.startswith("/") or "//" in template:
+        return "empty"
+    used = re.findall(r"%(\w+)%", template)
+    if any(name not in NAMING for name in used):
+        return "unknown"
+    *folders, file = template.split("/")
+    if any(name not in ALBUM_NAMING for part in folders for name in re.findall(r"%(\w+)%", part)):
+        return "split"
+    if not re.search(r"%(track|title)%", file):
+        return "clash"
+    return None
+
+
 def path_for(template: str, fields: Mapping[str, Any], extension: str) -> str:
     """A file's place in the library by the naming template, %field% replaced, each
     folder name made safe."""
@@ -402,6 +425,8 @@ def changes(
                 "file": name,
                 "tags": tags,
                 "path": {"from": old_path, "to": new_path} if new_path != old_path else None,
+                # What its name is made from, so a new template renames it without asking.
+                "names": {f: after[f] for f in NAMING if after.get(f) not in (None, "", 0)},
                 **({"credit": credit} if credit is not None else {}),
             }
         )

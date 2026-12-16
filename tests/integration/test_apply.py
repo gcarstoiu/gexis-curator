@@ -234,6 +234,10 @@ async def test_a_clean_copy_leaves_the_originals_and_undo_removes_it(
     assert snapshot(music) == before
     assert (copies / NEW / "booklet.txt").exists()
     assert MediaFile(str(copies / NEW / "04 Dlpha.m4a")).title == "Dlpha"
+    # Each track once, under its new name, and the booklet: the old names never follow.
+    assert sorted(p.name for p in (copies / NEW).iterdir()) == sorted(
+        ["booklet.txt", *(c["path"]["to"].split("/")[-1] for c in proposal_changes("Mixed"))]
+    )
     assert audio(copies) == audio(music)
     await client.post(f"/api/jobs/{job}/undo", json={})
     await idle(client)
@@ -255,6 +259,130 @@ async def test_a_copy_in_another_library_follows_its_settings(
     await idle(client)
     written = mutagen.id3.ID3(str(copies / NEW / "01 Alpha.mp3"))  # type: ignore[no-untyped-call]
     assert written.version[:2] == (2, 3)
+
+
+def named(client: Client) -> None:
+    """The sure album as a match now keeps it: each file with what its name is made from."""
+    found = client.app[MATCH_KEY].proposals.all(1)[0]
+    changes = [
+        {
+            **c,
+            "names": {
+                "albumartist": "Band",
+                "album": "Mixed Up",
+                "year": 2020,
+                "track": number,
+                "title": c["file"][0].upper() + "lpha",
+            },
+        }
+        for number, c in enumerate(found["chosen"]["changes"], 1)
+    ]
+    chosen = {**found["chosen"], "changes": changes}
+    client.app[MATCH_KEY].proposals.keep(1, "Mixed", "sure", [], chosen, {}, None)
+
+
+async def paths(client: Client) -> list[str]:
+    found = client.app[MATCH_KEY].proposals.all(1)[0]
+    return [c["path"]["to"] for c in found["chosen"]["changes"]]
+
+
+async def test_new_names_rename_the_preview_without_asking_again(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """Phase 12: a new template reworks the albums waiting in the preview, and applying
+    writes the names it gives."""
+    client, music = await setup(aiohttp_client, tmp_path)
+    named(client)
+    template = "%albumartist%/%album%/%track% - %title%"
+    response = await client.post("/api/libraries/1/template", json={"template": template})
+    assert response.status == 200, await response.text()
+    assert (await response.json())["reshaped"] == 1
+    assert (await paths(client))[0] == "Band/Mixed Up/01 - Alpha.mp3"
+    await client.post("/api/libraries/1/apply", json={})
+    await idle(client)
+    assert (music / "Band" / "Mixed Up" / "02 - Blpha.flac").exists()
+    assert not (music / "Mixed").exists() or not any((music / "Mixed").glob("*.flac"))
+
+
+@pytest.mark.parametrize(
+    ("template", "fault"),
+    [
+        ("", "empty"),
+        ("%genre%/%title%", "unknown"),
+        ("%albumartist%/%title%/%track%", "split"),
+        ("%albumartist%/%album%", "clash"),
+    ],
+)
+async def test_names_that_can_t_be_used_are_refused(
+    aiohttp_client: ClientMaker, tmp_path: Path, template: str, fault: str
+) -> None:
+    client, _music = await setup(aiohttp_client, tmp_path)
+    named(client)
+    before = await paths(client)
+    response = await client.post("/api/libraries/1/template", json={"template": template})
+    assert (response.status, (await response.json())["error"]) == (422, fault)
+    assert await paths(client) == before
+
+
+async def test_the_default_names_come_back(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
+    client, _music = await setup(aiohttp_client, tmp_path)
+    named(client)
+    await client.post("/api/libraries/1/template", json={"template": "%album%/%title%"})
+    assert (await paths(client))[0] == "Mixed Up/Alpha.mp3"
+    response = await client.post("/api/libraries/1/template", json={"template": None})
+    assert response.status == 200
+    assert (await paths(client))[0] == "Band/2020 - Mixed Up/01 Alpha.mp3"
+    library = client.app[MATCH_KEY].libraries.get(1)
+    assert library is not None and library["template"] is None
+
+
+async def test_put_back_follows_how_an_album_was_written_after_the_mode_changes(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """Phase 12: an album copied before the library turned to cleaning in place is put
+    back by removing the copy, and its originals are never touched."""
+    client, music = await setup(aiohttp_client, tmp_path, mode="copy")
+    before = snapshot(music)
+    job = (await (await client.post("/api/libraries/1/apply", json={})).json())["job"]["id"]
+    await idle(client)
+    copies = tmp_path / "clean"
+    assert (copies / NEW / "booklet.txt").exists()
+    response = await client.post("/api/libraries/1/mode", json={"mode": "inplace", "copy_to": None})
+    assert response.status == 200, await response.text()
+    library = client.app[MATCH_KEY].libraries.get(1)
+    assert library is not None and (library["mode"], library["copy_to"]) == ("inplace", None)
+    await client.post(f"/api/jobs/{job}/undo", json={})
+    await idle(client)
+    assert list(copies.iterdir()) == []
+    assert snapshot(music) == before
+
+
+@pytest.mark.parametrize(
+    ("body", "fault"),
+    [
+        ({"mode": "move", "copy_to": None}, "mode"),
+        ({"mode": "copy", "copy_to": None}, "copy_to"),
+        ({"mode": "copy", "copy_to": "/elsewhere"}, "copy_to"),
+        ({"mode": "copy", "copy_to": "OWN"}, "copy_to"),
+    ],
+)
+async def test_what_a_mode_change_refuses(
+    aiohttp_client: ClientMaker, tmp_path: Path, body: dict[str, Any], fault: str
+) -> None:
+    client, music = await setup(aiohttp_client, tmp_path)
+    if body["copy_to"] == "OWN":
+        body = {**body, "copy_to": str(music)}
+    response = await client.post("/api/libraries/1/mode", json=body)
+    assert (response.status, (await response.json())["error"]) == (422, fault)
+
+
+async def test_a_running_job_holds_changes_back(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    client, _music = await setup(aiohttp_client, tmp_path)
+    client.app[JOBS_KEY].add("1", "apply", ["Mixed"], {"library": 1})
+    response = await client.post("/api/libraries/1/template", json={"template": "%album%/%title%"})
+    assert (response.status, (await response.json())["error"]) == (409, "busy")
 
 
 async def test_clearing_undo_forgets_the_records(

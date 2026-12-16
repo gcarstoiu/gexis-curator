@@ -105,3 +105,27 @@ export function severalRow(library) {
   }
   return { conflict: false, value: 'Kept apart', note: 'Written as separate artists. ' + (names.length > 1 ? 'Every ticked player shows each one.' : andList(names) + ' shows each one.') };
 }
+
+/**
+ * What a library does with the files, and where copies go (Phase 12).
+ * @param {Library} library @param {string} mode @param {string | null} copyTo
+ * @returns {Promise<{ reshaped: number } | { error: string }>}
+ */
+export async function setMode(library, mode, copyTo) {
+  const { status, data } = await api(`/api/libraries/${library.id}/mode`, { mode, copy_to: copyTo });
+  if (status !== 200) return { error: data?.error ?? 'unreachable' };
+  replace(data.library);
+  return { reshaped: data.reshaped };
+}
+
+/**
+ * A library's folder and file names; null for the default (Phase 12).
+ * @param {Library} library @param {string | null} template
+ * @returns {Promise<{ reshaped: number } | { error: string }>}
+ */
+export async function setTemplate(library, template) {
+  const { status, data } = await api(`/api/libraries/${library.id}/template`, { template });
+  if (status !== 200) return { error: data?.error ?? 'unreachable' };
+  replace(data.library);
+  return { reshaped: data.reshaped };
+}

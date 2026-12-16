@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The Libraries tab of design/screens/Settings.dc.html (canvas version 55), on the real
      libraries. Players, the player favoured for tracks with several artists and the ID3
-     version are wired (Phase 7); changing the mode, the copy folder and the names, and
-     adding a library, are not yet: they come with M1's settings (Phase 11). -->
+     version are wired (Phase 7); what a library does with the files, where copies go, its
+     names, and adding a library through sheets (Phase 12, K-Libraries.dc.html). -->
 <script>
   import SettingRow from '../../lib/ds/SettingRow.svelte';
   import { onMount } from 'svelte';
@@ -11,17 +11,20 @@
   import { players, loadPlayers, setPlayers, severalRow } from '../../lib/players.svelte.js';
   import SeveralSheet from './SeveralSheet.svelte';
   import Id3Sheet from './Id3Sheet.svelte';
+  import ModeSheet from './ModeSheet.svelte';
+  import NamesSheet from './NamesSheet.svelte';
+  import AddLibrarySheet from './AddLibrarySheet.svelte';
+  import { TEMPLATE, example } from '../../lib/names.js';
 
-  // The same as the service's default (proposals.py).
-  const TEMPLATE = '%albumartist%/%year% - %album%/%track% %title%';
   const ACCENTS = ['var(--group-audio)', 'var(--group-sources)'];
-  const MODES = [
-    ['inplace', 'Clean in place', 'Changes the files where they are, after a preview. The undo record keeps what each file had.'],
-    ['copy', 'Build a clean copy', 'Leaves these files untouched and writes a tidied copy into another folder. Needs room for a second copy.'],
-  ];
+  const MODE_SAYS = /** @type {Record<string, [string, string]>} */ ({
+    inplace: ['Clean in place', 'Changes the files where they are, after a preview. The undo record keeps what each file had.'],
+    copy: ['Build a clean copy', 'Leaves these files untouched and writes a tidied copy into another folder.'],
+  });
 
-  /** @type {{ kind: 'several' | 'id3', id: number } | null} */
+  /** @type {{ kind: 'several' | 'id3' | 'mode' | 'names', id: number } | null} */
   let sheet = $state(null);
+  let adding = $state(false);
   let saving = $state(false);
   const open = $derived(sheet ? lib.libraries.find((l) => l.id === sheet?.id) ?? null : null);
 
@@ -74,20 +77,6 @@
   </div>
 {/snippet}
 
-{#snippet modes(/** @type {import('../../lib/library.svelte.js').Library} */ library)}
-  <div class="cq-setrow cq-setrow--stack" data-unwired="ph-first-release">
-    <span class="cq-setrow__label">What it does with the files</span>
-    <div class="cq-choices" role="radiogroup" aria-label="What {library.name} does with the files">
-      {#each MODES as [id, title, note] (id)}
-        <button type="button" role="radio" aria-checked={library.mode === id ? 'true' : 'false'} class="cq-choice {library.mode === id ? 'is-on' : ''}" disabled
-          ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{title}</strong><span class="cq-hint">{note}</span></span></button
-        >
-      {/each}
-    </div>
-    <span class="cq-hint">Set when the library is added.</span>
-  </div>
-{/snippet}
-
 {#snippet playerRow(/** @type {import('../../lib/library.svelte.js').Library} */ library)}
   <div class="cq-setrow">
     <div class="cq-setrow__text">
@@ -111,17 +100,23 @@
     <div class="cq-card" style="gap: 8px;">
       <SettingRow type="group" label={library.name} accent={ACCENTS[i % ACCENTS.length]} />
       {@render flow(library)}
-      {@render modes(library)}
+      <SettingRow
+        type="choice"
+        label="What it does with the files"
+        value={MODE_SAYS[library.mode][0]}
+        note={MODE_SAYS[library.mode][1]}
+        marks="R"
+        onTap={() => (sheet = { kind: 'mode', id: library.id })}
+      />
       {#if library.mode === 'copy'}
-        <div style="display: contents;" data-unwired="ph-first-release">
-          <SettingRow
-            type="choice"
-            label="Copies go to"
-            value={library.set_by ? `${nameOf(library.set_by)} · ${library.copy_to}` : library.copy_to ?? ''}
-            note={library.set_by ? `Into the ${nameOf(library.set_by)} library, wherever it keeps its tidied files.` : 'Mounted into the container with write access. Never the library’s own folder.'}
-            marks="R"
-          />
-        </div>
+        <SettingRow
+          type="choice"
+          label="Copies go to"
+          value={library.set_by ? `${nameOf(library.set_by)} · ${library.copy_to}` : library.copy_to ?? ''}
+          note={library.set_by ? `Into the ${nameOf(library.set_by)} library, wherever it keeps its tidied files.` : 'Mounted into the container with write access. Never the library’s own folder.'}
+          marks="R"
+          onTap={() => (sheet = { kind: 'mode', id: library.id })}
+        />
       {/if}
       {#if library.set_by}
         <SettingRow
@@ -140,15 +135,14 @@
         {:else}
           <SettingRow type="readonly" label="Tracks with several artists" value={row.value} note={row.note} marks="N" />
         {/if}
-        <div style="display: contents;" data-unwired="ph-first-release">
-          <SettingRow
-            type="text"
-            label="Folder and file names"
-            value={library.template || TEMPLATE}
-            note={'Gives AAGSF/2009 - Galaxy Sleep/01 Star.mp3 inside ' + (library.mode === 'copy' ? library.copy_to : library.folder) + '. That folder itself is never removed.'}
-            marks="N"
-          />
-        </div>
+        <SettingRow
+          type="text"
+          label="Folder and file names"
+          value={library.template || TEMPLATE}
+          note={'Gives ' + example(library.template || TEMPLATE) + ' inside ' + (library.mode === 'copy' ? library.copy_to : library.folder) + '. That folder itself is never removed.'}
+          marks="N"
+          onTap={() => (sheet = { kind: 'names', id: library.id })}
+        />
         <SettingRow
           type="choice"
           label="ID3 version for MP3"
@@ -161,11 +155,18 @@
       <SettingRow type="readonly" label="Artwork" value="Embedded and saved as cover.jpg" marks="R" />
     </div>
   {/each}
-  <button type="button" class="cq-btn cq-btn--quiet" style="align-self: flex-start;" onclick={() => say('Add a library: a folder, what it does with the files, and the players that read it')} data-unwired="ph-first-release">Add a library</button>
+  <button type="button" class="cq-btn cq-btn--quiet" style="align-self: flex-start;" onclick={() => (adding = true)}>Add a library</button>
 </div>
 
 {#if open && sheet?.kind === 'several'}
   <SeveralSheet library={open} close={() => (sheet = null)} />
 {:else if open && sheet?.kind === 'id3'}
   <Id3Sheet library={open} close={() => (sheet = null)} />
+{:else if open && sheet?.kind === 'mode'}
+  <ModeSheet library={open} close={() => (sheet = null)} />
+{:else if open && sheet?.kind === 'names'}
+  <NamesSheet library={open} close={() => (sheet = null)} />
+{/if}
+{#if adding}
+  <AddLibrarySheet close={() => (adding = false)} />
 {/if}

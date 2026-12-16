@@ -8,10 +8,10 @@
   import CheckSheet from './shared/CheckSheet.svelte';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import { say } from '../lib/toast.svelte.js';
-  import { lib, latestCheck, progress, checkLibrary, when } from '../lib/library.svelte.js';
+  import { lib, current, latestCheck, progress, checkLibrary, when } from '../lib/library.svelte.js';
 
   const SHOWN = 3;
-  const library = $derived(lib.libraries[0] ?? null);
+  const library = $derived(current());
   const report = $derived(lib.report);
   const previous = $derived(lib.previous);
   const check = $derived(latestCheck());

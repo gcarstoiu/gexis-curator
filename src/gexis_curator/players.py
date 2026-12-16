@@ -9,15 +9,17 @@ George's review)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
 from . import profiles, several
 from .body import read_json
-from .library import Libraries
+from .library import MODES, SERVICE_KEY, Libraries
+from .matching import template_fault
 from .plugins import PluginService
-from .proposals import Proposals
+from .proposals import TEMPLATE, Proposals
 
 ID3 = ("2.4", "2.3")
 ID3_DEFAULT = "2.4"
@@ -173,11 +175,18 @@ class PlayerService:
             self.libraries.set_players(library["id"], players, favour)
         if id3 is not None:
             self.libraries.set_id3(library["id"], id3)
+        return self.rework(library)
+
+    def rework(self, library: dict[str, Any]) -> int:
+        """The albums not applied yet of this library, and of every library that writes
+        the way it does, take the forms and names they now get: no new requests."""
         reshaped = 0
         for other in self.libraries.all(counts=False):
-            if self.libraries.landing(other)["id"] == library["id"]:
+            landing = self.libraries.landing(other)
+            if landing["id"] == library["id"] or other["id"] == library["id"]:
                 forms, v23 = self.forms(other)
-                reshaped += self.proposals.reshape(other["id"], forms, v23)
+                template = landing.get("template") or TEMPLATE
+                reshaped += self.proposals.reshape(other["id"], forms, v23, template)
         return reshaped
 
 
@@ -226,6 +235,71 @@ async def set_id3(request: web.Request) -> web.Response:
     )
 
 
+def _busy(request: web.Request, library: dict[str, Any]) -> bool:
+    """A job of the library's is under way: its units read these settings as they run."""
+    return any(
+        j["library"] == str(library["id"]) and j["kind"] in ("match", "pick", "apply", "undo")
+        for j in request.app[SERVICE_KEY].jobs.runnable()
+    )
+
+
+async def set_template(request: web.Request) -> web.Response:
+    """A library's folder and file names (Phase 12); null for the default."""
+    service = request.app[PLAYERS_KEY]
+    body = await read_json(request, {"template": object})
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    if service.libraries.landing(library)["id"] != library["id"]:
+        return web.json_response({"error": "set by another library"}, status=409)
+    template = body["template"]
+    if template is not None:
+        if not isinstance(template, str):
+            return web.json_response({"error": "empty"}, status=422)
+        template = template.strip()
+        fault = template_fault(template)
+        if fault is not None:
+            return web.json_response({"error": fault}, status=422)
+    if _busy(request, library):
+        return web.json_response({"error": "busy"}, status=409)
+    service.libraries.set_template(library["id"], None if template == TEMPLATE else template)
+    reshaped = service.rework(library)
+    return web.json_response(
+        {"library": service.shown(_get(service, library)), "reshaped": reshaped}
+    )
+
+
+async def set_mode(request: web.Request) -> web.Response:
+    """What a library does with the files, and where copies go (Phase 12): checked as
+    when it was added (0004)."""
+    service = request.app[PLAYERS_KEY]
+    body = await read_json(request, {"mode": str, "copy_to": object})
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    mode, copy_to = body["mode"], body["copy_to"]
+    if mode not in MODES:
+        return web.json_response({"error": "mode"}, status=422)
+    if mode == "copy":
+        offered = {f["path"]: f for f in request.app[SERVICE_KEY].offered()}
+        if (
+            not isinstance(copy_to, str)
+            or copy_to not in offered
+            or copy_to == library["folder"]
+            or not offered[copy_to]["writable"]
+        ):
+            return web.json_response({"error": "copy_to"}, status=422)
+    else:
+        copy_to = None
+    if _busy(request, library):
+        return web.json_response({"error": "busy"}, status=409)
+    service.libraries.set_mode(library["id"], mode, Path(copy_to) if copy_to else None)
+    reshaped = service.rework(library)
+    return web.json_response(
+        {"library": service.shown(_get(service, library)), "reshaped": reshaped}
+    )
+
+
 def _get(service: PlayerService, library: dict[str, Any]) -> dict[str, Any]:
     again = service.libraries.get(library["id"])
     assert again is not None
@@ -234,5 +308,7 @@ def _get(service: PlayerService, library: dict[str, Any]) -> dict[str, Any]:
 
 def add_routes(app: web.Application) -> None:
     app.router.add_get("/api/players", list_players)
+    app.router.add_post(r"/api/libraries/{id:\d+}/template", set_template)
+    app.router.add_post(r"/api/libraries/{id:\d+}/mode", set_mode)
     app.router.add_post(r"/api/libraries/{id:\d+}/players", set_players)
     app.router.add_post(r"/api/libraries/{id:\d+}/id3", set_id3)

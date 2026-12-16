@@ -4,17 +4,21 @@
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { lib, latestCheck, progress, checkLibrary, changeCheck, describeLibrary, when } from '../lib/library.svelte.js';
+  import { lib, current, latestCheck, progress, checkLibrary, changeCheck, describeLibrary, when } from '../lib/library.svelte.js';
   import { match, matching } from '../lib/matching.svelte.js';
   import { writingJob } from '../lib/applying.svelte.js';
   import MatchSheet from './shared/MatchSheet.svelte';
   import CheckSheet from './shared/CheckSheet.svelte';
+  import AddLibrarySheet from './settings/AddLibrarySheet.svelte';
 
   // Nothing starts without saying first what it does (George, 16 December 2026).
-  let sheet = $state(/** @type {'' | 'match' | 'check'} */ (''));
+  /** When a library's last check finished, each tile its own (Phase 12). @param {number} id */
+  const checkedAt = (id) => lib.jobs.find((j) => j.library === String(id) && j.kind === 'scan' && j.state === 'finished')?.finished ?? null;
+
+  let sheet = $state(/** @type {'' | 'match' | 'check' | 'add'} */ (''));
 
   // The library and its check (Phase 4); matching's parts stay the design's, marked for Phase 5.
-  const library = $derived(lib.libraries[0] ?? null);
+  const library = $derived(current());
   const described = $derived(library ? describeLibrary(library) : null);
   const now = $derived(progress());
   const check = $derived(latestCheck());
@@ -133,13 +137,17 @@
         <span class="cq-li__title">{each.name}</span>
         <span class="cq-path cq-quiet">{each.folder}{each.copy_to ? ' → ' + each.copy_to : ''}</span>
         <span class="cq-tile__label">{d.mode[0].toUpperCase() + d.mode.slice(1)} · {each.player_names.join(', ')} · {each.counts.albums} albums</span>
-        {#if check?.finished && each.id === library?.id}
-          <span class="cq-chip cq-chip--ok" style="align-self: flex-start;">checked {when(check.finished).split(',')[0]}</span>
+        {#if checkedAt(each.id)}
+          <span class="cq-chip cq-chip--ok" style="align-self: flex-start;">checked {when(checkedAt(each.id) ?? '').split(',')[0]}</span>
         {:else}
           <span class="cq-chip" style="align-self: flex-start;">not checked yet</span>
         {/if}
       </button>
     {/each}
+    <button type="button" class="cq-tile" style="border-style: dashed; align-items: flex-start; justify-content: center;" onclick={() => (sheet = 'add')}>
+      <span class="cq-li__title">Add a library</span>
+      <span class="cq-hint">A folder, what it does with the files, and the players that read it.</span>
+    </button>
   </div>
 </div>
 
@@ -147,4 +155,6 @@
   <MatchSheet library={library.id} close={() => (sheet = '')} />
 {:else if sheet === 'check'}
   <CheckSheet go={checkNow} close={() => (sheet = '')} />
+{:else if sheet === 'add'}
+  <AddLibrarySheet close={() => (sheet = '')} />
 {/if}

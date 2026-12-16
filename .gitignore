@@ -34,3 +34,6 @@ build/
 
 # The screens
 node_modules/
+
+# Claude Code's working copies for background agents
+/.claude/worktrees/

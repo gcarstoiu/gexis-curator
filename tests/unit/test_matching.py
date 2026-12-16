@@ -251,6 +251,15 @@ def test_changes_are_worked_out_in_memory(tmp_path: Path) -> None:
     assert {"field": "mb_albumid", "from": None, "to": "rel-1"} in first["tags"]
     assert first["path"] == {"from": "In/01 tmp.mp3", "to": "AAGSF/2009 - Galaxy Sleep/01 Star.mp3"}
     assert not (tmp_path / "01 tmp.mp3").exists()  # nothing was written anywhere
+    # What the name is made from, so a new template renames it later (Phase 12).
+    names = first["names"]
+    assert (names["albumartist"], names["album"], names["year"], names["track"]) == (
+        "AAGSF",
+        "Galaxy Sleep",
+        2009,
+        1,
+    )
+    assert matching.path_for("%album%/%title%", names, ".mp3") == "Galaxy Sleep/Star.mp3"
 
 
 def _two_artists(tmp_path: Path) -> Any:
@@ -317,3 +326,23 @@ def test_several_artists_take_the_library_s_form(
     assert found["02.m4a"]["credit"]["now"] == {"artist": ["Tryad"], "albumartist": ["Tryad"]}
     # The album artist is one name: unchanged, so no change is proposed.
     assert not any(t["field"] == "albumartist" for c in found.values() for t in c["tags"])
+
+
+@pytest.mark.parametrize(
+    ("template", "fault"),
+    [
+        ("%albumartist%/%year% - %album%/%track% %title%", None),
+        ("%album%/%disc%-%track% %title%", None),
+        ("%title%", None),
+        ("", "empty"),
+        ("/%album%/%title%", "empty"),
+        ("%album%//%title%", "empty"),
+        ("%genre%/%title%", "unknown"),
+        ("%artist%/%album%/%title%", "split"),
+        ("%album%/%disc%/%track%", "split"),
+        ("%albumartist%/%album%", "clash"),
+    ],
+)
+def test_what_a_naming_template_may_use(template: str, fault: str | None) -> None:
+    """Phase 12: folders take album fields only, and the file name needs %track% or %title%."""
+    assert matching.template_fault(template) == fault
