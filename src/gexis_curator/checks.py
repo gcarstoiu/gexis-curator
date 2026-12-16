@@ -172,7 +172,14 @@ def split(albums: Sequence[Album]) -> list[Finding]:
         homes = groups.get(key, set()) if key is not None else set()
         if len(homes) > 1:
             others = sorted(homes - {_home(album["folder"])})
-            found.append({"album": album["folder"], "message": "also in " + ", ".join(others)})
+            found.append(
+                {
+                    "album": album["folder"],
+                    "message": "also in " + ", ".join(others),
+                    # Every folder it is in, for Put together (Phase 12).
+                    "folders": sorted(homes),
+                }
+            )
     return found
 
 

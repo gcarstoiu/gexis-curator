@@ -110,12 +110,17 @@
       tags: tagRows(changes),
       artNowNote: embedded ? 'embedded' : 'none embedded',
       artNow,
+      // Files set aside, or another folder's put with this one (Phase 12): moves only.
+      moves: chosen.aside ? 'aside' : chosen.together !== undefined && chosen.together !== null ? 'together' : '',
+      into: chosen.together ?? null,
       artSrc: chosen.cover_path
         ? chosen.cover_path.includes('/uploads/')
           ? `/api/uploads/${chosen.cover_path.slice(chosen.cover_path.lastIndexOf('/') + 1)}`
           : `/api/browse/image?${new URLSearchParams({ path: chosen.cover_path })}`
         : null,
-      artAfter: chosen.cover_path
+      artAfter: chosen.aside || (chosen.together !== undefined && chosen.together !== null)
+        ? 'The covers stay as they are: only files move.'
+        : chosen.cover_path
         ? `The cover you chose, ${chosen.cover_path.slice(chosen.cover_path.lastIndexOf('/') + 1)}, embedded in all ${total} files and saved as ${chosen.cover_path.toLowerCase().endsWith('.png') ? 'cover.png' : 'cover.jpg'}.`
         : chosen.cover
         ? `Front cover from the Cover Art Archive, embedded in all ${total} files and saved as cover.jpg.`
@@ -172,7 +177,7 @@
     await api(`/api/proposals/${curA.id}/unedit`, {});
     await Promise.all([loadProposals(), loadAlbums()]);
     view = 'list';
-    say(`The edit of ${title} is removed · it waits as it did before`);
+    say(`${title} is out of the preview · it waits as it did before`);
   }
   async function backToReview() {
     if (!curA) return;
@@ -277,7 +282,7 @@
       <div class="cq-pagehead">
         <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0;">
           <span class="cq-mono cq-quiet" style="font-size: 14px;"
-            >{how(curA)}</span
+            >{dr?.moves === 'aside' ? 'Set aside by you' : dr?.moves === 'together' ? `Put together by you, into /${dr.into}/` : how(curA)}</span
           >
           <h1 class="cq-h1" style="overflow-wrap: anywhere;">{curA.title}</h1>
           <p class="cq-sub" style="margin: 0;">{curA.artist}{dr ? ' · ' + dr.release : ''}</p>
@@ -359,7 +364,9 @@
       <p class="cq-hint">Before any file is written, the undo record keeps every tag it had, its cover and its name. Files are written to a copy and swapped in.</p>
       <div class="cq-actions">
         <button type="button" class="cq-btn cq-btn--primary" disabled={sending} onclick={() => (asking = 'one')}>Apply this album</button>
-        {#if curA.edited}
+        {#if dr?.moves}
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={takeBack}>Remove from the preview</button>
+        {:else if curA.edited}
           <button type="button" class="cq-btn cq-btn--ghost" onclick={() => curA && (editing = curA.folder)}>Edit again</button>
           <button type="button" class="cq-btn cq-btn--ghost" onclick={takeBack}>Remove the edit</button>
         {:else}

@@ -114,6 +114,7 @@ async def show_album(request: web.Request) -> web.Response:
     named = service.libraries.named(library["id"]).get(folder, {})
     cover, added = service.libraries.covers(library["id"]).get(folder, (None, None))
     found = service.proposals.find(library["id"], folder)
+    left = service.libraries.ignored(library["id"]).get(folder, set())
     keep = ("title", "artist", "albumartist", "album", "track", "disc", "year", "genre")
     return web.json_response(
         {
@@ -129,6 +130,8 @@ async def show_album(request: web.Request) -> web.Response:
                     "length": f["length"],
                     "images": f["images"],
                     "error": f["error"],
+                    # Left as it is (Phase 12): matching and editing skip it.
+                    "ignored": f["name"] in left,
                     "tags": {k: v for k, v in f["tags"].items() if k in keep},
                 }
                 for f in album["files"]

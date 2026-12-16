@@ -209,6 +209,17 @@ SCHEMA: list[list[str]] = [
         """UPDATE folders SET added = (SELECT MIN(read_at) FROM files
             WHERE files.library_id = folders.library_id AND files.folder = folders.folder)""",
     ],
+    # 17: Phase 12, files that can't be read and are left as they are, at the user's choice:
+    # no longer flagged, and skipped by matching and editing.
+    [
+        """CREATE TABLE ignored (
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            folder TEXT NOT NULL,
+            name TEXT NOT NULL,
+            created TEXT NOT NULL,
+            PRIMARY KEY (library_id, folder, name)
+        )""",
+    ],
 ]
 
 

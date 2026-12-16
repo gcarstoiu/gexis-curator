@@ -292,10 +292,51 @@ def _audio(folder: Path) -> list[dict[str, Any]]:
     ]
 
 
+def set_aside(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """Files that can't be read, moved into the library's hidden .set-aside folder, each
+    with its undo record first; the rest of the album stays where it is (Phase 12)."""
+    root = Path(params["root"])
+    here = root / subject
+    album = Album(subject, params, slots)
+    moved = 0
+    try:
+        for change in params["changes"]:
+            source, dest = here / change["file"], root / change["path"]["to"]
+            if not source.is_file():
+                raise Refused(f"{change['file']} is gone since it was chosen to be set aside.")
+            if os.path.lexists(dest):
+                raise Refused(f"{dest.name} is already in {dest.parent}. Nothing was moved.")
+            record = album.keep("move", source, dest, {})
+            _rename(album, record, source, dest)
+            moved += 1
+    except Exception as error:
+        results = undo_records(list(reversed(album.done)), album.images)
+        why = str(error) if isinstance(error, Refused) else f"{type(error).__name__}: {error}"
+        return {
+            "state": "failed",
+            "reason": f"{why} (what was moved was put back)",
+            "results": results,
+        }
+    return {
+        "state": "applied",
+        "from": subject,
+        "to": subject,
+        "cover": None,
+        "cover_note": "",
+        "written": 0,
+        "renamed": 0,
+        "moved": moved,
+        "files": _audio(here),
+        "names": sorted(os.listdir(here)),
+    }
+
+
 def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """An apply unit: write one album's chosen changes, in place or as a clean copy."""
     if params.get("gone"):
         return {"state": "refused", "reason": "The album is no longer in the preview."}
+    if params.get("aside"):
+        return set_aside(subject, params, slots)
     root, target = Path(params["root"]), Path(params["target"])
     copy = params["mode"] == "copy"
     here = root / subject
@@ -319,7 +360,8 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
             }
     elif params.get("cover"):
         cover, note = fetch_cover(params["release"], slots, params["user_agent"])
-    keep_cover = None if cover else _embedded(plan)
+    # Putting folders together only moves files: no cover is saved over the folder's own.
+    keep_cover = None if cover or params.get("moves_only") else _embedded(plan)
     album = Album(subject, params, slots)
     try:
         counts = _write(album, plan, cover, bool(params.get("id3v23")), copy)
@@ -575,11 +617,16 @@ def _undo_tags(
 
 
 def undo_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
-    """An undo unit: put one album back as its records say, and read it again."""
+    """An undo unit: put one album back as its records say, and read it again; and the
+    folder it was put together with, which keeps its own files (Phase 12)."""
     results = undo_records(params["records"], params["images"])
     out: dict[str, Any] = {"results": results}
     if params.get("root"):
         folder = Path(params["root"]) / subject
         out["files"] = _audio(folder) if folder.is_dir() else []
         out["names"] = sorted(os.listdir(folder)) if folder.is_dir() else []
+        if params.get("also") is not None:
+            other = Path(params["root"]) / params["also"]
+            out["also_files"] = _audio(other) if other.is_dir() else []
+            out["also_names"] = sorted(os.listdir(other)) if other.is_dir() else []
     return out

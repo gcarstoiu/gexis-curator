@@ -15,7 +15,7 @@ import { api } from './api.js';
  *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } ,
  *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, seconds_left: number | null }[],
  *   seconds_left?: number | null }} Job
- * @typedef {{ album: string, message: string, file?: string }} Finding
+ * @typedef {{ album: string, message: string, file?: string, folders?: string[] }} Finding
  * @typedef {{ section: string, title: string, about: string, source: string, findings: Finding[], error: string | null }} Section
  * @typedef {{ id: number, created: string, summary: Record<string, number>, sections: Section[],
  *   albums: Record<string, { title: string, artist: string, files: number, formats: string[] }> }} Report

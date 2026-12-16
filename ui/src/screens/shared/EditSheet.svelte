@@ -63,7 +63,7 @@
     /** @type {Record<string, Record<string, string>>} */
     const per = {};
     // A file that can't be read can't be edited: the album waits until it is set aside.
-    for (const f of data.files.filter((/** @type {any} */ x) => !x.error)) {
+    for (const f of data.files.filter((/** @type {any} */ x) => !x.error && !x.ignored)) {
       const tags = { ...f.tags, ...(proposed[f.name] ?? {}) };
       per[f.name] = Object.fromEntries(TRACK.map((k) => [k, text(tags[k])]));
       per[f.name]._album = text(tags.album);
@@ -123,7 +123,8 @@
     return pathFor(library?.template ?? TEMPLATE, fields, name.slice(name.lastIndexOf('.')).toLowerCase());
   });
   const matched = $derived(!!detail?.matched);
-  const unreadable = $derived((detail?.files ?? []).filter((f) => f.error).map((f) => f.name));
+  // Files left as they are don't count: the worker skips them.
+  const unreadable = $derived((detail?.files ?? []).filter((f) => f.error && !f.ignored).map((f) => f.name));
   const hasCover = $derived(!!detail && (!!detail.cover_file || detail.embedded > 0));
   const nowCover = $derived(detail && hasCover ? coverUrl(detail) : null);
 

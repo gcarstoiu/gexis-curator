@@ -18,7 +18,7 @@ import hashlib
 import os
 import re
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -71,11 +71,12 @@ def _now(path: Path, media: MediaFile, field: str) -> Any:
     return _none(getattr(media, field, None))
 
 
-def _audio(here: Path) -> list[str]:
+def _audio(here: Path, skip: Sequence[str] = ()) -> list[str]:
     return [
         name
         for name in sorted(os.listdir(here))
         if not name.startswith(".")
+        and name not in skip
         and Path(name).suffix.lower() in AUDIO
         and (here / name).is_file()
     ]
@@ -87,7 +88,7 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     album: dict[str, Any] = dict(params.get("album") or {})
     tracks: dict[str, dict[str, Any]] = dict(params.get("tracks") or {})
     base = {c["file"]: c for c in params.get("base") or []}
-    names = _audio(here)
+    names = _audio(here, params.get("skip", ()))
     gone = sorted(set(tracks) - set(names))
     if gone:
         return {"state": "refused", "reason": f"{gone[0]} is gone since the album was opened."}
@@ -174,6 +175,7 @@ def edit_hooks(service: MatchService) -> Hooks:
         landing = service.libraries.landing(library)
         return {
             **job["params"],
+            "skip": sorted(service.libraries.ignored(library["id"]).get(folder, set())),
             "root": library["folder"],
             "template": landing.get("template") or TEMPLATE,
             # The edit goes on top of what already waits in the preview for the album.
@@ -347,6 +349,139 @@ async def edit_albums(request: web.Request) -> web.Response:
     return web.json_response({"job": service.jobs.get(job)}, status=202)
 
 
+def _wait(
+    service: MatchService, library: dict[str, Any], folder: str, chosen: dict[str, Any]
+) -> None:
+    """An album waits in the preview with changes made here, not worked out by a worker:
+    what it waited with before is kept for Remove."""
+    found = service.proposals.find(library["id"], folder)
+    before = {"state": found["state"], "chosen": found["chosen"]} if found else None
+    detail = {**(found["detail"] if found else {}), "pre_edit": before}
+    candidates = found["candidates"] if found else []
+    service.proposals.keep(library["id"], folder, "edited", candidates, chosen, detail, None)
+
+
+def _free(service: MatchService, library: int, folders: list[str]) -> str | None:
+    """Why the albums can't take a change now: one is being looked up, edited or written,
+    or waits in the preview with changes this one would cross."""
+    for folder in folders:
+        found = service.proposals.find(library, folder)
+        if found and found["state"] in ("working", "editing", "applying"):
+            return "busy"
+        if found and found["state"] in IN_PREVIEW:
+            return "preview"
+    return None
+
+
+async def leave_file(request: web.Request) -> web.Response:
+    """Leave a file that can't be read as it is, and stop flagging it; or flag it again."""
+    service = request.app[MATCH_KEY]
+    body = await read_json(request, {"folder": str, "name": str, "ignore": bool})
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    album = service.libraries.album(library["id"], body["folder"])
+    known = {f["name"] for f in (album or {}).get("files", [])}
+    if body["ignore"] and body["name"] not in known:
+        return web.json_response({"error": "file"}, status=422)
+    service.libraries.ignore(library["id"], body["folder"], body["name"], body["ignore"])
+    return web.json_response({"ignored": body["ignore"]})
+
+
+ASIDE = ".set-aside"
+
+
+async def set_aside(request: web.Request) -> web.Response:
+    """Move a file that can't be read into the library's hidden .set-aside folder, once
+    the preview is applied; Put back returns it."""
+    service = request.app[MATCH_KEY]
+    body = await read_json(request, {"folder": str, "name": str})
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    if library["mode"] == "copy":
+        # A clean copy never moves its originals (0004); the file can only be left.
+        return web.json_response({"error": "copy"}, status=409)
+    folder, name = body["folder"], body["name"]
+    album = service.libraries.album(library["id"], folder)
+    files = {f["name"]: f for f in (album or {}).get("files", [])}
+    if name not in files or not files[name].get("error"):
+        return web.json_response({"error": "file"}, status=422)
+    why = _free(service, library["id"], [folder])
+    if why:
+        return web.json_response({"error": why}, status=409)
+    old = f"{folder}/{name}" if folder else name
+    new = f"{ASIDE}/{folder}/{name}" if folder else f"{ASIDE}/{name}"
+    change = {"file": name, "tags": [], "path": {"from": old, "to": new}}
+    _wait(
+        service,
+        library,
+        folder,
+        {"release": None, "changes": [change], "cover": None, "aside": [name]},
+    )
+    return web.json_response(
+        {"proposal": service.proposals.find(library["id"], folder)}, status=201
+    )
+
+
+def _numbered(name: str, taken: set[str]) -> str:
+    """The name, or with (2), (3) before its extension when another file has it."""
+    if name not in taken:
+        return name
+    stem, ext = os.path.splitext(name)
+    n = 2
+    while f"{stem} ({n}){ext}" in taken:
+        n += 1
+    return f"{stem} ({n}){ext}"
+
+
+async def put_together(request: web.Request) -> web.Response:
+    """One album split across folders, put into one of them once the preview is applied.
+    Each other folder's files wait in the preview to move there; Put back returns them."""
+    service = request.app[MATCH_KEY]
+    body = await read_json(request, {"folders": list, "into": str})
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    if library["mode"] == "copy":
+        # A clean copy never moves its originals (0004): matched to one release, the two
+        # parts already land in one folder of the copy.
+        return web.json_response({"error": "copy"}, status=409)
+    folders, into = body["folders"], body["into"]
+    names = [f for f in folders if isinstance(f, str)]
+    known = set(service.libraries.folders(library["id"]))
+    if (
+        len(names) != len(folders)
+        or len(set(names)) < 2
+        or into not in names
+        or any(f not in known for f in names)
+    ):
+        return web.json_response({"error": "folders"}, status=422)
+    why = _free(service, library["id"], names)
+    if why:
+        return web.json_response({"error": why}, status=409)
+    root = Path(library["folder"])
+    taken = set(os.listdir(root / into)) if (root / into).is_dir() else set()
+    for folder in dict.fromkeys(names):
+        if folder == into:
+            continue
+        changes = []
+        for name in _audio(root / folder):
+            new = _numbered(name, taken)
+            taken.add(new)
+            changes.append(
+                {
+                    "file": name,
+                    "tags": [],
+                    "path": {"from": f"{folder}/{name}", "to": f"{into}/{new}" if into else new},
+                }
+            )
+        if changes:
+            chosen = {"release": None, "changes": changes, "cover": None, "together": into}
+            _wait(service, library, folder, chosen)
+    return web.json_response({"into": into}, status=201)
+
+
 async def take_back(request: web.Request) -> web.Response:
     """Remove an edit from the preview: the album waits as it did before it."""
     service = request.app[MATCH_KEY]
@@ -414,5 +549,8 @@ UPLOADS_KEY = web.AppKey("uploads", Path)
 def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/libraries/{id:\d+}/edit", edit_albums)
     app.router.add_post(r"/api/proposals/{pid:\d+}/unedit", take_back)
+    app.router.add_post(r"/api/libraries/{id:\d+}/leave", leave_file)
+    app.router.add_post(r"/api/libraries/{id:\d+}/aside", set_aside)
+    app.router.add_post(r"/api/libraries/{id:\d+}/together", put_together)
     app.router.add_post("/api/uploads", upload_cover)
     app.router.add_get(r"/api/uploads/{name}", show_upload)
