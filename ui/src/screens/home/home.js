@@ -66,6 +66,16 @@ export function change(j) {
     const back = (o.undone ?? 0) + (o['partly undone'] ?? 0);
     return { title: `Put back ${albums(back)}`, meta: 'As they were before they were applied', write: true };
   }
+  if (j.kind === 'artists') {
+    const found = o.found ?? 0;
+    return { title: `Looked up ${count(j.units.total, 'artist')}`, meta: `${found} with a picture or biography, waiting in the preview · nothing written`, write: false };
+  }
+  if (j.kind === 'artist-files') {
+    const n = (o.written ?? 0) + (o.removed ?? 0);
+    return j.params?.action === 'remove'
+      ? { title: n === 1 ? 'Put back one artist’s files' : `Put back ${n} artists’ files`, meta: 'Removed what the curator wrote, where it was unchanged', write: true }
+      : { title: `Wrote pictures and biographies for ${count(n, 'artist')}`, meta: 'Into each artist’s own folder · each can be put back', write: true };
+  }
   if (j.kind === 'edit') {
     const fields = Object.keys(j.params?.album ?? {}).map((f) => FIELDS[f] ?? f);
     const what = [...fields, ...(j.params?.cover ? ['cover'] : []), ...(Object.keys(j.params?.tracks ?? {}).length ? ['tracks'] : [])];

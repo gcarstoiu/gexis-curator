@@ -13,13 +13,15 @@
   import { writingJob, size } from '../lib/applying.svelte.js';
   import MatchSheet from './shared/MatchSheet.svelte';
   import CheckSheet from './shared/CheckSheet.svelte';
+  import ArtistsSheet from './shared/ArtistsSheet.svelte';
+  import { artists, loadArtists } from '../lib/artists.svelte.js';
   import Report from './home/Report.svelte';
   import { count, since, change } from './home/home.js';
 
   /** @type {{ report?: boolean }} */
   let { report: atReport = false } = $props();
 
-  let sheet = $state(/** @type {'' | 'match' | 'check'} */ (''));
+  let sheet = $state(/** @type {'' | 'match' | 'check' | 'artists'} */ (''));
   /** Which checks of the report are open. @type {Record<string, boolean>} */
   let open = $state({});
 
@@ -49,6 +51,7 @@
       api('/api/undo'),
     ]);
     if (planned.status === 200) plan = planned.data;
+    loadArtists();
     /** @type {{ title: string, meta: string, page: 'settings' | 'plugins', action: string }[]} */
     const items = [];
     if (keys.status === 200 && !keys.data.acoustid?.set) {
@@ -153,6 +156,11 @@
     if (untagged) items.push({ n: untagged, title: untagged === 1 ? 'album without any tags' : 'albums without any tags', meta: 'Edit them, or match them if a release can be found.', action: 'Show', primary: false, go: () => show('untagged') });
     const split = sections.split?.findings ?? [];
     if (split.length) items.push({ n: split.length, title: split.length === 1 ? 'album split across folders' : 'albums split across folders', meta: split.slice(0, 2).map((f) => report?.albums[f.album]?.title ?? f.album).join(', '), action: 'Show', primary: false, go: () => show('split') });
+    // Artist pictures and biographies (Phase 15): found and waiting, or still to look up.
+    const found = artists.list.filter((a) => a.state === 'found' && a.folder).length;
+    if (found) items.push({ n: found, title: found === 1 ? 'artist’s picture and biography ready to write' : 'artists’ pictures and biographies ready to write', meta: 'Found and waiting in the preview, with their credits. Nothing is written until you apply.', action: 'Open the preview', primary: false, go: () => go('preview') });
+    const missing = artists.plan?.artists ?? 0;
+    if (missing) items.push({ n: missing, title: missing === 1 ? 'album artist without a picture or biography' : 'album artists without a picture or biography', meta: 'Looked up from your sources, in order, then waiting in the preview.', action: 'Find them', primary: false, go: () => (sheet = 'artists') });
     const broken = sections.unreadable?.findings ?? [];
     if (broken.length) items.push({ n: broken.length, title: broken.length === 1 ? 'file that can’t be read' : 'files that can’t be read', meta: 'Set it aside, or leave it as it is.', action: 'Show', primary: false, go: () => show('unreadable') });
     return items;
@@ -303,4 +311,6 @@
   <MatchSheet library={library.id} close={() => (sheet = '')} />
 {:else if sheet === 'check'}
   <CheckSheet go={checkNow} close={() => (sheet = '')} />
+{:else if sheet === 'artists'}
+  <ArtistsSheet close={() => (sheet = '')} />
 {/if}

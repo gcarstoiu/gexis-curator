@@ -17,6 +17,8 @@
   import { match, region } from '../lib/matching.svelte.js';
   import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, status } from '../lib/albums.svelte.js';
   import { releaseFacts } from '../lib/tags.js';
+  import ArtistCard from './library/ArtistCard.svelte';
+  import { artists as artistInfo, loadArtists, pictureUrl } from '../lib/artists.svelte.js';
 
   /** @typedef {import('../lib/albums.svelte.js').Album} Album */
 
@@ -119,6 +121,12 @@
     years: (a) => (a.year ? `${Math.floor(a.year / 10) * 10}s` : 'No year'),
     folders: (a) => `${library?.folder ?? ''}${parent(a.folder) ? '/' + parent(a.folder) : ''}`,
   });
+  // The album artists' pictures and biographies, on the By artist view (Phase 15, 0044).
+  $effect(() => {
+    if (view === 'artists') untrack(loadArtists);
+  });
+  const byName = $derived(new Map(artistInfo.list.map((a) => [a.name.toLocaleLowerCase(), a])));
+  let artistOpen = $state(/** @type {string | null} */ (null));
   // The groups, cut to what shows before "Show more".
   const groups = $derived.by(() => {
     /** @type {{ head: string, items: Album[] }[]} */
@@ -332,7 +340,18 @@
         {#each groups as g (g.head)}
           <section class="lb-group" aria-label={g.head || 'Albums'}>
             {#if view !== 'albums'}
-              <div class="lb-ghead"><h3 class={view === 'folders' ? 'is-path' : ''}>{g.head}</h3><span>{count(g.total, 'album')}</span></div>
+              {@const who = view === 'artists' ? byName.get(g.head.toLocaleLowerCase()) : undefined}
+              {#if who}
+                {@const pic = pictureUrl(who)}
+                <div class="lb-ghead">
+                  <button type="button" class="ai-head" aria-expanded={artistOpen === g.head ? 'true' : 'false'} onclick={() => (artistOpen = artistOpen === g.head ? null : g.head)}
+                    >{#if pic}<img class="ai-pic" src={pic} alt="" />{/if}<h3>{g.head}</h3></button
+                  ><span>{count(g.total, 'album')}</span>
+                </div>
+                {#if artistOpen === g.head}<ArtistCard artist={who} />{/if}
+              {:else}
+                <div class="lb-ghead"><h3 class={view === 'folders' ? 'is-path' : ''}>{g.head}</h3><span>{count(g.total, 'album')}</span></div>
+              {/if}
             {/if}
             {#if layout === 'covers'}
               <div class="lb-grid">
