@@ -25,7 +25,7 @@
   const DOING = /** @type {Record<string, string>} */ ({ match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was' });
   const now = $derived(progress());
   const library = $derived(current());
-  const NAMES = /** @type {Record<string, string>} */ ({ scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up', edit: 'Edit', apply: 'Apply', undo: 'Undo' });
+  const NAMES = /** @type {Record<string, string>} */ ({ scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up', edit: 'Edit', artists: 'Artist look-up', 'artist-files': 'Artist files', apply: 'Apply', undo: 'Undo' });
   const name = (/** @type {import('../lib/library.svelte.js').Job} */ j) =>
     `${NAMES[j.kind] ?? j.kind} · ${library && String(library.id) === j.library ? library.name : 'library ' + j.library}`;
   // A check's report job is part of the check, a look-up part of the review, and an edit

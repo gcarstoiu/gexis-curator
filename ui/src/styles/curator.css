@@ -576,3 +576,24 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .so-acts { display: flex; align-items: center; gap: 4px; flex: none; }
 .so-move { min-width: 40px; padding: 0 10px; }
 @media (max-width: 640px) { .so-item { flex-wrap: wrap; } .so-what { flex-basis: calc(100% - 2.4em); } .so-acts { margin-left: auto; } }
+
+/* Artist pictures and biographies (ArtistInfo.dc.html, canvas version 101; decision 0044) */
+.ai-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 16px; align-items: start; }
+.ai-list { gap: 4px; padding: 10px; }
+.ai-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; padding: 8px; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ai-row.is-on { background: var(--fill-raised); }
+.ai-pic { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; background: var(--fill-raised); font-size: 11px; color: var(--ink-quiet); }
+.ai-pic.is-none { border: 1px dashed var(--line-strong); background: transparent; }
+.ai-ba { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.ai-ba > div { display: flex; flex-direction: column; gap: 8px; }
+.ai-big { width: 100%; max-width: 220px; aspect-ratio: 1 / 1; border-radius: 14px; object-fit: cover; }
+.ai-big.is-none { display: grid; place-items: center; border: 1px dashed var(--line-strong); color: var(--ink-quiet); font-size: 14px; text-align: center; padding: 10px; }
+.ai-bio { margin: 0; color: var(--ink-body); line-height: 1.5; }
+.ai-files { display: flex; flex-direction: column; gap: 4px; font: 13px var(--font-mono); color: var(--ink-body); }
+.ai-files span::before { content: "+ "; color: var(--accent-lms); }
+.ai-card { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 18px; align-items: start; margin: 4px 0 14px; }
+.ai-card .ai-big { max-width: 140px; border-radius: 50%; }
+.lb-ghead .ai-pic { width: 28px; height: 28px; }
+.lb-ghead button.ai-head { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+@media (max-width: 999px) { .ai-cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .ai-card { grid-template-columns: minmax(0, 1fr); } .ai-card .ai-big { max-width: 120px; } }

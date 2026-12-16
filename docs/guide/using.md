@@ -124,6 +124,22 @@ Untick an album to leave it out, or send it back to review to pick another relea
 
 **Apply** writes the ticked albums. Its sheet says how many albums and files are written. Each file is written as a copy first, then swapped in, and the undo record keeps what each file had. An album whose files changed since it was matched is not applied: match it again.
 
+## Artist pictures and biographies
+
+Home's to-do list says how many album artists have no picture or biography yet; **Find them** looks them up, after a sheet saying how many and from which sources. An artist is looked up when:
+- its albums carry its MusicBrainz artist;
+- they sit in one folder of its own, such as `Example Duo/`, holding no one else's albums;
+- a picture or `artist.nfo` is missing there.
+
+An artist spread over several folders is left out until its albums are in one, which matching and applying them does.
+
+Each picture and text comes from the first source in **Settings → Services and keys → Sources, in order** that has it (see [Services and keys](services.md)). What is found waits in the **preview**, under **Artists**, with its source and licence. Applying it writes into the artist's folder:
+- `folder.jpg` and `artist.jpg`, the same picture: Jellyfin and Plex look for the first, Lyrion and Gexis Player for the second;
+- `fanart.jpg`, a background, when one was found;
+- `artist.nfo`, with the biography and its credits, read by Jellyfin and Lyrion's Music & Artist Information plugin.
+
+A file already there is never replaced. On the Library page's **By artist** view, an artist's name opens its picture, facts, biography and credits, and **Put back** removes what the curator wrote, each file only while it is unchanged. Gexis Player shows its own picture sources first, so a picture written here shows there only for artists they lack.
+
 ## Put back
 
 On **Jobs**, each apply job has a report: the albums written, those not applied and why, and the covers saved.

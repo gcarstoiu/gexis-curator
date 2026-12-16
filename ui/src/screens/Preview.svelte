@@ -12,6 +12,7 @@
   import { current } from '../lib/library.svelte.js';
   import { loadAlbums } from '../lib/albums.svelte.js';
   import EditSheet from './shared/EditSheet.svelte';
+  import ArtistsPart from './preview/ArtistsPart.svelte';
 
   // The albums matching chose, or the user picked, with every change they propose (Phase 5).
   // Nothing is written until applied (Phase 6): an apply job in the library's queue, each
@@ -289,6 +290,9 @@
       {/if}
     </div>
   {/if}
+
+  <!-- Artists waiting to be written (Phase 15, decision 0044). -->
+  {#if isList}<ArtistsPart />{/if}
 
   {#if !isList && curA}
     <div class="cq-stack">
