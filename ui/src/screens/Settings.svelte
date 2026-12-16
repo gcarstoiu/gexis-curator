@@ -10,6 +10,7 @@
   import Libraries from './settings/Libraries.svelte';
   import KeySheet from './settings/KeySheet.svelte';
   import PasswordSheet from './settings/PasswordSheet.svelte';
+  import HomeSheet from './settings/HomeSheet.svelte';
   import ClearUndoSheet from './settings/ClearUndoSheet.svelte';
   import { undo, loadUndo, size } from '../lib/applying.svelte.js';
   import { TABS } from './settings/mock.js';
@@ -25,6 +26,19 @@
   let acoustid = $state({ set: false, end: null });
   let keySheet = $state(/** @type {'' | 'open' | 'connect'} */ (''));
   let passwordSheet = $state(false);
+  let homeSheet = $state(false);
+
+  /** @param {boolean} ask */
+  async function askAtHome(ask) {
+    if (!ask) {
+      homeSheet = true;
+      return;
+    }
+    const { status } = await api('/api/access/home', { ask: true });
+    if (status !== 200) return;
+    session.askAtHome = true;
+    say('The password is asked at home again');
+  }
 
   onMount(() => {
     api('/api/health').then(({ data }) => (version = data.version ?? ''));
@@ -93,6 +107,9 @@
   {#if passwordSheet}
     <PasswordSheet close={() => (passwordSheet = false)} />
   {/if}
+  {#if homeSheet}
+    <HomeSheet close={() => (homeSheet = false)} />
+  {/if}
 
   {#if clearSheet}
     <ClearUndoSheet close={() => (clearSheet = false)} />
@@ -111,7 +128,19 @@
     <div class="cq-card" style="gap: 0;">
       <SettingRow type="group" label="Access" accent="var(--group-system)" />
       <SettingRow type="action" label="Change the password" marks="R" onTap={() => (passwordSheet = true)} />
-      <SettingRow type="action" label="Log out" marks="R" onTap={logOut} />
+      <SettingRow
+        type="toggle"
+        label="Ask for the password at home"
+        value={session.askAtHome}
+        note={session.askAtHome ? 'Every device asks for it.' : 'Devices on your home network open the curator without it. Elsewhere, and through a reverse proxy, it is still asked.'}
+        marks="N"
+        onChange={askAtHome}
+      />
+      {#if session.home && !session.askAtHome}
+        <SettingRow type="readonly" label="This device" value="At home: let in without the password" marks="N" />
+      {:else}
+        <SettingRow type="action" label="Log out" marks="R" onTap={logOut} />
+      {/if}
       <SettingRow type="readonly" label="Forgotten the password" value="Remove /config/password on the server" marks="R" />
       <SettingRow type="readonly" label="Version" value={version} marks="N" />
     </div>

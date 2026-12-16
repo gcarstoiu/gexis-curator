@@ -38,6 +38,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0030](0030-a-plugin-catalogue.md) | 2026-12-16 | A plugin catalogue of the curator's own; George merges listings; plugins added by hand stay, no upload (Claude's call for George's review, under 0029) |
 | [0031](0031-discogs-and-notifications-prove-the-contract.md) | 2026-12-16 | Discogs and notifications (Apprise or Gotify, inside the curator's container) prove the plugin contract, in the first release |
 | [0032](0032-local-musicbrainz-mirror-now.md) | 2026-12-16 | A local MusicBrainz mirror before the first release (reverses 0008) |
+| [0033](0033-no-password-at-home.md) | 2026-12-16 | A setting to stop asking for the password at home (amends 0019; details Claude's calls for review) |
 
 ## Technical log (Claude)
 
@@ -104,4 +105,4 @@ One line per decision: date, what was decided, link to the pull request.
 | 2026-12-16 | A metadata source from a plugin folder is loaded by beets from that folder (`pluginpath`, the entry's module in `plugins`), its settings its beets configuration; every source at penalty 0; MusicBrainz asked first, others only for albums without a sure MusicBrainz match, their candidates merged by distance; each candidate names its source; the Cover Art Archive asked for MusicBrainz releases only; a pick asks every source and accepts a candidate's ID or any link | [#25](https://github.com/gcarstoiu/gexis-curator/pull/25) |
 | 2026-12-16 | Notifiers run on a worker of their own outside the job queue (`Scheduler.call`), told when a check, match, apply or undo finishes and for a test message; the curator words the message; the last result kept per notifier (schema 14) | [#25](https://github.com/gcarstoiu/gexis-curator/pull/25) |
 | 2026-12-16 | Downloads and the catalogue's index are read to their end in pieces; errors kept for the screens leave out exception names | [#25](https://github.com/gcarstoiu/gexis-curator/pull/25) |
-
+| 2026-12-16 | The curator's own settings in a `settings` table (schema 15), JSON by key; at home means a request straight from a private address with no proxy header (decision 0033) | (Phase 11) |

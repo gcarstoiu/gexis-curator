@@ -233,3 +233,84 @@ async def test_changing_needs_a_login(client: Client) -> None:
     await set_password(client)
     client.session.cookie_jar.clear()
     assert (await change(client, GOOD, "a brand new long passphrase")).status == 401
+
+
+# At home without the password (decision 0033). The test client connects from 127.0.0.1,
+# which is home.
+
+
+async def test_the_password_is_asked_at_home_unless_turned_off(client: Client) -> None:
+    await set_password(client)
+    shown = await (await client.get("/api/session")).json()
+    assert shown == {"state": "in", "home": False, "askAtHome": True}
+    await client.post("/api/logout")
+    assert await state(client) == "login"
+    assert (await client.get("/api/libraries")).status == 401
+
+
+async def test_stopping_asking_needs_the_password_and_asking_again_doesn_t(
+    client: Client,
+) -> None:
+    await set_password(client)
+    wrong = await client.post("/api/access/home", json={"ask": False, "password": "not it at all"})
+    assert (wrong.status, await wrong.json()) == (403, {"error": "wrong"})
+    missing = await client.post("/api/access/home", json={"ask": False})
+    assert missing.status == 403
+    right = await client.post("/api/access/home", json={"ask": False, "password": GOOD})
+    assert (right.status, await right.json()) == (200, {"askAtHome": False})
+    await client.post("/api/logout")
+    # Logged out, but at home: let in, with nothing to log out of.
+    shown = await (await client.get("/api/session")).json()
+    assert shown == {"state": "in", "home": True, "askAtHome": False}
+    assert (await client.get("/api/libraries")).status == 200
+    # Through a reverse proxy, never: it makes every visitor look local.
+    for header in ("X-Forwarded-For", "Forwarded", "X-Real-IP", "Via"):
+        proxied = {header: "203.0.113.9"}
+        assert (await client.get("/api/libraries", headers=proxied)).status == 401, header
+        shown = await (await client.get("/api/session", headers=proxied)).json()
+        assert shown["state"] == "login", header
+    # Asking again takes effect at once, with no password.
+    again = await client.post("/api/access/home", json={"ask": True})
+    assert again.status == 200
+    assert await state(client) == "login"
+    assert (await client.get("/api/libraries")).status == 401
+
+
+async def test_the_setting_needs_a_login(client: Client) -> None:
+    await set_password(client)
+    await client.post("/api/logout")
+    response = await client.post("/api/access/home", json={"ask": False, "password": GOOD})
+    assert response.status == 401
+
+
+async def test_first_start_is_never_skipped(client: Client) -> None:
+    client.app[ACCESS_KEY].settings.put("access.ask_at_home", False)  # type: ignore[union-attr]
+    assert await state(client) == "setup"
+    assert (await client.get("/api/libraries")).status == 401
+
+
+@pytest.mark.parametrize(
+    ("remote", "home"),
+    [
+        ("192.168.178.20", True),
+        ("10.1.2.3", True),
+        ("172.20.0.5", True),
+        ("127.0.0.1", True),
+        ("::1", True),
+        ("fd12:3456::1", True),
+        ("fe80::1", True),
+        ("::ffff:192.168.1.2", True),
+        ("172.32.0.1", False),
+        ("100.64.1.1", False),
+        ("8.8.8.8", False),
+        ("2001:db8::1", False),
+        ("not an address", False),
+    ],
+)
+def test_what_counts_as_home(remote: str, home: bool) -> None:
+    from aiohttp.test_utils import make_mocked_request
+
+    from gexis_curator.access import at_home
+
+    request = make_mocked_request("GET", "/api/session").clone(remote=remote)
+    assert at_home(request) is home

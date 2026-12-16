@@ -3,5 +3,6 @@
 
 /** @typedef {'loading' | 'setup' | 'login' | 'in'} SessionState */
 
-/** @type {{ state: SessionState, wait: number }} */
-export const session = $state({ state: 'loading', wait: 0 });
+// home: let in at home without a login (decision 0033); askAtHome: the setting.
+/** @type {{ state: SessionState, wait: number, home: boolean, askAtHome: boolean }} */
+export const session = $state({ state: 'loading', wait: 0, home: false, askAtHome: true });

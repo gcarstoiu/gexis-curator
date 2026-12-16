@@ -48,6 +48,7 @@ from .outside import CLIENT_KEY, new_client
 from .players import PLAYERS_KEY, PlayerService
 from .plugins import PLUGINS_KEY, PluginService, PluginStore
 from .proposals import MATCH_KEY, MatchService, Proposals, match_hooks, pick_hooks
+from .settings import Settings
 from .slots import SlotServer
 from .undo import UndoStore
 
@@ -152,6 +153,7 @@ def create_app(
         PasswordFile(config.config_dir / "password", cost or Scrypt()),
         Sessions(conn),
         breach_check or ask_pwned_passwords,
+        Settings(conn),
     )
     app[KEYS_KEY] = KeyService(Keys(conn), config.acoustid_app_key, acoustid_api)
     app[LIMITER_KEY] = Limiter(intervals)
