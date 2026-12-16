@@ -31,7 +31,7 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull r
 3. Edit: hand edits as preview entries (`edited`), covers from the folders or uploaded, Edit together, the preview's Edit again and Remove the edit, and the health report's buttons (pull request #42, merged);
 4. Put together, and files that can't be read: set aside into `.set-aside`, or left as they are and skipped by matching and editing (pull request #43).
 
-What George checks for Phase 12 is in each pull request's How to check, and his review of Claude's calls 1 to 7 in [0040](docs/decisions/0040-edit-in-the-browser-now.md). A release candidate carrying Phase 12 comes once he has looked at it.
+**Phase 12 is complete** (16 December 2026). George reviewed Claude's calls in [0040](docs/decisions/0040-edit-in-the-browser-now.md) the same day: he named the page Library (pull request #44) and agreed with the rest. His look at it in use comes with the next release candidate, on Unraid.
 
 **Phase 13 (`ph-first-release`)** started on 16 December 2026 as Phase 12, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
 

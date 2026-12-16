@@ -45,7 +45,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0037](0037-libraries-changed-through-sheets.md) | 2026-12-16 | Libraries are added, changed and switched through sheets; the preview reworked without lookups; Put back follows how each album was written |
 | [0038](0038-unraid-template-icon-and-candidate.md) | 2026-12-16 | An Unraid template from simple.folders, the curator's icon (option A), and a public release candidate before 0.1.0 |
 | [0039](0039-acoustid-one-entry.md) | 2026-12-16 | AcoustID is one entry in Settings; its sheet asks how to give the key |
-| [0040](0040-edit-in-the-browser-now.md) | 2026-12-16 | Editing in the browser (S3), a Library page and a folder explorer, before the first release as Phase 12; the page named Library by George; a library can be any folder inside a mount; edits rename only when a naming field changes (Claude's calls for George's review, under 0029) |
+| [0040](0040-edit-in-the-browser-now.md) | 2026-12-16 | Editing in the browser (S3), a Library page and a folder explorer, before the first release as Phase 12; the page named Library by George; a library can be any folder inside a mount; edits rename only when a naming field changes (Claude's calls, agreed by George the same day) |
 
 ## Technical log (Claude)
 
