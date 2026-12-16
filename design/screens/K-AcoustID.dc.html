@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AcoustID: one entry, then the choice</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}.k-sheet{position:static;transform:none;margin:0;max-width:560px;max-height:none}</style>
+</helmet>
+<div class="cq-app cq-page" style="font-family: var(--font-ui); color: var(--ink);">
+  <p class="cq-mockhint" style="margin: 0;">George, 16 December 2026: AcoustID is one entry in Settings → Services and keys; the sheet then asks how to give the key, as first start's AcoustID step does. Nothing starts until a way is picked and its button pressed. Press the choices. The key's ending is mock.</p>
+  <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Settings → Services and keys</x-import>
+  <div class="cq-card" style="gap: 8px; max-width: 900px;">
+    <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="AcoustID" value="•••• •••• 3f2a" note="Connected. AcoustID needs your own key for fingerprint lookups from 1 January 2027." marks="N"></x-import>
+    <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="MusicBrainz server" value="The public MusicBrainz" note="No key needed. At most one request every 2 seconds; sends as gexis-curator." marks="N"></x-import>
+  </div>
+  <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">The sheet</x-import>
+  <div class="cq-modal k-sheet" role="dialog" aria-labelledby="k-ac">
+    <div class="cq-stack" style="gap: 14px;">
+      <h2 id="k-ac" class="cq-h2">AcoustID</h2>
+      <p class="cq-sub" style="margin: 0;">AcoustID recognises files whose tags are wrong or missing. From 1 January 2027 it needs your own key. Now: <span class="cq-ok">connected · •••• 3f2a</span></p>
+      <span class="cq-label">How to give the key</span>
+      <div class="cq-stack" role="radiogroup" style="gap: 10px;">
+        <button type="button" class="cq-choice {{ connectOn }}" onClick="{{ pickConnect }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Connect with AcoustID</strong><span class="cq-hint">Opens acoustid.org to approve. The key arrives by itself.</span></span></button>
+        <button type="button" class="cq-choice {{ pasteOn }}" onClick="{{ pickPaste }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Paste a key</strong><span class="cq-hint">Copy it from acoustid.org after signing in.</span></span></button>
+      </div>
+      <sc-if value="{{ isConnect }}" hint-placeholder-val="{{ true }}">
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Open acoustid.org to approve</button></div>
+      </sc-if>
+      <sc-if value="{{ isPaste }}" hint-placeholder-val="{{ false }}">
+        <label class="cq-field"><span class="cq-label">Key</span><input class="cq-input" placeholder="from acoustid.org, after signing in"></label>
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Save the key</button></div>
+      </sc-if>
+      <div class="cq-row" style="justify-content: space-between;"><button type="button" class="cq-btn cq-btn--ghost cq-warn">Remove the key</button><button type="button" class="cq-btn cq-btn--ghost">Close</button></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1000}}'>
+class Component extends DCLogic {
+  state = { way: 'connect' };
+  renderVals() {
+    const w = this.state.way;
+    return {
+      connectOn: w === 'connect' ? 'is-on' : '', pasteOn: w === 'paste' ? 'is-on' : '',
+      isConnect: w === 'connect', isPaste: w === 'paste',
+      pickConnect: () => this.setState({ way: 'connect' }), pickPaste: () => this.setState({ way: 'paste' }),
+    };
+  }
+}
+</script>
+</body>
+</html>

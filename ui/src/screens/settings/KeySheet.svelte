@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Ports the AcoustID key sheet of design/screens/Settings.dc.html (approved
-     15 December 2026). The design's dashed chips stood in for AcoustID's
-     answers; here the service asks AcoustID. -->
+     15 December 2026), reached from one Settings row since George asked for one
+     entry on 16 December 2026: the sheet then asks how to give the key, as first
+     start's AcoustID step does (K-AcoustID.dc.html, canvas version 75). -->
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { api } from '../../lib/api.js';
@@ -11,12 +12,11 @@
   /**
    * @type {{
    *   shown: import('../../lib/acoustid.svelte.js').Shown,
-   *   connect?: boolean,
    *   changed: (shown: import('../../lib/acoustid.svelte.js').Shown) => void,
    *   close: () => void
    * }}
    */
-  let { shown, connect = false, changed, close } = $props();
+  let { shown, changed, close } = $props();
 
   const LINK_MSG = { declined: DECLINED, expired: EXPIRED, unreachable: 'AcoustID couldn’t be reached. Try again in a minute.' };
   const PASTE_MSG = { unknown: UNKNOWN, unreachable: 'AcoustID couldn’t be reached, so the key isn’t saved. Try again in a minute.' };
@@ -30,17 +30,15 @@
   let pasted = $state('');
   let paste = $state(/** @type {'' | 'checking' | 'unknown' | 'unreachable'} */ (''));
   let askRemove = $state(false);
+  // How to give the key; nothing starts until its button is pressed.
+  let way = $state(/** @type {'connect' | 'paste'} */ ('connect'));
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
 
   const linkMsg = $derived(link.state === 'declined' || link.state === 'expired' || link.state === 'unreachable' ? LINK_MSG[link.state] : '');
   const pasteMsg = $derived(paste === 'unknown' || paste === 'unreachable' ? PASTE_MSG[paste] : '');
 
-  onMount(() => {
-    dialog?.focus();
-    // The design's "Connect with AcoustID instead of pasting a key" row opens the sheet already connecting.
-    if (connect) connecting.start();
-  });
+  onMount(() => dialog?.focus());
   onDestroy(() => connecting.pause());
 
   async function save() {
@@ -71,7 +69,7 @@
 <div class="cq-modal cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="ks-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between;">
-      <h2 id="ks-title" class="cq-h2">AcoustID user key</h2>
+      <h2 id="ks-title" class="cq-h2">AcoustID</h2>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
     <p class="cq-sub" style="margin: 0;">AcoustID recognises files whose tags are wrong or missing. From 1 January 2027 it needs your own key.</p>
@@ -79,40 +77,50 @@
       <div class="cq-li__main"><span class="cq-li__meta">Now</span><span class="cq-li__title {shown.set ? 'cq-ok' : 'cq-warn'}">{shown.set ? `Connected · •••• ${shown.end}` : 'No key'}</span></div>
     </div>
 
-    <span class="cq-label">Connect with AcoustID</span>
-    {#if link.state === 'waiting'}
-      <div class="cq-row">
-        {#if link.url}<a class="cq-btn cq-btn--primary" href={link.url} target="_blank" rel="noopener noreferrer">Open acoustid.org to approve</a>{/if}
-        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => connecting.cancel()}>Cancel</button>
-      </div>
-      {#if link.url}
-        <p class="cq-hint cq-row" style="gap: 8px; flex-wrap: nowrap;" role="status"><span class="cq-livedot" aria-hidden="true"></span>Waiting for your approval. The link works until {link.until}.</p>
-      {/if}
-    {:else}
-      <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onclick={() => { paste = ''; connecting.start(); }}>{linkMsg ? 'Connect again' : 'Connect with AcoustID'}</button></div>
-      <p class="cq-hint">Opens acoustid.org to approve. The key arrives by itself.</p>
-    {/if}
-    {#if linkMsg}<p class="cq-fielderr" role="alert">{linkMsg}</p>{/if}
+    <span class="cq-label">How to give the key</span>
+    <div class="cq-stack" role="radiogroup" aria-label="How to give the key" style="gap: 10px;">
+      <button type="button" role="radio" aria-checked={way === 'connect' ? 'true' : 'false'} class="cq-choice {way === 'connect' ? 'is-on' : ''}" onclick={() => (way = 'connect')}
+        ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Connect with AcoustID</strong><span class="cq-hint">Opens acoustid.org to approve. The key arrives by itself.</span></span></button
+      >
+      <button type="button" role="radio" aria-checked={way === 'paste' ? 'true' : 'false'} class="cq-choice {way === 'paste' ? 'is-on' : ''}" onclick={() => ((way = 'paste'), connecting.cancel())}
+        ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Paste a key</strong><span class="cq-hint">Copy it from acoustid.org after signing in.</span></span></button
+      >
+    </div>
 
-    <div class="cq-field">
-      <label class="cq-label" for="ks-key">Or paste a key</label>
-      <input
-        id="ks-key"
-        class="cq-input {paste === 'unknown' ? 'is-bad' : ''}"
-        type="text"
-        autocomplete="off"
-        spellcheck="false"
-        placeholder="from acoustid.org, after signing in"
-        aria-invalid={paste === 'unknown' ? 'true' : 'false'}
-        aria-describedby="ks-key-err"
-        bind:value={pasted}
-        onkeydown={(event) => event.key === 'Enter' && save()}
-      />
-      {#if pasteMsg}<p id="ks-key-err" class="cq-fielderr" role="alert">{pasteMsg}</p>{/if}
-    </div>
-    <div class="cq-row">
-      <button type="button" class="cq-btn cq-btn--quiet" disabled={paste === 'checking'} onclick={save}>{paste === 'checking' ? 'Checking with AcoustID…' : 'Save'}</button>
-    </div>
+    {#if way === 'connect'}
+      {#if link.state === 'waiting'}
+        <div class="cq-row">
+          {#if link.url}<a class="cq-btn cq-btn--primary" href={link.url} target="_blank" rel="noopener noreferrer">Open acoustid.org to approve</a>{/if}
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => connecting.cancel()}>Cancel</button>
+        </div>
+        {#if link.url}
+          <p class="cq-hint cq-row" style="gap: 8px; flex-wrap: nowrap;" role="status"><span class="cq-livedot" aria-hidden="true"></span>Waiting for your approval. The link works until {link.until}.</p>
+        {/if}
+      {:else}
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onclick={() => { paste = ''; connecting.start(); }}>{linkMsg ? 'Connect again' : 'Connect with AcoustID'}</button></div>
+      {/if}
+      {#if linkMsg}<p class="cq-fielderr" role="alert">{linkMsg}</p>{/if}
+    {:else}
+      <div class="cq-field">
+        <label class="cq-label" for="ks-key">Key</label>
+        <input
+          id="ks-key"
+          class="cq-input {paste === 'unknown' ? 'is-bad' : ''}"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="from acoustid.org, after signing in"
+          aria-invalid={paste === 'unknown' ? 'true' : 'false'}
+          aria-describedby="ks-key-err"
+          bind:value={pasted}
+          onkeydown={(event) => event.key === 'Enter' && save()}
+        />
+        {#if pasteMsg}<p id="ks-key-err" class="cq-fielderr" role="alert">{pasteMsg}</p>{/if}
+      </div>
+      <div class="cq-row">
+        <button type="button" class="cq-btn cq-btn--primary" disabled={paste === 'checking' || !pasted.trim()} onclick={save}>{paste === 'checking' ? 'Checking with AcoustID…' : 'Save the key'}</button>
+      </div>
+    {/if}
 
     {#if shown.set}
       {#if askRemove}
