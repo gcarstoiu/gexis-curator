@@ -8,7 +8,7 @@ The curator is one container with a web interface on port 8484. It needs:
 
 ## The image
 
-Each release is published on GitHub's container registry as `ghcr.io/gcarstoiu/gexis-curator:<version>`, for example `ghcr.io/gcarstoiu/gexis-curator:0.1.0`. The image is built for 64-bit x86 (`linux/amd64`).
+Each release is published on GitHub's container registry as `ghcr.io/gcarstoiu/gexis-curator:<version>`, for example `ghcr.io/gcarstoiu/gexis-curator:0.1.0`. The tag `latest` always points at the newest release; a version's own tag never changes. The image is built for 64-bit x86 (`linux/amd64`).
 
 ### Building it yourself
 

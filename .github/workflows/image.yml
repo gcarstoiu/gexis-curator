@@ -106,6 +106,15 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag "$loaded" "$target"
           docker push "$target"
+          # A release, not a candidate such as v0.1.0-rc.1, also moves latest, so a
+          # container that follows latest sees each new release.
+          case "$GITHUB_REF_NAME" in
+            *-*) ;;
+            *)
+              docker tag "$loaded" "ghcr.io/${GITHUB_REPOSITORY}:latest"
+              docker push "ghcr.io/${GITHUB_REPOSITORY}:latest"
+              ;;
+          esac
           echo "LOADED=$loaded" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
