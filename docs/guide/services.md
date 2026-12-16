@@ -37,7 +37,24 @@ Covers come from the Cover Art Archive, for MusicBrainz releases. No key is need
 
 fanart.tv has artist pictures: square portraits and wide backgrounds, found by each artist's MusicBrainz identity. It needs your own key, free with a fanart.tv account: paste it in **Settings → Services and keys → fanart.tv**. The curator asks fanart.tv whether it knows the key before saving it. The key is sent only to fanart.tv, and the settings show its last four characters.
 
-Without a key, artist pictures come from Wikimedia Commons alone.
+Without a key, the next source in **Sources, in order** is used.
+
+## TheAudioDB
+
+TheAudioDB has artist pictures, backgrounds and biographies, and album covers. The curator asks its newer API, which needs a paid key: its free test key is refused. Paste the key in **Settings → Services and keys → TheAudioDB**; it is checked with TheAudioDB before it is saved, and sent only to TheAudioDB. What it gives is credited to it, as its terms ask.
+
+## Sources, in order
+
+**Settings → Services and keys → Sources, in order** sets, for each kind of picture and text, which source comes first:
+
+| What | Sources, in the default order |
+|---|---|
+| Artist picture | fanart.tv, TheAudioDB, Wikimedia Commons |
+| Artist background | fanart.tv, TheAudioDB |
+| Biography | Wikipedia, TheAudioDB |
+| Album cover | Cover Art Archive, fanart.tv, TheAudioDB |
+
+Move a source up or down, or switch it off. The first source that has something is used; a source without its key is skipped. Wikimedia Commons, Wikipedia and the Cover Art Archive need no key.
 
 ## Discogs
 

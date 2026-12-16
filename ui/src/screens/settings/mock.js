@@ -15,3 +15,14 @@ export const SURE = [
   ['preview', 'Wait in the preview', 'Shown with every other change before anything is written. One action applies them all.', 'Chosen without asking, and written only when you apply the preview.'],
   ['apply', 'Apply when matching ends', 'Written without being shown first. A wrong release is written before anyone sees it; each album can still be put back from Jobs.', 'Written without a preview as soon as a match ends. Each album can be put back from Jobs.'],
 ];
+
+// The topics whose sources come in an order the user sets (K-SourceOrder.dc.html, canvas
+// version 103; decision 0044): id, title, where it goes.
+export const TOPICS = [
+  ['picture', 'Artist picture', 'Saved as folder.jpg and artist.jpg in the artist’s folder.'],
+  ['background', 'Artist background', 'Saved as fanart.jpg, for Jellyfin and Plex.'],
+  ['biography', 'Biography', 'Written into artist.nfo, for Jellyfin and Lyrion’s artist information.'],
+  ['cover', 'Album cover', 'Embedded and saved as cover.jpg when an album is applied.'],
+];
+/** @type {Record<string, string>} */
+export const SOURCE_NAMES = { fanart: 'fanart.tv', theaudiodb: 'TheAudioDB', commons: 'Wikimedia Commons', wikipedia: 'Wikipedia', caa: 'Cover Art Archive' };

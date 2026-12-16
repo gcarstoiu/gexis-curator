@@ -12,13 +12,14 @@
   import PasswordSheet from './settings/PasswordSheet.svelte';
   import HomeSheet from './settings/HomeSheet.svelte';
   import MirrorSheet from './settings/MirrorSheet.svelte';
-  import FanartSheet from './settings/FanartSheet.svelte';
+  import ServiceKeySheet from './settings/ServiceKeySheet.svelte';
+  import SourcesSheet from './settings/SourcesSheet.svelte';
   import ClearUndoSheet from './settings/ClearUndoSheet.svelte';
   import ThresholdSheet from './settings/ThresholdSheet.svelte';
   import SureSheet from './settings/SureSheet.svelte';
   import { settings as matching, loadSettings, distance, DEFAULT_THRESHOLD } from '../lib/matching.svelte.js';
   import { undo, loadUndo, size } from '../lib/applying.svelte.js';
-  import { TABS, SURE } from './settings/mock.js';
+  import { TABS, SURE, TOPICS, SOURCE_NAMES } from './settings/mock.js';
 
   let tab = $state('libraries');
   let clearSheet = $state(false);
@@ -28,9 +29,20 @@
   let version = $state('');
   /** @type {import('../lib/acoustid.svelte.js').Shown} */
   let acoustid = $state({ set: false, end: null });
-  // fanart.tv's key, the user's own (Phase 15).
+  // fanart.tv's and TheAudioDB's keys, the user's own, and each topic's sources in order
+  // (Phase 15, decision 0044).
   let fanart = $state(/** @type {{ set: boolean, end: string | null }} */ ({ set: false, end: null }));
-  let fanartSheet = $state(false);
+  let theaudiodb = $state(/** @type {{ set: boolean, end: string | null }} */ ({ set: false, end: null }));
+  let keySheet2 = $state(/** @type {'' | 'fanart' | 'theaudiodb'} */ (''));
+  let order = $state(/** @type {Record<string, { id: string, on: boolean }[]>} */ ({}));
+  let topicSheet = $state('');
+  const keyed = $derived({ fanart: fanart.set, theaudiodb: theaudiodb.set });
+  /** A topic's sources as the row says them: those on, with their key, in order. @param {string} topic */
+  const line = (topic) =>
+    (order[topic] ?? [])
+      .filter((s) => s.on && (!(s.id in keyed) || keyed[/** @type {'fanart' | 'theaudiodb'} */ (s.id)]))
+      .map((s) => SOURCE_NAMES[s.id])
+      .join(', then ') || 'None';
   let keySheet = $state(/** @type {'' | 'open'} */ (''));
   let passwordSheet = $state(false);
   let homeSheet = $state(false);
@@ -59,12 +71,16 @@
       if (status === 200) {
         acoustid = data.acoustid;
         fanart = data.fanart ?? fanart;
+        theaudiodb = data.theaudiodb ?? theaudiodb;
       }
     });
     api('/api/musicbrainz').then(({ status, data }) => {
       if (status === 200) mirror = data.mirror;
     });
     loadSettings();
+    api('/api/sources').then(({ status, data }) => {
+      if (status === 200) order = data.order;
+    });
   });
 
   async function logOut() {
@@ -137,11 +153,25 @@
         type="text"
         label="fanart.tv"
         value={fanart.set ? `•••• •••• ${fanart.end}` : 'None'}
-        note={fanart.set ? 'Artist pictures come from fanart.tv first, then Wikimedia Commons.' : 'Add a key for fanart.tv’s artist pictures. Without one, Wikimedia Commons alone.'}
+        note={fanart.set ? 'Artist pictures, backgrounds and album covers, in the order below.' : 'Add a key for fanart.tv’s pictures. Until then, the next source in Sources, in order, is used.'}
         marks="N"
-        onTap={() => (fanartSheet = true)}
+        onTap={() => (keySheet2 = 'fanart')}
+      />
+      <SettingRow
+        type="text"
+        label="TheAudioDB"
+        value={theaudiodb.set ? `•••• •••• ${theaudiodb.end}` : 'None'}
+        note={theaudiodb.set ? 'Artist pictures, backgrounds, biographies and album covers, in the order below.' : 'A paid key gives TheAudioDB’s pictures, backgrounds, biographies and covers.'}
+        marks="N"
+        onTap={() => (keySheet2 = 'theaudiodb')}
       />
       <SettingRow type="readonly" label="Cover Art Archive" value="No key needed" marks="R" />
+    </div>
+    <div class="cq-card" style="gap: 8px;">
+      <SettingRow type="group" label="Sources, in order" accent="var(--group-enrich)" />
+      {#each TOPICS as [id, label, note] (id)}
+        <SettingRow type="choice" {label} value={line(id)} {note} marks="N" onTap={() => (topicSheet = id)} />
+      {/each}
     </div>
   {/if}
 
@@ -158,8 +188,16 @@
   {#if sureSheet}
     <SureSheet close={() => (sureSheet = false)} />
   {/if}
-  {#if fanartSheet}
-    <FanartSheet shown={fanart} changed={(next) => (fanart = next)} close={() => (fanartSheet = false)} />
+  {#if keySheet2}
+    <ServiceKeySheet
+      service={keySheet2}
+      shown={keySheet2 === 'fanart' ? fanart : theaudiodb}
+      changed={(next) => (keySheet2 === 'fanart' ? (fanart = next) : (theaudiodb = next))}
+      close={() => (keySheet2 = '')}
+    />
+  {/if}
+  {#if topicSheet && order[topicSheet]}
+    <SourcesSheet topic={topicSheet} sources={order[topicSheet]} keys={keyed} changed={(next) => (order = next)} close={() => (topicSheet = '')} />
   {/if}
   {#if mirrorSheet}
     <MirrorSheet current={mirror} changed={(url) => (mirror = url)} close={() => (mirrorSheet = false)} />
