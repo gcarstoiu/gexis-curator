@@ -21,7 +21,6 @@
   $effect(() => {
     if (tab === 'undo') loadUndo();
   });
-  const sheet = () => say('Opens a sheet to change it · designed with the settings details');
   let version = $state('');
   /** @type {import('../lib/acoustid.svelte.js').Shown} */
   let acoustid = $state({ set: false, end: null });

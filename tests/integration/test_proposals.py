@@ -155,3 +155,23 @@ async def test_a_later_match_takes_only_what_changed_and_what_was_skipped(
     await idle(client)
     nothing_new = (await (await client.post("/api/libraries/1/match", json={})).json())["job"]
     assert sorted(u["subject"] for u in client.app[JOBS_KEY].results(nothing_new["id"])) == ["Busy"]
+
+
+async def test_a_match_says_what_it_will_do_first(client: Client) -> None:
+    """George, 16 December 2026: the plan before Match new music starts."""
+    plan = await (await client.get("/api/libraries/1/match/plan")).json()
+    assert plan["albums"] == 4 and plan["reasons"] == {
+        "new": 4,
+        "changed": 0,
+        "failed": 0,
+        "skipped": 0,
+    }
+    assert plan["sources"] == ["MusicBrainz"] and plan["mirror"] is False
+    # No match yet and no AcoustID user key: Finding 007's pace, 14.5 s an album.
+    assert (plan["seconds"], plan["basis"]) == (58, "measured")
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    plan = await (await client.get("/api/libraries/1/match/plan")).json()
+    # Busy failed on MusicBrainz's refusal; Hard waits for review and isn't asked again.
+    assert plan["albums"] == 1 and plan["reasons"]["failed"] == 1
+    assert plan["basis"] == "last" and plan["seconds"] is not None

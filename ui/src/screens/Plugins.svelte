@@ -4,6 +4,7 @@
      catalogue is read, installed from, updated and removed through the service (Phase 9,
      decision 0030). -->
 <script>
+  import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import { onMount } from 'svelte';
   import Toggle from '../lib/ds/Toggle.svelte';
   import { say } from '../lib/toast.svelte.js';
@@ -117,6 +118,7 @@
     say(before ? `${name} updated to ${data.plugin.version}` : `${name} installed, switched off · fill in its settings, then switch it on`);
   }
 
+  let removing = $state(/** @type {import('./plugins/types').Plugin | null} */ (null));
   /** @param {import('./plugins/types').Plugin} plugin */
   async function remove(plugin) {
     busy = [...busy, plugin.id];
@@ -182,7 +184,7 @@
       <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (sheet = p.id)}>Settings</button>
     {/if}
     {#if p.origin === 'catalogue'}
-      <button type="button" class="cq-btn cq-btn--ghost" disabled={busy.includes(p.id)} onclick={() => remove(p)}>Remove</button>
+      <button type="button" class="cq-btn cq-btn--ghost" disabled={busy.includes(p.id)} onclick={() => (removing = p)}>Remove</button>
     {/if}
     {#if p.update && !p.blocked}
       <button type="button" class="cq-btn cq-btn--quiet" disabled={busy.includes(p.id)} onclick={() => install(p.id, p.name)}>
@@ -293,3 +295,14 @@
     </div>
   {/if}
 </div>
+
+{#if removing}
+  <ConfirmSheet
+    title={`Remove ${removing.name}?`}
+    lines={['It stops being used from the next job. Its settings are kept for a reinstall.']}
+    confirm={`Remove ${removing.name}`}
+    danger
+    go={async () => { if (removing) await remove(removing); }}
+    close={() => (removing = null)}
+  />
+{/if}

@@ -41,6 +41,8 @@ from .plugins import PluginService
 
 # Decision 0007, confirmed in docs/SETTINGS.md.
 THRESHOLD = 0.04
+# Why a match takes an album, in the order a plan names them.
+REASONS = ("new", "changed", "failed", "skipped")
 # The naming template as the approved design shows it (Settings → Libraries).
 TEMPLATE = "%albumartist%/%year% - %album%/%track% %title%"
 IN_PREVIEW = ("sure", "picked")
@@ -318,24 +320,77 @@ class MatchService:
             "sources": [s for s in self.plugins.running("metadata_source") if not s["builtin"]],
         }
 
-    def matchable(self, library: dict[str, Any]) -> list[str]:
-        """What a match takes (Phase 8, M13): albums with no proposal yet, those a busy
-        service made fail, those skipped in review (asked again, as beets'
-        incremental_skip_later does), and those whose files changed since they were
-        matched or written. Albums being written are left alone."""
+    def reasons(self, library: dict[str, Any]) -> dict[str, str]:
+        """What a match takes (Phase 8, M13), and why: albums with no proposal yet (new),
+        those a busy service made fail (failed), those skipped in review (skipped, asked
+        again, as beets' incremental_skip_later does), and those whose files changed since
+        they were matched or written (changed). Albums being written are left alone."""
         # Only state and checksum are needed: the kept summaries, not every change.
         known = {p["folder"]: p for p in self.proposals.briefs(library["id"])}
         seen = self.libraries.signatures(library["id"])
-        out = []
+        out: dict[str, str] = {}
         for folder in self.libraries.folders(library["id"]):
             found = known.get(folder)
-            if found is None or found["state"] not in DONE or found["state"] == "skipped":
-                out.append(folder)
+            if found is None:
+                out[folder] = "new"
+            elif found["state"] == "skipped":
+                out[folder] = "skipped"
+            elif found["state"] not in DONE:
+                out[folder] = "failed"
             elif found["state"] in ("working", "applying"):
                 continue
             elif found["detail"].get("seen") not in (None, seen.get(folder)):
-                out.append(folder)
+                out[folder] = "changed"
         return out
+
+    def matchable(self, library: dict[str, Any]) -> list[str]:
+        return list(self.reasons(library))
+
+    def plan(self, library: dict[str, Any]) -> dict[str, Any]:
+        """What a match would do, said before it starts (George, 16 December 2026): how
+        many albums and why, which services, and roughly how long."""
+        reasons = self.reasons(library)
+        why = {r: sum(1 for v in reasons.values() if v == r) for r in REASONS}
+        on = {p.id: p for p in self.plugins.scan()[0] if self.plugins.on(p)}
+        params = self.params(library, "")
+        sources = ["MusicBrainz", *(s["name"] for s in params["sources"])]
+        # The pace: the library's last match, else Finding 007's measured pace against
+        # the public MusicBrainz (14 s of requests and 0.5 s of the curator's own work an
+        # album, and 2.7 s more for AcoustID's lookups); a mirror unmeasured gives none.
+        last = next(
+            (
+                j
+                for j in self.jobs.all()
+                if j["library"] == str(library["id"])
+                and j["kind"] == "match"
+                and j["state"] == "finished"
+                and j["started"]
+                and j["finished"]
+                and j["units"]["total"]
+            ),
+            None,
+        )
+        each: float | None
+        basis: str | None
+        if last is not None:
+            seconds = (
+                datetime.fromisoformat(last["finished"]) - datetime.fromisoformat(last["started"])
+            ).total_seconds()
+            each, basis = seconds / last["units"]["total"], "last"
+        elif params["musicbrainz"] is None:
+            each, basis = (17.2 if params["acoustid"] else 14.5), "measured"
+        else:
+            each, basis = None, None
+        return {
+            "albums": len(reasons),
+            "reasons": why,
+            "sources": sources,
+            "mirror": params["musicbrainz"] is not None,
+            "acoustid": params["acoustid"] is not None,
+            "covers": "caa" in on,
+            "seconds": round(each * len(reasons)) if each is not None else None,
+            "basis": basis,
+        }
 
 
 def match_hooks(service: MatchService) -> Hooks:
@@ -467,6 +522,14 @@ async def start_match(request: web.Request) -> web.Response:
     return web.json_response({"job": service.jobs.get(job)}, status=202)
 
 
+async def match_plan(request: web.Request) -> web.Response:
+    service = request.app[MATCH_KEY]
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    return web.json_response(service.plan(library))
+
+
 async def list_proposals(request: web.Request) -> web.Response:
     service = request.app[MATCH_KEY]
     library = service.libraries.get(int(request.match_info["id"]))
@@ -553,6 +616,7 @@ async def back_to_review(request: web.Request) -> web.Response:
 
 def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/libraries/{id:\d+}/match", start_match)
+    app.router.add_get(r"/api/libraries/{id:\d+}/match/plan", match_plan)
     app.router.add_get(r"/api/libraries/{id:\d+}/proposals", list_proposals)
     app.router.add_get(r"/api/proposals/{pid:\d+}", show_proposal)
     app.router.add_post(r"/api/proposals/{pid:\d+}/pick", pick_candidate)

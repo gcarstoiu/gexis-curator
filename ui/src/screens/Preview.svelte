@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Ports design/screens/Preview.dc.html. -->
 <script>
+  import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import { onMount, untrack } from 'svelte';
   import Artwork from '../lib/ds/Artwork.svelte';
   import { go } from '../lib/router.svelte.js';
@@ -117,6 +118,9 @@
     tab = 'tags';
   }
   let sending = $state(false);
+  // Writing asks first, saying what is written (George, 16 December 2026).
+  let asking = $state(/** @type {'' | 'all' | 'one'} */ (''));
+  const files = $derived(ticked.reduce((sum, a) => sum + (a.files ?? 0), 0));
   async function applyAll() {
     if (sending || n === 0) return;
     sending = true;
@@ -155,7 +159,7 @@
         </p>
       </div>
       {#if n > 0}
-        <button type="button" class="cq-btn cq-btn--primary" disabled={sending} onclick={applyAll}
+        <button type="button" class="cq-btn cq-btn--primary" disabled={sending} onclick={() => (asking = 'all')}
           >Apply {n}{n === 1 ? ' album' : ' albums'}</button
         >
       {/if}
@@ -319,9 +323,29 @@
 
       <p class="cq-hint">Before any file is written, the undo record keeps every tag it had, its cover and its name. Files are written to a copy and swapped in.</p>
       <div class="cq-actions">
-        <button type="button" class="cq-btn cq-btn--primary" disabled={sending} onclick={applyOne}>Apply this album</button>
+        <button type="button" class="cq-btn cq-btn--primary" disabled={sending} onclick={() => (asking = 'one')}>Apply this album</button>
         <button type="button" class="cq-btn cq-btn--ghost" onclick={backToReview}>Choose another release</button>
       </div>
     </div>
   {/if}
 </div>
+
+{#if asking === 'all'}
+  <ConfirmSheet
+    title={`Write ${n} ${n === 1 ? 'album' : 'albums'}?`}
+    lines={[`Their tags, covers and names change as the preview shows: ${files} ${files === 1 ? 'file' : 'files'}.`]}
+    note="The undo record keeps what each file had, so each album can be put back from Jobs."
+    confirm={`Write ${n} ${n === 1 ? 'album' : 'albums'}`}
+    go={applyAll}
+    close={() => (asking = '')}
+  />
+{:else if asking === 'one' && curA}
+  <ConfirmSheet
+    title={`Write ${curA.title}?`}
+    lines={['Its tags, cover and names change as shown here.']}
+    note="The undo record keeps what each file had, so it can be put back from Jobs."
+    confirm="Write this album"
+    go={applyOne}
+    close={() => (asking = '')}
+  />
+{/if}

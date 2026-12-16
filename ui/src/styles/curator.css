@@ -156,7 +156,11 @@
 .cq-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
 .cq-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; align-items: start; }
 .cq-tile { padding: 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); display: flex; flex-direction: column; gap: 6px; min-width: 0; text-align: left; }
-button.cq-tile { cursor: pointer; }
+button.cq-tile { cursor: pointer; position: relative; padding-right: 36px; }
+/* Every tile that opens something shows the same chevron (George, 16 December 2026). */
+button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px; width: 6px; height: 6px; border-left: 2px solid rgba(233,238,242,0.42); border-bottom: 2px solid rgba(233,238,242,0.42); transform: rotate(225deg); }
+.cq-choice:disabled { cursor: default; color: inherit; }
+.cq-choice:disabled:not(.is-on) { opacity: 0.55; }
 .cq-tile__num { font-family: var(--font-mono); font-size: 28px; font-weight: 600; letter-spacing: var(--track-tight); color: var(--ink); }
 .cq-tile__label { font-size: 15px; color: var(--ink-body); }
 .cq-bar { height: 10px; border-radius: var(--r-pill); background: var(--track); overflow: hidden; }
@@ -203,7 +207,7 @@ button.cq-tile { cursor: pointer; }
 
 @media (hover: hover) {
   .cq-navitem:hover, .cq-seg button:hover { background: var(--fill-raised); color: var(--ink); }
-  button.cq-tile:hover, .cq-choice:hover { background: var(--fill-raised); }
+  button.cq-tile:hover, .cq-choice:not(:disabled):hover { background: var(--fill-raised); }
 }
 @media (max-width: 999px) {
   .cq-frame { grid-template-columns: minmax(0, 1fr); }

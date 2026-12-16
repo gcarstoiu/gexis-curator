@@ -19,7 +19,6 @@
     ['inplace', 'Clean in place', 'Changes the files where they are, after a preview. The undo record keeps what each file had.'],
     ['copy', 'Build a clean copy', 'Leaves these files untouched and writes a tidied copy into another folder. Needs room for a second copy.'],
   ];
-  const later = () => say('Changing this comes later · for now it is set when the library is added');
 
   /** @type {{ kind: 'several' | 'id3', id: number } | null} */
   let sheet = $state(null);
@@ -80,11 +79,12 @@
     <span class="cq-setrow__label">What it does with the files</span>
     <div class="cq-choices" role="radiogroup" aria-label="What {library.name} does with the files">
       {#each MODES as [id, title, note] (id)}
-        <button type="button" role="radio" aria-checked={library.mode === id ? 'true' : 'false'} class="cq-choice {library.mode === id ? 'is-on' : ''}" onclick={() => library.mode !== id && later()}
+        <button type="button" role="radio" aria-checked={library.mode === id ? 'true' : 'false'} class="cq-choice {library.mode === id ? 'is-on' : ''}" disabled
           ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{title}</strong><span class="cq-hint">{note}</span></span></button
         >
       {/each}
     </div>
+    <span class="cq-hint">Set when the library is added.</span>
   </div>
 {/snippet}
 
@@ -120,7 +120,6 @@
             value={library.set_by ? `${nameOf(library.set_by)} · ${library.copy_to}` : library.copy_to ?? ''}
             note={library.set_by ? `Into the ${nameOf(library.set_by)} library, wherever it keeps its tidied files.` : 'Mounted into the container with write access. Never the library’s own folder.'}
             marks="R"
-            onTap={later}
           />
         </div>
       {/if}
@@ -148,7 +147,6 @@
             value={library.template || TEMPLATE}
             note={'Gives AAGSF/2009 - Galaxy Sleep/01 Star.mp3 inside ' + (library.mode === 'copy' ? library.copy_to : library.folder) + '. That folder itself is never removed.'}
             marks="N"
-            onTap={later}
           />
         </div>
         <SettingRow
