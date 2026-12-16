@@ -175,7 +175,7 @@ def test_the_report_names_albums_and_counts_the_tiles() -> None:
 
 def test_what_the_albums_page_shows_of_an_album() -> None:
     """Phase 12: year, genre, length, matched and covers, from readable files only."""
-    album = {
+    album: dict[str, Any] = {
         "folder": "A",
         "cover": None,
         "files": [

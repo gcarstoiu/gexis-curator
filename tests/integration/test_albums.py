@@ -108,8 +108,8 @@ async def test_one_album_with_its_tracks(client: Client) -> None:
 
 
 async def test_covers_from_the_folder_or_the_files(client: Client) -> None:
-    folder = await client.get("/api/libraries/1/album/cover", params={"folder": "Covered"})
-    assert (folder.status, await folder.read()) == (200, b"\xff\xd8 a cover file")
+    saved = await client.get("/api/libraries/1/album/cover", params={"folder": "Covered"})
+    assert (saved.status, await saved.read()) == (200, b"\xff\xd8 a cover file")
     embedded = await client.get("/api/libraries/1/album/cover", params={"folder": "Embedded"})
     assert embedded.status == 200
     assert (await embedded.read()).startswith(b"\x89PNG")
