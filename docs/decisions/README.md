@@ -48,6 +48,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0040](0040-edit-in-the-browser-now.md) | 2026-12-16 | Editing in the browser (S3), a Library page and a folder explorer, before the first release as Phase 12; the page named Library by George; a library can be any folder inside a mount; edits rename only when a naming field changes (Claude's calls, agreed by George the same day) |
 | [0041](0041-matching-settings.md) | 2026-12-16 | The threshold and what sure matches do are settings (wait in the preview, or apply when matching ends); the app's texts never cite development records (Claude's calls for George's review) |
 | [0042](0042-home-every-tag-and-sound.md) | 2026-12-16 | Health inside Home (option A); every tag shown and editable, but for the audio's properties, identifiers and loudness values (Claude's calls); S7, C1, C2 and C10 in the first release, as Phases 15 to 17; rc.6 once all are built |
+| [0043](0043-after-the-first-release-s6-c3-c7.md) | 2026-12-16 | After the first release: S6 consistent genres and C3 lyrics (Phases 19, 20), then C7 offline Discogs (Phase 21) |
 
 ## Technical log (Claude)
 
