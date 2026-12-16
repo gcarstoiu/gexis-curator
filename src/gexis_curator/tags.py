@@ -1,0 +1,203 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Every tag of an album's files, shown and edited (Phase 14, decision 0042).
+
+Fields go by mediafile's names, the tag layer beets itself uses. Everything the files carry
+is shown, and everything is editable except what 0042 keeps read-only (Claude's calls, for
+George's review):
+
+- the audio's own properties, which aren't tags;
+- MusicBrainz and AcoustID identifiers, changed by choosing a release, since a mistyped
+  one would point every player and later match at another release;
+- loudness values, measured from the audio;
+- tags other programs wrote under names mediafile doesn't know, kept as they are.
+"""
+
+from __future__ import annotations
+
+import datetime
+import os
+from pathlib import Path
+from typing import Any
+
+from mediafile import FileTypeError, MediaFile, UnreadableFileError
+
+# Editable for the whole album: one value on every file.
+EDIT_ALBUM = (
+    "album",
+    "albumartist",
+    "year",
+    "month",
+    "day",
+    "genre",
+    "original_year",
+    "original_month",
+    "original_day",
+    "label",
+    "catalognum",
+    "barcode",
+    "country",
+    "media",
+    "albumtype",
+    "albumstatus",
+    "language",
+    "script",
+    "albumdisambig",
+    "asin",
+    "comp",
+    "albumartist_sort",
+    "grouping",
+    "comments",
+    "copyright",
+    "url",
+)
+# Editable for each track.
+EDIT_TRACK = (
+    "title",
+    "artist",
+    "track",
+    "disc",
+    "artist_sort",
+    "tracktotal",
+    "disctotal",
+    "composer",
+    "composer_sort",
+    "lyricist",
+    "arranger",
+    "disctitle",
+    "subtitle",
+    "bpm",
+    "initial_key",
+    "mood",
+    "isrc",
+    "lyrics",
+)
+# The largest each number may be; none is negative.
+NUMBERS = {
+    "year": 9999,
+    "month": 12,
+    "day": 31,
+    "original_year": 9999,
+    "original_month": 12,
+    "original_day": 31,
+    "track": 9999,
+    "tracktotal": 9999,
+    "disc": 999,
+    "disctotal": 999,
+    "bpm": 999,
+}
+FLAGS = ("comp",)
+# Free text that may run long; other text is kept to a line's length.
+LONG = ("lyrics", "comments")
+LONGEST = 1000
+LONGEST_TEXT = 20000
+# Shown, not edited.
+IDENTIFIERS = (
+    "mb_albumid",
+    "mb_releasegroupid",
+    "mb_albumartistid",
+    "mb_trackid",
+    "mb_releasetrackid",
+    "mb_artistid",
+    "mb_workid",
+    "acoustid_id",
+)
+LOUDNESS = (
+    "rg_track_gain",
+    "rg_track_peak",
+    "rg_album_gain",
+    "rg_album_peak",
+    "r128_track_gain",
+    "r128_album_gain",
+)
+AUDIO = ("format", "length", "bitrate", "samplerate", "bitdepth", "channels")
+# Raw tags never listed among other programs' tags: pictures and binary frames.
+_BINARY = ("apic", "priv", "geob", "covr", "metadata_block_picture", "wm/picture", "coverart")
+
+
+def _known() -> set[str]:
+    """Every raw key mediafile reads, lower case: ID3 frames, Vorbis comments, MP4 atoms and
+    ASF attributes, and ID3's user text frames by their description."""
+    keys: set[str] = set()
+    for klass in MediaFile.__mro__:
+        for field in vars(klass).values():
+            for style in getattr(field, "_styles", ()):
+                key = str(getattr(style, "key", "") or "").lower()
+                description = getattr(style, "description", None)
+                if key:
+                    keys.add(key)
+                if key == "txxx" and description:
+                    keys.add(f"txxx:{description.lower()}")
+    return keys
+
+
+KNOWN = _known()
+
+
+def _plain(value: Any) -> Any:
+    """A tag's value as the page shows it, or None for one that is empty or binary."""
+    if value in (None, "", [], b""):
+        return None
+    if isinstance(value, bytes):
+        return None
+    if isinstance(value, datetime.date):
+        return value.isoformat()
+    if isinstance(value, list | tuple):
+        out = [str(v) for v in value if v not in (None, "")]
+        return out or None
+    if isinstance(value, bool | int | float | str):
+        return value
+    return str(value)
+
+
+def _other(media: MediaFile) -> dict[str, str]:
+    """Tags other programs wrote under names mediafile doesn't read."""
+    tags = getattr(media.mgfile, "tags", None)
+    if not tags:
+        return {}
+    out: dict[str, str] = {}
+    vorbis = hasattr(tags, "vendor")
+    for raw in list(tags.keys()):
+        key = str(raw)
+        low = key.lower()
+        head = low.split(":", 1)[0]
+        if low in KNOWN or head in _BINARY or head in ("comm", "uslt", "sylt"):
+            continue
+        try:
+            value = tags[raw]
+        except KeyError, ValueError:
+            continue
+        text = getattr(value, "text", value)
+        if isinstance(text, list):
+            text = "; ".join(str(v) for v in text if not isinstance(v, bytes))
+        if isinstance(text, bytes) or not str(text).strip():
+            continue
+        # Vorbis comment names don't mind case; mutagen lists them in lower case.
+        out[key.upper() if vorbis else key] = str(text)[:200]
+    return dict(sorted(out.items()))
+
+
+def read_file(path: Path) -> dict[str, Any]:
+    """One file's every tag, its audio and the tags other programs wrote."""
+    entry: dict[str, Any] = {"name": path.name}
+    try:
+        media = MediaFile(str(path))
+    except (FileTypeError, UnreadableFileError, OSError) as error:
+        entry["error"] = f"{type(error).__name__}: {error}"
+        return entry
+    fields = (*EDIT_ALBUM, *EDIT_TRACK, *IDENTIFIERS, *LOUDNESS)
+    shown = {f: _plain(getattr(media, f, None)) for f in fields}
+    # mediafile reads a missing number as 0.
+    shown.update({f: None for f in NUMBERS if shown.get(f) == 0})
+    entry["tags"] = {f: v for f, v in shown.items() if v is not None and v is not False}
+    audio = {f: _plain(getattr(media, f, None)) for f in AUDIO}
+    audio["size"] = path.stat().st_size
+    entry["audio"] = {f: v for f, v in audio.items() if v is not None}
+    entry["other"] = _other(media)
+    return entry
+
+
+def read_album(here: Path, names: list[str]) -> list[dict[str, Any]]:
+    """Every file of an album, read where it is now; a file gone since is left out."""
+    return [
+        read_file(here / n) for n in names if (here / n).is_file() and not os.path.islink(here / n)
+    ]

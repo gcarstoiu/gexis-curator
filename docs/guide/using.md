@@ -38,10 +38,21 @@ The **Library** page lists every album of the library shown, as the last check r
 
 **Edit**, on an album of the Library page or a finding of the health report, changes an album's tags by hand. It opens on what the files have, or on what already waits in the preview for them.
 
-- **The album:** its title, album artist, year and genre. With several albums edited together, a field they differ in shows Mixed and changes only once something is typed.
-- **Each track:** disc, number, title and artist. Three quick fills number the tracks in file order, take titles from the file names, or put the album artist on every track.
+- **The album:** its title, album artist, year and genre. A field its files differ in shows Mixed, and changes only once something is typed; the same goes for several albums edited together.
+- **Release:** label, catalogue number, barcode, release date, first release date, country, format, release type, status, language, script, disambiguation, ASIN, and whether it is part of a compilation. A date is typed as a year (2012), or with its month (2012-05) and day (2012-05-04). A month or day needs its year.
+- **More:** album artist for sorting, grouping, comments, copyright and web address, written on every track.
+- **Identifiers:** the MusicBrainz release, release group and album artist, with a link to the release. They aren't typed: they change by choosing a release, with Match again or a pasted link in Review.
+- **Each track:** disc, number, title and artist. Three quick fills number the tracks in file order, take titles from the file names, or put the album artist on every track. The arrow at the end of a track opens every other tag of it:
+  - artist for sorting, tracks on the disc, discs;
+  - composer and composer for sorting, lyricist, arranger;
+  - disc title, subtitle;
+  - BPM, key, mood, ISRC and lyrics.
+
+  Below them is what is shown but not edited: the audio (format, length, bitrate, sample rate, bit depth, channels, size), loudness values, the MusicBrainz recording, the AcoustID, and tags other programs wrote under names the curator doesn't know.
+
+The Library page shows an album's release beside its tracks: label, catalogue number, release date and country, first release, format, barcode, with a link to the release on MusicBrainz.
 - **The cover:** choose an image from the mounted folders, starting at the album's own, or upload one from this device. JPEG and PNG only. It is embedded in every file and saved as `cover.jpg` (or `cover.png`); the original stays where it is.
-- **Names:** an edit that changes the album, album artist, year, or a track's title, number, disc or artist renames the album's files by the library's folder and file names. The editor shows where the first file goes. A genre or a cover alone moves nothing. Without an album artist, the names take the album's most common track artist.
+- **Names:** an edit that changes a field the library's folder and file names are made from renames the album's files by them: by default the album, album artist, year, or a track's title or number. The editor shows where the first file goes. A label, a genre or a cover alone moves nothing. Without an album artist, the names take the album's most common track artist.
 
 Nothing is written by Edit. **Add to the preview** works the changes out from the files, and the album waits in the **preview**, marked "Edited by you". There it can be applied, edited again, or have its edit removed, after which it waits as it did before.
 
