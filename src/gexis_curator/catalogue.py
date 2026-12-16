@@ -258,6 +258,15 @@ class Catalogue:
             except Unreadable:
                 self.index = None
         self.plugins.about = self.about
+        self._switch_off_blocked()
+
+    def _switch_off_blocked(self) -> None:
+        """A blocked plugin's own switch goes off too, so that if the catalogue lifts the
+        block, the plugin stays off until the user switches it on."""
+        for plugin in self.plugins.scan()[0]:
+            if self.about(plugin)["blocked"] and self.plugins.store.enabled(plugin.id):
+                self.plugins.store.switch(plugin.id, False)
+                log.warning("catalogue: %s is blocked and was switched off", plugin.id)
 
     # The accepted copy and the last read, kept beside it.
 
@@ -332,6 +341,7 @@ class Catalogue:
             self.read_at = self.clock()
             self.error = None
             self._save_state()
+            self._switch_off_blocked()
 
     def stale(self, within: float) -> bool:
         if self.read_at is None or self.error is not None:

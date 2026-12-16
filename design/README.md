@@ -59,6 +59,7 @@ Changed since, as Claude's calls for George's review at Phase 3's end ([0029](..
 - `Settings.dc.html`: the sheet for changing the password, from Settings → Access.
 - `Health.dc.html`: the page built from the report, a card per check, with the states not checked yet and checking (Phase 4); its `stage` property shows the first check, or the page as approved, after an apply.
 - `Home.dc.html` and `App.dc.html`: a check of the library running and finished.
+- `Plugins.dc.html` (Phase 9, canvas versions 59 and 60, under [0030](../docs/decisions/0030-a-plugin-catalogue.md)): the catalogue as read, with Check again and a line when a copy is refused or can't be reached; each tile's author and source; the notice before a first install; Update and Remove only on plugins from the catalogue; withdrawn and blocked rows; plugins added by hand marked so. Its `tab` and `strip` properties open the catalogue with the mock-up strip of its states.
 - `.cq-app .cq-btn--primary` in `curator.css` gives primary buttons the dark text their style sets (merged with #12 on 15 December 2026). A reset rule had given them the page's light text on the light accent, about 1.5:1 contrast.
 
 ## Design system

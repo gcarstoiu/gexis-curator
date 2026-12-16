@@ -461,6 +461,17 @@ async def test_withdrawn_and_blocked(
     assert (await response.json())["reason"] == "Found to send more than it declares."
     plugins = client.app[catalogue.CATALOGUE_KEY].plugins
     assert plugins.running("report_check") == []
+    # Withdrawn instead of blocked: it stays off until the user switches it on.
+    served.pulled = {"withdrawn": "Its author no longer looks after it."}
+    served.publish()
+    await read(client)
+    row = await plugin(client) or {}
+    assert (row["blocked"], row["withdrawn"], row["enabled"]) == (
+        None,
+        "Its author no longer looks after it.",
+        False,
+    )
+    assert (await client.post("/api/plugins/short-tracks/switch", json={"on": True})).status == 200
     # A blocked plugin can still be removed.
     assert (await client.post("/api/plugins/short-tracks/remove", json={})).status == 200
 
