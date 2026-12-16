@@ -166,6 +166,7 @@ async def test_a_match_says_what_it_will_do_first(client: Client) -> None:
         "changed": 0,
         "failed": 0,
         "skipped": 0,
+        "again": 0,
     }
     assert plan["sources"] == ["MusicBrainz"] and plan["mirror"] is False
     # No match yet and no AcoustID user key: Finding 007's pace, 14.5 s an album.
@@ -176,3 +177,20 @@ async def test_a_match_says_what_it_will_do_first(client: Client) -> None:
     # Busy failed on MusicBrainz's refusal; Hard waits for review and isn't asked again.
     assert plan["albums"] == 1 and plan["reasons"]["failed"] == 1
     assert plan["basis"] == "last" and plan["seconds"] is not None
+
+
+async def test_albums_chosen_are_matched_again(client: Client) -> None:
+    """Phase 12: Match again on the Albums page takes exactly the albums chosen, says so
+    first, and leaves out any being looked up or written."""
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    chosen = {"folders": ["Sure", "Hard", "Nowhere"]}
+    plan = await (await client.post("/api/libraries/1/match/plan", json=chosen)).json()
+    assert (plan["albums"], plan["reasons"]["again"], plan["reasons"]["new"]) == (2, 2, 0)
+    job = (await (await client.post("/api/libraries/1/match", json=chosen)).json())["job"]
+    assert sorted(u["subject"] for u in client.app[JOBS_KEY].results(job["id"])) == ["Hard", "Sure"]
+    await idle(client)
+    nothing = await client.post("/api/libraries/1/match", json={"folders": ["Nowhere"]})
+    assert (nothing.status, await nothing.json()) == (409, {"error": "nothing"})
+    wrong = await client.post("/api/libraries/1/match/plan", json={"folders": [1]})
+    assert wrong.status == 422

@@ -21,6 +21,8 @@ export const match = $state({
   counts: {},
   /** @type {Record<number, any>} */
   details: {},
+  /** An album to open when Review or the preview opens next (from the Albums page). @type {number | null} */
+  focus: null,
 });
 
 // The list's mark when last loaded, and when: while a run goes on, the list is loaded
@@ -62,11 +64,14 @@ export function lastMatch() {
   return lib.jobs.find((j) => j.library === String(library.id) && j.kind === 'match' && j.state === 'finished') ?? null;
 }
 
-/** Match new music: albums without a proposal yet, and those a busy service left. */
-export async function matchNew() {
+/**
+ * Match new music: albums without a proposal yet, and those a busy service left; or the
+ * albums chosen on the Albums page, matched again. @param {string[] | null} [folders]
+ */
+export async function matchNew(folders = null) {
   const library = current();
   if (!library) return 0;
-  const { status } = await api(`/api/libraries/${library.id}/match`, {});
+  const { status } = await api(`/api/libraries/${library.id}/match`, folders ? { folders } : {});
   return status;
 }
 

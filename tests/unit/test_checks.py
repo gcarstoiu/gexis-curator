@@ -167,10 +167,46 @@ def test_the_report_names_albums_and_counts_the_tiles() -> None:
         "artwork",
         "unreadable",
     ]
-    assert result["albums"] == {
-        "loose": {"title": "loose", "artist": "", "files": 2, "formats": ["MP3"]}
-    }
+    named = {k: result["albums"]["loose"][k] for k in ("title", "artist", "files", "formats")}
+    assert list(result["albums"]) == ["loose"]
+    assert named == {"title": "loose", "artist": "", "files": 2, "formats": ["MP3"]}
     assert describe(albums[0])["title"] == "X"
+
+
+def test_what_the_albums_page_shows_of_an_album() -> None:
+    """Phase 12: year, genre, length, matched and covers, from readable files only."""
+    album = {
+        "folder": "A",
+        "cover": None,
+        "files": [
+            {
+                "name": "1.mp3",
+                "length": 61.4,
+                "images": 1,
+                "tags": {"album": "A", "year": 2001, "genre": "Folk", "mb_albumid": "x"},
+            },
+            {
+                "name": "2.mp3",
+                "length": 60.2,
+                "images": 0,
+                "tags": {"album": "A", "year": 2001, "mb_albumid": "x"},
+            },
+            {"name": "3.mp3", "length": None, "images": 0, "tags": {}, "error": "can't sync"},
+        ],
+    }
+    shown = describe(album)
+    assert {
+        k: shown[k] for k in ("year", "genre", "seconds", "matched", "embedded", "unreadable")
+    } == {
+        "year": 2001,
+        "genre": "Folk",
+        "seconds": 122,
+        "matched": True,
+        "embedded": 1,
+        "unreadable": 1,
+    }
+    album["files"][1]["tags"].pop("mb_albumid")
+    assert describe(album)["matched"] is False
 
 
 def test_a_failing_plugin_is_shown_and_others_still_run(tmp_path: Any) -> None:

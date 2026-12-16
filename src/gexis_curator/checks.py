@@ -297,9 +297,11 @@ def summary(albums: Sequence[Album], sections: Mapping[str, list[Finding]]) -> d
 
 
 def describe(album: Album) -> dict[str, Any]:
-    """How the report names an album: its most common title and artist, else its folder."""
+    """How the screens name an album: its most common title and artist, else its folder;
+    and what the Albums page shows and sorts by (Phase 12)."""
     files = _readable(album)
     formats = sorted({str(f.get("format") or "").upper() for f in files if f.get("format")})
+    year = _common(_tags(album, "year"))
     return {
         "title": _common(_tags(album, "album"))
         or PurePath(album["folder"]).name
@@ -308,6 +310,12 @@ def describe(album: Album) -> dict[str, Any]:
         "artist": _common(_tags(album, "albumartist")) or _common(_tags(album, "artist")) or "",
         "files": len(album["files"]),
         "formats": formats,
+        "year": int(year) if year else None,
+        "genre": _common(_tags(album, "genre")) or "",
+        "seconds": round(sum(float(f.get("length") or 0) for f in files)),
+        "matched": bool(files) and all(f["tags"].get("mb_albumid") for f in files),
+        "embedded": sum(1 for f in files if f.get("images")),
+        "unreadable": len(album["files"]) - len(files),
     }
 
 

@@ -354,10 +354,11 @@ class Libraries:
             " AND folder NOT IN (SELECT value FROM json_each(?))",
             (library, json.dumps(list(found))),
         )
+        now = _now()
         self.conn.executemany(
-            "INSERT INTO folders (library_id, folder, cover) VALUES (?, ?, ?)"
+            "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)"
             " ON CONFLICT (library_id, folder) DO UPDATE SET cover = excluded.cover",
-            [(library, folder, listing.cover) for folder, listing in found.items()],
+            [(library, folder, listing.cover, now) for folder, listing in found.items()],
         )
         self.conn.execute("COMMIT")
         return [
@@ -404,6 +405,10 @@ class Libraries:
         """An album moved (applied, or put back by undo): its old folder leaves the
         index, and its new one comes in as just read."""
         self.conn.execute("BEGIN")
+        # When the album first came in stays with it (the Albums page's Recently added).
+        first = self.conn.execute(
+            "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
+        ).fetchone()
         for old in {gone, folder}:
             self.conn.execute(
                 "DELETE FROM files WHERE library_id = ? AND folder = ?", (library, old)
@@ -412,8 +417,8 @@ class Libraries:
                 "DELETE FROM folders WHERE library_id = ? AND folder = ?", (library, old)
             )
         self.conn.execute(
-            "INSERT INTO folders (library_id, folder, cover) VALUES (?, ?, ?)",
-            (library, folder, cover),
+            "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)",
+            (library, folder, cover, first[0] if first and first[0] else _now()),
         )
         self.conn.execute("COMMIT")
         self.keep(library, folder, files)
@@ -507,7 +512,8 @@ class Libraries:
                 "SELECT folder, named FROM folders WHERE library_id = ?", (library,)
             )
         }
-        missing = [folder for folder, named in found.items() if named is None]
+        # Names kept before the Albums page (Phase 12) lack what it shows: worked out again.
+        missing = [f for f, named in found.items() if named is None or "matched" not in named]
         if missing:
             # Many at once (after a scan) are read in one pass of the index.
             albums = (
@@ -522,6 +528,15 @@ class Libraries:
             )
             found.update(fresh)
         return {folder: named for folder, named in found.items() if named is not None}
+
+    def covers(self, library: int) -> dict[str, tuple[str | None, str | None]]:
+        """Each album folder's cover file and when it first came in."""
+        return {
+            folder: (cover, added)
+            for folder, cover, added in self.conn.execute(
+                "SELECT folder, cover, added FROM folders WHERE library_id = ?", (library,)
+            )
+        }
 
     def folders(self, library: int) -> list[str]:
         """Every album folder the index holds, in order."""

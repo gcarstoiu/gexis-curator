@@ -16,9 +16,12 @@
   const FIRST = 20;
   const d3 = (/** @type {number} */ x) => x.toFixed(3);
 
-  let view = $state('list');
+  // An album opened from the Albums page shows first.
+  const focus = untrack(() => match.focus);
+  match.focus = null;
+  let view = $state(focus ? 'album' : 'list');
   /** @type {number | null} */
-  let sel = $state(null);
+  let sel = $state(focus);
   let tab = $state('tags');
   /** @type {number[]} */
   let off = $state([]);
