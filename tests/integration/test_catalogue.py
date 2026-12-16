@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -522,3 +523,33 @@ def test_dearmor_gives_what_gpg_gives(tmp_path: Path, keys: dict[str, tuple[str,
     ).stdout
     assert catalogue.dearmor(armoured) == binary
     assert catalogue.dearmor(catalogue.KEY.read_text()) != b""
+
+
+async def test_a_package_larger_than_one_read_is_installed_whole(
+    aiohttp_client: ClientMaker, config_dir: Path, release: tuple[Release, str]
+) -> None:
+    """A body arrives in pieces: a package of 2 MB must be read to its end, not to the
+    first piece (the notifier's package was refused so, 16 December 2026)."""
+    served, base = release
+    folder = plugin_folder(served.root, "0.1.0")
+    (folder / "data.bin").write_bytes(os.urandom(2 * 1024 * 1024))
+    archive = packages.pack(folder)
+    served.files["short-tracks-0.1.0.tar.gz"] = archive
+    served.versions.append(
+        {
+            "version": "0.1.0",
+            "url": base + "/packages/short-tracks-0.1.0.tar.gz",
+            "sha256": hashlib.sha256(archive).hexdigest(),
+            "size": len(archive),
+            "contract": 1,
+            "curator": "0.1.0",
+            "kinds": ["report_check"],
+            "hosts": [],
+        }
+    )
+    served.publish()
+    client = await start(aiohttp_client, config_dir, base)
+    await read(client)
+    response = await client.post("/api/catalogue/install", json={"id": "short-tracks"})
+    assert response.status == 200, await response.text()
+    assert (config_dir / "plugins" / "short-tracks" / "data.bin").stat().st_size == 2 * 1024 * 1024
