@@ -106,5 +106,12 @@ def fake_artist(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
             "author": "A",
             "licence": "CC0",
         }
-        return {"state": "found", "facts": {"name": "Band"}, "picture": picture, "given": given}
+        bio = {
+            "text": "Band are made up & <tested>.",
+            "source": "Wikipedia",
+            "page": "https://en.wikipedia.org/wiki/Band",
+            "licence": "CC BY-SA 4.0",
+        }
+        facts = {"name": "Band", "type": "Group", "begin": "2001"}
+        return {"state": "found", "facts": facts, "picture": picture, "bio": bio, "given": given}
     return {"state": "nothing", "facts": {"name": "Other"}, "given": given}

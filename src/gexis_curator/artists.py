@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import os
 import re
 import sqlite3
 from collections import defaultdict
@@ -351,6 +352,127 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
     return {"state": "found", **shown, **({"errors": errors} if errors else {})}
 
 
+def _new_file(target: Path, data: bytes) -> str | None:
+    """Write a file that doesn't exist yet, in one step, never replacing one; its checksum,
+    or None when a file is there already."""
+    from .writing import like_its_neighbours
+
+    if target.exists():
+        return None
+    temp = target.parent / f".{target.name}.curator-new"
+    temp.write_bytes(data)
+    try:
+        os.link(temp, target)
+    except FileExistsError:
+        return None
+    finally:
+        temp.unlink(missing_ok=True)
+    like_its_neighbours(target)
+    return hashlib.sha256(data).hexdigest()
+
+
+def artist_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """An artist-files unit: write an artist's files into its folder, or remove those the
+    curator wrote there, each only while it is still what was written."""
+    here = Path(params["root"]) / str(params["folder"])
+    if not here.is_dir():
+        return {"state": "refused", "reason": f"{params['folder']} isn't there any more."}
+    if params["action"] == "remove":
+        removed, kept = [], []
+        for file in params.get("written") or []:
+            path = here / file["name"]
+            try:
+                same = hashlib.sha256(path.read_bytes()).hexdigest() == file["sha256"]
+            except OSError:
+                continue
+            if same:
+                path.unlink()
+                removed.append(file["name"])
+            else:
+                kept.append(file["name"])
+        return {"state": "removed", "removed": removed, "kept": kept}
+    staging = Path(params["staging"])
+    plan: list[tuple[str, bytes]] = []
+    for name, staged in (
+        ("picture", params.get("picture")),
+        ("background", params.get("background")),
+    ):
+        if not staged:
+            continue
+        try:
+            data = (staging / staged).read_bytes()
+        except OSError:
+            return {
+                "state": "refused",
+                "reason": f"The {name} found is gone; look the artist up again.",
+            }
+        plan += [(f, data) for f in PICTURES] if name == "picture" else [(BACKGROUND, data)]
+    if params.get("nfo"):
+        plan.append((NFO, str(params["nfo"]).encode()))
+    written, skipped = [], []
+    for name, data in plan:
+        digest = _new_file(here / name, data)
+        if digest:
+            written.append({"name": name, "sha256": digest})
+        else:
+            skipped.append(name)
+    return {"state": "written", "written": written, "skipped": skipped}
+
+
+def nfo(detail: Mapping[str, Any], mbid: str) -> str:
+    """artist.nfo in Kodi's format (the S7 research, from Kodi 21.3's source): the facts,
+    the biography, and every source's credit, at the end of the biography."""
+    from xml.sax.saxutils import escape
+
+    facts = detail.get("facts") or {}
+    person = facts.get("type") == "Person"
+    lines = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', "<artist>"]
+
+    def add(tag: str, value: Any) -> None:
+        if value:
+            lines.append(f"    <{tag}>{escape(str(value))}</{tag}>")
+
+    add("name", facts.get("name") or detail.get("name"))
+    add("musicBrainzArtistID", mbid)
+    add("sortname", facts.get("sort"))
+    add("type", facts.get("type"))
+    add("gender", facts.get("gender"))
+    add("disambiguation", facts.get("disambiguation"))
+    add("born" if person else "formed", facts.get("begin"))
+    add("died" if person else "disbanded", facts.get("end"))
+    bio = detail.get("bio") or {}
+    credits = []
+    if bio:
+        credits.append(
+            ", ".join(
+                x
+                for x in (
+                    "Biography: " + str(bio.get("source")),
+                    bio.get("page"),
+                    bio.get("licence"),
+                )
+                if x
+            )
+        )
+    for kind in ("picture", "background"):
+        found = detail.get(kind) or {}
+        if found:
+            parts = [
+                str(found.get("author") or ""),
+                str(found.get("licence") or ""),
+                str(found.get("source") or ""),
+                str(found.get("page") or ""),
+            ]
+            credits.append(
+                f"{'Picture' if kind == 'picture' else 'Background'}: "
+                + ", ".join(x for x in parts if x)
+            )
+    text = "\n\n".join(x for x in (str(bio.get("text") or ""), "\n".join(credits)) if x)
+    add("biography", text)
+    lines.append("</artist>")
+    return "\n".join(lines) + "\n"
+
+
 # The service's side -----------------------------------------------------------------
 
 
@@ -382,6 +504,15 @@ class Artists:
             mbid: {"id": i, "state": state, "detail": json.loads(detail), "updated": updated}
             for i, mbid, state, detail, updated in rows
         }
+
+    def set(self, artist: int, state: str, detail: Mapping[str, Any]) -> None:
+        self.conn.execute(
+            "UPDATE artists SET state = ?, detail = ?, updated = ? WHERE id = ?",
+            (state, json.dumps(detail), _now(), artist),
+        )
+
+    def forget(self, artist: int) -> None:
+        self.conn.execute("DELETE FROM artists WHERE id = ?", (artist,))
 
     def get(self, artist: int) -> dict[str, Any] | None:
         row = self.conn.execute(
@@ -474,7 +605,7 @@ class ArtistService:
             for a in self.listed(library)
             if a["folder"] is not None
             and not (set(PICTURES) <= set(a["has"]) and NFO in a["has"])
-            and a["state"] not in ("found", "written", "working")
+            and a["state"] not in ("found", "written", "writing", "dismissed")
         ]
 
     def params(self) -> dict[str, Any]:
@@ -516,6 +647,134 @@ def artist_hooks(service: ArtistService) -> Hooks:
         }
 
     return Hooks(prepare=prepare, record=record)
+
+
+def file_hooks(service: ArtistService) -> Hooks:
+    """Writing an artist's files, or putting them back: one unit an artist, by its id."""
+
+    def prepare(job: dict[str, Any], subject: str) -> dict[str, Any]:
+        found = service.artists.get(int(subject))
+        library = service.libraries.get(int(job["params"]["library"]))
+        if found is None or library is None:
+            return {"root": "/nonexistent", "folder": "", "action": "none"}
+        entry = album_artists(service.libraries.albums(library["id"])).get(found["mbid"], {})
+        detail = found["detail"]
+        return {
+            "root": library["folder"],
+            "folder": entry.get("folder") or "",
+            "staging": str(service.staging),
+            "picture": (detail.get("picture") or {}).get("staged"),
+            "background": (detail.get("background") or {}).get("staged"),
+            "nfo": nfo(detail, found["mbid"]) if detail.get("bio") else None,
+            "written": detail.get("written") or [],
+        }
+
+    def record(job: dict[str, Any], subject: str, outcome: str, detail: Any) -> Any:
+        found = service.artists.get(int(subject))
+        if found is None:
+            return detail
+        kept = dict(found["detail"])
+        writing = job["params"]["action"] == "write"
+        if outcome != "done" or detail.get("state") not in ("written", "removed"):
+            why = detail.get("reason") if isinstance(detail, dict) else plain(str(detail))
+            service.artists.set(
+                found["id"], "written" if not writing else "found", {**kept, "write_error": why}
+            )
+            return {"state": "not done", "reason": why}
+        if writing:
+            kept.update(
+                written=detail["written"],
+                skipped=detail["skipped"],
+                written_by=job["id"],
+                write_error=None,
+            )
+            service.artists.set(found["id"], "written", kept)
+        else:
+            kept.update(written=[], put_back=detail["removed"], changed_since=detail["kept"])
+            service.artists.set(found["id"], "found", kept)
+        return detail
+
+    return Hooks(prepare=prepare, record=record)
+
+
+def _queue_files(
+    request: web.Request, library: dict[str, Any], ids: list[int], action: str
+) -> web.Response:
+    service = request.app[ARTISTS_KEY]
+    job = service.jobs.add(
+        str(library["id"]),
+        "artist-files",
+        [str(i) for i in ids],
+        {"library": library["id"], "action": action, "artists": len(ids)},
+    )
+    if SCHEDULER_KEY in request.app:
+        request.app[SCHEDULER_KEY].poke()
+    return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+def _chosen(
+    service: ArtistService, library: dict[str, Any], body: dict[str, Any], state: str
+) -> list[int] | None:
+    """The artists named in the body (all of them when none are), in the state given."""
+    wanted = body.get("artists")
+    if wanted is not None and not all(isinstance(i, int) for i in wanted):
+        return None
+    return [
+        a["id"]
+        for a in service.listed(library)
+        if a["id"] is not None
+        and a["state"] == state
+        and a["folder"]
+        and (wanted is None or a["id"] in wanted)
+    ]
+
+
+async def apply_artists(request: web.Request) -> web.Response:
+    """Write what was found for the artists waiting in the preview: all, or those named."""
+    service, library = _library(request)
+    body = await read_json(request, {"artists": list}, optional=("artists",))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    ids = _chosen(service, library, body, "found")
+    if ids is None:
+        return web.json_response({"error": "artists"}, status=422)
+    if not ids:
+        return web.json_response({"error": "nothing"}, status=409)
+    for i in ids:
+        found = service.artists.get(i)
+        assert found is not None
+        service.artists.set(i, "writing", found["detail"])
+    return _queue_files(request, library, ids, "write")
+
+
+async def put_back_artists(request: web.Request) -> web.Response:
+    """Remove the files written for these artists, each only while it is what was written."""
+    service, library = _library(request)
+    body = await read_json(request, {"artists": list}, optional=("artists",))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    ids = _chosen(service, library, body, "written")
+    if ids is None:
+        return web.json_response({"error": "artists"}, status=422)
+    if not ids:
+        return web.json_response({"error": "nothing"}, status=409)
+    return _queue_files(request, library, ids, "remove")
+
+
+async def change_artist(request: web.Request) -> web.Response:
+    """Remove an artist from the preview (dismiss), or have it looked up again (again)."""
+    service = request.app[ARTISTS_KEY]
+    await read_json(request, {})
+    found = service.artists.get(int(request.match_info["artist"]))
+    if found is None:
+        return web.json_response({"error": "not found"}, status=404)
+    if found["state"] in ("writing", "written"):
+        return web.json_response({"error": "state", "state": found["state"]}, status=409)
+    if request.match_info["action"] == "dismiss":
+        service.artists.set(found["id"], "dismissed", found["detail"])
+    else:
+        service.artists.forget(found["id"])
+    return web.json_response({"ok": True})
 
 
 def _library(request: web.Request) -> tuple[ArtistService, dict[str, Any] | None]:
@@ -593,4 +852,7 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get(r"/api/libraries/{id:\d+}/artists", list_artists)
     app.router.add_get(r"/api/libraries/{id:\d+}/artists/plan", artists_plan)
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/look-up", look_up_artists)
+    app.router.add_post(r"/api/libraries/{id:\d+}/artists/apply", apply_artists)
+    app.router.add_post(r"/api/libraries/{id:\d+}/artists/put-back", put_back_artists)
+    app.router.add_post(r"/api/artists/{artist:\d+}/{action:dismiss|again}", change_artist)
     app.router.add_get(r"/api/artists/{artist:\d+}/{kind:[a-z]+}", artist_picture)

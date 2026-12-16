@@ -46,6 +46,7 @@ KINDS: Mapping[str, str] = {
     "edit": "gexis_curator.editing:edit_album",
     # Phase 15: an album artist's picture, background and biography.
     "artists": "gexis_curator.artists:look_up",
+    "artist-files": "gexis_curator.artists:artist_files",
     # Phase 10: a message, through one notifier; a unit outside any job (Scheduler.call).
     "notify": "gexis_curator.notify:send_unit",
 }
