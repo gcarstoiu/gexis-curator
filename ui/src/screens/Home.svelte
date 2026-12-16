@@ -32,7 +32,7 @@
   const running = $derived(matching() ?? writingJob());
   const TITLES = /** @type {Record<string, string>} */ ({ match: 'Matching new music', apply: 'Applying the preview', undo: 'Putting albums back' });
   const waiting = $derived((match.counts.review ?? 0) + (match.counts.working ?? 0) + (match.counts.failed ?? 0));
-  const ready = $derived((match.counts.sure ?? 0) + (match.counts.picked ?? 0));
+  const ready = $derived((match.counts.sure ?? 0) + (match.counts.picked ?? 0) + (match.counts.edited ?? 0));
 
 
   async function toggle() {

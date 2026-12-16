@@ -1,0 +1,417 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Editing albums by hand, through the preview, apply and Put back, with the real workers
+on generated files (Phase 12, decision 0040)."""
+
+import asyncio
+import hashlib
+import shutil
+import struct
+import zlib
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient
+from mediafile import ImageType, MediaFile
+
+from gexis_curator.access import Scrypt
+from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.config import Config
+from gexis_curator.editing import edit_album
+from gexis_curator.proposals import MATCH_KEY, keep_hand, match_hooks
+
+Client = TestClient[web.Request, web.Application]
+ClientMaker = Callable[[web.Application], Awaitable[Client]]
+AUDIO = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
+
+
+async def never_breached(_password: str) -> bool:
+    return False
+
+
+def png(width: int, height: int) -> bytes:
+    raw = b"".join(b"\x00" + b"\x40\x80\xc0" * width for _ in range(height))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = struct.pack(">I", zlib.crc32(kind + data))
+        return struct.pack(">I", len(data)) + kind + data + crc
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
+
+
+def tracks(folder: Path, **tags: Any) -> None:
+    folder.mkdir(parents=True)
+    for number, (name, source) in enumerate(
+        (("01 intro.mp3", "silence.mp3"), ("02 untitled.flac", "silence.flac")), 1
+    ):
+        shutil.copyfile(AUDIO / source, folder / name)
+        media = MediaFile(str(folder / name))
+        media.album, media.track = "Garage Tapes", number
+        for field, value in tags.items():
+            setattr(media, field, value)
+        media.save()
+
+
+@pytest.fixture
+async def client(aiohttp_client: ClientMaker, tmp_path: Path) -> Client:
+    music = tmp_path / "music"
+    tracks(music / "Garage Tapes", artist="Made-up Band")
+    tracks(music / "Other", albumartist="Someone")
+    tidy = music / "Band" / "2020 - Tidy"
+    tidy.mkdir(parents=True)
+    shutil.copyfile(AUDIO / "silence.mp3", tidy / "01 One.mp3")
+    media = MediaFile(str(tidy / "01 One.mp3"))
+    media.title, media.album, media.albumartist, media.year, media.track = (
+        "One",
+        "Tidy",
+        "Band",
+        2020,
+        1,
+    )
+    media.save()
+    (music / "Garage Tapes" / "Scans").mkdir()
+    (music / "Garage Tapes" / "Scans" / "front.png").write_bytes(png(600, 600))
+    (tmp_path / "outside.png").write_bytes(png(600, 600))
+    (tmp_path / "config").mkdir()
+    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(music,))
+    client = await aiohttp_client(
+        create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached)
+    )
+    password = "a fairly long test passphrase"
+    await client.post("/api/setup", json={"password": password, "again": password})
+    body = {"folder": str(music), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
+    assert (await client.post("/api/libraries", json=body)).status == 201
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    return client
+
+
+async def idle(client: Client) -> None:
+    for _ in range(600):
+        if not client.app[JOBS_KEY].runnable():
+            return
+        await asyncio.sleep(0.05)
+    raise TimeoutError
+
+
+async def edit(client: Client, **body: Any) -> tuple[int, Any]:
+    response = await client.post("/api/libraries/1/edit", json=body)
+    data = await response.json()
+    await idle(client)
+    return response.status, data
+
+
+def proposal(client: Client, folder: str) -> dict[str, Any] | None:
+    return client.app[MATCH_KEY].proposals.find(1, folder)
+
+
+def tags(path: Path) -> dict[str, Any]:
+    media = MediaFile(str(path))
+    return {f: getattr(media, f) for f in ("title", "album", "albumartist", "year", "track")}
+
+
+async def test_an_edit_waits_in_the_preview_then_is_written_and_put_back(
+    client: Client, tmp_path: Path
+) -> None:
+    music = tmp_path / "music"
+    before = {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in (music / "Garage Tapes").iterdir()
+        if p.is_file()
+    }
+    status, _data = await edit(
+        client,
+        folders=["Garage Tapes"],
+        album={"albumartist": "Made-up Band", "year": "2019", "genre": "Rock"},
+        tracks={"01 intro.mp3": {"title": "Intro"}, "02 untitled.flac": {"title": "Bus Stop"}},
+    )
+    assert status == 202
+    found = proposal(client, "Garage Tapes")
+    assert found is not None and found["state"] == "edited"
+    chosen = found["chosen"]
+    assert chosen["release"] is None and chosen["by_hand"] == [
+        "albumartist",
+        "genre",
+        "title",
+        "year",
+    ]
+    first = chosen["changes"][0]
+    assert {t["field"]: (t["from"], t["to"]) for t in first["tags"]} == {
+        "title": (None, "Intro"),
+        "albumartist": (None, "Made-up Band"),
+        "year": (None, 2019),
+        "genre": (None, "Rock"),
+    }
+    assert first["path"] == {
+        "from": "Garage Tapes/01 intro.mp3",
+        "to": "Made-up Band/2019 - Garage Tapes/01 Intro.mp3",
+    }
+    # Nothing was written yet.
+    assert {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in (music / "Garage Tapes").iterdir()
+        if p.is_file()
+    } == before
+    listed = await (await client.get("/api/libraries/1/proposals")).json()
+    assert listed["counts"]["edited"] == 1
+    applied = await client.post(f"/api/proposals/{found['id']}/apply", json={})
+    assert applied.status == 202
+    await idle(client)
+    new = music / "Made-up Band" / "2019 - Garage Tapes"
+    assert tags(new / "02 Bus Stop.flac") == {
+        "title": "Bus Stop",
+        "album": "Garage Tapes",
+        "albumartist": "Made-up Band",
+        "year": 2019,
+        "track": 2,
+    }
+    # The scans folder went with the album, as a match's extras do.
+    assert (new / "Scans" / "front.png").is_file()
+    done = proposal(client, "Made-up Band/2019 - Garage Tapes")
+    assert done is not None and done["state"] == "applied"
+    assert done["detail"]["hand"] == ["albumartist", "genre", "title", "year"]
+    job = done["detail"]["applied_by"]
+    assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
+    await idle(client)
+    assert {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in (music / "Garage Tapes").iterdir()
+        if p.is_file()
+    } == before
+    back = proposal(client, "Garage Tapes")
+    assert back is not None and back["state"] == "edited" and "hand" not in back["detail"]
+
+
+async def test_an_edit_goes_on_top_of_a_match_waiting_in_the_preview(client: Client) -> None:
+    service = client.app[MATCH_KEY]
+    chosen = {
+        "release": "rel-1",
+        "changes": [
+            {
+                "file": "01 intro.mp3",
+                "tags": [{"field": "title", "from": None, "to": "Opening"}],
+                "path": None,
+            },
+            {"file": "02 untitled.flac", "tags": [], "path": None},
+        ],
+        "cover": {"url": "https://example.invalid/front.jpg", "thumbnail": ""},
+    }
+    service.proposals.keep(1, "Garage Tapes", "sure", [{"release": "rel-1"}], chosen, {}, None)
+    await edit(client, folders=["Garage Tapes"], album={"genre": "Rock"})
+    found = proposal(client, "Garage Tapes")
+    assert found is not None and found["state"] == "edited"
+    first = found["chosen"]["changes"][0]
+    assert {t["field"]: t["to"] for t in first["tags"]} == {"title": "Opening", "genre": "Rock"}
+    # A genre is no part of the names, and the match renames nothing: no file moves.
+    assert all(c["path"] is None for c in found["chosen"]["changes"])
+    assert found["chosen"]["release"] == "rel-1"
+    assert found["chosen"]["cover"] == chosen["cover"]
+    # Taken back, the match waits as it did.
+    back = await client.post(f"/api/proposals/{found['id']}/unedit", json={})
+    assert back.status == 200
+    found = proposal(client, "Garage Tapes")
+    assert found is not None and (found["state"], found["chosen"]) == ("sure", chosen)
+
+
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        ({"folders": ["Garage Tapes"], "album": {"colour": "red"}}, "album"),
+        ({"folders": ["Garage Tapes"], "album": {"year": "next year"}}, "album"),
+        ({"folders": ["Garage Tapes"], "album": {"year": 123456}}, "album"),
+        ({"folders": ["Nowhere"], "album": {"genre": "Rock"}}, "folders"),
+        ({"folders": [], "album": {"genre": "Rock"}}, "folders"),
+        ({"folders": ["Garage Tapes"], "album": {}}, "nothing"),
+        (
+            {
+                "folders": ["Garage Tapes", "Other"],
+                "album": {},
+                "tracks": {"01 intro.mp3": {"title": "X"}},
+            },
+            "together",
+        ),
+        ({"folders": ["Garage Tapes"], "album": {}, "cover": {"path": "OUTSIDE"}}, "cover"),
+        ({"folders": ["Garage Tapes"], "album": {}, "cover": {"upload": "../../x.png"}}, "cover"),
+    ],
+)
+async def test_edits_refused(
+    client: Client, tmp_path: Path, body: dict[str, Any], error: str
+) -> None:
+    if body.get("cover", {}).get("path") == "OUTSIDE":
+        body["cover"]["path"] = str(tmp_path / "outside.png")
+    status, data = await edit(client, **body)
+    assert (status, data) == (422, {"error": error})
+    assert proposal(client, "Garage Tapes") is None
+
+
+async def test_an_edit_that_changes_nothing_leaves_no_trace(client: Client) -> None:
+    # Already named the library's way: setting its album to what it is changes nothing.
+    status, data = await edit(client, folders=["Band/2020 - Tidy"], album={"album": "Tidy"})
+    assert status == 202
+    units = client.app[JOBS_KEY].results(data["job"]["id"])
+    assert units[0]["result"]["state"] == "not edited"
+    assert "Nothing changes" in units[0]["result"]["reason"]
+    assert proposal(client, "Band/2020 - Tidy") is None
+
+
+def test_two_tracks_never_get_one_name(tmp_path: Path) -> None:
+    folder = tmp_path / "A"
+    folder.mkdir()
+    for name in ("x.mp3", "y.mp3"):
+        shutil.copyfile(AUDIO / "silence.mp3", folder / name)
+    same = {"track": 1, "title": "Same"}
+    result = edit_album(
+        "A",
+        {"root": str(tmp_path), "album": {}, "tracks": {"x.mp3": same, "y.mp3": same}},
+        None,  # type: ignore[arg-type]
+    )
+    assert result == {
+        "state": "refused",
+        "reason": "Two tracks would get the same name. Give each a number or a title.",
+    }
+
+
+async def test_several_albums_edited_together(client: Client) -> None:
+    status, _data = await edit(
+        client, folders=["Garage Tapes", "Other"], album={"genre": "Rock", "year": 2001}
+    )
+    assert status == 202
+    for folder in ("Garage Tapes", "Other"):
+        found = proposal(client, folder)
+        assert found is not None and found["state"] == "edited"
+        assert found["chosen"]["by_hand"] == ["genre", "year"]
+    # Their album artists stay as each has them.
+    other = proposal(client, "Other")
+    assert other is not None
+    assert all(t["field"] != "albumartist" for c in other["chosen"]["changes"] for t in c["tags"])
+
+
+async def test_a_cover_from_the_folders_or_uploaded(client: Client, tmp_path: Path) -> None:
+    music = tmp_path / "music"
+    scan = music / "Garage Tapes" / "Scans" / "front.png"
+    status, _data = await edit(
+        client, folders=["Garage Tapes"], album={}, cover={"path": str(scan)}
+    )
+    assert status == 202
+    found = proposal(client, "Garage Tapes")
+    assert found is not None and found["chosen"]["cover_path"] == str(scan)
+    await client.post(f"/api/proposals/{found['id']}/unedit", json={})
+    # It had no proposal before the edit, and has none again.
+    assert proposal(client, "Garage Tapes") is None
+    image = png(800, 800)
+    upload = await client.post("/api/uploads", data=image, headers={"Content-Type": "image/png"})
+    assert upload.status == 201
+    sent = await upload.json()
+    assert (sent["width"], sent["height"]) == (800, 800)
+    shown = await client.get(f"/api/uploads/{sent['upload']}")
+    assert (shown.status, await shown.read()) == (200, image)
+    assert (
+        await client.post(
+            "/api/uploads", data=b"not an image", headers={"Content-Type": "image/png"}
+        )
+    ).status == 415
+    await edit(client, folders=["Garage Tapes"], album={}, cover={"upload": sent["upload"]})
+    found = proposal(client, "Garage Tapes")
+    assert found is not None
+    await client.post(f"/api/proposals/{found['id']}/apply", json={})
+    await idle(client)
+    folder = music / "Garage Tapes"
+    assert (folder / "cover.png").read_bytes() == image
+    for name in ("01 intro.mp3", "02 untitled.flac"):
+        fronts = [i for i in MediaFile(str(folder / name)).images if i.type == ImageType.front]
+        assert fronts and fronts[0].data == image
+    # Once the undo records are cleared, an upload nothing waits for goes too.
+    uploads = tmp_path / "config" / "uploads"
+    assert (uploads / sent["upload"]).is_file()
+    await client.post("/api/undo/clear", json={})
+    assert not (uploads / sent["upload"]).exists()
+
+
+def test_fields_edited_by_hand_stay_when_matched_again() -> None:
+    chosen = {
+        "release": "rel",
+        "changes": [
+            {
+                "file": "01 a.mp3",
+                "tags": [
+                    {"field": "title", "from": "My Title", "to": "Their Title"},
+                    {"field": "year", "from": 2019, "to": 2018},
+                ],
+                "path": {"from": "A/01 a.mp3", "to": "Band/2018 - A/01 Their Title.mp3"},
+                "names": {
+                    "albumartist": "Band",
+                    "album": "A",
+                    "year": 2018,
+                    "track": 1,
+                    "title": "Their Title",
+                },
+                "credit": {"kind": "MP3"},
+            }
+        ],
+        "cover": None,
+    }
+    files = [{"name": "01 a.mp3", "tags": {"title": "My Title", "year": 2019}}]
+    kept = keep_hand(
+        chosen, ["title", "artist"], files, "A", "%albumartist%/%year% - %album%/%track% %title%"
+    )
+    assert kept is not None
+    change = kept["changes"][0]
+    assert [t["field"] for t in change["tags"]] == ["year"]
+    assert change["path"]["to"] == "Band/2018 - A/01 My Title.mp3"
+    assert "credit" not in change
+    assert keep_hand(chosen, [], files, "A", "x") is chosen
+
+
+async def test_a_match_after_an_edit_keeps_what_was_edited(client: Client, tmp_path: Path) -> None:
+    await edit(
+        client,
+        folders=["Garage Tapes"],
+        album={"genre": "Rock"},
+        tracks={"01 intro.mp3": {"title": "Intro"}},
+    )
+    found = proposal(client, "Garage Tapes")
+    assert found is not None
+    await client.post(f"/api/proposals/{found['id']}/apply", json={})
+    await idle(client)
+    # The edited title renames it by the library's names; with no album artist, the names
+    # take the album's track artist.
+    moved = "Made-up Band/Garage Tapes"
+    applied = proposal(client, moved)
+    assert applied is not None and applied["detail"]["hand"] == ["genre", "title"]
+    # A match comes back proposing the release's title and genre, and its year.
+    matched = {
+        "state": "sure",
+        "candidates": [
+            {"release": "rel-2", "distance": 0.01, "acoustid": {"files": 0, "agree": 0}}
+        ],
+        "chosen": {
+            "release": "rel-2",
+            "changes": [
+                {
+                    "file": "01 Intro.mp3",
+                    "tags": [
+                        {"field": "title", "from": "Intro", "to": "Introduction"},
+                        {"field": "genre", "from": "Rock", "to": "Punk"},
+                        {"field": "year", "from": None, "to": 1999},
+                    ],
+                    "path": None,
+                },
+            ],
+            "cover": None,
+        },
+    }
+    hooks = match_hooks(client.app[MATCH_KEY])
+    assert hooks.record is not None
+    hooks.record({"id": 99, "params": {"library": 1}}, moved, "done", matched)
+    again = proposal(client, moved)
+    assert again is not None and again["detail"]["hand"] == ["genre", "title"]
+    fields = [t["field"] for c in again["chosen"]["changes"] for t in c["tags"]]
+    assert fields == ["year"]

@@ -1,0 +1,418 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Editing albums by hand (Phase 12, decision 0040).
+
+An edit is worked out in the library's second worker, from what each file holds now,
+the way a pick is: the album's changes are the edited values against the file's own,
+on top of what already waits in the preview for it. Files are renamed by the library's
+names only when the edit changes what those are made from. The album then waits in the
+preview as `edited`, and apply writes it like a match's changes, with undo records.
+A cover chosen from the folders or uploaded is embedded and saved as cover.jpg there.
+
+What was edited by hand stays edited (Claude's call in 0040): once applied, a later match
+of the album leaves those fields as they are (proposals.keep_hand).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+from collections import Counter
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+from mediafile import FileTypeError, MediaFile, UnreadableFileError
+
+from . import several
+from .applying import dimensions
+from .body import read_json
+from .folders import COVER_IMAGES, LARGEST
+from .jobs import SCHEDULER_KEY, Hooks
+from .library import AUDIO, SERVICE_KEY, resolve
+from .matching import FIELDS, NAMING, path_for
+from .proposals import IN_PREVIEW, MATCH_KEY, TEMPLATE, MatchService
+from .slots import SlotClient
+
+# What can be edited: for the whole album, and for each track.
+ALBUM = ("album", "albumartist", "year", "genre")
+TRACK = ("title", "artist", "track", "disc")
+NUMBERS = ("year", "track", "disc")
+LONGEST = 1000
+# An uploaded cover's name: its checksum and kind, so the same image is kept once.
+_UPLOAD = re.compile(r"^[0-9a-f]{64}\.(jpg|png)$")
+# The artist fields' lists of separate names, given the one name written by hand.
+_LISTS = {"artist": "artists", "albumartist": "albumartists"}
+
+
+def _none(value: Any) -> Any:
+    """beets and mediafile read a missing number as 0 and a missing text as "": both none."""
+    return None if value in (None, "", 0, []) else value
+
+
+def _same(a: Any, b: Any) -> bool:
+    def norm(value: Any) -> Any:
+        value = _none(value)
+        if isinstance(value, list | tuple):
+            return [str(v) for v in value]
+        return None if value is None else str(value)
+
+    return bool(norm(a) == norm(b))
+
+
+def _now(path: Path, media: MediaFile, field: str) -> Any:
+    """A field as apply's check reads it (applying._check): the artist fields' several
+    values as a list when there are several, else the one value."""
+    if field in several.FIELDS:
+        values = several.read(path).get(field) or []
+        if len(values) > 1:
+            return values
+    return _none(getattr(media, field, None))
+
+
+def _audio(here: Path) -> list[str]:
+    return [
+        name
+        for name in sorted(os.listdir(here))
+        if not name.startswith(".")
+        and Path(name).suffix.lower() in AUDIO
+        and (here / name).is_file()
+    ]
+
+
+def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """An edit unit: one album's changes, worked out from its files and the edit."""
+    here = Path(params["root"]) / subject
+    album: dict[str, Any] = dict(params.get("album") or {})
+    tracks: dict[str, dict[str, Any]] = dict(params.get("tracks") or {})
+    base = {c["file"]: c for c in params.get("base") or []}
+    names = _audio(here)
+    gone = sorted(set(tracks) - set(names))
+    if gone:
+        return {"state": "refused", "reason": f"{gone[0]} is gone since the album was opened."}
+    template = str(params.get("template") or TEMPLATE)
+    # Names follow the library's when the edit changes what they are made from, or the
+    # match it goes on top of renames the album; never for a genre or a cover alone. Then
+    # every file is renamed, so the album stays in one folder.
+    edited = set(album).union(*(set(t) for t in tracks.values()))
+    rename = bool(edited & set(NAMING)) or any(c.get("path") for c in base.values())
+    read: list[tuple[str, dict[str, Any], dict[str, Any], dict[str, Any]]] = []
+    for name in names:
+        path = here / name
+        try:
+            media = MediaFile(str(path))
+        except (FileTypeError, UnreadableFileError, OSError) as error:
+            return {
+                "state": "refused",
+                "reason": f"{name} can’t be read ({type(error).__name__}), so the album "
+                "can’t be edited. Set it aside first, from the health report.",
+            }
+        mine = {**album, **tracks.get(name, {})}
+        proposed = {t["field"]: t["to"] for t in base.get(name, {}).get("tags", [])}
+        fields = list(dict.fromkeys([*FIELDS, "genre", *NAMING, *proposed]))
+        now = {f: _now(path, media, f) for f in fields}
+        after = {**now, **proposed, **mine}
+        # A name written by hand replaces the list of separate names, where the file has one.
+        for single, listed in _LISTS.items():
+            if single in mine and _none(after.get(listed)):
+                after[listed] = [mine[single]] if mine[single] else None
+        read.append((name, mine, now, after))
+    # Without an album artist, the names take the album's most common track artist, so a
+    # loose album isn't filed under Unknown, and all of it stays in one folder.
+    artists = Counter(str(a["artist"]) for _, _, _, a in read if _none(a.get("artist")) is not None)
+    # Ties go to the name first in character order, as the editor works it out.
+    fallback = min(artists.items(), key=lambda kv: (-kv[1], kv[0]))[0] if artists else None
+    changes = []
+    for name, mine, now, after in read:
+        tags = [
+            {"field": f, "from": now[f], "to": _none(after[f])}
+            for f in now
+            if not _same(now[f], after[f])
+        ]
+        made = {f: after[f] for f in NAMING if _none(after.get(f)) is not None}
+        if "albumartist" not in made and fallback:
+            made["albumartist"] = fallback
+        old = f"{subject}/{name}" if subject else name
+        new = path_for(template, made, os.path.splitext(name)[1].lower()) if rename else old
+        change: dict[str, Any] = {
+            "file": name,
+            "tags": tags,
+            "path": {"from": old, "to": new} if new != old else None,
+            "names": made,
+        }
+        # A match's artist credits reshape the artist tags when the players change; a name
+        # written by hand isn't reshaped.
+        credit = base.get(name, {}).get("credit")
+        if credit is not None and not any(f in mine for f in _LISTS):
+            change["credit"] = credit
+        changes.append(change)
+    targets = [c["path"]["to"] if c["path"] else f"{subject}/{c['file']}" for c in changes]
+    if len(set(targets)) != len(targets):
+        return {
+            "state": "refused",
+            "reason": "Two tracks would get the same name. Give each a number or a title.",
+        }
+    return {"state": "edited", "changes": changes}
+
+
+def _fields(params: Mapping[str, Any]) -> list[str]:
+    edited = set(params.get("album") or {})
+    for track in (params.get("tracks") or {}).values():
+        edited |= set(track)
+    return sorted(edited)
+
+
+def edit_hooks(service: MatchService) -> Hooks:
+    def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
+        library = service.libraries.get(job["params"]["library"])
+        found = service.proposals.find(job["params"]["library"], folder)
+        if library is None or found is None:
+            return dict(job["params"])
+        before = found["detail"].get("pre_edit") or {}
+        waiting = before.get("chosen") if before.get("state") in IN_PREVIEW else None
+        landing = service.libraries.landing(library)
+        return {
+            **job["params"],
+            "root": library["folder"],
+            "template": landing.get("template") or TEMPLATE,
+            # The edit goes on top of what already waits in the preview for the album.
+            "base": waiting["changes"] if waiting else None,
+        }
+
+    def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
+        params = job["params"]
+        library = params["library"]
+        found = service.proposals.find(library, folder)
+        if found is None:
+            return detail
+        before = found["detail"].get("pre_edit") or {}
+        waiting = before.get("chosen") if before.get("state") in IN_PREVIEW else None
+        changes = detail.get("changes", []) if outcome == "done" else []
+        cover = params.get("cover")
+        if (
+            outcome != "done"
+            or detail.get("state") != "edited"
+            or not (cover or any(c["tags"] or c["path"] for c in changes))
+        ):
+            why = (
+                str(detail)
+                if outcome != "done"
+                else detail.get("reason") or "Nothing changes: every field already has that value."
+            )
+            _restore(service, found, why)
+            return {"state": "not edited", "reason": why}
+        chosen = {
+            "release": (waiting or {}).get("release"),
+            "changes": changes,
+            # A cover chosen by hand replaces one the Cover Art Archive would give.
+            "cover": None if cover else (waiting or {}).get("cover"),
+            "cover_path": cover or (waiting or {}).get("cover_path"),
+            "by_hand": sorted(set((waiting or {}).get("by_hand") or []) | set(_fields(params))),
+        }
+        extra = {
+            **found["detail"],
+            "edit_error": None,
+            "seen": service.libraries.signature(library, folder),
+        }
+        service.proposals.keep(
+            library, folder, "edited", found["candidates"], chosen, extra, job["id"]
+        )
+        return {"state": "edited", "files": sum(1 for c in changes if c["tags"] or c["path"])}
+
+    return Hooks(prepare=prepare, record=record)
+
+
+def _restore(service: MatchService, found: dict[str, Any], why: str | None) -> None:
+    """The album back as it was before the edit: in the preview or review as it waited,
+    or without a proposal if it had none. Why an edit failed is its job's result."""
+    before = found["detail"].get("pre_edit")
+    if before is None:
+        service.proposals.forget(found["id"])
+        return
+    detail = {k: v for k, v in found["detail"].items() if k != "pre_edit"}
+    service.proposals.restore(
+        found["id"], before["state"], before.get("chosen"), {**detail, "edit_error": why}
+    )
+
+
+def _text(value: Any) -> tuple[bool, Any]:
+    if value is None:
+        return True, None
+    if not isinstance(value, str) or len(value) > LONGEST or "\x00" in value:
+        return False, None
+    return True, value.strip() or None
+
+
+def _number(value: Any, largest: int) -> tuple[bool, Any]:
+    if value is None or value == "":
+        return True, None
+    if isinstance(value, str) and value.strip().isdigit():
+        value = int(value.strip())
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= largest:
+        return False, None
+    return True, value or None
+
+
+def _clean(values: Any, allowed: tuple[str, ...]) -> dict[str, Any] | None:
+    """An edit's values as the files take them, or None when one isn't valid."""
+    if not isinstance(values, dict) or not set(values) <= set(allowed):
+        return None
+    out = {}
+    for field, value in values.items():
+        ok, clean = _number(value, 9999) if field in NUMBERS else _text(value)
+        if not ok:
+            return None
+        out[field] = clean
+    return out
+
+
+def _cover(request: web.Request, cover: Any) -> tuple[bool, str | None]:
+    """The chosen cover as a path the apply worker reads: an image inside a mounted folder,
+    or one uploaded from this device."""
+    if cover is None:
+        return True, None
+    if not isinstance(cover, dict) or len(cover) != 1:
+        return False, None
+    if isinstance(cover.get("path"), str):
+        found = resolve(cover["path"], request.app[SERVICE_KEY].folders)
+        path = found[0] if found else None
+    elif isinstance(cover.get("upload"), str) and _UPLOAD.match(cover["upload"]):
+        path = request.app[UPLOADS_KEY] / cover["upload"]
+    else:
+        return False, None
+    if path is None or path.suffix.lower() not in COVER_IMAGES or not path.is_file():
+        return False, None
+    with path.open("rb") as f:
+        if dimensions(f.read(262144)) is None:
+            return False, None
+    return True, str(path)
+
+
+async def edit_albums(request: web.Request) -> web.Response:
+    """Edit one album, its tracks and cover; or several albums' album fields together."""
+    service = request.app[MATCH_KEY]
+    body = await read_json(
+        request,
+        {"folders": list, "album": dict, "tracks": dict, "cover": object},
+        optional=("tracks", "cover"),
+    )
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    folders = body["folders"]
+    album = _clean(body["album"], ALBUM)
+    tracks: dict[str, Any] = {}
+    for name, values in (body.get("tracks") or {}).items():
+        cleaned = _clean(values, TRACK)
+        if cleaned is None or not isinstance(name, str):
+            return web.json_response({"error": "tracks"}, status=422)
+        if cleaned:
+            tracks[name] = cleaned
+    ok, cover = _cover(request, body.get("cover"))
+    if album is None or not ok:
+        return web.json_response({"error": "album" if album is None else "cover"}, status=422)
+    if (
+        not folders
+        or not all(isinstance(f, str) for f in folders)
+        or len(set(folders)) != len(folders)
+    ):
+        return web.json_response({"error": "folders"}, status=422)
+    if len(folders) > 1 and (tracks or cover):
+        # Several albums together share only their album fields (canvas version 82).
+        return web.json_response({"error": "together"}, status=422)
+    if not (album or tracks or cover):
+        return web.json_response({"error": "nothing"}, status=422)
+    known = set(service.libraries.folders(library["id"]))
+    found = {f: service.proposals.find(library["id"], f) for f in folders}
+    if any(f not in known for f in folders):
+        return web.json_response({"error": "folders"}, status=422)
+    busy = [f for f, p in found.items() if p and p["state"] in ("working", "editing", "applying")]
+    if busy:
+        return web.json_response({"error": "busy", "folder": busy[0]}, status=409)
+    for folder, proposal in found.items():
+        before = {"state": proposal["state"], "chosen": proposal["chosen"]} if proposal else None
+        if proposal:
+            service.proposals.set_state(
+                proposal["id"], "editing", {**proposal["detail"], "pre_edit": before}
+            )
+        else:
+            service.proposals.keep(
+                library["id"], folder, "editing", [], None, {"pre_edit": None}, None
+            )
+    params = {"library": library["id"], "album": album, "tracks": tracks, "cover": cover}
+    job = service.jobs.add(f"{library['id']}:you", "edit", folders, params)
+    if SCHEDULER_KEY in request.app:
+        request.app[SCHEDULER_KEY].poke()
+    return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+async def take_back(request: web.Request) -> web.Response:
+    """Remove an edit from the preview: the album waits as it did before it."""
+    service = request.app[MATCH_KEY]
+    await read_json(request, {})
+    found = service.proposals.get(int(request.match_info["pid"]))
+    if found is None:
+        return web.json_response({"error": "not found"}, status=404)
+    if found["state"] != "edited":
+        return web.json_response({"error": "state", "state": found["state"]}, status=409)
+    _restore(service, found, None)
+    return web.json_response({"proposal": service.proposals.get(found["id"])})
+
+
+async def upload_cover(request: web.Request) -> web.Response:
+    """A cover from this device: a JPEG or PNG, kept in /config until the undo records go."""
+    if request.content_type not in ("image/jpeg", "image/png"):
+        return web.json_response({"error": "kind"}, status=415)
+    data = bytearray()
+    async for chunk in request.content.iter_chunked(65536):
+        data += chunk
+        if len(data) > LARGEST:
+            return web.json_response({"error": "size"}, status=413)
+    found = dimensions(bytes(data))
+    if found is None:
+        return web.json_response({"error": "kind"}, status=415)
+    kind = "png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "jpg"
+    name = f"{hashlib.sha256(data).hexdigest()}.{kind}"
+    folder: Path = request.app[UPLOADS_KEY]
+    folder.mkdir(mode=0o700, exist_ok=True)
+    target = folder / name
+    if not target.exists():
+        temp = folder / f".{name}.new"
+        temp.write_bytes(bytes(data))
+        os.replace(temp, target)
+    width, height = found
+    return web.json_response(
+        {"upload": name, "width": width, "height": height, "bytes": len(data)}, status=201
+    )
+
+
+async def show_upload(request: web.Request) -> web.StreamResponse:
+    name = request.match_info["name"]
+    path: Path = request.app[UPLOADS_KEY] / name
+    if not _UPLOAD.match(name) or not path.is_file():
+        return web.json_response({"error": "not found"}, status=404)
+    return web.FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
+
+
+def prune_uploads(folder: Path, kept: set[str]) -> int:
+    """Uploaded covers no proposal needs any more: once the undo records are cleared,
+    only those waiting in the preview are."""
+    removed = 0
+    if not folder.is_dir():
+        return 0
+    for path in folder.iterdir():
+        if _UPLOAD.match(path.name) and str(path) not in kept:
+            path.unlink()
+            removed += 1
+    return removed
+
+
+UPLOADS_KEY = web.AppKey("uploads", Path)
+
+
+def add_routes(app: web.Application) -> None:
+    app.router.add_post(r"/api/libraries/{id:\d+}/edit", edit_albums)
+    app.router.add_post(r"/api/proposals/{pid:\d+}/unedit", take_back)
+    app.router.add_post("/api/uploads", upload_cover)
+    app.router.add_get(r"/api/uploads/{name}", show_upload)

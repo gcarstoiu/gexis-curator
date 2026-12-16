@@ -9,6 +9,8 @@
   import { api } from '../lib/api.js';
   import { match, loadDetail, loadProposals, tagRows, region } from '../lib/matching.svelte.js';
   import { applyAlbums, applyAlbum } from '../lib/applying.svelte.js';
+  import { loadAlbums } from '../lib/albums.svelte.js';
+  import EditSheet from './shared/EditSheet.svelte';
 
   // The albums matching chose, or the user picked, with every change they propose (Phase 5).
   // Nothing is written until applied (Phase 6): an apply job in the library's queue, each
@@ -33,7 +35,7 @@
 
   const left = $derived(
     match.proposals
-      .filter((p) => p.state === 'sure' || p.state === 'picked')
+      .filter((p) => p.state === 'sure' || p.state === 'picked' || p.state === 'edited')
       .map((p) => ({
         id: p.id,
         title: p.title,
@@ -43,6 +45,10 @@
         agree: p.chosen?.acoustid.agree ?? 0,
         known: p.chosen?.acoustid.files ?? 0,
         picked: p.state === 'picked',
+        // Edited by hand (Phase 12): on a match, or on its own with no release.
+        edited: p.state === 'edited',
+        folder: p.folder,
+        release: !!p.release,
       })),
   );
   const ticked = $derived(left.filter((a) => !off.includes(a.id)));
@@ -66,8 +72,17 @@
   const curOn = $derived(curA ? !off.includes(curA.id) : false);
   const isList = $derived(view === 'list' || left.length === 0);
 
-  /** @param {{ known: number, agree: number }} a */
-  const prints = (a) => (a.known ? `${a.agree} of ${a.known} files` : 'not compared');
+  /** @param {{ known: number, agree: number, edited?: boolean, release?: boolean }} a */
+  const prints = (a) => (a.edited && !a.release ? 'edited by you' : a.known ? `${a.agree} of ${a.known} files` : 'not compared');
+  /** @param {{ dist: number, edited?: boolean, release?: boolean }} a */
+  const dist = (a) => (a.edited && !a.release ? '—' : d3(a.dist));
+  /** @param {{ dist: number, known: number, agree: number, picked: boolean, edited: boolean, release: boolean }} a */
+  const how = (a) =>
+    a.edited
+      ? a.release
+        ? `Edited by you, on a match · distance ${d3(a.dist)} · fingerprints ${prints(a)}`
+        : 'Edited by you · no release'
+      : `${a.picked ? 'Chosen by you' : 'Matched with confidence'} · distance ${d3(a.dist)} · fingerprints ${prints(a)}`;
 
   // The open album's changes, as the preview shows them.
   const dr = $derived.by(() => {
@@ -95,7 +110,14 @@
       tags: tagRows(changes),
       artNowNote: embedded ? 'embedded' : 'none embedded',
       artNow,
-      artAfter: chosen.cover
+      artSrc: chosen.cover_path
+        ? chosen.cover_path.includes('/uploads/')
+          ? `/api/uploads/${chosen.cover_path.slice(chosen.cover_path.lastIndexOf('/') + 1)}`
+          : `/api/browse/image?${new URLSearchParams({ path: chosen.cover_path })}`
+        : null,
+      artAfter: chosen.cover_path
+        ? `The cover you chose, ${chosen.cover_path.slice(chosen.cover_path.lastIndexOf('/') + 1)}, embedded in all ${total} files and saved as ${chosen.cover_path.toLowerCase().endsWith('.png') ? 'cover.png' : 'cover.jpg'}.`
+        : chosen.cover
         ? `Front cover from the Cover Art Archive, embedded in all ${total} files and saved as cover.jpg.`
         : embedded === total
           ? coverFile
@@ -141,6 +163,16 @@
     sending = false;
     view = 'list';
     say(status === 202 ? `Applying ${title} · undo kept` : 'Nothing was applied · the album left the preview meanwhile');
+  }
+  /** @type {string | null} */
+  let editing = $state(null);
+  async function takeBack() {
+    if (!curA) return;
+    const title = curA.title;
+    await api(`/api/proposals/${curA.id}/unedit`, {});
+    await Promise.all([loadProposals(), loadAlbums()]);
+    view = 'list';
+    say(`The edit of ${title} is removed · it waits as it did before`);
   }
   async function backToReview() {
     if (!curA) return;
@@ -221,10 +253,10 @@
               <span class="cq-prow__main">
                 <span class="cq-qrow__title">{a.title}</span>
                 <span class="cq-qrow__meta">{a.artist}</span>
-                <span class="cq-prow__sub">{a.files + ' files · distance ' + d3(a.dist) + ' · fingerprints ' + prints(a)}</span>
+                <span class="cq-prow__sub">{a.edited && !a.release ? `${a.files} files · edited by you` : a.files + ' files · distance ' + d3(a.dist) + ' · fingerprints ' + prints(a)}</span>
               </span>
               <span class="cq-prow__fact cq-mono">{a.files}</span>
-              <span class="cq-prow__fact cq-mono">{d3(a.dist)}</span>
+              <span class="cq-prow__fact cq-mono">{dist(a)}</span>
               <span class="cq-prow__fact">{prints(a)}</span>
               <span class="cq-quiet" aria-hidden="true">›</span>
             </button>
@@ -245,7 +277,7 @@
       <div class="cq-pagehead">
         <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0;">
           <span class="cq-mono cq-quiet" style="font-size: 14px;"
-            >{(curA.picked ? 'Chosen by you' : 'Matched with confidence') + ' · distance ' + d3(curA.dist) + ' · fingerprints ' + prints(curA)}</span
+            >{how(curA)}</span
           >
           <h1 class="cq-h1" style="overflow-wrap: anywhere;">{curA.title}</h1>
           <p class="cq-sub" style="margin: 0;">{curA.artist}{dr ? ' · ' + dr.release : ''}</p>
@@ -301,7 +333,7 @@
               </div>
               <div class="cq-card">
                 <span class="gx-label">After</span>
-                <Artwork src={null} note="front cover" size="220px" radius="var(--r-xl)" lift={false} />
+                <Artwork src={dr.artSrc} note="front cover" size="220px" radius="var(--r-xl)" lift={false} />
                 <p class="cq-hint">{dr.artAfter}</p>
               </div>
             </div>
@@ -327,7 +359,12 @@
       <p class="cq-hint">Before any file is written, the undo record keeps every tag it had, its cover and its name. Files are written to a copy and swapped in.</p>
       <div class="cq-actions">
         <button type="button" class="cq-btn cq-btn--primary" disabled={sending} onclick={() => (asking = 'one')}>Apply this album</button>
-        <button type="button" class="cq-btn cq-btn--ghost" onclick={backToReview}>Choose another release</button>
+        {#if curA.edited}
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => curA && (editing = curA.folder)}>Edit again</button>
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={takeBack}>Remove the edit</button>
+        {:else}
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={backToReview}>Choose another release</button>
+        {/if}
       </div>
     </div>
   {/if}
@@ -351,4 +388,8 @@
     go={applyOne}
     close={() => (asking = '')}
   />
+{/if}
+
+{#if editing}
+  <EditSheet folder={editing} close={() => ((editing = null), curA && loadDetail(curA.id))} />
 {/if}

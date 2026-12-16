@@ -41,3 +41,37 @@ export function fault(t) {
 
 /** What the template names the sample's first track. @param {string} t */
 export const example = (t) => t.trim().replace(/%(\w+)%/g, (_, f) => SONG[f] ?? '') + '.mp3';
+
+// matching._part's unsafe characters: replaced in each folder or file name.
+const UNSAFE = /[\\/:*?"<>|\x00-\x1f]/g;
+/** One folder or file name, as the service makes it. @param {string} text @param {string} fallback */
+function part(text, fallback) {
+  const clean = text.replace(UNSAFE, '_').replace(/^[ \-.]+|[ \-.]+$/g, '');
+  return clean || fallback;
+}
+
+/**
+ * Where a file goes by the naming template, as the service works it out
+ * (matching.path_for): %field% replaced, track and disc in two digits.
+ * @param {string} template @param {Record<string, any>} fields @param {string} extension
+ */
+export function pathFor(template, fields, extension) {
+  return (
+    template
+      .split('/')
+      .map((piece) =>
+        part(
+          piece.replace(/%(\w+)%/g, (_, name) => {
+            const raw = fields[name];
+            if ((name === 'track' || name === 'disc') && raw) return String(Number(raw)).padStart(2, '0');
+            return raw === null || raw === undefined || raw === '' || raw === 0 ? '' : String(raw);
+          }),
+          'Unknown',
+        ),
+      )
+      .join('/') + extension
+  );
+}
+
+/** The fields names are made from (matching.NAMING). */
+export const NAMING = [...ALBUM, ...FILE];

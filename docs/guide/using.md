@@ -17,7 +17,22 @@ The **Albums** page lists every album of the library shown, as the last check re
 - **Search:** one box searches album and artist names, genres, folders, track titles and file names, in the whole library. An album found by a track or a file says which, such as "Track 3: Neon".
 - **Filters:** albums not matched yet (their files don't name a MusicBrainz release), and albums without a cover.
 - **An album** opens beside the list, or in its place on a phone. It shows its cover, what matching made of it, its folder and its tracks. Its buttons depend on that: Open in Review, Open the preview, Match it, or Match again.
-- **Select** picks several albums. **Match again** matches exactly those, after a sheet saying how many and roughly how long. Anything they wait with in review or the preview is replaced.
+- **Select** picks several albums. **Match again** matches exactly those, after a sheet saying how many and roughly how long. Anything they wait with in review or the preview is replaced. **Edit together** changes their album artist, genre or year.
+
+## Edit
+
+**Edit**, on an album of the Albums page or a finding of the health report, changes an album's tags by hand. It opens on what the files have, or on what already waits in the preview for them.
+
+- **The album:** its title, album artist, year and genre. With several albums edited together, a field they differ in shows Mixed and changes only once something is typed.
+- **Each track:** disc, number, title and artist. Three quick fills number the tracks in file order, take titles from the file names, or put the album artist on every track.
+- **The cover:** choose an image from the mounted folders, starting at the album's own, or upload one from this device. JPEG and PNG only. It is embedded in every file and saved as `cover.jpg` (or `cover.png`); the original stays where it is.
+- **Names:** an edit that changes the album, album artist, year, or a track's title, number, disc or artist renames the album's files by the library's folder and file names. The editor shows where the first file goes. A genre or a cover alone moves nothing. Without an album artist, the names take the album's most common track artist.
+
+Nothing is written by Edit. **Add to the preview** works the changes out from the files, and the album waits in the **preview**, marked "Edited by you". There it can be applied, edited again, or have its edit removed, after which it waits as it did before.
+
+Fields edited by hand stay as they were set once applied. A later match of the album leaves them alone. **Put back** returns the files as they were, and the fields count as edited no longer.
+
+An album with a file that can't be read can't be edited until that file is set aside.
 
 ## Match new music
 

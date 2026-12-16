@@ -65,15 +65,49 @@ export function coverUrl(album) {
 
 const PREVIEW = ['sure', 'picked', 'edited'];
 
+const EDIT_FAULTS = /** @type {Record<string, string>} */ ({
+  busy: 'It is being looked up or written now. Try again once that has finished.',
+  album: 'A field holds something the files can’t take: the year, a track or a disc must be a number.',
+  tracks: 'A track’s number or disc must be a number.',
+  cover: 'That cover can’t be used. Choose another JPEG or PNG.',
+  folders: 'An album has moved since the page was loaded. Open it again.',
+  nothing: 'Nothing has changed yet.',
+});
+
+/**
+ * Send an edit, then wait while the library's worker works it out from the files: each
+ * album either waits in the preview, or says why it can't be edited.
+ * @param {{ folders: string[], album: Record<string, any>, tracks?: Record<string, any>, cover?: any }} body
+ * @returns {Promise<{ ok: boolean, reason: string, edited: number, refused: string[] }>}
+ */
+export async function sendEdit(body) {
+  const library = current();
+  if (!library) return { ok: false, reason: 'No library is shown.', edited: 0, refused: [] };
+  const { status, data } = await api(`/api/libraries/${library.id}/edit`, body);
+  if (status !== 202) return { ok: false, reason: EDIT_FAULTS[data.error] ?? 'The edit couldn’t be sent. Try again.', edited: 0, refused: [] };
+  for (let i = 0; i < 600; i++) {
+    await new Promise((r) => setTimeout(r, i < 10 ? 300 : 1000));
+    const got = await api(`/api/jobs/${data.job.id}/units`);
+    if (got.status !== 200) continue;
+    const units = /** @type {{ state: string, result: any, error: string | null }[]} */ (got.data.units);
+    if (units.some((u) => u.state !== 'done' && u.state !== 'failed')) continue;
+    const refused = units.filter((u) => u.state === 'failed' || u.result?.state !== 'edited').map((u) => u.result?.reason ?? u.error ?? 'It couldn’t be edited.');
+    return { ok: refused.length === 0, reason: refused[0] ?? '', edited: units.length - refused.length, refused };
+  }
+  return { ok: false, reason: 'Working out the changes is taking long. Its result will show on Jobs.', edited: 0, refused: [] };
+}
+
 /**
  * What matching made of an album, as a tag and a line; none for an album its files say is
  * matched. @param {Album} a
  * @returns {{ tag: string, cls: string, line: string } | null}
  */
 export function status(a) {
+  if (a.state === 'edited') return { tag: 'In the preview', cls: 'is-ok', line: 'Your edits wait in the preview. Nothing is written until it’s applied.' };
   if (PREVIEW.includes(a.state ?? '')) return { tag: 'In the preview', cls: 'is-ok', line: 'Its changes wait in the preview. Nothing is written until it’s applied.' };
   if (a.state === 'applying') return { tag: 'Being written', cls: '', line: 'Its changes are being written now.' };
   if (a.state === 'working') return { tag: 'Being looked up', cls: '', line: 'The release you chose is being looked up.' };
+  if (a.state === 'editing') return { tag: 'Being worked out', cls: '', line: 'Your edit is being worked out from its files.' };
   if (a.state === 'review') {
     return a.found
       ? { tag: 'Waiting in Review', cls: 'is-warn', line: 'Matching wasn’t sure which release it is; the choice waits in Review.' }

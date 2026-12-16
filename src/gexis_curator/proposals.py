@@ -36,7 +36,7 @@ from .checks import describe
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
 from .library import Libraries
-from .matching import FIELDS, path_for
+from .matching import FIELDS, NAMING, path_for
 from .outside import USER_AGENT
 from .plugins import PluginService
 
@@ -47,9 +47,9 @@ THRESHOLD = 0.04
 REASONS = ("new", "changed", "failed", "skipped", "again")
 # The naming template as the approved design shows it (Settings → Libraries).
 TEMPLATE = "%albumartist%/%year% - %album%/%track% %title%"
-IN_PREVIEW = ("sure", "picked")
+IN_PREVIEW = ("sure", "picked", "edited")
 # The states whose chosen release a change of players reshapes: not yet applied.
-RESHAPED = ("sure", "picked", "up to date")
+RESHAPED = ("sure", "picked", "edited", "up to date")
 DONE = (
     "sure",
     "picked",
@@ -60,6 +60,8 @@ DONE = (
     "empty",
     "applying",
     "applied",
+    "editing",
+    "edited",
 )
 _RELEASE = re.compile(
     r"(?:musicbrainz\.org/release/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
@@ -241,6 +243,27 @@ class Proposals:
             changed += 1
         return changed
 
+    def restore(self, proposal: int, state: str, chosen: Any, detail: Any) -> None:
+        """An album back to how it waited before an edit (Phase 12)."""
+        found = self.get(proposal)
+        candidates = found["candidates"] if found else []
+        self.conn.execute(
+            "UPDATE proposals SET state = ?, chosen = ?, detail = ?, updated = ?, brief = ?"
+            " WHERE id = ?",
+            (
+                state,
+                json.dumps(chosen) if chosen is not None else None,
+                json.dumps(detail),
+                _now(),
+                json.dumps(_brief(candidates, chosen)),
+                proposal,
+            ),
+        )
+
+    def forget(self, proposal: int) -> None:
+        """An album that had no proposal before an edit goes back to having none."""
+        self.conn.execute("DELETE FROM proposals WHERE id = ?", (proposal,))
+
     def move(self, proposal: int, folder: str, state: str, detail: Any) -> None:
         """The album's folder changed (applied in place, or put back): its proposal follows."""
         self.conn.execute("BEGIN")
@@ -279,6 +302,37 @@ def _renamed(change: dict[str, Any], folder: str, template: str) -> dict[str, An
     old = f"{folder}/{change['file']}" if folder else change["file"]
     new = path_for(template, names, os.path.splitext(change["file"])[1].lower())
     return {**change, "path": {"from": old, "to": new} if new != old else None}
+
+
+def keep_hand(
+    chosen: dict[str, Any] | None,
+    hand: Sequence[str],
+    files: Sequence[Mapping[str, Any]],
+    folder: str,
+    template: str,
+) -> dict[str, Any] | None:
+    """What a match would change, less the fields edited by hand and applied (Claude's
+    call in 0040): those keep the files' values, and the names are made from them."""
+    if not chosen or not hand:
+        return chosen
+    now = {f["name"]: f["tags"] for f in files}
+    changes = []
+    for change in chosen["changes"]:
+        kept = {**change, "tags": [t for t in change["tags"] if t["field"] not in hand]}
+        if any(f in hand for f in ("artist", "albumartist")):
+            kept.pop("credit", None)
+        if change.get("names") is not None:
+            names = dict(change["names"])
+            for field in hand:
+                if field in NAMING:
+                    value = now.get(change["file"], {}).get(field)
+                    if value in (None, "", 0):
+                        names.pop(field, None)
+                    else:
+                        names[field] = value
+            kept = _renamed({**kept, "names": names}, folder, template)
+        changes.append(kept)
+    return {**chosen, "changes": changes}
 
 
 def _state(result: dict[str, Any]) -> str:
@@ -359,7 +413,7 @@ class MatchService:
                 out[folder] = "skipped"
             elif found["state"] not in DONE:
                 out[folder] = "failed"
-            elif found["state"] in ("working", "applying"):
+            elif found["state"] in ("working", "editing", "applying"):
                 continue
             elif found["detail"].get("seen") not in (None, seen.get(folder)):
                 out[folder] = "changed"
@@ -375,9 +429,22 @@ class MatchService:
         busy = {
             p["folder"]
             for p in self.proposals.briefs(library["id"])
-            if p["state"] in ("working", "applying")
+            if p["state"] in ("working", "editing", "applying")
         }
         return {f: "again" for f in dict.fromkeys(folders) if f in known and f not in busy}
+
+    def kept(
+        self, library: int, folder: str, chosen: dict[str, Any] | None, hand: Sequence[str]
+    ) -> dict[str, Any] | None:
+        """A match's changes for an album edited by hand: those fields kept (keep_hand)."""
+        if not hand or not chosen:
+            return chosen
+        found = self.libraries.get(library)
+        album = self.libraries.album(library, folder)
+        if found is None or album is None:
+            return chosen
+        template = self.libraries.landing(found).get("template") or TEMPLATE
+        return keep_hand(chosen, hand, album["files"], folder, template)
 
     def plan(self, library: dict[str, Any], folders: Sequence[str] | None = None) -> dict[str, Any]:
         """What a match would do, said before it starts (George, 16 December 2026): how
@@ -432,6 +499,11 @@ class MatchService:
         }
 
 
+def _hand(service: MatchService, library: int, folder: str) -> list[str]:
+    found = service.proposals.find(library, folder)
+    return list((found or {}).get("detail", {}).get("hand") or [])
+
+
 def match_hooks(service: MatchService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.get(job["params"]["library"])
@@ -444,15 +516,19 @@ def match_hooks(service: MatchService) -> Hooks:
                 library, folder, "failed", [], None, {"error": plain(str(detail))}, job["id"]
             )
             return detail
-        state = _state(detail)
         extra = {k: detail.get(k) for k in ("acoustid", "files", "recordings")}
         extra["seen"] = service.libraries.signature(library, folder)
+        chosen, hand = detail.get("chosen"), _hand(service, library, folder)
+        if hand:
+            extra["hand"] = hand
+            chosen = service.kept(library, folder, chosen, hand)
+        state = _state({**detail, "chosen": chosen})
         service.proposals.keep(
             library,
             folder,
             state,
             detail.get("candidates", []),
-            detail.get("chosen"),
+            chosen,
             extra,
             job["id"],
         )
@@ -485,9 +561,8 @@ def pick_hooks(service: MatchService) -> Hooks:
             "pick_error": None,
             "seen": service.libraries.signature(library, folder),
         }
-        service.proposals.keep(
-            library, folder, "picked", candidates, detail["chosen"], extra, job["id"]
-        )
+        chosen = service.kept(library, folder, detail["chosen"], extra.get("hand") or [])
+        service.proposals.keep(library, folder, "picked", candidates, chosen, extra, job["id"])
         return {"state": "picked"}
 
     return Hooks(prepare=prepare, record=record)
