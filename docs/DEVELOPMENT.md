@@ -270,6 +270,8 @@ Nothing is written to files in this phase.
 
 **Started on 16 December 2026**, when George chose option A of three drawn on the canvas (version 98).
 
+**Built on 16 December 2026** in pull request #55, checked in a browser at desktop and phone widths on a generated library.
+
 **Acceptance (draft)**
 
 1. Home shows, as drawn in option A:

@@ -141,6 +141,16 @@ class Jobs:
             "done": counts.get("done", 0),
             "failed": counts.get("failed", 0),
         }
+        # What its finished units came to, by the state each result names: a match's
+        # sure and review albums, an apply's applied ones (Home's latest changes).
+        job["outcomes"] = dict(
+            self.conn.execute(
+                "SELECT json_extract(result, '$.state'), COUNT(*) FROM units"
+                " WHERE job_id = ? AND state = 'done' AND json_type(result) = 'object'"
+                " AND json_type(result, '$.state') = 'text' GROUP BY 1",
+                (job["id"],),
+            ).fetchall()
+        )
         return job
 
     def runnable(self) -> list[dict[str, Any]]:

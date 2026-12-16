@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home with the health report: three options</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* Home with the health report inside (three options for George, 16 December 2026). */
+.ho-optbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 32px; border-bottom: 1px dashed var(--line-strong); background: rgba(8, 12, 16, 0.55); }
+.ho-optbar strong { font-size: 15px; }
+.ho-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; color: var(--ink-muted); font-size: 15px; }
+.ho-facts span + span::before { content: "·"; margin-right: 14px; color: var(--ink-quiet); }
+.ho-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--ink-quiet); }
+.ho-dot.is-match { background: var(--accent-lms); }
+.ho-dot.is-tags { background: var(--group-display); }
+.ho-dot.is-covers { background: var(--group-enrich); }
+.ho-dot.is-files { background: var(--group-device); }
+.ho-dot.is-upkeep { background: var(--group-system); }
+.ho-dot.is-warn { background: var(--accent-warn); }
+.ho-num { font-family: var(--font-mono); font-weight: 700; font-size: 22px; line-height: 1; color: var(--ink); min-width: 2.4ch; text-align: right; }
+.ho-up { color: var(--accent-lms); }
+.ho-thin { height: 6px; }
+
+/* A: health meters, to-do beside latest changes, the report folded below */
+.ho-meters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.ho-meter { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); min-width: 0; }
+.ho-meter__top { display: flex; align-items: baseline; gap: 6px; }
+.ho-meter__top .cq-quiet { font-size: 14px; }
+.ho-meter__label { font-size: 14px; color: var(--ink-body); }
+.ho-cols { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.ho-todo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 12px 2px; border-bottom: 1px solid var(--line); }
+.ho-todo:last-child { border-bottom: 0; }
+.ho-todo__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ho-todo__title { font-weight: 600; overflow-wrap: anywhere; }
+.ho-todo__meta { font-size: 14px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.ho-sub { margin: 6px 0 0; font-family: var(--font-mono); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-quiet); }
+.ho-time { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 0 0 16px 22px; }
+.ho-time::before { content: ""; position: absolute; left: 4px; top: 6px; bottom: -6px; width: 2px; background: var(--line-strong); }
+.ho-time:last-child { padding-bottom: 0; }
+.ho-time:last-child::before { display: none; }
+.ho-time::after { content: ""; position: absolute; left: 0; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--fill-raised); box-shadow: 0 0 0 2px var(--line-strong); }
+.ho-time.is-write::after { background: var(--accent-lms); box-shadow: none; }
+.ho-time__when { font-family: var(--font-mono); font-size: 13px; color: var(--ink-quiet); }
+.ho-fold { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 2px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.ho-fold__title { flex: 1 1 auto; font-weight: 600; }
+.ho-fold__chev { width: 8px; height: 8px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); margin: 0 6px 4px; transition: transform var(--dur-press) var(--ease); }
+.ho-fold.is-open .ho-fold__chev { transform: rotate(225deg); margin-bottom: -4px; }
+.ho-foldbody { padding: 4px 0 8px 22px; border-bottom: 1px solid var(--line); }
+
+/* B: one list of what needs doing, filtered by area */
+.ho-bcols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.ho-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ho-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 15px; cursor: pointer; }
+.ho-chip.is-on { background: var(--fill-raised); color: var(--ink); box-shadow: var(--ring-ink); }
+.ho-chip b { font-family: var(--font-mono); font-size: 13px; color: var(--ink-quiet); }
+.ho-task { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 14px; align-items: start; padding: 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.ho-task .ho-dot { margin-top: 7px; }
+.ho-task__body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ho-task__gain { font-size: 14px; color: var(--accent-lms); }
+.ho-task__acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.ho-albums { grid-column: 2 / -1; display: flex; flex-direction: column; margin-top: 4px; border-top: 1px solid var(--line); }
+.ho-albums .cq-li { padding: 9px 2px; }
+.ho-mini { display: grid; grid-template-columns: minmax(0, 1fr) 72px auto; gap: 6px 10px; align-items: center; font-size: 14px; color: var(--ink-body); }
+.ho-mini .cq-mono { font-size: 13px; color: var(--ink-quiet); text-align: right; }
+.ho-clear { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--ink-quiet); }
+
+/* C: since you last looked, every album by state, a card per area */
+.ho-digest { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border-radius: var(--r-xl); border: 1px solid var(--line-strong); background: linear-gradient(100deg, rgba(126, 214, 188, 0.10), rgba(126, 214, 188, 0) 60%), var(--fill-card); }
+.ho-digest p { margin: 0; font-size: 18px; color: var(--ink-body); }
+.ho-digest strong { color: var(--ink); }
+.ho-stack { display: flex; height: 22px; border-radius: var(--r-pill); overflow: hidden; background: var(--track); gap: 2px; }
+.ho-stack > button { border: 0; padding: 0; cursor: pointer; min-width: 6px; }
+.ho-seg-tidy { background: var(--accent-lms); }
+.ho-seg-ready { background: rgba(126, 214, 188, 0.45); }
+.ho-seg-review { background: var(--accent-warn); }
+.ho-seg-new { background: var(--ink-quiet); }
+.ho-stack > button.is-dim { opacity: 0.35; }
+.ho-legend { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.ho-legend button { display: inline-flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 4px 0; color: var(--ink-body); font: inherit; font-size: 15px; cursor: pointer; }
+.ho-legend i { width: 12px; height: 12px; border-radius: 3px; display: block; }
+.ho-legend b { font-family: var(--font-mono); color: var(--ink); }
+.ho-areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; align-items: start; }
+.ho-area__head { display: flex; align-items: center; gap: 10px; }
+.ho-area__head .cq-h2 { font-size: 19px; flex: 1 1 auto; }
+.ho-area__big { display: flex; align-items: baseline; gap: 8px; }
+.ho-area__big .ho-num { font-size: 30px; text-align: left; min-width: 0; }
+
+.ho-toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 40; max-width: calc(100% - 32px); padding: 12px 20px; border-radius: var(--r-pill); background: var(--scrim-strong); box-shadow: var(--lift-sm), var(--ring); color: var(--ink); font-weight: 600; font-size: 15px; }
+
+@media (max-width: 1100px) {
+  .ho-meters { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+}
+@media (max-width: 999px) {
+  .ho-cols, .ho-bcols { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .ho-optbar { padding: 10px 16px; }
+  .ho-meters { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .ho-meter { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 12px 14px; }
+  .ho-meter .cq-bar { grid-column: 1 / -1; }
+  .ho-meter .cq-hint { grid-column: 1 / -1; }
+  .ho-todo { grid-template-columns: auto minmax(0, 1fr); }
+  .ho-todo .cq-btn { grid-column: 2; justify-self: start; }
+  .ho-task { grid-template-columns: auto minmax(0, 1fr); padding: 14px; }
+  .ho-task__acts { grid-column: 2; justify-content: flex-start; }
+  .ho-albums { grid-column: 1 / -1; }
+  .ho-digest p { font-size: 16px; }
+  .ho-areas { grid-template-columns: minmax(0, 1fr); }
+  .ho-pagehead-acts { width: 100%; }
+  .ho-pagehead-acts .cq-btn { flex: 1 1 auto; }
+}
+</style>
+</helmet>
+
+<div class="cq-app" style="min-height: 100vh;">
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand" style="padding: 0 12px;">gexis <span>curator</span></div>
+      <nav class="cq-navlist">
+        <sc-for list="{{ nav }}" as="n" hint-placeholder-count="7">
+          <button type="button" class="cq-navitem {{ n.cls }}" onClick="{{ n.go }}">{{ n.label }}<sc-if value="{{ n.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ n.count }}</span></sc-if></button>
+        </sc-for>
+      </nav>
+      <div class="cq-sidefoot">
+        <span class="gx-label">Library</span>
+        <strong style="color: var(--ink); font-size: 16px;">Music</strong>
+        <span>79 albums · cleaned in place · Lyrion, Plex</span>
+      </div>
+    </aside>
+
+    <div style="min-width: 0;">
+      <header class="cq-mtop">
+        <div class="cq-brand">gexis <span>curator</span></div>
+        <span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">Home</span>
+        <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ menu }}">Menu</button>
+      </header>
+
+      <div class="ho-optbar" aria-label="Mock-up">
+        <span class="cq-mockbar__label">Mock-up · option {{ letter }}</span>
+        <strong>{{ optName }}</strong>
+        <span class="cq-hint">{{ optWhat }}</span>
+      </div>
+
+      <div class="cq-page">
+        <div class="cq-pagehead">
+          <div style="min-width: 0;">
+            <span class="gx-label">Library</span>
+            <h1 class="cq-h1">Music</h1>
+            <p class="ho-facts"><span>79 albums</span><span>812 tracks</span><span>9.9 GB</span><span>FLAC, MP3, M4A</span><span>cleaned in place</span><span>read by Lyrion and Plex</span></p>
+            <p class="cq-hint" style="margin-top: 4px;">Checked today at 09:12 · nothing was written by the check</p>
+          </div>
+          <div class="cq-row ho-pagehead-acts">
+            <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ checkAgain }}">Check again</button>
+            <button type="button" class="cq-btn cq-btn--primary" onClick="{{ matchNew }}">Match 3 new albums</button>
+          </div>
+        </div>
+
+        <!-- ───────── A · dashboard ───────── -->
+        <sc-if value="{{ isA }}" hint-placeholder-val="{{ true }}">
+          <section aria-label="Health" class="cq-stack" style="gap: 12px;">
+            <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Health</x-import>
+            <div class="ho-meters">
+              <sc-for list="{{ meters }}" as="m" hint-placeholder-count="5">
+                <div class="ho-meter">
+                  <div class="ho-meter__top"><span class="ho-num">{{ m.num }}</span><span class="cq-quiet">{{ m.of }}</span></div>
+                  <span class="ho-meter__label">{{ m.label }}</span>
+                  <div class="cq-bar ho-thin {{ m.barCls }}" aria-hidden="true"><span style="width: {{ m.pct }};"></span></div>
+                  <span class="cq-hint {{ m.hintCls }}">{{ m.after }}</span>
+                </div>
+              </sc-for>
+            </div>
+          </section>
+
+          <div class="ho-cols">
+            <section class="cq-card" aria-label="To do">
+              <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ todoCount }}">To do</x-import>
+              <div>
+                <sc-for list="{{ todos }}" as="t" hint-placeholder-count="6">
+                  <div class="ho-todo">
+                    <span class="ho-num">{{ t.n }}</span>
+                    <div class="ho-todo__main"><span class="ho-todo__title">{{ t.title }}</span><span class="ho-todo__meta">{{ t.meta }}</span></div>
+                    <button type="button" class="cq-btn {{ t.cls }}" onClick="{{ t.go }}">{{ t.action }}</button>
+                  </div>
+                </sc-for>
+              </div>
+              <p class="ho-sub">Upkeep</p>
+              <div>
+                <sc-for list="{{ upkeep }}" as="t" hint-placeholder-count="3">
+                  <div class="ho-todo">
+                    <span class="ho-dot is-upkeep" style="margin: 0 6px;"></span>
+                    <div class="ho-todo__main"><span class="ho-todo__title">{{ t.title }}</span><span class="ho-todo__meta">{{ t.meta }}</span></div>
+                    <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ t.go }}">{{ t.action }}</button>
+                  </div>
+                </sc-for>
+              </div>
+            </section>
+
+            <section class="cq-card" aria-label="Latest changes">
+              <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Latest changes</x-import>
+              <div>
+                <sc-for list="{{ changes }}" as="c" hint-placeholder-count="5">
+                  <div class="ho-time {{ c.cls }}">
+                    <span class="ho-time__when">{{ c.when }}</span>
+                    <span class="cq-li__title">{{ c.title }}</span>
+                    <span class="cq-li__meta">{{ c.meta }}</span>
+                  </div>
+                </sc-for>
+              </div>
+              <button type="button" class="cq-linkbtn cq-quiet" style="align-self: flex-start;" onClick="{{ toJobs }}">Every job on Jobs</button>
+            </section>
+          </div>
+
+          <section class="cq-card" aria-label="Health report">
+            <div class="cq-row" style="justify-content: space-between;">
+              <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ findingCount }}">The health report</x-import>
+            </div>
+            <p class="cq-hint">Every check of the last run, with what it found. Open one to see its albums and fix them.</p>
+            <div>
+              <sc-for list="{{ report }}" as="r" hint-placeholder-count="8">
+                <button type="button" class="ho-fold {{ r.cls }}" aria-expanded="{{ r.aria }}" onClick="{{ r.toggle }}">
+                  <span class="ho-dot {{ r.dot }}"></span>
+                  <span class="ho-fold__title">{{ r.title }}</span>
+                  <span class="cq-count cq-count--quiet">{{ r.count }}</span>
+                  <span class="ho-fold__chev" aria-hidden="true"></span>
+                </button>
+                <sc-if value="{{ r.open }}" hint-placeholder-val="{{ false }}">
+                  <div class="ho-foldbody">
+                    <p class="cq-hint">{{ r.about }}</p>
+                    <div class="cq-list">
+                      <sc-for list="{{ r.items }}" as="i" hint-placeholder-count="3">
+                        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">{{ i.title }}</span><span class="cq-li__meta">{{ i.meta }}</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ i.go }}">{{ i.action }}</button></div>
+                      </sc-for>
+                    </div>
+                  </div>
+                </sc-if>
+              </sc-for>
+            </div>
+            <p class="cq-hint">Nothing found: disc folders apart from their album.</p>
+          </section>
+        </sc-if>
+
+        <!-- ───────── B · one to-do list ───────── -->
+        <sc-if value="{{ isB }}" hint-placeholder-val="{{ false }}">
+          <div class="ho-bcols">
+            <section class="cq-stack" style="gap: 14px;" aria-label="Needs you">
+              <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ taskCount }}">Needs you</x-import>
+              <div class="ho-chips" role="tablist" aria-label="Show">
+                <sc-for list="{{ chips }}" as="c" hint-placeholder-count="6">
+                  <button type="button" role="tab" aria-selected="{{ c.aria }}" class="ho-chip {{ c.cls }}" onClick="{{ c.go }}"><span class="ho-dot {{ c.dot }}"></span>{{ c.label }} <b>{{ c.n }}</b></button>
+                </sc-for>
+              </div>
+              <sc-for list="{{ tasks }}" as="t" hint-placeholder-count="6">
+                <article class="ho-task">
+                  <span class="ho-dot {{ t.dot }}"></span>
+                  <div class="ho-task__body">
+                    <span class="ho-todo__title">{{ t.title }}</span>
+                    <span class="ho-todo__meta">{{ t.meta }}</span>
+                    <sc-if value="{{ t.hasGain }}" hint-placeholder-val="{{ true }}"><span class="ho-task__gain">{{ t.gain }}</span></sc-if>
+                  </div>
+                  <div class="ho-task__acts">
+                    <sc-if value="{{ t.hasAlbums }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--ghost" aria-expanded="{{ t.aria }}" onClick="{{ t.toggle }}">{{ t.showLabel }}</button></sc-if>
+                    <button type="button" class="cq-btn {{ t.cls }}" onClick="{{ t.go }}">{{ t.action }}</button>
+                  </div>
+                  <sc-if value="{{ t.open }}" hint-placeholder-val="{{ false }}">
+                    <div class="ho-albums">
+                      <sc-for list="{{ t.albums }}" as="a" hint-placeholder-count="3">
+                        <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">{{ a.title }}</span><span class="cq-li__meta">{{ a.meta }}</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ a.go }}">{{ a.action }}</button></div>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                </article>
+              </sc-for>
+              <div class="ho-clear">
+                <span class="ho-sub">All clear</span>
+                <span>Disc folders sit with their album · Every album’s files agree on its year</span>
+              </div>
+            </section>
+
+            <aside class="cq-stack" style="gap: 16px;">
+              <section class="cq-card" aria-label="Health">
+                <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Health</x-import>
+                <div class="cq-stack" style="gap: 10px;">
+                  <sc-for list="{{ meters }}" as="m" hint-placeholder-count="5">
+                    <div class="ho-mini"><span>{{ m.short }}</span><div class="cq-bar ho-thin {{ m.barCls }}" aria-hidden="true"><span style="width: {{ m.pct }};"></span></div><span class="cq-mono">{{ m.num }}/{{ m.total }}</span></div>
+                  </sc-for>
+                </div>
+                <p class="cq-hint">After the preview is applied: 70 identified, 43 with a cover.</p>
+              </section>
+              <section class="cq-card" aria-label="Latest changes">
+                <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Latest changes</x-import>
+                <div>
+                  <sc-for list="{{ changes }}" as="c" hint-placeholder-count="5">
+                    <div class="ho-time {{ c.cls }}">
+                      <span class="ho-time__when">{{ c.when }}</span>
+                      <span class="cq-li__title">{{ c.title }}</span>
+                      <span class="cq-li__meta">{{ c.meta }}</span>
+                    </div>
+                  </sc-for>
+                </div>
+              </section>
+            </aside>
+          </div>
+        </sc-if>
+
+        <!-- ───────── C · the library first ───────── -->
+        <sc-if value="{{ isC }}" hint-placeholder-val="{{ false }}">
+          <section class="ho-digest" aria-label="Since you last looked">
+            <span class="gx-label">Since you last looked · Monday 21:58</span>
+            <p><strong>3 new albums</strong> arrived. The last match chose releases for <strong>54 albums</strong>; they wait for you in the preview. <strong>6</strong> need you to pick a release. Nothing has been written to your files since you applied 12 albums on Monday.</p>
+            <div class="cq-row">
+              <button type="button" class="cq-btn cq-btn--primary" onClick="{{ toPreview }}">Open the preview</button>
+              <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ toReview }}">Review 6 albums</button>
+              <button type="button" class="cq-linkbtn cq-quiet" onClick="{{ toggleTimeline }}">{{ timelineLabel }}</button>
+            </div>
+            <sc-if value="{{ timelineOpen }}" hint-placeholder-val="{{ false }}">
+              <div style="padding-top: 6px;">
+                <sc-for list="{{ changes }}" as="c" hint-placeholder-count="5">
+                  <div class="ho-time {{ c.cls }}">
+                    <span class="ho-time__when">{{ c.when }}</span>
+                    <span class="cq-li__title">{{ c.title }}</span>
+                    <span class="cq-li__meta">{{ c.meta }}</span>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-if>
+          </section>
+
+          <section class="cq-stack" style="gap: 12px;" aria-label="Every album">
+            <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ albumCount }}">Every album</x-import>
+            <div class="ho-stack" role="group" aria-label="Albums by state">
+              <sc-for list="{{ states }}" as="s" hint-placeholder-count="4">
+                <button type="button" class="{{ s.seg }} {{ s.dim }}" style="flex: {{ s.n }} 1 0;" aria-label="{{ s.aria }}" onClick="{{ s.go }}"></button>
+              </sc-for>
+            </div>
+            <div class="ho-legend">
+              <sc-for list="{{ states }}" as="s" hint-placeholder-count="4">
+                <button type="button" onClick="{{ s.go }}"><i class="{{ s.seg }}"></i><b>{{ s.n }}</b> {{ s.label }}</button>
+              </sc-for>
+            </div>
+            <p class="cq-hint">{{ stateNote }}</p>
+          </section>
+
+          <div class="ho-areas">
+            <sc-for list="{{ areas }}" as="a" hint-placeholder-count="5">
+              <section class="cq-card" aria-label="{{ a.title }}">
+                <div class="ho-area__head"><span class="ho-dot {{ a.dot }}"></span><h2 class="cq-h2">{{ a.title }}</h2><span class="cq-chip {{ a.chipCls }}">{{ a.chip }}</span></div>
+                <sc-if value="{{ a.hasMeter }}" hint-placeholder-val="{{ true }}">
+                  <div class="ho-area__big"><span class="ho-num">{{ a.num }}</span><span class="cq-quiet">{{ a.of }}</span></div>
+                  <div class="cq-bar ho-thin {{ a.barCls }}" aria-hidden="true"><span style="width: {{ a.pct }};"></span></div>
+                  <span class="cq-hint {{ a.hintCls }}">{{ a.after }}</span>
+                </sc-if>
+                <div class="cq-list">
+                  <sc-for list="{{ a.items }}" as="i" hint-placeholder-count="3">
+                    <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">{{ i.title }}</span><span class="cq-li__meta">{{ i.meta }}</span></div><button type="button" class="cq-btn {{ i.cls }}" onClick="{{ i.go }}">{{ i.action }}</button></div>
+                  </sc-for>
+                </div>
+              </section>
+            </sc-for>
+          </div>
+        </sc-if>
+      </div>
+    </div>
+  </div>
+  <sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}"><div class="ho-toast" role="status">{{ toast }}</div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"option":{"editor":"enum","options":["a","b","c"],"default":"a"},"$preview":{"width":1280,"height":1700}}'>
+// Mock data only: the test sample's freely licensed albums and made-up figures, never a
+// real library. One library, Music, at 79 albums after 3 arrived today.
+const OPTIONS = {
+  a: ['A · A dashboard', 'Health as five meters at the top; what to do beside what changed; the full report folded below, one line per check.'],
+  b: ['B · One to-do list', 'Everything that needs you in one list, matching, health and upkeep alike, filtered by area; health and changes beside it.'],
+  c: ['C · The library first', 'What changed since you last looked, every album by state in one bar, then a card per area with its fixes.']
+};
+const NAV = [['Home', 0], ['Library', 0], ['Review', 6], ['Preview', 54], ['Jobs', 0], ['Settings', 0], ['Plugins', 0]];
+// label, short, num, total, of-text, after, whether it rises after the preview
+const METERS = [
+  ['albums fully tagged', 'Fully tagged', 71, 79, 'of 79', '+4 since the last check', ''],
+  ['albums identified on MusicBrainz', 'Identified', 16, 79, 'of 79', '70 once the preview is applied', 'up'],
+  ['albums with a front cover', 'With a cover', 31, 79, 'of 79', '43 once the preview is applied', 'up'],
+  ['albums in one folder', 'In one folder', 78, 79, 'of 79', '1 split across two folders', 'warn'],
+  ['files that can be read', 'Readable files', 811, 812, 'of 812', '1 file can’t be read', 'warn']
+];
+const CHANGES = [
+  ['Today, 09:12', 'Checked: 3 new albums, 1 changed', '812 files read · nothing written', ''],
+  ['Monday, 22:41', 'Matched 76 albums', '54 sure, waiting in the preview · 6 for review · 16 up to date', ''],
+  ['Monday, 22:05', 'You edited Terribly Good', 'Album artist and year · waits in the preview', ''],
+  ['Monday, 21:58', 'Applied 12 albums', '88 files written · each can be put back from Jobs', 'is-write'],
+  ['Sunday, 21:40', 'Library added', '/music · cleaned in place', '']
+];
+const UPKEEP = [
+  ['Add your AcoustID key', 'Fingerprint lookups need one from 1 January 2027', 'Settings'],
+  ['Discogs 0.3.0 is out (mock)', 'You have 0.2.0 · from the plugin catalogue', 'Plugins'],
+  ['Undo records use 182 MB (mock)', 'Kept until you clear them', 'Settings']
+];
+// dot, title, count, about, items: title, meta, action
+const REPORT = [
+  ['is-tags', 'No tags at all', 3, 'No release was found for these: edit them by hand.', [['4b9bf0be-a0e9-4b67…', 'folder name · 4 files · MP3', 'Edit'], ['530573ad-7486-45c5…', 'folder name · 13 files · MP3', 'Edit'], ['Untitled 03 (mock)', 'folder name · 9 files · FLAC', 'Edit']]],
+  ['is-tags', 'Some tags missing', 5, 'Title, artist, album and track number, on every file.', [['Terribly Good', 'zczero · 3 of 12 without a track number', 'Edit'], ['30302a74-0966-4c3f…', 'Nezumi · no file has an album', 'Edit']]],
+  ['is-tags', 'Missing or shared track numbers', 5, '', [['a bit crushed', 'schaua · 2 files share track 2', 'Edit'], ['Field Recordings from Borneo 2009', 'Frags · track 4 missing', 'Edit']]],
+  ['is-match', 'Not identified on MusicBrainz', 63, '54 wait in the preview and 6 in review; 3 are new.', [['die verlorene erde', 'paniq · in the preview', 'Open'], ['Mekedo Airono EP', 'Mekedo Airono · waits for review', 'Review']]],
+  ['is-covers', 'Without a front cover', 48, 'A cover counts when it is embedded in every file and saved in the folder.', [['Galaxy Sleep', 'AAGSF · in every file, none in the folder', 'Edit'], ['die verlorene erde', 'paniq · one comes with the preview', 'Open']]],
+  ['is-files', 'Split across folders', 1, '', [['Paper Lanterns (mock)', 'Example Duo · 2 folders', 'Put together']]],
+  ['is-files', 'Files that can’t be read', 1, '', [['07 Ending.flac (mock)', 'Field Recordings from Borneo 2009 · not a FLAC file', 'Choose']]]
+];
+
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { open: { 'Split across folders': true }, chip: 'all', shown: { untagged: true }, timeline: false, focus: null, toast: '' }; }
+  say(text) {
+    this.setState({ toast: text });
+    clearTimeout(this.t);
+    this.t = setTimeout(() => this.setState({ toast: '' }), 3200);
+  }
+  renderVals() {
+    const opt = this.props.option || 'a';
+    const st = this.state;
+    const say = (t) => () => this.say(t);
+    const go = (page) => say('Opens ' + page);
+    const meters = METERS.map(([label, short, num, total, of, after, mood]) => ({
+      label, short, num, total, of, after, pct: Math.round((100 * num) / total) + '%',
+      barCls: mood === 'warn' ? 'cq-bar--warn' : '', hintCls: mood === 'up' ? 'ho-up' : mood === 'warn' ? 'cq-warn' : ''
+    }));
+    const changes = CHANGES.map(([when, title, meta, cls]) => ({ when, title, meta, cls }));
+
+    // A
+    const todos = [
+      ['54', 'albums ready to apply', 'Identifies 54 albums and adds 12 covers. Nothing is written until you apply.', 'Open the preview', 'cq-btn--primary', 'the preview'],
+      ['6', 'albums wait for review', 'No release was close enough to choose without asking; 3 have no tags at all.', 'Review', 'cq-btn--quiet', 'Review'],
+      ['3', 'new albums, not matched yet', 'Found by this morning’s check.', 'Match', 'cq-btn--quiet', 'the match sheet: 3 albums, about a minute'],
+      ['1', 'album split across two folders', 'Paper Lanterns (mock) · Example Duo', 'Put together', 'cq-btn--quiet', 'Put together'],
+      ['1', 'file that can’t be read', '07 Ending.flac (mock) · set it aside or leave it', 'Choose', 'cq-btn--quiet', 'what to do with the file']
+    ].map(([n, title, meta, action, cls, page]) => ({ n, title, meta, action, cls, go: go(page) }));
+    const upkeep = UPKEEP.map(([title, meta, page]) => ({ title, meta, action: page, go: go(page) }));
+    const report = REPORT.map(([dot, title, count, about, items]) => {
+      const open = !!st.open[title];
+      return {
+        dot, title, count, about: about || ' ', open, aria: open ? 'true' : 'false', cls: open ? 'is-open' : '',
+        toggle: () => this.setState({ open: { ...st.open, [title]: !open } }),
+        items: items.map(([t, meta, action]) => ({ title: t, meta, action, go: say(action + ': ' + t) }))
+      };
+    });
+
+    // B
+    const TASKS = [
+      ['match', 'is-match', '54 albums ready to apply', 'The last match chose a release for each, without asking.', '+54 identified · +12 covers', 'Open the preview', 'cq-btn--primary', null],
+      ['match', 'is-warn', '6 albums wait for review', 'No release was close enough to choose without asking.', '', 'Review', 'cq-btn--quiet', null],
+      ['match', 'is-match', '3 new albums, not matched yet', 'Found by this morning’s check.', '', 'Match', 'cq-btn--quiet', null],
+      ['tags', 'is-tags', '3 albums without any tags', 'No release was found for them: edit them by hand.', '+3 fully tagged', 'Edit', 'cq-btn--quiet', 'untagged'],
+      ['tags', 'is-tags', '5 albums with tags missing, 5 with track numbers missing or shared', 'Title, artist, album and track number, on every file.', '+5 fully tagged', 'Show all 10', 'cq-btn--quiet', null],
+      ['covers', 'is-covers', '36 albums with no cover anywhere', 'The Cover Art Archive has none for them either; add one by hand.', '', 'Show', 'cq-btn--quiet', null],
+      ['files', 'is-files', '1 album split across two folders', 'Paper Lanterns (mock) · Example Duo', '', 'Put together', 'cq-btn--quiet', null],
+      ['files', 'is-files', '1 file that can’t be read', '07 Ending.flac (mock) · set it aside or leave it', '', 'Choose', 'cq-btn--quiet', null],
+      ['upkeep', 'is-upkeep', 'Add your AcoustID key', 'Fingerprint lookups need one from 1 January 2027.', '', 'Settings', 'cq-btn--ghost', null],
+      ['upkeep', 'is-upkeep', 'Discogs 0.3.0 is out (mock)', 'You have 0.2.0.', '', 'Plugins', 'cq-btn--ghost', null]
+    ];
+    const AREAS = [['all', 'All', ''], ['match', 'Matching', 'is-match'], ['tags', 'Tags', 'is-tags'], ['covers', 'Covers', 'is-covers'], ['files', 'Folders and files', 'is-files'], ['upkeep', 'Upkeep', 'is-upkeep']];
+    const chips = AREAS.map(([id, label, dot]) => ({
+      label, dot: dot || 'is-none', n: id === 'all' ? TASKS.length : TASKS.filter((t) => t[0] === id).length,
+      cls: st.chip === id ? 'is-on' : '', aria: st.chip === id ? 'true' : 'false', go: () => this.setState({ chip: id })
+    }));
+    const UNTAGGED = [['4b9bf0be-a0e9-4b67…', 'folder name · 4 files · MP3'], ['530573ad-7486-45c5…', 'folder name · 13 files · MP3'], ['Untitled 03 (mock)', 'folder name · 9 files · FLAC']];
+    const tasks = TASKS.filter((t) => st.chip === 'all' || t[0] === st.chip).map(([area, dot, title, meta, gain, action, cls, key]) => {
+      const open = !!(key && st.shown[key]);
+      return {
+        dot, title, meta, gain, hasGain: !!gain, action, cls, go: say(action + ' · ' + title),
+        hasAlbums: !!key, open, aria: open ? 'true' : 'false', showLabel: open ? 'Hide albums' : 'Show albums',
+        toggle: () => this.setState({ shown: { ...st.shown, [key]: !open } }),
+        albums: key ? UNTAGGED.map(([t, m]) => ({ title: t, meta: m, action: 'Edit', go: say('Edit: ' + t) })) : []
+      };
+    });
+
+    // C
+    const STATES = [
+      ['tidy', 'ho-seg-tidy', 16, 'tidy: identified, tagged and written'],
+      ['ready', 'ho-seg-ready', 54, 'ready to apply, in the preview'],
+      ['review', 'ho-seg-review', 6, 'wait for you to pick a release'],
+      ['new', 'ho-seg-new', 3, 'new, not matched yet']
+    ];
+    const NOTES = {
+      tidy: '16 albums are tidy: matched, written and up to date. Library opens them.',
+      ready: '54 albums wait in the preview. Applying them writes their tags, covers and names, with an undo record.',
+      review: '6 albums need you to pick a release, paste a link, or edit them by hand.',
+      new: '3 albums arrived since the last match. Match them from the button at the top.'
+    };
+    const states = STATES.map(([id, seg, n, label]) => ({
+      seg, n, label, aria: n + ' albums ' + label, dim: st.focus && st.focus !== id ? 'is-dim' : '',
+      go: () => this.setState({ focus: st.focus === id ? null : id })
+    }));
+    const it = (title, meta, action, cls) => ({ title, meta, action, cls: cls || 'cq-btn--quiet', go: say(action + ' · ' + title) });
+    const areas = [
+      { dot: 'is-tags', title: 'Tags', chip: '13 to fix', chipCls: 'cq-chip--warn', hasMeter: true, num: 71, of: 'of 79 albums fully tagged', pct: '90%', barCls: '', after: '+4 since the last check', hintCls: 'ho-up',
+        items: [it('3 albums without any tags', 'No release found: edit them by hand', 'Show'), it('5 albums with tags missing', 'Title, artist, album or track number', 'Show'), it('5 albums with track numbers missing or shared', 'a bit crushed, Borneo 2009 and 3 more', 'Show')] },
+      { dot: 'is-match', title: 'Identity', chip: '63 not yet', chipCls: '', hasMeter: true, num: 16, of: 'of 79 identified on MusicBrainz', pct: '20%', barCls: '', after: '70 once the preview is applied', hintCls: 'ho-up',
+        items: [it('54 ready to apply', 'Chosen without asking by Monday’s match', 'Open the preview', 'cq-btn--primary'), it('6 wait for review', '3 of them have no tags at all', 'Review'), it('3 new albums', 'Found this morning', 'Match')] },
+      { dot: 'is-covers', title: 'Covers', chip: '48 without', chipCls: '', hasMeter: true, num: 31, of: 'of 79 with a front cover', pct: '39%', barCls: '', after: '43 once the preview is applied', hintCls: 'ho-up',
+        items: [it('36 with no cover anywhere', 'The Cover Art Archive has none either', 'Show'), it('Galaxy Sleep', 'AAGSF · in every file, none in the folder', 'Edit')] },
+      { dot: 'is-files', title: 'Folders and files', chip: '2 to fix', chipCls: 'cq-chip--warn', hasMeter: true, num: 811, of: 'of 812 files can be read', pct: '99.9%', barCls: 'cq-bar--warn', after: '1 album split across two folders', hintCls: 'cq-warn',
+        items: [it('Paper Lanterns (mock)', 'Example Duo · split across 2 folders', 'Put together'), it('07 Ending.flac (mock)', 'Field Recordings from Borneo 2009 · not a FLAC file', 'Choose')] },
+      { dot: 'is-upkeep', title: 'Upkeep', chip: '3', chipCls: '', hasMeter: false, num: '', of: '', pct: '0%', barCls: '', after: '', hintCls: '',
+        items: UPKEEP.map(([t, m, p]) => it(t, m, p, 'cq-btn--ghost')) }
+    ];
+
+    return {
+      letter: opt.toUpperCase(), optName: OPTIONS[opt][0], optWhat: OPTIONS[opt][1],
+      isA: opt === 'a', isB: opt === 'b', isC: opt === 'c',
+      nav: NAV.map(([label, count]) => ({ label, count, hasCount: count > 0, cls: label === 'Home' ? 'is-on' : '', go: go(label) })),
+      menu: say('Opens the menu: Home, Library, Review, Preview, Jobs, Settings, Plugins'),
+      checkAgain: say('Opens the check sheet: reads every file, changes nothing'),
+      matchNew: say('Opens the match sheet: 3 albums, MusicBrainz, about a minute'),
+      toJobs: go('Jobs'), toPreview: go('the preview'), toReview: go('Review'),
+      meters, changes, todos, todoCount: 5, upkeep, report, findingCount: 7,
+      chips, tasks, taskCount: TASKS.length,
+      states, albumCount: 79, stateNote: st.focus ? NOTES[st.focus] : 'Tap a part of the bar to see what it means.',
+      areas, timelineOpen: st.timeline, timelineLabel: st.timeline ? 'Hide the changes' : 'Every change',
+      toggleTimeline: () => this.setState({ timeline: !st.timeline }),
+      hasToast: !!st.toast, toast: st.toast
+    };
+  }
+}
+</script>
+</body>
+</html>

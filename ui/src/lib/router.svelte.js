@@ -13,13 +13,14 @@ export const PAGES = [
   ['review', 'Review', '/review'],
   ['preview', 'Preview', '/preview'],
   ['jobs', 'Jobs', '/jobs'],
-  ['health', 'Health', '/health'],
   ['settings', 'Settings', '/settings'],
   ['plugins', 'Plugins', '/plugins'],
 ];
 
-/** First start and log in: not in the menu. @type {[Page, string, string][]} */
+/** First start and log in, and the health report's old address, which opens Home at the
+report (Phase 13): not in the menu. @type {[Page, string, string][]} */
 const OUTSIDE = [
+  ['health', 'Home', '/health'],
   ['start', 'First start', '/start'],
   ['login', 'Log in', '/login'],
 ];

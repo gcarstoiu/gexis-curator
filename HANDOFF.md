@@ -34,7 +34,7 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull r
 **Phase 12 is complete** (16 December 2026). George reviewed Claude's calls in [0040](docs/decisions/0040-edit-in-the-browser-now.md) the same day: he named the page Library (pull request #44) and agreed with the rest. His look at it in use comes with the next release candidate, on Unraid.
 
 **Phases 13 to 17** come before the first release, from George's decisions of 16 December 2026, evening ([0042](docs/decisions/0042-home-every-tag-and-sound.md)), after his check of rc.5:
-- 13, `ph-home-health`: Home takes in the health report (option A, canvas version 98). In progress.
+- 13, `ph-home-health`: Home takes in the health report (option A, canvas version 98). Built in #55: Health left the menu, and `/health` opens Home at the report.
 - 14, `ph-every-tag`: every tag shown and editable, but for the audio's properties, identifiers and loudness values (Claude's calls, for his review).
 - 15, `ph-artist-info` (S7), 16, `ph-sound-analysis` (C10, C1) and 17, `ph-sound-mixes` (C2): researched first. The researchers' reports are in `~/projects/scratch/curator-research`. Nothing AGPL goes inside the image.
 - Release candidate 6 comes once all of them are built. It also carries #52, the fixes from his check of rc.5: the page held still behind sheets, and the phone's bottom band, unconfirmed until he checks it on his phone.
