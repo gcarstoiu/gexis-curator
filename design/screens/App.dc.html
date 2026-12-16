@@ -110,7 +110,8 @@ const JOB = {
   busy: { pct: '60%', line: 'Matching · MusicBrainz busy, slowed down', bar: 'cq-bar--warn' },
   done: { pct: '100%', line: 'Last job finished · 14 December, 22:41', bar: '' },
   check: { pct: '60%', line: 'Checking · 46 of 76 albums read', bar: '' },
-  checked: { pct: '100%', line: 'Checked · 14 December, 22:41', bar: '' }
+  checked: { pct: '100%', line: 'Checked · 14 December, 22:41', bar: '' },
+  fresh: { pct: '0%', line: 'Not checked yet', bar: 'cq-bar--idle' }
 };
 class Component extends DCLogic {
   constructor(props) {
@@ -151,6 +152,7 @@ class Component extends DCLogic {
       chip('Job finished', st.mode === 'app' && st.job === 'done', () => this.setState({ mode: 'app', job: 'done' })),
       chip('Check running', st.mode === 'app' && st.job === 'check', () => this.setState({ mode: 'app', job: 'check' })),
       chip('Check finished', st.mode === 'app' && st.job === 'checked', () => this.setState({ mode: 'app', job: 'checked' })),
+      chip('Just set up, not checked', st.mode === 'app' && st.job === 'fresh', () => this.setState({ mode: 'app', page: 'home', job: 'fresh' })),
       chip('Reset', false, () => this.setState({ mode: 'app', page: 'home', job: 'running', menu: false, fault: '' }))
     ];
     return {
@@ -160,7 +162,9 @@ class Component extends DCLogic {
       jobPct: j.pct, jobLine: j.line, barCls: j.bar,
       menuOpen: st.menu, openMenu: () => this.setState({ menu: true }), closeMenu: () => this.setState({ menu: false }),
       go, say: (t) => this.say(t), setJob: (job) => this.setState({ job }),
-      startDone: (fromFirst) => { this.setState({ mode: 'app', page: 'home', fault: '', job: fromFirst ? 'running' : st.job }); this.say(fromFirst ? 'First check started · nothing is changed' : 'Logged in'); },
+      // First start ends (George, 16 December 2026): 'open' adds the library and reads nothing;
+      // true starts the first check too; false is a log in.
+      startDone: (how) => { const open = how === 'open'; this.setState({ mode: 'app', page: 'home', fault: '', job: open ? 'fresh' : how ? 'check' : st.job }); this.say(open ? 'Library added · nothing read yet · check it whenever you like' : how ? 'First check started · nothing is changed' : 'Logged in'); },
       toastOn: !!st.toast, toast: st.toast, yes: true
     };
   }

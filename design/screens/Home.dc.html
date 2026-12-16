@@ -112,14 +112,14 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"setJob":{"editor":null},"job":{"editor":"enum","options":["running","paused","busy","done","check","checked"],"default":"running"},"$preview":{"width":1280,"height":1100}}'>
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"setJob":{"editor":null},"job":{"editor":"enum","options":["running","paused","busy","done","check","checked","fresh"],"default":"running"},"$preview":{"width":1280,"height":1100}}'>
 const SVC = {
   running: [['MusicBrainz', '61%', '', '210 requests · about 7 min'], ['AcoustID', '100%', '', 'done · 772 files'], ['Cover Art Archive', '61%', '', '30 left · about 30 s']],
   paused: [['MusicBrainz', '61%', 'cq-bar--idle', 'paused · 210 left'], ['AcoustID', '100%', '', 'done · 772 files'], ['Cover Art Archive', '61%', 'cq-bar--idle', 'paused · 30 left']],
   busy: [['MusicBrainz', '61%', 'cq-bar--warn', 'busy · retrying every 30 s'], ['AcoustID', '100%', '', 'done · 772 files'], ['Cover Art Archive', '61%', '', '30 left · about 30 s']],
   done: [['MusicBrainz', '100%', '', 'done · 532 requests'], ['AcoustID', '100%', '', 'done · 772 files'], ['Cover Art Archive', '100%', '', 'done · 76 covers']],
   // A check of the library (Phase 4) asks no outside service.
-  check: [], checked: []
+  check: [], checked: [], fresh: []
 };
 const TOP = {
   running: ['running', 'cq-chip--ok', '46 of 76 albums · started 22:30 · about 7 min left', '60%', ''],
@@ -127,7 +127,9 @@ const TOP = {
   busy: ['slowed down', 'cq-chip--warn', 'MusicBrainz is refusing requests as busy. The job waits it out instead of failing.', '60%', 'cq-bar--warn'],
   done: ['finished', 'cq-chip--ok', '76 albums in 11 min · finished 22:41', '100%', ''],
   check: ['running', 'cq-chip--ok', '46 of 76 albums read · nothing is changed', '60%', ''],
-  checked: ['finished', 'cq-chip--ok', '772 files read in 2 s · nothing changed · finished 22:41', '100%', '']
+  checked: ['finished', 'cq-chip--ok', '772 files read in 2 s · nothing changed · finished 22:41', '100%', ''],
+  // Just set up, with nothing read yet (first start's Open the curator).
+  fresh: ['not checked yet', '', 'Nothing has been read yet. Checking the library only reads each file and changes nothing.', '0%', 'cq-bar--idle']
 };
 class Component extends DCLogic {
   renderVals() {
@@ -136,7 +138,9 @@ class Component extends DCLogic {
     const setJob = this.props.setJob || (() => {});
     const job = this.props.job || 'running';
     const t = TOP[job];
-    const actions = job === 'checked'
+    const actions = job === 'fresh'
+      ? [{ label: 'Check the library', cls: 'cq-btn--quiet', go: () => { setJob('check'); say('First check started · nothing is changed'); } }]
+      : job === 'checked'
       ? [{ label: 'Open the report', cls: 'cq-btn--quiet', go: () => go('health') }]
       : job === 'done'
       ? [{ label: 'Open the report', cls: 'cq-btn--quiet', go: () => go('jobs') }]
@@ -144,7 +148,7 @@ class Component extends DCLogic {
          { label: 'Open the job', cls: 'cq-btn--ghost', go: () => go('jobs') }];
     return {
       state: t[0], chipCls: t[1], sub: t[2], pct: t[3], barCls: t[4],
-      jobTitle: job === 'check' ? 'Checking the library' : job === 'checked' ? 'Library checked' : 'Matching new music',
+      jobTitle: job === 'fresh' ? 'Not checked yet' : job === 'check' ? 'Checking the library' : job === 'checked' ? 'Library checked' : 'Matching new music',
       services: SVC[job].map(([name, pct, barCls, left]) => ({ name, pct, barCls, left })), actions,
       toReview: () => go('review'), toPreview: () => go('preview'), toHealth: () => go('health'), toJobs: () => go('jobs'), toSettings: () => go('settings'),
       check: () => say('Health check queued · it reads every file and changes nothing'),

@@ -108,7 +108,7 @@
 <div class="cq-stack">
   {#each lib.libraries as library, i (library.id)}
     {@const row = severalRow(library)}
-    <div class="cq-card" style="gap: 0;">
+    <div class="cq-card" style="gap: 8px;">
       <SettingRow type="group" label={library.name} accent={ACCENTS[i % ACCENTS.length]} />
       {@render flow(library)}
       {@render modes(library)}

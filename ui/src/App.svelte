@@ -71,14 +71,14 @@
     go(page);
   }
 
-  /** @param {boolean} fromFirst */
-  async function startDone(fromFirst) {
-    if (fromFirst) {
+  /** @param {'open' | 'check' | 'login'} how */
+  async function startDone(how) {
+    if (how !== 'login') {
       await loadLibraries();
       watch();
     }
     go('home');
-    say(fromFirst ? 'First check started · nothing is changed' : 'Logged in');
+    say(how === 'check' ? 'First check started · nothing is changed' : how === 'open' ? 'Library added · nothing read yet · check it whenever you like' : 'Logged in');
   }
 </script>
 
