@@ -34,6 +34,8 @@ from .breach import seen_in_breach
 from .catalogue import CATALOGUE_KEY, Catalogue, Installs
 from .config import Config
 from .db import open_database
+from .editing import UPLOADS_KEY, edit_hooks
+from .editing import add_routes as add_edit_routes
 from .folders import add_routes as add_browse_routes
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .keys import KEYS_KEY, Keys, KeyService
@@ -194,8 +196,11 @@ def create_app(
         "report": report_hooks(libraries, app[PLUGINS_KEY]),
         "match": match_hooks(app[MATCH_KEY]),
         "pick": pick_hooks(app[MATCH_KEY]),
+        "edit": edit_hooks(app[MATCH_KEY]),
     }
     undo = UndoStore(conn, config.config_dir / "undo-images")
+    # Covers uploaded from a browser, kept until the undo records are cleared (Phase 12).
+    app[UPLOADS_KEY] = config.config_dir / "uploads"
     app[APPLY_KEY] = ApplyService(
         app[MATCH_KEY].proposals,
         libraries,
@@ -229,6 +234,7 @@ def create_app(
     library.add_routes(app)
     add_browse_routes(app)
     add_album_routes(app)
+    add_edit_routes(app)
     proposals.add_routes(app)
     apply.add_routes(app)
     players.add_routes(app)

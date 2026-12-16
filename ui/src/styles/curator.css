@@ -438,3 +438,32 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 }
 /* Read by screen readers, not shown: a field's name where the design draws none. */
 .cq-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Edit (design/screens/K-ByHand.dc.html and Library.dc.html, canvas versions 77 to 83;
+   decision 0040). A changed field is marked in teal. */
+.ed-fields { display: grid; grid-template-columns: 2fr 2fr 1fr 1.2fr; gap: 12px; }
+.ed-fields--three { grid-template-columns: 2fr 1.4fr 1fr; }
+.ed-trk { display: grid; grid-template-columns: 52px 52px minmax(0, 1.5fr) minmax(0, 1fr); gap: 8px; align-items: center; }
+.ed-trk.is-head span { font: 600 11px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-quiet); }
+.ed-trk input { width: 100%; min-height: 40px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; }
+.ed-trk input.ed-n { text-align: center; }
+.ed-file { grid-column: 3 / -1; margin-top: -4px; font: 12px var(--font-mono); color: var(--ink-quiet); overflow-wrap: anywhere; }
+.k-changed { border-color: var(--accent-lms) !important; box-shadow: inset 0 0 0 1px var(--accent-lms); }
+.ed-thumb { flex: none; width: 84px; height: 84px; border-radius: 12px; object-fit: cover; background: var(--fill); }
+.ed-thumb.k-new { outline: 2px solid var(--accent-lms); outline-offset: 2px; }
+.ed-pick { flex: none; width: 84px; height: 84px; border-radius: 12px; border: 1px dashed var(--line-strong); display: grid; place-items: center; text-align: center; font-size: 12px; color: var(--ink-quiet); padding: 6px; }
+.ed-foot { position: sticky; bottom: -20px; z-index: 2; margin: 0 -24px -20px; padding: 14px 24px; border-top: 1px solid var(--line-strong); background: var(--bg-panel); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.lb-names { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 640px) {
+  .ed-fields, .ed-fields--three { grid-template-columns: 1fr 1fr; }
+  .ed-fields .ed-wide { grid-column: 1 / -1; }
+  .ed-trk { grid-template-columns: 52px minmax(0, 1fr); padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .ed-trk.is-head { display: none; }
+  .ed-trk .ed-num { order: 1; }
+  .ed-trk .ed-title { order: 2; }
+  .ed-trk .ed-disc { order: 3; }
+  .ed-trk .ed-art { order: 4; }
+  .ed-file { order: 5; grid-column: 1 / -1; margin-top: 0; }
+  .ed-foot { bottom: -16px; margin: 0 -16px -16px; padding: 12px 16px; }
+  .ed-foot .cq-btn { flex: 1 1 auto; }
+}

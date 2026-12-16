@@ -106,6 +106,7 @@ export function follow() {
   const busy =
     (!!library && lib.jobs.some((j) => j.library === String(library.id) && ['match', 'apply', 'undo'].includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state))) ||
     !!match.counts.working ||
+    !!match.counts.editing ||
     !!match.counts.applying;
   const step = async () => {
     if (!library) return;

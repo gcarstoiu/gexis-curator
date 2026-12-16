@@ -42,6 +42,8 @@ KINDS: Mapping[str, str] = {
     # Phase 6: write an album's chosen changes; put an album back from its undo record.
     "apply": "gexis_curator.applying:apply_album",
     "undo": "gexis_curator.applying:undo_album",
+    # Phase 12: work out an album's changes edited by hand, from its files.
+    "edit": "gexis_curator.editing:edit_album",
     # Phase 10: a message, through one notifier; a unit outside any job (Scheduler.call).
     "notify": "gexis_curator.notify:send_unit",
 }

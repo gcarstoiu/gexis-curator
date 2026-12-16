@@ -29,6 +29,9 @@ George first asked for mock-ups for fixing by hand what the health report shows 
 2. **What is edited by hand stays edited.** Matching the album again later leaves the fields changed by hand as they are.
 3. **A library can be any folder inside a mounted one.** Until now it could only be a whole mounted folder. It can never be a folder inside another library, or one holding another library.
 4. **A library on a folder mounted read-only can only build a clean copy.** The screens already said so; the service now refuses it as well.
+5. **An edit renames an album only when it changes what its names are made from.** That means the album, album artist, year, or a track's title, number, disc or artist. Changing only a genre or a cover moves no file. Once a naming field changes, every file of the album is renamed by the library's names, so the album stays in one folder.
+6. **Without an album artist, an edited album's names take its most common track artist.** Otherwise a loose album would be filed under "Unknown". The tags themselves aren't changed by this.
+7. **A cover chosen by hand is used at any size.** The rule of at least 500 pixels and square applies only to covers fetched from the Cover Art Archive. The explorer warns when an image isn't square.
 
 ## Consequences
 

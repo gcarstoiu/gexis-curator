@@ -15,6 +15,7 @@ from typing import Any
 from aiohttp import web
 
 from .body import read_json
+from .editing import UPLOADS_KEY, prune_uploads
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries, cover_file
 from .outside import USER_AGENT
@@ -64,6 +65,9 @@ def apply_hooks(service: ApplyService) -> Hooks:
             "changes": found["chosen"]["changes"],
             "cover": found["chosen"].get("cover") if service.covers() else None,
             "release": found["chosen"]["release"],
+            # A cover chosen by hand, and whether the changes were edited by hand (Phase 12).
+            "cover_path": found["chosen"].get("cover_path"),
+            "by_hand": bool(found["chosen"].get("by_hand")),
             "id3v23": (landing.get("id3") or ID3_DEFAULT) == "2.3",
             "cover_file": album.get("cover"),
             "user_agent": USER_AGENT,
@@ -91,16 +95,20 @@ def apply_hooks(service: ApplyService) -> Hooks:
             # The curator's own writing is no change a later run should match again.
             seen = service.libraries.signature(library, detail["to"])
         if found:
+            # Fields edited by hand stay edited when the album is matched again (0040).
+            by_hand = (found.get("chosen") or {}).get("by_hand") or []
+            hand = sorted(set(found["detail"].get("hand") or []) | set(by_hand))
             service.proposals.move(
                 found["id"],
                 detail["to"] if "files" in detail else folder,
                 "applied",
                 {
-                    **found["detail"],
+                    **{k: v for k, v in found["detail"].items() if k != "pre_edit"},
                     "apply_error": None,
                     "applied_by": job["id"],
                     "from": folder,
                     "seen": seen,
+                    **({"hand": hand} if hand else {}),
                 },
             )
         keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note")
@@ -139,6 +147,14 @@ def undo_hooks(service: ApplyService) -> Hooks:
         found = service.proposals.find(library, moved_to if "files" in detail else folder)
         if found and found["state"] == "applied":
             back = {k: v for k, v in found["detail"].items() if k not in ("applied_by", "from")}
+            # Put back, the fields edited by hand have their old values again.
+            by_hand = set((found.get("chosen") or {}).get("by_hand") or [])
+            if by_hand and back.get("hand"):
+                left = sorted(set(back["hand"]) - by_hand)
+                if left:
+                    back["hand"] = left
+                else:
+                    back.pop("hand")
             if "files" in detail:
                 back["seen"] = service.libraries.signature(library, folder)
             service.proposals.move(found["id"], folder, back.pop("was", "sure"), back)
@@ -236,10 +252,18 @@ async def undo_space(request: web.Request) -> web.Response:
 
 
 async def clear_undo(request: web.Request) -> web.Response:
-    """Clear the undo records. Records of a job still running stay."""
+    """Clear the undo records. Records of a job still running stay, and so do uploaded
+    covers an album in the preview still needs."""
     service = request.app[APPLY_KEY]
     await read_json(request, {})
     service.undo.clear(service.busy())
+    kept = {
+        str(p["chosen"]["cover_path"])
+        for library in service.libraries.all(counts=False)
+        for p in service.proposals.all(library["id"])
+        if p["chosen"] and p["chosen"].get("cover_path") and p["state"] in (*IN_PREVIEW, "applying")
+    }
+    prune_uploads(request.app[UPLOADS_KEY], kept)
     return web.json_response(service.undo.space())
 
 

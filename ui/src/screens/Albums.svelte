@@ -2,11 +2,14 @@
 <!-- The Albums page (design/screens/Library.dc.html, canvas version 82; decision 0040):
      every album of the library shown, by album, artist, genre, year or folder, as covers
      or a list, sorted, filtered and searched. An album opens beside the list on a wide
-     screen and in its place on a phone. Select picks several to match again. -->
+     screen and in its place on a phone. Edit opens the editor; Select picks several to
+     edit together or match again. -->
 <script>
   import { onMount, untrack } from 'svelte';
   import CheckSheet from './shared/CheckSheet.svelte';
   import MatchSheet from './shared/MatchSheet.svelte';
+  import EditSheet from './shared/EditSheet.svelte';
+  import BulkEditSheet from './shared/BulkEditSheet.svelte';
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
   import { lib, current, latestCheck, checkLibrary, when } from '../lib/library.svelte.js';
@@ -40,6 +43,10 @@
   /** @type {string[] | null} */
   let matching = $state(null);
   let asking = $state(false);
+  /** @type {{ folder: string, browse: boolean } | null} */
+  let editing = $state(null);
+  /** @type {string[] | null} */
+  let together = $state(null);
   /** @type {Record<string, boolean>} */
   let broken = $state({});
 
@@ -185,10 +192,12 @@
     const a = album;
     if (!a) return [];
     const again = { label: a.matched || a.state ? 'Match again' : 'Match it', go: () => (matching = [a.folder]) };
-    if (['sure', 'picked', 'edited'].includes(a.state ?? '')) return [{ label: 'Open the preview', go: () => open('preview', a) }];
-    if (['review'].includes(a.state ?? '')) return [{ label: 'Open in Review', go: () => open('review', a) }, again];
-    if (['working', 'applying'].includes(a.state ?? '')) return [];
-    return [again];
+    const edit = { label: 'Edit', go: () => (editing = { folder: a.folder, browse: false }) };
+    if (['working', 'editing', 'applying'].includes(a.state ?? '')) return [];
+    if (['sure', 'picked', 'edited'].includes(a.state ?? '')) return [{ label: 'Open the preview', go: () => open('preview', a) }, edit];
+    if (a.state === 'review' && a.found) return [{ label: 'Open in Review', go: () => open('review', a) }, edit];
+    if (a.matched || a.state === 'review') return [edit, again];
+    return [again, edit];
   });
   /** @param {'review' | 'preview'} page @param {Album} a */
   function open(page, a) {
@@ -368,7 +377,8 @@
             <span class="cq-label">{picked.length ? `${count(picked.length, 'album')} selected` : 'No albums selected yet'}</span>
             <div class="cq-row" style="gap: 10px; flex-wrap: wrap;">
               <button type="button" class="cq-btn cq-btn--quiet" onclick={toggleAll}>{allShown ? 'Select none' : `Select all ${shown.length} shown`}</button>
-              <button type="button" class="cq-btn cq-btn--primary" disabled={!picked.length} onclick={() => (matching = [...picked])}>Match again</button>
+              <button type="button" class="cq-btn cq-btn--ghost" disabled={!picked.length} onclick={() => (matching = [...picked])}>Match again</button>
+              <button type="button" class="cq-btn cq-btn--primary" disabled={!picked.length} onclick={() => (together = [...picked])}>Edit together</button>
             </div>
           </div>
         {/if}
@@ -397,6 +407,9 @@
               {#each actions as b, i (b.label)}
                 <button type="button" class="cq-btn {i === 0 ? 'cq-btn--primary' : 'cq-btn--ghost'}" onclick={b.go}>{b.label}</button>
               {/each}
+              {#if !url && !['working', 'editing', 'applying'].includes(album.state ?? '')}
+                <button type="button" class="cq-btn cq-btn--quiet" onclick={() => album && (editing = { folder: album.folder, browse: true })}>Add a cover</button>
+              {/if}
             </div>
           {/if}
           <div class="cq-stack" style="gap: 4px;">
@@ -419,6 +432,12 @@
 
 {#if asking}
   <CheckSheet go={checkNow} close={() => (asking = false)} />
+{/if}
+{#if editing}
+  <EditSheet folder={editing.folder} browse={editing.browse} close={() => (editing = null)} />
+{/if}
+{#if together}
+  <BulkEditSheet folders={together} close={() => (together = null)} done={() => ((picking = false), (picked = []))} />
 {/if}
 {#if matching && library}
   <MatchSheet library={library.id} folders={matching} close={() => (matching = null)} started={() => ((picking = false), (picked = []))} />

@@ -81,7 +81,7 @@
   const live = $derived(!!now?.running);
   const described = $derived(library ? describeLibrary(library) : null);
   const waiting = $derived((match.counts.review ?? 0) + (match.counts.working ?? 0) + (match.counts.failed ?? 0));
-  const ready = $derived((match.counts.sure ?? 0) + (match.counts.picked ?? 0));
+  const ready = $derived((match.counts.sure ?? 0) + (match.counts.picked ?? 0) + (match.counts.edited ?? 0));
   const pageName = $derived((PAGES.find(([id]) => id === route.page) ?? PAGES[0])[1]);
 
   /** @param {import('./lib/router.svelte.js').Page} page */

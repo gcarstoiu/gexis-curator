@@ -6,6 +6,12 @@
      (Phase 5). -->
 <script>
   import CheckSheet from './shared/CheckSheet.svelte';
+  import EditSheet from './shared/EditSheet.svelte';
+  import MatchSheet from './shared/MatchSheet.svelte';
+  import { untrack } from 'svelte';
+  import { go } from '../lib/router.svelte.js';
+  import { match } from '../lib/matching.svelte.js';
+  import { albums, loadAlbums } from '../lib/albums.svelte.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import { say } from '../lib/toast.svelte.js';
   import { lib, current, latestCheck, progress, checkLibrary, when } from '../lib/library.svelte.js';
@@ -45,6 +51,35 @@
       .map((s) => s.title.toLowerCase())
       .join(', '),
   );
+
+  // What can be done about a finding (George, 16 December 2026; K-ByHand.dc.html, canvas
+  // version 77): each album finding opens it in Edit; one without MusicBrainz IDs is matched
+  // or opened in Review first when that is what it waits for; one without a cover opens
+  // Edit at the explorer. Albums moved since the check have no button until checked again.
+  const EDITABLE = ['untagged', 'missing', 'inconsistent', 'tracks', 'unmatched', 'artwork'];
+  // Again once the library is known (a page opened directly mounts before it), and after
+  // each check, whose report names the albums.
+  $effect(() => {
+    void library?.id;
+    void report?.id;
+    untrack(loadAlbums);
+  });
+  const known = $derived(new Map(albums.list.map((a) => [a.folder, a])));
+  /** @type {{ folder: string, browse: boolean } | null} */
+  let editing = $state(null);
+  /** @type {string[] | null} */
+  let matching = $state(null);
+  /** @param {string} section @param {import('../lib/library.svelte.js').Finding} f */
+  function action(section, f) {
+    const a = known.get(f.album);
+    if (!a || !EDITABLE.includes(section) || ['working', 'editing', 'applying'].includes(a.state ?? '')) return null;
+    if (section === 'artwork') return { label: 'Add a cover', go: () => (editing = { folder: a.folder, browse: true }) };
+    if (section === 'unmatched' && !a.state) return { label: 'Match it', go: () => (matching = [a.folder]) };
+    if (section === 'unmatched' && a.state === 'review' && a.found) {
+      return { label: 'Open in Review', go: () => ((match.focus = a.proposal), go('review')) };
+    }
+    return { label: 'Edit', go: () => (editing = { folder: a.folder, browse: false }) };
+  }
 
   /** @param {import('../lib/library.svelte.js').Finding} f */
   function item(f) {
@@ -119,7 +154,11 @@
           <div class="cq-list">
             {#each list as f, n (n)}
               {@const shown = item(f)}
-              <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">{shown.title}</span><span class="cq-li__meta">{shown.meta}</span></div></div>
+              {@const act = action(section.section, f)}
+              <div class="cq-li">
+                <div class="cq-li__main"><span class="cq-li__title">{shown.title}</span><span class="cq-li__meta">{shown.meta}</span></div>
+                {#if act}<button type="button" class="cq-btn cq-btn--quiet" onclick={act.go}>{act.label}</button>{/if}
+              </div>
             {/each}
             {#if section.findings.length > list.length}
               <div class="cq-li"><button type="button" class="cq-linkbtn cq-quiet" onclick={() => (open = { ...open, [section.section]: true })}>{section.findings.length - list.length} more</button></div>
@@ -134,4 +173,10 @@
 
 {#if asking}
   <CheckSheet go={checkNow} close={() => (asking = false)} />
+{/if}
+{#if editing}
+  <EditSheet folder={editing.folder} browse={editing.browse} close={() => (editing = null)} />
+{/if}
+{#if matching && library}
+  <MatchSheet library={library.id} folders={matching} close={() => (matching = null)} />
 {/if}

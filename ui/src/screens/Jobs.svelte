@@ -22,12 +22,12 @@
   const DOING = /** @type {Record<string, string>} */ ({ match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was' });
   const now = $derived(progress());
   const library = $derived(current());
-  const NAMES = /** @type {Record<string, string>} */ ({ scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up', apply: 'Apply', undo: 'Undo' });
+  const NAMES = /** @type {Record<string, string>} */ ({ scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up', edit: 'Edit', apply: 'Apply', undo: 'Undo' });
   const name = (/** @type {import('../lib/library.svelte.js').Job} */ j) =>
     `${NAMES[j.kind] ?? j.kind} · ${library && String(library.id) === j.library ? library.name : 'library ' + j.library}`;
-  // A check's report job is part of the check, and a look-up part of the review: they show
-  // on their own only if they failed.
-  const own = $derived(lib.jobs.filter((j) => !['report', 'pick'].includes(j.kind) || j.units.failed > 0));
+  // A check's report job is part of the check, a look-up part of the review, and an edit
+  // part of the editor: they show on their own only if they failed.
+  const own = $derived(lib.jobs.filter((j) => !['report', 'pick', 'edit'].includes(j.kind) || j.units.failed > 0));
   // The open match report's albums that got no answer.
   const skipped = $derived.by(() => {
     const open = /** @type {import('../lib/library.svelte.js').Job | null} */ (report);
@@ -75,6 +75,7 @@
       const not = count(j.id, 'not applied');
       return `${plural(count(j.id, 'applied'))} written${not ? ` · ${not} not applied` : ''}${undo.jobs[j.id] ? ' · undo kept' : ''}${failed}`;
     }
+    if (j.kind === 'edit') return `${plural(j.units.done)} edited · nothing written${failed}`;
     if (j.kind === 'undo') {
       const part = count(j.id, 'partly undone');
       return `${plural(count(j.id, 'undone'))} put back${part ? ` · ${part} in part` : ''}${failed}`;

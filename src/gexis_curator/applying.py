@@ -167,8 +167,17 @@ class Album:
         record["detail"] = record["detail"] | detail
 
 
+def _again(edited: bool) -> str:
+    return "was edited. Edit it again." if edited else "was matched. Match it again."
+
+
 def _plan(
-    root: Path, target: Path, subject: str, changes: list[dict[str, Any]], copy: bool
+    root: Path,
+    target: Path,
+    subject: str,
+    changes: list[dict[str, Any]],
+    copy: bool,
+    edited: bool = False,
 ) -> list[dict[str, Any]]:
     """Each file's source, new place and tag changes, in an order where no file is
     moved onto a name another file still holds."""
@@ -177,7 +186,7 @@ def _plan(
     for change in changes:
         source = here / change["file"]
         if not source.is_file():
-            raise Refused(f"{change['file']} is gone since the album was matched. Match it again.")
+            raise Refused(f"{change['file']} is gone since the album {_again(edited)}")
         if change["path"]:
             dest = target / change["path"]["to"]
         else:
@@ -207,8 +216,8 @@ def _plan(
     return ordered
 
 
-def _check(plan: list[dict[str, Any]], copy: bool) -> None:
-    """Every file is as it was when matched, and can be written safely."""
+def _check(plan: list[dict[str, Any]], copy: bool, edited: bool = False) -> None:
+    """Every file is as it was when matched or edited, and can be written safely."""
     for p in plan:
         if p["tags"]:
             media = MediaFile(str(p["source"]))
@@ -221,9 +230,7 @@ def _check(plan: list[dict[str, Any]], copy: bool) -> None:
                 else:
                     current = getattr(media, tag["field"], None)
                 if not _same(current, tag["from"]):
-                    raise Refused(
-                        f"{p['source'].name} changed since the album was matched. Match it again."
-                    )
+                    raise Refused(f"{p['source'].name} changed since the album {_again(edited)}")
         if p["tags"] or copy:
             try:
                 writing.layout(p["source"])
@@ -292,13 +299,25 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     root, target = Path(params["root"]), Path(params["target"])
     copy = params["mode"] == "copy"
     here = root / subject
+    edited = bool(params.get("by_hand"))
     try:
-        plan = _plan(root, target, subject, params["changes"], copy)
-        _check(plan, copy)
+        plan = _plan(root, target, subject, params["changes"], copy, edited)
+        _check(plan, copy, edited)
     except Refused as error:
         return {"state": "refused", "reason": str(error)}
     cover, note = (None, "")
-    if params.get("cover"):
+    if params.get("cover_path"):
+        # A cover chosen by hand (Phase 12): used as it is, whatever its size.
+        try:
+            cover = Path(params["cover_path"]).read_bytes()
+        except OSError:
+            cover = None
+        if cover is None or dimensions(cover) is None:
+            return {
+                "state": "refused",
+                "reason": "The cover chosen for it can’t be read any more. Choose it again.",
+            }
+    elif params.get("cover"):
         cover, note = fetch_cover(params["release"], slots, params["user_agent"])
     keep_cover = None if cover else _embedded(plan)
     album = Album(subject, params, slots)
