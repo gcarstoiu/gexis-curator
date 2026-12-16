@@ -49,6 +49,6 @@ Tags are written so that every ticked player reads them: Gexis Player, Lyrion, J
 
 **Add a library** is on Home and in Settings → Libraries. It asks for the same choices as first start. The new library is shown at once, and nothing is read until it is checked.
 
-With two libraries or more, the library card at the foot of the side menu picks the one that Home, Review, Preview, Jobs and Health show. Picking one reads or writes nothing.
+With two libraries or more, the library card at the foot of the side menu picks the one that Home, Library, Review, Preview and Jobs show. Picking one reads or writes nothing.
 
 **While a job of a library runs** (a match, an apply or a put back), changes to what it does with the files and to its names wait until the job has finished.

@@ -75,6 +75,10 @@ async def test_a_match_proposes_each_album(client: Client) -> None:
     assert (shown["Sure"]["release"], shown["Sure"]["changed_files"]) == ("sure", 1)
     assert shown["Hard"]["top"]["release"] == "hard-a"
     assert "503" in shown["Busy"]["error"]
+    # The jobs list says what each finished unit came to (Home's latest changes).
+    listed_jobs = (await (await client.get("/api/jobs")).json())["jobs"]
+    [matched] = [j for j in listed_jobs if j["kind"] == "match"]
+    assert matched["outcomes"] == {"sure": 1, "up to date": 1, "review": 1}
     # The next match takes only what a busy service left.
     again = await (await client.post("/api/libraries/1/match", json={})).json()
     assert again["job"]["units"]["total"] == 1

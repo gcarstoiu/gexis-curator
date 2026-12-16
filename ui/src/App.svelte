@@ -18,7 +18,6 @@
   import Review from './screens/Review.svelte';
   import Preview from './screens/Preview.svelte';
   import Jobs from './screens/Jobs.svelte';
-  import Health from './screens/Health.svelte';
   import Settings from './screens/Settings.svelte';
   import Plugins from './screens/Plugins.svelte';
   import Start from './screens/Start.svelte';
@@ -124,7 +123,7 @@
 {#snippet navlist()}
   <nav class="cq-navlist">
     {#each PAGES as [id, label] (id)}
-      <button type="button" class="cq-navitem {route.page === id ? 'is-on' : ''}" onclick={() => open(id)}
+      <button type="button" class="cq-navitem {route.page === id || (id === 'home' && route.page === 'health') ? 'is-on' : ''}" onclick={() => open(id)}
         >{label}{#if id === 'review' && waiting}<span class="cq-count">{waiting}</span>{:else if id === 'preview' && ready}<span
             class="cq-count">{ready}</span
           >{/if}{#if id === 'jobs' && live}<span class="cq-livedot" aria-hidden="true"></span>{/if}</button
@@ -165,12 +164,11 @@
           </aside>
         {/if}
 
-        {#if route.page === 'home'}<Home />
+        {#if route.page === 'home' || route.page === 'health'}<Home report={route.page === 'health'} />
         {:else if route.page === 'library'}<Library />
         {:else if route.page === 'review'}<Review />
         {:else if route.page === 'preview'}<Preview />
         {:else if route.page === 'jobs'}<Jobs />
-        {:else if route.page === 'health'}<Health />
         {:else if route.page === 'settings'}<Settings />
         {:else if route.page === 'plugins'}<Plugins />
         {/if}

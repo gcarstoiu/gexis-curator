@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Home with the health report (Phase 13, option A on the canvas, version 98; decision 0042):
+// what its meters, to-do list and latest changes are worked out from.
+
+/** The area each health check belongs to, by the colour of its dot. @type {Record<string, string>} */
+export const AREA = {
+  untagged: 'is-tags',
+  missing: 'is-tags',
+  inconsistent: 'is-tags',
+  tracks: 'is-tags',
+  unmatched: 'is-match',
+  artwork: 'is-covers',
+  split: 'is-files',
+  unreadable: 'is-files',
+  ignored: 'is-files',
+};
+
+/** @param {number} n @param {string} one @param {string} [many] */
+export const count = (n, one, many) => `${n} ${n === 1 ? one : (many ?? one + 's')}`;
+
+/** A change between two checks, as a meter's line says it. @param {number | null} change */
+export function since(change) {
+  if (change === null) return 'first check';
+  if (!change) return 'unchanged since the last check';
+  return `${change > 0 ? '+' : '−'}${Math.abs(change)} since the last check`;
+}
+
+// Fields an edit can change, as the latest changes name them.
+const FIELDS = /** @type {Record<string, string>} */ ({
+  album: 'album',
+  albumartist: 'album artist',
+  year: 'year',
+  genre: 'genre',
+  label: 'label',
+  country: 'country',
+  comp: 'compilation',
+});
+
+/**
+ * One finished job as the latest changes show it, or null for one they leave out.
+ * @param {import('../../lib/library.svelte.js').Job} j
+ */
+export function change(j) {
+  const o = j.outcomes ?? {};
+  const albums = (/** @type {number} */ n) => count(n, 'album');
+  if (j.kind === 'scan') return { title: `Checked ${albums(j.units.done)}`, meta: 'Read every file · nothing written', write: false };
+  if (j.kind === 'match') {
+    const parts = [
+      o.sure ? `${o.sure} sure, ${j.params?.apply ? 'applied when it ended' : 'waiting in the preview'}` : '',
+      o.review ? `${o.review} for review` : '',
+      o['up to date'] ? `${o['up to date']} up to date` : '',
+      j.units.failed ? `${j.units.failed} to try again` : '',
+    ].filter(Boolean);
+    return { title: `Matched ${albums(j.units.total)}`, meta: parts.join(' · ') || 'Nothing found', write: false };
+  }
+  if (j.kind === 'apply') {
+    const done = o.applied ?? 0;
+    const left = (o['not applied'] ?? 0) + j.units.failed;
+    return {
+      title: j.params?.after ? `Applied ${albums(done)} matched without asking` : `Applied ${albums(done)}`,
+      meta: `Each can be put back from Jobs${left ? ` · ${left} not applied` : ''}`,
+      write: true,
+    };
+  }
+  if (j.kind === 'undo') {
+    const back = (o.undone ?? 0) + (o['partly undone'] ?? 0);
+    return { title: `Put back ${albums(back)}`, meta: 'As they were before they were applied', write: true };
+  }
+  if (j.kind === 'edit') {
+    const fields = Object.keys(j.params?.album ?? {}).map((f) => FIELDS[f] ?? f);
+    const what = [...fields, ...(j.params?.cover ? ['cover'] : []), ...(Object.keys(j.params?.tracks ?? {}).length ? ['tracks'] : [])];
+    return {
+      title: j.units.total === 1 ? 'You edited an album' : `You edited ${j.units.total} albums together`,
+      meta: `${what.length ? what.join(', ') + ' · ' : ''}went to the preview`,
+      write: false,
+    };
+  }
+  return null;
+}

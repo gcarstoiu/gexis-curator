@@ -4,9 +4,24 @@ The curator works in four steps: check, match, review, apply. The Library page s
 
 ## Check the library
 
-**Check the library**, on Home or Health, reads every file's tags, covers and folder, and writes the health report. It changes no file. Later checks read only what is new or changed.
+**Check the library**, at the top of Home (**Check again** once it has been checked), reads every file's tags, covers and folder, and writes the health report. It changes no file. Later checks read only what is new or changed.
 
-The **Health** page lists what the check found, with a figure for each check, such as albums without any tags. Plugins can add checks of their own.
+## Home
+
+Home shows the library and its health, from the last check:
+
+- **Health:** five figures, each full when all is well:
+  - albums fully tagged;
+  - albums identified on MusicBrainz;
+  - albums with a front cover;
+  - albums in one folder;
+  - files that can be read.
+
+  Each says what changed since the check before. Where the preview would improve one, it says what it becomes once the preview is applied.
+- **To do:** what waits in the preview and in review, albums to try again, albums a match would take, and what only a person can fix: albums without any tags, albums split across folders, files that can't be read. Each has its button.
+- **Upkeep:** what isn't about albums: the AcoustID key, plugin updates from the catalogue, and the space undo records use.
+- **Latest changes:** the library's last checks, matches, applies, put-backs and edits.
+- **The health report:** one line per check that found something, folded. Each opens on its albums and their buttons. Plugins can add checks of their own.
 
 ## Library
 
@@ -36,7 +51,7 @@ An album with a file that can't be read can't be edited until that file is set a
 
 ## From the health report
 
-Each finding of the **Health** page has a button for what can be done about it.
+Each finding of the health report, on Home, has a button for what can be done about it.
 
 - **Edit:** for an album with tags missing or disagreeing, track numbers missing or shared, or no release found by matching.
 - **Without MusicBrainz IDs:** **Match it** for an album not matched yet, **Open in Review** for one that waits there, **Edit** otherwise.
