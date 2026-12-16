@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Show a library (Phase 12, canvas version 72): every page shows the one picked. -->
+<!-- Show a library (Phase 13, canvas version 72): every page shows the one picked. -->
 <script>
   import { onMount } from 'svelte';
   import { lib, current, showLibrary, describeLibrary } from '../../lib/library.svelte.js';

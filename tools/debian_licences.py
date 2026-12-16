@@ -4,7 +4,7 @@
 Run in the image as built, as the image build does:
     python tools/debian_licences.py /app/licences/debian.json
 It writes the list as JSON and exits 1 when a package is outside Debian's main area,
-has no copyright file, or names the AGPL (Phase 12, M16; THIRD-PARTY.md).
+has no copyright file, or names the AGPL (Phase 13, M16; THIRD-PARTY.md).
 
 The licences are read from each package's machine-readable copyright file (Debian's
 copyright-format 1.0): the licence named for each group of files. A file in another

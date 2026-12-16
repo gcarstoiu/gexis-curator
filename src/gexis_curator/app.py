@@ -33,6 +33,7 @@ from .breach import seen_in_breach
 from .catalogue import CATALOGUE_KEY, Catalogue, Installs
 from .config import Config
 from .db import open_database
+from .folders import add_routes as add_browse_routes
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .keys import KEYS_KEY, Keys, KeyService
 from .library import (
@@ -225,6 +226,7 @@ def create_app(
     notify.add_routes(app)
     mirror.add_routes(app)
     library.add_routes(app)
+    add_browse_routes(app)
     proposals.add_routes(app)
     apply.add_routes(app)
     players.add_routes(app)

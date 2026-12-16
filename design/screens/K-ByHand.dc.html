@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fixing by hand what matching can't</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}
+.k-sheet{position:static;transform:none;margin:0;max-height:none}
+.k-row{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.k-tbl{width:100%;border-collapse:separate;border-spacing:0 6px}
+.k-tbl th{font:600 11px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-quiet);text-align:left;padding:0 6px}
+.k-tbl td{padding:0 6px;vertical-align:middle}
+.k-tbl input{width:100%;box-sizing:border-box;padding:9px 10px;border-radius:10px;border:1px solid var(--line-strong);background:var(--fill-card);color:var(--ink);font:inherit}
+.k-tbl input.k-num{width:56px;text-align:center}
+.k-tbl .k-file{font-family:var(--font-mono);font-size:12px;color:var(--ink-quiet);white-space:nowrap}
+.k-changed{border-color:var(--accent-lms)!important;box-shadow:inset 0 0 0 1px var(--accent-lms)}
+.k-fields{display:grid;grid-template-columns:2fr 2fr 1fr 1.2fr;gap:12px}
+.k-cover{width:88px;height:88px;border-radius:12px;border:1px dashed var(--line-strong);display:grid;place-items:center;color:var(--ink-quiet);font-size:12px;text-align:center}
+.k-thumb{width:88px;height:88px;border-radius:12px;background:linear-gradient(135deg,#3a5a66,#1f3540);display:grid;place-items:end start;padding:6px;font:600 10px var(--font-mono);color:#cfe;box-sizing:border-box}
+.k-thumb.is-on{outline:2px solid var(--accent-lms);outline-offset:2px}
+.k-phone{width:390px;border-radius:28px;border:1px solid var(--line-strong);padding:18px 14px;box-sizing:border-box;background:var(--bg-panel)}
+.k-trk{border:1px solid var(--line-strong);border-radius:14px;padding:12px;display:grid;grid-template-columns:52px 1fr;gap:8px 10px;align-items:center}
+.k-trk input{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:10px;border:1px solid var(--line-strong);background:var(--fill-card);color:var(--ink);font:inherit}
+</style>
+</helmet>
+<div class="cq-app cq-page" style="font-family: var(--font-ui); color: var(--ink);">
+  <p class="cq-mockhint" style="margin: 0;">George, 16 December 2026: mock-ups for fixing by hand what the health report finds and matching can't fix. Matching fixes tags, numbers and covers when it finds a release; what's left is an album with no release found, one split across folders, and files that can't be read. Every fix goes to the preview like a match's: nothing is written until it is applied, and it can be put back. The album, files and folders are mock.</p>
+
+  <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Health: each finding says what can be done</x-import>
+  <div class="cq-grid2" style="align-items: start;">
+    <section class="cq-card" aria-label="Without MusicBrainz IDs">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="3">Without MusicBrainz IDs</x-import>
+      <p class="cq-hint">Albums whose files don't all name a MusicBrainz release.</p>
+      <div class="cq-list">
+        <div class="cq-li k-row"><div class="cq-li__main"><span class="cq-li__title">Garage Tapes</span><span class="cq-li__meta">Made-up Band · matched: no release found</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ openEdit }}">Edit</button></div>
+        <div class="cq-li k-row"><div class="cq-li__main"><span class="cq-li__title">Live at the Barn</span><span class="cq-li__meta">Made-up Band · not matched yet</span></div><button type="button" class="cq-btn cq-btn--ghost">Match it</button></div>
+        <div class="cq-li k-row"><div class="cq-li__main"><span class="cq-li__title">Rehearsal 3</span><span class="cq-li__meta">no artist tag · waits in review</span></div><button type="button" class="cq-btn cq-btn--ghost">Open in review</button></div>
+      </div>
+    </section>
+    <div class="cq-stack" style="gap: 20px;">
+      <section class="cq-card" aria-label="Split across folders">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="1">Split across folders</x-import>
+        <div class="cq-list">
+          <div class="cq-li k-row"><div class="cq-li__main"><span class="cq-li__title">Garage Tapes</span><span class="cq-li__meta">Made-up Band · in 2 folders</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ openSplit }}">Put together</button></div>
+        </div>
+      </section>
+      <section class="cq-card" aria-label="Files that can't be read">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="1">Files that can't be read</x-import>
+        <div class="cq-list">
+          <div class="cq-li k-row"><div class="cq-li__main"><span class="cq-li__title">07 Outro.flac</span><span class="cq-li__meta">Garage Tapes · not a FLAC file: the file ends early</span></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ openBroken }}">Choose</button></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Edit · desktop</x-import>
+  <div class="cq-card" style="gap: 16px; outline: {{ editRing }}; outline-offset: 4px;">
+    <div class="k-row" style="align-items: flex-start;">
+      <div class="cq-stack" style="gap: 4px;"><h2 class="cq-h2" style="margin: 0;">Edit Garage Tapes</h2><p class="cq-sub" style="margin: 0;">No release was found for it. Nothing is written here: the changes go to the preview, like a match's, and can be put back after they're applied.</p></div>
+      <button type="button" class="cq-btn cq-btn--ghost">Close</button>
+    </div>
+    <span class="cq-label">The album</span>
+    <div class="k-fields">
+      <label class="cq-field"><span class="cq-hint">Album</span><input class="cq-input" value="Garage Tapes"></label>
+      <label class="cq-field"><span class="cq-hint">Album artist</span><input class="cq-input" value="Made-up Band"></label>
+      <label class="cq-field"><span class="cq-hint">Year</span><input class="cq-input k-changed" value="2019"></label>
+      <label class="cq-field"><span class="cq-hint">Genre</span><input class="cq-input" value="Rock"></label>
+    </div>
+    <div class="k-row"><span class="cq-label">Tracks · 7 files</span>
+      <div class="cq-row" style="gap: 8px; flex-wrap: wrap;"><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ numberThem }}">Number them in file order</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ titleThem }}">Titles from file names</button><button type="button" class="cq-btn cq-btn--ghost">Album artist on every track</button></div></div>
+    <table class="k-tbl" aria-label="Tracks">
+      <thead><tr><th>Disc</th><th>Track</th><th>Title</th><th>Artist</th><th>File</th></tr></thead>
+      <tbody>
+        <sc-for list="{{ tracks }}" as="t" hint-placeholder-count="7">
+          <tr><td><input class="k-num" value="1"></td><td><input class="k-num {{ t.numCls }}" value="{{ t.num }}"></td><td><input class="{{ t.titleCls }}" value="{{ t.title }}"></td><td><input value="Made-up Band"></td><td class="k-file">{{ t.file }}</td></tr>
+        </sc-for>
+      </tbody>
+    </table>
+    <span class="cq-label">Cover</span>
+    <div class="cq-row" style="gap: 14px; align-items: center; flex-wrap: wrap;">
+      <div class="k-thumb {{ thumbOn }}" onClick="{{ pickThumb }}">folder.jpg · 600 px</div>
+      <div class="k-cover">Choose an image file</div>
+      <p class="cq-hint" style="margin: 0; max-width: 360px;">Images found in the album's folder, or one from your computer. It is embedded in every file and saved as cover.jpg, as a match's cover is.</p>
+    </div>
+    <p class="cq-sub" style="margin: 0;">Names: gives <span class="cq-path">Made-up Band/2019 - Garage Tapes/01 Intro.mp3</span>, by the library's folder and file names.</p>
+    <div class="k-row" style="border-top: 1px solid var(--line); padding-top: 14px;">
+      <span class="cq-hint">{{ changedSays }}</span>
+      <div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost">Cancel</button><button type="button" class="cq-btn cq-btn--primary">Add to the preview</button></div>
+    </div>
+  </div>
+
+  <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Edit · phone, and the two small sheets</x-import>
+  <div class="cq-row" style="gap: 28px; align-items: flex-start; flex-wrap: wrap;">
+    <div class="k-phone cq-stack" style="gap: 12px;">
+      <h2 class="cq-h2" style="margin: 0;">Edit Garage Tapes</h2>
+      <p class="cq-hint" style="margin: 0;">Nothing is written here: the changes go to the preview.</p>
+      <label class="cq-field"><span class="cq-hint">Album</span><input class="cq-input" value="Garage Tapes"></label>
+      <div class="cq-row" style="gap: 10px;"><label class="cq-field" style="flex: 2;"><span class="cq-hint">Album artist</span><input class="cq-input" value="Made-up Band"></label><label class="cq-field" style="flex: 1;"><span class="cq-hint">Year</span><input class="cq-input k-changed" value="2019"></label></div>
+      <div class="k-row"><span class="cq-label">Tracks</span><button type="button" class="cq-btn cq-btn--ghost">Quick fills</button></div>
+      <div class="k-trk"><input value="1" style="text-align: center;"><input value="Intro"><span class="cq-hint" style="grid-column: 1 / -1; font-family: var(--font-mono); font-size: 11px;">01 intro.mp3</span></div>
+      <div class="k-trk"><input value="2" style="text-align: center;"><input value="Bus Stop"><span class="cq-hint" style="grid-column: 1 / -1; font-family: var(--font-mono); font-size: 11px;">02 bus stop.mp3</span></div>
+      <div class="k-trk"><input value="3" style="text-align: center;"><input value="Neon"><span class="cq-hint" style="grid-column: 1 / -1; font-family: var(--font-mono); font-size: 11px;">03 neon.mp3</span></div>
+      <p class="cq-hint" style="margin: 0;">4 more tracks · Cover · Names</p>
+      <div class="cq-stack" style="gap: 8px;"><button type="button" class="cq-btn cq-btn--primary">Add to the preview</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+    </div>
+    <div class="cq-stack" style="gap: 24px; flex: 1; min-width: 360px;">
+      <div class="cq-modal k-sheet" role="dialog" aria-labelledby="k-split" style="outline: {{ splitRing }};">
+        <div class="cq-stack" style="gap: 14px;">
+          <h2 id="k-split" class="cq-h2">Put Garage Tapes together?</h2>
+          <p class="cq-sub" style="margin: 0;">It is in 2 folders. Its files move into one when the preview is applied; nothing moves now.</p>
+          <span class="cq-label">Into</span>
+          <button type="button" class="cq-choice is-on"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><span class="cq-path cq-after">/music/Made-up Band/Garage Tapes</span><span class="cq-hint">7 files</span></span></button>
+          <button type="button" class="cq-choice"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><span class="cq-path cq-after">/music/Unsorted/Garage Tapes (2)</span><span class="cq-hint">3 files</span></span></button>
+          <p class="cq-hint" style="margin: 0;">Two files with the same name are both kept: the second gets " (2)". An emptied folder is removed only if nothing else is in it.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Add to the preview</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </div>
+      <div class="cq-modal k-sheet" role="dialog" aria-labelledby="k-broken" style="outline: {{ brokenRing }};">
+        <div class="cq-stack" style="gap: 14px;">
+          <h2 id="k-broken" class="cq-h2">07 Outro.flac can't be read</h2>
+          <p class="cq-sub" style="margin: 0;">Not a FLAC file: the file ends early. Players may skip it or stop. The curator can't repair it; a copy from the original source can.</p>
+          <button type="button" class="cq-choice is-on"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Move it aside</strong><span class="cq-hint">Into /music/.set-aside/, after the preview. Players no longer see it, and Put back returns it.</span></span></button>
+          <button type="button" class="cq-choice"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Leave it, and stop flagging it</strong><span class="cq-hint">Nothing changes on disk. The report lists it under Ignored.</span></span></button>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Add to the preview</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2300}}'>
+const FILES = ['01 intro.mp3', '02 bus stop.mp3', '03 neon.mp3', '04 track04.mp3', '05 untitled.mp3', '06 rain on tin.mp3', '07 Outro.flac'];
+class Component extends DCLogic {
+  state = { numbered: false, titled: false, thumb: true, ring: '' };
+  renderVals() {
+    const s = this.state;
+    const nice = (f) => f.replace(/^\d+\s*/, '').replace(/\.\w+$/, '').replace(/\b\w/g, (c) => c.toUpperCase());
+    const tracks = FILES.map((file, i) => ({
+      file,
+      num: s.numbered || i < 3 ? String(i + 1) : '',
+      numCls: s.numbered && i >= 3 ? 'k-changed' : '',
+      title: s.titled ? nice(file) : i < 3 ? nice(file) : '',
+      titleCls: s.titled && i >= 3 ? 'k-changed' : '',
+    }));
+    const n = 1 + (s.numbered ? 4 : 0) + (s.titled ? 4 : 0) + (s.thumb ? 1 : 0);
+    const ring = (k) => s.ring === k ? '2px solid var(--accent-lms)' : 'none';
+    return {
+      tracks, thumbOn: s.thumb ? 'is-on' : '',
+      changedSays: `${n} ${n === 1 ? 'change' : 'changes'}, marked in teal`,
+      editRing: ring('edit'), splitRing: ring('split'), brokenRing: ring('broken'),
+      openEdit: () => this.setState({ ring: 'edit' }), openSplit: () => this.setState({ ring: 'split' }), openBroken: () => this.setState({ ring: 'broken' }),
+      numberThem: () => this.setState({ numbered: true }), titleThem: () => this.setState({ titled: true }), pickThumb: () => this.setState({ thumb: !s.thumb }),
+    };
+  }
+}
+</script>
+</body>
+</html>

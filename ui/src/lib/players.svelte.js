@@ -107,7 +107,7 @@ export function severalRow(library) {
 }
 
 /**
- * What a library does with the files, and where copies go (Phase 12).
+ * What a library does with the files, and where copies go (Phase 13).
  * @param {Library} library @param {string} mode @param {string | null} copyTo
  * @returns {Promise<{ reshaped: number } | { error: string }>}
  */
@@ -119,7 +119,7 @@ export async function setMode(library, mode, copyTo) {
 }
 
 /**
- * A library's folder and file names; null for the default (Phase 12).
+ * A library's folder and file names; null for the default (Phase 13).
  * @param {Library} library @param {string | null} template
  * @returns {Promise<{ reshaped: number } | { error: string }>}
  */

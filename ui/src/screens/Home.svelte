@@ -12,7 +12,7 @@
   import AddLibrarySheet from './settings/AddLibrarySheet.svelte';
 
   // Nothing starts without saying first what it does (George, 16 December 2026).
-  /** When a library's last check finished, each tile its own (Phase 12). @param {number} id */
+  /** When a library's last check finished, each tile its own (Phase 13). @param {number} id */
   const checkedAt = (id) => lib.jobs.find((j) => j.library === String(id) && j.kind === 'scan' && j.state === 'finished')?.finished ?? null;
 
   let sheet = $state(/** @type {'' | 'match' | 'check' | 'add'} */ (''));

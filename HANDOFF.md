@@ -19,21 +19,28 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 
 ## Next
 
-The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is complete** (15 December 2026, pull requests #10 to #15). From #13 on, Claude merges and carries on, and George hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). **Phase 4 (`ph-health-report`) is complete** (15 December 2026, pull requests #16 to #18). **Phase 5 (`ph-matching`)** was merged on 15 December 2026 (pull request #19); it is complete once the accuracy run on the sample (criterion 5) lands. **Phase 6 (`ph-apply-undo`) is complete** (15 December 2026, pull request #20); the preview gets it once Phase 5's accuracy run, which reads the preview's music folder, has ended. **Phase 7 (`ph-player-profiles`)** was merged on 15 December 2026 (pull request #22); George's own look at the players (criteria 2 and 3) is offered in its report. **Phase 8 (`ph-scale`)** was merged on 15 December 2026 (pull request #23); the sample timed again against MusicBrainz follows in its own pull request. **Phase 9 (`ph-plugin-catalogue`) is complete** (16 December 2026, pull request #24): George asked for its three decisions to be taken as Claude's calls, recorded in [0030](docs/decisions/0030-a-plugin-catalogue.md) for his review. **Phase 10 (`ph-plugin-contract`) is complete** (16 December 2026, pull request #25; catalogue listings #6 and #7, serial 5). **Phase 11 (`ph-mirror`)**, a local MusicBrainz mirror, started the same day: George moved S10 into the first release ([0032](docs/decisions/0032-local-musicbrainz-mirror-now.md)). The first release is now Phase 12. Between phases, on 16 December 2026, George asked for:
+The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull request [#2](https://github.com/gcarstoiu/gexis-curator/pull/2). **Phase 0 (`ph-evidence`) is complete** (13 to 14 December 2026). **Phase 1 (`ph-architecture`) is complete** (14 December 2026, pull request #8). **Phase 2 (`ph-design`) is complete** (14 to 15 December 2026): George approved the whole-app design on 15 December 2026 ([0024](docs/decisions/0024-whole-app-design-approved.md)), in pull request #9, which George merged the same day. **Phase 3 (`ph-foundations`) is complete** (15 December 2026, pull requests #10 to #15). From #13 on, Claude merges and carries on, and George hears at each phase's end ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)). **Phase 4 (`ph-health-report`) is complete** (15 December 2026, pull requests #16 to #18). **Phase 5 (`ph-matching`)** was merged on 15 December 2026 (pull request #19); it is complete once the accuracy run on the sample (criterion 5) lands. **Phase 6 (`ph-apply-undo`) is complete** (15 December 2026, pull request #20); the preview gets it once Phase 5's accuracy run, which reads the preview's music folder, has ended. **Phase 7 (`ph-player-profiles`)** was merged on 15 December 2026 (pull request #22); George's own look at the players (criteria 2 and 3) is offered in its report. **Phase 8 (`ph-scale`)** was merged on 15 December 2026 (pull request #23); the sample timed again against MusicBrainz follows in its own pull request. **Phase 9 (`ph-plugin-catalogue`) is complete** (16 December 2026, pull request #24): George asked for its three decisions to be taken as Claude's calls, recorded in [0030](docs/decisions/0030-a-plugin-catalogue.md) for his review. **Phase 10 (`ph-plugin-contract`) is complete** (16 December 2026, pull request #25; catalogue listings #6 and #7, serial 5). **Phase 11 (`ph-mirror`)**, a local MusicBrainz mirror, started the same day: George moved S10 into the first release ([0032](docs/decisions/0032-local-musicbrainz-mirror-now.md)). The first release is now Phase 13, since Phase 12 came before it (below). Between phases, on 16 December 2026, George asked for:
 
 - first start to end without starting anything ([0034](docs/decisions/0034-first-start-opens-without-a-check.md), pull request #28);
 - every action to say what happens before it starts, and only what acts to look like it acts ([0035](docs/decisions/0035-say-what-happens-first.md)).
 
-**Phase 12 (`ph-first-release`)** started the same day, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
+**Phase 12 (`ph-edit-in-browser`)** started on 16 December 2026, when George gave the go-ahead to build what he had asked to be drawn: editing in the browser (S3), an Albums page and a folder explorer ([0040](docs/decisions/0040-edit-in-the-browser-now.md)). The designs are canvas versions 77 to 83, copied into `design/screens`. It lands in four pull requests:
+
+1. the folder explorer: a library's folder, where copies go, first start; a library can be any folder inside a mount;
+2. the Albums page: views, sort, search, filters, the album's panel, Match again;
+3. Edit: hand edits as preview entries, covers from the folders or uploaded, Edit together, and the health report's Edit;
+4. Put together, and files that can't be read.
+
+**Phase 13 (`ph-first-release`)** started on 16 December 2026 as Phase 12, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
 
 - the library settings ([0037](docs/decisions/0037-libraries-changed-through-sheets.md)), in which a clean copy's duplicate tracks were found and fixed;
 - licences: pull request #30, [0036](docs/decisions/0036-debian-sources-with-each-release.md), and the section below;
 - the user guide, [docs/guide](docs/guide/README.md), and a README that no longer says planning.
 
-Still open in Phase 12:
+Still open in Phase 13:
 
 - an Unraid template from simple.folders (branch `list-gexis-curator` there, merged once 0.1.0 is out) and the curator's icon ([0038](docs/decisions/0038-unraid-template-icon-and-candidate.md));
-- George's end-to-end check of the release candidate `v0.1.0-rc.1`, on Unraid with the template, plugins from the catalogue included;
+- George's end-to-end check of a release candidate (`v0.1.0-rc.2` is out; a later one carries Phase 12), on Unraid with the template, plugins from the catalogue included;
 - the release itself: tagging `v0.1.0` publishes the image on GitHub's container registry and attaches the Debian sources ([0036](docs/decisions/0036-debian-sources-with-each-release.md)). It is public, so it waits for George's go-ahead.
 
 Phase 0's results, which Phase 1 builds on:
@@ -175,7 +182,7 @@ Phase 7 work, pull request #22, merged by Claude on 15 December 2026:
   - the preview shows several values joined with " · ", so they read apart from one value "A; B";
   - albums already applied keep their tags when the players change; only albums not yet applied follow;
   - checking in Docker on R2D2 without a Plex account; a Plex check by George needs one;
-  - changing a library's mode, copy folder and names, and adding a second library: built in Phase 12 ([0037](docs/decisions/0037-libraries-changed-through-sheets.md)).
+  - changing a library's mode, copy folder and names, and adding a second library: built in Phase 13 ([0037](docs/decisions/0037-libraries-changed-through-sheets.md)).
 
 Phase 8 work, pull request #23, merged by Claude on 15 December 2026:
 
@@ -217,7 +224,7 @@ Phase 11 work, branch `phase-11/mirror`:
 - Decision 0032 (S10 into the first release); decision 0033: George asked for a setting to stop asking for the password at home. Built as Settings → Access, "Ask for the password at home", asked by default; stopping asking needs the current password; home is a request straight from a private address, never one carrying a proxy header; a device let in that way shows "This device" instead of Log out (canvas versions 64, 65). The curator's own settings have a table now (schema 15).
 - George's mirror: MetaBrainz's musicbrainz-docker (v-2026-12-03.0) on his Unraid server through Compose Manager Plus, project folder `/boot/config/plugins/compose.manager/projects/musicbrainz`, data on the `temp` pool (`/mnt/temp/appdata/musicbrainz`, an SSD). The first import stopped on a half-made database from an earlier run; `recreatedb.sh` (with `PGPASSWORD` from the db container) is importing from the downloaded dumps. Next on his side: start everything, then build the search indexes (`docker compose exec indexer python -m sir reindex`), which beets' searches need.
 
-## Licences for the first release (Phase 12, criterion 1)
+## Licences for the first release (Phase 13, criterion 1)
 
 - THIRD-PARTY.md is complete for the first release, as of 16 December 2026.
 - **Each image build writes three lists:** `/app/licences/python.json`, `debian.json` (new, from `tools/debian_licences.py`) and `screens.json`.

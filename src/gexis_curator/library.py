@@ -2,7 +2,8 @@
 """Libraries, the folders they can be, and the index of their files (Phase 4;
 docs/ARCHITECTURE.md, section 3).
 
-A library is a folder mounted into the container. A scan walks it, which only
+A library is a folder inside one mounted into the container (decision 0040). A scan
+walks it, which only
 reads each folder's listing and every file's size and time, and hands the
 folders whose files are new or changed to the library's worker to read. Later
 scans compare size and time with the index, so they read only what changed
@@ -16,7 +17,7 @@ import hashlib
 import json
 import os
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -116,9 +117,68 @@ def mounted_folders(
     return sorted(found)
 
 
-def library_name(folder: Path) -> str:
+def _real(path: Path | str) -> Path:
+    return Path(os.path.realpath(path))
+
+
+def mount_of(path: Path, mounts: Iterable[Path]) -> Path | None:
+    """The mounted folder a resolved path is in, or None."""
+    for mount in mounts:
+        real = _real(mount)
+        if path == real or real in path.parents:
+            return real
+    return None
+
+
+def resolve(text: str, mounts: Sequence[Path]) -> tuple[Path, Path] | None:
+    """A folder the screens sent, links resolved, and the mount it is in; None when it
+    is outside every mount, hidden, or not an absolute path."""
+    if not text.startswith("/") or "\x00" in text:
+        return None
+    real = _real(text)
+    mount = mount_of(real, mounts)
+    if mount is None:
+        return None
+    if any(part.startswith(".") for part in real.relative_to(mount).parts):
+        return None
+    return real, mount
+
+
+def library_fault(folder: Path, libraries: Iterable[Mapping[str, Any]]) -> tuple[str, str]:
+    """Why a resolved folder can't be a library, and which library is in the way:
+    ('', '') when it can be."""
+    for library in libraries:
+        home = _real(library["folder"])
+        if folder == home:
+            return "taken", str(library["name"])
+        if home in folder.parents:
+            return "inside", str(library["name"])
+        if folder in home.parents:
+            return "holds", str(library["name"])
+    return "", ""
+
+
+def copy_fault(copy_to: Path, folder: Path | None) -> str:
+    """Why a resolved folder can't take a library's copies (decision 0004): it must be
+    writable and outside the library's own folder."""
+    if not os.access(copy_to, os.W_OK):
+        return "readonly"
+    if folder is not None and (copy_to == folder or folder in copy_to.parents):
+        return "own"
+    return ""
+
+
+def library_name(folder: Path, taken: Iterable[str] = ()) -> str:
+    """The folder's name, capitalised; numbered when another library has it."""
     name = folder.name or str(folder)
-    return name[:1].upper() + name[1:]
+    name = name[:1].upper() + name[1:]
+    used = set(taken)
+    if name not in used:
+        return name
+    n = 2
+    while f"{name} {n}" in used:
+        n += 1
+    return f"{name} {n}"
 
 
 def cover_file(names: Iterable[str]) -> str | None:
@@ -170,11 +230,12 @@ class Libraries:
         self.conn = conn
 
     def add(self, folder: Path, mode: str, copy_to: Path | None, players: list[str]) -> int:
+        taken = [str(r[0]) for r in self.conn.execute("SELECT name FROM libraries")]
         cursor = self.conn.execute(
             "INSERT INTO libraries (name, folder, mode, copy_to, players, created)"
             " VALUES (?, ?, ?, ?, ?, ?)",
             (
-                library_name(folder),
+                library_name(folder, taken),
                 str(folder),
                 mode,
                 str(copy_to) if copy_to else None,
@@ -576,9 +637,14 @@ class LibraryService:
     shown: Callable[[dict[str, Any]], dict[str, Any]] = _as_is
 
     def offered(self) -> list[dict[str, Any]]:
-        used = {lib["folder"] for lib in self.libraries.all()}
+        """The mounted folders, and whether each is a library already."""
+        libraries = self.libraries.all(counts=False)
         return [
-            {"path": str(f), "writable": os.access(f, os.W_OK), "library": str(f) in used}
+            {
+                "path": str(f),
+                "writable": os.access(f, os.W_OK),
+                "library": library_fault(_real(f), libraries)[0] == "taken",
+            }
             for f in self.folders
         ]
 
@@ -593,33 +659,37 @@ async def list_libraries(request: web.Request) -> web.Response:
 
 
 async def add_library(request: web.Request) -> web.Response:
-    """A library from one of the offered folders (first start, or Add a library)."""
+    """A library from a folder inside a mounted one, chosen by browsing (first start, or
+    Add a library; decision 0040)."""
     service = request.app[SERVICE_KEY]
     body = await read_json(
         request, {"folder": str, "mode": str, "copy_to": object, "players": list}
     )
-    offered = {f["path"]: f for f in service.offered()}
-    folder, copy_to = body["folder"], body["copy_to"]
-    if folder not in offered:
+    found = resolve(body["folder"], service.folders)
+    if found is None or not found[0].is_dir():
         return web.json_response({"error": "folder"}, status=422)
-    if offered[folder]["library"]:
-        return web.json_response({"error": "taken"}, status=409)
+    folder = found[0]
+    fault, name = library_fault(folder, service.libraries.all(counts=False))
+    if fault:
+        return web.json_response({"error": fault, "library": name}, status=409)
     if body["mode"] not in MODES:
         return web.json_response({"error": "mode"}, status=422)
+    # A folder mounted read-only can only build a clean copy.
+    if body["mode"] == "inplace" and not os.access(folder, os.W_OK):
+        return web.json_response({"error": "readonly"}, status=422)
+    copy_to = None
     if body["mode"] == "copy":
-        # 0004: the copy goes to another mounted folder the service may write,
-        # never the library's own.
-        if copy_to not in offered or copy_to == folder or not offered[copy_to]["writable"]:
+        # 0004: the copy goes to a folder the service may write, outside the library's own.
+        asked = body["copy_to"]
+        target = resolve(asked, service.folders) if isinstance(asked, str) else None
+        if target is None or not target[0].is_dir() or copy_fault(target[0], folder):
             return web.json_response({"error": "copy_to"}, status=422)
-    else:
-        copy_to = None
+        copy_to = target[0]
     players = body["players"]
     known = service.players()
     if not players or any(p not in known for p in players) or len(set(players)) != len(players):
         return web.json_response({"error": "players"}, status=422)
-    library = service.libraries.add(
-        Path(folder), body["mode"], Path(copy_to) if copy_to else None, players
-    )
+    library = service.libraries.add(folder, body["mode"], copy_to, players)
     added = service.libraries.get(library)
     return web.json_response({"library": service.shown(added) if added else None}, status=201)
 

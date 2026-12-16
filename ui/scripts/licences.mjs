@@ -23,7 +23,7 @@ const shipped = Object.entries(lock.packages)
   .map(([path, info]) => [path, info]);
 // Each package's own licence files travel with the screens (dist/licences/<name>/): the
 // fonts' OFL-1.1 asks for its text with every copy, and MIT and Apache-2.0 for their
-// notices (Phase 12, M16). A package that ships none takes the notice kept for it in
+// notices (Phase 13, M16). A package that ships none takes the notice kept for it in
 // licences/<name>/ (licences/README.md says where each comes from); else it is listed
 // with no texts.
 const rows = shipped

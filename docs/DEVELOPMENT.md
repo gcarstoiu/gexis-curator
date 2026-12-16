@@ -248,9 +248,23 @@ Nothing is written to files in this phase.
 
 **Needs George:** his mirror's address on the home network once its search indexes are built.
 
-### Phase 12 — First release
+### Phase 12 — Albums and editing in the browser
 
-**ID:** `ph-first-release` · **Covers:** M1, M16
+**ID:** `ph-edit-in-browser` · **Covers:** S3 ([0040](decisions/0040-edit-in-the-browser-now.md))
+
+**Started on 16 December 2026**, the day George moved S3 into the first release, from designs drawn on the canvas first (versions 77 to 83).
+
+**Acceptance (draft)**
+
+1. A folder explorer chooses a library's folder, where its copies go and a cover image, only inside the mounted folders. A library is any folder in them, never one inside another library or holding one.
+2. An Albums page lists every album of the library shown, from the index: by album, artist, genre, year or folder, as covers or a list, sorted, and searched across album and artist names, track titles and file names. An album opens with its state, folder and tracks.
+3. Edit changes an album's tags, its tracks' tags and its cover by hand, alone or several albums together. Each change goes to the preview like a match's, is written with an undo record, and stays when the album is matched again.
+4. From the health report, an album with no release found opens in Edit, an album split across folders is put together, and a file that can't be read is set aside or no longer flagged; each through the preview.
+5. Each part is checked end to end in a browser, on generated libraries, at desktop and phone widths.
+
+### Phase 13 — First release
+
+**ID:** `ph-first-release` · **Covers:** M1, M16 · numbered 12 when it started, 13 from 16 December 2026, when Phase 12 came before it
 
 **Started on 16 December 2026**, beside Phase 11 while George's mirror imports: everything that doesn't need the mirror. Library settings ([0037](decisions/0037-libraries-changed-through-sheets.md)): adding a library, its mode and copy folder, its names, and the library shown, all changeable.
 
@@ -272,7 +286,7 @@ Nothing is written to files in this phase.
 
 ## After the first release
 
-Not numbered until George orders them. The candidates from ROADMAP.md: inbox folders (S1), duplicates (S2), editing in the browser and bulk rules (S3, S4), classical browsing (S5), genres (S6), artist pictures (S7), Discogs (S8), more player profiles (S9), the local MusicBrainz mirror (S10), broken characters (S11), ReplayGain (S12) and notifications (S13). Nine of the thirteen Should outcomes fit an extension point in the table above.
+Not numbered until George orders them. The candidates from ROADMAP.md: inbox folders (S1), duplicates (S2), bulk rules (S4), classical browsing (S5), genres (S6), artist pictures (S7), Discogs (S8), more player profiles (S9), the local MusicBrainz mirror (S10), broken characters (S11), ReplayGain (S12) and notifications (S13). Nine of the thirteen Should outcomes fit an extension point in the table above; S3, S8, S10 and S13 have since moved into the first release.
 
 ## Test tiers
 

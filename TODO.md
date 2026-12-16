@@ -16,7 +16,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide whether sure matches are written straight away or wait in the preview: they wait ([0021](docs/decisions/0021-sure-matches-wait-in-preview.md)).
 - [x] Decide where previews run, before Phase 3 (`ph-foundations`): on R2D2, started by Claude ([0025](docs/decisions/0025-previews-run-on-r2d2.md)).
 - [x] Decide whether to add a check on Unraid to the release checklist: the first release ships an Unraid template, and George checks the candidate on his server ([0038](docs/decisions/0038-unraid-template-icon-and-candidate.md)).
-- [ ] Check `v0.1.0-rc.1` on Unraid with the template, end to end, plugins from the catalogue included (Phase 12, criterion 3).
+- [ ] Check a release candidate on Unraid with the template, end to end, plugins from the catalogue included (Phase 13, criterion 3): `v0.1.0-rc.2` is out; a later one carries Phase 12.
+- [ ] Review Claude's calls in [0040](docs/decisions/0040-edit-in-the-browser-now.md): the page named Albums, hand edits kept when matched again, a library inside a mount, read-only folders only building a copy.
 - [x] Check and merge the Phase 3 pull request #10, which held parts 1 and 2: merged 15 December 2026.
 - [x] Approve the AcoustID key sheet and first start's AcoustID step: approved as drawn, 15 December 2026.
 - [x] Decide how the AcoustID application key reaches the image: Claude added it as an Actions secret, 15 December 2026.
@@ -56,4 +57,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Find the MIT notices of `is-reference` and `locate-character`, which ship no licence file, and ship them with the screens: neither source repository has one either, so the MIT text with their author ships from `ui/licences/` (THIRD-PARTY.md).
 - [x] Prepare UI design options for the first screens, starting with the review queue and the library health report (`ph-design`; approved as [0024](docs/decisions/0024-whole-app-design-approved.md), files in [design](design/README.md)).
 - [ ] After each curator change to `packages.py` or the manifest check, move `tools/curator-ref` in gexis-curator-plugins to it, so a listing is checked by the code curators run.
-- [x] Draw the sheets for changing a setting and adding a library, before the phase that builds them: the password sheet in Phase 3, the favoured player and the ID3 version in Phase 7, and the library's mode, copy folder and names, and Add a library, in Phase 12 ([0037](docs/decisions/0037-libraries-changed-through-sheets.md)).
+- [x] Draw the sheets for changing a setting and adding a library, before the phase that builds them: the password sheet in Phase 3, the favoured player and the ID3 version in Phase 7, and the library's mode, copy folder and names, and Add a library, in Phase 13 ([0037](docs/decisions/0037-libraries-changed-through-sheets.md)).
+- [x] Phase 12, part 1: the folder explorer for a library's folder, where copies go and first start; libraries inside a mount ([0040](docs/decisions/0040-edit-in-the-browser-now.md)).
+- [ ] Phase 12, part 2: the Albums page.
+- [ ] Phase 12, part 3: Edit, covers from the folders, Edit together, the health report's Edit.
+- [ ] Phase 12, part 4: Put together, and files that can't be read.

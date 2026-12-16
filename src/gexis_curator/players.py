@@ -8,6 +8,7 @@ George's review)."""
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,7 @@ from aiohttp import web
 
 from . import profiles, several
 from .body import read_json
-from .library import MODES, SERVICE_KEY, Libraries
+from .library import MODES, SERVICE_KEY, Libraries, copy_fault, resolve
 from .matching import template_fault
 from .plugins import PluginService
 from .proposals import TEMPLATE, Proposals
@@ -244,7 +245,7 @@ def _busy(request: web.Request, library: dict[str, Any]) -> bool:
 
 
 async def set_template(request: web.Request) -> web.Response:
-    """A library's folder and file names (Phase 12); null for the default."""
+    """A library's folder and file names (Phase 13); null for the default."""
     service = request.app[PLAYERS_KEY]
     body = await read_json(request, {"template": object})
     library = service.libraries.get(int(request.match_info["id"]))
@@ -270,7 +271,7 @@ async def set_template(request: web.Request) -> web.Response:
 
 
 async def set_mode(request: web.Request) -> web.Response:
-    """What a library does with the files, and where copies go (Phase 12): checked as
+    """What a library does with the files, and where copies go (Phase 13): checked as
     when it was added (0004)."""
     service = request.app[PLAYERS_KEY]
     body = await read_json(request, {"mode": str, "copy_to": object})
@@ -281,15 +282,20 @@ async def set_mode(request: web.Request) -> web.Response:
     if mode not in MODES:
         return web.json_response({"error": "mode"}, status=422)
     if mode == "copy":
-        offered = {f["path"]: f for f in request.app[SERVICE_KEY].offered()}
+        mounts = request.app[SERVICE_KEY].folders
+        target = resolve(copy_to, mounts) if isinstance(copy_to, str) else None
+        own = resolve(library["folder"], mounts)
         if (
-            not isinstance(copy_to, str)
-            or copy_to not in offered
-            or copy_to == library["folder"]
-            or not offered[copy_to]["writable"]
+            target is None
+            or not target[0].is_dir()
+            or copy_fault(target[0], own[0] if own else None)
         ):
             return web.json_response({"error": "copy_to"}, status=422)
+        copy_to = str(target[0])
     else:
+        # A folder mounted read-only can only build a clean copy.
+        if not os.access(library["folder"], os.W_OK):
+            return web.json_response({"error": "readonly"}, status=422)
         copy_to = None
     if _busy(request, library):
         return web.json_response({"error": "busy"}, status=409)

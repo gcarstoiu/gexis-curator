@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The image's Debian licence list (tools/debian_licences.py, Phase 12, M16): packages
+"""The image's Debian licence list (tools/debian_licences.py, Phase 13, M16): packages
 and their sources read from dpkg's status, licences from machine-readable copyright
 files, and the refusals that stop the build. The fixtures are written for these tests."""
 

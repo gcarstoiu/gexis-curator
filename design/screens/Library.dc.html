@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Albums: every album of a library</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}
+.lb-tools{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center}
+.lb-search{flex:1 1 300px;position:relative;min-width:0}
+.lb-search .cq-input{padding-left:40px;font-family:var(--font-ui);font-size:16px}
+.lb-search::before{content:"";position:absolute;left:14px;top:50%;width:11px;height:11px;border:2px solid var(--ink-quiet);border-radius:50%;transform:translateY(-64%);pointer-events:none}
+.lb-search::after{content:"";position:absolute;left:25px;top:58%;width:7px;height:2px;background:var(--ink-quiet);transform:rotate(45deg);pointer-events:none}
+.lb-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);min-height:32px;padding:0 10px;border:0;border-radius:var(--r-sm);background:var(--fill);color:var(--ink-muted);font-weight:600;cursor:pointer}
+.lb-sort{display:flex;align-items:center;gap:8px}
+.lb-select{min-height:44px;padding:0 12px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:rgba(8,12,16,.45);color:var(--ink);font:inherit;font-size:15px}
+.lb-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lb-filt{display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:0 12px;border-radius:var(--r-pill);border:1px solid var(--line-strong);background:transparent;color:var(--ink-muted);font-size:14px;font-weight:600;cursor:pointer}
+.lb-filt b{font:600 12px var(--font-mono);color:var(--ink-quiet)}
+.lb-filt.is-on{background:var(--fill-press);color:var(--ink);border-color:rgba(126,214,188,.55)}
+.lb-body{display:grid;grid-template-columns:minmax(0,1fr);gap:28px;align-items:start}
+.lb-body.is-open{grid-template-columns:minmax(0,1fr) 360px}
+.lb-browse{display:flex;flex-direction:column;gap:28px;min-width:0}
+.lb-group{display:flex;flex-direction:column;gap:14px}
+.lb-ghead{display:flex;align-items:baseline;gap:10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.lb-ghead h3{margin:0;font-size:18px;font-weight:700;color:var(--ink)}
+.lb-ghead span{font:600 12px var(--font-mono);color:var(--ink-quiet);letter-spacing:.04em}
+.lb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:22px 16px}
+.lb-card{display:flex;flex-direction:column;gap:5px;padding:0;border:0;background:transparent;text-align:left;cursor:pointer;color:inherit;min-width:0;font:inherit}
+.lb-cover{position:relative;aspect-ratio:1/1;width:100%;border-radius:12px;display:flex;align-items:flex-end;padding:9px;box-sizing:border-box;font:700 13px var(--font-mono);color:rgba(255,255,255,.8);letter-spacing:.06em;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.lb-cover.is-none{background:transparent!important;border:1px dashed var(--line-strong);color:var(--ink-quiet);align-items:center;justify-content:center;font:600 13px var(--font-ui);letter-spacing:0;box-shadow:none}
+.lb-card.is-sel .lb-cover{outline:2px solid var(--accent-lms);outline-offset:3px}
+.lb-t{font-weight:600;font-size:15px;line-height:1.3;color:var(--ink);overflow-wrap:anywhere}
+.lb-m{font-size:13px;color:var(--ink-quiet);overflow-wrap:anywhere}
+.lb-why{font-size:13px;color:var(--accent-lms);overflow-wrap:anywhere}
+.lb-tag{align-self:flex-start;display:inline-flex;align-items:center;min-height:22px;padding:0 8px;border-radius:var(--r-pill);border:1px solid var(--line-strong);font:600 11px var(--font-mono);letter-spacing:.02em;color:var(--ink-muted);white-space:nowrap}
+.lb-tag.is-warn{color:var(--accent-warn);border-color:rgba(224,167,88,.45)}
+.lb-tag.is-ok{color:var(--accent-lms);border-color:rgba(126,214,188,.45)}
+.lb-rows{display:flex;flex-direction:column}
+.lb-row{display:grid;grid-template-columns:44px minmax(0,2.2fr) minmax(0,1.5fr) 52px minmax(0,1fr) 54px 60px minmax(0,1.3fr);gap:12px;align-items:center;width:100%;padding:8px 10px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink-body);text-align:left;cursor:pointer;font:inherit;font-size:14px}
+.lb-row.is-head{cursor:default;border-bottom-color:var(--line-strong);padding-top:0}
+.lb-row.is-head button,.lb-row.is-head span{border:0;background:transparent;padding:0;text-align:left;font:600 11px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-quiet);cursor:pointer}
+.lb-row.is-head button.is-on{color:var(--ink)}
+.lb-row.is-sel{background:var(--fill-raised);box-shadow:inset 0 0 0 1px rgba(126,214,188,.55);border-radius:10px}
+.lb-row .lb-cover{width:44px;height:44px;border-radius:8px;padding:4px;font-size:10px}
+.lb-row .lb-cover.is-none{font-size:10px;text-align:center}
+.lb-cell{display:flex;flex-direction:column;gap:2px;min-width:0}
+.lb-num{font-family:var(--font-mono);font-size:13px;color:var(--ink-muted)}
+.lb-mob{display:none}
+.lb-panel{position:sticky;top:20px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:var(--r-card);background:var(--fill-card);box-shadow:var(--ring-ink);min-width:0}
+.lb-big{width:100%;max-width:320px;aspect-ratio:1/1;border-radius:14px;display:flex;align-items:flex-end;padding:14px;box-sizing:border-box;font:700 20px var(--font-mono);color:rgba(255,255,255,.82);letter-spacing:.06em}
+.lb-big.is-none{background:transparent!important;border:1px dashed var(--line-strong);color:var(--ink-quiet);align-items:center;justify-content:center;font:600 15px var(--font-ui);letter-spacing:0}
+.lb-artistlink{align-self:flex-start;border:0;background:transparent;padding:0;font:inherit;font-size:16px;color:var(--ink-muted);cursor:pointer;text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px}
+.lb-tracks{display:flex;flex-direction:column}
+.lb-trk{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--ink-body)}
+.lb-trk:last-child{border-bottom:0}
+.lb-trk .lb-num{text-align:right}
+.lb-trk i{font-style:normal;color:var(--ink-quiet)}
+.lb-back{display:none}
+.lb-pick{position:absolute;top:6px;left:6px;width:32px;height:32px;border-radius:8px;background:rgba(8,12,16,.62);display:grid;place-items:center}
+.lb-row .lb-pick{top:6px;left:6px}
+.lb-card.is-picked .lb-cover{outline:2px solid var(--accent-lms);outline-offset:3px}
+.lb-row.is-picked{background:var(--fill-raised);border-radius:10px}
+.lb-pickbar{position:sticky;bottom:0;z-index:5;margin:0 -32px -48px;padding:14px 32px;border-top:1px solid var(--line-strong);background:rgba(16,26,33,.94);backdrop-filter:blur(var(--blur-backdrop));display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+.lb-mono{font-family:var(--font-mono);font-size:12px}
+.lb-ghead h3.is-path{font:600 15px var(--font-mono)}
+.lb-names{display:flex;flex-wrap:wrap;gap:6px}
+.ed-fields{display:grid;grid-template-columns:2fr 2fr 1fr 1.2fr;gap:12px}
+.ed-trk{display:grid;grid-template-columns:52px 52px minmax(0,1.5fr) minmax(0,1fr);gap:8px;align-items:center}
+.ed-trk.is-head span{font:600 11px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-quiet)}
+.ed-trk input{width:100%;box-sizing:border-box;padding:9px 10px;border-radius:10px;border:1px solid var(--line-strong);background:var(--fill-card);color:var(--ink);font:inherit;font-size:15px}
+.ed-trk input.ed-n{text-align:center}
+.ed-file{grid-column:3 / -1;margin-top:-4px;font:12px var(--font-mono);color:var(--ink-quiet)}
+.k-changed{border-color:var(--accent-lms)!important;box-shadow:inset 0 0 0 1px var(--accent-lms)}
+.ed-thumb{flex:none;width:84px;height:84px;border-radius:12px;display:flex;align-items:flex-end;padding:6px;box-sizing:border-box;font:600 10px var(--font-mono);color:#dff;overflow-wrap:anywhere}
+.ed-thumb.k-new{outline:2px solid var(--accent-lms);outline-offset:2px}
+.ed-pick{flex:none;width:84px;height:84px;border-radius:12px;border:1px dashed var(--line-strong);display:grid;place-items:center;text-align:center;font-size:12px;color:var(--ink-quiet);padding:6px;box-sizing:border-box}
+.ed-foot{position:sticky;bottom:-20px;margin:0 -24px -20px;padding:14px 24px;border-top:1px solid var(--line-strong);background:var(--bg-panel);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+@media (max-width: 999px){
+  .lb-body.is-open{grid-template-columns:minmax(0,1fr)}
+  .lb-body.is-open .lb-browse{display:none}
+  .lb-body.is-open .lb-pagehead{display:none}
+  .lb-panel{position:static;padding:0;background:transparent;box-shadow:none}
+  .lb-back{display:inline-flex;align-self:flex-start}
+  .lb-close{display:none}
+  .lb-big{max-width:240px}
+}
+@media (max-width: 640px){
+  .lb-tools{gap:10px}
+  .lb-search{flex-basis:100%}
+  .lb-views{display:flex;flex-wrap:nowrap;overflow-x:auto;max-width:100%}
+  .lb-views button{white-space:nowrap}
+  .lb-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px}
+  .lb-row{grid-template-columns:48px minmax(0,1fr);padding:8px 4px}
+  .lb-row .lb-cover{width:48px;height:48px}
+  .lb-row.is-head,.lb-c{display:none}
+  .lb-mob{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+  .ed-fields{grid-template-columns:1fr 1fr}
+  .ed-fields .ed-wide{grid-column:1 / -1}
+  .ed-trk{grid-template-columns:52px minmax(0,1fr);padding-bottom:10px;border-bottom:1px solid var(--line)}
+  .ed-trk.is-head{display:none}
+  .lb-pickbar{margin:0 -16px -32px;padding:12px 16px}
+  .lb-pickbar .cq-btn{flex:1 1 auto}
+  .ed-trk .ed-num{order:1}.ed-trk .ed-title{order:2}.ed-trk .ed-disc{order:3}.ed-trk .ed-art{order:4}
+  .ed-file{order:5;grid-column:1 / -1;margin-top:0}
+}
+</style>
+</helmet>
+<div class="cq-app" style="font-family: var(--font-ui); color: var(--ink);">
+
+  <div class="cq-mockbar" aria-label="Mock-up states">
+    <span class="cq-mockbar__label">Mock-up only · states</span>
+    <sc-for list="{{ chips }}" as="chip" hint-placeholder-count="4">
+      <button type="button" class="cq-mockchip {{ chip.cls }}" onClick="{{ chip.go }}">{{ chip.label }}</button>
+    </sc-for>
+  </div>
+
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand" style="padding: 0 12px;">gexis <span>curator</span></div>
+      <nav class="cq-navlist">
+        <sc-for list="{{ nav }}" as="n" hint-placeholder-count="8">
+          <button type="button" class="cq-navitem {{ n.cls }}">{{ n.label }}<sc-if value="{{ n.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ n.count }}</span></sc-if></button>
+        </sc-for>
+      </nav>
+      <div class="cq-sidefoot">
+        <span class="gx-label">Library</span>
+        <strong style="color: var(--ink); font-size: 16px;">Music</strong>
+        <span>16 albums · cleaned in place · Lyrion, Plex</span>
+      </div>
+    </aside>
+
+    <div style="min-width: 0;">
+      <header class="cq-mtop">
+        <div class="cq-brand">gexis <span>curator</span></div>
+        <span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">Albums</span>
+        <button type="button" class="cq-btn cq-btn--quiet">Menu</button>
+      </header>
+
+      <main class="cq-page">
+        <div class="cq-pagehead lb-pagehead">
+          <div class="cq-stack" style="gap: 4px;">
+            <h1 class="cq-h1">Albums</h1>
+            <p class="cq-sub" style="margin: 0;">{{ countLine }}</p>
+          </div>
+        </div>
+
+        <sc-if value="{{ unchecked }}" hint-placeholder-val="{{ false }}">
+          <div class="cq-empty">
+            <h2 class="cq-h2" style="margin: 0;">Nothing to show yet</h2>
+            <p class="cq-sub" style="margin: 0;">This page lists what the check reads from the library's files. Check the library first: it only reads, and writes nothing.</p>
+            <button type="button" class="cq-btn cq-btn--primary" onClick="{{ checkFirst }}">Check the library</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ checked }}" hint-placeholder-val="{{ true }}">
+          <div class="lb-body {{ bodyCls }}">
+            <div class="lb-browse">
+              <div class="cq-stack" style="gap: 14px;">
+                <div class="lb-tools">
+                  <label class="lb-search">
+                    <span class="cq-hint" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">Search</span>
+                    <input class="cq-input" type="search" value="{{ q }}" onChange="{{ typed }}" placeholder="Search albums, artists, tracks and file names" spellcheck="false">
+                    <sc-if value="{{ hasQ }}" hint-placeholder-val="{{ false }}"><button type="button" class="lb-clear" onClick="{{ clearQ }}">Clear</button></sc-if>
+                  </label>
+                  <div class="cq-seg lb-views" role="tablist" aria-label="View">
+                    <sc-for list="{{ views }}" as="v" hint-placeholder-count="4">
+                      <button type="button" role="tab" class="{{ v.cls }}" onClick="{{ v.go }}">{{ v.label }}</button>
+                    </sc-for>
+                  </div>
+                </div>
+                <div class="lb-tools" style="justify-content: space-between;">
+                  <div class="lb-filters" role="group" aria-label="Show">
+                    <sc-for list="{{ filters }}" as="f" hint-placeholder-count="3">
+                      <button type="button" class="lb-filt {{ f.cls }}" onClick="{{ f.go }}">{{ f.label }}<b>{{ f.count }}</b></button>
+                    </sc-for>
+                  </div>
+                  <div class="lb-tools">
+                    <label class="lb-sort"><span class="cq-hint">Sort</span>
+                      <select class="lb-select" value="{{ sort }}" onChange="{{ sorted }}">
+                        <option value="artist">Artist, then year</option>
+                        <option value="album">Album title</option>
+                        <option value="new">Newest first</option>
+                        <option value="old">Oldest first</option>
+                        <option value="added">Recently added</option>
+                      </select>
+                    </label>
+                    <div class="cq-seg" role="group" aria-label="Layout">
+                      <button type="button" class="{{ coversCls }}" onClick="{{ toCovers }}">Covers</button>
+                      <button type="button" class="{{ listCls }}" onClick="{{ toList }}">List</button>
+                    </div>
+                    <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ togglePick }}">{{ pickLabel }}</button>
+                  </div>
+                </div>
+                <sc-if value="{{ hasQ }}" hint-placeholder-val="{{ false }}">
+                  <p class="cq-hint" style="margin: 0;">{{ foundLine }}</p>
+                </sc-if>
+              </div>
+
+              <sc-if value="{{ none }}" hint-placeholder-val="{{ false }}">
+                <div class="cq-empty" style="margin: 24px auto;">
+                  <h2 class="cq-h2" style="margin: 0;">{{ noneTitle }}</h2>
+                  <p class="cq-sub" style="margin: 0;">The search looks in album and artist names, track titles and file names, in the whole library.</p>
+                  <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ clearAll }}">Clear the search</button>
+                </div>
+              </sc-if>
+
+              <sc-for list="{{ groups }}" as="g" hint-placeholder-count="2">
+                <section class="lb-group" aria-label="{{ g.head }}">
+                  <sc-if value="{{ g.hasHead }}" hint-placeholder-val="{{ true }}">
+                    <div class="lb-ghead"><h3 class="{{ g.headCls }}">{{ g.head }}</h3><span>{{ g.count }}</span></div>
+                  </sc-if>
+                  <sc-if value="{{ g.covers }}" hint-placeholder-val="{{ true }}">
+                    <div class="lb-grid">
+                      <sc-for list="{{ g.items }}" as="a" hint-placeholder-count="6">
+                        <button type="button" class="lb-card {{ a.selCls }}" aria-pressed="{{ a.pressed }}" onClick="{{ a.open }}">
+                          <span class="lb-cover {{ a.coverCls }}" style="background: {{ a.bg }};">{{ a.mark }}<sc-if value="{{ a.picking }}" hint-placeholder-val="{{ false }}"><span class="lb-pick {{ a.pickCls }}" aria-hidden="true"><span class="cq-check__box"></span></span></sc-if></span>
+                          <span class="lb-t">{{ a.album }}</span>
+                          <span class="lb-m {{ a.metaCls }}">{{ a.meta }}</span>
+                          <sc-if value="{{ a.hasWhy }}" hint-placeholder-val="{{ false }}"><span class="lb-why">{{ a.why }}</span></sc-if>
+                          <sc-if value="{{ a.hasTag }}" hint-placeholder-val="{{ false }}"><span class="lb-tag {{ a.tagCls }}">{{ a.tag }}</span></sc-if>
+                        </button>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ g.list }}" hint-placeholder-val="{{ false }}">
+                    <div class="lb-rows" role="table" aria-label="Albums">
+                      <div class="lb-row is-head" role="row">
+                        <span></span>
+                        <sc-for list="{{ g.heads }}" as="h" hint-placeholder-count="7">
+                          <button type="button" class="{{ h.cls }}" onClick="{{ h.go }}">{{ h.label }}</button>
+                        </sc-for>
+                      </div>
+                      <sc-for list="{{ g.items }}" as="a" hint-placeholder-count="6">
+                        <button type="button" class="lb-row {{ a.rowSel }}" role="row" aria-pressed="{{ a.pressed }}" onClick="{{ a.open }}">
+                          <span class="lb-cover {{ a.coverCls }}" style="background: {{ a.bg }};">{{ a.markSmall }}<sc-if value="{{ a.picking }}" hint-placeholder-val="{{ false }}"><span class="lb-pick {{ a.pickCls }}" aria-hidden="true"><span class="cq-check__box"></span></span></sc-if></span>
+                          <span class="lb-cell">
+                            <span class="lb-t">{{ a.album }}</span>
+                            <span class="lb-mob"><span class="lb-m {{ a.metaCls }}">{{ a.meta }}</span><sc-if value="{{ a.hasTag }}" hint-placeholder-val="{{ false }}"><span class="lb-tag {{ a.tagCls }}">{{ a.tag }}</span></sc-if></span>
+                            <sc-if value="{{ a.hasWhy }}" hint-placeholder-val="{{ false }}"><span class="lb-why">{{ a.why }}</span></sc-if>
+                          </span>
+                          <span class="lb-c">{{ a.artistShown }}</span>
+                          <span class="lb-c lb-num">{{ a.yearShown }}</span>
+                          <span class="lb-c">{{ a.genreShown }}</span>
+                          <span class="lb-c lb-num">{{ a.n }}</span>
+                          <span class="lb-c lb-num">{{ a.len }}</span>
+                          <span class="lb-c"><sc-if value="{{ a.hasTag }}" hint-placeholder-val="{{ false }}"><span class="lb-tag {{ a.tagCls }}">{{ a.tag }}</span></sc-if></span>
+                        </button>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                </section>
+              </sc-for>
+
+              <sc-if value="{{ picking }}" hint-placeholder-val="{{ false }}">
+                <div class="lb-pickbar" role="region" aria-label="Selected albums">
+                  <span class="cq-label">{{ pickedLine }}</span>
+                  <div class="cq-row" style="gap: 10px; flex-wrap: wrap;">
+                    <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ pickAll }}">{{ pickAllLabel }}</button>
+                    <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ bulkMatch }}">Match again</button>
+                    <button type="button" class="cq-btn cq-btn--primary" onClick="{{ openBulk }}">Edit together</button>
+                  </div>
+                </div>
+              </sc-if>
+            </div>
+
+            <sc-if value="{{ open }}" hint-placeholder-val="{{ true }}">
+              <aside class="lb-panel" aria-label="{{ p.album }}">
+                <button type="button" class="cq-btn cq-btn--ghost lb-back" onClick="{{ closeAlbum }}">‹ Albums</button>
+                <div class="lb-big {{ p.coverCls }}" style="background: {{ p.bg }};">{{ p.mark }}</div>
+                <div class="cq-stack" style="gap: 4px;">
+                  <div class="cq-row" style="justify-content: space-between; align-items: flex-start; gap: 10px;">
+                    <h2 class="cq-h2" style="margin: 0;">{{ p.album }}</h2>
+                    <button type="button" class="cq-btn cq-btn--ghost lb-close" onClick="{{ closeAlbum }}">Close</button>
+                  </div>
+                  <button type="button" class="lb-artistlink" onClick="{{ p.byArtist }}">{{ p.artistShown }}</button>
+                  <span class="cq-hint">{{ p.facts }}</span>
+                </div>
+                <div class="cq-stack" style="gap: 6px;">
+                  <span class="lb-tag {{ p.stateCls }}">{{ p.stateLabel }}</span>
+                  <span class="cq-hint">{{ p.stateLine }}</span>
+                </div>
+                <div class="cq-actions">
+                  <button type="button" class="cq-btn cq-btn--primary" onClick="{{ p.mainGo }}">{{ p.main }}</button>
+                  <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ p.secondGo }}">{{ p.second }}</button>
+                  <sc-if value="{{ p.noCover }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ p.addCover }}">Add a cover</button></sc-if>
+                </div>
+                <div class="cq-stack" style="gap: 4px;">
+                  <span class="gx-label">Folder</span>
+                  <span class="cq-path" style="overflow-wrap: anywhere;">{{ p.folder }}</span>
+                </div>
+                <div class="cq-stack" style="gap: 2px;">
+                  <span class="gx-label">{{ p.tracksLabel }}</span>
+                  <div class="lb-tracks">
+                    <sc-for list="{{ p.tracks }}" as="t" hint-placeholder-count="7">
+                      <div class="lb-trk"><span class="lb-num">{{ t.num }}</span><span>{{ t.title }}</span><span class="lb-num">{{ t.len }}</span></div>
+                    </sc-for>
+                  </div>
+                </div>
+              </aside>
+            </sc-if>
+          </div>
+        </sc-if>
+      </main>
+    </div>
+  </div>
+
+  <sc-if value="{{ editing }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close the editor" onClick="{{ cancelEdit }}"></button>
+    <div class="cq-sheet" role="dialog" aria-labelledby="ed-title">
+      <div class="cq-stack" style="gap: 16px;">
+        <div class="cq-row" style="justify-content: space-between; align-items: flex-start; gap: 12px;">
+          <div class="cq-stack" style="gap: 4px;">
+            <h2 id="ed-title" class="cq-h2" style="margin: 0;">Edit {{ e.album }}</h2>
+            <p class="cq-sub" style="margin: 0;">Nothing is written here: the changes go to the preview, like a match's, and can be put back after they're applied.</p>
+          </div>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ cancelEdit }}">Close</button>
+        </div>
+        <sc-if value="{{ e.matched }}" hint-placeholder-val="{{ false }}">
+          <p class="cq-hint" style="margin: 0;">Its tags come from a MusicBrainz release. What you change here stays changed: matching it again later doesn't put the release's values back.</p>
+        </sc-if>
+        <div class="ed-fields">
+          <label class="cq-field ed-wide"><span class="cq-hint">Album</span><input class="cq-input {{ fa.cls }}" value="{{ fa.v }}" onChange="{{ fa.set }}"></label>
+          <label class="cq-field ed-wide"><span class="cq-hint">Album artist</span><input class="cq-input {{ fr.cls }}" value="{{ fr.v }}" onChange="{{ fr.set }}"></label>
+          <label class="cq-field"><span class="cq-hint">Year</span><input class="cq-input {{ fy.cls }}" value="{{ fy.v }}" onChange="{{ fy.set }}"></label>
+          <label class="cq-field"><span class="cq-hint">Genre</span><input class="cq-input {{ fg.cls }}" value="{{ fg.v }}" onChange="{{ fg.set }}"></label>
+        </div>
+        <div class="cq-row" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+          <span class="cq-label">Tracks · {{ e.n }} files</span>
+          <div class="cq-row ed-quick" style="gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ e.numberThem }}">Number in file order</button>
+            <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ e.titleThem }}">Titles from file names</button>
+          </div>
+        </div>
+        <div class="cq-stack" style="gap: 10px;">
+          <div class="ed-trk is-head"><span class="ed-disc">Disc</span><span>No.</span><span>Title</span><span class="ed-art">Artist</span></div>
+          <sc-for list="{{ e.tracks }}" as="t" hint-placeholder-count="7">
+            <div class="ed-trk">
+              <input class="ed-n ed-disc" value="1" aria-label="Disc">
+              <input class="ed-n ed-num {{ t.numCls }}" value="{{ t.num }}" onChange="{{ t.setNum }}" aria-label="Track number">
+              <input class="ed-title {{ t.titleCls }}" value="{{ t.title }}" onChange="{{ t.setTitle }}" aria-label="Title">
+              <input class="ed-art" value="{{ t.artist }}" aria-label="Artist">
+              <span class="ed-file">{{ t.file }}</span>
+            </div>
+          </sc-for>
+        </div>
+        <span class="cq-label">Cover</span>
+        <div class="cq-row" style="gap: 14px; align-items: flex-start; flex-wrap: wrap;">
+          <sc-if value="{{ e.hasCover }}" hint-placeholder-val="{{ true }}"><div class="ed-thumb {{ e.thumbCls }}" style="background: {{ e.coverBg }};">{{ e.coverName }}</div></sc-if>
+          <sc-if value="{{ e.noCover }}" hint-placeholder-val="{{ false }}"><div class="ed-pick">No cover</div></sc-if>
+          <div class="cq-stack" style="gap: 10px; flex: 1 1 260px; min-width: 0;">
+            <p class="cq-hint" style="margin: 0;">{{ e.coverLine }}</p>
+            <div class="cq-row" style="gap: 8px; flex-wrap: wrap;">
+              <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ e.browseCover }}">{{ e.browseLabel }}</button>
+              <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ e.upload }}">Upload from this device</button>
+            </div>
+          </div>
+        </div>
+        <sc-if value="{{ exOpen }}" hint-placeholder-val="{{ false }}">
+          <dc-import name="Explorer" mode="images" purpose="cover" start="{{ e.start }}" pick="{{ e.coverPicked }}" cancel="{{ e.closeCover }}" hint-size="100%,520px"></dc-import>
+        </sc-if>
+        <p class="cq-sub" style="margin: 0;">Names: gives <span class="cq-path">{{ e.path }}</span>, by the library's folder and file names.</p>
+        <div class="ed-foot">
+          <span class="cq-hint">{{ e.changes }}</span>
+          <div class="cq-row" style="gap: 10px;"><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ cancelEdit }}">Cancel</button><button type="button" class="cq-btn cq-btn--primary" onClick="{{ e.add }}">{{ e.addLabel }}</button></div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ bulkOn }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ cancelBulk }}"></button>
+    <div class="cq-sheet" role="dialog" aria-labelledby="bk-title">
+      <div class="cq-stack" style="gap: 16px;">
+        <div class="cq-row" style="justify-content: space-between; align-items: flex-start; gap: 12px;">
+          <div class="cq-stack" style="gap: 4px;">
+            <h2 id="bk-title" class="cq-h2" style="margin: 0;">{{ bk.title }}</h2>
+            <p class="cq-sub" style="margin: 0;">Only what you change here changes; everything else stays as each album has it. Nothing is written here: the changes go to the preview, and can be put back after they're applied.</p>
+          </div>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ cancelBulk }}">Close</button>
+        </div>
+        <div class="lb-names">
+          <sc-for list="{{ bk.names }}" as="nm" hint-placeholder-count="3"><span class="lb-tag">{{ nm.label }}</span></sc-for>
+        </div>
+        <div class="ed-fields" style="grid-template-columns: 2fr 1.4fr 1fr;">
+          <label class="cq-field ed-wide"><span class="cq-hint">Album artist</span><input class="cq-input {{ bA.cls }}" value="{{ bA.v }}" placeholder="{{ bA.ph }}" onChange="{{ bA.set }}"></label>
+          <label class="cq-field"><span class="cq-hint">Genre</span><input class="cq-input {{ bG.cls }}" value="{{ bG.v }}" placeholder="{{ bG.ph }}" onChange="{{ bG.set }}"></label>
+          <label class="cq-field"><span class="cq-hint">Year</span><input class="cq-input {{ bY.cls }}" value="{{ bY.v }}" placeholder="{{ bY.ph }}" onChange="{{ bY.set }}"></label>
+        </div>
+        <p class="cq-hint" style="margin: 0;">A field marked Mixed differs between the albums; left empty, each keeps its own. A new album artist or year also renames their folders, by the library's names.</p>
+        <sc-if value="{{ bk.matched }}" hint-placeholder-val="{{ true }}">
+          <p class="cq-hint" style="margin: 0;">{{ bk.matchedLine }}</p>
+        </sc-if>
+        <div class="ed-foot">
+          <span class="cq-hint">{{ bk.changes }}</span>
+          <div class="cq-row" style="gap: 10px;"><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ cancelBulk }}">Cancel</button><button type="button" class="cq-btn cq-btn--primary" onClick="{{ bk.add }}">Add to the preview</button></div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ toastOn }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-toast" role="status">{{ toast }}</div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"size":{"editor":"enum","options":["desktop","phone"],"default":"desktop"},"$preview":{"width":1280,"height":1500}}'>
+const POOL = ['Opening', 'Harbour Lights', 'Long Way Round', 'Paper Boats', 'Static', 'Undertow', 'Late Train', 'Blue Hour', 'Small Talk', 'Signal', 'Weatherproof', 'Slow Burn', 'Lamplight', 'Crossing', 'Tin Roof', 'Northbound', 'Kite', 'Overpass', 'Second Wind'];
+const GT_FILES = ['01 intro.mp3', '02 bus stop.mp3', '03 neon.mp3', '04 track04.mp3', '05 untitled.mp3', '06 rain on tin.mp3', '07 Outro.flac'];
+const A = (id, album, artist, year, genre, fmt, n, mins, state, cover, hue, added) => ({ id, album, artist, year, genre, fmt, n, mins, state, cover, hue, added });
+const ALBUMS = [
+  A('gt', 'Garage Tapes', 'Made-up Band', 2019, 'Rock', 'MP3 · 320 kbps', 7, 31, 'none', true, 190, 20261212),
+  A('lb', 'Live at the Barn', 'Made-up Band', 2021, 'Rock', 'FLAC', 11, 54, 'new', true, 25, 20261214),
+  A('nb', 'Night Bus', 'Made-up Band', 2016, 'Rock', 'FLAC', 10, 41, 'matched', true, 250, 20251103),
+  A('pl', 'Paper Lanterns', 'Example Duo', 2012, 'Folk', 'FLAC', 12, 46, 'matched', true, 40, 20240520),
+  A('lt', 'Low Tide', 'Example Duo', 2015, 'Folk', 'FLAC', 9, 38, 'matched', true, 200, 20240520),
+  A('ws', 'Winter Sessions', 'Example Duo', 2018, 'Folk', 'MP3 · 256 kbps', 6, 24, 'matched', false, 0, 20250211),
+  A('fn', 'Field Notes', 'Mock Orchestra', 2009, 'Classical', 'FLAC', 4, 62, 'matched', true, 120, 20230914),
+  A('ss', 'Second Spring', 'Mock Orchestra', 2014, 'Classical', 'FLAC', 8, 71, 'matched', true, 95, 20230914),
+  A('sh', 'Small Hours', 'Placeholder Trio', 2011, 'Jazz', 'FLAC', 7, 49, 'matched', true, 280, 20240102),
+  A('cw', 'Copper Wire', 'Placeholder Trio', 2020, 'Jazz', 'FLAC', 9, 52, 'matched', true, 18, 20250630),
+  A('gh', 'Glass Harbour', 'Sample Quartet', 2017, 'Jazz', 'MP3 · 320 kbps', 8, 44, 'review', true, 210, 20261210),
+  A('ev', 'Evensong', 'Test Choir', 2008, 'Classical', 'FLAC', 14, 58, 'matched', true, 300, 20230301),
+  A('r3', 'Rehearsal 3', '', null, '', 'MP3 · 192 kbps', 5, 22, 'review', false, 0, 20261213),
+  A('ds', 'Daylight Saving', 'A. N. Other', 2022, 'Electronic', 'FLAC', 10, 47, 'matched', true, 160, 20251120),
+  A('py', 'Pylons', 'A. N. Other', 2024, 'Electronic', 'FLAC', 8, 39, 'matched', true, 330, 20260405),
+  A('sm', 'Summer Mix 2010', 'Various Artists', 2010, 'Pop', 'MP3 · 320 kbps', 18, 69, 'matched', true, 55, 20230601),
+];
+ALBUMS.forEach((a, k) => {
+  const ext = a.fmt.startsWith('MP3') ? 'mp3' : 'flac';
+  a.titles = a.id === 'gt' ? ['Intro', 'Bus Stop', 'Neon', '', '', '', ''] : Array.from({ length: a.n }, (_, i) => POOL[(i * 7 + k * 3) % POOL.length]);
+  a.files = a.id === 'gt' ? GT_FILES : a.titles.map((t, i) => `${String(i + 1).padStart(2, '0')} ${t.toLowerCase()}.${ext}`);
+  a.nums = a.titles.map((t, i) => (a.id === 'gt' && i >= 3 ? '' : String(i + 1)));
+  a.secs = a.titles.map((_, i) => Math.max(95, Math.round((a.mins * 60) / a.n) + ((i * 37 + k * 11) % 61) - 30));
+  const ON_DISK = { gt: '/music/Made-up Band/Garage Tapes', lb: '/music/Made-up Band/live_barn_2021', gh: '/music/Incoming/glass harbour (2017)', r3: '/music/Unsorted/Rehearsal 3' };
+  a.folder = ON_DISK[a.id] || `/music/${a.artist}/${a.year} - ${a.album}`;
+});
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+const bg = (a) => (a.cover ? `linear-gradient(135deg, hsl(${a.hue} 38% 44%), hsl(${a.hue + 34} 42% 20%))` : 'transparent');
+const mark = (a) => a.album.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+const TAG = { none: ['No release found', 'is-warn'], new: ['Not matched yet', ''], review: ['Waiting in Review', 'is-warn'], queued: ['In the preview', 'is-ok'] };
+const VIEWS = [['albums', 'Albums'], ['artists', 'By artist'], ['genres', 'By genre'], ['years', 'By year'], ['folders', 'Folders']];
+const parent = (path) => path.slice(0, path.lastIndexOf('/'));
+const leaf = (path) => path.slice(path.lastIndexOf('/') + 1);
+const pace = (n) => { const s = n * 14.5; return s < 90 ? `about ${Math.max(15, Math.round(s / 5) * 5)} seconds` : `about ${Math.round(s / 60)} minutes`; };
+const NAV = ['Home', 'Albums', 'Review', 'Preview', 'Jobs', 'Health', 'Settings', 'Plugins'];
+const lower = (s) => (s || '').toLowerCase();
+const byText = (x, y) => (x === '' ? 1 : y === '' ? -1 : x.localeCompare(y));
+const SORTS = {
+  artist: (x, y) => byText(x.artist, y.artist) || (x.year || 0) - (y.year || 0),
+  album: (x, y) => x.album.localeCompare(y.album),
+  new: (x, y) => (y.year || 0) - (x.year || 0),
+  old: (x, y) => (x.year || 9999) - (y.year || 9999),
+  added: (x, y) => y.added - x.added,
+};
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const phone = props.size === 'phone';
+    this.state = { q: '', view: 'albums', sort: 'artist', filter: 'all', layout: phone ? 'list' : 'covers', sel: phone ? '' : 'gt', mock: 'browse', editing: '', edits: {}, queued: {}, toast: '', picking: false, picked: {}, bulk: false, bulkEdits: {} };
+  }
+  say(text) {
+    this.setState({ toast: text });
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.setState({ toast: '' }), 3200);
+  }
+  stateOf(a) { return this.state.queued[a.id] ? 'queued' : a.state; }
+  val(a, key, orig) { const e = this.state.edits[a.id] || {}; return key in e ? e[key] : orig; }
+  setEdit(a, key, v) { const e = { ...(this.state.edits[a.id] || {}), [key]: v }; this.setState({ edits: { ...this.state.edits, [a.id]: e } }); }
+  why(a, q) {
+    if (!q) return '';
+    if (lower(a.album).includes(q) || lower(a.artist).includes(q) || lower(a.genre).includes(q)) return '';
+    const t = a.titles.findIndex((x) => lower(x).includes(q));
+    if (t >= 0) return `Track ${t + 1}: ${a.titles[t]}`;
+    const f = a.files.findIndex((x) => lower(x).includes(q));
+    if (f >= 0) return `File: ${a.files[f]}`;
+    if (lower(a.folder).includes(q)) return `Folder: ${a.folder}`;
+    return null;
+  }
+  renderVals() {
+    const s = this.state;
+    const q = lower(s.q.trim());
+    const found = ALBUMS.filter((a) => this.why(a, q) !== null);
+    const notMatched = (a) => ['none', 'new', 'review'].includes(this.stateOf(a));
+    const FILT = { all: () => true, unmatched: notMatched, nocover: (a) => !a.cover };
+    const shown = found.filter(FILT[s.filter]).sort(SORTS[s.sort]);
+    const grouped = s.view !== 'albums';
+    const card = (a) => {
+      const st = this.stateOf(a);
+      const tag = TAG[st];
+      const why = this.why(a, q) || '';
+      const artistShown = a.artist || 'No artist tag';
+      const yearShown = a.year ? String(a.year) : '—';
+      const meta = s.view === 'folders' ? leaf(a.folder) : s.view === 'artists' ? `${yearShown} · ${a.n} tracks` : `${artistShown}${a.year ? ' · ' + a.year : ''}`;
+      const picked = !!s.picked[a.id];
+      return {
+        album: a.album, meta, artistShown, yearShown, genreShown: a.genre || '—', n: String(a.n), len: `${a.mins} min`,
+        bg: bg(a), coverCls: a.cover ? '' : 'is-none', mark: a.cover ? mark(a) : 'No cover', markSmall: a.cover ? mark(a) : 'None',
+        hasWhy: !!why, why, hasTag: !!tag, tag: tag ? tag[0] : '', tagCls: tag ? tag[1] : '',
+        metaCls: s.view === 'folders' ? 'lb-mono' : '',
+        picking: s.picking, pickCls: picked ? 'is-on' : '', pressed: s.picking ? String(picked) : 'false',
+        selCls: s.picking ? (picked ? 'is-picked' : '') : s.sel === a.id ? 'is-sel' : '',
+        rowSel: s.picking ? (picked ? 'is-picked' : '') : s.sel === a.id ? 'is-sel' : '',
+        open: () => (s.picking ? this.setState({ picked: { ...s.picked, [a.id]: !picked } }) : this.setState({ sel: a.id })),
+      };
+    };
+    const keyOf = { artists: (a) => a.artist || 'No artist tag', genres: (a) => a.genre || 'No genre', years: (a) => (a.year ? `${Math.floor(a.year / 10) * 10}s` : 'No year'), folders: (a) => parent(a.folder) };
+    let groups;
+    if (!grouped) groups = [{ head: 'All albums', items: shown }];
+    else {
+      const map = new Map();
+      shown.forEach((a) => { const k = keyOf[s.view](a); if (!map.has(k)) map.set(k, []); map.get(k).push(a); });
+      const last = (k) => k.startsWith('No ');
+      const keys = [...map.keys()].sort((x, y) => (last(x) - last(y)) || (s.view === 'years' ? y.localeCompare(x) : x.localeCompare(y)));
+      groups = keys.map((k) => ({ head: k, items: map.get(k) }));
+    }
+    const covers = s.layout === 'covers';
+    const head = (label, key, alt) => ({ label, cls: s.sort === key || s.sort === alt ? 'is-on' : '', go: () => this.setState({ sort: s.sort === key && alt ? alt : key }) });
+    const still = (label) => ({ label, cls: '', go: () => {} });
+    const heads = [head('Album', 'album'), head('Artist', 'artist'), head('Year', 'new', 'old'), still('Genre'), still('Tracks'), still('Length'), still('State')];
+    const groupsOut = groups.map((g) => ({
+      head: g.head, headCls: s.view === 'folders' ? 'is-path' : '', hasHead: grouped, covers, list: !covers, heads,
+      count: `${g.items.length} ${g.items.length === 1 ? 'album' : 'albums'}`,
+      items: g.items.map(card),
+    }));
+    const artists = new Set(ALBUMS.filter((a) => a.artist && a.artist !== 'Various Artists').map((a) => a.artist));
+    const sel = ALBUMS.find((a) => a.id === s.sel);
+    let p = { album: '', tracks: [] };
+    if (sel) {
+      const st = this.stateOf(sel);
+      const edit = () => this.setState({ editing: sel.id, exOpen: false });
+      const LINES = {
+        matched: ['Matched', 'is-ok', 'Its tags come from a MusicBrainz release.', 'Edit', edit, 'Match again', () => this.say('Match again first says what it will do: 1 album, MusicBrainz, about 15 seconds. Nothing starts until you confirm.')],
+        none: ['No release found', 'is-warn', 'Matching found no release for it. Edit its tags here, or paste a release link in Review.', 'Edit', edit, 'Match again', () => this.say('Match again first says what it will do: 1 album, MusicBrainz, about 15 seconds. Nothing starts until you confirm.')],
+        new: ['Not matched yet', '', 'It came in after the last match.', 'Match it', () => this.say('Match it first says what it will do: 1 album, MusicBrainz, about 15 seconds. Nothing starts until you confirm.'), 'Edit', edit],
+        review: ['Waiting in Review', 'is-warn', sel.artist ? 'Matching found more than one possible release; the choice waits in Review.' : 'It has no artist tag, so matching left it for you in Review.', 'Open in Review', () => this.say('Opens this album in Review.'), 'Edit', edit],
+        queued: ['In the preview', 'is-ok', "Your changes wait in the preview. Nothing is written until it's applied.", 'Open the preview', () => this.say('Opens the preview at this album.'), 'Edit', edit],
+      };
+      const L = LINES[st];
+      p = {
+        album: this.val(sel, 'album', sel.album), artistShown: sel.artist || 'No artist tag',
+        byArtist: () => this.setState({ view: 'artists', q: sel.artist ? sel.artist : '', filter: 'all', mock: '', sel: this.props.size === 'phone' ? '' : sel.id }),
+        facts: [sel.year, sel.genre, `${sel.n} tracks`, `${sel.mins} min`, sel.fmt].filter(Boolean).join(' · '),
+        bg: bg(sel), coverCls: sel.cover ? '' : 'is-none', mark: sel.cover ? mark(sel) : 'No cover',
+        noCover: !sel.cover, addCover: () => this.setState({ editing: sel.id, exOpen: true }),
+        stateLabel: L[0], stateCls: L[1], stateLine: L[2], main: L[3], mainGo: L[4], second: L[5], secondGo: L[6],
+        folder: sel.folder, tracksLabel: `Tracks · ${sel.n}`,
+        tracks: sel.titles.map((t, i) => ({ num: sel.nums[i] || '·', title: t || '(no title)', len: mmss(sel.secs[i]) })),
+      };
+    }
+    const ed = ALBUMS.find((a) => a.id === s.editing);
+    const blank = { v: '', cls: '', set: () => {} };
+    let e = { album: '', f: { album: blank, artist: blank, year: blank, genre: blank }, tracks: [] };
+    if (ed) {
+      const mine = s.edits[ed.id] || {};
+      const picked = mine.cover || null;
+      const field = (key, orig) => { const v = this.val(ed, key, orig); return { v, cls: key in mine && v !== orig ? 'k-changed' : '', set: (ev) => this.setEdit(ed, key, ev.target.value) }; };
+      const f = { album: field('album', ed.album), artist: field('artist', ed.artist), year: field('year', ed.year ? String(ed.year) : ''), genre: field('genre', ed.genre) };
+      const nice = (file) => file.replace(/^\d+\s*/, '').replace(/\.\w+$/, '').replace(/\b\w/g, (c) => c.toUpperCase());
+      const tracks = ed.titles.map((t, i) => {
+        const num = field(`n${i}`, ed.nums[i]); const title = field(`t${i}`, t);
+        return { num: num.v, numCls: num.cls, setNum: num.set, title: title.v, titleCls: title.cls, setTitle: title.set, artist: f.artist.v, file: ed.files[i] };
+      });
+      const changed = Object.keys(mine).filter((k) => {
+        const orig = { album: ed.album, artist: ed.artist, year: ed.year ? String(ed.year) : '', genre: ed.genre }[k];
+        if (k === 'cover') return true;
+        if (orig !== undefined) return mine[k] !== orig;
+        const i = Number(k.slice(1));
+        return mine[k] !== (k[0] === 'n' ? ed.nums[i] : ed.titles[i]);
+      }).length;
+      const fill = (prefix, make) => {
+        const next = { ...mine };
+        ed.titles.forEach((t, i) => { next[`${prefix}${i}`] = make(t, i); });
+        this.setState({ edits: { ...s.edits, [ed.id]: next } });
+      };
+      const folderName = `${f.year.v ? f.year.v + ' - ' : ''}${f.album.v}`;
+      const firstTitle = tracks[0] ? tracks[0].title || 'Untitled' : '';
+      const ext = ed.files[0].split('.').pop();
+      e = {
+        album: ed.album, matched: ed.state === 'matched', f, tracks, n: ed.n,
+        hasCover: ed.cover || !!picked, noCover: !ed.cover && !picked, thumbCls: picked ? 'k-new' : '',
+        coverBg: picked ? `linear-gradient(135deg, hsl(${picked.hue} 34% 52%), hsl(${picked.hue + 30} 40% 22%))` : bg(ed),
+        coverName: picked ? picked.name : ['gt', 'gh'].includes(ed.id) ? 'folder.jpg' : 'cover.jpg',
+        coverLine: picked
+          ? `${picked.path.replace(ed.folder + '/', '')}, ${picked.w} × ${picked.h}. It is embedded in every file and saved as cover.jpg in the album's folder; the original stays where it is.`
+          : ed.cover ? "Found in the album's folder. It is embedded in every file and saved as cover.jpg, as a match's cover is." : 'No image in its folder is named the way players look for a cover. Choose one from the folders, or upload one.',
+        browseLabel: ed.cover || picked ? 'Choose another from the folders' : "Choose from the library's folders",
+        browseCover: () => this.setState({ exOpen: true }),
+        upload: () => this.say("Opens this device's file picker: a photo or image file, embedded and saved the same way."),
+        start: ed.folder.slice(1),
+        coverPicked: (info) => { this.setEdit(ed, 'cover', info); this.setState({ exOpen: false }); },
+        closeCover: () => this.setState({ exOpen: false }),
+        path: `${f.artist.v || 'Unknown artist'}/${folderName}/01 ${firstTitle}.${ext}`,
+        changes: changed === 0 ? 'No changes yet' : `${changed} ${changed === 1 ? 'change' : 'changes'}, marked in teal`,
+        addLabel: 'Add to the preview',
+        numberThem: () => fill('n', (t, i) => String(i + 1)),
+        titleThem: () => fill('t', (t, i) => t || nice(ed.files[i])),
+        add: () => {
+          if (changed === 0) { this.say('Nothing has changed yet.'); return; }
+          this.setState({ editing: '', exOpen: false, queued: { ...s.queued, [ed.id]: true } });
+          this.say(`${ed.album} is in the preview with ${changed} ${changed === 1 ? 'change' : 'changes'}. Nothing is written until the preview is applied.`);
+        },
+      };
+    }
+    const pickedAlbums = ALBUMS.filter((a) => s.picked[a.id]);
+    const np = pickedAlbums.length;
+    const COMMON = { artist: (a) => a.artist, genre: (a) => a.genre, year: (a) => (a.year ? String(a.year) : '') };
+    const bulkField = (key) => {
+      const vals = [...new Set(pickedAlbums.map(COMMON[key]))];
+      const same = vals.length <= 1;
+      const orig = same ? vals[0] || '' : '';
+      const v = key in s.bulkEdits ? s.bulkEdits[key] : orig;
+      return { v, orig, ph: same ? '' : 'Mixed', cls: key in s.bulkEdits && v !== orig ? 'k-changed' : '', set: (ev) => this.setState({ bulkEdits: { ...s.bulkEdits, [key]: ev.target.value } }) };
+    };
+    const bA = bulkField('artist'), bG = bulkField('genre'), bY = bulkField('year');
+    const nChanged = [bA, bG, bY].filter((f) => f.v !== f.orig).length;
+    const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+    const anyMatched = pickedAlbums.some((a) => a.state === 'matched');
+    const bk = {
+      title: `Edit ${plural(np, 'album', 'albums')}`,
+      names: pickedAlbums.map((a) => ({ label: a.album })),
+      matched: anyMatched, matchedLine: 'Some of them were matched to MusicBrainz releases. What you change here stays changed: matching them again later doesn\'t put the releases\' values back.',
+      changes: nChanged === 0 ? 'No changes yet' : `${plural(nChanged, 'field', 'fields')} on ${plural(np, 'album', 'albums')}, marked in teal`,
+      add: () => {
+        if (nChanged === 0) { this.say('Nothing has changed yet.'); return; }
+        const q2 = { ...s.queued }; pickedAlbums.forEach((a) => { q2[a.id] = true; });
+        this.setState({ bulk: false, bulkEdits: {}, picking: false, picked: {}, queued: q2, mock: '' });
+        this.say(`${plural(np, 'album is', 'albums are')} in the preview. Nothing is written until the preview is applied.`);
+      },
+    };
+    const allShown = shown.length > 0 && shown.every((a) => s.picked[a.id]);
+    const chip = (label, key, patch) => ({ label, cls: s.mock === key ? 'is-on' : '', go: () => this.setState({ mock: key, ...patch }) });
+    const n = shown.length;
+    return {
+      chips: [
+        chip('Browsing', 'browse', { q: '', filter: 'all' }),
+        chip('Searching for a track', 'track', { q: 'neon', filter: 'all' }),
+        chip('Nothing found', 'nothing', { q: 'harpsichord', filter: 'all' }),
+        chip('Several selected', 'several', { q: '', filter: 'all', view: 'artists', picking: true, picked: { pl: true, lt: true, ws: true }, sel: '', bulk: false, bulkEdits: {} }),
+        chip('Not checked yet', 'fresh', { q: '' }),
+      ],
+      nav: NAV.map((label) => ({ label, cls: label === 'Albums' ? 'is-on' : '', hasCount: label === 'Review' || label === 'Preview', count: label === 'Review' ? '6' : '54' })),
+      unchecked: s.mock === 'fresh', checked: s.mock !== 'fresh',
+      checkFirst: () => this.say('Opens the check sheet first: what it reads, how many folders, and that it writes nothing.'),
+      countLine: s.mock === 'fresh' ? 'Music · not checked yet' : `Music · ${ALBUMS.length} albums by ${artists.size} artists · as read by the check on 14 December, 22:41`,
+      q: s.q, hasQ: !!q, typed: (ev) => this.setState({ q: ev.target.value, mock: ev.target.value ? '' : 'browse' }),
+      clearQ: () => this.setState({ q: '', mock: 'browse' }), clearAll: () => this.setState({ q: '', filter: 'all', mock: 'browse' }),
+      foundLine: `${n} ${n === 1 ? 'album' : 'albums'} for "${s.q.trim()}"`,
+      none: n === 0, noneTitle: q ? `Nothing matches "${s.q.trim()}"` : 'No albums here',
+      views: VIEWS.map(([id, label]) => ({ label, cls: s.view === id ? 'is-on' : '', go: () => this.setState({ view: id }) })),
+      filters: [['all', 'All', found.length], ['unmatched', 'Not matched', found.filter(notMatched).length], ['nocover', 'Without a cover', found.filter((a) => !a.cover).length]]
+        .map(([id, label, count]) => ({ label, count: String(count), cls: s.filter === id ? 'is-on' : '', go: () => this.setState({ filter: id }) })),
+      sort: s.sort, sorted: (ev) => this.setState({ sort: ev.target.value }),
+      coversCls: covers ? 'is-on' : '', listCls: covers ? '' : 'is-on',
+      toCovers: () => this.setState({ layout: 'covers' }), toList: () => this.setState({ layout: 'list' }),
+      groups: groupsOut,
+      bodyCls: sel ? 'is-open' : '', open: !!sel, p,
+      picking: s.picking, pickLabel: s.picking ? 'Done' : 'Select',
+      togglePick: () => this.setState({ picking: !s.picking, picked: {}, sel: '', mock: '' }),
+      pickedLine: np === 0 ? 'No albums selected yet' : `${plural(np, 'album', 'albums')} selected`,
+      pickAllLabel: allShown ? 'Select none' : `Select all ${shown.length} shown`,
+      pickAll: () => { const next = {}; if (!allShown) shown.forEach((a) => { next[a.id] = true; }); this.setState({ picked: next }); },
+      bulkMatch: () => (np === 0 ? this.say('Select albums first.') : this.say(`Match again first says what it will do: ${plural(np, 'album', 'albums')}, MusicBrainz, ${pace(np)}. Nothing starts until you confirm.`)),
+      openBulk: () => (np === 0 ? this.say('Select albums first.') : this.setState({ bulk: true, bulkEdits: {} })),
+      bulkOn: s.bulk && np > 0, bk, bA, bG, bY, cancelBulk: () => this.setState({ bulk: false }),
+      closeAlbum: () => this.setState({ sel: '' }),
+      fa: e.f.album, fr: e.f.artist, fy: e.f.year, fg: e.f.genre,
+      editing: !!ed, e, exOpen: !!ed && !!s.exOpen, cancelEdit: () => this.setState({ editing: '', exOpen: false }),
+      toastOn: !!s.toast, toast: s.toast,
+    };
+  }
+}
+</script>
+</body>
+</html>

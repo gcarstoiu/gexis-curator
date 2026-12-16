@@ -59,7 +59,7 @@
   });
   const outside = $derived(route.page === 'start' || route.page === 'login');
   const library = $derived(current());
-  // With two libraries or more, the sidebar's card picks the one every page shows (Phase 12).
+  // With two libraries or more, the sidebar's card picks the one every page shows (Phase 13).
   const several = $derived(lib.libraries.length > 1);
   let picking = $state(false);
   // Another library shown, by the card or by adding one: its proposals and report.

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Choosing folders and covers, desktop</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: 100%; min-height: 100vh; font-family: var(--font-ui); color: var(--ink);" class="cq-app">
+<p class="cq-mockhint" style="margin: 0; padding: 16px 32px 0 42px;">George, 16 December 2026: a folder explorer wherever a folder or a cover is chosen. Adding a library browses the folders mounted into the container, and first start's library step does too, as it shares the form. A library can then be any folder inside a mount, not only a whole mount, but never one inside another library. Where copies go is browsed the same way, write access only. An album without a cover gets "Choose from the library's folders", which opens at its own folder and lists images with their size; the chosen one is embedded and saved as cover.jpg when the preview is applied, and the original stays where it is. Folders are mock.</p>
+<dc-import name="Picks" hint-size="100%,1200px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1300}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
