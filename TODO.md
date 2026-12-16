@@ -22,6 +22,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Check and merge the Phase 3 pull request #12 (part 3: keys and the User-Agent): merged 15 December 2026.
 - [ ] Connect a real AcoustID account on the preview (the one step of part 3 only George can run); asked in the Phase 3 report.
 - [ ] Read the Phase 3 to 9 reports and confirm or reverse the calls Claude made in George's place ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)); they are listed in HANDOFF.md, and Phase 9's three in [0030](docs/decisions/0030-a-plugin-catalogue.md).
+- [ ] Merge gexis-curator-plugins pull request #5 as admin (contract 1 in the catalogue's tools); its listing check fails by design on tool changes.
+- [ ] Make a Discogs personal access token and save it on R2D2 for Phase 10's live check (the command is in the session; the token never goes into chat or git).
 - [ ] Keep the curator's catalogue key off R2D2: its master and revocation certificate are in `~/projects/gexis-curator-catalogue-key-for-george` (see its README.txt); once they are kept elsewhere, that folder is deleted.
 - [ ] Merge listings in [gexis-curator-plugins](https://github.com/gcarstoiu/gexis-curator-plugins) once Claude's review note is on them ([0030](docs/decisions/0030-a-plugin-catalogue.md)); none from other authors yet.
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).

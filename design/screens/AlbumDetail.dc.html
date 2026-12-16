@@ -52,6 +52,7 @@
             <span class="cq-mono cq-quiet" style="font-size: 13px;">{{ c.meta }}</span>
             <span class="cq-cand__dist">{{ c.dist }} <span class="cq-quiet" style="font-family: var(--font-ui); font-size: 14px; font-weight: 400;">distance</span></span>
             <span class="cq-facts">
+              <sc-if value="{{ c.hasFrom }}" hint-placeholder-val="{{ false }}"><span class="cq-quiet">From</span><span>{{ c.from }}</span></sc-if>
               <span class="cq-quiet">Fingerprints</span><span>{{ c.fp }}</span>
               <span class="cq-quiet">Track order</span><span class="{{ c.orderCls }}">{{ c.order }}</span>
               <span class="cq-quiet">Differs in</span><span>{{ c.diffs }}</span>

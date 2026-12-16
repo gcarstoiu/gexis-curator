@@ -223,7 +223,7 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-plugin-contract` · **Covers:** M17
 
-**Started on 16 December 2026.** George chose the plugins that prove it: Discogs (S8) and notifications through Apprise or Gotify inside the curator's container (S13), both in the first release ([0031](decisions/0031-discogs-and-notifications-prove-the-contract.md)).
+**Started on 16 December 2026**, code in pull request #25. George chose the plugins that prove it: Discogs (S8) and notifications through Apprise or Gotify inside the curator's container (S13), both in the first release ([0031](decisions/0031-discogs-and-notifications-prove-the-contract.md)).
 
 **Acceptance**
 
