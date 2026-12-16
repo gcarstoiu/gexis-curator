@@ -8,6 +8,12 @@
 .cq-app { position: relative; min-height: 100vh; color: var(--ink); font-family: var(--font-ui); font-size: 16px; line-height: var(--lh-body); isolation: isolate; }
 .cq-app::before { content: ""; position: fixed; inset: -120px; z-index: -2; background: repeating-linear-gradient(38deg, var(--weave-a) 0 48px, var(--weave-b) 48px 96px); filter: blur(var(--blur-ground)); transform: scale(1.14); }
 .cq-app::after { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--veil-dense); }
+/* A phone's browser hides its toolbar as the page scrolls down. The ground is sized for the
+   viewport without it, so no strip of bare background shows at the bottom meanwhile. */
+@supports (height: 100lvh) {
+  .cq-app::before { bottom: auto; height: calc(100lvh + 240px); }
+  .cq-app::after { bottom: auto; height: 100lvh; }
+}
 .cq-app *, .cq-app *::before, .cq-app *::after { box-sizing: border-box; }
 .cq-app button { font: inherit; color: inherit; }
 
