@@ -53,7 +53,8 @@ FIELDS = frozenset(
 SETTING_FIELDS = frozenset(
     {"key", "type", "label", "default", "secret", "scope", "options", "onlyWhen", "note"}
 )
-FORMS = frozenset({"python", "container"})
+# Version 1 has the python form only: nothing proved a container form (decision 0031).
+FORMS = frozenset({"python"})
 TYPES = frozenset({"toggle", "text", "number", "choice"})
 SCOPES = frozenset({"global", "library"})
 _NAME = re.compile(r"[a-z][a-z0-9_-]*")
@@ -206,9 +207,10 @@ def read_manifest(folder: Path, builtin: bool = False) -> Plugin:
         raise Refused(f"It names a kind this curator doesn't run from a plugin: {unknown[0]}.")
     form = manifest.get("form")
     if form not in FORMS:
-        raise Refused(f"Its form must be python or container, not {form!r}.")
-    if "AGPL" in licence.upper() and form != "container":
-        raise Refused("An AGPL-licensed plugin has to run as its own container (form container).")
+        raise Refused(f"Its form must be python, not {form!r}.")
+    if "AGPL" in licence.upper():
+        # Never inside the curator (M16); its own container comes with contract 2.
+        raise Refused("An AGPL-licensed plugin can't run inside the curator.")
     hosts = manifest.get("hosts", [])
     if not isinstance(hosts, list):
         raise Refused("Its hosts must be a list.")
