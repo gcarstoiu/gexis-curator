@@ -134,3 +134,57 @@ async def test_the_order_of_sources_and_the_keys_reach_the_look_up(client: Clien
     assert unit["subject"] == BAND
     # The keys reached the worker, but not the job's record.
     assert "FANARTKEY" not in str(job["params"]) and "FANARTKEY" not in str(unit["result"])
+
+
+async def test_found_artists_are_written_never_over_a_file_and_put_back(
+    client: Client, tmp_path: Path
+) -> None:
+    band = tmp_path / "music" / "Band"
+    (band / "artist.jpg").write_bytes(b"the user's own")
+    await client.post("/api/libraries/1/artists/look-up", json={})
+    await idle(client)
+    found = (await listed(client))[BAND]
+    written = await client.post("/api/libraries/1/artists/apply", json={"artists": [found["id"]]})
+    assert written.status == 202
+    await idle(client)
+    after = (await listed(client))[BAND]
+    assert after["state"] == "written"
+    assert [f["name"] for f in after["detail"]["written"]] == ["folder.jpg", "artist.nfo"]
+    assert after["detail"]["skipped"] == ["artist.jpg"]
+    assert (band / "folder.jpg").read_bytes() == b"\xff\xd8\xff\xe0 picture"
+    assert (band / "artist.jpg").read_bytes() == b"the user's own"
+    info = (band / "artist.nfo").read_text()
+    assert (
+        "<name>Band</name>" in info and f"<musicBrainzArtistID>{BAND}</musicBrainzArtistID>" in info
+    )
+    assert "<formed>2001</formed>" in info and "made up &amp; &lt;tested&gt;." in info
+    assert "Biography: Wikipedia, https://en.wikipedia.org/wiki/Band, CC BY-SA 4.0" in info
+    assert "Picture: A, CC0, Wikimedia Commons" in info
+    # Written, it can't be removed from the preview or looked up again until put back.
+    assert (await client.post(f"/api/artists/{found['id']}/again", json={})).status == 409
+    # Put back: a file changed since is kept.
+    (band / "artist.nfo").write_text("edited by the user")
+    back = await client.post("/api/libraries/1/artists/put-back", json={})
+    assert back.status == 202
+    await idle(client)
+    assert not (band / "folder.jpg").exists()
+    assert (band / "artist.nfo").read_text() == "edited by the user"
+    assert (band / "artist.jpg").read_bytes() == b"the user's own"
+    again = (await listed(client))[BAND]
+    assert again["state"] == "found" and again["detail"]["changed_since"] == ["artist.nfo"]
+
+
+async def test_an_artist_is_removed_from_the_preview_or_looked_up_again(client: Client) -> None:
+    await client.post("/api/libraries/1/artists/look-up", json={})
+    await idle(client)
+    found = (await listed(client))[BAND]
+    assert (await client.post(f"/api/artists/{found['id']}/dismiss", json={})).status == 200
+    assert (await listed(client))[BAND]["state"] == "dismissed"
+    plan = await (await client.get("/api/libraries/1/artists/plan")).json()
+    assert plan["artists"] == 0
+    assert (await client.post(f"/api/artists/{found['id']}/again", json={})).status == 200
+    assert (await listed(client))[BAND]["state"] is None
+    plan = await (await client.get("/api/libraries/1/artists/plan")).json()
+    assert plan["artists"] == 1
+    nothing = await client.post("/api/libraries/1/artists/apply", json={})
+    assert (nothing.status, await nothing.json()) == (409, {"error": "nothing"})
