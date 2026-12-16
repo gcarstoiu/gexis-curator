@@ -103,7 +103,12 @@ class Failed(RuntimeError):
     """An outside service didn't answer; the album is tried again in a later pass."""
 
 
-def setup(slots: SlotClient, user_agent: str, sources: Sequence[Mapping[str, Any]] = ()) -> None:
+def setup(
+    slots: SlotClient,
+    user_agent: str,
+    sources: Sequence[Mapping[str, Any]] = (),
+    server: Mapping[str, Any] | None = None,
+) -> None:
     """Once per worker: beets with its MusicBrainz source and the switched-on sources
     from plugin folders, failures raised rather than candidates silently dropped
     (Finding 004), and the request hook. A source's settings are its beets
@@ -120,6 +125,13 @@ def setup(slots: SlotClient, user_agent: str, sources: Sequence[Mapping[str, Any
         config["plugins"] = ["musicbrainz", *modules]
         config["raise_on_error"] = True
         config["musicbrainz"]["data_source_mismatch_penalty"] = 0
+        if server:
+            # A mirror (Phase 11): beets' own limiter would hold it to its default; the
+            # curator's limiter gives the mirror's host no gap (mirror.py).
+            config["musicbrainz"]["host"] = str(server["host"])
+            config["musicbrainz"]["https"] = bool(server["https"])
+            config["musicbrainz"]["ratelimit"] = 100
+            config["musicbrainz"]["ratelimit_interval"] = 1
         for module, source in zip(modules, sources, strict=True):
             config[module].set(dict(source["settings"]))
             config[module]["data_source_mismatch_penalty"] = 0
@@ -465,7 +477,7 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     from beets.autotag import Source
     from beets.autotag.match import tag_album
 
-    setup(slots, params["user_agent"], params.get("sources", ()))
+    setup(slots, params["user_agent"], params.get("sources", ()), params.get("musicbrainz"))
     items = _items(Path(params["root"]), subject)
     if not items:
         return {"state": "empty", "candidates": []}
@@ -503,7 +515,7 @@ def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
     from beets.autotag import Source
     from beets.autotag.match import tag_album
 
-    setup(slots, params["user_agent"], params.get("sources", ()))
+    setup(slots, params["user_agent"], params.get("sources", ()), params.get("musicbrainz"))
     items = _items(Path(params["root"]), subject)
     recordings = _recordings(items, params)
     try:

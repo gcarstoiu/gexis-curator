@@ -158,8 +158,41 @@
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Services and keys" accent="var(--group-device)"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="AcoustID user key" value="{{ ks.rowValue }}" note="{{ ks.rowNote }}" marks="N" on-tap="{{ ks.openSheet }}"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Connect with AcoustID instead of pasting a key" marks="N" on-tap="{{ ks.openConnect }}"></x-import>
-      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="MusicBrainz" value="No key needed · sends as gexis-curator" marks="R"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="MusicBrainz server" value="{{ mb.rowValue }}" note="{{ mb.rowNote }}" marks="N" on-tap="{{ mb.openSheet }}"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Cover Art Archive" value="No key needed" marks="R"></x-import>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ mb.open }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ mb.close }}"></button>
+    <div class="cq-modal cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="mb-title">
+      <div class="cq-stack" style="gap: 16px;">
+        <div class="cq-row" style="justify-content: space-between;">
+          <h2 id="mb-title" class="cq-h2">MusicBrainz server</h2>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ mb.close }}">Close</button>
+        </div>
+        <div class="cq-stack" style="gap: 10px;" role="radiogroup" aria-label="MusicBrainz server">
+          <button type="button" role="radio" aria-checked="{{ mb.publicChecked }}" class="cq-choice {{ mb.publicCls }}" onClick="{{ mb.pickPublic }}"><span class="cq-radio" aria-hidden="true"></span><span class="cq-stack" style="gap: 2px;"><strong>The public MusicBrainz</strong><span class="cq-hint">musicbrainz.org, at most one request every 2 seconds. A first match of a large library takes days, longer when it is busy.</span></span></button>
+          <button type="button" role="radio" aria-checked="{{ mb.mirrorChecked }}" class="cq-choice {{ mb.mirrorCls }}" onClick="{{ mb.pickMirror }}"><span class="cq-radio" aria-hidden="true"></span><span class="cq-stack" style="gap: 2px;"><strong>Your own mirror</strong><span class="cq-hint">A copy of MusicBrainz on your network, such as MetaBrainz’s musicbrainz-docker, with its search indexes built. Asked as fast as it answers.</span></span></button>
+        </div>
+        <sc-if value="{{ mb.mirror }}" hint-placeholder-val="{{ false }}">
+          <div class="cq-field">
+            <label class="cq-label" for="mb-address">Its address</label>
+            <input id="mb-address" class="cq-input {{ mb.bad }}" type="url" placeholder="http://192.168.1.10:5000" aria-invalid="{{ mb.invalid }}" aria-describedby="mb-err">
+            <sc-if value="{{ mb.hasErr }}" hint-placeholder-val="{{ false }}"><p id="mb-err" class="cq-fielderr" role="alert">{{ mb.err }}</p></sc-if>
+            <sc-if value="{{ mb.checking }}" hint-placeholder-val="{{ false }}"><p class="cq-hint">Checking that it answers a lookup and a search…</p></sc-if>
+          </div>
+        </sc-if>
+        <p class="cq-hint" style="margin: 0;">Albums already matched keep their results. Changing the server applies from the next match.</p>
+        <div class="cq-row">
+          <button type="button" class="cq-btn cq-btn--primary" onClick="{{ mb.save }}">{{ mb.saveLabel }}</button>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ mb.close }}">Cancel</button>
+        </div>
+        <div class="cq-mockhint cq-row" style="gap: 8px; flex-wrap: wrap;">
+          <span class="cq-hint">Mock-up only · the check answers:</span>
+          <sc-for list="{{ mb.answers }}" as="a" hint-placeholder-count="5"><button type="button" class="cq-mockchip" onClick="{{ a.go }}">{{ a.label }}</button></sc-for>
+        </div>
+      </div>
     </div>
   </sc-if>
 
@@ -357,7 +390,7 @@
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"open":{"editor":"enum","options":["","key","password","clear","artists","id3","home"],"default":""},"$preview":{"width":1280,"height":2400}}'>
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"open":{"editor":"enum","options":["","key","password","clear","artists","id3","home","mirror"],"default":""},"$preview":{"width":1280,"height":2400}}'>
 const PLAYERS = ['Gexis Player', 'Lyrion', 'Jellyfin', 'Plex'];
 // What each player shows for several values in one tag, by tag family (Finding 006).
 const PROFILES = {
@@ -387,7 +420,7 @@ const conflictIn = (profs, fam) => TAGS.some((tag) => agreedForm(profs, fam, tag
 const andList = (xs) => xs.length > 1 ? xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1] : xs[0];
 const TABS = [['libraries', 'Libraries'], ['matching', 'Matching'], ['keys', 'Services and keys'], ['undo', 'Undo'], ['account', 'Access']];
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { tab: props.open === 'key' ? 'keys' : props.open === 'password' || props.open === 'home' ? 'account' : props.open === 'clear' ? 'undo' : 'libraries', clear: props.open === 'clear', musicMode: 'inplace', incMode: 'copy', intoLib: true, music: ['Lyrion', 'Plex'], inc: ['Plex'], favour: { music: null, inc: null }, artKey: props.open === 'artists' ? 'music' : null, id3Key: props.open === 'id3' ? 'music' : null, id3: { music: '2.4', inc: '2.4' }, key: '3f2a', ks: props.open === 'key' ? 'open' : '', pwSheet: props.open === 'password', pwFault: '', askHome: true, homeSheet: props.open === 'home', homeWrong: false, atHome: true, link: '', paste: '', askRemove: false }; }
+  constructor(props) { super(props); this.state = { tab: props.open === 'key' || props.open === 'mirror' ? 'keys' : props.open === 'password' || props.open === 'home' ? 'account' : props.open === 'clear' ? 'undo' : 'libraries', clear: props.open === 'clear', musicMode: 'inplace', incMode: 'copy', intoLib: true, music: ['Lyrion', 'Plex'], inc: ['Plex'], favour: { music: null, inc: null }, artKey: props.open === 'artists' ? 'music' : null, id3Key: props.open === 'id3' ? 'music' : null, id3: { music: '2.4', inc: '2.4' }, key: '3f2a', ks: props.open === 'key' ? 'open' : '', pwSheet: props.open === 'password', pwFault: '', askHome: true, homeSheet: props.open === 'home', homeWrong: false, atHome: true, mbSheet: props.open === 'mirror', mbChoice: props.open === 'mirror' ? 'mirror' : 'public', mbSaved: 'public', mbFault: '', link: '', paste: '', askRemove: false }; }
   players(key) {
     const say = this.props.say || (() => {});
     const set = this.state[key];
@@ -532,6 +565,35 @@ class Component extends DCLogic {
       remove: () => { this.setState({ key: '', ks: '', askRemove: false }); say('Key removed'); }
     };
   }
+  mirrorSheet() {
+    // A local MusicBrainz mirror (S10, decision 0032): the public server by default; a
+    // mirror is checked with a lookup and a search before it is saved.
+    const say = this.props.say || (() => {});
+    const st = this.state;
+    const ERR = {
+      unreachable: 'Nothing answers at this address. Check it, and that the mirror is running.',
+      notmb: 'Something answers, but not as MusicBrainz does. Is the port the mirror’s web port, 5000 by default?',
+      nosearch: 'It answers lookups, but a search finds nothing: build its search indexes first.'
+    };
+    const set = (mbFault) => () => this.setState({ mbFault });
+    return {
+      open: st.mbSheet, openSheet: () => this.setState({ mbSheet: true, mbChoice: st.mbSaved, mbFault: '' }), close: () => this.setState({ mbSheet: false, mbFault: '' }),
+      rowValue: st.mbSaved === 'mirror' ? 'Your mirror · 192.168.1.10:5000 (mock)' : 'The public MusicBrainz',
+      rowNote: st.mbSaved === 'mirror' ? 'Asked as fast as it answers. Sends as gexis-curator.' : 'No key needed. At most one request every 2 seconds; sends as gexis-curator.',
+      mirror: st.mbChoice === 'mirror',
+      publicChecked: st.mbChoice === 'public' ? 'true' : 'false', publicCls: st.mbChoice === 'public' ? 'is-on' : '',
+      mirrorChecked: st.mbChoice === 'mirror' ? 'true' : 'false', mirrorCls: st.mbChoice === 'mirror' ? 'is-on' : '',
+      pickPublic: () => this.setState({ mbChoice: 'public', mbFault: '' }), pickMirror: () => this.setState({ mbChoice: 'mirror' }),
+      hasErr: !!ERR[st.mbFault], err: ERR[st.mbFault] || '', bad: ERR[st.mbFault] ? 'is-bad' : '', invalid: ERR[st.mbFault] ? 'true' : 'false',
+      checking: st.mbFault === 'checking', saveLabel: st.mbChoice === 'mirror' ? 'Check and save' : 'Save',
+      save: () => { this.setState({ mbSheet: false, mbSaved: st.mbChoice, mbFault: '' }); say(st.mbChoice === 'mirror' ? 'Your mirror answers lookups and searches · used from the next match' : 'The public MusicBrainz · used from the next match'); },
+      answers: [
+        { label: 'Checking', go: set('checking') }, { label: 'Nothing answers', go: set('unreachable') },
+        { label: 'Not MusicBrainz', go: set('notmb') }, { label: 'No search indexes', go: set('nosearch') },
+        { label: 'Answers', go: () => { this.setState({ mbSheet: false, mbSaved: 'mirror', mbFault: '' }); say('Your mirror answers lookups and searches · used from the next match'); } }
+      ]
+    };
+  }
   homeRow() {
     // At home without the password (decision 0033): off by default; stopping asking needs
     // the current password, asking again doesn't. A device let in that way can't log out.
@@ -619,7 +681,7 @@ class Component extends DCLogic {
       on, tabs: TABS.map(([id, label]) => ({ label, cls: this.state.tab === id ? 'is-on' : '', go: () => this.setState({ tab: id }) })),
       sheet: () => say('Opens a sheet to change it · designed with the settings details'),
       addLib: () => say('Add a library: a folder, what it does with the files, and the players that read it'),
-      ks: this.keySheet(), pw: this.passwordSheet(), home: this.homeRow(), art: this.artSheet(), id3: this.id3Sheet(),
+      ks: this.keySheet(), pw: this.passwordSheet(), home: this.homeRow(), mb: this.mirrorSheet(), art: this.artSheet(), id3: this.id3Sheet(),
       clearUndo: () => this.setState({ clear: true }),
       clearOpen: this.state.clear,
       closeClear: () => this.setState({ clear: false }),
