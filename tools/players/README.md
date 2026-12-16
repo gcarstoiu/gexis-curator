@@ -39,3 +39,4 @@ Run from a working folder outside the repository; the readers write `results/` a
 
 5. Once each has scanned: `lyrion_read.py`, `jellyfin_api.py read`, `plex_read.py`, then `table.py lyrion jellyfin plex`.
 6. The curator's own files: `curator_written.py tones <work folder> music` writes one album per set of players and format with the curator's apply jobs (run with this repository's `src` on the path), into `music`. After the players have read them again (Jellyfin with a full metadata refresh), `curator_table.py` shows them side by side and `predicted.py` compares each with what the profiles predict.
+7. Artist pictures and biographies ([Finding 009](../../docs/findings/009-artist-files-on-players.md)): an artist folder with `folder.jpg`, `artist.jpg`, `fanart.jpg` and `artist.nfo` beside its album folders, then `artists_read.py` after the players have scanned.

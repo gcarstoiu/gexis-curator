@@ -303,7 +303,7 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-artist-info` · **Covers:** S7 ([0042](decisions/0042-home-every-tag-and-sound.md))
 
-**Started on 16 December 2026**, from research ([0044](decisions/0044-artist-pictures-and-biographies.md)). Built on 16 December 2026: the fanart.tv key (#58); the look-up, TheAudioDB's key and the order of sources (#60, #61); album covers in that order (#62); writing and putting back the files (#63); the screens (#64): Home's to-do, the preview's Artists, and the artist on the Library page. Checked end to end in a browser against the live services. Criterion 4, on running players, is open.
+**Started on 16 December 2026**, from research ([0044](decisions/0044-artist-pictures-and-biographies.md)). Built on 16 December 2026: the fanart.tv key (#58); the look-up, TheAudioDB's key and the order of sources (#60, #61); album covers in that order (#62); writing and putting back the files (#63); the screens (#64): Home's to-do, the preview's Artists, and the artist on the Library page. Checked end to end in a browser against the live services. **Criterion 4 met** in [Finding 009](findings/009-artist-files-on-players.md): Lyrion, Jellyfin and Plex show the picture, Jellyfin and Plex the background, Jellyfin the biography. **Complete on 16 December 2026**, for George's review.
 
 **Acceptance**
 
