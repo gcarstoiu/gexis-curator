@@ -32,7 +32,8 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull r
 
 Still open in Phase 12:
 
-- George's end-to-end check of a release candidate: the preview on 8484 runs main's image;
+- an Unraid template from simple.folders (branch `list-gexis-curator` there, merged once 0.1.0 is out) and the curator's icon ([0038](docs/decisions/0038-unraid-template-icon-and-candidate.md));
+- George's end-to-end check of the release candidate `v0.1.0-rc.1`, on Unraid with the template, plugins from the catalogue included;
 - the release itself: tagging `v0.1.0` publishes the image on GitHub's container registry and attaches the Debian sources ([0036](docs/decisions/0036-debian-sources-with-each-release.md)). It is public, so it waits for George's go-ahead.
 
 Phase 0's results, which Phase 1 builds on:

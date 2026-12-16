@@ -43,6 +43,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0035](0035-say-what-happens-first.md) | 2026-12-16 | Actions that start a job, write, put back or remove say what happens first; only what acts looks like it acts |
 | [0036](0036-debian-sources-with-each-release.md) | 2026-12-16 | Each release carries the exact Debian source packages behind the image as a release asset; the image says where (Claude's call for George's review, under 0029) |
 | [0037](0037-libraries-changed-through-sheets.md) | 2026-12-16 | Libraries are added, changed and switched through sheets; the preview reworked without lookups; Put back follows how each album was written |
+| [0038](0038-unraid-template-icon-and-candidate.md) | 2026-12-16 | An Unraid template from simple.folders, the curator's icon (option A), and a public release candidate before 0.1.0 |
 
 ## Technical log (Claude)
 

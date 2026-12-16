@@ -15,7 +15,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Give the go-ahead for Phase 2 (`ph-design`): 14 December 2026, after Phase 1's pull request (#8) was merged.
 - [x] Decide whether sure matches are written straight away or wait in the preview: they wait ([0021](docs/decisions/0021-sure-matches-wait-in-preview.md)).
 - [x] Decide where previews run, before Phase 3 (`ph-foundations`): on R2D2, started by Claude ([0025](docs/decisions/0025-previews-run-on-r2d2.md)).
-- [ ] Decide whether to add a check on Unraid to the release checklist.
+- [x] Decide whether to add a check on Unraid to the release checklist: the first release ships an Unraid template, and George checks the candidate on his server ([0038](docs/decisions/0038-unraid-template-icon-and-candidate.md)).
+- [ ] Check `v0.1.0-rc.1` on Unraid with the template, end to end, plugins from the catalogue included (Phase 12, criterion 3).
 - [x] Check and merge the Phase 3 pull request #10, which held parts 1 and 2: merged 15 December 2026.
 - [x] Approve the AcoustID key sheet and first start's AcoustID step: approved as drawn, 15 December 2026.
 - [x] Decide how the AcoustID application key reaches the image: Claude added it as an Actions secret, 15 December 2026.
