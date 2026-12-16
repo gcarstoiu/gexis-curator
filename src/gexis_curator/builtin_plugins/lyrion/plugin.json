@@ -9,7 +9,7 @@
   "hosts": [],
   "settings": [],
   "profile": {
-    "checked": "Lyrion Music Server 9.1.1, with its default settings, on 15 December 2026 (Finding 006).",
+    "checked": "Lyrion Music Server 9.1.1, with its default settings, on 15 December 2026.",
     "several_values": {"id3v24": "apart", "id3v23": "joined", "vorbis": "apart", "mp4": "first", "ape": "apart", "asf": "apart"},
     "splits": [";"]
   }

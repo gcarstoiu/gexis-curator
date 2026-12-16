@@ -165,6 +165,11 @@ def test_messages_are_worded_by_the_curator() -> None:
         "body": "Music: 2 ready in the preview, 1 waiting for review, 1 to try again.",
         "library": "Music",
     }
+    # A match whose sure matches are applied when it ends says so (decision 0041).
+    applying = notify.message(
+        {"kind": "match", "library": "1", "params": {"apply": True}}, library, units("sure")
+    )
+    assert applying and applying["body"] == "Music: 1 being applied, 0 waiting for review."
     applied = notify.message({"kind": "apply", "library": "1"}, library, units("applied"))
     assert applied and applied["body"] == "Music: 1 album written."
     check = notify.message(

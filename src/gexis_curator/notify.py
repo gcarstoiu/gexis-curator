@@ -70,8 +70,10 @@ def message(
         body = f"{name}: {_plural(albums, 'album')} checked; the health report lists {listed}."
     elif event == "match":
         title = "Matching finished"
+        # Sure matches wait in the preview, or are being applied (decision 0041).
+        sure = "being applied" if job.get("params", {}).get("apply") else "ready in the preview"
         parts = [
-            f"{states.get('sure', 0)} ready in the preview",
+            f"{states.get('sure', 0)} {sure}",
             f"{states.get('review', 0)} waiting for review",
         ]
         if states.get("failed"):

@@ -16,7 +16,7 @@ from aiohttp import web
 
 from .body import read_json
 from .editing import UPLOADS_KEY, prune_uploads
-from .jobs import SCHEDULER_KEY, Hooks, Jobs
+from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .library import Libraries, cover_file
 from .outside import USER_AGENT
 
@@ -188,6 +188,29 @@ def undo_hooks(service: ApplyService) -> Hooks:
 APPLY_KEY = web.AppKey("apply", ApplyService)
 
 
+def queue_apply(
+    service: ApplyService,
+    library: dict[str, Any],
+    chosen: list[dict[str, Any]],
+    after: int | None = None,
+) -> int:
+    """An apply job for these albums; after: the match whose sure albums they are."""
+    for found in chosen:
+        service.proposals.set_state(
+            found["id"], "applying", {**found["detail"], "was": found["state"]}
+        )
+    return service.jobs.add(
+        str(library["id"]),
+        "apply",
+        [f["folder"] for f in chosen],
+        {
+            "library": library["id"],
+            "albums": len(chosen),
+            **({"after": after} if after is not None else {}),
+        },
+    )
+
+
 def _queue_apply(
     request: web.Request,
     service: ApplyService,
@@ -196,18 +219,33 @@ def _queue_apply(
 ) -> web.Response:
     if not chosen:
         return web.json_response({"error": "nothing"}, status=409)
-    for found in chosen:
-        service.proposals.set_state(
-            found["id"], "applying", {**found["detail"], "was": found["state"]}
-        )
-    job = service.jobs.add(
-        str(library["id"]),
-        "apply",
-        [f["folder"] for f in chosen],
-        {"library": library["id"], "albums": len(chosen)},
-    )
+    job = queue_apply(service, library, chosen)
     service.poke(request)
     return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+def apply_sure(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], None]:
+    """Told of each finished job: a match started with sure matches set to be applied
+    (decision 0041) has the albums it chose without asking applied at once, in the same
+    library's queue. Albums picked in review or edited by hand wait in the preview."""
+
+    def finished(scheduler: Scheduler, job: dict[str, Any]) -> None:
+        if job["kind"] != "match" or not job["params"].get("apply"):
+            return
+        library = service.libraries.get(int(job["params"]["library"]))
+        if library is None:
+            return
+        matched = {u["subject"] for u in service.jobs.results(int(job["id"]))}
+        chosen = [
+            p
+            for p in service.proposals.all(library["id"])
+            if p["folder"] in matched and p["state"] == "sure" and p["chosen"]
+        ]
+        if chosen:
+            queue_apply(service, library, chosen, after=int(job["id"]))
+            scheduler.poke()
+
+    return finished
 
 
 async def apply_preview(request: web.Request) -> web.Response:

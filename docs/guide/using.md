@@ -60,10 +60,19 @@ Putting folders together and setting a file aside each change what an album is, 
 Before it starts, the sheet says how many albums, which services are asked, and roughly how long it takes: at the pace of the library's last match, or else at the public MusicBrainz's pace.
 
 **How sure a match must be:**
-- An album is **sure** when its best release is within MusicBrainz distance 0.04, and AcoustID agrees on every file whose fingerprint it knows. Sure albums wait in the **preview**.
+- An album is **sure** when its best release is within the distance set in **Settings → Matching** (0.04 unless changed), and AcoustID agrees on every file whose fingerprint it knows. Distance 0 is a perfect match.
+- Sure albums wait in the **preview**, unless Settings → Matching says to apply them when matching ends.
 - Every other album waits in **review**.
 
 Nothing is written to a file during a match.
+
+**Settings → Matching:**
+- **Sure enough below distance**, from 0 to 0.25. A higher value sends fewer albums to review, but more of those chosen without asking can be the wrong release: another edition, or another album with the same songs. A lower one sends more to review.
+- **Matches that are sure enough:**
+  - **Wait in the preview**, the default: nothing is written until the preview is applied.
+  - **Apply when matching ends:** once the match ends, its sure albums are written without being shown first, as one job on **Jobs** ("Applying sure matches"). A wrong release is written before anyone sees it; each album can still be put back from Jobs. Albums picked in review or edited by hand always wait in the preview.
+
+Both apply from the next match; a match holds to the settings it started with. Albums matched already stay where they wait until they are matched again.
 
 Matching can be paused and resumed on **Jobs**, and carries on after a restart. Each outside service keeps its own limit, shared by every library.
 

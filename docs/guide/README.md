@@ -10,4 +10,4 @@ How to install the curator and use it. Written for version 0.1.0, the first rele
 6. [Plugins](plugins.md): the catalogue, Discogs, notifications, and plugins added by hand.
 7. [Access](access.md): the password, home networks and a forgotten password.
 
-The curator never writes to a file before its change has been shown in the preview, and it keeps an undo record of what each file had.
+The curator never writes to a file before its change has been shown in the preview, unless Settings → Matching is set to apply sure matches when matching ends. It keeps an undo record of what each file had.

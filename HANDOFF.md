@@ -37,12 +37,13 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull r
 
 - the library settings ([0037](docs/decisions/0037-libraries-changed-through-sheets.md)), in which a clean copy's duplicate tracks were found and fixed;
 - licences: pull request #30, [0036](docs/decisions/0036-debian-sources-with-each-release.md), and the section below;
-- the user guide, [docs/guide](docs/guide/README.md), and a README that no longer says planning.
+- the user guide, [docs/guide](docs/guide/README.md), and a README that no longer says planning;
+- from George's look at rc.3 and rc.4: folders the curator makes take the library's permissions (#47), the preview's Artwork tab shows covers (#49), and, at his request, the threshold and what sure matches do are settings in Settings → Matching, with the app's texts no longer citing development records ([0041](docs/decisions/0041-matching-settings.md), #51; Claude's calls there wait for his review).
 
 Still open in Phase 13:
 
 - an Unraid template from simple.folders (branch `list-gexis-curator` there, merged once 0.1.0 is out) and the curator's icon ([0038](docs/decisions/0038-unraid-template-icon-and-candidate.md));
-- George's end-to-end check of release candidate `v0.1.0-rc.4` (16 December 2026; it carries Phase 12, and the permissions fix from his look at rc.3, #47), on Unraid with the template, plugins from the catalogue included;
+- George's end-to-end check of release candidate `v0.1.0-rc.5` (16 December 2026; it carries Phase 12 and everything from his looks at rc.3 and rc.4: #47, #49, #51), on Unraid with the template, plugins from the catalogue included;
 - the release itself: tagging `v0.1.0` publishes the image on GitHub's container registry and attaches the Debian sources ([0036](docs/decisions/0036-debian-sources-with-each-release.md)). It is public, so it waits for George's go-ahead.
 
 Phase 0's results, which Phase 1 builds on:

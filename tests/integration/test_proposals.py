@@ -11,10 +11,12 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
 from audio_for_tests import make
+from mediafile import MediaFile
 
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
+from gexis_curator.proposals import MATCH_KEY, match_hooks
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -194,3 +196,69 @@ async def test_albums_chosen_are_matched_again(client: Client) -> None:
     assert (nothing.status, await nothing.json()) == (409, {"error": "nothing"})
     wrong = await client.post("/api/libraries/1/match/plan", json={"folders": [1]})
     assert wrong.status == 422
+
+
+async def test_matching_settings_change_and_refuse_what_they_can_t_hold(client: Client) -> None:
+    """Decision 0041: the threshold and what sure matches do are settings."""
+    assert await (await client.get("/api/matching")).json() == {
+        "threshold": 0.04,
+        "sure": "preview",
+    }
+    changed = await client.post("/api/matching", json={"threshold": 0.08})
+    assert await changed.json() == {"threshold": 0.08, "sure": "preview"}
+    changed = await client.post("/api/matching", json={"sure": "apply", "threshold": 0})
+    assert await changed.json() == {"threshold": 0.0, "sure": "apply"}
+    for body in (
+        {"threshold": 0.26},
+        {"threshold": -0.01},
+        {"threshold": "0.1"},
+        {"threshold": True},
+        {"sure": "now"},
+    ):
+        response = await client.post("/api/matching", json=body)
+        assert response.status == 422, body
+    assert (await client.post("/api/matching", json={"other": 1})).status == 400
+    assert await (await client.get("/api/matching")).json() == {"threshold": 0.0, "sure": "apply"}
+
+
+async def test_a_match_keeps_the_settings_it_started_with(client: Client) -> None:
+    await client.post("/api/matching", json={"threshold": 0.1})
+    job = (await (await client.post("/api/libraries/1/match", json={})).json())["job"]
+    assert (job["params"]["threshold"], job["params"]["apply"]) == (0.1, False)
+    await idle(client)
+    await client.post("/api/matching", json={"threshold": 0.2})
+    prepare = match_hooks(client.app[MATCH_KEY]).prepare
+    assert prepare is not None
+    assert prepare(job, "Sure")["threshold"] == 0.1
+    # A match started now takes the new one.
+    library = client.app[MATCH_KEY].libraries.get(1)
+    assert library is not None
+    assert client.app[MATCH_KEY].params(library, "Sure")["threshold"] == 0.2
+
+
+async def test_sure_matches_wait_in_the_preview_unless_set_to_be_applied(
+    client: Client, tmp_path: Path
+) -> None:
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    jobs = client.app[JOBS_KEY]
+    assert [j["kind"] for j in jobs.all()] == ["match", "report", "scan"]
+    assert by_folder(await proposals(client))["Sure"]["state"] == "sure"
+
+    # Set to be applied: the next match's sure albums are written when it ends, and only
+    # those; an album waiting for review stays there.
+    await client.post("/api/matching", json={"sure": "apply"})
+    plan = await (await client.get("/api/libraries/1/match/plan")).json()
+    assert plan["applies"] is True
+    response = await client.post("/api/libraries/1/match", json={"folders": ["Sure", "Hard"]})
+    match = (await response.json())["job"]
+    assert match["params"]["apply"] is True
+    await idle(client)
+    [applied] = [j for j in jobs.all() if j["kind"] == "apply"]
+    assert applied["params"] == {"library": 1, "albums": 1, "after": match["id"]}
+    assert [u["subject"] for u in jobs.results(applied["id"])] == ["Sure"]
+    shown = by_folder(await proposals(client))
+    assert shown["Hard"]["state"] == "review"
+    found = client.app[MATCH_KEY].proposals.find(1, "Sure")
+    assert found is not None and found["state"] == "applied"
+    assert MediaFile(str(tmp_path / "music" / "Sure" / "01.mp3")).title == "Star"

@@ -9,7 +9,7 @@
   "hosts": [],
   "settings": [],
   "profile": {
-    "checked": "Plex Media Server 1.43.6.11212, its Personal Media agent, on 15 December 2026 (Finding 006).",
+    "checked": "Plex Media Server 1.43.6.11212, its Personal Media agent, on 15 December 2026.",
     "several_values": {"id3v24": "joined", "id3v23": "joined", "vorbis": "joined", "mp4": "first", "ape": "first", "asf": "first"},
     "several_album_artists": {"id3v24": "first", "id3v23": "joined", "vorbis": "joined", "mp4": "first", "ape": "first", "asf": "first"},
     "splits": []

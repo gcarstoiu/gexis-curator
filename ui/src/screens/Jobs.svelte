@@ -19,6 +19,9 @@
   let units = $state({});
   const running = $derived(matching() ?? writingJob());
   const TITLES = /** @type {Record<string, string>} */ ({ match: 'Matching new music', apply: 'Applying the preview', undo: 'Putting albums back' });
+  // An apply started by a match whose sure matches are applied when it ends (decision 0041).
+  /** @param {{ kind: string, params?: Record<string, any> }} j */
+  const title = (j) => (j.kind === 'apply' && j.params?.after ? 'Applying sure matches' : TITLES[j.kind]);
   const DOING = /** @type {Record<string, string>} */ ({ match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was' });
   const now = $derived(progress());
   const library = $derived(current());
@@ -186,7 +189,7 @@
     {#if running}
       <div class="cq-row" style="justify-content: space-between;">
         <div>
-          <h2 class="cq-h2">{TITLES[running.kind]}</h2>
+          <h2 class="cq-h2">{title(running)}</h2>
           <p class="cq-sub" style="margin: 2px 0 0;">{sub}</p>
         </div>
         <span class="cq-chip {paused ? '' : slowed.length ? 'cq-chip--warn' : 'cq-chip--ok'}">{paused ? 'paused' : slowed.length ? 'slowed down' : running.state}</span>
@@ -230,7 +233,7 @@
     {:else if lastWrite}
       <div class="cq-row" style="justify-content: space-between;">
         <div>
-          <h2 class="cq-h2">{TITLES[lastWrite.kind]}</h2>
+          <h2 class="cq-h2">{title(lastWrite)}</h2>
           <p class="cq-sub" style="margin: 2px 0 0;">{library?.name ?? ''} · {meta(lastWrite)} · finished {when(lastWrite.finished)}</p>
         </div>
         <span class="cq-chip cq-chip--ok">finished</span>

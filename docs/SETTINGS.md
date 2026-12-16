@@ -4,7 +4,8 @@ Every setting the curator has, and its default. Defaults need George's go-ahead 
 
 | Setting | Scope | Default | Confirmed |
 | --- | --- | --- | --- |
-| Distance below which a match is applied without asking | global | 0.04, beets' strong match | George, 13 December 2026 ([0007](decisions/0007-auto-apply-threshold.md)); to be tuned on measured accuracy in Phase 5 |
+| Distance below which a match is chosen without asking | global, Settings → Matching; changeable from 0 to 0.25 since 16 December 2026 ([0041](decisions/0041-matching-settings.md)) | 0.04, beets' strong match | George, 13 December 2026 ([0007](decisions/0007-auto-apply-threshold.md)); on the test sample, every album chosen at 0.04 was right ([Finding 004](findings/004-beets-on-the-sample.md), [Finding 008](findings/008-sample-on-a-mirror.md)) |
+| What a sure match does | global, Settings → Matching ([0041](decisions/0041-matching-settings.md)) | Waits in the preview; the other option applies it when the match ends | George, 14 December 2026 ([0021](decisions/0021-sure-matches-wait-in-preview.md)); made a setting on his request, 16 December 2026 |
 | Gap between requests to MusicBrainz | global | 2 seconds; never below 1 second, MusicBrainz's published limit | George, 14 December 2026: leaves half the allowance to other tools on the same connection, such as Gexis Player |
 | How long undo records are kept | global | Until the user clears them; the settings show the space undo uses | George, 14 December 2026 |
 | Whether a plugin installed from the catalogue starts switched on | global | Off until the user switches it on; built-in plugins are not affected | George, 14 December 2026 |

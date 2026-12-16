@@ -9,7 +9,7 @@
   "hosts": [],
   "settings": [],
   "profile": {
-    "checked": "Jellyfin 12.4.0, with its default library settings, on 15 December 2026 (Finding 006).",
+    "checked": "Jellyfin 12.4.0, with its default library settings, on 15 December 2026.",
     "several_values": {"id3v24": "apart", "id3v23": "joined", "vorbis": "apart", "mp4": "apart", "ape": "apart", "asf": "first"},
     "splits": []
   }

@@ -31,6 +31,9 @@
 
   const running = $derived(matching() ?? writingJob());
   const TITLES = /** @type {Record<string, string>} */ ({ match: 'Matching new music', apply: 'Applying the preview', undo: 'Putting albums back' });
+  // An apply started by a match whose sure matches are applied when it ends (decision 0041).
+  /** @param {{ kind: string, params?: Record<string, any> }} j */
+  const title = (j) => (j.kind === 'apply' && j.params?.after ? 'Applying sure matches' : TITLES[j.kind]);
   const waiting = $derived((match.counts.review ?? 0) + (match.counts.working ?? 0) + (match.counts.failed ?? 0));
   const ready = $derived((match.counts.sure ?? 0) + (match.counts.picked ?? 0) + (match.counts.edited ?? 0));
 
@@ -80,7 +83,7 @@
     <section class="cq-card" aria-label="Current job">
       {#if running}
         <div class="cq-row" style="justify-content: space-between;">
-          <h2 class="cq-h2">{TITLES[running.kind]}</h2>
+          <h2 class="cq-h2">{title(running)}</h2>
           <span class="cq-chip {running.state === 'paused' ? '' : 'cq-chip--ok'}">{running.state}</span>
         </div>
         <p class="cq-sub" style="margin: 0;">{running.units.done} of {running.units.total} albums · {running.kind === 'match' ? 'nothing is written' : 'undo kept for every file'}</p>

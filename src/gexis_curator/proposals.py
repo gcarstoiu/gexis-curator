@@ -6,7 +6,8 @@ A match job runs over every album not matched yet, and those a busy service
 made fail before. Each album's proposal keeps its ranked candidates and why,
 and its state:
 
-- sure: chosen without asking, waiting in the preview (decision 0021)
+- sure: chosen without asking, waiting in the preview (decision 0021), or applied as
+  soon as the match ends where the setting says so (decision 0041)
 - review: waiting for the user to pick, paste a link or skip
 - picked: chosen by the user, waiting in the preview
 - up to date: its tags already are what the chosen release gives
@@ -20,6 +21,7 @@ long match, and its requests count as ones the user waits for.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sqlite3
@@ -39,9 +41,18 @@ from .library import Libraries
 from .matching import FIELDS, NAMING, path_for
 from .outside import USER_AGENT
 from .plugins import PluginService
+from .settings import Settings
 
-# Decision 0007, confirmed in docs/SETTINGS.md.
+# The distance below which a match is chosen without asking: a setting (decision 0041),
+# 0.04 by default (0007, beets' strong match), at most 0.25, where beets' medium
+# recommendation ends (beets 2.15.0, config_default.yaml: medium_rec_thresh).
 THRESHOLD = 0.04
+HIGHEST = 0.25
+THRESHOLD_KEY = "match.threshold"
+# What a sure match does: waits in the preview (the default, 0021), or is applied as soon
+# as the match ends (0041).
+SURE = ("preview", "apply")
+SURE_KEY = "match.sure"
 # Why a match takes an album, in the order a plan names them: "again" for albums the user
 # chose to match again, from the Library page (Phase 12).
 REASONS = ("new", "changed", "failed", "skipped", "again")
@@ -366,6 +377,17 @@ class MatchService:
     # The MusicBrainz server beets asks: None for the public one, else a mirror's host and
     # scheme (mirror.py, Phase 11). Set when the app is made.
     server: Callable[[], dict[str, Any] | None] = lambda: None
+    # Matching's own settings (decision 0041); without them, the defaults.
+    settings: Settings | None = None
+
+    def threshold(self) -> float:
+        if self.settings is None:
+            return THRESHOLD
+        return float(self.settings.get(THRESHOLD_KEY, THRESHOLD))
+
+    def applies(self) -> bool:
+        """Whether sure matches are applied as soon as a match ends."""
+        return self.settings is not None and self.settings.get(SURE_KEY, SURE[0]) == "apply"
 
     def params(self, library: dict[str, Any], folder: str) -> dict[str, Any]:
         """What a match or pick unit needs: the keys travel to the worker only, never to a log."""
@@ -387,7 +409,7 @@ class MatchService:
             "v23": v23,
             "user_agent": USER_AGENT,
             "template": landing.get("template") or TEMPLATE,
-            "threshold": THRESHOLD,
+            "threshold": self.threshold(),
             # Switched off, the Cover Art Archive isn't asked: files keep their covers.
             "covers": not every_file and self.plugins.is_on("caa"),
             "acoustid": {"app": self.keys.app_key, "user": user_key}
@@ -498,6 +520,8 @@ class MatchService:
             "covers": "caa" in on,
             "seconds": round(each * len(reasons)) if each is not None else None,
             "basis": basis,
+            # Whether its sure matches are applied when it ends, not left in the preview.
+            "applies": self.applies(),
         }
 
 
@@ -509,7 +533,13 @@ def _hand(service: MatchService, library: int, folder: str) -> list[str]:
 def match_hooks(service: MatchService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.get(job["params"]["library"])
-        return service.params(library, folder) if library else {}
+        if library is None:
+            return {}
+        params = service.params(library, folder)
+        # The threshold the match started with, though the setting changes meanwhile.
+        if "threshold" in job["params"]:
+            params["threshold"] = job["params"]["threshold"]
+        return params
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
         library = job["params"]["library"]
@@ -638,8 +668,18 @@ async def start_match(request: web.Request) -> web.Response:
     )
     if chosen is not None and not folders:
         return web.json_response({"error": "nothing"}, status=409)
+    # The settings it starts with hold for the whole match (decision 0041): the threshold,
+    # and whether its sure matches are applied when it ends (apply.apply_sure).
     job = service.jobs.add(
-        str(library["id"]), "match", folders, {"library": library["id"], "root": library["folder"]}
+        str(library["id"]),
+        "match",
+        folders,
+        {
+            "library": library["id"],
+            "root": library["folder"],
+            "threshold": service.threshold(),
+            "apply": service.applies(),
+        },
     )
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
@@ -659,6 +699,40 @@ async def match_plan(request: web.Request) -> web.Response:
     if library is None:
         return web.json_response({"error": "not found"}, status=404)
     return web.json_response(service.plan(library, folders))
+
+
+async def show_matching(request: web.Request) -> web.Response:
+    """Matching's settings (decision 0041)."""
+    service = request.app[MATCH_KEY]
+    return web.json_response(
+        {"threshold": service.threshold(), "sure": "apply" if service.applies() else "preview"}
+    )
+
+
+async def change_matching(request: web.Request) -> web.Response:
+    """Change the threshold, what sure matches do, or both; used from the next match."""
+    service = request.app[MATCH_KEY]
+    body = await read_json(
+        request, {"threshold": object, "sure": str}, optional=("threshold", "sure")
+    )
+    if service.settings is None:
+        return web.json_response({"error": "not found"}, status=404)
+    if "threshold" in body:
+        value = body["threshold"]
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int | float)
+            or not math.isfinite(value)
+            or not 0 <= value <= HIGHEST
+        ):
+            return web.json_response({"error": "threshold", "highest": HIGHEST}, status=422)
+    if "sure" in body and body["sure"] not in SURE:
+        return web.json_response({"error": "sure"}, status=422)
+    if "threshold" in body:
+        service.settings.put(THRESHOLD_KEY, round(float(body["threshold"]), 3))
+    if "sure" in body:
+        service.settings.put(SURE_KEY, body["sure"])
+    return await show_matching(request)
 
 
 async def list_proposals(request: web.Request) -> web.Response:
@@ -746,6 +820,8 @@ async def back_to_review(request: web.Request) -> web.Response:
 
 
 def add_routes(app: web.Application) -> None:
+    app.router.add_get("/api/matching", show_matching)
+    app.router.add_post("/api/matching", change_matching)
     app.router.add_post(r"/api/libraries/{id:\d+}/match", start_match)
     app.router.add_get(r"/api/libraries/{id:\d+}/match/plan", match_plan)
     app.router.add_post(r"/api/libraries/{id:\d+}/match/plan", match_plan)

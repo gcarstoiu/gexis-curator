@@ -7,7 +7,7 @@
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
   import { api } from '../lib/api.js';
-  import { match, loadDetail, loadProposals, tagRows, region } from '../lib/matching.svelte.js';
+  import { match, loadDetail, loadProposals, tagRows, region, settings, loadSettings, distance } from '../lib/matching.svelte.js';
   import { applyAlbums, applyAlbum } from '../lib/applying.svelte.js';
   import { current } from '../lib/library.svelte.js';
   import { loadAlbums } from '../lib/albums.svelte.js';
@@ -32,7 +32,10 @@
   let all = $state(false);
 
   // The app keeps the proposals current; opening the page asks once more.
-  onMount(loadProposals);
+  onMount(() => {
+    loadProposals();
+    loadSettings();
+  });
 
   const left = $derived(
     match.proposals
@@ -234,7 +237,7 @@
             <button type="button" role="tab" aria-selected={sort === id} class={sort === id ? 'is-on' : ''} onclick={() => (sort = id)}>{label}</button>
           {/each}
         </div>
-        <p class="cq-hint">Distance 0 is a perfect match. Every album here is below 0.04, sure enough to be chosen without asking.</p>
+        <p class="cq-hint">Distance 0 is a perfect match. At {distance(settings.threshold)} or less, an album is sure enough to be chosen without asking.</p>
       </div>
 
       <div class="cq-plist" role="list" aria-label="Albums in the preview">
