@@ -7,7 +7,7 @@
    * @type {{ view: {
    *   title: string, artist: string, meta: string, why: string, whyCls: string, note: string,
    *   busy: boolean, hasCands: boolean, candCount: number, hasRows: boolean, noRows: boolean,
-   *   cards: { title: string, artist: string, meta: string, dist: string, fp: string, order: string, orderCls: string, diffs: string, best: boolean, cls: string, pick: () => void }[],
+   *   cards: { title: string, artist: string, meta: string, dist: string, hasFrom: boolean, from: string, fp: string, order: string, orderCls: string, diffs: string, best: boolean, cls: string, pick: () => void }[],
    *   rows: { pos: string, moved: string, file: string, title: string, tagSays: string, tagCls: string, len: string, rel: string, fp: string, fpCls: string }[]
    * } }}
    */
@@ -44,6 +44,7 @@
               >{c.dist} <span class="cq-quiet" style="font-family: var(--font-ui); font-size: 14px; font-weight: 400;">distance</span></span
             >
             <span class="cq-facts">
+              {#if c.hasFrom}<span class="cq-quiet">From</span><span>{c.from}</span>{/if}
               <span class="cq-quiet">Fingerprints</span><span>{c.fp}</span>
               <span class="cq-quiet">Track order</span><span class={c.orderCls}>{c.order}</span>
               <span class="cq-quiet">Differs in</span><span>{c.diffs}</span>

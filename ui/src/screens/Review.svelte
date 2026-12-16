@@ -9,6 +9,7 @@
   import { say } from '../lib/toast.svelte.js';
   import { when } from '../lib/library.svelte.js';
   import { match, loadDetail, loadProposals, pickRelease, skipAlbum, differs, matchNew, lastMatch, region } from '../lib/matching.svelte.js';
+  import { api } from '../lib/api.js';
   import AlbumDetail from './review/AlbumDetail.svelte';
 
   // Albums matching left for the user (Phase 5): their ranked candidates and why.
@@ -26,8 +27,21 @@
   let modal = $state(false);
   let link = $state('');
 
+  // The metadata sources switched on, by name, MusicBrainz first (Phase 10): the texts and
+  // the paste dialog name them; a candidate says which it comes from.
+  let sources = $state(['MusicBrainz']);
+  const MB = 'MusicBrainz';
+  /** @param {string[]} names @param {string} last */
+  const joined = (names, last) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${last} ${names[names.length - 1]}`);
+
   // The app keeps the proposals current; opening the page asks once more.
-  onMount(loadProposals);
+  onMount(async () => {
+    loadProposals();
+    const { status, data } = await api('/api/plugins');
+    if (status !== 200) return;
+    const on = data.plugins.filter((/** @type {any} */ p) => p.enabled && p.kinds.includes('metadata_source')).map((/** @type {any} */ p) => p.name);
+    sources = [...on.filter((/** @type {string} */ n) => n === MB), ...on.filter((/** @type {string} */ n) => n !== MB)];
+  });
 
   const list = $derived(match.proposals.filter((p) => WAITING.includes(p.state)));
   const empty = $derived(match.loaded && list.length === 0);
@@ -50,9 +64,10 @@
     if (a.state === 'failed') return { text: 'A service was busy', warn: true };
     if (a.state === 'working') return { text: 'Looking up the release', warn: false };
     if (!a.top) return { text: 'No candidate found', warn: true };
+    const elsewhere = a.top.source && a.top.source !== MB;
     const second = a.id === album?.id ? cands[1] : null;
     if (second && second.distance - a.top.distance < 0.002) return { text: 'Two editions within 0.002', warn: true };
-    if (a.top.acoustid.files && a.top.acoustid.agree < a.top.acoustid.files) return { text: `Fingerprints disagree on ${a.top.acoustid.files - a.top.acoustid.agree} files`, warn: true };
+    if (!elsewhere && a.top.acoustid.files && a.top.acoustid.agree < a.top.acoustid.files) return { text: `Fingerprints disagree on ${a.top.acoustid.files - a.top.acoustid.agree} files`, warn: true };
     return { text: `Closest is ${a.top.distance.toFixed(3)} away`, warn: false };
   }
 
@@ -60,8 +75,13 @@
   function note(a) {
     if (a.state === 'failed') return `${a.error ?? 'An outside service didn’t answer'}. The album is tried again in the next match.`;
     if (a.state === 'working') return 'The release you chose is being looked up. The album moves to the preview once it is found.';
-    if (!a.top) return 'MusicBrainz found no release for these files. Paste a link to the right release, or skip the album.';
-    const agree = a.top.acoustid.files ? ` Fingerprints agree on ${a.top.acoustid.agree} of ${a.top.acoustid.files} files.` : '';
+    if (!a.top) return `${joined(sources, 'and')} found no release for these files. Paste a link to the right release, or skip the album.`;
+    const elsewhere = a.top.source && a.top.source !== MB;
+    const agree = !a.top.acoustid.files
+      ? ''
+      : elsewhere
+        ? ` Fingerprints name MusicBrainz recordings, so they can’t confirm a release from ${a.top.source}.`
+        : ` Fingerprints agree on ${a.top.acoustid.agree} of ${a.top.acoustid.files} files.`;
     const pickError = detail?.proposal?.detail?.pick_error ? ' The release you chose last time wasn’t found.' : '';
     return `The closest release is ${a.top.distance.toFixed(3)} away; sure enough is ${THRESHOLD} or less.${agree}${pickError}`;
   }
@@ -69,14 +89,18 @@
   const cur = $derived.by(() => {
     if (!album) return null;
     const files = /** @type {any[]} */ (detail?.files ?? []);
+    const named = cands.some((c) => (c.source ?? MB) !== MB);
     const cards = cands.map((c, i) => {
+      const elsewhere = (c.source ?? MB) !== MB;
       const moved = (c.files ?? []).filter((/** @type {any} */ f) => f.file_track && f.file_track !== f.track).length;
       return {
         title: c.title ?? '',
         artist: c.artist ?? '',
         meta: [c.year ?? 'no year', region(c.country) || '–', `${c.tracks} tracks`].join(' · '),
         dist: Number(c.distance).toFixed(3),
-        fp: c.acoustid.files ? `${c.acoustid.agree} of ${c.acoustid.files} files` : 'not compared',
+        hasFrom: named,
+        from: c.source ?? MB,
+        fp: elsewhere ? 'can’t be compared: they name MusicBrainz recordings' : c.acoustid.files ? `${c.acoustid.agree} of ${c.acoustid.files} files` : 'not compared',
         order: moved === 0 ? 'same as the files' : `${moved} files renumbered`,
         orderCls: moved > 0 ? 'cq-warn' : '',
         diffs: differs(c.penalties ?? {}),
@@ -100,8 +124,8 @@
         moved: r.file_track && r.file_track !== r.track ? `was ${r.file_track}` : '',
         len: clock(r.file_length),
         rel: clock(r.length),
-        fp: r.agrees === true ? 'matches' : r.agrees === false ? 'differs' : 'not checked',
-        fpCls: r.agrees === true ? 'cq-ok' : r.agrees === false ? 'cq-warn' : 'cq-quiet',
+        fp: (cand?.source ?? MB) !== MB ? 'not compared' : r.agrees === true ? 'matches' : r.agrees === false ? 'differs' : 'not checked',
+        fpCls: (cand?.source ?? MB) !== MB ? 'cq-quiet' : r.agrees === true ? 'cq-ok' : r.agrees === false ? 'cq-warn' : 'cq-quiet',
       };
     });
     const w = why(album);
@@ -158,7 +182,7 @@
         ? []
         : [
             ...(cand ? [{ label: 'Use this release', cls: 'cq-btn--primary', go: useRelease }] : []),
-            { label: 'Paste a MusicBrainz link', cls: 'cq-btn--quiet', go: () => (modal = true) },
+            { label: sources.length > 1 ? 'Paste a release link' : 'Paste a MusicBrainz link', cls: 'cq-btn--quiet', go: () => (modal = true) },
             { label: 'Skip', cls: 'cq-btn--ghost', go: skip },
           ],
   );
@@ -234,11 +258,16 @@
 {#if modal}
   <button type="button" class="cq-scrim" aria-label="Cancel" onclick={() => (modal = false)}></button>
   <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="pl-title">
-    <h2 class="cq-h2" id="pl-title">Match to a MusicBrainz release</h2>
-    <p class="cq-sub" style="margin: 0;">Paste the address of a release page. It is looked up and shown as a candidate, with the same checks as the others.</p>
+    {#if sources.length > 1}
+      <h2 class="cq-h2" id="pl-title">Match to a release</h2>
+      <p class="cq-sub" style="margin: 0;">Paste the address of a release page on {joined(sources, 'or')}. It is looked up and shown as a candidate, with the same checks as the others.</p>
+    {:else}
+      <h2 class="cq-h2" id="pl-title">Match to a MusicBrainz release</h2>
+      <p class="cq-sub" style="margin: 0;">Paste the address of a release page. It is looked up and shown as a candidate, with the same checks as the others.</p>
+    {/if}
     <label class="cq-label" for="pl-input">Release address</label>
-    <input id="pl-input" class="cq-input {linkBad ? 'is-bad' : ''}" type="url" placeholder="https://musicbrainz.org/release/…" aria-invalid={linkBad ? 'true' : 'false'} aria-describedby="pl-err" bind:value={link} />
-    {#if linkBad}<p id="pl-err" class="cq-fielderr" role="alert">That isn’t the address of a MusicBrainz release.</p>{/if}
+    <input id="pl-input" class="cq-input {linkBad ? 'is-bad' : ''}" type="url" placeholder={sources.length > 1 ? 'https://musicbrainz.org/release/… or another source’s release page' : 'https://musicbrainz.org/release/…'} aria-invalid={linkBad ? 'true' : 'false'} aria-describedby="pl-err" bind:value={link} />
+    {#if linkBad}<p id="pl-err" class="cq-fielderr" role="alert">That isn’t the address of a release on {joined(sources, 'or')}.</p>{/if}
     <div class="cq-actions" style="justify-content: flex-end;">
       <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (modal = false)}>Cancel</button>
       <button type="button" class="cq-btn cq-btn--primary" onclick={lookUp}>Look up</button>

@@ -195,6 +195,7 @@ def _same(plugin: Plugin, listing: Mapping[str, Any], version: Mapping[str, Any]
         and plugin.version == version.get("version")
         and list(plugin.kinds) == list(version.get("kinds", []))
         and sorted(plugin.hosts) == hosts
+        and plugin.contacts == str(version.get("contacts", ""))
     )
 
 
@@ -403,6 +404,7 @@ class Catalogue:
                     "version": offer["version"],
                     "kinds": offer.get("kinds", []),
                     "hosts": offer.get("hosts", []),
+                    "contacts": offer.get("contacts", ""),
                     "installed": have.version if have else None,
                     "origin": about["origin"] if about else None,
                     "update": about["update"] if about else None,

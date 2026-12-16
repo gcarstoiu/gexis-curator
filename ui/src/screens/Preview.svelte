@@ -97,7 +97,9 @@
           ? coverFile
             ? 'The covers are kept as they are.'
             : 'The embedded cover is kept, and also saved as cover.jpg in the folder.'
-          : 'No cover is added: the Cover Art Archive has none for this release.',
+          : (candidate?.source ?? 'MusicBrainz') !== 'MusicBrainz'
+            ? 'No cover is added: the Cover Art Archive has covers for MusicBrainz releases only.'
+            : 'No cover is added: the Cover Art Archive has none for this release.',
       folder: folder ? `/${folder}/` : '/',
       newFolder: `/${newFolder}/`,
       files: renamed.map((c) => [c.path.from.split('/').pop(), c.path.to.split('/').pop()]),

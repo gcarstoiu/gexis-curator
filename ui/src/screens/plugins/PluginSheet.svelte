@@ -8,6 +8,7 @@
   import SettingRow from '../../lib/ds/SettingRow.svelte';
   import { api } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
+  import { when } from '../../lib/library.svelte.js';
 
   /** @typedef {import('./types').Row} Row */
   /** @typedef {import('./types').Plugin} Plugin */
@@ -25,11 +26,36 @@
   const kinds = $derived(plugin.kinds.map((k) => k.replace('_', ' ')).join(', '));
   const hosts = $derived(
     plugin.hosts.length === 0
-      ? 'Contacts nothing outside.'
+      ? plugin.contacts
+        ? `Contacts ${plugin.contacts}.`
+        : 'Contacts nothing outside.'
       : 'Contacts ' +
           plugin.hosts.map((h) => `${h.host}, at most ${rate(h.per_second)}`).join('; ') +
+          (plugin.contacts ? `; and ${plugin.contacts}` : '') +
           '.',
   );
+  // A notifier's sheet can send a test message (Phase 10), switched on or not.
+  const notifier = $derived(plugin.kinds.includes('notifier') && plugin.form === 'python');
+  let testing = $state(false);
+  const lastLine = $derived(
+    !plugin.last
+      ? 'Nothing sent yet.'
+      : plugin.last.ok
+        ? `Last message sent ${when(plugin.last.at)}.`
+        : `The last message failed, ${when(plugin.last.at)}: ${plugin.last.error}`,
+  );
+
+  async function test() {
+    testing = true;
+    const { status, data } = await api(`/api/plugins/${plugin.id}/test`, {});
+    testing = false;
+    if (status !== 200) {
+      say(status === 409 && data.reason ? data.reason : 'The message couldn’t be sent.');
+      return;
+    }
+    changed({ ...plugin, last: data.last });
+    say(data.result?.ok ? 'Test message sent' : 'The test message failed · see why in the sheet');
+  }
 
   /** @param {number} perSecond */
   function rate(perSecond) {
@@ -166,5 +192,11 @@
         {/if}
       {/each}
     </div>
+    {#if notifier}
+      <div class="cq-row" style="flex-wrap: wrap; gap: 8px 16px; align-items: center;">
+        <button type="button" class="cq-btn cq-btn--quiet" disabled={testing || !!plugin.blocked} onclick={test}>{testing ? 'Sending…' : 'Send a test message'}</button>
+        <span class="cq-hint {plugin.last && !plugin.last.ok ? 'cq-warn' : ''}">{lastLine}</span>
+      </div>
+    {/if}
   </div>
 </div>

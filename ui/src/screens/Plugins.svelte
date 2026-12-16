@@ -76,8 +76,12 @@
     say(plugin.name + (on ? ' switched on' : ' switched off'));
   }
 
-  /** @param {{ host: string }[]} hosts */
-  const contacts = (hosts) => (hosts.length ? 'Contacts ' + hosts.map((h) => h.host).join(', ') + '.' : 'Contacts nothing outside.');
+  /** @param {{ host: string }[]} hosts @param {string} [also] who else, when its settings say */
+  function contacts(hosts, also = '') {
+    const named = hosts.map((h) => h.host);
+    if (also) named.push(also);
+    return named.length ? `Contacts ${named.length > 1 ? named.slice(0, -1).join(', ') + ' and ' + named[named.length - 1] : named[0]}.` : 'Contacts nothing outside.';
+  }
   /** @param {string[]} kinds */
   const kindsOf = (kinds) => kinds.map((k) => k.replace('_', ' ')).join(', ');
 
@@ -92,7 +96,8 @@
     if (p.builtin) return p.enabled ? [NOTES[p.id] ?? '', ''] : [`Switched off. ${OFF[p.id] ?? ''}`, 'cq-warn'];
     if (p.blocked) return [`Blocked by the catalogue and switched off: ${p.blocked}`, 'cq-warn'];
     if (p.withdrawn) return [`Withdrawn from the catalogue: ${p.withdrawn} ${p.enabled ? 'It keeps working until you remove it.' : 'Switched off.'}`, 'cq-warn'];
-    return p.enabled ? [contacts(p.hosts), ''] : ['Switched off. Check its settings, then switch it on.', 'cq-warn'];
+    if (p.enabled && p.last && !p.last.ok) return [`The last message failed, ${when(p.last.at)}: ${p.last.error}`, 'cq-warn'];
+    return p.enabled ? [contacts(p.hosts, p.contacts), ''] : ['Switched off. Check its settings, then switch it on.', 'cq-warn'];
   }
 
   /** Install, or update to, the catalogue's newest version. @param {string} id @param {string} name */
@@ -254,7 +259,7 @@
               <span class="cq-li__title">{c.name}</span>
               <span class="cq-tile__label">{c.summary}</span>
               <span class="cq-li__meta">{kindsOf(c.kinds)} · {c.version}</span>
-              <span class="cq-li__meta">{c.hosts.length ? 'Contacts ' + c.hosts.map((h) => h.host).join(', ') : 'Contacts nothing outside'}</span>
+              <span class="cq-li__meta">{contacts(c.hosts, c.contacts).slice(0, -1)}</span>
               <span class="cq-li__meta">Licence {c.licence} · by {c.author} · <a href={c.source} target="_blank" rel="noopener noreferrer">source</a></span>
               {#if failed[c.id]}<span class="cq-hint cq-warn">Not installed: {failed[c.id]}</span>{/if}
               <button
@@ -278,7 +283,7 @@
       <p class="cq-sub">{asked.name} is not part of the curator. It was checked and read before it was listed, and is installed and run at your own risk and responsibility.</p>
       <p class="cq-sub">It runs inside the curator, with the curator’s access to your music folders. It arrives switched off.</p>
       <div class="cq-stack" style="gap: 4px;">
-        <span class="cq-li__meta">{asked.hosts.length ? 'Contacts ' + asked.hosts.map((h) => h.host).join(', ') : 'Contacts nothing outside'}</span>
+        <span class="cq-li__meta">{contacts(asked.hosts, asked.contacts).slice(0, -1)}</span>
         <span class="cq-li__meta">Licence {asked.licence} · by {asked.author}</span>
       </div>
       <div class="cq-row">

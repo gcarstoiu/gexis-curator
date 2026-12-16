@@ -235,6 +235,7 @@ async def test_a_signed_catalogue_is_read_and_listed(
         "version": "0.1.0",
         "kinds": ["report_check"],
         "hosts": [],
+        "contacts": "",
         "installed": None,
         "origin": None,
         "update": None,

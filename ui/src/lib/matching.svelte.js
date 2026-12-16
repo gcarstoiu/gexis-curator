@@ -6,9 +6,9 @@ import { route } from './router.svelte.js';
 
 /**
  * @typedef {{ id: number, folder: string, state: string, title: string, artist: string, files: number,
- *   top: { release: string, title: string, artist: string, year: number | null, distance: number,
+ *   top: { release: string, source?: string, title: string, artist: string, year: number | null, distance: number,
  *   acoustid: { files: number, agree: number } } | null, release: string | null,
- *   chosen: { release: string, title: string, artist: string, year: number | null, distance: number,
+ *   chosen: { release: string, source?: string, title: string, artist: string, year: number | null, distance: number,
  *   acoustid: { files: number, agree: number } } | null, changed_files: number,
  *   cover: boolean, error: string | null }} Summary
  */
