@@ -118,8 +118,68 @@ def test_what_stops_the_build() -> None:
     assert debian.refusals(_row(copyright="")) == ["no copyright file, so its notices can't ship"]
     assert debian.refusals(_row(licences=["AGPL-3+"])) == ["names the AGPL"]
     assert debian.refusals(_row(licences=["Affero-GPL"])) == ["names the AGPL"]
+    # A file in another form is read by hand when it mentions the AGPL at all.
+    other = _row(licences=debian.NOT_MACHINE_READABLE)
+    assert debian.refusals(other, FREE_FORM) == []
+    assert debian.refusals(other, "Parts are under the GNU Affero General Public License.") == [
+        "its copyright file mentions the AGPL; read it first"
+    ]
 
 
 def test_each_source_package_once() -> None:
     rows = debian.installed(STATUS)
     assert sources_tool.sources(rows) == [("tiny", "1.2-3"), ("tinyutil", "1.2-3")]
+
+
+DSC = """\
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Format: 3.0 (quilt)
+Source: tiny
+Version: 1:1.2-3
+Checksums-Sha256:
+ aa11 1000 tiny_1.2.orig.tar.gz
+ bb22 200 tiny_1.2-3.debian.tar.xz
+Files:
+ cc33 1000 tiny_1.2.orig.tar.gz
+"""
+
+
+def test_the_files_a_dsc_lists_and_its_name() -> None:
+    assert sources_tool.listed(DSC) == [
+        ("tiny_1.2.orig.tar.gz", 1000, "aa11"),
+        ("tiny_1.2-3.debian.tar.xz", 200, "bb22"),
+    ]
+    # The epoch is not part of the file name.
+    assert sources_tool.dsc_name("tiny", "1:1.2-3") == "tiny_1.2-3.dsc"
+
+
+def test_a_file_known_by_several_names() -> None:
+    """An upstream tarball kept for a newer version is one file under two names; a name
+    in an archive deb.debian.org serves wins over a name only snapshot has."""
+    answer = {
+        "result": [{"hash": "f1"}],
+        "fileinfo": {
+            "f1": [
+                {
+                    "name": "tiny_1.1.orig.tar.gz",
+                    "archive_name": "debian",
+                    "path": "/pool/main/t/tiny",
+                },
+                {"name": "tiny_1.2.orig.tar.gz", "archive_name": "debian-debug", "path": "/p"},
+                {
+                    "name": "tiny_1.2.orig.tar.gz",
+                    "archive_name": "debian",
+                    "path": "/pool/main/t/tiny",
+                },
+            ]
+        },
+    }
+    found = sources_tool.places(answer)
+    assert set(found) == {"tiny_1.1.orig.tar.gz", "tiny_1.2.orig.tar.gz"}
+    assert found["tiny_1.2.orig.tar.gz"] == {
+        "sha1": "f1",
+        "archive": "debian",
+        "path": "/pool/main/t/tiny",
+    }

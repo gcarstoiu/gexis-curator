@@ -47,7 +47,8 @@ RUN --mount=type=secret,id=acoustid_app_key,required=false \
         install -m 0644 /run/secrets/acoustid_app_key /app/acoustid-app-key; \
     fi
 COPY --from=screens /ui/dist /app/ui
-RUN mv /app/ui/licences.json /app/licences/screens.json
+RUN mv /app/ui/licences.json /app/licences/screens.json \
+    && mv /app/ui/licences /app/licences/screens
 COPY docker/entrypoint.sh /usr/local/bin/curator-entrypoint
 EXPOSE 8484
 VOLUME ["/config"]

@@ -51,7 +51,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Prototype beets 2.15.0 on the sample with request logging; report requests per album and match accuracy (`ph-evidence`; [Finding 004](docs/findings/004-beets-on-the-sample.md)).
 - [x] Propose the architecture: service layer, job queue with per-service rate limits, undo storage, plugin contract draft (`ph-architecture`; [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 - [x] Set up CI on GitHub Actions: tests and linting (`ph-foundations`, pull request #10).
-- [ ] List every dependency's licence and check it against GPL-3.0 (roadmap M16; `ph-architecture`, `ph-first-release`).
+- [x] List every dependency's licence and check it against GPL-3.0 (roadmap M16; `ph-architecture`, `ph-first-release`): THIRD-PARTY.md, 16 December 2026; the Debian sources ship with each release ([0036](docs/decisions/0036-debian-sources-with-each-release.md)).
+- [ ] Find the MIT notices of `is-reference` and `locate-character`, which ship no licence file, and ship them with the screens (THIRD-PARTY.md).
 - [x] Prepare UI design options for the first screens, starting with the review queue and the library health report (`ph-design`; approved as [0024](docs/decisions/0024-whole-app-design-approved.md), files in [design](design/README.md)).
 - [ ] After each curator change to `packages.py` or the manifest check, move `tools/curator-ref` in gexis-curator-plugins to it, so a listing is checked by the code curators run.
 - [ ] Draw the sheets for changing a setting and adding a library, before the phase that builds them (the password sheet was drawn and built in Phase 3; the favoured player and the ID3 version in Phase 7).

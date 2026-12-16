@@ -90,8 +90,9 @@ def licences(copyright_text: str) -> list[str] | None:
     return sorted(names, key=str.lower)
 
 
-def refusals(row: dict[str, object]) -> list[str]:
-    """Why a package can't ship as it is: outside main, no notices, or the AGPL."""
+def refusals(row: dict[str, object], text: str = "") -> list[str]:
+    """Why a package can't ship as it is: outside main, no notices, or the AGPL. A
+    copyright file in another form that mentions the AGPL at all is read by hand first."""
     why = []
     section = str(row["section"])
     if section.split("/", 1)[0] in ("contrib", "non-free", "non-free-firmware"):
@@ -101,6 +102,8 @@ def refusals(row: dict[str, object]) -> list[str]:
     names = row["licences"]
     if isinstance(names, list) and any(_AGPL.search(n) for n in names):
         why.append("names the AGPL")
+    elif names == NOT_MACHINE_READABLE and _AGPL.search(text):
+        why.append("its copyright file mentions the AGPL; read it first")
     return why
 
 
@@ -109,14 +112,13 @@ def main(argv: list[str]) -> int:
         print("usage: python tools/debian_licences.py OUTPUT.json", file=sys.stderr)
         return 2
     rows: list[dict[str, object]] = []
+    texts: dict[str, str] = {}
     for package in installed(STATUS.read_text(encoding="utf-8")):
         copyright_file = DOCS / package["package"] / "copyright"
         exists = copyright_file.is_file()
-        found = (
-            licences(copyright_file.read_text(encoding="utf-8", errors="replace"))
-            if exists
-            else None
-        )
+        text = copyright_file.read_text(encoding="utf-8", errors="replace") if exists else ""
+        found = licences(text) if exists else None
+        texts[package["package"]] = text
         rows.append(
             {
                 **package,
@@ -126,7 +128,7 @@ def main(argv: list[str]) -> int:
         )
     rows.sort(key=lambda row: str(row["package"]))
     Path(argv[1]).write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
-    refused = [(row, refusals(row)) for row in rows]
+    refused = [(row, refusals(row, texts[str(row["package"])])) for row in rows]
     refused = [(row, why) for row, why in refused if why]
     for row, why in refused:
         print(f"{row['package']} {row['version']}: {'; '.join(why)} - check it first")

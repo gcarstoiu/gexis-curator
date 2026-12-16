@@ -205,6 +205,19 @@ Phase 11 work, branch `phase-11/mirror`:
 - Decision 0032 (S10 into the first release); decision 0033: George asked for a setting to stop asking for the password at home. Built as Settings → Access, "Ask for the password at home", asked by default; stopping asking needs the current password; home is a request straight from a private address, never one carrying a proxy header; a device let in that way shows "This device" instead of Log out (canvas versions 64, 65). The curator's own settings have a table now (schema 15).
 - George's mirror: MetaBrainz's musicbrainz-docker (v-2026-12-03.0) on his Unraid server through Compose Manager Plus, project folder `/boot/config/plugins/compose.manager/projects/musicbrainz`, data on the `temp` pool (`/mnt/temp/appdata/musicbrainz`, an SSD). The first import stopped on a half-made database from an earlier run; `recreatedb.sh` (with `PGPASSWORD` from the db container) is importing from the downloaded dumps. Next on his side: start everything, then build the search indexes (`docker compose exec indexer python -m sir reindex`), which beets' searches need.
 
+## Licences for the first release (Phase 12, criterion 1)
+
+- THIRD-PARTY.md is complete for the first release, as of 16 December 2026.
+- **Each image build writes three lists:** `/app/licences/python.json`, `debian.json` (new, from `tools/debian_licences.py`) and `screens.json`.
+  - The screens' licence files are in `/app/licences/screens/`.
+  - `SOURCES.txt` says where every part's source is.
+- **The release job** (`image.yml`, `publish`, on a `v*` tag) attaches `gexis-curator-<version>-debian-sources.tar` to the tag's GitHub release ([0036](docs/decisions/0036-debian-sources-with-each-release.md), Claude's call for George's review):
+  - it is built by `tools/debian_sources.py`;
+  - it makes a draft release if none exists.
+
+  This path has not run yet, because nothing has been tagged. The download itself was tried in full on R2D2: 154 source packages, 631.2 MB, each checked against its `.dsc`.
+- **Open:** the MIT notices of `is-reference` and `locate-character` (TODO).
+
 ## Waiting for George
 
 - From the Phase 3 report: confirming or reversing Claude's calls (listed above), and connecting a real AcoustID account on the preview, the one step of part 3 only George can run. Work doesn't wait for these ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)).
