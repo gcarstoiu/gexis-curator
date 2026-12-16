@@ -254,7 +254,7 @@ Nothing is written to files in this phase.
 
 **Started on 16 December 2026**, the day George moved S3 into the first release, from designs drawn on the canvas first (versions 77 to 83).
 
-**Built on 16 December 2026**, in pull requests #39 (the folder explorer), #40 (the Albums page, with #41 fixing its tests' types), #42 (Edit) and the one that puts albums together and handles files that can't be read. Each criterion below was shown on generated libraries, in tests with real workers and in a browser at desktop and phone widths; George's look and his review of the calls in 0040 remain.
+**Built on 16 December 2026**, in pull requests #39 (the folder explorer), #40 (the Albums page, with #41 fixing its tests' types), #42 (Edit) and #43 (putting albums together, and files that can't be read). Each criterion below was shown on generated libraries, in tests with real workers and in a browser at desktop and phone widths; George's look and his review of the calls in 0040 remain.
 
 **Acceptance (draft)**
 
