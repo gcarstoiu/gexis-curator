@@ -125,6 +125,19 @@ class NotInstalled(Exception):
     """Why an install, update or removal didn't happen; nothing was changed."""
 
 
+async def _body(response: Any, limit: int) -> bytes | None:
+    """The whole body, or None once it passes `limit` bytes. A body arrives in pieces:
+    one read gives only what has arrived so far."""
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in response.content.iter_chunked(1 << 16):
+        total += len(chunk)
+        if total > limit:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def _release(text: str) -> tuple[int, ...]:
     return tuple(int(n) for n in text.split("."))
 
@@ -195,6 +208,7 @@ def _same(plugin: Plugin, listing: Mapping[str, Any], version: Mapping[str, Any]
         and plugin.version == version.get("version")
         and list(plugin.kinds) == list(version.get("kinds", []))
         and sorted(plugin.hosts) == hosts
+        and plugin.contacts == str(version.get("contacts", ""))
     )
 
 
@@ -300,10 +314,10 @@ class Catalogue:
             async with client.get(self.url + name, timeout=ClientTimeout(total=60)) as response:
                 if response.status != 200:
                     raise Unreadable("unreachable", "The catalogue couldn’t be reached.")
-                data = await response.content.read(limit + 1)
+                data = await _body(response, limit)
         except ClientError, TimeoutError:
             raise Unreadable("unreachable", "The catalogue couldn’t be reached.") from None
-        if len(data) > limit:
+        if data is None:
             raise Unreadable("format", "The catalogue’s latest copy is larger than it may be.")
         return data
 
@@ -403,6 +417,7 @@ class Catalogue:
                     "version": offer["version"],
                     "kinds": offer.get("kinds", []),
                     "hosts": offer.get("hosts", []),
+                    "contacts": offer.get("contacts", ""),
                     "installed": have.version if have else None,
                     "origin": about["origin"] if about else None,
                     "update": about["update"] if about else None,
@@ -443,9 +458,13 @@ class Catalogue:
                 async with client.get(offer["url"], timeout=ClientTimeout(total=300)) as response:
                     if response.status != 200:
                         raise NotInstalled(NOT_DOWNLOADED)
-                    archive = await response.content.read(packages.MAX_BYTES + 1)
+                    archive = await _body(response, packages.MAX_BYTES)
             except ClientError, TimeoutError:
                 raise NotInstalled(NOT_DOWNLOADED) from None
+            if archive is None:
+                raise NotInstalled(
+                    "Its package is larger than a package may be. Nothing was changed."
+                )
             digest = hashlib.sha256(archive).hexdigest()
             if len(archive) != offer.get("size") or digest != offer.get("sha256"):
                 raise NotInstalled(

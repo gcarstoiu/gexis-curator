@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from gexis_curator.db import open_database
-from gexis_curator.jobs import Jobs, progress, service_name
+from gexis_curator.jobs import Jobs, plain, progress, service_name
 from gexis_curator.limits import Limiter
 
 
@@ -77,3 +77,9 @@ def test_a_host_refusing_lately_is_busy_whatever_its_gap(tmp_path: Path) -> None
     [service] = progress(jobs, limiter, jobs.get(job) or {})["services"]
     assert not service["busy"]
     assert service["seconds_left"] is None  # no limit: no time to give
+
+
+def test_errors_are_shown_without_the_exceptions_they_passed_through() -> None:
+    assert plain("Failed: TokenMissing: Discogs needs your token.") == "Discogs needs your token."
+    assert plain("Failed: MusicBrainz answered HTTP 503") == "MusicBrainz answered HTTP 503"
+    assert plain("The worker stopped.") == "The worker stopped."

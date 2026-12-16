@@ -15,6 +15,7 @@ import contextlib
 import json
 import logging
 import multiprocessing
+import re
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -41,6 +42,8 @@ KINDS: Mapping[str, str] = {
     # Phase 6: write an album's chosen changes; put an album back from its undo record.
     "apply": "gexis_curator.applying:apply_album",
     "undo": "gexis_curator.applying:undo_album",
+    # Phase 10: a message, through one notifier; a unit outside any job (Scheduler.call).
+    "notify": "gexis_curator.notify:send_unit",
 }
 
 RUNNABLE = ("queued", "running")
@@ -51,6 +54,17 @@ SERVICES = {
     "api.acoustid.org": "AcoustID",
     "coverartarchive.org": "Cover Art Archive",
 }
+
+
+_CLASS = re.compile(r"[A-Z][A-Za-z]*: ")
+
+
+def plain(error: str) -> str:
+    """A unit's failure as the screens show it: without the names of the exceptions it
+    passed through ("Failed: TokenMissing: Discogs needs…"). The log keeps them."""
+    while _CLASS.match(error):
+        error = error.split(": ", 1)[1]
+    return error
 
 
 def service_name(host: str) -> str:
@@ -279,6 +293,9 @@ class Scheduler:
         self.wake = asyncio.Event()
         self.running: dict[str, asyncio.Task[None]] = {}
         self.workers: dict[str, Worker] = {}
+        # Told of each job that finishes (notifications, Phase 10).
+        self.finished: list[Callable[[Scheduler, dict[str, Any]], None]] = []
+        self.calls = asyncio.Lock()
 
     def poke(self) -> None:
         """Look for work now: a job was added or resumed."""
@@ -317,6 +334,11 @@ class Scheduler:
             unit = self.jobs.next_unit(number)
             if unit is None:
                 self.jobs.set_state(number, "finished")
+                for told in self.finished:
+                    try:
+                        told(self, self.jobs.get(number) or job)
+                    except Exception:
+                        log.exception("Job %d: telling of its end failed", number)
                 break
             seq, subject = unit
             hooks = self.hooks.get(job["kind"], Hooks())
@@ -341,6 +363,20 @@ class Scheduler:
                     log.exception("Job %d, unit %d: its result couldn't be kept", number, seq)
                     outcome, detail = "failed", f"Its result couldn't be kept: {error}"
             self.jobs.unit_finished(number, seq, outcome, detail)
+
+    async def call(
+        self, key: str, kind: str, subject: str, params: Mapping[str, Any]
+    ) -> tuple[str, Any, dict[str, int]]:
+        """One unit outside any job, on a worker of its own (`key`), one at a time; the
+        worker stops when it is done. Nothing of it shows on the Jobs page."""
+        async with self.calls:
+            worker = Worker(self.kinds, self.slots)
+            self.workers[key] = worker
+            try:
+                return await worker.run(kind, subject, params)
+            finally:
+                self.workers.pop(key, None)
+                await asyncio.to_thread(worker.stop)
 
     async def stop(self) -> None:
         """Stop with the service. The unit in progress is abandoned, and done again at

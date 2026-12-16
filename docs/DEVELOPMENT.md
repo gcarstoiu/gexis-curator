@@ -48,13 +48,13 @@ Checked in beets 2.15.0's code on 13 December 2026:
 
 | Extension point | First release, built in | Later, from the roadmap |
 | --- | --- | --- |
-| Metadata source | MusicBrainz (M4), AcoustID (M5) | Discogs (S8), Bandcamp (C4) |
+| Metadata source | MusicBrainz (M4), AcoustID (M5); Discogs (S8) from the catalogue | Bandcamp (C4) |
 | Artwork source | Cover Art Archive (M7) | Artist pictures from fanart.tv and TheAudioDB (S7) |
 | Player profile | Gexis Player, Lyrion, Jellyfin, Plex (M15) | Navidrome, Kodi (S9) |
 | Report check | Health report sections (M10) | |
 | Tag enricher | | Classical (S5), genres (S6), ReplayGain (S12), lyrics (C3), mood (C1), tempo and key (C10) |
 | Fix rule | | Bulk rules (S4), broken characters (S11) |
-| Notifier | | Notifications (S13) |
+| Notifier | Notifications (S13) from the catalogue | |
 | Exporter | | Metadata spreadsheet (C8) |
 
 ## Phases to the first release
@@ -223,14 +223,16 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-plugin-contract` · **Covers:** M17
 
-**Acceptance (draft)**
+**Started on 16 December 2026**, code in pull request #25. George chose the plugins that prove it: Discogs (S8) and notifications through Apprise or Gotify inside the curator's container (S13), both in the first release ([0031](decisions/0031-discogs-and-notifications-prove-the-contract.md)).
+
+**Acceptance**
 
 1. `docs/PLUGIN-CONTRACT.md` at version 1, derived from the built-in plugins, with a test that fails when the document and the code differ.
-2. A plugin from a separate repository, installed from the catalogue, adds a metadata source with no change to the service.
-3. A plugin of a different kind, such as a notifier or an analyser in its own container, works the same way.
-4. Then the contract is frozen; later changes make version 2.
+2. Discogs, from a separate repository and installed from the catalogue, adds a metadata source with no change to the service.
+3. The notifier, a plugin of a different kind, from a separate repository and installed from the catalogue, works the same way.
+4. Then the contract is frozen; later changes make version 2. The container form is left out of version 1, as nothing proves it ([0031](decisions/0031-discogs-and-notifications-prove-the-contract.md)).
 
-**Needs George:** which plugins prove it. Useful ones, such as Discogs (S8) and notifications (S13), would bring those outcomes into the first release; sample plugins would not.
+**Needs George:** a Discogs personal access token for the live check.
 
 ### Phase 11 — First release
 

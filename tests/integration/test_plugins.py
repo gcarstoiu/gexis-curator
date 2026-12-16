@@ -74,7 +74,7 @@ async def test_a_plugin_in_the_folder_is_listed_switched_off(client: Client) -> 
     assert listed["refused"] == [
         {
             "folder": "newer-contract",
-            "reason": "Its plugin.json asks for contract 1. This curator knows contract 0.",
+            "reason": "Its plugin.json asks for contract 2. This curator knows contract 1.",
         }
     ]
     plugin = next(p for p in listed["plugins"] if p["id"] == "example")

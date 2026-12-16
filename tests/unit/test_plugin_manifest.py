@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Reading plugin.json against contract version 0 (docs/PLUGIN-CONTRACT.md)."""
+"""Reading plugin.json against contract version 1 (docs/PLUGIN-CONTRACT.md)."""
 
 import json
 from pathlib import Path
@@ -28,7 +28,7 @@ def test_the_example_is_read_whole() -> None:
         "example",
         "Example plugin",
         "python",
-        ("tag_enricher",),
+        ("notifier",),
     )
     assert plugin.hosts == (("example.org", 0.5),)
     assert [(s.key, s.type, s.default, s.scope) for s in plugin.settings] == [
@@ -44,14 +44,19 @@ def test_the_example_is_read_whole() -> None:
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
-        ({"contract": 1}, "asks for contract 1. This curator knows contract 0."),
+        ({"contract": 0}, "asks for contract 0. This curator knows contract 1."),
+        ({"contract": 2}, "asks for contract 2. This curator knows contract 1."),
         ({"contract": True}, "asks for contract True"),
         ({"id": "Bad Id"}, "Its id, 'Bad Id', isn't allowed"),
         ({"name": ""}, "has no name"),
         ({"kinds": []}, "names no kinds"),
-        ({"kinds": ["mind_reader"]}, "doesn't know: mind_reader"),
-        ({"form": "binary"}, "must be python or container"),
-        ({"licence": "AGPL-3.0-only"}, "has to run as its own container"),
+        ({"kinds": ["mind_reader"]}, "doesn't run from a plugin: mind_reader"),
+        ({"kinds": ["artwork_source"]}, "doesn't run from a plugin: artwork_source"),
+        ({"plugins": []}, "has a field this curator doesn't know: plugins"),
+        ({"contacts": "x" * 61}, "at most 60 characters"),
+        ({"form": "binary"}, "must be python, not 'binary'"),
+        ({"form": "container"}, "must be python, not 'container'"),
+        ({"licence": "AGPL-3.0-only"}, "can't run inside the curator"),
         ({"hosts": [{"host": "x.org", "per_second": 0}]}, "per_second above 0"),
         ({"hosts": [{"per_second": 1}]}, "needs a host name"),
         ({"settings": [{"key": "a", "type": "slider", "label": "A"}]}, "has the type 'slider'"),

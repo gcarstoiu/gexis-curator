@@ -21,8 +21,9 @@ A self-hosted service that identifies, tags and organises a music library, so th
 | `src/gexis_curator` | The service |
 | `ui` | The screens, built from the approved design |
 | `Dockerfile` | The image; `tools/preview.sh` starts a branch's preview on R2D2 |
-| [docs/PLUGIN-CONTRACT.md](docs/PLUGIN-CONTRACT.md) | What a plugin declares and may do (version 0, a draft) |
+| [docs/PLUGIN-CONTRACT.md](docs/PLUGIN-CONTRACT.md) | What a plugin declares and may do (version 1, frozen) |
 | [gexis-curator-plugins](https://github.com/gcarstoiu/gexis-curator-plugins) | The plugin catalogue: reviewed listings, their check, the signed index the curator reads, and the authors' guide ([0030](docs/decisions/0030-a-plugin-catalogue.md)) |
+| [gexis-curator-discogs](https://github.com/gcarstoiu/gexis-curator-discogs), [gexis-curator-notify](https://github.com/gcarstoiu/gexis-curator-notify) | The Discogs source (S8) and notifications through Apprise (S13), plugins that prove the contract ([0031](docs/decisions/0031-discogs-and-notifications-prove-the-contract.md)) |
 | [gexis-curator-sample-plugins](https://github.com/gcarstoiu/gexis-curator-sample-plugins) | Sample plugins for authors; the first listing the catalogue was tested with |
 | [docs/findings](docs/findings/README.md) | What measurements and code readings returned, numbered |
 | [docs/research](docs/research/2026-12-13-planning-research.md) | Evidence gathered during planning: tools, limits, estimates |

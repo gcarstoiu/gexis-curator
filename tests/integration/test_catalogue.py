@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -92,7 +93,7 @@ class Release:
             "url": f"PACKAGES/{name}",
             "sha256": hashlib.sha256(archive).hexdigest(),
             "size": len(archive),
-            "contract": 0,
+            "contract": 1,
             "curator": "0.1.0",
             "kinds": ["report_check"],
             "hosts": [],
@@ -235,6 +236,7 @@ async def test_a_signed_catalogue_is_read_and_listed(
         "version": "0.1.0",
         "kinds": ["report_check"],
         "hosts": [],
+        "contacts": "",
         "installed": None,
         "origin": None,
         "update": None,
@@ -398,7 +400,7 @@ async def test_a_package_that_differs_from_its_listing_is_refused(
             "url": base + "/packages/short-tracks-0.1.0.tar.gz",
             "sha256": hashlib.sha256(archive).hexdigest(),
             "size": len(archive),
-            "contract": 0,
+            "contract": 1,
             "curator": "0.1.0",
             "kinds": ["report_check"],
             "hosts": [],
@@ -482,7 +484,7 @@ async def test_versions_this_curator_can_t_run_are_not_offered(
     served, base = release
     served.add_version("0.1.0")
     served.add_version("0.2.0", curator="9.0.0")
-    served.add_version("0.3.0", contract=1)
+    served.add_version("0.3.0", contract=2)
     served.add_version("0.4.0", withdrawn="Broken on some files.")
     fix_urls(served, base)
     served.publish()
@@ -521,3 +523,33 @@ def test_dearmor_gives_what_gpg_gives(tmp_path: Path, keys: dict[str, tuple[str,
     ).stdout
     assert catalogue.dearmor(armoured) == binary
     assert catalogue.dearmor(catalogue.KEY.read_text()) != b""
+
+
+async def test_a_package_larger_than_one_read_is_installed_whole(
+    aiohttp_client: ClientMaker, config_dir: Path, release: tuple[Release, str]
+) -> None:
+    """A body arrives in pieces: a package of 2 MB must be read to its end, not to the
+    first piece (the notifier's package was refused so, 16 December 2026)."""
+    served, base = release
+    folder = plugin_folder(served.root, "0.1.0")
+    (folder / "data.bin").write_bytes(os.urandom(2 * 1024 * 1024))
+    archive = packages.pack(folder)
+    served.files["short-tracks-0.1.0.tar.gz"] = archive
+    served.versions.append(
+        {
+            "version": "0.1.0",
+            "url": base + "/packages/short-tracks-0.1.0.tar.gz",
+            "sha256": hashlib.sha256(archive).hexdigest(),
+            "size": len(archive),
+            "contract": 1,
+            "curator": "0.1.0",
+            "kinds": ["report_check"],
+            "hosts": [],
+        }
+    )
+    served.publish()
+    client = await start(aiohttp_client, config_dir, base)
+    await read(client)
+    response = await client.post("/api/catalogue/install", json={"id": "short-tracks"})
+    assert response.status == 200, await response.text()
+    assert (config_dir / "plugins" / "short-tracks" / "data.bin").stat().st_size == 2 * 1024 * 1024

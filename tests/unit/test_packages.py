@@ -133,7 +133,7 @@ def test_container_plugins_are_not_installed_from_a_package() -> None:
     manifest = json.loads(MANIFEST)
     manifest.update(form="container", entry="http://moods:8080")
     archive = tar_of([file("plugin.json", json.dumps(manifest).encode())])
-    with pytest.raises(Refused, match="python form"):
+    with pytest.raises(Refused, match="must be python, not 'container'"):
         packages.check(archive)
 
 

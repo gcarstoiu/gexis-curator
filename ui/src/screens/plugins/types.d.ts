@@ -23,6 +23,8 @@ export type Plugin = {
   kinds: string[];
   form: string;
   hosts: { host: string; per_second: number }[];
+  // Who else it contacts, when its settings say (Phase 10), such as "the services you set".
+  contacts: string;
   enabled: boolean;
   builtin: boolean;
   settings: Row[];
@@ -31,6 +33,8 @@ export type Plugin = {
   update: string | null;
   withdrawn: string | null;
   blocked: string | null;
+  // A notifier's last message: when, and whether it was sent or why not.
+  last: { at: string; ok: boolean; error: string | null } | null;
 };
 
 // A plugin the catalogue offers, as GET /api/catalogue lists it (src/gexis_curator/catalogue.py).
@@ -44,6 +48,7 @@ export type Listing = {
   version: string;
   kinds: string[];
   hosts: { host: string; per_second: number }[];
+  contacts: string;
   installed: string | null;
   origin: 'catalogue' | 'hand' | null;
   update: string | null;

@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -32,7 +32,7 @@ from aiohttp import web
 from . import profiles
 from .body import read_json
 from .checks import describe
-from .jobs import SCHEDULER_KEY, Hooks, Jobs
+from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
 from .library import Libraries
 from .matching import FIELDS
@@ -66,10 +66,20 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def release_id(text: str) -> str | None:
-    """A MusicBrainz release ID from a pasted link or the ID itself."""
-    found = _RELEASE.search(text.strip().lower())
-    return found.group(1) if found else None
+_LINK = re.compile(r"https?://\S{1,300}")
+
+
+def release_id(text: str, candidates: Sequence[Mapping[str, Any]] = ()) -> str | None:
+    """The release to look up: a MusicBrainz release ID, from its link or alone; one of
+    the album's candidates, from whichever source; or another source's link, which the
+    worker hands to every switched-on source (Phase 10). None if it is none of these."""
+    text = text.strip()
+    found = _RELEASE.search(text.lower())
+    if found:
+        return found.group(1)
+    if any(c.get("release") == text for c in candidates):
+        return text
+    return text if _LINK.fullmatch(text) else None
 
 
 class Proposals:
@@ -300,6 +310,8 @@ class MatchService:
             "acoustid": {"app": self.keys.app_key, "user": user_key}
             if "acoustid" in on and user_key and self.keys.app_key
             else None,
+            # Switched-on sources from plugin folders, asked after MusicBrainz (Phase 10).
+            "sources": [s for s in self.plugins.running("metadata_source") if not s["builtin"]],
         }
 
     def matchable(self, library: dict[str, Any]) -> list[str]:
@@ -331,7 +343,7 @@ def match_hooks(service: MatchService) -> Hooks:
         library = job["params"]["library"]
         if outcome != "done":
             service.proposals.keep(
-                library, folder, "failed", [], None, {"error": str(detail)}, job["id"]
+                library, folder, "failed", [], None, {"error": plain(str(detail))}, job["id"]
             )
             return detail
         state = _state(detail)
@@ -386,7 +398,7 @@ def pick_hooks(service: MatchService) -> Hooks:
 MATCH_KEY = web.AppKey("matching", MatchService)
 
 
-CANDIDATE = ("release", "title", "artist", "year", "distance", "acoustid")
+CANDIDATE = ("release", "source", "title", "artist", "year", "distance", "acoustid")
 
 
 def _brief(candidates: list[Any], chosen: Any) -> dict[str, Any]:
@@ -397,9 +409,14 @@ def _brief(candidates: list[Any], chosen: Any) -> dict[str, Any]:
         None,
     )
     return {
-        "top": {k: top[k] for k in CANDIDATE} if top else None,
+        # Candidates matched before Phase 10 have no source: they are MusicBrainz's.
+        "top": {k: top.get(k, "MusicBrainz" if k == "source" else None) for k in CANDIDATE}
+        if top
+        else None,
         "release": chosen["release"] if chosen else None,
-        "chosen": {k: picked[k] for k in CANDIDATE} if picked else None,
+        "chosen": {k: picked.get(k, "MusicBrainz" if k == "source" else None) for k in CANDIDATE}
+        if picked
+        else None,
         "changed_files": sum(1 for f in chosen["changes"] if f["tags"] or f["path"])
         if chosen
         else 0,
@@ -499,7 +516,7 @@ async def pick_candidate(request: web.Request) -> web.Response:
     if found is None:
         return web.json_response({"error": "not found"}, status=404)
     body = await read_json(request, {"release": str})
-    release = release_id(body["release"])
+    release = release_id(body["release"], found["candidates"])
     if release is None:
         return web.json_response({"error": "link"}, status=422)
     if found["state"] == "working":

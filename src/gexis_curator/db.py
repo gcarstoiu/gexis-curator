@@ -187,6 +187,16 @@ SCHEMA: list[list[str]] = [
             removed TEXT
         )""",
     ],
+    # 14: Phase 10, notifications. Each notifier's last result: when, and whether it was
+    # sent, or why not.
+    [
+        """CREATE TABLE notify_results (
+            plugin TEXT PRIMARY KEY,
+            at TEXT NOT NULL,
+            ok INTEGER NOT NULL,
+            error TEXT
+        )""",
+    ],
 ]
 
 

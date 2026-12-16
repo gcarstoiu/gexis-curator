@@ -9,7 +9,7 @@ curator accepts, and what is installed is what was read.
 A package holds `plugin.json` at its top and the plugin's other files beside it:
 regular files and folders only, nothing named twice, no links, devices or compiled
 code, within the sizes below. Its manifest must pass the curator's own check
-(plugins.read_manifest) and be of the python form.
+(plugins.read_manifest), which in contract 1 means the python form.
 """
 
 from __future__ import annotations
@@ -127,8 +127,6 @@ def unpack(archive: bytes, into: Path) -> Checked:
             except (tarfile.TarError, OSError, EOFError) as error:
                 raise Refused(f"The package can't be unpacked ({error}).") from None
         plugin = read_manifest(into)
-        if plugin.form != "python":
-            raise Refused("Only plugins of the python form are installed from a package.")
         return Checked(
             plugin=plugin,
             files=sum(1 for _, m in members if m.isfile()),
