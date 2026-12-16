@@ -20,6 +20,7 @@ from mediafile import ImageType, MediaFile, UnreadableFileError
 from .library import AUDIO
 from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, MatchService
+from .tags import EDIT_ALBUM, EDIT_TRACK, read_album
 
 # A search lists at most this many albums found by a track title or file name.
 FOUND = 500
@@ -151,6 +152,23 @@ async def show_album(request: web.Request) -> web.Response:
     )
 
 
+async def album_tags(request: web.Request) -> web.Response:
+    """Every tag of an album's files, read from the files now (Phase 14, decision 0042), and
+    which fields can be edited for the album and for each track."""
+    service, library = _service(request)
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    folder = request.query.get("folder", "")
+    album = service.libraries.album(library["id"], folder)
+    if album is None:
+        return web.json_response({"error": "not found"}, status=404)
+    names = [f["name"] for f in album["files"]]
+    files = await asyncio.to_thread(read_album, Path(library["folder"]) / folder, names)
+    return web.json_response(
+        {"files": files, "editable": {"album": list(EDIT_ALBUM), "track": list(EDIT_TRACK)}}
+    )
+
+
 def _embedded(folder: Path) -> tuple[bytes, str] | None:
     """The front cover embedded in the album's first file that has one."""
     for name in sorted(os.listdir(folder)):
@@ -252,3 +270,4 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get(r"/api/libraries/{id:\d+}/albums/search", search_albums)
     app.router.add_get(r"/api/libraries/{id:\d+}/album", show_album)
     app.router.add_get(r"/api/libraries/{id:\d+}/album/cover", album_cover)
+    app.router.add_get(r"/api/libraries/{id:\d+}/album/tags", album_tags)

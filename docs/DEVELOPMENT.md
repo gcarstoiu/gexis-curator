@@ -270,7 +270,7 @@ Nothing is written to files in this phase.
 
 **Started on 16 December 2026**, when George chose option A of three drawn on the canvas (version 98).
 
-**Built on 16 December 2026** in pull request #55, checked in a browser at desktop and phone widths on a generated library.
+**Built on 16 December 2026** in pull request #55, checked in a browser at desktop and phone widths on a generated library. Complete once George has seen it in release candidate 6.
 
 **Acceptance (draft)**
 
@@ -286,6 +286,8 @@ Nothing is written to files in this phase.
 ### Phase 14 — Every tag shown and editable
 
 **ID:** `ph-every-tag` · **Covers:** S3, widened ([0042](decisions/0042-home-every-tag-and-sound.md))
+
+**Drawn on 16 December 2026** (canvas version 100) and **built the same day** in pull request #56, checked in tests with the real workers and in a browser at desktop and phone widths.
 
 **Acceptance (draft)**
 
@@ -353,7 +355,29 @@ Nothing is written to files in this phase.
 
 ## After the first release
 
-Not numbered until George orders them. The candidates from ROADMAP.md: inbox folders (S1), duplicates (S2), bulk rules (S4), classical browsing (S5), genres (S6), Discogs (S8), more player profiles (S9), the local MusicBrainz mirror (S10), broken characters (S11), ReplayGain (S12) and notifications (S13). Nine of the thirteen Should outcomes fit an extension point in the table above; S3, S7, S8, S10 and S13 have since moved into the first release, with C1, C2 and C10.
+George ordered the first of them on 16 December 2026 ([0043](decisions/0043-after-the-first-release-s6-c3-c7.md)). Each starts with research, its UI drawn on the canvas first, and reuses what is built where it can.
+
+### Phase 19 — Consistent genres
+
+**ID:** `ph-genres` · **Covers:** S6
+
+**Acceptance (draft, settled when the phase starts):** genres from MusicBrainz and Last.fm, limited to an allowed list and merged into canonical names, written through the preview with an undo record.
+
+### Phase 20 — Lyrics
+
+**ID:** `ph-lyrics` · **Covers:** C3
+
+**Acceptance (draft, settled when the phase starts):** plain and synced lyrics from LRCLIB, saved for the players that show them, through the preview with an undo record. Starts from Gexis Player's research on LRCLIB (its Finding 030 and decision 0040).
+
+### Phase 21 — Offline Discogs
+
+**ID:** `ph-offline-discogs` · **Covers:** C7
+
+**Acceptance (draft, settled when the phase starts):** a local copy of Discogs' monthly data dumps, so Discogs matching isn't held to its per-minute limit. Builds on the Discogs plugin ([0031](decisions/0031-discogs-and-notifications-prove-the-contract.md)).
+
+### Not numbered yet
+
+Not numbered until George orders them. The candidates from ROADMAP.md: inbox folders (S1), duplicates (S2), bulk rules (S4), classical browsing (S5), Discogs (S8), more player profiles (S9), the local MusicBrainz mirror (S10), broken characters (S11), ReplayGain (S12) and notifications (S13). Nine of the thirteen Should outcomes fit an extension point in the table above; S3, S7, S8, S10 and S13 have since moved into the first release, with C1, C2 and C10.
 
 ## Test tiers
 
