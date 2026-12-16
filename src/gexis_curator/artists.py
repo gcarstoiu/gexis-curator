@@ -95,9 +95,17 @@ def _text(value: Any, longest: int = 300) -> str:
     return " ".join(out.split())[:longest]
 
 
+# Pictures are fetched only from the three services' own image hosts, whatever an answer
+# points at.
+IMAGE_HOSTS = ("fanart.tv", "theaudiodb.com", "wikimedia.org")
+
+
 def _stage(session: Any, url: str, staging: Path) -> dict[str, Any] | None:
     """Download a JPEG into the staging folder, named by its checksum; None if it isn't
-    one, or is too large."""
+    one, is too large, or isn't on one of the services' image hosts."""
+    host = url.split("/")[2].lower() if url.startswith("https://") else ""
+    if not any(host == h or host.endswith("." + h) for h in IMAGE_HOSTS):
+        return None
     response = _get(session, url, stream=True)
     if response.status_code != 200:
         return None

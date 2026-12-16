@@ -440,7 +440,8 @@ async def test_with_the_cover_art_archive_off_no_cover_is_fetched(
     assert (await client.post("/api/plugins/caa/switch", json={"on": False})).status == 200
     library = client.app[MATCH_KEY].libraries.get(1)
     assert library is not None
-    assert client.app[MATCH_KEY].params(library, "Mixed")["covers"] is False
+    # A cover is still wanted, but the Cover Art Archive leaves the order (Phase 15).
+    assert client.app[MATCH_KEY].params(library, "Mixed")["cover_order"] == []
     job = (await (await client.post("/api/libraries/1/apply", json={})).json())["job"]["id"]
     await idle(client)
     [unit] = await results(client, job)

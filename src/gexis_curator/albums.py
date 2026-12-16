@@ -210,7 +210,7 @@ async def album_cover(request: web.Request) -> web.StreamResponse:
 # The Cover Art Archive's thumbnails come from its own hosts and the Internet Archive's;
 # none other is fetched for a proposal's cover (George, 16 December 2026: the preview
 # showed no covers, and the page may load images from the curator only).
-COVER_HOSTS = ("coverartarchive.org", "archive.org")
+COVER_HOSTS = ("coverartarchive.org", "archive.org", "assets.fanart.tv", "theaudiodb.com")
 THUMBNAIL = 8 * 1024 * 1024
 # Thumbnails kept in memory, so opening an album again asks nothing more.
 KEPT = 64

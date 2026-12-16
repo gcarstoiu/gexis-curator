@@ -255,6 +255,62 @@ def identify(path: Path, app_key: str, user_key: str, url: str = LOOKUP) -> list
     return [r["id"] for r in best.get("recordings") or [] if r.get("id")]
 
 
+# Album covers from fanart.tv and TheAudioDB, by MusicBrainz release group (Phase 15, 0044).
+FANART_ALBUMS = "https://webservice.fanart.tv/v3/music/albums/{}"
+AUDIODB_ALBUM = "https://www.theaudiodb.com/api/v2/json/lookup/album_mb/{}"
+
+
+def _cover_elsewhere(source: str, group: str, keys: Mapping[str, Any]) -> dict[str, str] | None:
+    """fanart.tv's best-liked cover or TheAudioDB's, for a release group; None when it has
+    none or couldn't be asked (the next source in the order is tried)."""
+    try:
+        if source == "fanart":
+            response = _session().get(
+                FANART_ALBUMS.format(group), timeout=30, headers={"api-key": keys["fanart"]}
+            )
+            if response.status_code != 200:
+                return None
+            album = ((response.json() or {}).get("albums") or {}).get(group) or {}
+            covers = sorted(album.get("albumcover") or [], key=lambda c: -int(c.get("likes") or 0))
+            url = str(covers[0].get("url", "")) if covers else ""
+        else:
+            response = _session().get(
+                AUDIODB_ALBUM.format(group), timeout=30, headers={"X-API-KEY": keys["theaudiodb"]}
+            )
+            if response.status_code != 200:
+                return None
+            found = (response.json() or {}).get("lookup") or []
+            url = (
+                str(found[0].get("strAlbumThumb") or "")
+                if found and isinstance(found[0], dict)
+                else ""
+            )
+    except ValueError, OSError, AttributeError, TypeError:
+        return None
+    return {"source": source, "url": url, "thumbnail": url} if url.startswith("https://") else None
+
+
+def choose_cover(candidate: Mapping[str, Any], params: Mapping[str, Any]) -> dict[str, str] | None:
+    """The album's cover from the first source in the user's order that has one (0044): the
+    Cover Art Archive for a MusicBrainz release, fanart.tv and TheAudioDB by its release
+    group, each only with its key."""
+    keys = params.get("keys") or {}
+    for source in params.get("cover_order") or ["caa"]:
+        if source == "caa" and candidate["source"] == MUSICBRAINZ:
+            found = front_cover(candidate["release"])
+            if found:
+                return {"source": "caa", **found}
+        elif (
+            source in ("fanart", "theaudiodb")
+            and keys.get(source)
+            and candidate.get("release_group")
+        ):
+            found = _cover_elsewhere(source, str(candidate["release_group"]), keys)
+            if found:
+                return found
+    return None
+
+
 def front_cover(release: str, url: str = COVERS) -> dict[str, str] | None:
     """The Cover Art Archive's front cover for a release, if it has one."""
     response = _session().get(
@@ -491,9 +547,8 @@ def _proposal(
     match: Any, recordings: Mapping[str, list[str]], params: Mapping[str, Any], subject: str
 ) -> dict[str, Any]:
     candidate = describe(match, recordings)
-    # The Cover Art Archive has covers for MusicBrainz releases only.
-    wanted = params.get("covers") and candidate["source"] == MUSICBRAINZ
-    cover = front_cover(candidate["release"]) if wanted else None
+    # Only for an album whose files don't all carry a cover; from the order of sources.
+    cover = choose_cover(candidate, params) if params.get("covers") else None
     return {
         "release": candidate["release"],
         "changes": changes(
