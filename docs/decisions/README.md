@@ -39,6 +39,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0031](0031-discogs-and-notifications-prove-the-contract.md) | 2026-12-16 | Discogs and notifications (Apprise or Gotify, inside the curator's container) prove the plugin contract, in the first release |
 | [0032](0032-local-musicbrainz-mirror-now.md) | 2026-12-16 | A local MusicBrainz mirror before the first release (reverses 0008) |
 | [0033](0033-no-password-at-home.md) | 2026-12-16 | A setting to stop asking for the password at home (amends 0019; details Claude's calls for review) |
+| [0034](0034-first-start-opens-without-a-check.md) | 2026-12-16 | First start opens the curator without starting anything; the first check is offered beside it |
 
 ## Technical log (Claude)
 

@@ -144,7 +144,7 @@
       <span class="cq-li__meta">{kinds} · {plugin.builtin ? 'built in' : `${plugin.version} · ${plugin.licence} · ${plugin.origin === 'catalogue' ? 'from the catalogue' : 'added by hand'}`}</span>
       <span class="cq-hint">{hosts}</span>
     </div>
-    <div class="cq-card" style="gap: 0; padding: 0; border: 0; background: transparent;">
+    <div class="cq-card" style="gap: 8px; padding: 0; border: 0; background: transparent;">
       <SettingRow
         type="toggle"
         label={'Use ' + plugin.name}

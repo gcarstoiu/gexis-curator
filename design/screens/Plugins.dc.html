@@ -83,7 +83,7 @@
           <span class="cq-li__meta">{{ ps.meta }}</span>
           <span class="cq-hint">{{ ps.hosts }}</span>
         </div>
-        <div class="cq-card" style="gap: 0; padding: 0; border: 0; background: transparent;">
+        <div class="cq-card" style="gap: 8px; padding: 0; border: 0; background: transparent;">
           <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="toggle" label="{{ ps.useLabel }}" value="{{ ps.on }}" note="{{ ps.useNote }}" marks="N" on-change="{{ ps.flip }}"></x-import>
           <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Its settings" accent="var(--group-enrich)"></x-import>
           <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="Personal access token" value="{{ ps.tokenValue }}" note="Kept on this server and never shown in full." marks="N" on-tap="{{ ps.editToken }}"></x-import>

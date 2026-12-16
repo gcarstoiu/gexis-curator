@@ -82,7 +82,7 @@
   {#if tab === 'matching'}
     <!-- The values in use (decision 0007, docs/SETTINGS.md); changing them waits for the
          settings sheets, which aren't drawn yet. -->
-    <div class="cq-card" style="gap: 0;">
+    <div class="cq-card" style="gap: 8px;">
       <SettingRow type="group" label="Matching" accent="var(--group-display)" />
       <SettingRow type="number" label="Sure enough below distance" value="0.04" note="Decision 0007. A match within it also needs AcoustID to agree on every file it knows (Finding 004)." marks="R" />
       <SettingRow type="readonly" label="Matches that are sure enough" value="Wait in the preview" note="Chosen without asking, written only when applied (decision 0021)." marks="R" />
@@ -95,7 +95,7 @@
   {/if}
 
   {#if tab === 'keys'}
-    <div class="cq-card" style="gap: 0;">
+    <div class="cq-card" style="gap: 8px;">
       <SettingRow type="group" label="Services and keys" accent="var(--group-device)" />
       <SettingRow
         type="text"
@@ -137,7 +137,7 @@
   {/if}
 
   {#if tab === 'undo'}
-    <div class="cq-card" style="gap: 0;">
+    <div class="cq-card" style="gap: 8px;">
       <SettingRow type="group" label="Undo" accent="var(--group-handoff)" />
       <SettingRow type="readonly" label="Keep undo records" value="Until cleared" marks="R" />
       <SettingRow type="readonly" label="Space used" value={undo.loaded ? `${size(undo.bytes)} · ${undo.albums} ${undo.albums === 1 ? 'album' : 'albums'}` : '…'} note="What each file had around its audio, and each distinct cover once." marks="N" />
@@ -146,7 +146,7 @@
   {/if}
 
   {#if tab === 'account'}
-    <div class="cq-card" style="gap: 0;">
+    <div class="cq-card" style="gap: 8px;">
       <SettingRow type="group" label="Access" accent="var(--group-system)" />
       <SettingRow type="action" label="Change the password" marks="R" onTap={() => (passwordSheet = true)} />
       <SettingRow

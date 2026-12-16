@@ -9,7 +9,9 @@
   import { session } from '../lib/session.svelte.js';
   import { DECLINED, EXPIRED, UNKNOWN, linker, saveKey } from '../lib/acoustid.svelte.js';
 
-  /** @type {{ mode?: 'first' | 'login', from?: number, done?: (fromFirst: boolean) => void }} */
+  /** First start ends with 'open' (the library added, nothing read) or 'check' (its first
+      check started too); a log in ends with 'login'.
+      @type {{ mode?: 'first' | 'login', from?: number, done?: (how: 'open' | 'check' | 'login') => void }} */
   let { mode = 'first', from = 0, done } = $props();
 
   // A browser that set the password but has no library yet carries on at the library step.
@@ -85,7 +87,7 @@
       loginPw = '';
       loginFault = '';
       session.state = 'in';
-      done?.(false);
+      done?.('login');
     } else if (status === 429) {
       loginFault = '';
       countDown(data.seconds ?? 30);
@@ -162,19 +164,22 @@
   });
   const libraryReady = $derived(foldersRead && FOLDERS.length > 0 && (!isCopy || destI >= 0));
 
-  /** Add the library and start its first check (Phase 4). */
-  async function startFirstCheck() {
+  /** Add the library, and with `check` start its first check (Phase 4). By default
+      nothing is read: the curator opens to look around (George, 16 December 2026). */
+  async function finish(/** @type {boolean} */ check) {
+    if (busy) return;
     busy = true;
     const body = { folder: folderPath, mode: modeId, copy_to: isCopy ? destPath : null, players };
     const { status, data } = await api('/api/libraries', body);
     if (status !== 201) {
       busy = false;
       libraryFault = 'The library couldn’t be added. Go back to the library step and check its folder.';
-      return false;
+      return;
     }
-    await api(`/api/libraries/${data.library.id}/scan`, {});
+    if (check) await api(`/api/libraries/${data.library.id}/scan`, {});
     busy = false;
-    return true;
+    done?.(check ? 'check' : 'open');
+    step = 0;
   }
 
   async function next() {
@@ -188,13 +193,7 @@
       if (!result.shown) return;
       pastedEnd = result.shown.end ?? '';
     }
-    if (step === 3) {
-      if (!(await startFirstCheck())) return;
-      done?.(true);
-      step = 0;
-    } else {
-      step = step + 1;
-    }
+    if (step < 3) step = step + 1;
   }
 </script>
 
@@ -374,14 +373,15 @@
 
       {#if cur === 'check'}
         <div class="cq-stack" style="gap: 14px;">
-          <h1 class="cq-h1">A first look, changing nothing</h1>
-          <p class="cq-sub" style="margin: 0;">It reads every file and reports what it finds: missing tags, missing covers, albums split across folders. Nothing is written until you have seen a preview.</p>
+          <h1 class="cq-h1">Ready to look around</h1>
+          <p class="cq-sub" style="margin: 0;">Nothing has been read or changed yet. Open the curator to look around first, or check the library now.</p>
           <div class="cq-list">
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Library</span><span class="cq-path cq-after">{sumFolder}</span></div></div>
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Mode</span><span class="cq-li__title">{sumMode}</span></div></div>
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Players</span><span class="cq-li__title">{sumPlayer}</span></div></div>
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Fingerprints</span><span class="cq-li__title">{sumKey}</span></div></div>
           </div>
+          <p class="cq-hint" style="margin: 0;">Checking the library only reads: each file’s tags, covers and folder, for the health report. It changes nothing. Nothing is ever written until you have seen a preview and applied it. You can check it later from Home.</p>
           {#if libraryFault}<p class="cq-fielderr" role="alert">{libraryFault}</p>{/if}
         </div>
       {/if}
@@ -389,7 +389,14 @@
       <div class="cq-actions" style="justify-content: space-between;">
         {#if step > from}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (step = Math.max(from, step - 1))}>Back</button>{/if}
         <span></span>
-        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || holdNext || (cur === 'lib' && !libraryReady)} onclick={next}>{step === 3 ? 'Start the first check' : cur === 'key' && key === 'paste' && paste === 'checking' ? 'Checking with AcoustID…' : 'Continue'}</button>
+        {#if step === 3}
+          <div class="cq-row" style="gap: 10px; flex-wrap: wrap; justify-content: flex-end;">
+            <button type="button" class="cq-btn cq-btn--quiet" disabled={busy} onclick={() => finish(true)}>Check the library now</button>
+            <button type="button" class="cq-btn cq-btn--primary" disabled={busy} onclick={() => finish(false)}>Open the curator</button>
+          </div>
+        {:else}
+          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || holdNext || (cur === 'lib' && !libraryReady)} onclick={next}>{cur === 'key' && key === 'paste' && paste === 'checking' ? 'Checking with AcoustID…' : 'Continue'}</button>
+        {/if}
       </div>
     </div>
   {/if}

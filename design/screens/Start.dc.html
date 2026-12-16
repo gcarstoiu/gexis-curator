@@ -134,20 +134,27 @@
 
       <sc-if value="{{ at.check }}" hint-placeholder-val="{{ false }}">
         <div class="cq-stack" style="gap: 14px;">
-          <h1 class="cq-h1">A first look, changing nothing</h1>
-          <p class="cq-sub" style="margin: 0;">It reads every file and reports what it finds: missing tags, missing covers, albums split across folders. Nothing is written until you have seen a preview.</p>
+          <h1 class="cq-h1">Ready to look around</h1>
+          <p class="cq-sub" style="margin: 0;">Nothing has been read or changed yet. Open the curator to look around first, or check the library now.</p>
           <div class="cq-list">
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Library</span><span class="cq-path cq-after">{{ sumFolder }}</span></div></div>
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Mode</span><span class="cq-li__title">{{ sumMode }}</span></div></div>
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Players</span><span class="cq-li__title">{{ sumPlayer }}</span></div></div>
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Fingerprints</span><span class="cq-li__title">{{ sumKey }}</span></div></div>
           </div>
+          <p class="cq-hint" style="margin: 0;">Checking the library only reads: each file’s tags, covers and folder, for the health report. It changes nothing. Nothing is ever written until you have seen a preview and applied it. You can check it later from Home.</p>
         </div>
       </sc-if>
 
       <div class="cq-actions" style="justify-content: space-between;">
         <sc-if value="{{ canBack }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ back }}">Back</button></sc-if>
         <span></span>
+        <sc-if value="{{ atLast }}" hint-placeholder-val="{{ false }}">
+          <div class="cq-row" style="gap: 10px; flex-wrap: wrap; justify-content: flex-end;">
+            <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ checkNow }}">Check the library now</button>
+            <button type="button" class="cq-btn cq-btn--primary" onClick="{{ openApp }}">Open the curator</button>
+          </div>
+        </sc-if>
         <sc-if value="{{ canNext }}" hint-placeholder-val="{{ true }}"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ next }}">{{ nextLabel }}</button></sc-if>
         <sc-if value="{{ holdNext }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--primary" disabled>{{ nextLabel }}</button></sc-if>
       </div>
@@ -160,7 +167,7 @@
 // app's mock-up strip.
 const FIRST_FAULTS = { short: 'At least 15 characters. This one has 9.', common: 'This password has turned up in a data breach, so it’s easy to guess. Choose another one.' };
 const LOGIN_FAULTS = { wrong: 'That password isn’t right.', wait: 'Too many wrong passwords. Try again in 30 seconds.' };
-const STEPS = [['pw', 'Password'], ['lib', 'Library'], ['key', 'AcoustID'], ['check', 'First check']];
+const STEPS = [['pw', 'Password'], ['lib', 'Library'], ['key', 'AcoustID'], ['check', 'Ready']];
 const FOLDERS = [['/music', 'Mounted with write access · 9.5 GB'], ['/downloads', 'Mounted with write access · 2.1 GB'], ['/music-clean', 'Mounted with write access · empty']];
 const MODES = [['inplace', 'Clean in place', 'Changes the files themselves, after a preview. The undo record keeps what they had.'], ['copy', 'Build a clean copy', 'Leaves the originals untouched and writes a tidied copy into another folder. Needs room for both.']];
 const PLAYERS = ['Gexis Player', 'Lyrion', 'Jellyfin', 'Plex'];
@@ -218,7 +225,10 @@ class Component extends DCLogic {
       sumKey: st.key === 'skip' ? 'Off until a key is added' : (st.key === 'paste' ? 'Your pasted key · •••• 8c1d' : 'Connected through acoustid.org'),
       canBack: st.step > 0, back: () => this.setState({ step: Math.max(0, st.step - 1) }),
       nextLabel: st.step === 3 ? 'Start the first check' : (cur === 'key' && st.key === 'paste' && st.paste === 'checking' ? 'Checking with AcoustID…' : 'Continue'),
-      canNext: !holdNext, holdNext,
+      canNext: !holdNext && st.step !== 3, holdNext, atLast: st.step === 3,
+      // First start's end (George, 16 December 2026): the curator opens without reading
+      // anything; checking the library is offered, never the main action.
+      openApp: () => { done('open'); this.setState({ step: 0 }); }, checkNow: () => { done(true); this.setState({ step: 0 }); },
       next: () => { if (cur === 'key' && st.key === 'paste' && st.paste !== 'ok') { this.setState({ paste: 'checking' }); return; } if (st.step === 3) { done(true); this.setState({ step: 0 }); } else { this.setState({ step: st.step + 1 }); } },
       login: () => done(false), keyTitle
     };
