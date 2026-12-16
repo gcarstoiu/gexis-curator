@@ -207,7 +207,7 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-plugin-catalogue` · **Covers:** M18
 
-**Started on 16 December 2026.** George asked for its three decisions to be taken as Claude's calls under 0029, for his review at the phase's end: [0030](decisions/0030-a-plugin-catalogue.md) records them and the catalogue's shape.
+**Complete on 16 December 2026** (pull request #24). George asked for its three decisions to be taken as Claude's calls under 0029, for his review at the phase's end: [0030](decisions/0030-a-plugin-catalogue.md) records them and the catalogue's shape. Criterion 1: [gexis-curator-plugins](https://github.com/gcarstoiu/gexis-curator-plugins), its first listing taken through pull requests #1 to #4. Criterion 2: the Plugins page lists, installs, updates and removes, checked in a browser against the real catalogue. Criterion 3: a changed byte and an older serial were each refused, and the page said why.
 
 **Decisions come before anything is built**, as in Gexis Player's catalogue phase ([its ADR-0168](https://github.com/gcarstoiu/gexis-player/blob/main/docs/decisions/0168-a-plugin-catalogue.md)): the catalogue's format and how it is signed; what a plugin needs to be listed, and who reviews it; how the service lists, installs, updates and removes plugins; and whether plugins in container form are installed from the interface or by the user.
 

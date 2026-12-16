@@ -91,7 +91,7 @@
   function note(p) {
     if (p.builtin) return p.enabled ? [NOTES[p.id] ?? '', ''] : [`Switched off. ${OFF[p.id] ?? ''}`, 'cq-warn'];
     if (p.blocked) return [`Blocked by the catalogue and switched off: ${p.blocked}`, 'cq-warn'];
-    if (p.withdrawn) return [`Withdrawn from the catalogue: ${p.withdrawn} It keeps working until you remove it.`, 'cq-warn'];
+    if (p.withdrawn) return [`Withdrawn from the catalogue: ${p.withdrawn} ${p.enabled ? 'It keeps working until you remove it.' : 'Switched off.'}`, 'cq-warn'];
     return p.enabled ? [contacts(p.hosts), ''] : ['Switched off. Check its settings, then switch it on.', 'cq-warn'];
   }
 
