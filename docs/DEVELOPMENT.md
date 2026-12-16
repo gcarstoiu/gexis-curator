@@ -223,7 +223,7 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-plugin-contract` · **Covers:** M17
 
-**Started on 16 December 2026**, code in pull request #25. George chose the plugins that prove it: Discogs (S8) and notifications through Apprise or Gotify inside the curator's container (S13), both in the first release ([0031](decisions/0031-discogs-and-notifications-prove-the-contract.md)).
+**Complete on 16 December 2026** (code in pull request #25; catalogue listings gexis-curator-plugins #6 and #7, serial 5). Criterion 1: [PLUGIN-CONTRACT.md](PLUGIN-CONTRACT.md) at version 1 and `tests/unit/test_contract_doc.py`. Criterion 2: Discogs, installed from the published catalogue, gave real candidates: a pick by a pasted Discogs link (11 tracks, distance 0.149), and a Discogs candidate joining MusicBrainz's for an album MusicBrainz wasn't sure of. Criterion 3: Notifications, installed from it, sent a test message to a local Gotify server. Criterion 4: version 1 is frozen. George chose the plugins that prove it: Discogs (S8) and notifications through Apprise or Gotify inside the curator's container (S13), both in the first release ([0031](decisions/0031-discogs-and-notifications-prove-the-contract.md)).
 
 **Acceptance**
 
