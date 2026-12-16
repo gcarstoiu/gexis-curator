@@ -15,8 +15,10 @@
   import AlbumDetail from './review/AlbumDetail.svelte';
 
   // Albums matching left for the user (Phase 5): their ranked candidates and why.
+  // A phone or tablet shows one pane at a time, starting with the list (George, 16 December
+  // 2026); a desktop shows both side by side either way.
   /** @type {{ startView?: 'detail' | 'list' }} */
-  let { startView = 'detail' } = $props();
+  let { startView = 'list' } = $props();
 
   const THRESHOLD = 0.04;
   const WAITING = ['review', 'working', 'failed'];
