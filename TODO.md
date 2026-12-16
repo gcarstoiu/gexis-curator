@@ -26,7 +26,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Read the Phase 3 to 9 reports and confirm or reverse the calls Claude made in George's place ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)); they are listed in HANDOFF.md, and Phase 9's three in [0030](docs/decisions/0030-a-plugin-catalogue.md).
 - [x] Merge gexis-curator-plugins pull request #5 as admin: merged 16 December 2026.
 - [x] Make a Discogs personal access token and save it on R2D2: done 16 December 2026.
-- [ ] Finish the local MusicBrainz mirror's import and search indexes, and give Claude its address (Phase 11).
+- [x] Finish the local MusicBrainz mirror's import and search indexes, and give Claude its address (Phase 11): 16 December 2026; the address stays outside the repository.
+- [ ] Keep the mirror's search indexes current: replication updates its database but not its search indexes (musicbrainz-docker's README: rebuild them regularly, or set up live indexing). Claude can walk through it.
 - [ ] Keep the curator's catalogue key off R2D2: its master and revocation certificate are in `~/projects/gexis-curator-catalogue-key-for-george` (see its README.txt); once they are kept elsewhere, that folder is deleted.
 - [ ] Merge listings in [gexis-curator-plugins](https://github.com/gcarstoiu/gexis-curator-plugins) once Claude's review note is on them ([0030](docs/decisions/0030-a-plugin-catalogue.md)); none from other authors yet.
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).
