@@ -11,6 +11,7 @@
   import KeySheet from './settings/KeySheet.svelte';
   import PasswordSheet from './settings/PasswordSheet.svelte';
   import HomeSheet from './settings/HomeSheet.svelte';
+  import MirrorSheet from './settings/MirrorSheet.svelte';
   import ClearUndoSheet from './settings/ClearUndoSheet.svelte';
   import { undo, loadUndo, size } from '../lib/applying.svelte.js';
   import { TABS } from './settings/mock.js';
@@ -27,6 +28,9 @@
   let keySheet = $state(/** @type {'' | 'open' | 'connect'} */ (''));
   let passwordSheet = $state(false);
   let homeSheet = $state(false);
+  // The MusicBrainz server: null for the public one, else the mirror's address (Phase 11).
+  let mirror = $state(/** @type {string | null} */ (null));
+  let mirrorSheet = $state(false);
 
   /** @param {boolean} ask */
   async function askAtHome(ask) {
@@ -44,6 +48,9 @@
     api('/api/health').then(({ data }) => (version = data.version ?? ''));
     api('/api/keys').then(({ status, data }) => {
       if (status === 200) acoustid = data.acoustid;
+    });
+    api('/api/musicbrainz').then(({ status, data }) => {
+      if (status === 200) mirror = data.mirror;
     });
   });
 
@@ -79,7 +86,11 @@
       <SettingRow type="group" label="Matching" accent="var(--group-display)" />
       <SettingRow type="number" label="Sure enough below distance" value="0.04" note="Decision 0007. A match within it also needs AcoustID to agree on every file it knows (Finding 004)." marks="R" />
       <SettingRow type="readonly" label="Matches that are sure enough" value="Wait in the preview" note="Chosen without asking, written only when applied (decision 0021)." marks="R" />
-      <SettingRow type="number" label="Gap between MusicBrainz requests" value="2 s" note="Never below 1 s, MusicBrainz’s limit. Leaves room for other tools on the same connection." marks="R" />
+      {#if mirror}
+        <SettingRow type="readonly" label="Gap between MusicBrainz requests" value="None" note="Your mirror is asked as fast as it answers. Set in Services and keys." marks="N" />
+      {:else}
+        <SettingRow type="number" label="Gap between MusicBrainz requests" value="2 s" note="Never below 1 s, MusicBrainz’s limit. Leaves room for other tools on the same connection." marks="R" />
+      {/if}
     </div>
   {/if}
 
@@ -95,7 +106,14 @@
         onTap={() => (keySheet = 'open')}
       />
       <SettingRow type="action" label="Connect with AcoustID instead of pasting a key" marks="N" onTap={() => (keySheet = 'connect')} />
-      <SettingRow type="readonly" label="MusicBrainz" value="No key needed · sends as gexis-curator" marks="R" />
+      <SettingRow
+        type="text"
+        label="MusicBrainz server"
+        value={mirror ? `Your mirror · ${mirror.replace(/^https?:\/\//, '')}` : 'The public MusicBrainz'}
+        note={mirror ? 'Asked as fast as it answers. Sends as gexis-curator.' : 'No key needed. At most one request every 2 seconds; sends as gexis-curator.'}
+        marks="N"
+        onTap={() => (mirrorSheet = true)}
+      />
       <SettingRow type="readonly" label="Cover Art Archive" value="No key needed" marks="R" />
     </div>
   {/if}
@@ -106,6 +124,9 @@
 
   {#if passwordSheet}
     <PasswordSheet close={() => (passwordSheet = false)} />
+  {/if}
+  {#if mirrorSheet}
+    <MirrorSheet current={mirror} changed={(url) => (mirror = url)} close={() => (mirrorSheet = false)} />
   {/if}
   {#if homeSheet}
     <HomeSheet close={() => (homeSheet = false)} />

@@ -285,6 +285,9 @@ class MatchService:
     # The form each tag family's artist tags take, and whether MP3s are ID3v2.3: from the
     # player service (players.py), set when the app is made. Without it, as printed.
     forms: Callable[[dict[str, Any]], tuple[dict[str, dict[str, str]], bool]] = _printed
+    # The MusicBrainz server beets asks: None for the public one, else a mirror's host and
+    # scheme (mirror.py, Phase 11). Set when the app is made.
+    server: Callable[[], dict[str, Any] | None] = lambda: None
 
     def params(self, library: dict[str, Any], folder: str) -> dict[str, Any]:
         """What a match or pick unit needs: the keys travel to the worker only, never to a log."""
@@ -310,6 +313,7 @@ class MatchService:
             "acoustid": {"app": self.keys.app_key, "user": user_key}
             if "acoustid" in on and user_key and self.keys.app_key
             else None,
+            "musicbrainz": self.server(),
             # Switched-on sources from plugin folders, asked after MusicBrainz (Phase 10).
             "sources": [s for s in self.plugins.running("metadata_source") if not s["builtin"]],
         }

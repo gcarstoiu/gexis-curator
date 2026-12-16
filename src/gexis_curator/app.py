@@ -21,6 +21,7 @@ from . import (
     keys,
     library,
     limits,
+    mirror,
     notify,
     players,
     plugins,
@@ -43,6 +44,7 @@ from .library import (
     scan_hooks,
 )
 from .limits import Limiter
+from .mirror import MIRROR_KEY, MirrorService
 from .notify import NOTIFY_KEY, Notifications, Results
 from .outside import CLIENT_KEY, new_client
 from .players import PLAYERS_KEY, PlayerService
@@ -149,14 +151,16 @@ def create_app(
     async def ask_pwned_passwords(password: str) -> bool | None:
         return await seen_in_breach(password, app[CLIENT_KEY])
 
+    settings = Settings(conn)
     app[ACCESS_KEY] = Access(
         PasswordFile(config.config_dir / "password", cost or Scrypt()),
         Sessions(conn),
         breach_check or ask_pwned_passwords,
-        Settings(conn),
+        settings,
     )
     app[KEYS_KEY] = KeyService(Keys(conn), config.acoustid_app_key, acoustid_api)
     app[LIMITER_KEY] = Limiter(intervals)
+    app[MIRROR_KEY] = MirrorService(settings, app[LIMITER_KEY])
     app[JOBS_KEY] = Jobs(conn)
     app[PLUGINS_KEY] = PluginService(config.plugin_folder, PluginStore(conn), app[LIMITER_KEY])
     app[CATALOGUE_KEY] = Catalogue(
@@ -178,6 +182,7 @@ def create_app(
     app[MATCH_KEY] = MatchService(
         Proposals(conn), libraries, app[JOBS_KEY], app[KEYS_KEY], app[PLUGINS_KEY]
     )
+    app[MATCH_KEY].server = app[MIRROR_KEY].params
     app[PLAYERS_KEY] = PlayerService(app[PLUGINS_KEY], libraries, app[MATCH_KEY].proposals)
     app[SERVICE_KEY].players = app[PLAYERS_KEY].ids
     app[SERVICE_KEY].shown = app[PLAYERS_KEY].shown
@@ -218,6 +223,7 @@ def create_app(
     plugins.add_routes(app)
     catalogue.add_routes(app)
     notify.add_routes(app)
+    mirror.add_routes(app)
     library.add_routes(app)
     proposals.add_routes(app)
     apply.add_routes(app)
