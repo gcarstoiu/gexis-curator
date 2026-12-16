@@ -5,7 +5,7 @@
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { lib, progress, changeCheck, when } from '../lib/library.svelte.js';
+  import { lib, current, progress, changeCheck, when } from '../lib/library.svelte.js';
   import { api } from '../lib/api.js';
   import { match, matching } from '../lib/matching.svelte.js';
   import { undo, loadUndo, undoJob, jobUnits, writingJob, albumName } from '../lib/applying.svelte.js';
@@ -21,7 +21,7 @@
   const TITLES = /** @type {Record<string, string>} */ ({ match: 'Matching new music', apply: 'Applying the preview', undo: 'Putting albums back' });
   const DOING = /** @type {Record<string, string>} */ ({ match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was' });
   const now = $derived(progress());
-  const library = $derived(lib.libraries[0] ?? null);
+  const library = $derived(current());
   const NAMES = /** @type {Record<string, string>} */ ({ scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up', apply: 'Apply', undo: 'Undo' });
   const name = (/** @type {import('../lib/library.svelte.js').Job} */ j) =>
     `${NAMES[j.kind] ?? j.kind} · ${library && String(library.id) === j.library ? library.name : 'library ' + j.library}`;

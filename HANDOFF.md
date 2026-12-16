@@ -24,6 +24,17 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull r
 - first start to end without starting anything ([0034](docs/decisions/0034-first-start-opens-without-a-check.md), pull request #28);
 - every action to say what happens before it starts, and only what acts to look like it acts ([0035](docs/decisions/0035-say-what-happens-first.md)).
 
+**Phase 12 (`ph-first-release`)** started the same day, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
+
+- the library settings ([0037](docs/decisions/0037-libraries-changed-through-sheets.md)), in which a clean copy's duplicate tracks were found and fixed;
+- licences: pull request #30, [0036](docs/decisions/0036-debian-sources-with-each-release.md), and the section below.
+
+Still open in Phase 12:
+
+- user documentation;
+- George's end-to-end check of a release candidate;
+- the release itself.
+
 Phase 0's results, which Phase 1 builds on:
 
 - Criterion 1 is [Finding 001](docs/findings/001-acoustid-user-keys.md): the curator calls AcoustID itself with an application key and the user's key, and doesn't wait for beets or pyacoustid. beets 2.15.0's lookups work until 31 December 2026.
@@ -163,7 +174,7 @@ Phase 7 work, pull request #22, merged by Claude on 15 December 2026:
   - the preview shows several values joined with " · ", so they read apart from one value "A; B";
   - albums already applied keep their tags when the players change; only albums not yet applied follow;
   - checking in Docker on R2D2 without a Plex account; a Plex check by George needs one;
-  - changing a library's mode, copy folder and names, and adding a second library, are marked for the first release (`ph-first-release`, now Phase 12; M1): no phase's criteria cover them yet.
+  - changing a library's mode, copy folder and names, and adding a second library: built in Phase 12 ([0037](docs/decisions/0037-libraries-changed-through-sheets.md)).
 
 Phase 8 work, pull request #23, merged by Claude on 15 December 2026:
 

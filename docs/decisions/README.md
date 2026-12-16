@@ -42,6 +42,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0034](0034-first-start-opens-without-a-check.md) | 2026-12-16 | First start opens the curator without starting anything; the first check is offered beside it |
 | [0035](0035-say-what-happens-first.md) | 2026-12-16 | Actions that start a job, write, put back or remove say what happens first; only what acts looks like it acts |
 | [0036](0036-debian-sources-with-each-release.md) | 2026-12-16 | Each release carries the exact Debian source packages behind the image as a release asset; the image says where (Claude's call for George's review, under 0029) |
+| [0037](0037-libraries-changed-through-sheets.md) | 2026-12-16 | Libraries are added, changed and switched through sheets; the preview reworked without lookups; Put back follows how each album was written |
 
 ## Technical log (Claude)
 
@@ -111,3 +112,4 @@ One line per decision: date, what was decided, link to the pull request.
 | 2026-12-16 | The curator's own settings in a `settings` table (schema 15), JSON by key; at home means a request straight from a private address with no proxy header (decision 0033) | (Phase 11, #26) |
 | 2026-12-16 | A MusicBrainz mirror is saved only once it answers a lookup of a release every copy has (Galaxy Sleep, from the test sample) and a search that finds it; beets is given its host and scheme with its own limiter at 100 a second, and the curator's limiter gives its host no gap; the Cover Art Archive stays public | (Phase 11) |
 | 2026-12-16 | The image lists its Debian packages with their source packages and licences (`tools/debian_licences.py`, `/app/licences/debian.json`); the build stops on a package outside main, a missing copyright file or the AGPL, not on GPL-3.0 compatibility, as they ship beside the curator as an aggregate (GPL-3.0 section 5); the screens' licence files ship in `/app/licences/screens/`; the release fetches each source package from deb.debian.org or snapshot.debian.org and checks it against its `.dsc` (`tools/debian_sources.py`) | (Phase 12) |
+| 2026-12-16 | Each proposed file change keeps the fields its name is made from (`names`), and reshaping renames from them; template rules in `matching.template_fault`; an apply's result records `mode`, which Put back follows; library settings refused while a match, pick, apply or undo of the library is queued or running | (Phase 12) |

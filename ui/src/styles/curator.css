@@ -160,6 +160,9 @@ button.cq-tile { cursor: pointer; position: relative; padding-right: 36px; }
 /* Every tile that opens something shows the same chevron (George, 16 December 2026). */
 button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px; width: 6px; height: 6px; border-left: 2px solid rgba(233,238,242,0.42); border-bottom: 2px solid rgba(233,238,242,0.42); transform: rotate(225deg); }
 .cq-choice:disabled { cursor: default; color: inherit; }
+/* The sidebar's library card, when it picks between libraries (Phase 12). */
+.cq-sidefoot--pick { position: relative; width: 100%; text-align: left; font-family: inherit; cursor: pointer; padding-right: 34px; }
+.cq-sidefoot--pick::after { content: ''; position: absolute; top: 22px; right: 16px; width: 6px; height: 6px; border-left: 2px solid rgba(233,238,242,0.42); border-bottom: 2px solid rgba(233,238,242,0.42); transform: rotate(225deg); }
 .cq-choice:disabled:not(.is-on) { opacity: 0.55; }
 .cq-tile__num { font-family: var(--font-mono); font-size: 28px; font-weight: 600; letter-spacing: var(--track-tight); color: var(--ink); }
 .cq-tile__label { font-size: 15px; color: var(--ink-body); }

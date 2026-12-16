@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Check the library, said before it starts (George, 16 December 2026): it only reads. -->
 <script>
-  import { lib, latestCheck } from '../../lib/library.svelte.js';
+  import { lib, current, latestCheck } from '../../lib/library.svelte.js';
   import ConfirmSheet from './ConfirmSheet.svelte';
 
   /** @type {{ go: () => Promise<void> | void, close: () => void }} */
   let { go, close } = $props();
 
-  const library = $derived(lib.libraries[0] ?? null);
+  const library = $derived(current());
   const before = $derived(!!latestCheck()?.finished);
   // Finding 007: 100,000 files read in 59 seconds on R2D2's own disk.
   const lines = $derived(

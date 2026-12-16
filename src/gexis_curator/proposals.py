@@ -20,6 +20,7 @@ long match, and its requests count as ones the user waits for.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
@@ -35,7 +36,7 @@ from .checks import describe
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
 from .library import Libraries
-from .matching import FIELDS
+from .matching import FIELDS, path_for
 from .outside import USER_AGENT
 from .plugins import PluginService
 
@@ -201,16 +202,25 @@ class Proposals:
                 (state, json.dumps(detail), _now(), proposal),
             )
 
-    def reshape(self, library: int, forms: dict[str, dict[str, str]], v23: bool) -> int:
+    def reshape(
+        self,
+        library: int,
+        forms: dict[str, dict[str, str]],
+        v23: bool,
+        template: str | None = None,
+    ) -> int:
         """Albums not applied yet take the artist form their library's players now give
-        (Phase 7), worked out from what each file was matched with: no new requests.
-        A sure album whose files then need nothing is up to date, and the reverse."""
+        (Phase 7), and with a template the names it gives (Phase 12), worked out from what
+        each file was matched with: no new requests. A sure album whose files then need
+        nothing is up to date, and the reverse."""
         changed = 0
         for found in self.all(library):
             chosen = found["chosen"]
             if not chosen or found["state"] not in RESHAPED:
                 continue
             changes = [profiles.reshaped(c, forms, v23, FIELDS) for c in chosen["changes"]]
+            if template is not None:
+                changes = [_renamed(c, found["folder"], template) for c in changes]
             if changes == chosen["changes"]:
                 continue
             chosen = {**chosen, "changes": changes}
@@ -257,6 +267,17 @@ class Proposals:
         out["chosen"] = json.loads(out["chosen"]) if out["chosen"] else None
         out["detail"] = json.loads(out["detail"]) if out["detail"] else {}
         return out
+
+
+def _renamed(change: dict[str, Any], folder: str, template: str) -> dict[str, Any]:
+    """One file's change named by the template; one matched before Phase 12 carries no
+    names and keeps its path."""
+    names = change.get("names")
+    if names is None:
+        return change
+    old = f"{folder}/{change['file']}" if folder else change["file"]
+    new = path_for(template, names, os.path.splitext(change["file"])[1].lower())
+    return {**change, "path": {"from": old, "to": new} if new != old else None}
 
 
 def _state(result: dict[str, Any]) -> str:

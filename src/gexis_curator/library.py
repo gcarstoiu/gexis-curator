@@ -240,6 +240,16 @@ class Libraries:
     def set_id3(self, library: int, id3: str) -> None:
         self.conn.execute("UPDATE libraries SET id3 = ? WHERE id = ?", (id3, library))
 
+    def set_template(self, library: int, template: str | None) -> None:
+        """The naming template; None for the default."""
+        self.conn.execute("UPDATE libraries SET template = ? WHERE id = ?", (template, library))
+
+    def set_mode(self, library: int, mode: str, copy_to: Path | None) -> None:
+        self.conn.execute(
+            "UPDATE libraries SET mode = ?, copy_to = ? WHERE id = ?",
+            (mode, str(copy_to) if copy_to else None, library),
+        )
+
     def formats(self, library: int) -> list[str]:
         """The formats its files are in, as mediafile names them."""
         rows = self.conn.execute(

@@ -252,6 +252,8 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-first-release` · **Covers:** M1, M16
 
+**Started on 16 December 2026**, beside Phase 11 while George's mirror imports: everything that doesn't need the mirror. Library settings ([0037](decisions/0037-libraries-changed-through-sheets.md)): adding a library, its mode and copy folder, its names, and the library shown, all changeable.
+
 **Criterion 1 met on 16 December 2026**, in [THIRD-PARTY.md](../THIRD-PARTY.md):
 - Every part that runs in the curator's own process is under a licence compatible with GPL-3.0.
 - The Debian packages ship beside it as an aggregate (GPL-3.0, section 5), all from Debian's main area, and none under the AGPL.

@@ -10,7 +10,7 @@
   import { PAGES, route, go } from './lib/router.svelte.js';
   import { toast, say } from './lib/toast.svelte.js';
   import { lib, current, loadLibraries, loadReport, activity, watch, unwatch, describeLibrary } from './lib/library.svelte.js';
-  import { match, follow, unfollow } from './lib/matching.svelte.js';
+  import { match, follow, unfollow, loadProposals } from './lib/matching.svelte.js';
   import { api } from './lib/api.js';
   import { session } from './lib/session.svelte.js';
   import Home from './screens/Home.svelte';
@@ -21,6 +21,7 @@
   import Settings from './screens/Settings.svelte';
   import Plugins from './screens/Plugins.svelte';
   import Start from './screens/Start.svelte';
+  import LibraryPicker from './screens/shared/LibraryPicker.svelte';
 
   let menuOpen = $state(false);
 
@@ -57,7 +58,24 @@
     });
   });
   const outside = $derived(route.page === 'start' || route.page === 'login');
-  const library = $derived(lib.libraries[0] ?? null);
+  const library = $derived(current());
+  // With two libraries or more, the sidebar's card picks the one every page shows (Phase 12).
+  const several = $derived(lib.libraries.length > 1);
+  let picking = $state(false);
+  // Another library shown, by the card or by adding one: its proposals and report.
+  let shownId = $state(/** @type {number | null} */ (null));
+  $effect(() => {
+    const id = library?.id ?? null;
+    if (session.state !== 'in' || id === null) return;
+    untrack(() => {
+      if (shownId !== null && shownId !== id) {
+        menuOpen = false;
+        loadProposals().then(follow);
+        loadReport();
+      }
+      shownId = id;
+    });
+  });
   const now = $derived(activity());
   const live = $derived(!!now?.running);
   const described = $derived(library ? describeLibrary(library) : null);
@@ -82,6 +100,26 @@
   }
 </script>
 
+{#snippet cardBody(/** @type {boolean} */ full)}
+  <span class="gx-label">Library{several ? ` · ${lib.libraries.findIndex((l) => l.id === library?.id) + 1} of ${lib.libraries.length}` : ''}</span>
+  {#if library && described}
+    <strong style="color: var(--ink); font-size: {full ? '16px' : 'inherit'};">{library.name}</strong>
+    {#if full}<span>{library.counts.albums} albums · {described.mode} · {library.player_names.join(', ')}</span>{/if}
+  {/if}
+  {#if now}
+    <div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>
+    <span class="cq-quiet">{now.line}</span>
+  {/if}
+{/snippet}
+
+{#snippet card(/** @type {boolean} */ full)}
+  {#if several}
+    <button type="button" class="cq-sidefoot cq-sidefoot--pick" aria-label="Show another library" onclick={() => (picking = true)}>{@render cardBody(full)}</button>
+  {:else}
+    <div class="cq-sidefoot">{@render cardBody(full)}</div>
+  {/if}
+{/snippet}
+
 {#snippet navlist()}
   <nav class="cq-navlist">
     {#each PAGES as [id, label] (id)}
@@ -104,17 +142,7 @@
       <aside class="cq-side" aria-label="Sections">
         <div class="cq-brand" style="padding: 0 12px;">gexis <span>curator</span></div>
         {@render navlist()}
-        <div class="cq-sidefoot">
-          <span class="gx-label">Library</span>
-          {#if library && described}
-            <strong style="color: var(--ink); font-size: 16px;">{library.name}</strong>
-            <span>{library.counts.albums} albums · {described.mode} · {library.player_names.join(', ')}</span>
-          {/if}
-          {#if now}
-            <div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>
-            <span class="cq-quiet">{now.line}</span>
-          {/if}
-        </div>
+        {@render card(true)}
       </aside>
 
       <div style="min-width: 0;">
@@ -132,13 +160,7 @@
               <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (menuOpen = false)}>Close</button>
             </div>
             {@render navlist()}
-            <div class="cq-sidefoot">
-              {#if library}<strong style="color: var(--ink);">{library.name}</strong>{/if}
-              {#if now}
-                <div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>
-                <span class="cq-quiet">{now.line}</span>
-              {/if}
-            </div>
+            {@render card(false)}
           </aside>
         {/if}
 
@@ -156,5 +178,8 @@
 
   {#if toast.text}
     <div class="cq-toast" role="status">{toast.text}</div>
+  {/if}
+  {#if picking}
+    <LibraryPicker close={() => (picking = false)} />
   {/if}
 </div>

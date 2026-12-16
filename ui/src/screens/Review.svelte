@@ -3,7 +3,7 @@
      the review queue beside the album. Layouts B and C are not built. -->
 <script>
   import MatchSheet from './shared/MatchSheet.svelte';
-  import { lib } from '../lib/library.svelte.js';
+  import { current } from '../lib/library.svelte.js';
   import { onMount, untrack } from 'svelte';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import Artwork from '../lib/ds/Artwork.svelte';
@@ -278,6 +278,6 @@
   </div>
 {/if}
 
-{#if retrying && lib.libraries[0]}
-  <MatchSheet library={lib.libraries[0].id} close={() => (retrying = false)} />
+{#if retrying && current()}
+  <MatchSheet library={current()?.id ?? 0} close={() => (retrying = false)} />
 {/if}
