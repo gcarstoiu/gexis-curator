@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Albums: every album of a library</title>
+<title>Library: every album of a library</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
 <script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
@@ -140,14 +140,14 @@
     <div style="min-width: 0;">
       <header class="cq-mtop">
         <div class="cq-brand">gexis <span>curator</span></div>
-        <span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">Albums</span>
+        <span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">Library</span>
         <button type="button" class="cq-btn cq-btn--quiet">Menu</button>
       </header>
 
       <main class="cq-page">
         <div class="cq-pagehead lb-pagehead">
           <div class="cq-stack" style="gap: 4px;">
-            <h1 class="cq-h1">Albums</h1>
+            <h1 class="cq-h1">Library</h1>
             <p class="cq-sub" style="margin: 0;">{{ countLine }}</p>
           </div>
         </div>
@@ -273,7 +273,7 @@
 
             <sc-if value="{{ open }}" hint-placeholder-val="{{ true }}">
               <aside class="lb-panel" aria-label="{{ p.album }}">
-                <button type="button" class="cq-btn cq-btn--ghost lb-back" onClick="{{ closeAlbum }}">‹ Albums</button>
+                <button type="button" class="cq-btn cq-btn--ghost lb-back" onClick="{{ closeAlbum }}">‹ Library</button>
                 <div class="lb-big {{ p.coverCls }}" style="background: {{ p.bg }};">{{ p.mark }}</div>
                 <div class="cq-stack" style="gap: 4px;">
                   <div class="cq-row" style="justify-content: space-between; align-items: flex-start; gap: 10px;">
@@ -450,7 +450,7 @@ const VIEWS = [['albums', 'Albums'], ['artists', 'By artist'], ['genres', 'By ge
 const parent = (path) => path.slice(0, path.lastIndexOf('/'));
 const leaf = (path) => path.slice(path.lastIndexOf('/') + 1);
 const pace = (n) => { const s = n * 14.5; return s < 90 ? `about ${Math.max(15, Math.round(s / 5) * 5)} seconds` : `about ${Math.round(s / 60)} minutes`; };
-const NAV = ['Home', 'Albums', 'Review', 'Preview', 'Jobs', 'Health', 'Settings', 'Plugins'];
+const NAV = ['Home', 'Library', 'Review', 'Preview', 'Jobs', 'Health', 'Settings', 'Plugins'];
 const lower = (s) => (s || '').toLowerCase();
 const byText = (x, y) => (x === '' ? 1 : y === '' ? -1 : x.localeCompare(y));
 const SORTS = {
@@ -646,7 +646,7 @@ class Component extends DCLogic {
         chip('Several selected', 'several', { q: '', filter: 'all', view: 'artists', picking: true, picked: { pl: true, lt: true, ws: true }, sel: '', bulk: false, bulkEdits: {} }),
         chip('Not checked yet', 'fresh', { q: '' }),
       ],
-      nav: NAV.map((label) => ({ label, cls: label === 'Albums' ? 'is-on' : '', hasCount: label === 'Review' || label === 'Preview', count: label === 'Review' ? '6' : '54' })),
+      nav: NAV.map((label) => ({ label, cls: label === 'Library' ? 'is-on' : '', hasCount: label === 'Review' || label === 'Preview', count: label === 'Review' ? '6' : '54' })),
       unchecked: s.mock === 'fresh', checked: s.mock !== 'fresh',
       checkFirst: () => this.say('Opens the check sheet first: what it reads, how many folders, and that it writes nothing.'),
       countLine: s.mock === 'fresh' ? 'Music · not checked yet' : `Music · ${ALBUMS.length} albums by ${artists.size} artists · as read by the check on 14 December, 22:41`,

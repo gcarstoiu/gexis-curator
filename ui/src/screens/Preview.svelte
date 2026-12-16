@@ -18,7 +18,7 @@
   const FIRST = 20;
   const d3 = (/** @type {number} */ x) => x.toFixed(3);
 
-  // An album opened from the Albums page shows first.
+  // An album opened from the Library page shows first.
   const focus = untrack(() => match.focus);
   match.focus = null;
   let view = $state(focus ? 'album' : 'list');

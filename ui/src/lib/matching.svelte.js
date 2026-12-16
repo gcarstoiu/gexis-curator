@@ -21,7 +21,7 @@ export const match = $state({
   counts: {},
   /** @type {Record<number, any>} */
   details: {},
-  /** An album to open when Review or the preview opens next (from the Albums page). @type {number | null} */
+  /** An album to open when Review or the preview opens next (from the Library page). @type {number | null} */
   focus: null,
 });
 
@@ -66,7 +66,7 @@ export function lastMatch() {
 
 /**
  * Match new music: albums without a proposal yet, and those a busy service left; or the
- * albums chosen on the Albums page, matched again. @param {string[] | null} [folders]
+ * albums chosen on the Library page, matched again. @param {string[] | null} [folders]
  */
 export async function matchNew(folders = null) {
   const library = current();

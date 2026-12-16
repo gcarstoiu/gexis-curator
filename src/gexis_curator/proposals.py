@@ -43,7 +43,7 @@ from .plugins import PluginService
 # Decision 0007, confirmed in docs/SETTINGS.md.
 THRESHOLD = 0.04
 # Why a match takes an album, in the order a plan names them: "again" for albums the user
-# chose to match again, from the Albums page (Phase 12).
+# chose to match again, from the Library page (Phase 12).
 REASONS = ("new", "changed", "failed", "skipped", "again")
 # The naming template as the approved design shows it (Settings → Libraries).
 TEMPLATE = "%albumartist%/%year% - %album%/%track% %title%"
@@ -615,7 +615,7 @@ def _summary(proposal: dict[str, Any], names: dict[str, Any]) -> dict[str, Any]:
 
 async def start_match(request: web.Request) -> web.Response:
     """Match new music: every album without a proposal yet, in the library's worker; or
-    the albums chosen on the Albums page, matched again (Phase 12)."""
+    the albums chosen on the Library page, matched again (Phase 12)."""
     service = request.app[MATCH_KEY]
     body = await read_json(request, {"folders": list}, optional=("folders",))
     library = service.libraries.get(int(request.match_info["id"]))

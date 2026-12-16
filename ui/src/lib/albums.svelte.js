@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Albums page's data (Phase 12, decision 0040): every album of the library shown, as
+// The Library page's data (Phase 12, decision 0040): every album of the library shown, as
 // the last check read it, and one album's tracks. A search through track titles and file
 // names asks the service; album and artist names, genres and folders are searched here.
 import { api } from './api.js';

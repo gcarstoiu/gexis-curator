@@ -254,12 +254,12 @@ Nothing is written to files in this phase.
 
 **Started on 16 December 2026**, the day George moved S3 into the first release, from designs drawn on the canvas first (versions 77 to 83).
 
-**Built on 16 December 2026**, in pull requests #39 (the folder explorer), #40 (the Albums page, with #41 fixing its tests' types), #42 (Edit) and #43 (putting albums together, and files that can't be read). Each criterion below was shown on generated libraries, in tests with real workers and in a browser at desktop and phone widths; George's look and his review of the calls in 0040 remain.
+**Built on 16 December 2026**, in pull requests #39 (the folder explorer), #40 (the Library page, with #41 fixing its tests' types), #42 (Edit) and #43 (putting albums together, and files that can't be read). Each criterion below was shown on generated libraries, in tests with real workers and in a browser at desktop and phone widths; George's look and his review of the calls in 0040 remain.
 
 **Acceptance (draft)**
 
 1. A folder explorer chooses a library's folder, where its copies go and a cover image, only inside the mounted folders. A library is any folder in them, never one inside another library or holding one.
-2. An Albums page lists every album of the library shown, from the index: by album, artist, genre, year or folder, as covers or a list, sorted, and searched across album and artist names, track titles and file names. An album opens with its state, folder and tracks.
+2. A Library page lists every album of the library shown, from the index: by album, artist, genre, year or folder, as covers or a list, sorted, and searched across album and artist names, track titles and file names. An album opens with its state, folder and tracks.
 3. Edit changes an album's tags, its tracks' tags and its cover by hand, alone or several albums together. Each change goes to the preview like a match's, is written with an undo record, and stays when the album is matched again.
 4. From the health report, an album with no release found opens in Edit, an album split across folders is put together, and a file that can't be read is set aside or no longer flagged; each through the preview.
 5. Each part is checked end to end in a browser, on generated libraries, at desktop and phone widths.

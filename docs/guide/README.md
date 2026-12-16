@@ -4,7 +4,7 @@ How to install the curator and use it. Written for version 0.1.0, the first rele
 
 1. [Install](install.md): the container, its folders and its settings.
 2. [First start](first-start.md): the password, the first library and the AcoustID key.
-3. [Everyday use](using.md): checking, the Albums page, matching, reviewing, applying and putting back.
+3. [Everyday use](using.md): checking, the Library page, matching, reviewing, applying and putting back.
 4. [Libraries](libraries.md): what a library does with the files, names, players, and several libraries.
 5. [Services and keys](services.md): MusicBrainz, AcoustID, the Cover Art Archive and a local MusicBrainz mirror.
 6. [Plugins](plugins.md): the catalogue, Discogs, notifications, and plugins added by hand.

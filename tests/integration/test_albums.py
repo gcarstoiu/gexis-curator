@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The Albums page's endpoints, over a library read by a real scan (Phase 12)."""
+"""The Library page's endpoints, over a library read by a real scan (Phase 12)."""
 
 import asyncio
 from collections.abc import Awaitable, Callable

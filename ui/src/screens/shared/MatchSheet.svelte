@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Match new music, said before it starts (George, 16 December 2026): how many albums
      and why, which services, and roughly how long, from the service's plan. With folders,
-     the albums chosen on the Albums page, matched again (Phase 12). -->
+     the albums chosen on the Library page, matched again (Phase 12). -->
 <script>
   import { onMount } from 'svelte';
   import { api } from '../../lib/api.js';
