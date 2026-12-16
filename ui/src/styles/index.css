@@ -10,3 +10,7 @@
 @import './curator.css';
 
 html, body { margin: 0; background: var(--bg-base); }
+/* The page stays still behind a sheet or the phone's menu, each opened over a scrim; the
+   scrollbar's room is kept, so the page doesn't shift sideways when it goes. */
+html { scrollbar-gutter: stable; }
+html:has(.cq-scrim) { overflow: hidden; }
