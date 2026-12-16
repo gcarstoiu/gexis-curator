@@ -24,7 +24,7 @@ from typing import Any
 
 from aiohttp import web
 
-from .jobs import SCHEDULER_KEY, Jobs, Scheduler
+from .jobs import SCHEDULER_KEY, Jobs, Scheduler, plain
 from .library import Libraries
 from .outside import USER_AGENT
 from .plugins import PLUGINS_KEY, Plugin, PluginService
@@ -134,7 +134,7 @@ class Notifications:
             params = {"plugin": plugin, "message": dict(said), "user_agent": USER_AGENT}
             outcome, detail, _asked = await scheduler.call("notify", "notify", plugin["id"], params)
             ok = outcome == "done"
-            error = None if ok else str(detail)
+            error = None if ok else plain(str(detail))
             if not ok:
                 log.warning("Notification by %s failed: %s", plugin["id"], error)
             self.results.put(plugin["id"], ok, error)

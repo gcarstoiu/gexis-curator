@@ -15,6 +15,7 @@ import contextlib
 import json
 import logging
 import multiprocessing
+import re
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -53,6 +54,17 @@ SERVICES = {
     "api.acoustid.org": "AcoustID",
     "coverartarchive.org": "Cover Art Archive",
 }
+
+
+_CLASS = re.compile(r"[A-Z][A-Za-z]*: ")
+
+
+def plain(error: str) -> str:
+    """A unit's failure as the screens show it: without the names of the exceptions it
+    passed through ("Failed: TokenMissing: Discogs needs…"). The log keeps them."""
+    while _CLASS.match(error):
+        error = error.split(": ", 1)[1]
+    return error
 
 
 def service_name(host: str) -> str:

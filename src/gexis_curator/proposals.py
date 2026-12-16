@@ -32,7 +32,7 @@ from aiohttp import web
 from . import profiles
 from .body import read_json
 from .checks import describe
-from .jobs import SCHEDULER_KEY, Hooks, Jobs
+from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
 from .library import Libraries
 from .matching import FIELDS
@@ -343,7 +343,7 @@ def match_hooks(service: MatchService) -> Hooks:
         library = job["params"]["library"]
         if outcome != "done":
             service.proposals.keep(
-                library, folder, "failed", [], None, {"error": str(detail)}, job["id"]
+                library, folder, "failed", [], None, {"error": plain(str(detail))}, job["id"]
             )
             return detail
         state = _state(detail)

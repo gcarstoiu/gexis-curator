@@ -125,7 +125,7 @@ async def test_a_failed_message_is_kept_with_its_reason(client: Client, tmp_path
     await set_to(client, tmp_path, fail=True)
     answer = await (await client.post("/api/plugins/file-notifier/test", json={})).json()
     assert answer["result"]["ok"] is False
-    assert "the server refused the token (401)" in answer["result"]["error"]
+    assert answer["result"]["error"] == "the server refused the token (401)"
     assert (await row(client))["last"]["error"] == answer["result"]["error"]
 
 
