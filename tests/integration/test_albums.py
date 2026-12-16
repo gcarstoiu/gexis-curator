@@ -117,3 +117,44 @@ async def test_covers_from_the_folder_or_the_files(client: Client) -> None:
     for folder in ("Galaxy Sleep", "../..", "Nowhere"):
         response = await client.get("/api/libraries/1/album/cover", params={"folder": folder})
         assert response.status == 404
+
+
+async def test_a_proposals_new_cover_through_the_service(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """George, 16 December 2026: the preview showed no covers. The page may load images
+    from the curator only, so the service fetches the Cover Art Archive's thumbnail, from
+    its hosts alone, once."""
+    from gexis_curator import albums
+    from gexis_curator.proposals import MATCH_KEY
+
+    asked: list[str] = []
+
+    async def stand_in(_client: Any, url: str) -> tuple[bytes, str] | None:
+        asked.append(url)
+        return (b"\xff\xd8 thumb", "image/jpeg") if "good" in url else None
+
+    monkeypatch.setattr(albums, "fetch_thumbnail", stand_in)
+    albums._thumbnails.clear()
+    proposals = client.app[MATCH_KEY].proposals
+
+    def waiting(folder: str, thumbnail: str | None) -> int:
+        cover = {"url": "", "thumbnail": thumbnail} if thumbnail is not None else None
+        chosen: dict[str, Any] = {"release": "r", "changes": [], "cover": cover}
+        proposals.keep(1, folder, "sure", [], chosen, {}, None)
+        found = proposals.find(1, folder)
+        assert found is not None
+        return int(found["id"])
+
+    good = waiting("Galaxy Sleep", "https://coverartarchive.org/release/r/good-250.jpg")
+    for _ in range(2):
+        response = await client.get(f"/api/proposals/{good}/cover")
+        assert (response.status, await response.read()) == (200, b"\xff\xd8 thumb")
+    assert len(asked) == 1
+    elsewhere = waiting("Covered", "https://example.com/good-250.jpg")
+    assert (await client.get(f"/api/proposals/{elsewhere}/cover")).status == 404
+    failing = waiting("Embedded", "https://ia800.us.archive.org/bad-250.jpg")
+    assert (await client.get(f"/api/proposals/{failing}/cover")).status == 502
+    none = waiting("Untagged", None)
+    assert (await client.get(f"/api/proposals/{none}/cover")).status == 404
+    assert len(asked) == 2

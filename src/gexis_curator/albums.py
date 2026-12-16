@@ -9,13 +9,16 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
-from aiohttp import web
+from aiohttp import ClientError, ClientSession, web
 from mediafile import ImageType, MediaFile, UnreadableFileError
 
 from .library import AUDIO
+from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, MatchService
 
 # A search lists at most this many albums found by a track title or file name.
@@ -186,7 +189,65 @@ async def album_cover(request: web.Request) -> web.StreamResponse:
     return web.Response(body=data, content_type=kind, headers=headers)
 
 
+# The Cover Art Archive's thumbnails come from its own hosts and the Internet Archive's;
+# none other is fetched for a proposal's cover (George, 16 December 2026: the preview
+# showed no covers, and the page may load images from the curator only).
+COVER_HOSTS = ("coverartarchive.org", "archive.org")
+THUMBNAIL = 8 * 1024 * 1024
+# Thumbnails kept in memory, so opening an album again asks nothing more.
+KEPT = 64
+_thumbnails: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
+
+
+def _cover_host(url: str) -> bool:
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    return parts.scheme in ("http", "https") and any(
+        host == h or host.endswith("." + h) for h in COVER_HOSTS
+    )
+
+
+async def fetch_thumbnail(client: ClientSession, url: str) -> tuple[bytes, str] | None:
+    """A cover's thumbnail through the service's client: its turn for each host, and the
+    curator named in the User-Agent. None when it can't be had."""
+    try:
+        async with client.get(url) as response:
+            if response.status != 200 or not _cover_host(str(response.url)):
+                return None
+            kind = response.content_type
+            if kind not in ("image/jpeg", "image/png"):
+                return None
+            data = await response.content.read(THUMBNAIL + 1)
+            return (data, kind) if len(data) <= THUMBNAIL else None
+    except ClientError, TimeoutError:
+        return None
+
+
+async def proposal_cover(request: web.Request) -> web.StreamResponse:
+    """The cover an album in the preview would get: the Cover Art Archive's thumbnail,
+    fetched by the service, or the image chosen by hand."""
+    service = request.app[MATCH_KEY]
+    found = service.proposals.get(int(request.match_info["pid"]))
+    chosen = (found or {}).get("chosen") or {}
+    headers = {"Cache-Control": "private, max-age=3600"}
+    cover = chosen.get("cover") or {}
+    url = cover.get("thumbnail") or cover.get("url") or ""
+    if url and _cover_host(url):
+        if url not in _thumbnails:
+            fetched = await fetch_thumbnail(request.app[CLIENT_KEY], url)
+            if fetched is None:
+                return web.json_response({"error": "unavailable"}, status=502)
+            _thumbnails[url] = fetched
+            while len(_thumbnails) > KEPT:
+                _thumbnails.popitem(last=False)
+        _thumbnails.move_to_end(url)
+        data, kind = _thumbnails[url]
+        return web.Response(body=data, content_type=kind, headers=headers)
+    return web.json_response({"error": "no cover"}, status=404)
+
+
 def add_routes(app: web.Application) -> None:
+    app.router.add_get(r"/api/proposals/{pid:\d+}/cover", proposal_cover)
     app.router.add_get(r"/api/libraries/{id:\d+}/albums", list_albums)
     app.router.add_get(r"/api/libraries/{id:\d+}/albums/search", search_albums)
     app.router.add_get(r"/api/libraries/{id:\d+}/album", show_album)

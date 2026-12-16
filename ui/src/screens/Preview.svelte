@@ -9,6 +9,7 @@
   import { api } from '../lib/api.js';
   import { match, loadDetail, loadProposals, tagRows, region } from '../lib/matching.svelte.js';
   import { applyAlbums, applyAlbum } from '../lib/applying.svelte.js';
+  import { current } from '../lib/library.svelte.js';
   import { loadAlbums } from '../lib/albums.svelte.js';
   import EditSheet from './shared/EditSheet.svelte';
 
@@ -105,7 +106,16 @@
           : coverFile
             ? `No file carries a cover; the folder has ${coverFile}.`
             : 'No cover in any file, and none in the folder.';
+    // The cover now, through the service (a folder's file, else the one embedded); and the
+    // one after: the hand-chosen image, the Cover Art Archive's thumbnail fetched by the
+    // service, or the one kept (George, 16 December 2026: the preview showed no covers).
+    const library = current();
+    const nowSrc = library && (coverFile || embedded)
+      ? `/api/libraries/${library.id}/album/cover?${new URLSearchParams({ folder, v: `${coverFile ?? ''}${embedded}` })}`
+      : null;
+    const moves = chosen.aside || (chosen.together !== undefined && chosen.together !== null);
     return {
+      nowSrc,
       release: [candidate?.year, region(candidate?.country), candidate?.media].filter(Boolean).join(' · '),
       tags: tagRows(changes),
       artNowNote: embedded ? 'embedded' : 'none embedded',
@@ -117,7 +127,9 @@
         ? chosen.cover_path.includes('/uploads/')
           ? `/api/uploads/${chosen.cover_path.slice(chosen.cover_path.lastIndexOf('/') + 1)}`
           : `/api/browse/image?${new URLSearchParams({ path: chosen.cover_path })}`
-        : null,
+        : chosen.cover && !moves
+          ? `/api/proposals/${curA.id}/cover`
+          : nowSrc,
       artAfter: chosen.aside || (chosen.together !== undefined && chosen.together !== null)
         ? 'The covers stay as they are: only files move.'
         : chosen.cover_path
@@ -333,7 +345,7 @@
             <div class="cq-grid2">
               <div class="cq-card">
                 <span class="gx-label">Now</span>
-                <Artwork src={null} note={dr.artNowNote} size="220px" radius="var(--r-xl)" lift={false} />
+                <Artwork src={dr.nowSrc} note={dr.artNowNote} size="220px" radius="var(--r-xl)" lift={false} />
                 <p class="cq-hint">{dr.artNow}</p>
               </div>
               <div class="cq-card">
