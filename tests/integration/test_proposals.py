@@ -101,6 +101,11 @@ async def test_pick_a_candidate_or_a_link_or_skip(client: Client) -> None:
     assert (detail["state"], detail["detail"]["pick_error"]) == ("review", "not found")
     bad = await client.post(f"/api/proposals/{hard}/pick", json={"release": "not a link"})
     assert (bad.status, await bad.json()) == (422, {"error": "link"})
+    # A candidate from any source, and another source's link, are looked up (Phase 10).
+    for accepted in ("hard-b", "https://www.discogs.com/release/123"):
+        response = await client.post(f"/api/proposals/{hard}/pick", json={"release": accepted})
+        assert response.status == 202, accepted
+        await idle(client)
     skipped = await client.post(f"/api/proposals/{hard}/skip", json={})
     assert (await skipped.json())["proposal"]["state"] == "skipped"
 

@@ -2,8 +2,8 @@
 """Plugins found in the plugins folder (Phase 3, criterion 6; docs/PLUGIN-CONTRACT.md).
 
 Each subfolder holding a plugin.json is a plugin. Its manifest is checked
-against contract version 0; one that fails is listed with the reason and
-never loaded, and the others carry on. Every plugin gets a switch it doesn't
+against contract version 1 (docs/PLUGIN-CONTRACT.md); one that fails is listed
+with the reason and never loaded, and the others carry on. Every plugin gets a switch it doesn't
 declare, off until the user turns it on, and the settings its manifest
 declares. The hosts it names are added to the limiter, at the lower of its
 own rate and any limit the curator already knows. Loading a plugin's code
@@ -27,19 +27,31 @@ from .body import read_json
 from .keys import hide
 from .limits import Limiter
 
-CONTRACTS = frozenset({0})
-KINDS = frozenset(
+# Contract version 1, frozen in Phase 10 (decision 0031); 0 was the draft.
+CONTRACTS = frozenset({1})
+# The kinds a plugin from a folder may have: those the service runs from a folder.
+KINDS = frozenset({"metadata_source", "report_check", "player_profile", "notifier"})
+# And those only the curator's own plugins have: their code is the curator's.
+BUILTIN_KINDS = frozenset({"identifier", "artwork_source"})
+# Every field a manifest may hold; any other is refused, so a typo isn't ignored.
+FIELDS = frozenset(
     {
-        "metadata_source",
-        "identifier",
-        "artwork_source",
-        "player_profile",
-        "report_check",
-        "tag_enricher",
-        "fix_rule",
-        "notifier",
-        "exporter",
+        "contract",
+        "id",
+        "name",
+        "version",
+        "licence",
+        "kinds",
+        "form",
+        "entry",
+        "hosts",
+        "contacts",
+        "settings",
+        "profile",
     }
+)
+SETTING_FIELDS = frozenset(
+    {"key", "type", "label", "default", "secret", "scope", "options", "onlyWhen", "note"}
 )
 FORMS = frozenset({"python", "container"})
 TYPES = frozenset({"toggle", "text", "number", "choice"})
@@ -76,6 +88,8 @@ class Plugin:
     entry: str
     hosts: tuple[tuple[str, float], ...]
     settings: tuple[Setting, ...]
+    # Who else it contacts, when that depends on its settings ("the services you set").
+    contacts: str = ""
     # Where it was found, so a worker can load its code.
     folder: str = ""
     # Shipped with the curator: on until switched off, and not removable.
@@ -104,6 +118,9 @@ def _fits(kind: str, value: Any, options: tuple[str, ...] = ()) -> bool:
 def _setting(row: Any) -> Setting:
     if not isinstance(row, dict):
         raise Refused("Each of its settings must be an object.")
+    unknown = sorted(set(row) - SETTING_FIELDS)
+    if unknown:
+        raise Refused(f"A setting has a field this curator doesn't know: {unknown[0]}.")
     key = row.get("key")
     if not isinstance(key, str) or not _KEY.fullmatch(key):
         raise Refused(f"A setting's key, {key!r}, isn't allowed: lower-case letters, digits and _.")
@@ -149,7 +166,7 @@ def _setting(row: Any) -> Setting:
     )
 
 
-def read_manifest(folder: Path) -> Plugin:
+def read_manifest(folder: Path, builtin: bool = False) -> Plugin:
     """The plugin in this folder, or Refused with the reason."""
     path = folder / "plugin.json"
     if not path.is_file():
@@ -168,6 +185,11 @@ def read_manifest(folder: Path) -> Plugin:
         raise Refused(
             f"Its plugin.json asks for contract {contract}. This curator knows contract {known}."
         )
+    unknown_fields = sorted(set(manifest) - FIELDS)
+    if unknown_fields:
+        raise Refused(
+            f"Its plugin.json has a field this curator doesn't know: {unknown_fields[0]}."
+        )
     plugin_id = _text(manifest, "id")
     if not _NAME.fullmatch(plugin_id):
         raise Refused(
@@ -178,9 +200,10 @@ def read_manifest(folder: Path) -> Plugin:
     kinds = manifest.get("kinds")
     if not isinstance(kinds, list) or not kinds:
         raise Refused("Its plugin.json names no kinds.")
-    unknown = [k for k in kinds if k not in KINDS]
+    runs = KINDS | BUILTIN_KINDS if builtin else KINDS
+    unknown = [k for k in kinds if k not in runs]
     if unknown:
-        raise Refused(f"It names a kind this curator doesn't know: {unknown[0]}.")
+        raise Refused(f"It names a kind this curator doesn't run from a plugin: {unknown[0]}.")
     form = manifest.get("form")
     if form not in FORMS:
         raise Refused(f"Its form must be python or container, not {form!r}.")
@@ -202,6 +225,9 @@ def read_manifest(folder: Path) -> Plugin:
         ):
             raise Refused("Each of its hosts needs a host name and a per_second above 0.")
         named.append((name.lower(), float(rate)))
+    contacts = manifest.get("contacts", "")
+    if not isinstance(contacts, str) or len(contacts) > 60 or "\n" in contacts:
+        raise Refused("Its contacts must be one line of at most 60 characters.")
     rows = manifest.get("settings", [])
     if not isinstance(rows, list):
         raise Refused("Its settings must be a list.")
@@ -237,6 +263,7 @@ def read_manifest(folder: Path) -> Plugin:
         entry=entry,
         hosts=tuple(named),
         settings=settings,
+        contacts=contacts.strip(),
         folder=str(folder),
         profile=profile,
     )
@@ -257,7 +284,7 @@ def discover(root: Path, builtin: Path | None = None) -> tuple[list[Plugin], lis
         folders = [p for p in builtin.iterdir() if p.is_dir()]
         rank = {name: i for i, name in enumerate(BUILTIN_ORDER)}
         for folder in sorted(folders, key=lambda p: (rank.get(p.name, len(rank)), p.name)):
-            found.append(replace(read_manifest(folder), builtin=True))
+            found.append(replace(read_manifest(folder, builtin=True), builtin=True))
     if not root.is_dir():
         return found, refused
     for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
@@ -367,6 +394,7 @@ class PluginService:
                     {
                         "id": plugin.id,
                         "name": plugin.name,
+                        "builtin": plugin.builtin,
                         "path": plugin.folder,
                         "entry": plugin.entry,
                         "settings": {s.key: values.get(s.key, s.default) for s in plugin.settings},
@@ -406,6 +434,7 @@ class PluginService:
             "kinds": list(plugin.kinds),
             "form": plugin.form,
             "hosts": [{"host": h, "per_second": r} for h, r in plugin.hosts],
+            "contacts": plugin.contacts,
             "enabled": self.on(plugin),
             "builtin": plugin.builtin,
             "settings": rows,

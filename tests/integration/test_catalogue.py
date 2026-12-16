@@ -92,7 +92,7 @@ class Release:
             "url": f"PACKAGES/{name}",
             "sha256": hashlib.sha256(archive).hexdigest(),
             "size": len(archive),
-            "contract": 0,
+            "contract": 1,
             "curator": "0.1.0",
             "kinds": ["report_check"],
             "hosts": [],
@@ -398,7 +398,7 @@ async def test_a_package_that_differs_from_its_listing_is_refused(
             "url": base + "/packages/short-tracks-0.1.0.tar.gz",
             "sha256": hashlib.sha256(archive).hexdigest(),
             "size": len(archive),
-            "contract": 0,
+            "contract": 1,
             "curator": "0.1.0",
             "kinds": ["report_check"],
             "hosts": [],
@@ -482,7 +482,7 @@ async def test_versions_this_curator_can_t_run_are_not_offered(
     served, base = release
     served.add_version("0.1.0")
     served.add_version("0.2.0", curator="9.0.0")
-    served.add_version("0.3.0", contract=1)
+    served.add_version("0.3.0", contract=2)
     served.add_version("0.4.0", withdrawn="Broken on some files.")
     fix_urls(served, base)
     served.publish()

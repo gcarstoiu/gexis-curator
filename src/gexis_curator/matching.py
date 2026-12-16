@@ -12,6 +12,10 @@ changes are worked out on beets' in-memory items.
 Every request beets or the curator sends from here passes one hook, below
 beets' threads, that names the curator in its User-Agent and asks the service
 for a turn for its host.
+
+Other metadata sources come from plugin folders (Phase 10, decision 0031): beets
+loads each from its folder, and they are asked only for an album MusicBrainz has no
+sure match for. Their candidates join MusicBrainz's in one list, by distance.
 """
 
 from __future__ import annotations
@@ -87,28 +91,71 @@ LOOKUP = "https://api.acoustid.org/v2/lookup"
 COVERS = "https://coverartarchive.org/release/{}"
 # beets' chroma plugin keeps AcoustID's best result only from this score (beetsplug/chroma.py).
 MIN_SCORE = 0.5
+# The source beets has always had; any other is a plugin's (Phase 10).
+MUSICBRAINZ = "MusicBrainz"
 _lock = threading.Lock()
 _ready: dict[str, Any] = {}
+# The sources beets asks, for the call in progress: one unit runs at a time in a worker.
+_active: dict[str, list[Any]] = {}
 
 
 class Failed(RuntimeError):
     """An outside service didn't answer; the album is tried again in a later pass."""
 
 
-def setup(slots: SlotClient, user_agent: str) -> None:
-    """Once per worker: beets with only its MusicBrainz source, failures raised rather
-    than candidates silently dropped (Finding 004), and the request hook."""
+def setup(slots: SlotClient, user_agent: str, sources: Sequence[Mapping[str, Any]] = ()) -> None:
+    """Once per worker: beets with its MusicBrainz source and the switched-on sources
+    from plugin folders, failures raised rather than candidates silently dropped
+    (Finding 004), and the request hook. A source's settings are its beets
+    configuration, under its module's name; no source is penalised for not being the
+    files' own (Finding 004), as the curator weighs sources itself."""
     with _lock:
         if _ready:
             return
         os.environ.setdefault("BEETSDIR", tempfile.mkdtemp(prefix="curator-beets-"))
-        from beets import config, plugins
+        from beets import config, metadata_plugins, plugins
 
-        config["plugins"] = ["musicbrainz"]
+        modules = [str(source["entry"]).partition(":")[0] for source in sources]
+        config["pluginpath"] = [str(source["path"]) for source in sources]
+        config["plugins"] = ["musicbrainz", *modules]
         config["raise_on_error"] = True
+        config["musicbrainz"]["data_source_mismatch_penalty"] = 0
+        for module, source in zip(modules, sources, strict=True):
+            config[module].set(dict(source["settings"]))
+            config[module]["data_source_mismatch_penalty"] = 0
         plugins.load_plugins()
+        loaded = {type(p).__module__.rpartition(".")[2] for p in plugins.find_plugins()}
+        for module, source in zip(modules, sources, strict=True):
+            if module not in loaded:
+                raise Failed(f"The plugin {source['name']} couldn't be loaded.")
+        every = list(metadata_plugins.find_metadata_source_plugins())
+        _ready["sources"] = every
+        _active["now"] = every
+        # beets asks find_metadata_source_plugins for its sources at each call; from
+        # here it is the sources this call may ask (_asking).
+        metadata_plugins.find_metadata_source_plugins = lambda: _active["now"]  # type: ignore[assignment]
         install_hook(slots, user_agent)
         _ready["beets"] = True
+
+
+class _asking:
+    """For the length of a call, beets asks only MusicBrainz (first=True), or only the
+    other sources (first=False), or every source (first=None)."""
+
+    def __init__(self, first: bool | None) -> None:
+        every: list[Any] = _ready["sources"]
+        self.sources: list[Any]
+        if first is None:
+            self.sources = every
+        else:
+            self.sources = [s for s in every if (s.data_source == MUSICBRAINZ) == first]
+
+    def __enter__(self) -> list[Any]:
+        _active["now"] = self.sources
+        return self.sources
+
+    def __exit__(self, *_: object) -> None:
+        _active["now"] = _ready["sources"]
 
 
 def install_hook(slots: SlotClient, user_agent: str) -> None:
@@ -222,6 +269,7 @@ def _penalties(distance: Any) -> dict[str, float]:
 def describe(match: Any, recordings: Mapping[str, list[str]]) -> dict[str, Any]:
     """A candidate as the review queue shows it, with why it ranks where it does."""
     info = match.info
+    source = info.get("data_source") or MUSICBRAINZ
     known = [
         (item, track)
         for item, track in match.mapping.items()
@@ -229,6 +277,9 @@ def describe(match: Any, recordings: Mapping[str, list[str]]) -> dict[str, Any]:
     ]
     return {
         "release": info.album_id,
+        # Where it comes from: fingerprints name MusicBrainz recordings, so they can
+        # confirm only a MusicBrainz release.
+        "source": source,
         "release_group": info.get("releasegroup_id"),
         "title": info.get("album"),
         "artist": info.get("artist"),
@@ -396,7 +447,9 @@ def _proposal(
     match: Any, recordings: Mapping[str, list[str]], params: Mapping[str, Any], subject: str
 ) -> dict[str, Any]:
     candidate = describe(match, recordings)
-    cover = front_cover(candidate["release"]) if params.get("covers") else None
+    # The Cover Art Archive has covers for MusicBrainz releases only.
+    wanted = params.get("covers") and candidate["source"] == MUSICBRAINZ
+    cover = front_cover(candidate["release"]) if wanted else None
     return {
         "release": candidate["release"],
         "changes": changes(
@@ -411,16 +464,23 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     from beets.autotag import Source
     from beets.autotag.match import tag_album
 
-    setup(slots, params["user_agent"])
+    setup(slots, params["user_agent"], params.get("sources", ()))
     items = _items(Path(params["root"]), subject)
     if not items:
         return {"state": "empty", "candidates": []}
     recordings = _recordings(items, params)
+    threshold = float(params["threshold"])
     try:
-        proposal = tag_album(Source.from_items(items))
+        with _asking(first=True):
+            found = list(tag_album(Source.from_items(items)).candidates)
+        # Other sources are asked only when MusicBrainz has no sure match.
+        if not (found and sure(describe(found[0], recordings), threshold)):
+            with _asking(first=False) as others:
+                if others:
+                    found += list(tag_album(Source.from_items(items)).candidates)
     except Exception as error:  # raise_on_error: a source that failed fails the album
         raise Failed(f"{type(error).__name__}: {error}") from error
-    matches = list(proposal.candidates)[:5]
+    matches = sorted(found, key=lambda m: float(m.distance))[:5]
     candidates = [describe(m, recordings) for m in matches]
     result: dict[str, Any] = {
         "candidates": candidates,
@@ -428,7 +488,7 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         "files": len(items),
         "recordings": sum(1 for r in recordings.values() if r),
     }
-    if candidates and sure(candidates[0], float(params["threshold"])):
+    if candidates and sure(candidates[0], threshold):
         result["state"] = "sure"
         result["chosen"] = _proposal(matches[0], recordings, params, subject)
     else:
@@ -442,11 +502,12 @@ def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
     from beets.autotag import Source
     from beets.autotag.match import tag_album
 
-    setup(slots, params["user_agent"])
+    setup(slots, params["user_agent"], params.get("sources", ()))
     items = _items(Path(params["root"]), subject)
     recordings = _recordings(items, params)
     try:
-        proposal = tag_album(Source.from_items(items), search_ids=[params["release"]])
+        with _asking(first=None):
+            proposal = tag_album(Source.from_items(items), search_ids=[params["release"]])
     except Exception as error:
         raise Failed(f"{type(error).__name__}: {error}") from error
     matches = list(proposal.candidates)
