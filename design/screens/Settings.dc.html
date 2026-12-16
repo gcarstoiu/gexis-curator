@@ -72,13 +72,13 @@
           </div>
         </div>
         <sc-if value="{{ musicArt.conflict }}" hint-placeholder-val="{{ true }}">
-          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Tracks with several artists" value="{{ musicArt.value }}" note="{{ musicArt.note }}" marks="N?" on-tap="{{ musicArt.flip }}"></x-import>
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Tracks with several artists" value="{{ musicArt.value }}" note="{{ musicArt.note }}" marks="N?" on-tap="{{ musicArt.open }}"></x-import>
         </sc-if>
         <sc-if value="{{ musicArt.agree }}" hint-placeholder-val="{{ false }}">
           <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Tracks with several artists" value="{{ musicArt.value }}" note="{{ musicArt.note }}" marks="N"></x-import>
         </sc-if>
         <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="Folder and file names" value="%albumartist%/%year% - %album%/%track% %title%" note="{{ music.namesNote }}" marks="N" on-tap="{{ sheet }}"></x-import>
-        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="ID3 version for MP3" value="ID3v2.4" note="Some players read only ID3v2.3." marks="N?" on-tap="{{ sheet }}"></x-import>
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="ID3 version for MP3" value="{{ music.id3Value }}" note="{{ music.id3Note }}" marks="N?" on-tap="{{ music.id3Open }}"></x-import>
         <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Artwork" value="Embedded and saved as cover.jpg" marks="R"></x-import>
       </div>
       <div class="cq-card" style="gap: 0;">
@@ -130,16 +130,16 @@
             </div>
           </div>
           <sc-if value="{{ incArt.conflict }}" hint-placeholder-val="{{ false }}">
-            <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Tracks with several artists" value="{{ incArt.value }}" note="{{ incArt.note }}" marks="N?" on-tap="{{ incArt.flip }}"></x-import>
+            <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Tracks with several artists" value="{{ incArt.value }}" note="{{ incArt.note }}" marks="N?" on-tap="{{ incArt.open }}"></x-import>
           </sc-if>
           <sc-if value="{{ incArt.agree }}" hint-placeholder-val="{{ true }}">
             <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Tracks with several artists" value="{{ incArt.value }}" note="{{ incArt.note }}" marks="N"></x-import>
           </sc-if>
           <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="Folder and file names" value="%albumartist%/%year% - %album%/%track% %title%" note="{{ inc.namesNote }}" marks="N" on-tap="{{ sheet }}"></x-import>
-          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="ID3 version for MP3" value="ID3v2.4" note="Some players read only ID3v2.3." marks="N?" on-tap="{{ sheet }}"></x-import>
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="ID3 version for MP3" value="{{ inc.id3Value }}" note="{{ inc.id3Note }}" marks="N?" on-tap="{{ inc.id3Open }}"></x-import>
         </sc-if>
       </div>
-      <p class="cq-hint cq-mockhint">Mock-up: switch Music to “Build a clean copy” to see where its copy goes, and how Incoming follows it. Tap “Copies go to” on Incoming to switch between Music and a folder of its own. Tick players to see when they disagree, and tap “Tracks with several artists” to favour the other side. In the test sample, 11 of 76 albums have a track with several artists; what Plex shows is reported by Plex users and not yet tested.</p>
+      <p class="cq-hint cq-mockhint">Mock-up: switch Music to “Build a clean copy” to see where its copy goes, and how Incoming follows it. Tap “Copies go to” on Incoming to switch between Music and a folder of its own. Tick players to see when they disagree, and tap “Tracks with several artists” to pick the player to favour. Music holds MP3, FLAC and M4A files, Incoming MP3 and FLAC: Lyrion and Jellyfin disagree only on M4A. What each player shows was checked on running players (Finding 006). In the test sample, 11 of 76 albums have a track with several artists.</p>
       <button type="button" class="cq-btn cq-btn--quiet" style="align-self: flex-start;" onClick="{{ addLib }}">Add a library</button>
     </div>
   </sc-if>
@@ -222,6 +222,41 @@
     </div>
   </sc-if>
 
+  <sc-if value="{{ art.open }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ art.close }}"></button>
+    <div class="cq-modal cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="art-title">
+      <div class="cq-stack" style="gap: 16px;">
+        <div class="cq-row" style="justify-content: space-between;">
+          <h2 id="art-title" class="cq-h2">Tracks with several artists</h2>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ art.close }}">Close</button>
+        </div>
+        <p class="cq-sub" style="margin: 0;">{{ art.intro }}</p>
+        <div class="cq-stack" role="radiogroup" aria-label="The player to favour" style="gap: 10px;">
+          <sc-for list="{{ art.options }}" as="o" hint-placeholder-count="2">
+            <button type="button" role="radio" aria-checked="{{ o.aria }}" class="cq-choice {{ o.cls }}" onClick="{{ o.pick }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 4px;"><strong>{{ o.title }}</strong><span class="cq-hint">{{ o.note }}</span></span></button>
+          </sc-for>
+        </div>
+        <p class="cq-hint">Albums waiting in the preview or for review change at once. Albums already applied keep their tags.</p>
+      </div>
+    </div>
+  </sc-if>
+  <sc-if value="{{ id3.open }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ id3.close }}"></button>
+    <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="id3-title">
+      <div class="cq-stack" style="gap: 16px;">
+        <div class="cq-row" style="justify-content: space-between;">
+          <h2 id="id3-title" class="cq-h2">ID3 version for MP3</h2>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ id3.close }}">Close</button>
+        </div>
+        <div class="cq-stack" role="radiogroup" aria-label="ID3 version" style="gap: 10px;">
+          <sc-for list="{{ id3.options }}" as="o" hint-placeholder-count="2">
+            <button type="button" role="radio" aria-checked="{{ o.aria }}" class="cq-choice {{ o.cls }}" onClick="{{ o.pick }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 4px;"><strong>{{ o.title }}</strong><span class="cq-hint">{{ o.note }}</span></span></button>
+          </sc-for>
+        </div>
+        <p class="cq-hint">MP3s are written in this version from the next change on. Albums waiting in the preview change at once.</p>
+      </div>
+    </div>
+  </sc-if>
   <sc-if value="{{ pw.open }}" hint-placeholder-val="{{ false }}">
     <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ pw.close }}"></button>
     <div class="cq-modal cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="pw-title">
@@ -260,11 +295,47 @@
     </div>
   </sc-if>
 
+  <sc-if value="{{ home.sheet }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ home.close }}"></button>
+    <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="hm-title">
+      <div class="cq-stack" style="gap: 16px;">
+        <h2 id="hm-title" class="cq-h2">Stop asking at home?</h2>
+        <p class="cq-sub" style="margin: 0;">Devices on your home network will open the curator without the password. Anyone on it can then approve changes to your files, put them back and change settings.</p>
+        <p class="cq-hint" style="margin: 0;">The password is still asked from anywhere else, and always when the curator is reached through a reverse proxy. If its port is open to the internet directly, keep asking.</p>
+        <div class="cq-field">
+          <label class="cq-label" for="hm-now">Current password</label>
+          <input id="hm-now" class="cq-input {{ home.bad }}" type="password" autocomplete="current-password" aria-invalid="{{ home.invalid }}" aria-describedby="hm-err">
+          <sc-if value="{{ home.wrong }}" hint-placeholder-val="{{ false }}"><p id="hm-err" class="cq-fielderr" role="alert">That password isn’t right.</p></sc-if>
+        </div>
+        <div class="cq-row">
+          <button type="button" class="cq-btn cq-btn--primary" onClick="{{ home.confirm }}">Stop asking at home</button>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ home.close }}">Cancel</button>
+        </div>
+        <div class="cq-mockhint cq-row" style="gap: 8px;">
+          <span class="cq-hint">Mock-up only:</span>
+          <button type="button" class="cq-mockchip" onClick="{{ home.mockWrong }}">Wrong password</button>
+          <button type="button" class="cq-mockchip" onClick="{{ home.mockHere }}">{{ home.hereLabel }}</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ clearOpen }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ closeClear }}"></button>
+    <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="cu-title">
+      <h2 id="cu-title" class="cq-h2">Clear the undo records?</h2>
+      <p class="cq-sub">This frees 182 MB. The 16 albums written so far can no longer be put back; their files stay as they are now.</p>
+      <div class="cq-row">
+        <button type="button" class="cq-btn cq-warn" onClick="{{ doClear }}">Clear undo records</button>
+        <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeClear }}">Cancel</button>
+      </div>
+    </div>
+  </sc-if>
   <sc-if value="{{ on.undo }}" hint-placeholder-val="{{ false }}">
     <div class="cq-card" style="gap: 0;">
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Undo" accent="var(--group-handoff)"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Keep undo records" value="Until cleared" marks="R"></x-import>
-      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Space used" value="182 MB · 16 albums" note="Mock figure. Old tags, file names and each distinct cover once." marks="N"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Space used" value="182 MB · 16 albums" note="Mock figure. What each file had around its audio, and each distinct cover once." marks="N"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Clear undo records" danger="{{ yes }}" marks="N" on-tap="{{ clearUndo }}"></x-import>
     </div>
   </sc-if>
@@ -273,18 +344,50 @@
     <div class="cq-card" style="gap: 0;">
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Access" accent="var(--group-system)"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Change the password" marks="R" on-tap="{{ pw.openSheet }}"></x-import>
-      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Log out" marks="R" on-tap="{{ logout }}"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="toggle" label="Ask for the password at home" value="{{ home.asks }}" note="{{ home.note }}" marks="N" on-change="{{ home.flip }}"></x-import>
+      <sc-if value="{{ home.canLogOut }}" hint-placeholder-val="{{ true }}">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Log out" marks="R" on-tap="{{ logout }}"></x-import>
+      </sc-if>
+      <sc-if value="{{ home.letIn }}" hint-placeholder-val="{{ false }}">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="This device" value="At home: let in without the password" marks="N"></x-import>
+      </sc-if>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Forgotten the password" value="Remove /config/password on the server" marks="R"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Version" value="0.1.0 (mock)" marks="N"></x-import>
     </div>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"open":{"editor":"enum","options":["","key","password"],"default":""},"$preview":{"width":1280,"height":2400}}'>
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"open":{"editor":"enum","options":["","key","password","clear","artists","id3","home"],"default":""},"$preview":{"width":1280,"height":2400}}'>
 const PLAYERS = ['Gexis Player', 'Lyrion', 'Jellyfin', 'Plex'];
+// What each player shows for several values in one tag, by tag family (Finding 006).
+const PROFILES = {
+  Lyrion: { values: { id3v24: 'apart', id3v23: 'joined', vorbis: 'apart', mp4: 'first', ape: 'apart', asf: 'apart' }, album: {}, splits: [';'] },
+  Jellyfin: { values: { id3v24: 'apart', id3v23: 'joined', vorbis: 'apart', mp4: 'apart', ape: 'apart', asf: 'first' }, album: {}, splits: [] },
+  Plex: { values: { id3v24: 'joined', id3v23: 'joined', vorbis: 'joined', mp4: 'first', ape: 'first', asf: 'first' }, album: { id3v24: 'first' }, splits: [] }
+};
+const READS_THROUGH = { 'Gexis Player': 'Lyrion' };
+// The mock libraries' formats, as tag families (ID3 by the library's version).
+const HOLDS = { music: ['mp3', 'vorbis', 'mp4'], inc: ['mp3', 'vorbis'] };
+const FAMILY_NAMES = { id3v24: 'MP3', id3v23: 'MP3', vorbis: 'FLAC', mp4: 'M4A', ape: 'WavPack', asf: 'WMA' };
+const SHOWN = { apart: 'shows each artist on its own', printed: 'shows the credit as printed, “Tryad feat. Joana Smith”, as one artist', joined: 'shows the names run together as one artist', first: 'shows only the first artist' };
+const SHOWS = ['apart', 'printed', 'joined', 'first'];
+const shows = (prof, fam, form, tag) => form === 'printed' ? 'printed' : form === 'semicolon' ? (prof.splits.includes(';') ? 'apart' : 'joined') : ((tag === 'albumartist' && prof.album[fam]) || prof.values[fam] || 'joined');
+const bestForm = (lead, fam, others, tag) => {
+  const apart = ['values', 'semicolon'].filter((f) => shows(lead, fam, f, tag) === 'apart');
+  if (!apart.length) return 'printed';
+  const score = (f) => [Math.max(0, ...others.map((o) => SHOWS.indexOf(shows(o, fam, f, tag)))), others.reduce((n, o) => n + SHOWS.indexOf(shows(o, fam, f, tag)), 0)];
+  return apart.sort((a, b) => { const x = score(a), y = score(b); return x[0] - y[0] || x[1] - y[1]; })[0];
+};
+const agreedForm = (profs, fam, tag) => {
+  for (const f of ['values', 'semicolon']) if (profs.every((p) => shows(p, fam, f, tag) === 'apart')) return f;
+  return profs.every((p) => bestForm(p, fam, [], tag) === 'printed') ? 'printed' : null;
+};
+const TAGS = ['artist', 'albumartist'];
+const conflictIn = (profs, fam) => TAGS.some((tag) => agreedForm(profs, fam, tag) === null);
+const andList = (xs) => xs.length > 1 ? xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1] : xs[0];
 const TABS = [['libraries', 'Libraries'], ['matching', 'Matching'], ['keys', 'Services and keys'], ['undo', 'Undo'], ['account', 'Access']];
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { tab: props.open === 'key' ? 'keys' : props.open === 'password' ? 'account' : 'libraries', musicMode: 'inplace', incMode: 'copy', intoLib: true, music: ['Lyrion', 'Plex'], inc: ['Plex'], favour: { music: 'apart', inc: 'apart' }, key: '3f2a', ks: props.open === 'key' ? 'open' : '', pwSheet: props.open === 'password', pwFault: '', link: '', paste: '', askRemove: false }; }
+  constructor(props) { super(props); this.state = { tab: props.open === 'key' ? 'keys' : props.open === 'password' || props.open === 'home' ? 'account' : props.open === 'clear' ? 'undo' : 'libraries', clear: props.open === 'clear', musicMode: 'inplace', incMode: 'copy', intoLib: true, music: ['Lyrion', 'Plex'], inc: ['Plex'], favour: { music: null, inc: null }, artKey: props.open === 'artists' ? 'music' : null, id3Key: props.open === 'id3' ? 'music' : null, id3: { music: '2.4', inc: '2.4' }, key: '3f2a', ks: props.open === 'key' ? 'open' : '', pwSheet: props.open === 'password', pwFault: '', askHome: true, homeSheet: props.open === 'home', homeWrong: false, atHome: true, link: '', paste: '', askRemove: false }; }
   players(key) {
     const say = this.props.say || (() => {});
     const set = this.state[key];
@@ -294,20 +397,91 @@ class Component extends DCLogic {
         flip: () => { if (on && set.length === 1) { say('At least one player reads a library'); return; } this.setState({ [key]: on ? set.filter((x) => x !== label) : [...set, label] }); } };
     });
   }
+  groups(key) {
+    const out = [];
+    for (const name of PLAYERS.filter((x) => this.state[key].includes(x))) {
+      const prof = READS_THROUGH[name] || name;
+      const held = out.find((g) => g.prof === prof);
+      if (held) held.names.push(name); else out.push({ prof, names: [name] });
+    }
+    return out;
+  }
+  families(key) {
+    return HOLDS[key].map((f) => f === 'mp3' ? (this.state.id3[key] === '2.3' ? 'id3v23' : 'id3v24') : f);
+  }
+  // What each ticked player shows where the favoured group's forms are written, per tag.
+  outcome(key, lead) {
+    const groups = this.groups(key), fams = this.families(key);
+    const others = groups.filter((g) => g.prof !== lead.prof);
+    const forms = {};
+    for (const tag of TAGS) {
+      forms[tag] = {};
+      for (const fam of fams) {
+        const agreed = agreedForm(groups.map((g) => PROFILES[g.prof]), fam, tag);
+        forms[tag][fam] = agreed || bestForm(PROFILES[lead.prof], fam, others.map((g) => PROFILES[g.prof]), tag);
+      }
+    }
+    const order = [groups.find((g) => g.prof === lead.prof), ...others];
+    const by = (g, tag) => { const out = {}; for (const fam of fams) { const o = shows(PROFILES[g.prof], fam, forms[tag][fam], tag); (out[o] = out[o] || []).push(FAMILY_NAMES[fam]); } return out; };
+    const outcomes = order.map((g) => { const a = by(g, 'artist'), al = by(g, 'albumartist'); return { g, a, al: JSON.stringify(al) === JSON.stringify(a) ? null : al }; });
+    if (outcomes.every(({ a, al }) => Object.keys(a).length === 1 && a.printed && !al)) return { forms, text: 'Written as the release prints it, “Tryad feat. Joana Smith”. ' + andList(order.flatMap((g) => g.names)) + ' show it as one artist.' };
+    const PHRASE = { apart: 'each artist on its own', printed: 'the credit as printed, as one artist', joined: 'the names run together as one artist', first: 'only the first artist' };
+    const what = (sh) => { const kinds = Object.keys(sh).sort((x, y) => SHOWS.indexOf(x) - SHOWS.indexOf(y)); return kinds.length === 1 ? PHRASE[kinds[0]] : kinds.map((o) => PHRASE[o] + ' in ' + andList(sh[o])).join(', but '); };
+    const text = outcomes.map(({ g, a, al }) => {
+      const verb = g.names.length > 1 ? ' show ' : ' shows ';
+      return andList(g.names) + verb + what(a) + '.' + (al ? ' For an album credited to several artists, ' + andList(g.names) + verb + what(al) + '.' : '');
+    }).join(' ');
+    return { forms, text };
+  }
   artists(key) {
-    const set = this.state[key];
-    const plex = set.includes('Plex');
-    const others = PLAYERS.filter((x) => x !== 'Plex' && set.includes(x));
-    const conflict = plex && others.length > 0;
-    const favour = this.state.favour[key];
-    const flip = () => this.setState({ favour: { ...this.state.favour, [key]: favour === 'apart' ? 'printed' : 'apart' } });
-    if (!conflict && !plex) return { conflict, agree: true, value: 'Kept apart', note: 'Written as separate artists, so “My Piano Sings, Part 4” shows Tryad and Joana Smith. Every ticked player shows both.', flip };
-    if (!conflict) return { conflict, agree: true, value: 'As printed', note: 'Written as the release prints it, “Tryad feat. Joana Smith”, which is how Plex shows it.', flip };
-    const names = others.length > 1 ? others.slice(0, -1).join(', ') + ' and ' + others[others.length - 1] : others[0];
-    const verb = others.length > 1 ? ' show' : ' shows';
-    return favour === 'apart'
-      ? { conflict, agree: false, value: 'Kept apart · Plex differs', note: 'Written as separate artists: Tryad and Joana Smith. ' + names + verb + ' both. Plex shows them run together as one name.', flip }
-      : { conflict, agree: false, value: 'As printed · for Plex', note: 'Written as “Tryad feat. Joana Smith”, as the release prints it. Plex shows that; ' + names + verb + ' one artist with that whole name.', flip };
+    const groups = this.groups(key), fams = this.families(key);
+    const profs = groups.map((g) => PROFILES[g.prof]);
+    const open = () => this.setState({ artKey: key });
+    const conflicts = fams.filter((fam) => conflictIn(profs, fam));
+    if (!conflicts.length) {
+      const forms = fams.map((fam) => agreedForm(profs, fam, 'artist'));
+      const printedIn = fams.filter((fam, i) => forms[i] === 'printed');
+      if (printedIn.length === fams.length) return { conflict: false, agree: true, open, value: 'As printed', note: 'Written as the release prints it, “Tryad feat. Joana Smith”, which is how ' + andList(groups.flatMap((g) => g.names)) + (groups.flatMap((g) => g.names).length > 1 ? ' show' : ' shows') + ' it best.' };
+      if (printedIn.length) return { conflict: false, agree: true, open, value: 'Kept apart, except ' + andList(printedIn.map((f) => FAMILY_NAMES[f])), note: 'Written as separate artists, so “My Piano Sings, Part 4” shows Tryad and Joana Smith; in ' + andList(printedIn.map((f) => FAMILY_NAMES[f])) + ' files as the release prints it, since a player reads only the first of several artists there.' };
+      return { conflict: false, agree: true, open, value: 'Kept apart', note: 'Written as separate artists, so “My Piano Sings, Part 4” shows Tryad and Joana Smith. Every ticked player shows both.' };
+    }
+    const lead = groups.find((g) => g.names.includes(this.state.favour[key])) || groups[0];
+    return { conflict: true, agree: false, open, value: 'Favour ' + andList(lead.names), note: this.outcome(key, lead).text };
+  }
+  artSheet() {
+    const key = this.state.artKey;
+    if (!key) return { open: false, close: () => {}, intro: '', options: [] };
+    const say = this.props.say || (() => {});
+    const name = key === 'music' ? 'Music' : 'Incoming';
+    const groups = this.groups(key);
+    const lead = groups.find((g) => g.names.includes(this.state.favour[key])) || groups[0];
+    const fams = this.families(key);
+    const where = andList(fams.filter((fam) => conflictIn(groups.map((g) => PROFILES[g.prof]), fam)).map((f) => FAMILY_NAMES[f]));
+    return {
+      open: true,
+      close: () => this.setState({ artKey: null }),
+      intro: name + '’s players disagree on how to show a track with several artists in ' + where + ' files, such as “My Piano Sings, Part 4” by Tryad and Joana Smith. Favour the player that matters most; the others show it as each choice says.',
+      options: groups.map((g) => ({
+        title: 'Favour ' + andList(g.names), note: this.outcome(key, g).text,
+        aria: g === lead ? 'true' : 'false', cls: g === lead ? 'is-on' : '',
+        pick: () => { this.setState({ favour: { ...this.state.favour, [key]: g.names[0] }, artKey: null }); if (g !== lead) say('Favouring ' + andList(g.names) + ' · albums in the preview updated'); }
+      }))
+    };
+  }
+  id3Sheet() {
+    const key = this.state.id3Key;
+    if (!key) return { open: false, close: () => {}, options: [] };
+    const say = this.props.say || (() => {});
+    const now = this.state.id3[key];
+    const opts = [
+      ['2.4', 'ID3v2.4', 'Read by Lyrion, Jellyfin and Plex. Several artists can be kept apart.'],
+      ['2.3', 'ID3v2.3', 'For players that read only ID3v2.3, such as some car stereos. Several artists can’t be kept apart, except in Lyrion and Gexis Player, which split “Tryad; Joana Smith”.']
+    ];
+    return {
+      open: true, close: () => this.setState({ id3Key: null }),
+      options: opts.map(([id, title, note]) => ({ title, note, aria: now === id ? 'true' : 'false', cls: now === id ? 'is-on' : '',
+        pick: () => { this.setState({ id3: { ...this.state.id3, [key]: id }, id3Key: null }); if (id !== now) say('MP3s written as ' + title + ' · albums in the preview updated'); } }))
+    };
   }
   keySheet() {
     // The AcoustID key sheet (Phase 3, criterion 3). link: '' | waiting | declined | expired | unreachable;
@@ -358,6 +532,26 @@ class Component extends DCLogic {
       remove: () => { this.setState({ key: '', ks: '', askRemove: false }); say('Key removed'); }
     };
   }
+  homeRow() {
+    // At home without the password (decision 0033): off by default; stopping asking needs
+    // the current password, asking again doesn't. A device let in that way can't log out.
+    const say = this.props.say || (() => {});
+    const st = this.state;
+    const letIn = !st.askHome && st.atHome;
+    return {
+      asks: st.askHome, sheet: st.homeSheet, wrong: st.homeWrong, bad: st.homeWrong ? 'is-bad' : '', invalid: st.homeWrong ? 'true' : 'false',
+      note: st.askHome ? 'Every device asks for it.' : 'Devices on your home network open the curator without it. Elsewhere, and through a reverse proxy, it is still asked.',
+      flip: (next) => {
+        if (next) { this.setState({ askHome: true }); say('The password is asked at home again'); return; }
+        this.setState({ homeSheet: true, homeWrong: false });
+      },
+      close: () => this.setState({ homeSheet: false, homeWrong: false }),
+      confirm: () => { this.setState({ askHome: false, homeSheet: false, homeWrong: false }); say('No password at home · it is still asked elsewhere'); },
+      mockWrong: () => this.setState({ homeWrong: true }),
+      mockHere: () => this.setState({ atHome: !st.atHome }), hereLabel: st.atHome ? 'This device: at home' : 'This device: elsewhere',
+      letIn, canLogOut: !letIn
+    };
+  }
   passwordSheet() {
     // Changing the password (Phase 3): the current one first, then the rules of first
     // start (decisions 0026, 0028) and its approved messages. The chips stand in for the service.
@@ -397,7 +591,9 @@ class Component extends DCLogic {
       to: '/music-clean', toNote: 'Built on the next run: every album copied here, then tagged and named.',
       destValue: '/music-clean', destNote: 'Mounted into the container with write access, and empty. Only such folders can be picked, never /music itself or a folder inside it.',
       destTap: () => say('Lists the folders mounted with write access · /music and folders inside it aren’t offered'),
-      namesNote: 'Gives AAGSF/2009 - Galaxy Sleep/01 Star.mp3 inside ' + musicTo + '. That folder itself is never removed.'
+      namesNote: 'Gives AAGSF/2009 - Galaxy Sleep/01 Star.mp3 inside ' + musicTo + '. That folder itself is never removed.',
+      id3Value: 'ID3v' + st.id3.music, id3Note: st.id3.music === '2.4' ? 'Some players read only ID3v2.3.' : 'Several artists can’t be kept apart in MP3s, except for Lyrion.',
+      id3Open: () => this.setState({ id3Key: 'music' })
     };
     const incCopy = st.incMode === 'copy';
     const intoLib = st.intoLib;
@@ -411,7 +607,9 @@ class Component extends DCLogic {
       destValue: intoLib ? 'Music · ' + musicTo : '/downloads-clean',
       destNote: intoLib ? 'Into the Music library, wherever Music keeps its tidied files.' : 'A folder of its own, mounted into the container with write access.',
       destTap: () => this.setState({ intoLib: !intoLib }),
-      namesNote: 'Gives AAGSF/2009 - Galaxy Sleep/01 Star.mp3 inside ' + (incCopy ? incTo : '/downloads') + '.'
+      namesNote: 'Gives AAGSF/2009 - Galaxy Sleep/01 Star.mp3 inside ' + (incCopy ? incTo : '/downloads') + '.',
+      id3Value: 'ID3v' + st.id3.inc, id3Note: st.id3.inc === '2.4' ? 'Some players read only ID3v2.3.' : 'Several artists can’t be kept apart in MP3s, except for Lyrion.',
+      id3Open: () => this.setState({ id3Key: 'inc' })
     };
     return {
       music, inc,
@@ -421,8 +619,11 @@ class Component extends DCLogic {
       on, tabs: TABS.map(([id, label]) => ({ label, cls: this.state.tab === id ? 'is-on' : '', go: () => this.setState({ tab: id }) })),
       sheet: () => say('Opens a sheet to change it · designed with the settings details'),
       addLib: () => say('Add a library: a folder, what it does with the files, and the players that read it'),
-      ks: this.keySheet(), pw: this.passwordSheet(),
-      clearUndo: () => say('Asks first: cleared records can’t be brought back'),
+      ks: this.keySheet(), pw: this.passwordSheet(), home: this.homeRow(), art: this.artSheet(), id3: this.id3Sheet(),
+      clearUndo: () => this.setState({ clear: true }),
+      clearOpen: this.state.clear,
+      closeClear: () => this.setState({ clear: false }),
+      doClear: () => { this.setState({ clear: false }); say('Undo records cleared · 182 MB freed'); },
       logout: () => say('Logged out'),
       yes: true
     };

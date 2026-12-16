@@ -16,7 +16,7 @@ The service is one Docker install with one web interface. It cleans, tags and or
 
 ## Must have
 
-The first release has 20 outcomes: the 18 Musts, and S8 and S13, which George moved in on 16 December 2026 to prove the plugin contract ([0031](docs/decisions/0031-discogs-and-notifications-prove-the-contract.md)); they keep their IDs. Together they identify, tag and organise a 100,000-track library safely and with little supervision, all from one web interface.
+The first release has 21 outcomes: the 18 Musts, S8 and S13, which George moved in on 16 December 2026 to prove the plugin contract ([0031](docs/decisions/0031-discogs-and-notifications-prove-the-contract.md)), and S10, the local MusicBrainz mirror, moved in the same day ([0032](docs/decisions/0032-local-musicbrainz-mirror-now.md)); they keep their IDs. Together they identify, tag and organise a 100,000-track library safely and with little supervision, all from one web interface.
 
 | ID | Outcome | What the user gets | Seen in |
 | --- | --- | --- | --- |
@@ -39,11 +39,12 @@ The first release has 20 outcomes: the 18 Musts, and S8 and S13, which George mo
 | M17 | Extend with plugins | A documented, versioned plugin contract that the built-in sources and player profiles use. A plugin from another repository adds a source with no change to the service | Gexis Player [plugin contract](https://github.com/gcarstoiu/gexis-player/blob/main/docs/PLUGIN-CONTRACT.md); [decision on plugins](docs/decisions/0014-extensible-through-plugins.md) |
 | M18 | Install plugins from the web interface | Plugins found, installed, updated and removed in the web interface, from a catalogue whose listings are reviewed | Gexis Player plugin catalogue; [decision on plugins](docs/decisions/0014-extensible-through-plugins.md) |
 | S8 | Second source for missing albums | Albums MusicBrainz lacks matched against Discogs, as a plugin from the catalogue; moved from Should on 16 December 2026 ([0031](docs/decisions/0031-discogs-and-notifications-prove-the-contract.md)) | beets Discogs plugin; SongKong Discogs matching; conversation |
+| S10 | Fast scans with a local mirror | An optional local MusicBrainz copy removes the public limit of one request per second; moved from Should on 16 December 2026 ([0032](docs/decisions/0032-local-musicbrainz-mirror-now.md)) | Conversation (up to 18.3 hours of the first scan; 60 hours measured, [Finding 007](docs/findings/007-library-scale.md)); beets [custom server setting](https://docs.beets.io/en/latest/plugins/musicbrainz.html) |
 | S13 | Notifications | A message when a long job finishes or albums wait for review, sent through Apprise from inside the curator, as a plugin from the catalogue; moved from Should on 16 December 2026 ([0031](docs/decisions/0031-discogs-and-notifications-prove-the-contract.md)) | Proposed in this document |
 
 ## Should have
 
-Eleven outcomes follow the first release: ongoing intake, cleanup tools, richer metadata for browsing, and faster scans.
+Ten outcomes follow the first release: ongoing intake, cleanup tools, richer metadata for browsing, and faster scans.
 
 | ID | Outcome | What the user gets | Seen in |
 | --- | --- | --- | --- |
@@ -55,7 +56,6 @@ Eleven outcomes follow the first release: ongoing intake, cleanup tools, richer 
 | S6 | Consistent genres | Genres from MusicBrainz and Last.fm, limited to an allowed list and merged into canonical names | beets lastgenre; Picard genres; conversation |
 | S7 | Artist pictures and biographies | Artist images and bios saved in the Kodi artist information folder layout that several players read | Conversation (fanart.tv, TheAudioDB) |
 | S9 | More player profiles | Tag conventions for players beyond the first four (M15), such as Navidrome and Kodi | SongKong Lyrion profile; conversation |
-| S10 | Fast scans with a local mirror | An optional local MusicBrainz copy removes the public limit of one request per second | Conversation (up to 18.3 hours of the first scan); beets [custom server setting](https://docs.beets.io/en/latest/plugins/musicbrainz.html) |
 | S11 | Fix broken characters | Text stored with the wrong character encoding is repaired | SongKong Fix Charset Encoding |
 | S12 | Volume-levelling tags | ReplayGain values written for players that use them, never applied to the audio itself | Conversation (Lyrion reads ReplayGain; Gexis plays bit-perfect) |
 

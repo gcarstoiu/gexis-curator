@@ -197,6 +197,11 @@ SCHEMA: list[list[str]] = [
             error TEXT
         )""",
     ],
+    # 15: the curator's own settings by key, as JSON (settings.py): first, whether the
+    # password is asked at home (decision 0033).
+    [
+        "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    ],
 ]
 
 

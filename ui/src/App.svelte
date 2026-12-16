@@ -30,6 +30,8 @@
     api('/api/session').then(({ data }) => {
       session.state = data.state;
       session.wait = data.wait ?? 0;
+      session.home = data.home ?? false;
+      session.askAtHome = data.askAtHome ?? true;
       if (data.state === 'setup' && route.page !== 'start') go('start');
       else if (data.state === 'login' && route.page !== 'login') go('login');
     });

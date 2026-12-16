@@ -22,8 +22,9 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Check and merge the Phase 3 pull request #12 (part 3: keys and the User-Agent): merged 15 December 2026.
 - [ ] Connect a real AcoustID account on the preview (the one step of part 3 only George can run); asked in the Phase 3 report.
 - [ ] Read the Phase 3 to 9 reports and confirm or reverse the calls Claude made in George's place ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)); they are listed in HANDOFF.md, and Phase 9's three in [0030](docs/decisions/0030-a-plugin-catalogue.md).
-- [ ] Merge gexis-curator-plugins pull request #5 as admin (contract 1 in the catalogue's tools); its listing check fails by design on tool changes.
-- [ ] Make a Discogs personal access token and save it on R2D2 for Phase 10's live check (the command is in the session; the token never goes into chat or git).
+- [x] Merge gexis-curator-plugins pull request #5 as admin: merged 16 December 2026.
+- [x] Make a Discogs personal access token and save it on R2D2: done 16 December 2026.
+- [ ] Finish the local MusicBrainz mirror's import and search indexes, and give Claude its address (Phase 11).
 - [ ] Keep the curator's catalogue key off R2D2: its master and revocation certificate are in `~/projects/gexis-curator-catalogue-key-for-george` (see its README.txt); once they are kept elsewhere, that folder is deleted.
 - [ ] Merge listings in [gexis-curator-plugins](https://github.com/gcarstoiu/gexis-curator-plugins) once Claude's review note is on them ([0030](docs/decisions/0030-a-plugin-catalogue.md)); none from other authors yet.
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).
@@ -35,7 +36,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Merge the Phase 2 pull request (#9) and give the go-ahead for Phase 3 (`ph-foundations`): 15 December 2026.
 - [x] Decide which player is favoured when ticked players disagree on several artists: Claude's call in Phase 7, the first ticked of Gexis Player and Lyrion, Jellyfin, Plex, for review.
 - [ ] Look at the curator's files in the players (Phase 7, criteria 2 and 3); say whether to sign Plex's check server in to a Plex account.
-- [ ] Local MusicBrainz copy on Unraid (S10): parked on 15 December 2026 at step 4 of 8 (save and check the compose file); Claude's draft compose file is in `~/projects/scratch/mbdocker-read/compose.yaml`. Decision 0008 unchanged: after the first release.
+- [x] Local MusicBrainz copy on Unraid (S10): resumed on 16 December 2026; installed, importing (decision 0032 moved S10 into the first release).
 - [x] Choose how big the test sample is: 89 albums, MusicBrainz's licence accepted where the source states none ([0016](docs/decisions/0016-sample-licence-from-musicbrainz.md)).
 - [x] Decide which countries' albums stay out of the test sample: Russia, China, Iran, North Korea ([0017](docs/decisions/0017-sample-excludes-four-countries.md)).
 - [x] Approve the test sample of 76 albums ([tests/sample](tests/sample/README.md)): pull request #5, merged on 14 December 2026 (`ph-evidence`).

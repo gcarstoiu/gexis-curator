@@ -223,7 +223,7 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-plugin-contract` · **Covers:** M17
 
-**Started on 16 December 2026**, code in pull request #25. George chose the plugins that prove it: Discogs (S8) and notifications through Apprise or Gotify inside the curator's container (S13), both in the first release ([0031](decisions/0031-discogs-and-notifications-prove-the-contract.md)).
+**Complete on 16 December 2026** (code in pull request #25; catalogue listings gexis-curator-plugins #6 and #7, serial 5). Criterion 1: [PLUGIN-CONTRACT.md](PLUGIN-CONTRACT.md) at version 1 and `tests/unit/test_contract_doc.py`. Criterion 2: Discogs, installed from the published catalogue, gave real candidates: a pick by a pasted Discogs link (11 tracks, distance 0.149), and a Discogs candidate joining MusicBrainz's for an album MusicBrainz wasn't sure of. Criterion 3: Notifications, installed from it, sent a test message to a local Gotify server. Criterion 4: version 1 is frozen. George chose the plugins that prove it: Discogs (S8) and notifications through Apprise or Gotify inside the curator's container (S13), both in the first release ([0031](decisions/0031-discogs-and-notifications-prove-the-contract.md)).
 
 **Acceptance**
 
@@ -234,7 +234,21 @@ Nothing is written to files in this phase.
 
 **Needs George:** a Discogs personal access token for the live check.
 
-### Phase 11 — First release
+### Phase 11 — A local MusicBrainz mirror
+
+**ID:** `ph-mirror` · **Covers:** S10 ([0032](decisions/0032-local-musicbrainz-mirror-now.md))
+
+**Started on 16 December 2026**, the day George moved S10 into the first release.
+
+**Acceptance (draft)**
+
+1. A setting chooses the public MusicBrainz (the default) or a mirror by its address; the curator checks that the mirror answers lookups and searches before saving it, and says why when it doesn't.
+2. Against a mirror, requests go at the pace the mirror allows, not the public limit, and every other rule stays: the User-Agent, refusals slowing the lane, failures failing the album.
+3. The test sample matched against George's mirror (musicbrainz-docker, v-2026-12-03.0) gives Phase 5's accuracy run (criterion 5), with each service's requests and time, for Finding 007's estimate.
+
+**Needs George:** his mirror's address on the home network once its search indexes are built.
+
+### Phase 12 — First release
 
 **ID:** `ph-first-release` · **Covers:** M1, M16
 

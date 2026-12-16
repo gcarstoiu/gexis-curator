@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import os
 import secrets
 import sqlite3
@@ -29,6 +30,7 @@ from pathlib import Path
 from aiohttp import web
 
 from .body import read_json
+from .settings import Settings
 
 COOKIE = "curator_session"
 COOKIE_MAX_AGE = 400 * 24 * 3600
@@ -162,20 +164,64 @@ class Throttle:
 
 BreachCheck = Callable[[str], Awaitable[bool | None]]
 
+# At home (decision 0033): a device connecting straight from a private address. Shared
+# address space (100.64.0.0/10, used by carriers and VPNs such as Tailscale) is not home.
+HOME_NETWORKS = tuple(
+    ipaddress.ip_network(net)
+    for net in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "127.0.0.0/8",
+        "::1/128",
+        "fc00::/7",
+        "fe80::/10",
+    )
+)
+# A reverse proxy makes every visitor look local: a request it passed on is never at home.
+PROXY_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "Via")
+ASK_AT_HOME = "access.ask_at_home"
+
+
+def at_home(request: web.Request) -> bool:
+    """Whether the request comes straight from a device on the home network."""
+    if any(header in request.headers for header in PROXY_HEADERS):
+        return False
+    try:
+        address = ipaddress.ip_address(request.remote or "")
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    return any(address in net for net in HOME_NETWORKS if net.version == address.version)
+
 
 class Access:
     def __init__(
-        self, password: PasswordFile, sessions: Sessions, breach_check: BreachCheck
+        self,
+        password: PasswordFile,
+        sessions: Sessions,
+        breach_check: BreachCheck,
+        settings: Settings | None = None,
     ) -> None:
         self.password = password
         self.sessions = sessions
         self.breach_check = breach_check
+        self.settings = settings
         self.throttle = Throttle()
         # One hash at a time: each takes about 128 MiB.
         self.hashing = asyncio.Lock()
 
     def logged_in(self, token: str | None) -> bool:
         return self.password.exists() and self.sessions.valid(token)
+
+    def asks_at_home(self) -> bool:
+        return self.settings is None or bool(self.settings.get(ASK_AT_HOME, True))
+
+    def home_lets_in(self, request: web.Request) -> bool:
+        """Let in without a login: a password is set, it isn't asked at home, and the
+        request comes straight from the home network (decision 0033)."""
+        return self.password.exists() and not self.asks_at_home() and at_home(request)
 
     def state(self, token: str | None) -> str:
         if not self.password.exists():
@@ -200,7 +246,14 @@ async def session_state(request: web.Request) -> web.Response:
     access = request.app[ACCESS_KEY]
     token = request.cookies.get(COOKIE)
     state = access.state(token)
-    body: dict[str, str | int] = {"state": state}
+    home = state == "login" and access.home_lets_in(request)
+    if home:
+        state = "in"
+    body: dict[str, str | int | bool] = {"state": state}
+    if state == "in":
+        # Let in at home without a login, this browser has nothing to log out of.
+        body["home"] = home
+        body["askAtHome"] = access.asks_at_home()
     if state == "login" and access.throttle.seconds_left():
         body["wait"] = access.throttle.seconds_left()
     response = web.json_response(body)
@@ -283,6 +336,28 @@ async def change_password(request: web.Request) -> web.Response:
     return response
 
 
+async def ask_at_home(request: web.Request) -> web.Response:
+    """Settings → Access (decision 0033): asking again at home takes effect at once;
+    stopping asking needs the current password, which counts towards the shared wait."""
+    access = request.app[ACCESS_KEY]
+    body = await read_json(request, {"ask": bool, "password": str}, optional=("password",))
+    if access.settings is None:
+        return _refused("unavailable", status=503)
+    if not body["ask"]:
+        if left := access.throttle.seconds_left():
+            return _refused("wait", status=429, seconds=left)
+        async with access.hashing:
+            right = await asyncio.to_thread(access.password.matches, body.get("password") or "")
+        if not right:
+            access.throttle.wrong()
+            if left := access.throttle.seconds_left():
+                return _refused("wait", status=429, seconds=left)
+            return _refused("wrong", status=403)
+        access.throttle.right()
+    access.settings.put(ASK_AT_HOME, body["ask"])
+    return web.json_response({"askAtHome": body["ask"]})
+
+
 async def logout(request: web.Request) -> web.Response:
     access = request.app[ACCESS_KEY]
     access.sessions.end(request.cookies.get(COOKIE))
@@ -302,7 +377,8 @@ async def require_login(
     if not request.path.startswith("/api/") or request.path in OPEN_PATHS:
         return await handler(request)
     token = request.cookies.get(COOKIE)
-    if not request.app[ACCESS_KEY].logged_in(token):
+    access = request.app[ACCESS_KEY]
+    if not access.logged_in(token) and not access.home_lets_in(request):
         return web.json_response({"error": "login"}, status=401)
     response = await handler(request)
     # Renewed on every visit, unless the handler set the cookie itself (log out, a new password).
@@ -317,3 +393,4 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post("/api/login", login)
     app.router.add_post("/api/logout", logout)
     app.router.add_post("/api/password", change_password)
+    app.router.add_post("/api/access/home", ask_at_home)
