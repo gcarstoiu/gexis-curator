@@ -32,6 +32,9 @@
   let all = $state(false);
 
   // The app keeps the proposals current; opening the page asks once more.
+  // Where a chosen cover comes from (Phase 15, decision 0044).
+  const COVER_SOURCES = /** @type {Record<string, string>} */ ({ caa: 'the Cover Art Archive', fanart: 'fanart.tv', theaudiodb: 'TheAudioDB' });
+
   onMount(() => {
     loadProposals();
     loadSettings();
@@ -138,14 +141,12 @@
         : chosen.cover_path
         ? `The cover you chose, ${chosen.cover_path.slice(chosen.cover_path.lastIndexOf('/') + 1)}, embedded in all ${total} files and saved as ${chosen.cover_path.toLowerCase().endsWith('.png') ? 'cover.png' : 'cover.jpg'}.`
         : chosen.cover
-        ? `Front cover from the Cover Art Archive, embedded in all ${total} files and saved as cover.jpg.`
+        ? `Front cover from ${COVER_SOURCES[chosen.cover.source ?? 'caa'] ?? 'the Cover Art Archive'}, embedded in all ${total} files and saved as cover.jpg.`
         : embedded === total
           ? coverFile
             ? 'The covers are kept as they are.'
             : 'The embedded cover is kept, and also saved as cover.jpg in the folder.'
-          : (candidate?.source ?? 'MusicBrainz') !== 'MusicBrainz'
-            ? 'No cover is added: the Cover Art Archive has covers for MusicBrainz releases only.'
-            : 'No cover is added: the Cover Art Archive has none for this release.',
+          : 'No cover is added: none of the sources in Settings → Sources, in order, has one for this release.',
       folder: folder ? `/${folder}/` : '/',
       newFolder: `/${newFolder}/`,
       files: renamed.map((c) => [c.path.from.split('/').pop(), c.path.to.split('/').pop()]),

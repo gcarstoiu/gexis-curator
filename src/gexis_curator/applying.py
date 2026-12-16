@@ -99,10 +99,34 @@ def cover_rules(data: bytes) -> str:
     return ""
 
 
-def fetch_cover(release: str, slots: SlotClient, user_agent: str) -> tuple[bytes | None, str]:
-    """The release's front cover by the rules, or why there is none."""
+# Where covers from fanart.tv and TheAudioDB are served (Phase 15).
+COVER_HOSTS = ("assets.fanart.tv", "theaudiodb.com")
+NAMES = {"caa": "The Cover Art Archive", "fanart": "fanart.tv", "theaudiodb": "TheAudioDB"}
+
+
+def fetch_cover(
+    release: str, slots: SlotClient, user_agent: str, chosen: Mapping[str, Any] | None = None
+) -> tuple[bytes | None, str]:
+    """The chosen cover by the rules, or why there is none: fanart.tv's or TheAudioDB's
+    from its address, else the release's front cover from the Cover Art Archive."""
     matching.setup(slots, user_agent)  # every request waits its turn and names the curator
     session = matching._session()
+    source = str((chosen or {}).get("source") or "caa")
+    if source in ("fanart", "theaudiodb"):
+        url = str((chosen or {}).get("url") or "")
+        host = url.split("/")[2] if url.startswith("https://") else ""
+        if not any(host == h or host.endswith("." + h) for h in COVER_HOSTS):
+            return (
+                None,
+                f"{NAMES[source]}’s cover isn’t on its own servers; the files keep what they have.",
+            )
+        response = session.get(url, timeout=60)
+        if response.status_code != 200:
+            raise matching.Failed(f"{NAMES[source]} answered HTTP {response.status_code}")
+        why = cover_rules(response.content)
+        if why:
+            return None, f"{NAMES[source]}’s cover {why}; the files keep what they have."
+        return response.content, ""
     for size in SIZES:
         response = session.get(FRONT.format(release, size), timeout=60)
         if response.status_code == 404:
@@ -359,7 +383,7 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
                 "reason": "The cover chosen for it can’t be read any more. Choose it again.",
             }
     elif params.get("cover"):
-        cover, note = fetch_cover(params["release"], slots, params["user_agent"])
+        cover, note = fetch_cover(params["release"], slots, params["user_agent"], params["cover"])
     # Putting folders together only moves files: no cover is saved over the folder's own.
     keep_cover = None if cover or params.get("moves_only") else _embedded(plan)
     album = Album(subject, params, slots)

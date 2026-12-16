@@ -47,6 +47,14 @@ class ApplyService:
             request.app[SCHEDULER_KEY].poke()
 
 
+def _cover(cover: dict[str, Any] | None, caa_on: bool) -> dict[str, Any] | None:
+    if not cover:
+        return None
+    if cover.get("source", "caa") == "caa" and not caa_on:
+        return None
+    return cover
+
+
 def apply_hooks(service: ApplyService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.get(job["params"]["library"])
@@ -63,7 +71,9 @@ def apply_hooks(service: ApplyService) -> Hooks:
             "target": library["copy_to"] if copy else library["folder"],
             "mode": "copy" if copy else "inplace",
             "changes": found["chosen"]["changes"],
-            "cover": found["chosen"].get("cover") if service.covers() else None,
+            # A Cover Art Archive cover only while its plugin is on; fanart.tv's and
+            # TheAudioDB's follow the order of sources (Phase 15).
+            "cover": _cover(found["chosen"].get("cover"), service.covers()),
             "release": found["chosen"]["release"],
             # A cover chosen by hand, and whether the changes were edited by hand (Phase 12).
             "cover_path": found["chosen"].get("cover_path"),
