@@ -131,7 +131,7 @@
       {:else}
         {@render playerRow(library)}
         {#if row.conflict}
-          <SettingRow type="choice" label="Tracks with several artists" value={row.value} note={row.note} marks="N?" onTap={() => (sheet = { kind: 'several', id: library.id })} />
+          <SettingRow type="choice" label="Tracks with several artists" value={row.value} note={row.note} marks="N" onTap={() => (sheet = { kind: 'several', id: library.id })} />
         {:else}
           <SettingRow type="readonly" label="Tracks with several artists" value={row.value} note={row.note} marks="N" />
         {/if}
@@ -148,7 +148,7 @@
           label="ID3 version for MP3"
           value={'ID3v' + library.id3}
           note={library.id3 === '2.3' ? 'Several artists can’t be kept apart in MP3s, except for Lyrion.' : 'Some players read only ID3v2.3.'}
-          marks="N?"
+          marks="N"
           onTap={() => (sheet = { kind: 'id3', id: library.id })}
         />
       {/if}
