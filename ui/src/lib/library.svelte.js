@@ -21,7 +21,7 @@ import { api } from './api.js';
  *   albums: Record<string, { title: string, artist: string, files: number, formats: string[] }> }} Report
  */
 
-// The library every page shows, kept in this browser (Phase 12).
+// The library every page shows, kept in this browser (Phase 13).
 const SHOWN = 'curator.library';
 
 export const lib = $state({
@@ -183,4 +183,17 @@ export function describeLibrary(/** @type {Library} */ library) {
   const names = library.player_names;
   const players = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
   return { mode, players };
+}
+
+const ADD_FAULTS = /** @type {Record<string, (name: string) => string>} */ ({
+  taken: (name) => `That folder is the ${name} library already.`,
+  inside: (name) => `That folder is inside the ${name} library. Choose one outside it.`,
+  holds: (name) => `That folder holds the ${name} library. Choose one beside it.`,
+  readonly: () => 'That folder is mounted read-only, so the library can only build a clean copy.',
+  copy_to: () => 'Copies can’t go to that folder. Choose another.',
+});
+
+/** Why the service refused a library, in words (decision 0040). @param {Record<string, any>} data */
+export function addFault(data) {
+  return ADD_FAULTS[data.error]?.(data.library ?? '') ?? 'The library couldn’t be added. Check the folder and try again.';
 }

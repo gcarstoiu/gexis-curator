@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Albums, desktop</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: 100%; min-height: 100vh; font-family: var(--font-ui); color: var(--ink);" class="cq-app">
+<p class="cq-mockhint" style="margin: 0; padding: 16px 32px 0 42px;">George, 16 December 2026: a page with every album of the shown library, to look through and edit. Five views (Albums, By artist, By genre, By year, Folders as they are on disk), covers or a list, a sort, and one search across album and artist names, track titles and file names. Two filters pick out albums not matched or without a cover. An album opens beside the list with its state, folder and tracks; Edit opens the same editor as the health report's. Select picks several albums to edit together (album artist, genre, year) or match again. Every change goes to the preview first. The page shows what the last check read. Albums are mock.</p>
+<dc-import name="Library" size="desktop" hint-size="100%,1500px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1600}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

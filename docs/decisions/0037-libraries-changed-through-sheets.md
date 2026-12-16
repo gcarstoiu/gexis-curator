@@ -1,7 +1,7 @@
 # 0037 Libraries are added, changed and switched through sheets
 
 - **Date:** 2026-12-16
-- **Decided by:** Claude, under [0029](0029-claude-merges-and-carries-on.md), for George's review at the end of Phase 12. These touch how users' files are written, so each is listed in that report.
+- **Decided by:** Claude, under [0029](0029-claude-merges-and-carries-on.md), for George's review at the end of Phase 13. These touch how users' files are written, so each is listed in that report.
 - **Status:** Accepted
 
 ## Decision
@@ -20,7 +20,7 @@
 
 ## Why
 
-- Phase 12 asks for every library setting to be changeable before the first release. The approved design drew them, but they couldn't be changed.
+- Phase 13 asks for every library setting to be changeable before the first release. The approved design drew them, but they couldn't be changed.
 - The design showed two libraries on Home but had no way to act on the second.
 - Reworking the preview without new lookups follows how Phase 7 changed the players (no new requests).
 - Put back has to follow how an album was written: undoing an earlier copy by the library's new mode would have written to the originals.

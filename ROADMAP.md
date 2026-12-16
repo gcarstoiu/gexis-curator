@@ -16,7 +16,7 @@ The service is one Docker install with one web interface. It cleans, tags and or
 
 ## Must have
 
-The first release has 21 outcomes: the 18 Musts, S8 and S13, which George moved in on 16 December 2026 to prove the plugin contract ([0031](docs/decisions/0031-discogs-and-notifications-prove-the-contract.md)), and S10, the local MusicBrainz mirror, moved in the same day ([0032](docs/decisions/0032-local-musicbrainz-mirror-now.md)); they keep their IDs. Together they identify, tag and organise a 100,000-track library safely and with little supervision, all from one web interface.
+The first release has 22 outcomes: the 18 Musts, S8 and S13, which George moved in on 16 December 2026 to prove the plugin contract ([0031](docs/decisions/0031-discogs-and-notifications-prove-the-contract.md)), S10, the local MusicBrainz mirror, moved in the same day ([0032](docs/decisions/0032-local-musicbrainz-mirror-now.md)), and S3, editing in the browser, moved in later that day ([0040](docs/decisions/0040-edit-in-the-browser-now.md)); they keep their IDs. Together they identify, tag and organise a 100,000-track library safely and with little supervision, all from one web interface.
 
 | ID | Outcome | What the user gets | Seen in |
 | --- | --- | --- | --- |
@@ -38,19 +38,19 @@ The first release has 21 outcomes: the 18 Musts, S8 and S13, which George moved 
 | M16 | Licences cleared for public release | Every bundled component's licence is checked and listed before release; AGPL parts stay optional, separate containers | Decision on a public open-source release |
 | M17 | Extend with plugins | A documented, versioned plugin contract that the built-in sources and player profiles use. A plugin from another repository adds a source with no change to the service | Gexis Player [plugin contract](https://github.com/gcarstoiu/gexis-player/blob/main/docs/PLUGIN-CONTRACT.md); [decision on plugins](docs/decisions/0014-extensible-through-plugins.md) |
 | M18 | Install plugins from the web interface | Plugins found, installed, updated and removed in the web interface, from a catalogue whose listings are reviewed | Gexis Player plugin catalogue; [decision on plugins](docs/decisions/0014-extensible-through-plugins.md) |
+| S3 | Edit in the browser | A song's or album's tags and artwork fixed by hand, one album or several together, from an Albums page of every album with views, sorting and a search; moved from Should on 16 December 2026 ([0040](docs/decisions/0040-edit-in-the-browser-now.md)) | SongKong Manual Edit; conversation |
 | S8 | Second source for missing albums | Albums MusicBrainz lacks matched against Discogs, as a plugin from the catalogue; moved from Should on 16 December 2026 ([0031](docs/decisions/0031-discogs-and-notifications-prove-the-contract.md)) | beets Discogs plugin; SongKong Discogs matching; conversation |
 | S10 | Fast scans with a local mirror | An optional local MusicBrainz copy removes the public limit of one request per second; moved from Should on 16 December 2026 ([0032](docs/decisions/0032-local-musicbrainz-mirror-now.md)) | Conversation (up to 18.3 hours of the first scan; 60 hours measured, [Finding 007](docs/findings/007-library-scale.md)); beets [custom server setting](https://docs.beets.io/en/latest/plugins/musicbrainz.html) |
 | S13 | Notifications | A message when a long job finishes or albums wait for review, sent through Apprise from inside the curator, as a plugin from the catalogue; moved from Should on 16 December 2026 ([0031](docs/decisions/0031-discogs-and-notifications-prove-the-contract.md)) | Proposed in this document |
 
 ## Should have
 
-Ten outcomes follow the first release: ongoing intake, cleanup tools, richer metadata for browsing, and faster scans.
+Nine outcomes follow the first release: ongoing intake, cleanup tools, richer metadata for browsing, and faster scans.
 
 | ID | Outcome | What the user gets | Seen in |
 | --- | --- | --- | --- |
 | S1 | Inbox folders | New music dropped into watched folders is processed automatically, under the same preview and confidence rules | [SongKong](https://community.jthink.net/t/other-things-you-can-do-with-songkong/14273) Monitor Folder; [beets-flask](https://beets-flask.readthedocs.io/en/latest/) multiple inboxes; conversation |
 | S2 | Duplicates found and quarantined | Duplicates found by MusicBrainz ID, fingerprint or checksum; a keep rule (bitrate, format, completeness); the other copies moved to a quarantine folder, not deleted | SongKong Delete Duplicates; beets [duplicates](https://docs.beets.io/en/latest/plugins/duplicates.html); [Picard](https://picard-docs.musicbrainz.org/en/about_picard/introduction.html) lists this as something it cannot do |
-| S3 | Edit in the browser | A song's or album's tags and artwork fixed by hand | SongKong Manual Edit; conversation |
 | S4 | Bulk fix rules | Capitalisation, find and replace, extra spaces and unwanted fields fixed across many files at once | SongKong Auto Edit, Scripter and Meta Grater; beets [plugins](https://docs.beets.io/en/latest/plugins/index.html) |
 | S5 | Classical browsing | Composer, work, movement, conductor and orchestra written so players such as [Lyrion 9](https://lyrion.org/getting-started/beginners-guide-to-classical-music-on-lms/) can browse by work | Conversation; SongKong classical options; Picard Classical Extras plugin |
 | S6 | Consistent genres | Genres from MusicBrainz and Last.fm, limited to an allowed list and merged into canonical names | beets lastgenre; Picard genres; conversation |

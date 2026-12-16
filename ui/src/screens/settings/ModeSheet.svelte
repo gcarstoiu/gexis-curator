@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- What a library does with the files, and where copies go (Phase 12, canvas version 70).
-     Claude's call under decision 0029, for George's review at the end of Phase 12. -->
+<!-- What a library does with the files, and where copies go (Phase 13, canvas version 70).
+     Claude's call under decision 0029, for George's review at the end of Phase 13. Where
+     copies go is chosen by browsing (canvas version 83, decision 0040). -->
 <script>
   import { onMount, untrack } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import Explorer from '../shared/Explorer.svelte';
   import { say } from '../../lib/toast.svelte.js';
   import { lib } from '../../lib/library.svelte.js';
   import { setMode } from '../../lib/players.svelte.js';
@@ -13,29 +14,19 @@
   let { library, close } = $props();
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
-  /** @type {{ path: string, writable: boolean }[]} */
-  let mounted = $state([]);
   // The choice starts at what the library does now.
   let picked = $state(/** @type {string} */ (untrack(() => library.mode)));
-  let dest = $state(untrack(() => library.copy_to ?? ''));
+  let destPath = $state(untrack(() => library.copy_to ?? ''));
+  let browsing = $state(false);
   let busy = $state(false);
   let fault = $state('');
 
-  onMount(async () => {
-    dialog?.focus();
-    const { status, data } = await api('/api/folders');
-    if (status === 200) mounted = data.folders;
-  });
+  onMount(() => dialog?.focus());
 
-  const dests = $derived(
-    mounted
-      .filter((f) => f.writable && f.path !== library.folder)
-      .map((f) => {
-        const home = lib.libraries.find((l) => l.folder === f.path);
-        return { path: f.path, note: home ? `Into the ${home.name} library: written the way it is` : 'Mounted with write access' };
-      }),
+  /** Copies landing in another library's folder are written that library's way (0023). */
+  const home = $derived(
+    destPath ? (lib.libraries.find((l) => l.id !== library.id && (destPath === l.folder || destPath.startsWith(l.folder + '/'))) ?? null) : null,
   );
-  const destPath = $derived(dests.some((d) => d.path === dest) ? dest : (dests[0]?.path ?? ''));
   const same = $derived(picked === library.mode && (picked !== 'copy' || destPath === library.copy_to));
   const says = $derived(
     same
@@ -47,6 +38,7 @@
   const FAULTS = /** @type {Record<string, string>} */ ({
     busy: 'A job of this library is under way. Change this once it has finished.',
     copy_to: 'That folder can’t take the copies. Pick another.',
+    readonly: 'Its folder is mounted read-only, so it can only build a clean copy.',
   });
 
   async function save() {
@@ -65,40 +57,46 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
+<svelte:window onkeydown={(event) => event.key === 'Escape' && (browsing ? (browsing = false) : close())} />
 
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="mode-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
-  <div class="cq-stack" style="gap: 14px;">
-    <h2 id="mode-title" class="cq-h2">What {library.name} does with the files</h2>
-    <div class="cq-stack" role="radiogroup" aria-label="What it does with the files" style="gap: 10px;">
-      {#each MODES as [id, title, note] (id)}
-        <button type="button" role="radio" aria-checked={picked === id ? 'true' : 'false'} class="cq-choice {picked === id ? 'is-on' : ''}" onclick={() => ((picked = id), (fault = ''))}
-          ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{title}</strong><span class="cq-hint">{note}</span></span></button
-        >
-      {/each}
+<div class="cq-modal cq-modal--tall cq-modal--wide" role="dialog" aria-modal="true" aria-labelledby="mode-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+  {#if browsing}
+    <div class="cq-stack" style="gap: 12px;">
+      <h2 id="mode-title" class="cq-h2" style="margin: 0;">Where copies go</h2>
+      <p class="cq-sub" style="margin: 0;">Any folder mounted with write access, outside {library.name}’s own.</p>
+      <Explorer purpose="copies" exclude={library.folder} pick={(chosen) => ((destPath = chosen.path), (browsing = false), (fault = ''))} cancel={() => (browsing = false)} />
     </div>
-    {#if picked === 'copy'}
-      <span class="cq-label">Copies go to</span>
-      {#if mounted.length && dests.length === 0}
-        <p class="cq-fielderr" role="alert">No other folder is mounted with write access. Add one in the container template, or clean in place.</p>
-      {/if}
-      <div class="cq-stack" role="radiogroup" aria-label="Copies go to" style="gap: 10px;">
-        {#each dests as d (d.path)}
-          <button type="button" role="radio" aria-checked={destPath === d.path ? 'true' : 'false'} class="cq-choice {destPath === d.path ? 'is-on' : ''}" onclick={() => ((dest = d.path), (fault = ''))}
-            ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><span class="cq-path cq-after">{d.path}</span><span class="cq-hint">{d.note}</span></span></button
+  {:else}
+    <div class="cq-stack" style="gap: 14px;">
+      <h2 id="mode-title" class="cq-h2">What {library.name} does with the files</h2>
+      <div class="cq-stack" role="radiogroup" aria-label="What it does with the files" style="gap: 10px;">
+        {#each MODES as [id, title, note] (id)}
+          <button type="button" role="radio" aria-checked={picked === id ? 'true' : 'false'} class="cq-choice {picked === id ? 'is-on' : ''}" onclick={() => ((picked = id), (fault = ''))}
+            ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{title}</strong><span class="cq-hint">{note}</span></span></button
           >
         {/each}
       </div>
-    {/if}
-    <p class="cq-sub" style="margin: 0;">{says}</p>
-    <p class="cq-hint" style="margin: 0;">Albums already written stay where they are, and Put back still returns each one as it was written.</p>
-    {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
-    <div class="cq-row">
-      <button type="button" class="cq-btn cq-btn--primary" disabled={busy || same || (picked === 'copy' && !destPath)} onclick={save}
-        >{same ? 'No change' : picked === 'copy' ? 'Build clean copies' : 'Clean in place'}</button
-      >
-      <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
+      {#if picked === 'copy'}
+        <span class="cq-label">Copies go to</span>
+        <div class="pk-field {destPath ? '' : 'is-empty'}">
+          <span class="cq-stack" style="gap: 2px; min-width: 0;"
+            ><span class="cq-path" style="overflow-wrap: anywhere;">{destPath || 'No folder chosen yet'}</span><span class="cq-hint"
+              >{destPath ? (home ? `Into the ${home.name} library: written the way it is` : 'Mounted with write access') : 'Browse for a folder mounted with write access'}</span
+            ></span
+          >
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (browsing = true)}>{destPath ? 'Change' : 'Browse'}</button>
+        </div>
+      {/if}
+      <p class="cq-sub" style="margin: 0;">{says}</p>
+      <p class="cq-hint" style="margin: 0;">Albums already written stay where they are, and Put back still returns each one as it was written.</p>
+      {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
+      <div class="cq-row">
+        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || same || (picked === 'copy' && !destPath)} onclick={save}
+          >{same ? 'No change' : picked === 'copy' ? 'Build clean copies' : 'Clean in place'}</button
+        >
+        <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
+      </div>
     </div>
-  </div>
+  {/if}
 </div>

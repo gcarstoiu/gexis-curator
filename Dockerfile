@@ -32,7 +32,7 @@ COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 COPY tools/licences.py tools/debian_licences.py ./tools/
 # The licence lists of everything installed: the Python packages, checked against GPL-3.0
-# (Phase 3, criterion 7), and the Debian packages with their sources (Phase 12, M16).
+# (Phase 3, criterion 7), and the Debian packages with their sources (Phase 13, M16).
 RUN pip install --no-compile . \
     && mkdir -p /app/licences \
     && python tools/licences.py /app/licences/python.json \

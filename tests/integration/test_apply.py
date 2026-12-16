@@ -289,7 +289,7 @@ async def paths(client: Client) -> list[str]:
 async def test_new_names_rename_the_preview_without_asking_again(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
-    """Phase 12: a new template reworks the albums waiting in the preview, and applying
+    """Phase 13: a new template reworks the albums waiting in the preview, and applying
     writes the names it gives."""
     client, music = await setup(aiohttp_client, tmp_path)
     named(client)
@@ -339,7 +339,7 @@ async def test_the_default_names_come_back(aiohttp_client: ClientMaker, tmp_path
 async def test_put_back_follows_how_an_album_was_written_after_the_mode_changes(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
-    """Phase 12: an album copied before the library turned to cleaning in place is put
+    """Phase 13: an album copied before the library turned to cleaning in place is put
     back by removing the copy, and its originals are never touched."""
     client, music = await setup(aiohttp_client, tmp_path, mode="copy")
     before = snapshot(music)

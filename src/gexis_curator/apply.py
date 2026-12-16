@@ -115,7 +115,7 @@ def undo_hooks(service: ApplyService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         records, images = service.undo.records(job["params"]["of"], folder)
         library = service.libraries.get(job["params"]["library"])
-        # As the album was written; an apply from before Phase 12 by the library's mode.
+        # As the album was written; an apply from before Phase 13 by the library's mode.
         written = (service.jobs.result(job["params"]["of"], folder) or {}).get("mode")
         in_place = library is not None and (written or library["mode"]) != "copy"
         return {

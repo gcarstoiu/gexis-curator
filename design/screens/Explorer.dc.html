@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Folder explorer</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}
+.ex{display:flex;flex-direction:column;gap:12px;min-width:0}
+.ex-top{display:flex;align-items:center;gap:10px;min-width:0}
+.ex-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-width:0}
+.ex-crumb{border:0;background:transparent;padding:6px 6px;border-radius:var(--r-sm);font:600 14px var(--font-mono);color:var(--ink-muted);cursor:pointer;overflow-wrap:anywhere;text-align:left}
+.ex-crumb.is-here{color:var(--ink);cursor:default}
+.ex-crumb.is-root{font-family:var(--font-ui)}
+.ex-sep{color:var(--ink-quiet);font-size:13px}
+.ex-list{border:1px solid var(--line-strong);border-radius:var(--r-lg);max-height:380px;overflow-y:auto;background:rgba(8,12,16,.25)}
+.ex-row{display:grid;grid-template-columns:24px minmax(0,1fr) 16px;gap:12px;align-items:center;width:100%;min-height:56px;padding:8px 14px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);text-align:left;cursor:pointer;font:inherit}
+.ex-row:last-child{border-bottom:0}
+.ex-row.is-off{cursor:default;opacity:.55}
+.ex-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ex-name{font:600 14px var(--font-mono);overflow-wrap:anywhere;color:var(--ink)}
+.ex-ico{position:relative;width:20px;height:14px;margin-top:3px;border-radius:2px 3px 3px 3px;background:rgba(126,214,188,.55)}
+.ex-ico::before{content:"";position:absolute;left:0;top:-4px;width:9px;height:5px;border-radius:2px 2px 0 0;background:rgba(126,214,188,.55)}
+.ex-row.is-off .ex-ico,.ex-row.is-off .ex-ico::before{background:var(--ink-quiet)}
+.ex-chev{width:7px;height:7px;border-left:2px solid rgba(233,238,242,.42);border-bottom:2px solid rgba(233,238,242,.42);transform:rotate(225deg)}
+.ex-row.is-off .ex-chev{display:none}
+.ex-imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:14px;padding:14px}
+.ex-img{display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid transparent;border-radius:12px;background:transparent;text-align:left;cursor:pointer;font:inherit;color:inherit;min-width:0}
+.ex-img.is-on{border-color:var(--accent-lms);box-shadow:inset 0 0 0 1px var(--accent-lms);background:var(--fill-raised)}
+.ex-thumb{width:100%;aspect-ratio:1/1;border-radius:8px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.ex-thumb.is-wide{aspect-ratio:4/3}
+.ex-empty{margin:0;padding:18px 16px}
+.ex-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 14px}
+.ex-chosen{font-size:14px;color:var(--ink-muted);overflow-wrap:anywhere;flex:1 1 220px}
+.ex-chosen b{font-family:var(--font-mono);font-weight:600;color:var(--ink)}
+.ex-warn{margin:0;font-size:14px;color:var(--accent-warn)}
+@media (hover: hover){.ex-row:not(.is-off):hover,.ex-img:hover{background:var(--fill-raised)}.ex-crumb:not(.is-here):hover{color:var(--ink);background:var(--fill-raised)}}
+@media (max-width: 640px){.ex-imgs{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:10px}.ex-list{max-height:420px}.ex-foot .cq-btn{flex:1 1 auto}}
+</style>
+</helmet>
+<div class="ex" style="font-family: var(--font-ui); color: var(--ink);">
+  <div class="ex-top">
+    <sc-if value="{{ canUp }}" hint-placeholder-val="{{ true }}">
+      <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ up }}" aria-label="Up one folder">‹ Up</button>
+    </sc-if>
+    <nav class="ex-crumbs" aria-label="Where you are">
+      <sc-for list="{{ crumbs }}" as="c" hint-placeholder-count="3">
+        <sc-if value="{{ c.sep }}" hint-placeholder-val="{{ false }}"><span class="ex-sep" aria-hidden="true">/</span></sc-if>
+        <button type="button" class="ex-crumb {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button>
+      </sc-for>
+    </nav>
+  </div>
+
+  <div class="ex-list">
+    <sc-for list="{{ rows }}" as="r" hint-placeholder-count="4">
+      <sc-if value="{{ r.on }}" hint-placeholder-val="{{ true }}">
+        <button type="button" class="ex-row" onClick="{{ r.go }}"><span class="ex-ico" aria-hidden="true"></span><span class="ex-main"><span class="ex-name">{{ r.name }}</span><span class="cq-hint">{{ r.note }}</span></span><span class="ex-chev" aria-hidden="true"></span></button>
+      </sc-if>
+      <sc-if value="{{ r.off }}" hint-placeholder-val="{{ false }}">
+        <div class="ex-row is-off" aria-disabled="true"><span class="ex-ico" aria-hidden="true"></span><span class="ex-main"><span class="ex-name">{{ r.name }}</span><span class="cq-hint">{{ r.note }}</span></span><span></span></div>
+      </sc-if>
+    </sc-for>
+    <sc-if value="{{ hasImages }}" hint-placeholder-val="{{ false }}">
+      <div class="ex-imgs" role="radiogroup" aria-label="Images">
+        <sc-for list="{{ images }}" as="im" hint-placeholder-count="3">
+          <button type="button" role="radio" aria-checked="{{ im.aria }}" class="ex-img {{ im.cls }}" onClick="{{ im.go }}"><span class="ex-thumb {{ im.shape }}" style="background: {{ im.bg }};"></span><span class="ex-name" style="font-size: 13px;">{{ im.name }}</span><span class="cq-hint" style="font-size: 13px;">{{ im.dims }}</span></button>
+        </sc-for>
+      </div>
+    </sc-if>
+    <sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}">
+      <p class="cq-hint ex-empty">{{ emptyLine }}</p>
+    </sc-if>
+  </div>
+
+  <p class="cq-hint" style="margin: 0;">{{ hereLine }}</p>
+  <sc-if value="{{ hasWarn }}" hint-placeholder-val="{{ false }}"><p class="ex-warn">{{ warn }}</p></sc-if>
+
+  <div class="ex-foot">
+    <span class="ex-chosen">{{ chosenPre }}<b>{{ chosen }}</b></span>
+    <div class="cq-row" style="gap: 10px;">
+      <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ cancel }}">Cancel</button>
+      <sc-if value="{{ canUse }}" hint-placeholder-val="{{ true }}"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ use }}">{{ useLabel }}</button></sc-if>
+      <sc-if value="{{ cantUse }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--primary" disabled style="opacity: 0.45; cursor: default;">{{ useLabel }}</button></sc-if>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["folders","images"],"default":"folders"},"purpose":{"editor":"enum","options":["library","copies","cover"],"default":"library"},"start":{"editor":"text","default":"downloads/complete"},"$preview":{"width":720,"height":640}}'>
+// Mock folders. A node: [music files directly inside, images directly inside, sub-folders].
+const N = (music, images, kids) => ({ music: music || 0, images: images || [], kids: kids || {} });
+const I = (name, w, h, kb, hue) => ({ name, w, h, kb, hue });
+const COVER = (hue) => [I('cover.jpg', 1000, 1000, 236, hue)];
+const TREE = {
+  music: N(0, [], {
+    'A. N. Other': N(0, [], { '2022 - Daylight Saving': N(10, COVER(160)), '2024 - Pylons': N(8, COVER(330)) }),
+    'Example Duo': N(0, [], {
+      '2012 - Paper Lanterns': N(12, COVER(40)), '2015 - Low Tide': N(9, COVER(200)),
+      '2018 - Winter Sessions': N(6, [I('thumb.jpg', 300, 300, 19, 205)], { Scans: N(0, [I('front.jpg', 1200, 1200, 412, 205), I('back.jpg', 1200, 1200, 377, 215), I('cd.jpg', 900, 900, 160, 195), I('booklet-1.jpg', 1600, 1200, 520, 210)]) }),
+    }),
+    Incoming: N(0, [], { 'glass harbour (2017)': N(8, [I('folder.jpg', 600, 600, 88, 210)]) }),
+    'Made-up Band': N(0, [], { 'Garage Tapes': N(7, [I('folder.jpg', 600, 600, 91, 190)]), live_barn_2021: N(11, COVER(25)), '2016 - Night Bus': N(10, COVER(250)) }),
+    'Mock Orchestra': N(0, [], { '2009 - Field Notes': N(4, COVER(120)), '2014 - Second Spring': N(8, COVER(95)) }),
+    'Placeholder Trio': N(0, [], { '2011 - Small Hours': N(7, COVER(280)), '2020 - Copper Wire': N(9, COVER(18)) }),
+    'Test Choir': N(0, [], { '2008 - Evensong': N(14, COVER(300)) }),
+    Unsorted: N(0, [], { 'Rehearsal 3': N(5) }),
+    'Various Artists': N(0, [], { '2010 - Summer Mix 2010': N(18, COVER(55)) }),
+  }),
+  downloads: N(0, [], {
+    complete: N(0, [], {
+      music: N(0, [], {
+        'Placeholder Trio - Copper Wire (2020)': N(9, [I('cover.jpg', 1000, 1000, 240, 18)]),
+        'example_duo-low_tide-2015': N(9),
+        'Sample Quartet - Live (2023)': N(10, [I('front.png', 1400, 1400, 1900, 215)]),
+        'Mixed bag': N(23),
+      }),
+      podcasts: N(41),
+    }),
+    incomplete: N(2),
+  }),
+  archive: N(0, [], {
+    Lossless: N(0, [], { 'Mock Orchestra': N(0, [], { 'Field Notes (1998 pressing)': N(4, COVER(130)) }), 'Test Choir': N(0, [], { Evensong: N(14) }) }),
+    'Vinyl rips': N(0, [], { 'Side A-B, 2003': N(12) }),
+  }),
+};
+const MOUNTS = { music: { write: true, library: 'Music' }, downloads: { write: true }, archive: { write: false } };
+const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+const nodeAt = (parts) => parts.reduce((n, p) => (n ? (n === TREE ? TREE[p] : n.kids[p]) : null), TREE);
+const describe = (n) => {
+  const bits = [];
+  const kids = Object.keys(n.kids).length;
+  if (kids) bits.push(plural(kids, 'folder', 'folders'));
+  if (n.music) bits.push(plural(n.music, 'music file', 'music files'));
+  if (n.images.length) bits.push(plural(n.images.length, 'image', 'images'));
+  return bits.length ? bits.join(' · ') : 'Empty';
+};
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const start = (props.start || '').split('/').filter(Boolean);
+    this.state = { cwd: nodeAt(start) ? start : [], img: '' };
+  }
+  renderVals() {
+    const s = this.state;
+    const mode = this.props.mode || 'folders';
+    const purpose = this.props.purpose || 'library';
+    const exclude = this.props.exclude || '';
+    const pick = this.props.pick || (() => {});
+    const cancel = this.props.cancel || (() => {});
+    const go = (cwd) => this.setState({ cwd, img: '' });
+    const atRoot = s.cwd.length === 0;
+    const node = atRoot ? null : nodeAt(s.cwd);
+    const path = '/' + s.cwd.join('/');
+    const mount = atRoot ? null : MOUNTS[s.cwd[0]];
+    // Why a folder can't be chosen here, or ''.
+    const refuse = (parts) => {
+      const m = MOUNTS[parts[0]];
+      const p = '/' + parts.join('/');
+      if (purpose === 'library' && m.library) return `Already the ${m.library} library`;
+      if (purpose === 'copies' && !m.write) return "Read-only: copies can't be written here";
+      if (purpose === 'copies' && exclude && (p === exclude || p.startsWith(exclude + '/'))) return "This library's own folder";
+      return '';
+    };
+    let rows;
+    if (atRoot) {
+      rows = Object.keys(TREE).map((k) => {
+        const m = MOUNTS[k];
+        const why = mode === 'folders' ? refuse([k]) : '';
+        const access = m.write ? 'Write access' : 'Read-only';
+        const note = why || (m.library ? `${access} · the ${m.library} library` : access);
+        const blocked = !!why && (purpose === 'library' || why.startsWith('Read-only'));
+        return { name: '/' + k, note, on: !blocked, off: blocked, go: () => go([k]) };
+      });
+    } else {
+      rows = Object.keys(node.kids).sort((a, b) => a.localeCompare(b)).map((k) => ({
+        name: k, note: describe(node.kids[k]), on: true, off: false, go: () => go([...s.cwd, k]),
+      }));
+    }
+    const crumbs = [{ label: 'Mounted folders', sep: false, cls: atRoot ? 'is-here is-root' : 'is-root', go: () => go([]) }].concat(
+      s.cwd.map((p, i) => ({ label: i === 0 ? '/' + p : p, sep: i > 0, cls: i === s.cwd.length - 1 ? 'is-here' : '', go: () => go(s.cwd.slice(0, i + 1)) })),
+    );
+    let out;
+    if (mode === 'images') {
+      const imgs = atRoot ? [] : node.images;
+      const chosen = imgs.find((im) => im.name === s.img);
+      const rel = chosen ? path + '/' + chosen.name : '';
+      out = {
+        hasImages: imgs.length > 0,
+        images: imgs.map((im) => ({
+          name: im.name, dims: `${im.w} × ${im.h} · ${im.kb >= 1000 ? (im.kb / 1000).toFixed(1) + ' MB' : im.kb + ' KB'}`,
+          shape: im.w > im.h ? 'is-wide' : '', aria: String(s.img === im.name), cls: s.img === im.name ? 'is-on' : '',
+          bg: `linear-gradient(135deg, hsl(${im.hue} 34% 52%), hsl(${im.hue + 30} 40% 22%))`,
+          go: () => this.setState({ img: im.name }),
+        })),
+        empty: !atRoot && rows.length === 0 && imgs.length === 0,
+        emptyLine: 'No folders or images here. Go up, or upload an image from this device instead.',
+        hereLine: atRoot ? 'Images can come from any mounted folder; the original stays where it is.' : `Here: ${describe(node)}. Music files aren't listed.`,
+        hasWarn: !!chosen && chosen.w !== chosen.h, warn: chosen && chosen.w !== chosen.h ? "It isn't square: players show it cropped or with bars." : '',
+        chosenPre: chosen ? 'Chosen: ' : 'Choose an image', chosen: chosen ? `${chosen.name}, ${chosen.w} × ${chosen.h}` : '',
+        canUse: !!chosen, cantUse: !chosen, useLabel: 'Use this image',
+        use: () => chosen && pick({ path: rel, name: chosen.name, w: chosen.w, h: chosen.h, hue: chosen.hue }),
+      };
+    } else {
+      const why = atRoot ? 'Open a folder first' : refuse(s.cwd);
+      const readOnlyLib = !atRoot && purpose === 'library' && !mount.write;
+      const intoLib = !atRoot && purpose === 'copies' && mount.library;
+      out = {
+        hasImages: false, images: [],
+        empty: !atRoot && rows.length === 0, emptyLine: 'No folders inside.',
+        hereLine: atRoot
+          ? 'Only folders mounted into the container are listed. To use another, add it in the container template.'
+          : `This folder: ${describe(node)}${mount.write ? '' : ' · read-only'}.`,
+        hasWarn: !!why && !atRoot || readOnlyLib || !!intoLib,
+        warn: why && !atRoot ? why + '.' : readOnlyLib ? 'Read-only: a library here can only build a clean copy into another folder.' : intoLib ? `Into the ${mount.library} library: written the way it is.` : '',
+        chosenPre: atRoot ? 'Open a folder, then use it' : 'Use ', chosen: atRoot ? '' : path,
+        canUse: !why, cantUse: !!why, useLabel: 'Use this folder',
+        use: () => !why && pick({ path, write: mount.write, library: mount.library || '' }),
+      };
+    }
+    return { canUp: !atRoot, up: () => go(s.cwd.slice(0, -1)), crumbs, rows, cancel: () => cancel(), ...out };
+  }
+}
+</script>
+</body>
+</html>

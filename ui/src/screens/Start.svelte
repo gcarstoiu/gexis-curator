@@ -6,6 +6,7 @@
   import { players as offer } from '../lib/players.svelte.js';
   import LibraryForm from './shared/LibraryForm.svelte';
   import { api } from '../lib/api.js';
+  import { addFault } from '../lib/library.svelte.js';
   import { go } from '../lib/router.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { DECLINED, EXPIRED, UNKNOWN, linker, saveKey } from '../lib/acoustid.svelte.js';
@@ -20,6 +21,8 @@
   // The library step's choices, shared with Add a library (screens/shared/LibraryForm.svelte).
   let chosen = $state({ folder: '', mode: 'inplace', copy_to: /** @type {string | null} */ (null), players: ['lyrion'] });
   let libraryReady = $state(false);
+  /** @type {'' | 'library' | 'copies'} */
+  let browsing = $state('');
   let libraryFault = $state('');
   let key = $state('connect');
 
@@ -143,7 +146,7 @@
     const { status, data } = await api('/api/libraries', chosen);
     if (status !== 201) {
       busy = false;
-      libraryFault = 'The library couldn’t be added. Go back to the library step and check its folder.';
+      libraryFault = `${addFault(data)} Go back to the library step to change it.`;
       return;
     }
     if (check) await api(`/api/libraries/${data.library.id}/scan`, {});
@@ -257,8 +260,8 @@
 
       {#if cur === 'lib'}
         <div class="cq-stack" style="gap: 14px;">
-          <h1 class="cq-h1">Add your first library</h1>
-          <LibraryForm bind:value={chosen} bind:ready={libraryReady} />
+          {#if !browsing}<h1 class="cq-h1">Add your first library</h1>{/if}
+          <LibraryForm bind:value={chosen} bind:ready={libraryReady} bind:browsing />
         </div>
       {/if}
 
@@ -317,6 +320,7 @@
         </div>
       {/if}
 
+      {#if !(cur === 'lib' && browsing)}
       <div class="cq-actions" style="justify-content: space-between;">
         {#if step > from}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (step = Math.max(from, step - 1))}>Back</button>{/if}
         <span></span>
@@ -329,6 +333,7 @@
           <button type="button" class="cq-btn cq-btn--primary" disabled={busy || holdNext || (cur === 'lib' && !libraryReady)} onclick={next}>{cur === 'key' && key === 'paste' && paste === 'checking' ? 'Checking with AcoustID…' : 'Continue'}</button>
         {/if}
       </div>
+      {/if}
     </div>
   {/if}
 </div>

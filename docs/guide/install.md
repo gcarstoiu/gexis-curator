@@ -57,7 +57,7 @@ docker run -d --name gexis-curator \
 ## Folders
 
 - **`/config`:** the curator's database, its password, its undo records, the plugin catalogue it last read, and its plugins. Back this folder up. Nothing else needs backing up.
-- **Music folders:** every folder mounted into the container, apart from `/config`, is offered as a library's folder at first start and in Add a library.
+- **Music folders:** every folder mounted into the container, apart from `/config`, can be browsed at first start and in Add a library. A library is a mounted folder or any folder inside one; only what is inside a mount can be chosen.
   - **Clean in place:** the folder needs write access.
   - **Clean copy:** the originals may be mounted read-only (`:ro`), and the copies need another folder with write access. That folder may be another library's.
 

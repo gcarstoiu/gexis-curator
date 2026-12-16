@@ -251,7 +251,7 @@ def test_changes_are_worked_out_in_memory(tmp_path: Path) -> None:
     assert {"field": "mb_albumid", "from": None, "to": "rel-1"} in first["tags"]
     assert first["path"] == {"from": "In/01 tmp.mp3", "to": "AAGSF/2009 - Galaxy Sleep/01 Star.mp3"}
     assert not (tmp_path / "01 tmp.mp3").exists()  # nothing was written anywhere
-    # What the name is made from, so a new template renames it later (Phase 12).
+    # What the name is made from, so a new template renames it later (Phase 13).
     names = first["names"]
     assert (names["albumartist"], names["album"], names["year"], names["track"]) == (
         "AAGSF",
@@ -344,5 +344,5 @@ def test_several_artists_take_the_library_s_form(
     ],
 )
 def test_what_a_naming_template_may_use(template: str, fault: str | None) -> None:
-    """Phase 12: folders take album fields only, and the file name needs %track% or %title%."""
+    """Phase 13: folders take album fields only, and the file name needs %track% or %title%."""
     assert matching.template_fault(template) == fault

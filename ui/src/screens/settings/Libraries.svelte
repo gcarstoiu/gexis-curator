@@ -2,7 +2,7 @@
 <!-- The Libraries tab of design/screens/Settings.dc.html (canvas version 55), on the real
      libraries. Players, the player favoured for tracks with several artists and the ID3
      version are wired (Phase 7); what a library does with the files, where copies go, its
-     names, and adding a library through sheets (Phase 12, K-Libraries.dc.html). -->
+     names, and adding a library through sheets (Phase 13, K-Libraries.dc.html). -->
 <script>
   import SettingRow from '../../lib/ds/SettingRow.svelte';
   import { onMount } from 'svelte';

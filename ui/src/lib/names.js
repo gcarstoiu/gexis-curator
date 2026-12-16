@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A library's folder and file names (Phase 12): the default, the rules the service
+// A library's folder and file names (Phase 13): the default, the rules the service
 // applies (matching.template_fault) and an example from the test sample.
 
 // The same as the service's default (proposals.py).

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Choosing folders and covers by browsing</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}
+.pk-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:28px;align-items:start}
+.pk-sheet{position:static;transform:none;margin:0;width:auto;max-width:none;max-height:none}
+.pk-field{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:var(--r-lg);border:1px solid var(--line-strong);background:var(--fill-card);min-width:0}
+.pk-field.is-empty .cq-path{color:var(--ink-quiet);font-family:var(--font-ui)}
+.pk-none{width:96px;height:96px;flex:none;border-radius:12px;border:1px dashed var(--line-strong);display:grid;place-items:center;color:var(--ink-quiet);font-size:13px}
+.pk-thumb{width:96px;height:96px;flex:none;border-radius:12px;outline:2px solid var(--accent-lms);outline-offset:2px}
+.pk-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:14px}
+@media (max-width: 640px){.pk-sheet{padding:18px 16px}.pk-field{flex-wrap:wrap}.pk-field .cq-btn{flex:1 1 100%}}
+</style>
+</helmet>
+<div class="cq-app" style="font-family: var(--font-ui); color: var(--ink);">
+  <div class="cq-mockbar" aria-label="Mock-up states">
+    <span class="cq-mockbar__label">Mock-up only · states</span>
+    <sc-for list="{{ chips }}" as="chip" hint-placeholder-count="4">
+      <button type="button" class="cq-mockchip {{ chip.cls }}" onClick="{{ chip.go }}">{{ chip.label }}</button>
+    </sc-for>
+  </div>
+  <div class="cq-page" style="max-width: none;">
+
+  <div class="pk-cols">
+    <div class="cq-stack" style="gap: 12px; min-width: 0;">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Add a library: Browse for its folder</x-import>
+      <div class="cq-modal pk-sheet" role="dialog" aria-labelledby="pk-add">
+
+        <sc-if value="{{ onForm }}" hint-placeholder-val="{{ false }}">
+          <div class="cq-stack" style="gap: 14px;">
+            <h2 id="pk-add" class="cq-h2">Add a library</h2>
+            <span class="cq-label">Folder</span>
+            <div class="pk-field {{ folderCls }}">
+              <span class="cq-stack" style="gap: 2px; min-width: 0;"><span class="cq-path" style="overflow-wrap: anywhere;">{{ folderShown }}</span><span class="cq-hint">{{ folderNote }}</span></span>
+              <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ browseLib }}">{{ browseLibLabel }}</button>
+            </div>
+            <span class="cq-label">What it does with the files</span>
+            <div class="cq-stack" style="gap: 10px;">
+              <button type="button" class="cq-choice {{ inplaceCls }}" onClick="{{ toInplace }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Clean in place</strong><span class="cq-hint">Changes the files where they are, after a preview. The undo record keeps what each file had.</span></span></button>
+              <button type="button" class="cq-choice {{ copyCls }}" onClick="{{ toCopy }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Build a clean copy</strong><span class="cq-hint">Leaves these files untouched and writes a tidied copy into another folder.</span></span></button>
+            </div>
+            <sc-if value="{{ roErr }}" hint-placeholder-val="{{ false }}"><p class="cq-fielderr" role="alert">This folder is mounted read-only, so the library can only build a clean copy.</p></sc-if>
+            <sc-if value="{{ isCopy }}" hint-placeholder-val="{{ false }}">
+              <span class="cq-label">Copies go to</span>
+              <div class="pk-field {{ destCls }}">
+                <span class="cq-stack" style="gap: 2px; min-width: 0;"><span class="cq-path" style="overflow-wrap: anywhere;">{{ destShown }}</span><span class="cq-hint">{{ destNote }}</span></span>
+                <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ browseDest }}">{{ browseDestLabel }}</button>
+              </div>
+            </sc-if>
+            <span class="cq-label">The players that read it</span>
+            <div class="cq-checks" role="group" aria-label="Players that read it">
+              <button type="button" role="checkbox" aria-checked="true" class="cq-checkrow cq-checkrow--plain is-on"><span class="cq-check__box" aria-hidden="true"></span>Lyrion</button>
+              <button type="button" role="checkbox" aria-checked="true" class="cq-checkrow cq-checkrow--plain is-on"><span class="cq-check__box" aria-hidden="true"></span>Plex</button>
+            </div>
+            <p class="cq-sub" style="margin: 0;">Nothing is read until you check it, and nothing is written before you have seen a preview.</p>
+            <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ addLib }}">Add the library</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ onLib }}" hint-placeholder-val="{{ true }}">
+          <div class="cq-stack" style="gap: 12px;">
+            <h2 class="cq-h2" style="margin: 0;">The library's folder</h2>
+            <p class="cq-sub" style="margin: 0;">Open folders until you're in the one that holds this library's music, then use it. A folder inside another library can't be one.</p>
+            <dc-import name="Explorer" mode="folders" purpose="library" start="" pick="{{ libPicked }}" cancel="{{ backToForm }}" hint-size="100%,560px"></dc-import>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ onDest }}" hint-placeholder-val="{{ false }}">
+          <div class="cq-stack" style="gap: 12px;">
+            <h2 class="cq-h2" style="margin: 0;">Where copies go</h2>
+            <p class="cq-sub" style="margin: 0;">Any folder mounted with write access, outside this library's own.</p>
+            <dc-import name="Explorer" mode="folders" purpose="copies" exclude="{{ folderPath }}" start="" pick="{{ destPicked }}" cancel="{{ backToForm }}" hint-size="100%,560px"></dc-import>
+          </div>
+        </sc-if>
+      </div>
+      <p class="cq-hint" style="margin: 0;">First start's library step uses the same form, so it browses the same way.</p>
+    </div>
+
+    <div class="cq-stack" style="gap: 12px; min-width: 0;">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Edit: a cover for an album without one</x-import>
+      <section class="cq-card" style="gap: 14px;" aria-label="Cover">
+        <div class="cq-stack" style="gap: 4px;">
+          <h2 class="cq-h2" style="margin: 0;">Edit Winter Sessions</h2>
+          <p class="cq-hint" style="margin: 0;">The editor's cover part; the album's fields and tracks are above it, as drawn on the Albums board.</p>
+        </div>
+        <span class="cq-label">Cover</span>
+        <div class="cq-row" style="gap: 16px; align-items: flex-start;">
+          <sc-if value="{{ hasCover }}" hint-placeholder-val="{{ false }}"><div class="pk-thumb" style="background: {{ coverBg }};" aria-label="Chosen cover"></div></sc-if>
+          <sc-if value="{{ noCover }}" hint-placeholder-val="{{ true }}"><div class="pk-none">No cover</div></sc-if>
+          <div class="cq-stack" style="gap: 10px; min-width: 0; flex: 1;">
+            <p class="cq-hint" style="margin: 0;">{{ coverLine }}</p>
+            <div class="cq-row" style="gap: 8px; flex-wrap: wrap;">
+              <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ openCover }}">Choose from the library's folders</button>
+              <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ upload }}">Upload from this device</button>
+            </div>
+          </div>
+        </div>
+        <sc-if value="{{ coverOpen }}" hint-placeholder-val="{{ true }}">
+          <dc-import name="Explorer" mode="images" purpose="cover" start="music/Example Duo/2018 - Winter Sessions" pick="{{ coverPicked }}" cancel="{{ closeCover }}" hint-size="100%,560px"></dc-import>
+        </sc-if>
+        <div class="pk-foot">
+          <span class="cq-hint">{{ coverChanges }}</span>
+          <div class="cq-row" style="gap: 10px;"><button type="button" class="cq-btn cq-btn--ghost">Cancel</button><button type="button" class="cq-btn cq-btn--primary" onClick="{{ addCover }}">Add to the preview</button></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  </div>
+
+  <sc-if value="{{ toastOn }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-toast" role="status">{{ toast }}</div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1200}}'>
+const access = (f) => (f.library ? `Into the ${f.library} library: written the way it is` : f.write ? 'Mounted with write access' : 'Mounted read-only');
+class Component extends DCLogic {
+  state = { view: 'lib', folder: null, mode: 'inplace', dest: null, coverOpen: true, cover: null, mock: 'lib', toast: '' };
+  say(text) {
+    this.setState({ toast: text });
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.setState({ toast: '' }), 3200);
+  }
+  renderVals() {
+    const s = this.state;
+    const f = s.folder, d = s.dest;
+    const isCopy = s.mode === 'copy';
+    const chip = (label, key, patch) => ({ label, cls: s.mock === key ? 'is-on' : '', go: () => this.setState({ mock: key, ...patch }) });
+    const DL = { path: '/downloads/complete/music', write: true, library: '' };
+    const coverBg = s.cover ? `linear-gradient(135deg, hsl(${s.cover.hue} 34% 52%), hsl(${s.cover.hue + 30} 40% 22%))` : 'transparent';
+    return {
+      chips: [
+        chip('Choosing its folder', 'lib', { view: 'lib', mode: 'inplace' }),
+        chip('Folder chosen', 'form', { view: 'form', folder: DL, mode: 'inplace' }),
+        chip('Choosing where copies go', 'dest', { view: 'dest', folder: DL, mode: 'copy', dest: null }),
+        chip('Cover chosen', 'cover', { cover: { path: '/music/Example Duo/2018 - Winter Sessions/Scans/front.jpg', name: 'front.jpg', w: 1200, h: 1200, hue: 205 }, coverOpen: false }),
+      ],
+      onForm: s.view === 'form', onLib: s.view === 'lib', onDest: s.view === 'dest',
+      folderCls: f ? '' : 'is-empty', folderShown: f ? f.path : 'No folder chosen yet', folderNote: f ? access({ ...f, library: '' }) : 'Browse the folders mounted into the container',
+      browseLibLabel: f ? 'Change' : 'Browse', browseLib: () => this.setState({ view: 'lib', mock: '' }),
+      folderPath: f ? f.path : '',
+      inplaceCls: isCopy ? '' : 'is-on', copyCls: isCopy ? 'is-on' : '',
+      toInplace: () => this.setState({ mode: 'inplace' }), toCopy: () => this.setState({ mode: 'copy' }), isCopy,
+      roErr: !!f && !f.write && !isCopy,
+      destCls: d ? '' : 'is-empty', destShown: d ? d.path : 'No folder chosen yet', destNote: d ? access(d) : 'Browse for a folder mounted with write access',
+      browseDestLabel: d ? 'Change' : 'Browse', browseDest: () => this.setState({ view: 'dest', mock: '' }),
+      libPicked: (info) => this.setState({ folder: info, view: 'form', mock: '', dest: s.dest && s.dest.path === info.path ? null : s.dest }),
+      destPicked: (info) => this.setState({ dest: info, view: 'form', mock: '' }),
+      backToForm: () => this.setState({ view: 'form', mock: '' }),
+      addLib: () => (!f ? this.say('Choose its folder first.') : !f.write && !isCopy ? this.say('Choose Build a clean copy: the folder is read-only.') : isCopy && !d ? this.say('Choose where copies go first.') : this.say('The library is added. Nothing is read until you check it.')),
+      hasCover: !!s.cover, noCover: !s.cover, coverBg,
+      coverLine: s.cover
+        ? `${s.cover.path.replace('/music/Example Duo/2018 - Winter Sessions/', '')}, ${s.cover.w} × ${s.cover.h}. It is embedded in every file and saved as cover.jpg in the album's folder; the original stays where it is.`
+        : "No image in its folder is named the way players look for a cover. Choose one from the folders, or upload one.",
+      openCover: () => this.setState({ coverOpen: true, mock: '' }), closeCover: () => this.setState({ coverOpen: false }),
+      upload: () => this.say("Opens this device's file picker: a photo or image file, embedded and saved the same way."),
+      coverPicked: (info) => this.setState({ cover: info, coverOpen: false, mock: '' }),
+      coverOpen: s.coverOpen,
+      coverChanges: s.cover ? '1 change, marked in teal' : 'No changes yet',
+      addCover: () => (s.cover ? this.say('Winter Sessions is in the preview with its new cover. Nothing is written until the preview is applied.') : this.say('Nothing has changed yet.')),
+      toastOn: !!s.toast, toast: s.toast,
+    };
+  }
+}
+</script>
+</body>
+</html>
