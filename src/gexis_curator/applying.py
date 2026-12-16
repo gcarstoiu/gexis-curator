@@ -409,7 +409,7 @@ def _write(
             before = writing.examine(source)
             for folder in [f for f in reversed(dest.parents) if not f.exists()]:
                 made = album.keep("folder", None, folder, {"made": True})
-                folder.mkdir()
+                writing.make_folder(folder)
                 album.written(made, folder, {})
             record = album.keep("copy", None, dest, {"digest": before.digest})
             after = writing.write_copy(source, dest, _edit(tags, cover, v23), before)
@@ -504,9 +504,18 @@ def _cover_file(album: Album, path: Path, data: bytes) -> str | None:
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
+    # Readable as the album's files are, not only by the service (George, 16 December 2026).
+    writing.like_its_neighbours(temp, path if old else _first_audio(path.parent))
     os.replace(temp, path)
     album.written(record, path, {"sha_after": digest})
     return path.name
+
+
+def _first_audio(folder: Path) -> Path | None:
+    for name in sorted(os.listdir(folder)):
+        if not name.startswith(".") and Path(name).suffix.lower() in matching.AUDIO:
+            return folder / name
+    return None
 
 
 def _tidy(album: Album, here: Path, root: Path) -> None:
@@ -549,7 +558,8 @@ def _undo(record: dict[str, Any], images: Mapping[str, bytes], made: list[Path])
         if detail.get("made") and after:
             made.append(after)
         elif before and not before.exists():
-            before.mkdir(parents=True)
+            for folder in [f for f in (*reversed(before.parents), before) if not f.exists()]:
+                writing.make_folder(folder)
         return "undone", ""
     if action == "tags" and before:
         return _undo_tags(record, before, after, images)

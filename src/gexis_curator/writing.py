@@ -20,6 +20,7 @@ import contextlib
 import hashlib
 import os
 import shutil
+import stat
 import struct
 import zlib
 from collections.abc import Callable, Iterator, Mapping
@@ -402,6 +403,30 @@ def same_owner(source: Path, target: Path) -> None:
         os.chown(target, stat.st_uid, stat.st_gid)
 
 
+def make_folder(folder: Path) -> None:
+    """A folder made in a library takes its parent's permissions and, where the service
+    may set them, its owner and group. The service's own umask (077, for /config) never
+    reaches a library: others that read it, such as players or shares, read what the
+    curator makes as they read the rest (George, 16 December 2026)."""
+    folder.mkdir()
+    parent = folder.parent.stat()
+    os.chmod(folder, stat.S_IMODE(parent.st_mode))
+    with contextlib.suppress(PermissionError):
+        os.chown(folder, parent.st_uid, parent.st_gid)
+
+
+def like_its_neighbours(path: Path, beside: Path | None = None) -> None:
+    """A file made beside an album's files, such as its cover, takes their permissions and
+    owner: those of the file given, else the folder's without the right to run it."""
+    if beside is not None and beside.is_file():
+        same_owner(beside, path)
+        return
+    folder = path.parent.stat()
+    os.chmod(path, stat.S_IMODE(folder.st_mode) & 0o666)
+    with contextlib.suppress(PermissionError):
+        os.chown(path, folder.st_uid, folder.st_gid)
+
+
 def _beside(target: Path) -> Path:
     return target.parent / f".{target.name}.curator-new"
 
@@ -434,7 +459,7 @@ def move(source: Path, target: Path) -> list[Path]:
     made = []
     for folder in reversed(target.parents):
         if not folder.exists():
-            folder.mkdir()
+            make_folder(folder)
             made.append(folder)
     if target.exists():
         raise FileExistsError(f"{target.name} is already there")

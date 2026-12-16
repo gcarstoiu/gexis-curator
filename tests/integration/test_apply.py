@@ -4,7 +4,9 @@ files in several formats (Phase 6, criteria 1, 3, 4 and 5)."""
 
 import asyncio
 import hashlib
+import os
 import shutil
+import stat
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -120,6 +122,28 @@ def audio(folder: Path) -> dict[str, str]:
 
 async def results(client: Client, job: int) -> list[dict[str, Any]]:
     return client.app[JOBS_KEY].results(job)
+
+
+async def test_new_folders_are_readable_as_the_library_is(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """George, 16 December 2026: an applied album's new folder was drwx------ beside the
+    library's drwxrwxrwx folders. The service runs with umask 077, as __main__ sets it, and
+    its workers inherit it; what they make in a library takes the library's permissions."""
+    was = os.umask(0o077)
+    try:
+        client, music = await setup(aiohttp_client, tmp_path)
+        os.chmod(music, 0o777)
+        for file in (music / "Mixed").iterdir():
+            os.chmod(file, 0o666)
+        await client.post("/api/libraries/1/apply", json={})
+        await idle(client)
+        new = music / NEW
+        assert stat.S_IMODE((music / "Band").stat().st_mode) == 0o777
+        assert stat.S_IMODE(new.stat().st_mode) == 0o777
+        assert {stat.S_IMODE(p.stat().st_mode) for p in new.iterdir()} == {0o666}
+    finally:
+        os.umask(was)
 
 
 async def test_apply_then_undo_gives_every_file_back(

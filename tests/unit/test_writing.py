@@ -5,6 +5,7 @@ criteria 1 and 4), on one generated file in every format mediafile 0.18.0 lists.
 from __future__ import annotations
 
 import hashlib
+import os
 import random
 import shutil
 import stat
@@ -178,3 +179,31 @@ def test_a_file_it_cant_lay_out_is_refused(tmp_path: Path) -> None:
     path.write_bytes(b"not audio at all")
     with pytest.raises(writing.Unsupported):
         writing.layout(path)
+
+
+def test_what_the_curator_makes_is_readable_as_the_rest(tmp_path: Path) -> None:
+    """George, 16 December 2026: an album's new folder was drwx------ beside drwxrwxrwx
+    ones, from the service's umask of 077. Folders take their parent's permissions, and a
+    file made beside an album's takes theirs, whatever the umask."""
+    was = os.umask(0o077)
+    try:
+        library = tmp_path / "music"
+        library.mkdir()
+        os.chmod(library, 0o2775)
+        song = library / "a.mp3"
+        song.write_bytes(b"x")
+        os.chmod(song, 0o664)
+        source = tmp_path / "source.mp3"
+        source.write_bytes(b"y")
+        made = writing.move(source, library / "Band" / "2020 - Album" / "01.mp3")
+        assert [stat.S_IMODE(f.stat().st_mode) for f in made] == [0o2775, 0o2775]
+        cover = library / "cover.jpg"
+        cover.write_bytes(b"jpg")
+        writing.like_its_neighbours(cover, song)
+        assert stat.S_IMODE(cover.stat().st_mode) == 0o664
+        alone = library / "Band" / "folder.jpg"
+        alone.write_bytes(b"jpg")
+        writing.like_its_neighbours(alone, None)
+        assert stat.S_IMODE(alone.stat().st_mode) == 0o664
+    finally:
+        os.umask(was)
