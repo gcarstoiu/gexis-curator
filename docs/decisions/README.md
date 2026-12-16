@@ -40,6 +40,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0032](0032-local-musicbrainz-mirror-now.md) | 2026-12-16 | A local MusicBrainz mirror before the first release (reverses 0008) |
 | [0033](0033-no-password-at-home.md) | 2026-12-16 | A setting to stop asking for the password at home (amends 0019; details Claude's calls for review) |
 | [0034](0034-first-start-opens-without-a-check.md) | 2026-12-16 | First start opens the curator without starting anything; the first check is offered beside it |
+| [0035](0035-say-what-happens-first.md) | 2026-12-16 | Actions that start a job, write, put back or remove say what happens first; only what acts looks like it acts |
 
 ## Technical log (Claude)
 

@@ -160,6 +160,7 @@ async def test_a_later_match_takes_only_what_changed_and_what_was_skipped(
 async def test_a_match_says_what_it_will_do_first(client: Client) -> None:
     """George, 16 December 2026: the plan before Match new music starts."""
     plan = await (await client.get("/api/libraries/1/match/plan")).json()
+    assert plan["checked"] is True
     assert plan["albums"] == 4 and plan["reasons"] == {
         "new": 4,
         "changed": 0,

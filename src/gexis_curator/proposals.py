@@ -381,7 +381,12 @@ class MatchService:
             each, basis = (17.2 if params["acoustid"] else 14.5), "measured"
         else:
             each, basis = None, None
+        checked = any(
+            j["library"] == str(library["id"]) and j["kind"] == "scan" and j["state"] == "finished"
+            for j in self.jobs.all()
+        )
         return {
+            "checked": checked,
             "albums": len(reasons),
             "reasons": why,
             "sources": sources,

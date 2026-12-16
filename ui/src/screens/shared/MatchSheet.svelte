@@ -6,6 +6,7 @@
   import { api } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
   import { matchNew } from '../../lib/matching.svelte.js';
+  import { checkLibrary } from '../../lib/library.svelte.js';
   import ConfirmSheet from './ConfirmSheet.svelte';
 
   /** @type {{ library: number, close: () => void }} */
@@ -21,7 +22,7 @@
   /** @param {number} n @param {string} one @param {string} [many] */
   const count = (n, one, many) => `${n} ${n === 1 ? one : (many ?? one + 's')}`;
   const WHY = /** @type {Record<string, string>} */ ({
-    new: 'new',
+    new: 'not matched before',
     changed: 'changed since they were matched',
     failed: 'a busy service couldn’t finish',
     skipped: 'skipped in review',
@@ -29,7 +30,7 @@
 
   /** @param {number} seconds */
   function duration(seconds) {
-    if (seconds < 90) return 'a minute or so';
+    if (seconds < 90) return 'a minute';
     const minutes = Math.round(seconds / 60);
     if (minutes < 60) return `${minutes} minutes`;
     const hours = Math.floor(minutes / 60);
@@ -39,8 +40,18 @@
 
   const sheet = $derived.by(() => {
     if (!plan) return { title: 'Match new music?', lines: ['Working out which albums to match…'], note: '', ready: false };
+    if (!plan.checked) {
+      return {
+        title: 'Check the library first',
+        lines: ['Matching takes the albums a check finds, and this library hasn’t been checked yet.', 'A check only reads each file’s tags, covers and folder. It changes no file.'],
+        note: '',
+        ready: true,
+        confirm: 'Check the library',
+        go: checkFirst,
+      };
+    }
     if (plan.albums === 0) {
-      return { title: 'Nothing to match', lines: ['Every album is matched already. New, changed or skipped albums are matched next time.'], note: '', ready: false };
+      return { title: 'Nothing to match', lines: ['Every album the check found is matched already. New, changed or skipped albums are matched next time.'], note: '', ready: false };
     }
     const why = Object.entries(plan.reasons)
       .filter(([, n]) => /** @type {number} */ (n) > 0)
@@ -59,8 +70,14 @@
       ],
       note: `${pace} You can pause it on Jobs; it carries on after a restart.`,
       ready: true,
+      confirm: 'Start matching',
+      go: start,
     };
   });
+
+  async function checkFirst() {
+    if (await checkLibrary()) say('Checking the library · it reads every file and changes nothing');
+  }
 
   async function start() {
     const status = await matchNew();
@@ -68,4 +85,4 @@
   }
 </script>
 
-<ConfirmSheet title={sheet.title} lines={sheet.lines} note={sheet.note} confirm="Start matching" ready={sheet.ready} go={start} {close} />
+<ConfirmSheet title={sheet.title} lines={sheet.lines} note={sheet.note} confirm={sheet.confirm ?? 'Start matching'} ready={sheet.ready} go={sheet.go ?? start} {close} />
