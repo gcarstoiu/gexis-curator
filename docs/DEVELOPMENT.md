@@ -264,9 +264,72 @@ Nothing is written to files in this phase.
 4. From the health report, an album with no release found opens in Edit, an album split across folders is put together, and a file that can't be read is set aside or no longer flagged; each through the preview.
 5. Each part is checked end to end in a browser, on generated libraries, at desktop and phone widths.
 
-### Phase 13 — First release
+### Phase 13 — Home with the health report
 
-**ID:** `ph-first-release` · **Covers:** M1, M16 · numbered 12 when it started, 13 from 16 December 2026, when Phase 12 came before it
+**ID:** `ph-home-health` · **Covers:** M5, M11 on Home ([0042](decisions/0042-home-every-tag-and-sound.md))
+
+**Started on 16 December 2026**, when George chose option A of three drawn on the canvas (version 98).
+
+**Acceptance (draft)**
+
+1. Home shows, as drawn in option A:
+   - the library's facts;
+   - five health meters, each with what changed since the last check and what the preview would bring;
+   - what to do, each with its action, and upkeep;
+   - the latest changes;
+   - the full health report, folded one line per check, each opening on its albums and their fixes.
+2. Health leaves the menu, and its old address opens Home at the report. Check again is on Home.
+3. Checked in a browser at desktop and phone widths, on generated libraries.
+
+### Phase 14 — Every tag shown and editable
+
+**ID:** `ph-every-tag` · **Covers:** S3, widened ([0042](decisions/0042-home-every-tag-and-sound.md))
+
+**Acceptance (draft)**
+
+1. An album's release information and every other tag its files carry are shown on the Library page, for the album and for each track, with a link to the release on MusicBrainz. The release information covers label, catalogue number, country, dates, format, status, type, barcode and disambiguation.
+2. Every tag can be edited in Edit, for the album and for each track, except those 0042 keeps read-only:
+   - the audio's own properties;
+   - identifiers, which change by choosing a release;
+   - loudness values.
+3. Each change goes to the preview and is written with an undo record, as Phase 12's edits are.
+4. Drawn on the canvas before it is built, and checked in a browser at both widths.
+
+### Phase 15 — Artist pictures and biographies
+
+**ID:** `ph-artist-info` · **Covers:** S7 ([0042](decisions/0042-home-every-tag-and-sound.md))
+
+**Acceptance (draft, settled from research when the phase starts)**
+
+1. Each album artist's picture and biography come from open sources, looked up by their MusicBrainz artist, with each source's licence kept and shown.
+2. They are saved where the library's players read them, through the preview, with an undo record.
+3. The Library page shows them.
+4. What each player shows is checked on running players.
+
+### Phase 16 — Tempo, key, moods and styles
+
+**ID:** `ph-sound-analysis` · **Covers:** C10, C1 ([0042](decisions/0042-home-every-tag-and-sound.md))
+
+**Acceptance (draft, settled from research when the phase starts)**
+
+1. Tempo and key are measured from the audio on the user's own server and written to the BPM and key tags through the preview.
+2. Moods and styles come from audio analysis and are written as separate tag values through the preview. The analysis runs where its licence allows: nothing AGPL inside the curator's image.
+3. The measurements are checked on the test sample, in a finding.
+4. What each player shows is checked on running players.
+
+### Phase 17 — Sound-based mixes
+
+**ID:** `ph-sound-mixes` · **Covers:** C2 ([0042](decisions/0042-home-every-tag-and-sound.md))
+
+**Acceptance (draft, settled from research when the phase starts)**
+
+1. A sound-analysis service the user runs, such as AudioMuse-AI, is connected by its address, checked before it is saved.
+2. Its analysis of a library is started and followed from the curator.
+3. Similar-track mixes reach the players that can use them; the guide says which.
+
+### Phase 18 — First release
+
+**ID:** `ph-first-release` · **Covers:** M1, M16 · numbered 12 when it started, 13 from 16 December 2026 when Phase 12 came before it, and 18 from that evening when Phases 13 to 17 did ([0042](decisions/0042-home-every-tag-and-sound.md))
 
 **Started on 16 December 2026**, beside Phase 11 while George's mirror imports: everything that doesn't need the mirror. Library settings ([0037](decisions/0037-libraries-changed-through-sheets.md)): adding a library, its mode and copy folder, its names, and the library shown, all changeable.
 
@@ -281,14 +344,14 @@ Nothing is written to files in this phase.
 
 1. Every bundled component's licence is listed and compatible with GPL-3.0. AGPL components are not bundled.
 2. Documentation for installing and using it: keys, first run, library modes and plugins.
-3. George checks a release candidate end to end, plugins installed from the catalogue included.
+3. George checks a release candidate end to end, plugins installed from the catalogue included. Release candidate 6 comes once Phases 13 to 17 are built (0042).
 4. The release is built on GitHub and published.
 
 **Needs George:** the Unraid check (waiting since 13 December 2026); whether to try a copy of his own library, only with his consent, since the tests use freely licensed music only (0011).
 
 ## After the first release
 
-Not numbered until George orders them. The candidates from ROADMAP.md: inbox folders (S1), duplicates (S2), bulk rules (S4), classical browsing (S5), genres (S6), artist pictures (S7), Discogs (S8), more player profiles (S9), the local MusicBrainz mirror (S10), broken characters (S11), ReplayGain (S12) and notifications (S13). Nine of the thirteen Should outcomes fit an extension point in the table above; S3, S8, S10 and S13 have since moved into the first release.
+Not numbered until George orders them. The candidates from ROADMAP.md: inbox folders (S1), duplicates (S2), bulk rules (S4), classical browsing (S5), genres (S6), Discogs (S8), more player profiles (S9), the local MusicBrainz mirror (S10), broken characters (S11), ReplayGain (S12) and notifications (S13). Nine of the thirteen Should outcomes fit an extension point in the table above; S3, S7, S8, S10 and S13 have since moved into the first release, with C1, C2 and C10.
 
 ## Test tiers
 

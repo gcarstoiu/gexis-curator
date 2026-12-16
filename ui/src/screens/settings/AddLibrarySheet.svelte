@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Add a library (Phase 13, canvas version 70): first start's library step in a sheet.
-     Claude's call under decision 0029, for George's review at the end of Phase 13. Its
+<!-- Add a library (ph-first-release, canvas version 70): first start's library step in a sheet.
+     Claude's call under decision 0029, for George's review at the end of ph-first-release. Its
      folders are chosen by browsing (canvas version 83, decision 0040): while browsing,
      the explorer fills the sheet. -->
 <script>

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- A library's folder, what it does with the files, where copies go and the players
-     that read it: first start's library step, and Add a library (Phase 13). Folders are
+     that read it: first start's library step, and Add a library (ph-first-release). Folders are
      chosen by browsing (design/screens/Picks.dc.html, canvas version 83; decision 0040):
      while browsing, the explorer takes the form's place, and `browsing` tells the sheet
      or step around it to step aside. -->

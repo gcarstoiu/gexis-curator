@@ -224,7 +224,7 @@ class Proposals:
         template: str | None = None,
     ) -> int:
         """Albums not applied yet take the artist form their library's players now give
-        (Phase 7), and with a template the names it gives (Phase 13), worked out from what
+        (Phase 7), and with a template the names it gives (ph-first-release), worked out from what
         each file was matched with: no new requests. A sure album whose files then need
         nothing is up to date, and the reverse."""
         changed = 0
@@ -305,7 +305,7 @@ class Proposals:
 
 
 def _renamed(change: dict[str, Any], folder: str, template: str) -> dict[str, Any]:
-    """One file's change named by the template; one matched before Phase 13 carries no
+    """One file's change named by the template; one matched before ph-first-release carries no
     names and keeps its path."""
     names = change.get("names")
     if names is None:

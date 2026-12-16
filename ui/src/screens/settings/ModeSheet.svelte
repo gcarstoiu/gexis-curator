@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- What a library does with the files, and where copies go (Phase 13, canvas version 70).
-     Claude's call under decision 0029, for George's review at the end of Phase 13. Where
+<!-- What a library does with the files, and where copies go (ph-first-release, canvas version 70).
+     Claude's call under decision 0029, for George's review at the end of ph-first-release. Where
      copies go is chosen by browsing (canvas version 83, decision 0040). -->
 <script>
   import { onMount, untrack } from 'svelte';

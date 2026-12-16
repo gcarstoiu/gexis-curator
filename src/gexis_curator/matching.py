@@ -351,7 +351,7 @@ def _part(value: Any, fallback: str) -> str:
     return text or fallback
 
 
-# What a naming template can use (Phase 13): album fields, the same on every track of an
+# What a naming template can use (ph-first-release): album fields, the same on every track of an
 # album, may name folders; the rest only the file. The file name needs %track% or %title%,
 # so two tracks never share a name.
 ALBUM_NAMING = ("albumartist", "album", "year", "original_year", "albumtype", "label", "country")
