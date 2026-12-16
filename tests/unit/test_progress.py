@@ -83,3 +83,10 @@ def test_errors_are_shown_without_the_exceptions_they_passed_through() -> None:
     assert plain("Failed: TokenMissing: Discogs needs your token.") == "Discogs needs your token."
     assert plain("Failed: MusicBrainz answered HTTP 503") == "MusicBrainz answered HTTP 503"
     assert plain("The worker stopped.") == "The worker stopped."
+    assert (
+        plain(
+            "Failed: ConnectionError: HTTPSConnectionPool(host='musicbrainz.org', port=443): Max"
+            " retries exceeded with url: /ws/2/release/1 (Caused by NewConnectionError(...))"
+        )
+        == "MusicBrainz couldn’t be reached."
+    )

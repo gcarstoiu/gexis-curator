@@ -57,13 +57,18 @@ SERVICES = {
 
 
 _CLASS = re.compile(r"[A-Z][A-Za-z]*: ")
+# urllib3's words for a host that didn't answer at all.
+_UNREACHABLE = re.compile(r"HTTPS?ConnectionPool\(host='([^']+)'.*(Max retries exceeded|timed out)")
 
 
 def plain(error: str) -> str:
     """A unit's failure as the screens show it: without the names of the exceptions it
-    passed through ("Failed: TokenMissing: Discogs needs…"). The log keeps them."""
+    passed through ("Failed: TokenMissing: Discogs needs…"), and a host that didn't
+    answer named by its service. The log keeps the original."""
     while _CLASS.match(error):
         error = error.split(": ", 1)[1]
+    if found := _UNREACHABLE.search(error):
+        return f"{service_name(found.group(1))} couldn’t be reached."
     return error
 
 

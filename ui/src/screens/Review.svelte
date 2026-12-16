@@ -61,7 +61,7 @@
 
   /** @param {import('../lib/matching.svelte.js').Summary} a */
   function why(a) {
-    if (a.state === 'failed') return { text: /busy|HTTP (429|503)/.test(a.error ?? '') ? 'A service was busy' : 'A source failed', warn: true };
+    if (a.state === 'failed') return { text: /busy|HTTP (429|503)|couldn’t be reached/.test(a.error ?? '') ? 'A service was busy' : 'A source failed', warn: true };
     if (a.state === 'working') return { text: 'Looking up the release', warn: false };
     if (!a.top) return { text: 'No candidate found', warn: true };
     const elsewhere = a.top.source && a.top.source !== MB;
