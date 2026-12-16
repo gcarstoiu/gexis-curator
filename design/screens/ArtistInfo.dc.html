@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Artist pictures and biographies</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* Artist pictures and biographies (Phase 15, S7, decision 0042). Mock data only. */
+.ai-page { padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 22px; max-width: 1240px; }
+.ai-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.ai-artist { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 20px; align-items: start; }
+.ai-pic { width: 100%; aspect-ratio: 1 / 1; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #8fc4d8, #2f5566 60%, #14232c); display: grid; place-items: center; color: rgba(255,255,255,.85); font: 700 15px var(--font-mono); }
+.ai-pic.is-none { background: transparent; border: 1px dashed var(--line-strong); color: var(--ink-quiet); font: 600 14px var(--font-ui); text-align: center; padding: 12px; }
+.ai-pic.is-sq { border-radius: 14px; }
+.ai-bio { margin: 0; color: var(--ink-body); line-height: 1.5; }
+.ai-credit { margin: 0; font-size: 13px; color: var(--ink-quiet); }
+.ai-credit a { color: var(--ink-muted); }
+.ai-files { display: flex; flex-direction: column; gap: 4px; font: 13px var(--font-mono); color: var(--ink-body); }
+.ai-files span::before { content: "+ "; color: var(--accent-lms); }
+.ai-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.ai-row:last-child { border-bottom: 0; }
+.ai-row .ai-pic { width: 48px; font-size: 9px; }
+.ai-row.is-on { background: var(--fill-raised); border-radius: 10px; }
+.ai-ba { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.ai-ba > div { display: flex; flex-direction: column; gap: 8px; }
+.ai-sheet { max-width: 520px; padding: 24px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 14px; }
+.ai-sheet p { margin: 0; }
+@media (max-width: 999px) { .ai-cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .ai-page { padding: 18px 16px 32px; }
+  .ai-artist { grid-template-columns: minmax(0, 1fr); }
+  .ai-artist .ai-pic { width: 160px; }
+  .ai-ba { grid-template-columns: 1fr; }
+}
+</style>
+</helmet>
+
+<div class="cq-app">
+  <div class="cq-mockbar" aria-label="Mock-up">
+    <span class="cq-mockbar__label">Mock-up · Phase 15</span>
+    <span class="cq-hint">Artist pictures and biographies. Saved in each artist’s own folder, where Lyrion, Gexis Player, Jellyfin and Plex look, through the preview. Made-up artist and texts.</span>
+  </div>
+  <div class="ai-page">
+
+    <section class="cq-stack" style="gap: 12px;" aria-label="On the Library page">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Library · By artist · an artist opened</x-import>
+      <div class="cq-card">
+        <div class="ai-artist">
+          <div class="ai-pic">EXAMPLE DUO</div>
+          <div class="cq-stack" style="gap: 10px;">
+            <div class="cq-row" style="justify-content: space-between; align-items: flex-start;">
+              <div class="cq-stack" style="gap: 4px;">
+                <h2 class="cq-h2">Example Duo (mock)</h2>
+                <span class="cq-sub" style="margin: 0;">Group · Hamburg, Germany · 2004 to now · 3 albums in this library</span>
+              </div>
+              <span class="cq-chip cq-chip--ok">saved in Example Duo/</span>
+            </div>
+            <p class="ai-bio">Example Duo is a made-up folk duo, invented for these mock-ups. In the real page this is the first paragraph of the artist’s Wikipedia article, found through MusicBrainz and Wikidata, cut at its first paragraph.</p>
+            <p class="ai-credit">Picture: <a href="#">A. Photographer (mock)</a>, CC BY-SA 4.0, from Wikimedia Commons. Biography: <a href="#">Wikipedia</a>, CC BY-SA 4.0. Facts: MusicBrainz.</p>
+            <div class="cq-row" style="gap: 8px;"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ say }}">Look up again</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ say }}">Choose another picture</button></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="ai-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="Asked first">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">From Home’s to-do: 24 artists without a picture · Find them</x-import>
+        <div class="ai-sheet" role="dialog" aria-label="Find pictures and biographies">
+          <h2 class="cq-h2">Look up 24 artists?</h2>
+          <p class="cq-sub">The album artists of Music that have a MusicBrainz artist and no picture in their folder yet.</p>
+          <p class="cq-sub">Each is looked up on MusicBrainz (your mirror), then Wikidata, Wikimedia Commons for a picture and Wikipedia for a biography. Nothing is written: what is found waits in the preview.</p>
+          <p class="cq-hint">About a minute. Pictures and texts keep their source and licence, and the credit goes into each artist’s artist.nfo.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ say }}">Look them up</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ say }}">Cancel</button></div>
+        </div>
+      </section>
+
+      <section class="cq-stack" style="gap: 12px;" aria-label="In the preview">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ n }}">Preview · Artists</x-import>
+        <div class="cq-card" style="gap: 6px;">
+          <sc-for list="{{ rows }}" as="r" hint-placeholder-count="3">
+            <button type="button" class="ai-row {{ r.cls }}" style="border-left: 0; border-right: 0; border-top: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;" onClick="{{ r.go }}">
+              <span class="ai-pic {{ r.pic }}">{{ r.ini }}</span>
+              <span class="cq-stack" style="gap: 2px;"><strong>{{ r.name }}</strong><span class="cq-hint">{{ r.what }}</span></span>
+              <span class="cq-chip">{{ r.files }}</span>
+            </button>
+          </sc-for>
+        </div>
+      </section>
+    </div>
+
+    <section class="cq-card" aria-label="An artist in the preview">
+      <div class="cq-row" style="justify-content: space-between;"><h2 class="cq-h2">{{ cur.name }}</h2><span class="cq-chip">{{ cur.files }}</span></div>
+      <div class="ai-ba">
+        <div><span class="gx-label">Now</span><div class="ai-pic is-sq is-none" style="width: 160px;">{{ cur.now }}</div></div>
+        <div><span class="gx-label">After</span><div class="ai-pic is-sq" style="width: 160px;">{{ cur.ini }}</div><span class="cq-hint">{{ cur.size }}</span></div>
+      </div>
+      <p class="ai-bio">{{ cur.bio }}</p>
+      <p class="ai-credit">{{ cur.credit }}</p>
+      <span class="gx-label">Written into {{ cur.folder }}</span>
+      <div class="ai-files"><sc-for list="{{ cur.list }}" as="f" hint-placeholder-count="3"><span>{{ f.name }}</span></sc-for></div>
+      <p class="cq-hint">folder.jpg is what Jellyfin and Plex look for, artist.jpg what Lyrion and Gexis Player look for; artist.nfo holds the biography and its credit, read by Jellyfin and Lyrion’s Music &amp; Artist Information plugin. Put back removes them.</p>
+      <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ say }}">Apply this artist</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ say }}">Remove from the preview</button></div>
+    </section>
+
+    <p class="cq-hint">An artist whose albums aren’t in one folder of its own yet, such as albums not matched, is left out until they are; the sheet says how many. fanart.tv’s pictures join once its key is set (a question for George).</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1900}}'>
+// Mock data only: made-up artists and texts.
+const ROWS = [
+  ['ex', 'Example Duo (mock)', 'ED', 'Picture and biography', '3 files', '1000 × 1000, JPEG', 'Example Duo/', 'Example Duo is a made-up folk duo, invented for these mock-ups.', 'Picture: A. Photographer (mock), CC BY-SA 4.0, Wikimedia Commons · Biography: Wikipedia, CC BY-SA 4.0'],
+  ['mo', 'Mock Orchestra (mock)', 'MO', 'Biography only: no free picture found', '1 file', 'no picture', 'Mock Orchestra/', 'Mock Orchestra is a made-up ensemble used in the curator’s test library.', 'Biography: Wikipedia, CC BY-SA 4.0'],
+  ['mb', 'Made-up Band (mock)', 'MB', 'Picture only: no Wikipedia article', '2 files', '800 × 800, JPEG', 'Made-up Band/', 'No Wikipedia article was found; artist.nfo holds MusicBrainz’s facts only.', 'Picture: B. Photographer (mock), CC0, Wikimedia Commons']
+];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { sel: 'ex' }; }
+  renderVals() {
+    const st = this.state;
+    const c = ROWS.find((r) => r[0] === st.sel);
+    const files = c[0] === 'mo' ? ['artist.nfo'] : c[0] === 'mb' ? ['folder.jpg', 'artist.jpg'] : ['folder.jpg', 'artist.jpg', 'artist.nfo'];
+    return {
+      say: () => {}, n: ROWS.length,
+      rows: ROWS.map((r) => ({ name: r[1], ini: r[2], what: r[3], files: r[4], pic: r[0] === 'mo' ? 'is-none' : '', cls: st.sel === r[0] ? 'is-on' : '', go: () => this.setState({ sel: r[0] }) })),
+      cur: { name: c[1], ini: c[0] === 'mo' ? 'none' : c[2], files: c[4], size: c[5], folder: c[6], bio: c[7], credit: c[8], now: 'No picture', list: files.map((name) => ({ name: c[6] + name })) }
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 
 from aiohttp import web
 
-from . import acoustid
+from . import acoustid, fanart
 from .body import read_json
 from .outside import CLIENT_KEY
 
@@ -94,6 +94,8 @@ class KeyService:
     # The curator's own AcoustID application key (decision 0015); None if this build has none.
     app_key: str | None
     api: str = acoustid.API
+    # fanart.tv, whose key the user enters (Phase 15).
+    fanart_api: str = fanart.API
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     # A key requested from AcoustID and waiting for the user's approval.
     linking: acoustid.Link | None = None
@@ -120,6 +122,7 @@ async def list_keys(request: web.Request) -> web.Response:
     return _answer(
         {
             "acoustid": service.keys.shown("acoustid"),
+            "fanart": service.keys.shown("fanart"),
             "linking": _waiting(linking) if linking else None,
         }
     )
@@ -148,6 +151,28 @@ async def remove_acoustid(request: web.Request) -> web.Response:
     await read_json(request, {})
     service.keys.remove("acoustid")
     return _answer({"acoustid": service.keys.shown("acoustid")})
+
+
+async def set_fanart(request: web.Request) -> web.Response:
+    """A fanart.tv key, saved once fanart.tv takes it (Phase 15)."""
+    service = request.app[KEYS_KEY]
+    key = (await read_json(request, {"key": str}))["key"].strip()
+    if not _KEY_SHAPE.fullmatch(key):
+        return _answer({"error": "unknown"}, 422)
+    state = await fanart.key_state(request.app[CLIENT_KEY], key, service.fanart_api)
+    if state is None:
+        return _answer({"error": "unreachable"}, 503)
+    if state != "approved":
+        return _answer({"error": "unknown"}, 422)
+    service.keys.put("fanart", key)
+    return _answer({"fanart": service.keys.shown("fanart")})
+
+
+async def remove_fanart(request: web.Request) -> web.Response:
+    service = request.app[KEYS_KEY]
+    await read_json(request, {})
+    service.keys.remove("fanart")
+    return _answer({"fanart": service.keys.shown("fanart")})
 
 
 async def start_link(request: web.Request) -> web.Response:
@@ -193,4 +218,6 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post("/api/keys/acoustid", set_acoustid)
     app.router.add_post("/api/keys/acoustid/remove", remove_acoustid)
     app.router.add_post("/api/keys/acoustid/link", start_link)
+    app.router.add_post("/api/keys/fanart", set_fanart)
+    app.router.add_post("/api/keys/fanart/remove", remove_fanart)
     app.router.add_get("/api/keys/acoustid/link", link_state)
