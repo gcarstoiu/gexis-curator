@@ -27,7 +27,7 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull r
 **Phase 12 (`ph-first-release`)** started the same day, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
 
 - the library settings ([0037](docs/decisions/0037-libraries-changed-through-sheets.md)), in which a clean copy's duplicate tracks were found and fixed;
-- licences, in their own pull request.
+- licences: pull request #30, [0036](docs/decisions/0036-debian-sources-with-each-release.md), and the section below.
 
 Still open in Phase 12:
 
@@ -174,7 +174,7 @@ Phase 7 work, pull request #22, merged by Claude on 15 December 2026:
   - the preview shows several values joined with " · ", so they read apart from one value "A; B";
   - albums already applied keep their tags when the players change; only albums not yet applied follow;
   - checking in Docker on R2D2 without a Plex account; a Plex check by George needs one;
-  - changing a library's mode, copy folder and names, and adding a second library, are marked for the first release (`ph-first-release`, now Phase 12; M1): no phase's criteria cover them yet.
+  - changing a library's mode, copy folder and names, and adding a second library: built in Phase 12 ([0037](docs/decisions/0037-libraries-changed-through-sheets.md)).
 
 Phase 8 work, pull request #23, merged by Claude on 15 December 2026:
 
@@ -215,6 +215,19 @@ Phase 11 work, branch `phase-11/mirror`:
 
 - Decision 0032 (S10 into the first release); decision 0033: George asked for a setting to stop asking for the password at home. Built as Settings → Access, "Ask for the password at home", asked by default; stopping asking needs the current password; home is a request straight from a private address, never one carrying a proxy header; a device let in that way shows "This device" instead of Log out (canvas versions 64, 65). The curator's own settings have a table now (schema 15).
 - George's mirror: MetaBrainz's musicbrainz-docker (v-2026-12-03.0) on his Unraid server through Compose Manager Plus, project folder `/boot/config/plugins/compose.manager/projects/musicbrainz`, data on the `temp` pool (`/mnt/temp/appdata/musicbrainz`, an SSD). The first import stopped on a half-made database from an earlier run; `recreatedb.sh` (with `PGPASSWORD` from the db container) is importing from the downloaded dumps. Next on his side: start everything, then build the search indexes (`docker compose exec indexer python -m sir reindex`), which beets' searches need.
+
+## Licences for the first release (Phase 12, criterion 1)
+
+- THIRD-PARTY.md is complete for the first release, as of 16 December 2026.
+- **Each image build writes three lists:** `/app/licences/python.json`, `debian.json` (new, from `tools/debian_licences.py`) and `screens.json`.
+  - The screens' licence files are in `/app/licences/screens/`.
+  - `SOURCES.txt` says where every part's source is.
+- **The release job** (`image.yml`, `publish`, on a `v*` tag) attaches `gexis-curator-<version>-debian-sources.tar` to the tag's GitHub release ([0036](docs/decisions/0036-debian-sources-with-each-release.md), Claude's call for George's review):
+  - it is built by `tools/debian_sources.py`;
+  - it makes a draft release if none exists.
+
+  This path has not run yet, because nothing has been tagged. The download itself was tried in full on R2D2: 154 source packages, 631.2 MB, each checked against its `.dsc`.
+- **Open:** the MIT notices of `is-reference` and `locate-character` (TODO).
 
 ## Waiting for George
 

@@ -35,5 +35,7 @@ build/
 # The screens
 node_modules/
 
+# Process IDs written by local runs.
+*.pid
 # Claude Code's working copies for background agents
 /.claude/worktrees/

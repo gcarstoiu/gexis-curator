@@ -1,0 +1,13 @@
+Where the source of everything in this image is (decision 0036)
+
+- gexis curator: https://github.com/gcarstoiu/gexis-curator, at this release's tag.
+  The screens are in its ui folder; their packages are listed in screens.json.
+- Python packages: listed with their versions in python.json, from PyPI. The GPL and
+  MPL ones (mutagen, Unidecode and certifi) are pure Python: the files installed in
+  /usr/local/lib/python3.14/site-packages are their source. Each package's licence
+  is in its .dist-info folder there.
+- Debian packages: listed in debian.json with the source package and version each was
+  built from, and their notices in /usr/share/doc/<package>/copyright. Every one of
+  those source packages, at exactly that version, is attached to the release on GitHub
+  as gexis-curator-<version>-debian-sources.tar:
+  https://github.com/gcarstoiu/gexis-curator/releases
