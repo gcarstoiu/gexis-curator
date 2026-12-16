@@ -121,9 +121,18 @@ The `metadata_source` kind is how a beets source such as Discogs (S8) or beetcam
 - The service, not the profile, combines a library's ticked players: per tag and family, a form every one shows apart, else the favoured player's ([decisions log](decisions/README.md)).
 - The Cover Art Archive is a built-in `artwork_source`; its code is the curator's own, as MusicBrainz's is beets'.
 
+## As built in Phase 9: packages and the catalogue
+
+- **A package** is a `.tar.gz` holding `plugin.json` at its top and the plugin's other files beside it, as `python -m gexis_curator.packages <folder> <package.tar.gz>` makes one. It holds plain files and folders only: no links, no hidden files, and no compiled code (`.so`, `.pyc` and the like, or a file that starts as a program does). It is at most 20 MB packed, 100 MB unpacked and 5,000 files. Its manifest passes the checks above and is of the `python` form. The same check (`packages.check`) runs in the catalogue's pull request check and in the service before an install.
+- **A plugin needs what it imports** in its package, beside its code: the curator installs nothing from elsewhere, so the bytes installed are the bytes read. It may import what the curator's image has.
+- **The catalogue** ([decision 0030](decisions/0030-a-plugin-catalogue.md)) lists each version with its package's address, SHA-256, size, contract, lowest curator release, kinds and hosts; the authors' guide is the README of `gcarstoiu/gexis-curator-plugins`. The service offers a plugin's newest version whose contract it serves and whose curator release is no newer than its own.
+- **Installed from the catalogue,** a plugin's folder is `plugins/<id>`. It arrives switched off; an update keeps its switch and settings, and removing it keeps its settings. A plugin placed in the folder by hand is listed as added by hand, and the screens never update or remove it.
+- **An update reaches a worker that is already running** only for code it hasn't imported yet: a library's worker loads plugins when it starts, and a new worker starts when the library next has work after an idle spell.
+- **Withdrawn and blocked:** the catalogue can withdraw a plugin or a version, which then is no longer offered, and is marked where installed; or block it, which also switches it off and refuses its switch.
+
 ## Deliberately not here yet
 
-- **Installing and updating from the catalogue** (M18) comes in Phase 9: the signed index, package checksums, and who reviews a listing.
-- **Isolating a `python` plugin.** It runs inside a worker with the service's own user, so it can read and write what the service can. Until Phase 9 decides otherwise, the guard is the reviewed catalogue. The `container` form isolates through Docker.
+- **Isolating a `python` plugin.** It runs inside a worker with the service's own user, so it can read and write what the service can. The guard is the reviewed catalogue, whose reading checks for this ([decision 0030](decisions/0030-a-plugin-catalogue.md)). The `container` form isolates through Docker.
+- **Container plugins from the catalogue** come with Phase 10's container plugin; the user starts the container, and the curator never gets access to Docker.
 - **Per-library values.** A `library` row's value is, for now, the starting value for every library; each library setting its own comes with the library settings.
 - **A test pinning this document to the code** comes with version 1 (Phase 10, criterion 1).

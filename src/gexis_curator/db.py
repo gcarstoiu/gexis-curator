@@ -176,6 +176,17 @@ SCHEMA: list[list[str]] = [
     [
         "ALTER TABLE proposals ADD COLUMN brief TEXT",
     ],
+    # 13: Phase 9, the plugin catalogue. Plugins installed from it, with the version and
+    # checksum installed; a removed one keeps its row, so a reinstall doesn't ask again.
+    [
+        """CREATE TABLE plugin_installs (
+            id TEXT PRIMARY KEY,
+            version TEXT NOT NULL,
+            sha256 TEXT NOT NULL,
+            installed TEXT NOT NULL,
+            removed TEXT
+        )""",
+    ],
 ]
 
 

@@ -29,6 +29,10 @@ class Config:
     plugins_dir: Path | None = None
     # The folders a library can be; by default those mounted into the container.
     folders: tuple[Path, ...] | None = None
+    # Where the plugin catalogue is read, and the key its signature is checked with
+    # (Phase 9); by default gcarstoiu/gexis-curator-plugins and the key the curator carries.
+    catalogue_url: str | None = None
+    catalogue_key: Path | None = None
 
     @property
     def plugin_folder(self) -> Path:
@@ -66,4 +70,8 @@ def from_env(env: Mapping[str, str]) -> Config:
         folders=tuple(Path(p) for p in env["CURATOR_FOLDERS"].split(":") if p)
         if env.get("CURATOR_FOLDERS")
         else None,
+        catalogue_url=env.get("CURATOR_CATALOGUE") or None,
+        catalogue_key=(
+            Path(env["CURATOR_CATALOGUE_KEY"]) if env.get("CURATOR_CATALOGUE_KEY") else None
+        ),
     )
