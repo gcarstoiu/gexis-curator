@@ -303,11 +303,13 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-artist-info` · **Covers:** S7 ([0042](decisions/0042-home-every-tag-and-sound.md))
 
-**Acceptance (draft, settled from research when the phase starts)**
+**Started on 16 December 2026**, from research ([0044](decisions/0044-artist-pictures-and-biographies.md)). Built so far: the fanart.tv key (#58), and the look-up with TheAudioDB's key and the order of sources (#60).
 
-1. Each album artist's picture and biography come from open sources, looked up by their MusicBrainz artist, with each source's licence kept and shown.
-2. They are saved where the library's players read them, through the preview, with an undo record.
-3. The Library page shows them.
+**Acceptance**
+
+1. Each album artist's picture, background and biography come from fanart.tv, TheAudioDB, Wikimedia Commons and Wikipedia, looked up by its MusicBrainz artist. For each topic the user sets the order of sources. Each source's credit and licence is kept and shown.
+2. They are saved in the artist's own folder, where the library's players read them (`folder.jpg`, `artist.jpg`, `fanart.jpg`, `artist.nfo`), through the preview, with an undo record, never replacing a file.
+3. The Library page and the preview show them, with their credits.
 4. What each player shows is checked on running players.
 
 ### Phase 16 — Tempo, key, moods and styles

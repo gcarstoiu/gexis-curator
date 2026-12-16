@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 
 from aiohttp import web
 
-from . import acoustid, fanart
+from . import acoustid, fanart, theaudiodb
 from .body import read_json
 from .outside import CLIENT_KEY
 
@@ -96,6 +96,8 @@ class KeyService:
     api: str = acoustid.API
     # fanart.tv, whose key the user enters (Phase 15).
     fanart_api: str = fanart.API
+    # TheAudioDB, whose paid key the user enters (Phase 15).
+    theaudiodb_api: str = theaudiodb.API
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     # A key requested from AcoustID and waiting for the user's approval.
     linking: acoustid.Link | None = None
@@ -123,6 +125,7 @@ async def list_keys(request: web.Request) -> web.Response:
         {
             "acoustid": service.keys.shown("acoustid"),
             "fanart": service.keys.shown("fanart"),
+            "theaudiodb": service.keys.shown("theaudiodb"),
             "linking": _waiting(linking) if linking else None,
         }
     )
@@ -175,6 +178,28 @@ async def remove_fanart(request: web.Request) -> web.Response:
     return _answer({"fanart": service.keys.shown("fanart")})
 
 
+async def set_theaudiodb(request: web.Request) -> web.Response:
+    """A paid TheAudioDB key, saved once TheAudioDB takes it (Phase 15)."""
+    service = request.app[KEYS_KEY]
+    key = (await read_json(request, {"key": str}))["key"].strip()
+    if not _KEY_SHAPE.fullmatch(key):
+        return _answer({"error": "unknown"}, 422)
+    state = await theaudiodb.key_state(request.app[CLIENT_KEY], key, service.theaudiodb_api)
+    if state is None:
+        return _answer({"error": "unreachable"}, 503)
+    if state != "approved":
+        return _answer({"error": "unknown"}, 422)
+    service.keys.put("theaudiodb", key)
+    return _answer({"theaudiodb": service.keys.shown("theaudiodb")})
+
+
+async def remove_theaudiodb(request: web.Request) -> web.Response:
+    service = request.app[KEYS_KEY]
+    await read_json(request, {})
+    service.keys.remove("theaudiodb")
+    return _answer({"theaudiodb": service.keys.shown("theaudiodb")})
+
+
 async def start_link(request: web.Request) -> web.Response:
     """Ask AcoustID for a key and the page where the user approves it."""
     service = request.app[KEYS_KEY]
@@ -220,4 +245,6 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post("/api/keys/acoustid/link", start_link)
     app.router.add_post("/api/keys/fanart", set_fanart)
     app.router.add_post("/api/keys/fanart/remove", remove_fanart)
+    app.router.add_post("/api/keys/theaudiodb", set_theaudiodb)
+    app.router.add_post("/api/keys/theaudiodb/remove", remove_theaudiodb)
     app.router.add_get("/api/keys/acoustid/link", link_state)

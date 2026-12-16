@@ -108,6 +108,7 @@ def test_albums_known_before_schema_16_take_when_their_files_were_first_read(
     conn = open_database(path)
     conn.execute("ALTER TABLE folders DROP COLUMN added")
     conn.execute("DROP TABLE ignored")
+    conn.execute("DROP TABLE artists")
     conn.execute("PRAGMA user_version = 15")
     conn.execute(
         "INSERT INTO libraries (name, folder, mode, players, created)"

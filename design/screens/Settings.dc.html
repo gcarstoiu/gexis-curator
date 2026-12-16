@@ -12,7 +12,8 @@
 <x-dc>
 <helmet>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
-<style>body{margin:0}</style>
+<style>
+.so-item.is-off strong, .so-item.is-off .cq-hint { opacity: 0.5; }body{margin:0}</style>
 </helmet>
 <div class="cq-app cq-page" style="font-family: var(--font-ui); color: var(--ink);">
   <div class="cq-pagehead">
@@ -159,6 +160,7 @@
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Connect with AcoustID instead of pasting a key" marks="N" on-tap="{{ ks.openConnect }}"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="MusicBrainz server" value="{{ mb.rowValue }}" note="{{ mb.rowNote }}" marks="N" on-tap="{{ mb.openSheet }}"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="fanart.tv" value="{{ fa.rowValue }}" note="{{ fa.rowNote }}" marks="N" on-tap="{{ fa.openSheet }}"></x-import>
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="TheAudioDB" value="{{ adb.rowValue }}" note="{{ adb.rowNote }}" marks="N" on-tap="{{ adb.openSheet }}"></x-import>
       <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="readonly" label="Cover Art Archive" value="No key needed" marks="R"></x-import>
     </div>
   </sc-if>
@@ -270,6 +272,56 @@
           </sc-for>
         </div>
         <p class="cq-hint">Albums waiting in the preview or for review change at once. Albums already applied keep their tags.</p>
+      </div>
+    </div>
+  </sc-if>
+  <sc-if value="{{ on.keys }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-card" style="gap: 8px; margin-top: 16px;">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Sources, in order" accent="var(--group-enrich)"></x-import>
+      <sc-for list="{{ so.rows }}" as="r" hint-placeholder-count="4">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="{{ r.label }}" value="{{ r.value }}" note="{{ r.note }}" marks="N" on-tap="{{ r.open }}"></x-import>
+      </sc-for>
+    </div>
+  </sc-if>
+  <sc-if value="{{ so.open }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ so.close }}"></button>
+    <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="so-title">
+      <div class="cq-stack" style="gap: 16px;">
+        <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
+          <h2 id="so-title" class="cq-h2" style="min-width: 0;">{{ so.title }}</h2>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ so.close }}">Close</button>
+        </div>
+        <p class="cq-sub" style="margin: 0;">{{ so.intro }}</p>
+        <div class="cq-stack" style="gap: 8px;" role="list" aria-label="{{ so.title }}">
+          <sc-for list="{{ so.items }}" as="i" hint-placeholder-count="3">
+            <div class="cq-row so-item {{ i.cls }}" role="listitem" style="flex-wrap: nowrap; gap: 10px; padding: 10px 12px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card);">
+              <span class="cq-mono cq-quiet" style="width: 1.4em; text-align: right;">{{ i.n }}</span>
+              <span class="cq-stack" style="gap: 2px; flex: 1 1 auto; min-width: 0;"><strong>{{ i.name }}</strong><span class="cq-hint">{{ i.note }}</span></span>
+              <button type="button" class="cq-btn cq-btn--ghost" aria-label="{{ i.upLabel }}" disabled="{{ i.first }}" onClick="{{ i.up }}">↑</button>
+              <button type="button" class="cq-btn cq-btn--ghost" aria-label="{{ i.downLabel }}" disabled="{{ i.last }}" onClick="{{ i.down }}">↓</button>
+              <x-import component-from-global-scope="DesignSystem_0d24b8.Toggle" checked="{{ i.on }}" label="{{ i.useLabel }}" on-change="{{ i.flip }}"></x-import>
+            </div>
+          </sc-for>
+        </div>
+        <p class="cq-hint" style="margin: 0;">The first source that has something is used; the next ones only for artists it has nothing for. Used from the next look-up.</p>
+      </div>
+    </div>
+  </sc-if>
+  <sc-if value="{{ adb.open }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ adb.close }}"></button>
+    <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="adb-title">
+      <div class="cq-stack" style="gap: 16px;">
+        <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
+          <h2 id="adb-title" class="cq-h2" style="min-width: 0;">TheAudioDB</h2>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ adb.close }}">Close</button>
+        </div>
+        <p class="cq-sub" style="margin: 0;">Artist pictures, backgrounds and biographies, and album covers, found by MusicBrainz identity. Needs a paid TheAudioDB key: the free test key isn’t accepted for this.</p>
+        <div class="cq-field">
+          <label class="cq-label" for="adb-key">Your TheAudioDB key</label>
+          <input id="adb-key" class="cq-input" type="password" autocomplete="off" placeholder="Paste the key">
+        </div>
+        <p class="cq-hint" style="margin: 0;">The key stays on this server and is sent to TheAudioDB only; the curator shows its last four characters. What TheAudioDB gives is credited to it, as its terms ask.</p>
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ adb.save }}">Check and save</button></div>
       </div>
     </div>
   </sc-if>
@@ -465,7 +517,7 @@
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"open":{"editor":"enum","options":["","key","password","clear","artists","id3","home","mirror","threshold","sure","fanart"],"default":""},"$preview":{"width":1280,"height":2400}}'>
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"open":{"editor":"enum","options":["","key","password","clear","artists","id3","home","mirror","threshold","sure","fanart","sources"],"default":""},"$preview":{"width":1280,"height":2400}}'>
 const PLAYERS = ['Gexis Player', 'Lyrion', 'Jellyfin', 'Plex'];
 // What each player shows for several values in one tag, by tag family (Finding 006).
 const PROFILES = {
@@ -495,7 +547,7 @@ const conflictIn = (profs, fam) => TAGS.some((tag) => agreedForm(profs, fam, tag
 const andList = (xs) => xs.length > 1 ? xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1] : xs[0];
 const TABS = [['libraries', 'Libraries'], ['matching', 'Matching'], ['keys', 'Services and keys'], ['undo', 'Undo'], ['account', 'Access']];
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { tab: props.open === 'key' || props.open === 'mirror' || props.open === 'fanart' ? 'keys' : props.open === 'password' || props.open === 'home' ? 'account' : props.open === 'clear' ? 'undo' : props.open === 'threshold' || props.open === 'sure' ? 'matching' : 'libraries', faSheet: props.open === 'fanart', faKey: '', faFault: '', thr: 0.04, thrSheet: props.open === 'threshold', thrDraft: props.open === 'threshold' ? '0.08' : '0.04', thrFault: false, sure: 'preview', sureSheet: props.open === 'sure', clear: props.open === 'clear', musicMode: 'inplace', incMode: 'copy', intoLib: true, music: ['Lyrion', 'Plex'], inc: ['Plex'], favour: { music: null, inc: null }, artKey: props.open === 'artists' ? 'music' : null, id3Key: props.open === 'id3' ? 'music' : null, id3: { music: '2.4', inc: '2.4' }, key: '3f2a', ks: props.open === 'key' ? 'open' : '', pwSheet: props.open === 'password', pwFault: '', askHome: true, homeSheet: props.open === 'home', homeWrong: false, atHome: true, mbSheet: props.open === 'mirror', mbChoice: props.open === 'mirror' ? 'mirror' : 'public', mbSaved: 'public', mbFault: '', link: '', paste: '', askRemove: false }; }
+  constructor(props) { super(props); this.state = { tab: props.open === 'key' || props.open === 'mirror' || props.open === 'fanart' || props.open === 'sources' ? 'keys' : props.open === 'password' || props.open === 'home' ? 'account' : props.open === 'clear' ? 'undo' : props.open === 'threshold' || props.open === 'sure' ? 'matching' : 'libraries', faSheet: props.open === 'fanart', faKey: '', faFault: '', adbSheet: false, adbKey: '', soSheet: props.open === 'sources' ? 'picture' : null, so: { picture: ['fanart', 'theaudiodb', 'commons'], background: ['fanart', 'theaudiodb'], biography: ['wikipedia', 'theaudiodb'], cover: ['caa', 'fanart', 'theaudiodb'] }, soOff: [], thr: 0.04, thrSheet: props.open === 'threshold', thrDraft: props.open === 'threshold' ? '0.08' : '0.04', thrFault: false, sure: 'preview', sureSheet: props.open === 'sure', clear: props.open === 'clear', musicMode: 'inplace', incMode: 'copy', intoLib: true, music: ['Lyrion', 'Plex'], inc: ['Plex'], favour: { music: null, inc: null }, artKey: props.open === 'artists' ? 'music' : null, id3Key: props.open === 'id3' ? 'music' : null, id3: { music: '2.4', inc: '2.4' }, key: '3f2a', ks: props.open === 'key' ? 'open' : '', pwSheet: props.open === 'password', pwFault: '', askHome: true, homeSheet: props.open === 'home', homeWrong: false, atHome: true, mbSheet: props.open === 'mirror', mbChoice: props.open === 'mirror' ? 'mirror' : 'public', mbSaved: 'public', mbFault: '', link: '', paste: '', askRemove: false }; }
   players(key) {
     const say = this.props.say || (() => {});
     const set = this.state[key];
@@ -589,6 +641,56 @@ class Component extends DCLogic {
       open: true, close: () => this.setState({ id3Key: null }),
       options: opts.map(([id, title, note]) => ({ title, note, aria: now === id ? 'true' : 'false', cls: now === id ? 'is-on' : '',
         pick: () => { this.setState({ id3: { ...this.state.id3, [key]: id }, id3Key: null }); if (id !== now) say('MP3s written as ' + title + ' · albums in the preview updated'); } }))
+    };
+  }
+  sourcesSheet() {
+    // The order of sources for each topic they can give (George, 16 December 2026): the
+    // first that has something is used. A source without its key is skipped.
+    const say = this.props.say || (() => {});
+    const st = this.state;
+    const NAMES = { fanart: 'fanart.tv', theaudiodb: 'TheAudioDB', commons: 'Wikimedia Commons', wikipedia: 'Wikipedia', caa: 'Cover Art Archive' };
+    const NOTES = {
+      fanart: st.faKey ? 'Your key is set.' : 'Needs your key, above.',
+      theaudiodb: st.adbKey ? 'Your paid key is set.' : 'Needs your paid key, above.',
+      commons: 'No key. Each picture has its own licence and author, kept with it.',
+      wikipedia: 'No key. The article’s first paragraph, CC BY-SA 4.0, credited.',
+      caa: 'No key. Covers of the MusicBrainz release.'
+    };
+    const TOPICS = [
+      ['picture', 'Artist picture', 'Saved as folder.jpg and artist.jpg in the artist’s folder.'],
+      ['background', 'Artist background', 'Saved as fanart.jpg, for Jellyfin and Plex.'],
+      ['biography', 'Biography', 'Written into artist.nfo, for Jellyfin and Lyrion’s artist information.'],
+      ['cover', 'Album cover', 'Embedded and saved as cover.jpg when an album is applied.']
+    ];
+    const order = st.so;
+    const line = (key) => order[key].filter((s) => !st.soOff.includes(key + ':' + s)).map((s) => NAMES[s]).join(', then ') || 'None';
+    const open = TOPICS.find(([k]) => k === st.soSheet);
+    const move = (key, i, by) => () => { const next = [...order[key]]; [next[i], next[i + by]] = [next[i + by], next[i]]; this.setState({ so: { ...order, [key]: next } }); };
+    return {
+      rows: TOPICS.map(([key, label, note]) => ({ label, note, value: line(key), open: () => this.setState({ soSheet: key }) })),
+      open: !!open, close: () => this.setState({ soSheet: null }),
+      title: open ? open[1] : '', intro: open ? open[2] + ' Put first the source you trust most for it.' : '',
+      items: open ? order[open[0]].map((src, i, all) => {
+        const id = open[0] + ':' + src;
+        const on = !st.soOff.includes(id);
+        return {
+          n: i + 1, name: NAMES[src], note: NOTES[src], on, cls: on ? '' : 'is-off',
+          first: i === 0, last: i === all.length - 1,
+          up: move(open[0], i, -1), down: move(open[0], i, 1),
+          upLabel: 'Move ' + NAMES[src] + ' up', downLabel: 'Move ' + NAMES[src] + ' down', useLabel: 'Use ' + NAMES[src],
+          flip: () => { this.setState({ soOff: on ? [...st.soOff, id] : st.soOff.filter((x) => x !== id) }); say((on ? 'Not using ' : 'Using ') + NAMES[src] + ' for ' + open[1].toLowerCase()); }
+        };
+      }) : []
+    };
+  }
+  audiodbSheet() {
+    const say = this.props.say || (() => {});
+    const st = this.state;
+    return {
+      open: st.adbSheet, openSheet: () => this.setState({ adbSheet: true }), close: () => this.setState({ adbSheet: false }),
+      rowValue: st.adbKey ? '•••• •••• ' + st.adbKey : 'None',
+      rowNote: st.adbKey ? 'Artist pictures, backgrounds, biographies and album covers, in the order below.' : 'A paid key gives TheAudioDB’s pictures, backgrounds, biographies and covers.',
+      save: () => { this.setState({ adbSheet: false, adbKey: '7d21' }); say('TheAudioDB key saved · used from the next look-up'); }
     };
   }
   fanartSheet() {
@@ -827,7 +929,7 @@ class Component extends DCLogic {
       on, tabs: TABS.map(([id, label]) => ({ label, cls: this.state.tab === id ? 'is-on' : '', go: () => this.setState({ tab: id }) })),
       sheet: () => say('Opens a sheet to change it · designed with the settings details'),
       addLib: () => say('Add a library: a folder, what it does with the files, and the players that read it'),
-      fa: this.fanartSheet(), mt: this.thresholdSheet(), sm: this.sureSheet(), ks: this.keySheet(), pw: this.passwordSheet(), home: this.homeRow(), mb: this.mirrorSheet(), art: this.artSheet(), id3: this.id3Sheet(),
+      fa: this.fanartSheet(), adb: this.audiodbSheet(), so: this.sourcesSheet(), mt: this.thresholdSheet(), sm: this.sureSheet(), ks: this.keySheet(), pw: this.passwordSheet(), home: this.homeRow(), mb: this.mirrorSheet(), art: this.artSheet(), id3: this.id3Sheet(),
       clearUndo: () => this.setState({ clear: true }),
       clearOpen: this.state.clear,
       closeClear: () => this.setState({ clear: false }),

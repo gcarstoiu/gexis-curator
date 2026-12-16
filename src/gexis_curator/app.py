@@ -16,6 +16,7 @@ from . import (
     access,
     acoustid,
     apply,
+    artists,
     catalogue,
     fanart,
     jobs,
@@ -27,6 +28,7 @@ from . import (
     players,
     plugins,
     proposals,
+    sources,
 )
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .albums import add_routes as add_album_routes
@@ -192,6 +194,17 @@ def create_app(
     )
     app[MATCH_KEY].server = app[MIRROR_KEY].params
     app[MATCH_KEY].settings = settings
+    app[sources.SOURCES_KEY] = settings
+    # Artist pictures and biographies (Phase 15): found pictures wait in /config/artists.
+    app[artists.ARTISTS_KEY] = artists.ArtistService(
+        artists.Artists(conn),
+        libraries,
+        app[JOBS_KEY],
+        app[KEYS_KEY],
+        config.config_dir / "artists",
+        server=app[MIRROR_KEY].params,
+        settings=settings,
+    )
     app[PLAYERS_KEY] = PlayerService(app[PLUGINS_KEY], libraries, app[MATCH_KEY].proposals)
     app[SERVICE_KEY].players = app[PLAYERS_KEY].ids
     app[SERVICE_KEY].shown = app[PLAYERS_KEY].shown
@@ -202,6 +215,7 @@ def create_app(
         "match": match_hooks(app[MATCH_KEY]),
         "pick": pick_hooks(app[MATCH_KEY]),
         "edit": edit_hooks(app[MATCH_KEY]),
+        "artists": artists.artist_hooks(app[artists.ARTISTS_KEY]),
     }
     undo = UndoStore(conn, config.config_dir / "undo-images")
     # Covers uploaded from a browser, kept until the undo records are cleared (Phase 12).
@@ -245,6 +259,8 @@ def create_app(
     add_browse_routes(app)
     add_album_routes(app)
     add_edit_routes(app)
+    artists.add_routes(app)
+    sources.add_routes(app)
     proposals.add_routes(app)
     apply.add_routes(app)
     players.add_routes(app)
