@@ -37,6 +37,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0029](0029-claude-merges-and-carries-on.md) | 2026-12-15 | Claude merges and carries on; George hears at each phase's end |
 | [0030](0030-a-plugin-catalogue.md) | 2026-12-16 | A plugin catalogue of the curator's own; George merges listings; plugins added by hand stay, no upload (Claude's call for George's review, under 0029) |
 | [0031](0031-discogs-and-notifications-prove-the-contract.md) | 2026-12-16 | Discogs and notifications (Apprise or Gotify, inside the curator's container) prove the plugin contract, in the first release |
+| [0032](0032-local-musicbrainz-mirror-now.md) | 2026-12-16 | A local MusicBrainz mirror before the first release (reverses 0008) |
 
 ## Technical log (Claude)
 

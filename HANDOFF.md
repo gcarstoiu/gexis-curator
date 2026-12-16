@@ -160,7 +160,7 @@ Phase 7 work, pull request #22, merged by Claude on 15 December 2026:
   - the preview shows several values joined with " · ", so they read apart from one value "A; B";
   - albums already applied keep their tags when the players change; only albums not yet applied follow;
   - checking in Docker on R2D2 without a Plex account; a Plex check by George needs one;
-  - changing a library's mode, copy folder and names, and adding a second library, are marked for Phase 11 (M1): no phase's criteria cover them yet.
+  - changing a library's mode, copy folder and names, and adding a second library, are marked for the first release (`ph-first-release`, now Phase 12; M1): no phase's criteria cover them yet.
 
 Phase 8 work, pull request #23, merged by Claude on 15 December 2026:
 
