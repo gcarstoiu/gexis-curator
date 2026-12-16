@@ -19,7 +19,7 @@ Adds Discogs as a second source of releases. It is asked only for albums MusicBr
 **Setting:**
 - **Personal access token:** from discogs.com, Settings → Developers → Generate new token.
 
-Fingerprints name MusicBrainz recordings, so they can't confirm a Discogs release. A Discogs candidate is therefore sure only when it is within distance 0.04 and no file's fingerprint is known.
+Fingerprints name MusicBrainz recordings, so they can't confirm a Discogs release. A Discogs candidate is therefore sure only when it is within the distance set in Settings → Matching (0.04 unless changed) and no file's fingerprint is known.
 
 ## Notifications
 

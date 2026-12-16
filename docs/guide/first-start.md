@@ -33,4 +33,4 @@ AcoustID identifies a song by its sound, which matters for files whose tags are 
 - **Open the curator:** opens it without reading anything, to look around first.
 - **Check the library now:** reads each file's tags, covers and folder for the health report. It changes nothing.
 
-Either way, nothing is written until a change has been seen in the preview and applied.
+Either way, nothing is written until a change has been seen in the preview and applied, unless Settings → Matching is later set to apply sure matches when matching ends.

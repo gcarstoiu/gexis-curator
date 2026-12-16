@@ -10,7 +10,7 @@
   import { go as goPage } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
   import { when } from '../lib/library.svelte.js';
-  import { match, loadDetail, loadProposals, pickRelease, skipAlbum, differs, lastMatch, region } from '../lib/matching.svelte.js';
+  import { match, loadDetail, loadProposals, pickRelease, skipAlbum, differs, lastMatch, region, settings, loadSettings, distance } from '../lib/matching.svelte.js';
   import { api } from '../lib/api.js';
   import AlbumDetail from './review/AlbumDetail.svelte';
 
@@ -20,7 +20,6 @@
   /** @type {{ startView?: 'detail' | 'list' }} */
   let { startView = 'list' } = $props();
 
-  const THRESHOLD = 0.04;
   const WAITING = ['review', 'working', 'failed'];
   // An album opened from the Library page shows first, on a phone too.
   const focus = untrack(() => match.focus);
@@ -44,6 +43,7 @@
   // The app keeps the proposals current; opening the page asks once more.
   onMount(async () => {
     loadProposals();
+    loadSettings();
     const { status, data } = await api('/api/plugins');
     if (status !== 200) return;
     const on = data.plugins.filter((/** @type {any} */ p) => p.enabled && p.kinds.includes('metadata_source')).map((/** @type {any} */ p) => p.name);
@@ -90,7 +90,13 @@
         ? ` Fingerprints name MusicBrainz recordings, so they can’t confirm a release from ${a.top.source}.`
         : ` Fingerprints agree on ${a.top.acoustid.agree} of ${a.top.acoustid.files} files.`;
     const pickError = detail?.proposal?.detail?.pick_error ? ' The release you chose last time wasn’t found.' : '';
-    return `The closest release is ${a.top.distance.toFixed(3)} away; sure enough is ${THRESHOLD} or less.${agree}${pickError}`;
+    // Within a threshold raised since it was matched, and nothing against it: matched
+    // again, it would be chosen without asking.
+    const since =
+      a.top.distance <= settings.threshold && (elsewhere ? !a.top.acoustid.files : a.top.acoustid.agree === a.top.acoustid.files)
+        ? ' The distance was raised after this album was matched: matched again, it would be chosen without asking.'
+        : '';
+    return `The closest release is ${a.top.distance.toFixed(3)} away; sure enough is ${distance(settings.threshold)} or less.${agree}${since}${pickError}`;
   }
 
   const cur = $derived.by(() => {

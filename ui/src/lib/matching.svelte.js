@@ -216,3 +216,24 @@ export function tagRows(changes) {
   }
   return rows;
 }
+
+// Matching's settings (decision 0041): the distance below which a match is chosen without
+// asking, and whether sure matches wait in the preview or are applied when a match ends.
+export const DEFAULT_THRESHOLD = 0.04;
+export const HIGHEST = 0.25;
+export const settings = $state({ loaded: false, threshold: DEFAULT_THRESHOLD, sure: 'preview' });
+
+export async function loadSettings() {
+  const { status, data } = await api('/api/matching');
+  if (status === 200) Object.assign(settings, data, { loaded: true });
+}
+
+/** @param {{ threshold?: number, sure?: string }} change */
+export async function saveSettings(change) {
+  const { status, data } = await api('/api/matching', change);
+  if (status === 200) Object.assign(settings, data, { loaded: true });
+  return status;
+}
+
+/** A distance as the settings show it: two decimals, three when it has them. @param {number} n */
+export const distance = (n) => (Math.round(n * 1000) % 10 ? n.toFixed(3) : n.toFixed(2));

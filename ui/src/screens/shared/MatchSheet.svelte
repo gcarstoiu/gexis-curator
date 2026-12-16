@@ -70,9 +70,11 @@
       title: folders ? `Match ${count(plan.albums, 'album')} again?` : `Match ${count(plan.albums, 'album')}?`,
       lines: [
         `${why[0].toUpperCase()}${why.slice(1)}.`,
-        `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. Nothing is written: sure matches wait in the preview, the others in review.${folders ? ' What they wait with now is replaced.' : ''}`,
+        plan.applies
+          ? `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. Sure matches are written as soon as matching ends, without a preview; the others wait in review.${folders ? ' What they wait with now is replaced.' : ''}`
+          : `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. Nothing is written: sure matches wait in the preview, the others in review.${folders ? ' What they wait with now is replaced.' : ''}`,
       ],
-      note: `${pace} You can pause it on Jobs; it carries on after a restart.`,
+      note: `${pace} You can pause it on Jobs; it carries on after a restart.${plan.applies ? ' Each album written can be put back from Jobs.' : ''}`,
       ready: true,
       confirm: 'Start matching',
       go: start,
@@ -85,7 +87,7 @@
 
   async function start() {
     const status = await matchNew(folders);
-    say(status === 202 ? 'Matching started · nothing is written until you apply' : 'A match is already running');
+    say(status === 202 ? (plan?.applies ? 'Matching started · sure matches are written when it ends' : 'Matching started · nothing is written until you apply') : 'A match is already running');
     if (status === 202) started?.();
   }
 </script>

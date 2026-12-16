@@ -16,7 +16,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide whether sure matches are written straight away or wait in the preview: they wait ([0021](docs/decisions/0021-sure-matches-wait-in-preview.md)).
 - [x] Decide where previews run, before Phase 3 (`ph-foundations`): on R2D2, started by Claude ([0025](docs/decisions/0025-previews-run-on-r2d2.md)).
 - [x] Decide whether to add a check on Unraid to the release checklist: the first release ships an Unraid template, and George checks the candidate on his server ([0038](docs/decisions/0038-unraid-template-icon-and-candidate.md)).
-- [ ] Check a release candidate on Unraid with the template, end to end, plugins from the catalogue included (Phase 13, criterion 3): `v0.1.0-rc.4`, out on 16 December 2026, carries Phase 12 and the permissions fix (#47).
+- [ ] Check a release candidate on Unraid with the template, end to end, plugins from the catalogue included (Phase 13, criterion 3): `v0.1.0-rc.5`, out on 16 December 2026, carries Phase 12, the permissions fix (#47), the preview's covers (#49) and the matching settings (#51).
+- [ ] Review Claude's calls in [0041](docs/decisions/0041-matching-settings.md): both matching settings global, the threshold from 0 to 0.25, a match holding to the settings it started with, and only its sure albums applied when it ends.
 - [x] Review Claude's calls in [0040](docs/decisions/0040-edit-in-the-browser-now.md): hand edits kept when matched again, a library inside a mount, read-only folders only building a copy, edits renaming only when a naming field changes, names falling back to the track artist, hand-chosen covers at any size: George agreed on 16 December 2026, and named the page Library.
 - [x] Check and merge the Phase 3 pull request #10, which held parts 1 and 2: merged 15 December 2026.
 - [x] Approve the AcoustID key sheet and first start's AcoustID step: approved as drawn, 15 December 2026.

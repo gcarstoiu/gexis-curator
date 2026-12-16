@@ -48,7 +48,7 @@
     {#if !browsing}<h2 id="add-title" class="cq-h2">Add a library</h2>{/if}
     <LibraryForm bind:value bind:ready bind:browsing />
     {#if !browsing}
-      <p class="cq-sub" style="margin: 0;">Once added, every page shows it. Nothing is read until you check it, and nothing is written before you have seen a preview.</p>
+      <p class="cq-sub" style="margin: 0;">Once added, every page shows it. Nothing is read until you check it, and no file is changed until you ask for it.</p>
       {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
       <div class="cq-row">
         <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !ready} onclick={add}>Add the library</button>

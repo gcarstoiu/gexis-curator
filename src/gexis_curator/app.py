@@ -29,7 +29,7 @@ from . import (
 )
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .albums import add_routes as add_album_routes
-from .apply import APPLY_KEY, ApplyService, apply_hooks, undo_hooks
+from .apply import APPLY_KEY, ApplyService, apply_hooks, apply_sure, undo_hooks
 from .breach import seen_in_breach
 from .catalogue import CATALOGUE_KEY, Catalogue, Installs
 from .config import Config
@@ -187,6 +187,7 @@ def create_app(
         Proposals(conn), libraries, app[JOBS_KEY], app[KEYS_KEY], app[PLUGINS_KEY]
     )
     app[MATCH_KEY].server = app[MIRROR_KEY].params
+    app[MATCH_KEY].settings = settings
     app[PLAYERS_KEY] = PlayerService(app[PLUGINS_KEY], libraries, app[MATCH_KEY].proposals)
     app[SERVICE_KEY].players = app[PLAYERS_KEY].ids
     app[SERVICE_KEY].shown = app[PLAYERS_KEY].shown
@@ -219,7 +220,12 @@ def create_app(
     app.cleanup_ctx.append(_client)
     app.cleanup_ctx.append(catalogue.daily())
     app.cleanup_ctx.append(
-        _queue({**jobs.KINDS, **kinds}, hooks, calls, [app[NOTIFY_KEY].finished])  # type: ignore[arg-type]
+        _queue(
+            {**jobs.KINDS, **kinds},
+            hooks,
+            calls,
+            [apply_sure(app[APPLY_KEY]), app[NOTIFY_KEY].finished],  # type: ignore[arg-type]
+        )
     )
     app.on_cleanup.append(close_database)
     app.on_response_prepare.append(_add_security_headers)

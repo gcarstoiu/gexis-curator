@@ -13,8 +13,11 @@
   import HomeSheet from './settings/HomeSheet.svelte';
   import MirrorSheet from './settings/MirrorSheet.svelte';
   import ClearUndoSheet from './settings/ClearUndoSheet.svelte';
+  import ThresholdSheet from './settings/ThresholdSheet.svelte';
+  import SureSheet from './settings/SureSheet.svelte';
+  import { settings as matching, loadSettings, distance, DEFAULT_THRESHOLD } from '../lib/matching.svelte.js';
   import { undo, loadUndo, size } from '../lib/applying.svelte.js';
-  import { TABS } from './settings/mock.js';
+  import { TABS, SURE } from './settings/mock.js';
 
   let tab = $state('libraries');
   let clearSheet = $state(false);
@@ -30,6 +33,9 @@
   // The MusicBrainz server: null for the public one, else the mirror's address (Phase 11).
   let mirror = $state(/** @type {string | null} */ (null));
   let mirrorSheet = $state(false);
+  let thresholdSheet = $state(false);
+  let sureSheet = $state(false);
+  const sure = $derived(SURE.find(([id]) => id === matching.sure) ?? SURE[0]);
 
   /** @param {boolean} ask */
   async function askAtHome(ask) {
@@ -51,6 +57,7 @@
     api('/api/musicbrainz').then(({ status, data }) => {
       if (status === 200) mirror = data.mirror;
     });
+    loadSettings();
   });
 
   async function logOut() {
@@ -78,12 +85,20 @@
   {/if}
 
   {#if tab === 'matching'}
-    <!-- The values in use (decision 0007, docs/SETTINGS.md); changing them waits for the
-         settings sheets, which aren't drawn yet. -->
+    <!-- Matching's settings (K-Threshold.dc.html, K-Sure.dc.html; decision 0041). -->
     <div class="cq-card" style="gap: 8px;">
       <SettingRow type="group" label="Matching" accent="var(--group-display)" />
-      <SettingRow type="number" label="Sure enough below distance" value="0.04" note="Decision 0007. A match within it also needs AcoustID to agree on every file it knows (Finding 004)." marks="R" />
-      <SettingRow type="readonly" label="Matches that are sure enough" value="Wait in the preview" note="Chosen without asking, written only when applied (decision 0021)." marks="R" />
+      <SettingRow
+        type="number"
+        label="Sure enough below distance"
+        value={matching.loaded ? distance(matching.threshold) : ''}
+        note={matching.threshold > DEFAULT_THRESHOLD
+          ? 'Fewer albums wait for review, and more of those chosen without asking can be the wrong release.'
+          : 'Albums this close are chosen without asking. A higher value asks about fewer, but chooses the wrong release more often.'}
+        marks="N"
+        onTap={() => (thresholdSheet = true)}
+      />
+      <SettingRow type="choice" label="Matches that are sure enough" value={matching.loaded ? sure[1] : ''} note={sure[3]} marks="N" onTap={() => (sureSheet = true)} />
       {#if mirror}
         <SettingRow type="readonly" label="Gap between MusicBrainz requests" value="None" note="Your mirror is asked as fast as it answers. Set in Services and keys." marks="N" />
       {:else}
@@ -121,6 +136,12 @@
 
   {#if passwordSheet}
     <PasswordSheet close={() => (passwordSheet = false)} />
+  {/if}
+  {#if thresholdSheet}
+    <ThresholdSheet close={() => (thresholdSheet = false)} />
+  {/if}
+  {#if sureSheet}
+    <SureSheet close={() => (sureSheet = false)} />
   {/if}
   {#if mirrorSheet}
     <MirrorSheet current={mirror} changed={(url) => (mirror = url)} close={() => (mirrorSheet = false)} />
