@@ -227,6 +227,25 @@ async def test_an_edit_goes_on_top_of_a_match_waiting_in_the_preview(client: Cli
         ({"folders": ["Garage Tapes"], "album": {"colour": "red"}}, "album"),
         ({"folders": ["Garage Tapes"], "album": {"year": "next year"}}, "album"),
         ({"folders": ["Garage Tapes"], "album": {"year": 123456}}, "album"),
+        # Shown, never typed (decision 0042): identifiers, loudness and the audio's own.
+        ({"folders": ["Garage Tapes"], "album": {"mb_albumid": "x"}}, "album"),
+        ({"folders": ["Garage Tapes"], "album": {"rg_album_gain": "-7"}}, "album"),
+        ({"folders": ["Garage Tapes"], "album": {"bitrate": "320"}}, "album"),
+        ({"folders": ["Garage Tapes"], "album": {"month": 13}}, "album"),
+        ({"folders": ["Garage Tapes"], "album": {"comp": "yes"}}, "album"),
+        ({"folders": ["Garage Tapes"], "album": {"label": "x" * 1001}}, "album"),
+        (
+            {"folders": ["Garage Tapes"], "album": {}, "tracks": {"01 intro.mp3": {"bpm": 1000}}},
+            "tracks",
+        ),
+        (
+            {
+                "folders": ["Garage Tapes"],
+                "album": {},
+                "tracks": {"01 intro.mp3": {"lyrics": "la " * 7000}},
+            },
+            "tracks",
+        ),
         ({"folders": ["Nowhere"], "album": {"genre": "Rock"}}, "folders"),
         ({"folders": [], "album": {"genre": "Rock"}}, "folders"),
         ({"folders": ["Garage Tapes"], "album": {}}, "nothing"),
@@ -415,3 +434,98 @@ async def test_a_match_after_an_edit_keeps_what_was_edited(client: Client, tmp_p
     assert again is not None and again["detail"]["hand"] == ["genre", "title"]
     fields = [t["field"] for c in again["chosen"]["changes"] for t in c["tags"]]
     assert fields == ["year"]
+
+
+async def test_every_tag_is_read_from_the_files(client: Client, tmp_path: Path) -> None:
+    """Phase 14: every tag the files carry, the audio's own and other programs' tags."""
+    folder = tmp_path / "music" / "Garage Tapes"
+    flac = MediaFile(str(folder / "02 untitled.flac"))
+    flac.label, flac.catalognum, flac.barcode, flac.mb_albumid = "Harbour", "HR-1", "401", "abc"
+    flac.rg_track_gain, flac.bpm, flac.initial_key = -7.25, 96, "Am"
+    flac.save()
+    flac.mgfile.tags["DISCOGS_RELEASE_ID"] = "123456"
+    flac.mgfile.save()
+    response = await client.get("/api/libraries/1/album/tags", params={"folder": "Garage Tapes"})
+    assert response.status == 200
+    data = await response.json()
+    assert "label" in data["editable"]["album"] and "lyrics" in data["editable"]["track"]
+    assert "mb_albumid" not in data["editable"]["album"] + data["editable"]["track"]
+    shown = {f["name"]: f for f in data["files"]}
+    second = shown["02 untitled.flac"]
+    assert {k: second["tags"].get(k) for k in ("label", "catalognum", "barcode", "mb_albumid")} == {
+        "label": "Harbour",
+        "catalognum": "HR-1",
+        "barcode": "401",
+        "mb_albumid": "abc",
+    }
+    assert (
+        second["tags"]["rg_track_gain"],
+        second["tags"]["bpm"],
+        second["tags"]["initial_key"],
+    ) == (
+        -7.25,
+        96,
+        "Am",
+    )
+    assert second["tags"]["track"] == 2 and "disc" not in second["tags"]
+    assert second["audio"]["format"] == "FLAC" and second["audio"]["size"] > 0
+    assert second["other"] == {"DISCOGS_RELEASE_ID": "123456"}
+    # The MP3's encoder settings (TSSE): a tag mediafile reads but doesn't edit.
+    assert set(shown["01 intro.mp3"]["other"]) == {"TSSE"}
+    gone = await client.get("/api/libraries/1/album/tags", params={"folder": "Nowhere"})
+    assert gone.status == 404
+
+
+async def test_release_and_track_tags_are_edited_and_written(
+    client: Client, tmp_path: Path
+) -> None:
+    """Phase 14: the release, a track's credits and its key go through the preview and are
+    written like any edit; neither renames the album."""
+    for name in ("01 intro.mp3", "02 untitled.flac"):
+        media = MediaFile(str(tmp_path / "music" / "Garage Tapes" / name))
+        media.year = 2012
+        media.save()
+    status, _ = await edit(
+        client,
+        folders=["Garage Tapes"],
+        album={"label": "Harbour", "catalognum": "HR-1", "month": 5, "day": 4},
+        tracks={"02 untitled.flac": {"composer": "A. Example", "bpm": "96", "initial_key": "Am"}},
+    )
+    assert status == 202
+    found = proposal(client, "Garage Tapes")
+    assert found is not None and found["state"] == "edited"
+    assert all(c["path"] is None for c in found["chosen"]["changes"])
+    second = next(c for c in found["chosen"]["changes"] if c["file"] == "02 untitled.flac")
+    assert {t["field"]: t["to"] for t in second["tags"]} == {
+        "label": "Harbour",
+        "catalognum": "HR-1",
+        "month": 5,
+        "day": 4,
+        "composer": "A. Example",
+        "bpm": 96,
+        "initial_key": "Am",
+    }
+    assert (await client.post(f"/api/proposals/{found['id']}/apply", json={})).status == 202
+    await idle(client)
+    media = MediaFile(str(tmp_path / "music" / "Garage Tapes" / "02 untitled.flac"))
+    assert (media.label, media.catalognum, media.year, media.month, media.day) == (
+        "Harbour",
+        "HR-1",
+        2012,
+        5,
+        4,
+    )
+    assert (media.composer, media.bpm, media.initial_key) == ("A. Example", 96, "Am")
+    other = MediaFile(str(tmp_path / "music" / "Garage Tapes" / "01 intro.mp3"))
+    assert (other.label, other.composer) == ("Harbour", None)
+
+
+async def test_a_month_without_a_year_is_refused(client: Client) -> None:
+    status, data = await edit(client, folders=["Garage Tapes"], album={"month": 5, "comp": True})
+    assert status == 202
+    [unit] = client.app[JOBS_KEY].results(data["job"]["id"])
+    assert unit["result"] == {
+        "state": "not edited",
+        "reason": "A release date needs its year as well.",
+    }
+    assert proposal(client, "Garage Tapes") is None

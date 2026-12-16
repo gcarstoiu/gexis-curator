@@ -270,7 +270,7 @@ Nothing is written to files in this phase.
 
 **Started on 16 December 2026**, when George chose option A of three drawn on the canvas (version 98).
 
-**Built on 16 December 2026** in pull request #55, checked in a browser at desktop and phone widths on a generated library.
+**Built on 16 December 2026** in pull request #55, checked in a browser at desktop and phone widths on a generated library. Complete once George has seen it in release candidate 6.
 
 **Acceptance (draft)**
 
@@ -286,6 +286,8 @@ Nothing is written to files in this phase.
 ### Phase 14 — Every tag shown and editable
 
 **ID:** `ph-every-tag` · **Covers:** S3, widened ([0042](decisions/0042-home-every-tag-and-sound.md))
+
+**Drawn on 16 December 2026** (canvas version 100) and **built the same day** in pull request #56, checked in tests with the real workers and in a browser at desktop and phone widths.
 
 **Acceptance (draft)**
 

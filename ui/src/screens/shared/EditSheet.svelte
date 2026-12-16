@@ -1,16 +1,19 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Edit an album by hand (design/screens/K-ByHand.dc.html and Library.dc.html, canvas
-     versions 77 to 83; decision 0040): its fields, its tracks and its cover. Nothing is
-     written here: the changes are worked out from the files by the library's worker and
-     wait in the preview, like a match's, and can be put back once applied. -->
+     versions 77 to 83; decision 0040), with every tag since Phase 14 (EveryTag.dc.html, canvas
+     version 100; decision 0042): its fields, its release, each track's fields, and what is
+     shown but not edited. Nothing is written here: the changes are worked out from the files
+     by the library's worker and wait in the preview, like a match's, and can be put back
+     once applied. -->
 <script>
   import { onMount } from 'svelte';
   import { api } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
   import { current } from '../../lib/library.svelte.js';
-  import { loadProposals } from '../../lib/matching.svelte.js';
-  import { loadAlbums, loadAlbum, coverUrl, sendEdit } from '../../lib/albums.svelte.js';
-  import { TEMPLATE, NAMING, pathFor } from '../../lib/names.js';
+  import { loadProposals, region } from '../../lib/matching.svelte.js';
+  import { loadAlbums, loadAlbum, loadTags, coverUrl, sendEdit } from '../../lib/albums.svelte.js';
+  import { TEMPLATE, pathFor } from '../../lib/names.js';
+  import { TOP, RELEASE, MORE, ALBUM, ROW, TRACK_MORE, TRACK, NUMBERS, LABELS, WIDE, parseDate, showDate, usedBy, audioLine, loudnessLine, shared } from '../../lib/tags.js';
   import Explorer from './Explorer.svelte';
 
   /** @type {{ folder: string, close: () => void, browse?: boolean }} */
@@ -18,8 +21,6 @@
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
 
-  const ALBUM = /** @type {const} */ (['album', 'albumartist', 'year', 'genre']);
-  const TRACK = /** @type {const} */ (['disc', 'track', 'title', 'artist']);
   const library = $derived(current());
 
   let detail = $state(/** @type {import('../../lib/albums.svelte.js').Detail | null} */ (null));
@@ -29,6 +30,13 @@
   let start = $state(/** @type {{ album: Record<string, string>, mixed: Record<string, boolean>, tracks: Record<string, Record<string, string>> }} */ ({ album: {}, mixed: {}, tracks: {} }));
   let album = $state(/** @type {Record<string, string>} */ ({}));
   let tracks = $state(/** @type {Record<string, Record<string, string>>} */ ({}));
+  // What each file shows but isn't edited: its audio, identifiers, loudness and other tags.
+  let facts = $state(/** @type {Record<string, { audio: string, loudness: string, recording: string, acoustid: string, other: string }>} */ ({}));
+  let ids = $state(/** @type {{ release: string, group: string, artist: string }} */ ({ release: '', group: '', artist: '' }));
+  let open = $state(/** @type {Record<string, boolean>} */ ({ release: true, more: false, ids: false }));
+  let openTrack = $state(/** @type {string | null} */ (null));
+  // A date being typed that isn't a whole date yet.
+  let drafts = $state(/** @type {Record<string, string | null>} */ ({ date: null, original: null }));
   /** @type {{ path?: string, upload?: string, name: string, width: number, height: number, url: string } | null} */
   let cover = $state(null);
   // svelte-ignore state_referenced_locally
@@ -39,12 +47,12 @@
   let picker = $state();
 
   /** @param {any} v */
-  const text = (v) => (v === null || v === undefined || v === 0 ? '' : String(v));
+  const text = (v) => (v === null || v === undefined || v === 0 || v === false ? '' : v === true ? '1' : Array.isArray(v) ? v.join('; ') : String(v));
 
   onMount(async () => {
     dialog?.focus();
-    const data = await loadAlbum(folder);
-    if (!data) {
+    const [data, read] = await Promise.all([loadAlbum(folder), loadTags(folder)]);
+    if (!data || !read) {
       fault = 'The album can’t be opened. It may have moved since the page was loaded.';
       loaded = true;
       return;
@@ -60,36 +68,45 @@
         proposed = out;
       }
     }
-    /** @type {Record<string, Record<string, string>>} */
-    const per = {};
     // A file that can't be read can't be edited: the album waits until it is set aside.
-    for (const f of data.files.filter((/** @type {any} */ x) => !x.error && !x.ignored)) {
+    const usable = new Set(data.files.filter((/** @type {any} */ x) => !x.error && !x.ignored).map((/** @type {any} */ x) => x.name));
+    /** @type {Record<string, Record<string, any>>} */
+    const all = {};
+    for (const f of read.filter((x) => usable.has(x.name) && x.tags)) {
       const tags = { ...f.tags, ...(proposed[f.name] ?? {}) };
-      per[f.name] = Object.fromEntries(TRACK.map((k) => [k, text(tags[k])]));
-      per[f.name]._album = text(tags.album);
-      per[f.name]._albumartist = text(tags.albumartist);
-      per[f.name]._year = text(tags.year);
-      per[f.name]._genre = text(tags.genre);
+      all[f.name] = tags;
+      facts[f.name] = {
+        audio: audioLine(f.audio ?? {}),
+        loudness: loudnessLine(f.tags ?? {}),
+        recording: text(f.tags?.mb_trackid),
+        acoustid: text(f.tags?.acoustid_id),
+        other: Object.entries(f.other ?? {}).map(([k, v]) => `${k} ${v}`).join(' · '),
+      };
     }
+    const values = Object.values(all);
     /** @type {Record<string, string>} */
-    const shared = {};
+    const albumStart = {};
     /** @type {Record<string, boolean>} */
     const mixed = {};
     for (const k of ALBUM) {
-      const values = [...new Set(Object.values(per).map((t) => t['_' + k]))];
-      mixed[k] = values.length > 1;
-      shared[k] = values.length === 1 ? values[0] : '';
+      const found = shared(values.map((t) => Object.fromEntries([[k, text(t[k])]])), k);
+      albumStart[k] = found.value;
+      mixed[k] = found.mixed;
     }
-    start = { album: shared, mixed, tracks: per };
-    album = { ...shared };
-    tracks = Object.fromEntries(Object.entries(per).map(([name, t]) => [name, Object.fromEntries(TRACK.map((k) => [k, t[k]]))]));
+    const one = (/** @type {string} */ k) => shared(values.map((t) => ({ [k]: text(t[k]) })), k).value;
+    ids = { release: one('mb_albumid'), group: one('mb_releasegroupid'), artist: one('mb_albumartistid') };
+    start = { album: albumStart, mixed, tracks: Object.fromEntries(Object.entries(all).map(([name, t]) => [name, Object.fromEntries(TRACK.map((k) => [k, text(t[k])]))])) };
+    album = { ...albumStart };
+    tracks = Object.fromEntries(Object.entries(start.tracks).map(([name, t]) => [name, { ...t }]));
     loaded = true;
   });
 
   const names = $derived(Object.keys(tracks));
   /** The album fields changed: a mixed one only once something is typed. */
   const albumChanges = $derived(
-    Object.fromEntries(ALBUM.filter((k) => (start.mixed[k] ? album[k] !== '' : album[k] !== start.album[k])).map((k) => [k, album[k]])),
+    Object.fromEntries(
+      ALBUM.filter((k) => (start.mixed[k] ? album[k] !== '' : album[k] !== start.album[k])).map((k) => [k, k === 'comp' ? album[k] === '1' : album[k]]),
+    ),
   );
   const trackChanges = $derived(
     Object.fromEntries(
@@ -103,15 +120,44 @@
   const isChanged = (name, key) => tracks[name]?.[key] !== start.tracks[name]?.[key];
   /** @param {string} key */
   const albumChanged = (key) => key in albumChanges;
+  /** A field of the release: one tag, or a date made of three. @param {string} key */
+  const releaseChanged = (key) => (key === 'date' ? ['year', 'month', 'day'].some(albumChanged) : key === 'original' ? ['original_year', 'original_month', 'original_day'].some(albumChanged) : albumChanged(key));
+  /** @param {string} key */
+  const mixedHint = (key) => (start.mixed[key] ? 'Mixed' : 'none');
 
-  // Where the first file would go: names change only when the edit touches what they are made from.
-  const renames = $derived([...Object.keys(albumChanges), ...Object.values(trackChanges).flatMap((t) => Object.keys(t))].some((k) => NAMING.includes(k)));
+  // The two dates, each typed as 2012, 2012-05 or 2012-05-04 and kept as a year, month and day.
+  const DATES = /** @type {Record<string, [string, string, string]>} */ ({ date: ['year', 'month', 'day'], original: ['original_year', 'original_month', 'original_day'] });
+  /** @param {'date' | 'original'} key */
+  const dateValue = (key) => drafts[key] ?? showDate(album[DATES[key][0]], album[DATES[key][1]], album[DATES[key][2]]);
+  /** @param {'date' | 'original'} key @param {string} typed */
+  function setDate(key, typed) {
+    const [y, m, d] = DATES[key];
+    if (!typed.trim()) {
+      album[y] = album[m] = album[d] = '';
+      drafts[key] = null;
+      return;
+    }
+    const found = parseDate(typed);
+    if (!found) {
+      drafts[key] = typed;
+      return;
+    }
+    album[y] = found.year;
+    album[m] = found.month;
+    album[d] = found.day;
+    drafts[key] = typed === showDate(found.year, found.month, found.day) ? null : typed;
+  }
+  const badDate = $derived(Object.entries(drafts).find(([, v]) => v !== null && !parseDate(v))?.[0] ?? null);
+
+  // Names change only when the edit touches a field the library's names are made from.
+  const used = $derived(usedBy(library?.template ?? TEMPLATE));
+  const renames = $derived([...Object.keys(albumChanges), ...Object.values(trackChanges).flatMap((t) => Object.keys(t))].some((k) => used.includes(k)));
   const firstPath = $derived.by(() => {
     const name = names[0];
     if (!name || !detail) return '';
     /** @type {Record<string, string>} */
     const fields = {
-      ...Object.fromEntries(ALBUM.map((k) => [k, album[k] || (start.mixed[k] ? start.tracks[name]['_' + k] : '')])),
+      ...Object.fromEntries(ALBUM.map((k) => [k, album[k] || (start.mixed[k] ? start.tracks[name]?.[k] ?? '' : '')])),
       ...tracks[name],
     };
     // As the service names it: without an album artist, the album's most common track artist.
@@ -180,7 +226,7 @@
   });
 
   async function add() {
-    if (busy || !changed || !detail || unreadable.length) return;
+    if (busy || !changed || !detail || unreadable.length || badDate) return;
     busy = true;
     fault = '';
     const body = {
@@ -226,19 +272,80 @@
       {#if matched}
         <p class="cq-hint" style="margin: 0;">Its tags come from a MusicBrainz release. What you change here stays changed: matching it again later doesn’t put the release’s values back.</p>
       {/if}
-      <div class="ed-fields">
-        {#each [['album', 'Album', 'ed-wide'], ['albumartist', 'Album artist', 'ed-wide'], ['year', 'Year', ''], ['genre', 'Genre', '']] as [key, label, cls] (key)}
-          <label class="cq-field {cls}"
-            ><span class="cq-hint">{label}</span><input
-              class="cq-input {albumChanged(key) ? 'k-changed' : ''}"
-              bind:value={album[key]}
-              placeholder={start.mixed[key] ? 'Mixed' : ''}
-              inputmode={key === 'year' ? 'numeric' : undefined}
+      {#snippet field(/** @type {string} */ key, /** @type {Record<string, string>} */ model, /** @type {boolean} */ isNew, /** @type {string} */ hint, /** @type {string} */ label)}
+        <label class="cq-field {WIDE.includes(key) ? 'is-wide' : ''} {key === 'lyrics' ? 'is-full' : ''}"
+          ><span class="cq-hint">{LABELS[key]}</span>{#if key === 'lyrics'}<textarea class="cq-input {isNew ? 'k-changed' : ''}" bind:value={model[key]} placeholder={hint} aria-label={label} spellcheck="false"></textarea>{:else}<input
+              class="cq-input {isNew ? 'k-changed' : ''}"
+              bind:value={model[key]}
+              placeholder={hint}
+              inputmode={NUMBERS.includes(key) ? 'numeric' : undefined}
+              aria-label={label}
               spellcheck="false"
-            /></label
-          >
-        {/each}
+            />{/if}</label
+        >
+      {/snippet}
+
+      <div class="ed-grid">
+        {#each TOP as key (key)}{@render field(key, album, albumChanged(key), start.mixed[key] ? 'Mixed' : '', LABELS[key])}{/each}
       </div>
+
+      <button type="button" class="ed-group {open.release ? 'is-open' : ''}" aria-expanded={open.release ? 'true' : 'false'} onclick={() => (open.release = !open.release)}
+        ><b>Release</b><span>label, catalogue number, dates, format, barcode</span><i aria-hidden="true"></i></button
+      >
+      {#if open.release}
+        <div class="ed-grid">
+          {#each RELEASE as key (key)}
+            {#if key === 'date' || key === 'original'}
+              {@const parts = key === 'date' ? ['year', 'month', 'day'] : ['original_year', 'original_month', 'original_day']}
+              <label class="cq-field"
+                ><span class="cq-hint">{LABELS[key]}</span><input
+                  class="cq-input {releaseChanged(key) ? 'k-changed' : ''} {badDate === key ? 'is-bad' : ''}"
+                  value={dateValue(key)}
+                  oninput={(event) => setDate(key, event.currentTarget.value)}
+                  placeholder={parts.some((k) => start.mixed[k]) ? 'Mixed' : 'YYYY-MM-DD'}
+                  inputmode="numeric"
+                  aria-label={LABELS[key]}
+                  aria-invalid={badDate === key ? 'true' : 'false'}
+                /></label
+              >
+            {:else}
+              {@render field(key, album, albumChanged(key), mixedHint(key), LABELS[key])}
+            {/if}
+          {/each}
+          <button type="button" class="ed-check {album.comp === '1' ? 'is-on' : ''} {albumChanged('comp') ? 'k-changed' : ''}" role="checkbox" aria-checked={album.comp === '1' ? 'true' : 'false'} onclick={() => (album.comp = album.comp === '1' ? '' : '1')}
+            ><span class="ed-box" aria-hidden="true"></span>Part of a compilation{start.mixed.comp ? ' (mixed)' : ''}</button
+          >
+        </div>
+        {#if badDate}<p class="cq-fielderr" role="alert" style="margin: 0;">Type the {badDate === 'date' ? 'release date' : 'first release date'} as a year, such as 2012, or with its month and day: 2012-05-04.</p>{/if}
+      {/if}
+
+      <button type="button" class="ed-group {open.more ? 'is-open' : ''}" aria-expanded={open.more ? 'true' : 'false'} onclick={() => (open.more = !open.more)}
+        ><b>More</b><span>sort name, grouping, comments, copyright, on every track</span><i aria-hidden="true"></i></button
+      >
+      {#if open.more}
+        <div class="ed-grid">
+          {#each MORE as key (key)}{@render field(key, album, albumChanged(key), mixedHint(key), LABELS[key])}{/each}
+        </div>
+      {/if}
+
+      <button type="button" class="ed-group {open.ids ? 'is-open' : ''}" aria-expanded={open.ids ? 'true' : 'false'} onclick={() => (open.ids = !open.ids)}
+        ><b>Identifiers</b><span>shown, changed by choosing a release</span><i aria-hidden="true"></i></button
+      >
+      {#if open.ids}
+        <div class="ed-ro">
+          {#if ids.release || ids.group || ids.artist}
+            <dl class="cq-facts">
+              {#if ids.release}<dt>MusicBrainz release</dt><dd>{ids.release}</dd>{/if}
+              {#if ids.group}<dt>Release group</dt><dd>{ids.group}</dd>{/if}
+              {#if ids.artist}<dt>Album artist</dt><dd>{ids.artist}</dd>{/if}
+            </dl>
+          {:else}
+            <p class="cq-hint">No MusicBrainz identifiers in these files, or not the same in all of them.</p>
+          {/if}
+          <p class="cq-hint">A mistyped identifier would point every player and later match at another release, so they change only by choosing one: Match again, or paste a release link in Review.</p>
+          {#if ids.release}<a class="lb-release" style="color: var(--accent-lms); font-weight: 600; font-size: 14px;" href={'https://musicbrainz.org/release/' + ids.release} target="_blank" rel="noopener noreferrer">Open the release on MusicBrainz ↗</a>{/if}
+        </div>
+      {/if}
 
       <div class="cq-row" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
         <span class="cq-label">Tracks · {names.length} files</span>
@@ -249,15 +356,35 @@
         </div>
       </div>
       <div class="cq-stack" style="gap: 10px;">
-        <div class="ed-trk is-head"><span class="ed-disc">Disc</span><span class="ed-num">No.</span><span class="ed-title">Title</span><span class="ed-art">Artist</span></div>
+        <div class="ed-trk ed-trk--more is-head"><span class="ed-disc">Disc</span><span class="ed-num">No.</span><span class="ed-title">Title</span><span class="ed-art">Artist</span><span></span></div>
         {#each names as name (name)}
-          <div class="ed-trk">
-            <input class="ed-n ed-disc {isChanged(name, 'disc') ? 'k-changed' : ''}" bind:value={tracks[name].disc} inputmode="numeric" aria-label="Disc of {name}" />
+          {@const isOpen = openTrack === name}
+          <div class="ed-trk ed-trk--more">
+            <input class="ed-n ed-disc {isChanged(name, 'disc') ? 'k-changed' : ''}" bind:value={tracks[name].disc} inputmode="numeric" placeholder="Disc" aria-label="Disc of {name}" />
             <input class="ed-n ed-num {isChanged(name, 'track') ? 'k-changed' : ''}" bind:value={tracks[name].track} inputmode="numeric" aria-label="Track number of {name}" />
             <input class="ed-title {isChanged(name, 'title') ? 'k-changed' : ''}" bind:value={tracks[name].title} aria-label="Title of {name}" spellcheck="false" />
-            <input class="ed-art {isChanged(name, 'artist') ? 'k-changed' : ''}" bind:value={tracks[name].artist} aria-label="Artist of {name}" spellcheck="false" />
+            <input class="ed-art {isChanged(name, 'artist') ? 'k-changed' : ''}" bind:value={tracks[name].artist} placeholder="Artist" aria-label="Artist of {name}" spellcheck="false" />
+            <button type="button" class="ed-moreb {isOpen ? 'is-open' : ''} {TRACK_MORE.some((k) => isChanged(name, k)) ? 'k-changed' : ''}" aria-expanded={isOpen ? 'true' : 'false'} aria-label={(isOpen ? 'Close every tag of ' : 'Every tag of ') + name} onclick={() => (openTrack = isOpen ? null : name)}><i aria-hidden="true"></i></button>
             <span class="ed-file">{name}</span>
           </div>
+          {#if isOpen}
+            <div class="ed-trkopen">
+              <div class="ed-grid">
+                {#each TRACK_MORE as key (key)}{@render field(key, tracks[name], isChanged(name, key), 'none', `${LABELS[key]} of ${name}`)}{/each}
+              </div>
+              <div class="ed-ro">
+                <span class="gx-label">Shown, not edited</span>
+                <dl class="cq-facts">
+                  {#if facts[name]?.audio}<dt>Audio</dt><dd>{facts[name].audio}</dd>{/if}
+                  {#if facts[name]?.loudness}<dt>Loudness</dt><dd>{facts[name].loudness}</dd>{/if}
+                  {#if facts[name]?.recording}<dt>MusicBrainz recording</dt><dd>{facts[name].recording}</dd>{/if}
+                  {#if facts[name]?.acoustid}<dt>AcoustID</dt><dd>{facts[name].acoustid}</dd>{/if}
+                  {#if facts[name]?.other}<dt>Other tags</dt><dd>{facts[name].other}</dd>{/if}
+                </dl>
+                <p class="cq-hint">The audio’s own properties aren’t tags. Loudness is measured from the audio, so a typed value would change how loud players play the track. Other tags were written by other programs under names the curator doesn’t know; they are kept as they are.</p>
+              </div>
+            </div>
+          {/if}
         {/each}
       </div>
 
@@ -284,7 +411,7 @@
       {/if}
 
       <p class="cq-sub" style="margin: 0;">
-        {#if renames}Names: gives <span class="cq-path">{firstPath}</span>, by the library’s folder and file names.{:else}Names stay as they are; they follow the library’s folder and file names once the album or a track’s title, number or artist changes.{/if}
+        {#if renames}Names: gives <span class="cq-path">{firstPath}</span>, by the library’s folder and file names.{:else}Names stay as they are; they follow the library’s folder and file names once a field those names are made from changes.{/if}
       </p>
     {/if}
     {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
@@ -293,7 +420,7 @@
       <span class="cq-hint">{busy ? 'Working out the changes from the files…' : changed === 0 ? 'No changes yet' : `${changed === 1 ? '1 change' : changed + ' changes'}, marked in teal`}</span>
       <div class="cq-row" style="gap: 10px;">
         <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
-        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !changed || !detail || unreadable.length > 0} onclick={add}>Add to the preview</button>
+        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !changed || !detail || unreadable.length > 0 || !!badDate} onclick={add}>Add to the preview</button>
       </div>
     </div>
   </div>

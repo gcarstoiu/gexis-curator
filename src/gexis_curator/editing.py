@@ -34,12 +34,12 @@ from .library import AUDIO, SERVICE_KEY, resolve
 from .matching import FIELDS, NAMING, path_for
 from .proposals import IN_PREVIEW, MATCH_KEY, TEMPLATE, MatchService
 from .slots import SlotClient
+from .tags import EDIT_ALBUM, EDIT_TRACK, FLAGS, LONG, LONGEST, LONGEST_TEXT, NUMBERS
 
-# What can be edited: for the whole album, and for each track.
-ALBUM = ("album", "albumartist", "year", "genre")
-TRACK = ("title", "artist", "track", "disc")
-NUMBERS = ("year", "track", "disc")
-LONGEST = 1000
+# What can be edited: for the whole album, and for each track (every tag since Phase 14,
+# but for what decision 0042 keeps read-only; tags.py).
+ALBUM = EDIT_ALBUM
+TRACK = EDIT_TRACK
 # An uploaded cover's name: its checksum and kind, so the same image is kept once.
 _UPLOAD = re.compile(r"^[0-9a-f]{64}\.(jpg|png)$")
 # The artist fields' lists of separate names, given the one name written by hand.
@@ -97,7 +97,10 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     # match it goes on top of renames the album; never for a genre or a cover alone. Then
     # every file is renamed, so the album stays in one folder.
     edited = set(album).union(*(set(t) for t in tracks.values()))
-    rename = bool(edited & set(NAMING)) or any(c.get("path") for c in base.values())
+    # Only the fields the library's template uses: a label or a month edited where the
+    # names don't show it renames nothing (Phase 14).
+    used = set(re.findall(r"%(\w+)%", template)) & set(NAMING)
+    rename = bool(edited & used) or any(c.get("path") for c in base.values())
     read: list[tuple[str, dict[str, Any], dict[str, Any], dict[str, Any]]] = []
     for name in names:
         path = here / name
@@ -111,13 +114,21 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             }
         mine = {**album, **tracks.get(name, {})}
         proposed = {t["field"]: t["to"] for t in base.get(name, {}).get("tags", [])}
-        fields = list(dict.fromkeys([*FIELDS, "genre", *NAMING, *proposed]))
+        fields = list(dict.fromkeys([*FIELDS, "genre", *NAMING, *proposed, *mine]))
         now = {f: _now(path, media, f) for f in fields}
         after = {**now, **proposed, **mine}
         # A name written by hand replaces the list of separate names, where the file has one.
         for single, listed in _LISTS.items():
             if single in mine and _none(after.get(listed)):
                 after[listed] = [mine[single]] if mine[single] else None
+        # A month or day is kept in the file as part of a date, which needs its year.
+        for year, parts in (
+            ("year", ("month", "day")),
+            ("original_year", ("original_month", "original_day")),
+        ):
+            if _none(after.get(year)) is None and any(_none(after.get(f)) for f in parts):
+                what = "release date" if year == "year" else "first release date"
+                return {"state": "refused", "reason": f"A {what} needs its year as well."}
         read.append((name, mine, now, after))
     # Without an album artist, the names take the album's most common track artist, so a
     # loose album isn't filed under Unknown, and all of it stays in one folder.
@@ -238,12 +249,18 @@ def _restore(service: MatchService, found: dict[str, Any], why: str | None) -> N
     )
 
 
-def _text(value: Any) -> tuple[bool, Any]:
+def _text(value: Any, longest: int = LONGEST) -> tuple[bool, Any]:
     if value is None:
         return True, None
-    if not isinstance(value, str) or len(value) > LONGEST or "\x00" in value:
+    if not isinstance(value, str) or len(value) > longest or "\x00" in value:
         return False, None
     return True, value.strip() or None
+
+
+def _flag(value: Any) -> tuple[bool, Any]:
+    if value is None or isinstance(value, bool):
+        return True, value or None
+    return False, None
 
 
 def _number(value: Any, largest: int) -> tuple[bool, Any]:
@@ -262,7 +279,12 @@ def _clean(values: Any, allowed: tuple[str, ...]) -> dict[str, Any] | None:
         return None
     out = {}
     for field, value in values.items():
-        ok, clean = _number(value, 9999) if field in NUMBERS else _text(value)
+        if field in NUMBERS:
+            ok, clean = _number(value, NUMBERS[field])
+        elif field in FLAGS:
+            ok, clean = _flag(value)
+        else:
+            ok, clean = _text(value, LONGEST_TEXT if field in LONG else LONGEST)
         if not ok:
             return None
         out[field] = clean
