@@ -22,9 +22,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     CURATOR_UI=/app/ui \
     CURATOR_ACOUSTID_APP_KEY_FILE=/app/acoustid-app-key
 WORKDIR /app
-# Chromaprint's fpcalc, for AcoustID fingerprints (docs/ARCHITECTURE.md, section 5).
+# Chromaprint's fpcalc, for AcoustID fingerprints (docs/ARCHITECTURE.md, section 5), and
+# GnuPG's gpgv, which checks the plugin catalogue's signature (decision 0030); the base
+# image's apt verifies with Sequoia's sqv instead.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libchromaprint-tools \
+    && apt-get install -y --no-install-recommends libchromaprint-tools gpgv \
     && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src

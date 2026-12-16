@@ -21,7 +21,9 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide how the AcoustID application key reaches the image: Claude added it as an Actions secret, 15 December 2026.
 - [x] Check and merge the Phase 3 pull request #12 (part 3: keys and the User-Agent): merged 15 December 2026.
 - [ ] Connect a real AcoustID account on the preview (the one step of part 3 only George can run); asked in the Phase 3 report.
-- [ ] Read the Phase 3 to 8 reports and confirm or reverse the calls Claude made in George's place ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)); they are listed in HANDOFF.md.
+- [ ] Read the Phase 3 to 9 reports and confirm or reverse the calls Claude made in George's place ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)); they are listed in HANDOFF.md, and Phase 9's three in [0030](docs/decisions/0030-a-plugin-catalogue.md).
+- [ ] Keep the curator's catalogue key off R2D2: its master and revocation certificate are in `~/projects/gexis-curator-catalogue-key-for-george` (see its README.txt); once they are kept elsewhere, that folder is deleted.
+- [ ] Merge listings in [gexis-curator-plugins](https://github.com/gcarstoiu/gexis-curator-plugins) once Claude's review note is on them ([0030](docs/decisions/0030-a-plugin-catalogue.md)); none from other authors yet.
 - [x] Decide whether to register a project AcoustID application key: yes ([0015](docs/decisions/0015-acoustid-application-key.md)).
 - [x] Register gexis-curator at acoustid.org and pass Claude the application key.
 - [ ] Get personal test keys when Claude asks for them: AcoustID user key, Discogs token, Last.fm API key, fanart.tv personal key.
@@ -48,4 +50,5 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Set up CI on GitHub Actions: tests and linting (`ph-foundations`, pull request #10).
 - [ ] List every dependency's licence and check it against GPL-3.0 (roadmap M16; `ph-architecture`, `ph-first-release`).
 - [x] Prepare UI design options for the first screens, starting with the review queue and the library health report (`ph-design`; approved as [0024](docs/decisions/0024-whole-app-design-approved.md), files in [design](design/README.md)).
+- [ ] After each curator change to `packages.py` or the manifest check, move `tools/curator-ref` in gexis-curator-plugins to it, so a listing is checked by the code curators run.
 - [ ] Draw the sheets for changing a setting and adding a library, before the phase that builds them (the password sheet was drawn and built in Phase 3; the favoured player and the ID3 version in Phase 7).

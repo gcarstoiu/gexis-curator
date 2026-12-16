@@ -15,6 +15,14 @@
 <style>body{margin:0}</style>
 </helmet>
 <div class="cq-app cq-page" style="font-family: var(--font-ui); color: var(--ink);">
+  <sc-if value="{{ strip }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-mockbar" style="border-radius: var(--r-lg); border: 1px dashed var(--line-strong);" aria-label="Mock-up states">
+      <span class="cq-mockbar__label">Mock-up only · Phase 9</span>
+      <sc-for list="{{ stages }}" as="g" hint-placeholder-count="7">
+        <button type="button" class="cq-mockchip {{ g.cls }}" onClick="{{ g.go }}">{{ g.label }}</button>
+      </sc-for>
+    </div>
+  </sc-if>
   <div class="cq-pagehead">
     <div>
       <h1 class="cq-h1">Plugins</h1>
@@ -45,7 +53,9 @@
           <sc-if value="{{ p.hasUpdate }}" hint-placeholder-val="{{ false }}">
             <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ p.update }}">Update to {{ p.next }}</button>
           </sc-if>
-          <x-import component-from-global-scope="DesignSystem_0d24b8.Toggle" checked="{{ p.on }}" on-change="{{ p.flip }}" label="{{ p.toggleLabel }}"></x-import>
+          <sc-if value="{{ p.canSwitch }}" hint-placeholder-val="{{ true }}">
+            <x-import component-from-global-scope="DesignSystem_0d24b8.Toggle" checked="{{ p.on }}" disabled="{{ p.blocked }}" on-change="{{ p.flip }}" label="{{ p.toggleLabel }}"></x-import>
+          </sc-if>
         </div>
       </sc-for>
       <sc-for list="{{ refused }}" as="r" hint-placeholder-count="1">
@@ -58,7 +68,7 @@
         </div>
       </sc-for>
     </div>
-    <p class="cq-hint" style="margin: 0;">Plugins placed in the plugins folder are listed here when this page opens, switched off until you switch them on.</p>
+    <p class="cq-hint" style="margin: 0;">Plugins placed in the plugins folder by hand are listed here when this page opens, switched off until you switch them on. Only the catalogue’s plugins are installed from this page.</p>
   </sc-if>
 
   <sc-if value="{{ ps.open }}" hint-placeholder-val="{{ false }}">
@@ -97,73 +107,155 @@
 
   <sc-if value="{{ showCatalogue }}" hint-placeholder-val="{{ false }}">
     <div class="cq-stack">
-      <p class="cq-hint" style="margin: 0;">Listings are examples for the mock-up; only those named on the roadmap are planned.</p>
-      <div class="cq-grid">
-        <sc-for list="{{ catalogue }}" as="c" hint-placeholder-count="6">
-          <div class="cq-tile" style="gap: 10px;">
-            <span class="cq-li__title">{{ c.name }}</span>
-            <span class="cq-tile__label">{{ c.what }}</span>
-            <span class="cq-li__meta">{{ c.kinds }}</span>
-            <span class="cq-li__meta">Contacts {{ c.hosts }}</span>
-            <span class="cq-li__meta">{{ c.licence }}</span>
-            <sc-if value="{{ c.container }}" hint-placeholder-val="{{ false }}"><span class="cq-chip cq-chip--warn" style="align-self: flex-start;">runs as its own container</span></sc-if>
-            <button type="button" class="cq-btn {{ c.btnCls }}" style="align-self: flex-start;" onClick="{{ c.install }}">{{ c.btn }}</button>
-          </div>
-        </sc-for>
+      <div class="cq-row" style="justify-content: space-between; flex-wrap: wrap; gap: 8px 16px;">
+        <p class="cq-hint" style="margin: 0;">{{ readLine }}</p>
+        <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ again }}">Check again</button>
+      </div>
+      <sc-if value="{{ hasBanner }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-banner" role="status" style="margin: 0;">
+          <span class="cq-dot" aria-hidden="true"></span>
+          <span>{{ banner }}</span>
+        </div>
+      </sc-if>
+      <p class="cq-hint" style="margin: 0;">Listed means checked and read by a person before it was published, not made or vouched for by the curator. A plugin runs inside the curator, with its access to your music folders.</p>
+      <p class="cq-mockhint" style="margin: 0;">Listings are examples for the mock-up; only those named on the roadmap are planned.</p>
+      <sc-if value="{{ hasList }}" hint-placeholder-val="{{ true }}">
+        <div class="cq-grid">
+          <sc-for list="{{ catalogue }}" as="c" hint-placeholder-count="6">
+            <div class="cq-tile" style="gap: 10px;">
+              <span class="cq-li__title">{{ c.name }}</span>
+              <span class="cq-tile__label">{{ c.what }}</span>
+              <span class="cq-li__meta">{{ c.kinds }} · {{ c.version }}</span>
+              <span class="cq-li__meta">Contacts {{ c.hosts }}</span>
+              <span class="cq-li__meta">{{ c.licence }} · by {{ c.author }} · <a href="{{ c.source }}">source</a></span>
+              <sc-if value="{{ c.container }}" hint-placeholder-val="{{ false }}"><span class="cq-chip cq-chip--warn" style="align-self: flex-start;">runs as its own container</span></sc-if>
+              <sc-if value="{{ c.failed }}" hint-placeholder-val="{{ false }}"><span class="cq-hint cq-warn">Not installed: the download didn’t match the checksum the catalogue lists. Nothing was changed.</span></sc-if>
+              <button type="button" class="cq-btn {{ c.btnCls }}" style="align-self: flex-start;" onClick="{{ c.install }}">{{ c.btn }}</button>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ notice.open }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ notice.close }}"></button>
+    <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="in-title">
+      <h2 id="in-title" class="cq-h2">Install {{ notice.name }}?</h2>
+      <p class="cq-sub">{{ notice.name }} is not part of the curator. It was checked and read before it was listed, and is installed and run at your own risk and responsibility.</p>
+      <p class="cq-sub">It runs inside the curator, with the curator’s access to your music folders. It arrives switched off.</p>
+      <div class="cq-stack" style="gap: 4px;">
+        <span class="cq-li__meta">Contacts {{ notice.hosts }}</span>
+        <span class="cq-li__meta">{{ notice.licence }} · by {{ notice.author }}</span>
+      </div>
+      <div class="cq-row">
+        <button type="button" class="cq-btn cq-btn--primary" onClick="{{ notice.go }}">Install</button>
+        <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ notice.close }}">Cancel</button>
       </div>
     </div>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"open":{"editor":"enum","options":["","discogs"],"default":""},"$preview":{"width":1280,"height":1200}}'>
+<script type="text/x-dc" data-dc-script data-props='{"go":{"editor":null},"say":{"editor":null},"open":{"editor":"enum","options":["","discogs"],"default":""},"tab":{"editor":"enum","options":["installed","catalogue"],"default":"installed"},"strip":{"editor":"boolean","default":false},"$preview":{"width":1280,"height":1200}}'>
 const BUILT = [
   ['musicbrainz', 'MusicBrainz', 'metadata source', 'Matches albums on tags, track count and lengths.'],
   ['acoustid', 'AcoustID', 'identifier', 'Identifies files by their sound, with your user key.'],
   ['caa', 'Cover Art Archive', 'artwork source', 'Front covers for matched releases.'],
-  ['profiles', 'Player profiles', 'player profile', 'Gexis Player, Lyrion, Jellyfin and Plex.']
+  ['profiles', 'Player profiles', 'player profile', 'Gexis Player, Lyrion, Jellyfin and Plex, as checked on running players. Always on: each library picks the players that read it, in Settings.']
 ];
+// id, name, what, kinds, hosts, licence, container, needs, version listed, author
 const CATALOGUE = [
-  ['discogs', 'Discogs', 'Albums MusicBrainz lacks, and their covers.', 'metadata source, artwork source', 'api.discogs.com', 'MIT (mock)', false, 'Needs a personal Discogs token.'],
-  ['lrclib', 'Lyrics from LRCLIB', 'Plain and synced lyrics for players that show them.', 'tag enricher', 'lrclib.net', 'MIT (mock)', false, ''],
-  ['classical', 'Classical works', 'Composer, work and movement, for browsing by work.', 'tag enricher', 'musicbrainz.org', 'GPL-3.0 (mock)', false, ''],
-  ['lastfm', 'Genres from Last.fm', 'Genres limited to an allowed list.', 'tag enricher', 'ws.audioscrobbler.com', 'MIT (mock)', false, 'Needs a Last.fm API key.'],
-  ['ntfy', 'Notifications', 'A message when a job finishes or albums wait.', 'notifier', 'the server you name', 'MIT (mock)', false, ''],
-  ['essentia', 'Moods and styles', 'Moods from audio analysis, on this server.', 'tag enricher', 'nothing outside', 'AGPL-3.0', true, '']
+  ['discogs', 'Discogs', 'Albums MusicBrainz lacks, and their covers.', 'metadata source, artwork source', 'api.discogs.com', 'MIT (mock)', false, 'Needs a personal Discogs token.', '0.1.1'],
+  ['lrclib', 'Lyrics from LRCLIB', 'Plain and synced lyrics for players that show them.', 'tag enricher', 'lrclib.net', 'MIT (mock)', false, '', '0.3.0'],
+  ['classical', 'Classical works', 'Composer, work and movement, for browsing by work.', 'tag enricher', 'musicbrainz.org', 'GPL-3.0 (mock)', false, '', '0.1.0'],
+  ['lastfm', 'Genres from Last.fm', 'Genres limited to an allowed list.', 'tag enricher', 'ws.audioscrobbler.com', 'MIT (mock)', false, 'Needs a Last.fm API key.', '0.2.0'],
+  ['ntfy', 'Notifications', 'A message when a job finishes or albums wait.', 'notifier', 'the server you name', 'MIT (mock)', false, '', '0.1.0'],
+  ['essentia', 'Moods and styles', 'Moods from audio analysis, on this server.', 'tag enricher', 'nothing outside', 'AGPL-3.0', true, '', '0.1.0']
 ];
+const AUTHOR = 'author-name (mock)';
+const SOURCE = 'https://github.com/author-name';
+// What the catalogue's last read returned (Phase 9). The words are the built service's.
+const STAGES = [
+  ['read', 'Catalogue read'],
+  ['refused', 'Signature refused, last copy kept'],
+  ['refusedNone', 'Signature refused, no copy'],
+  ['older', 'Older than the copy read'],
+  ['offline', 'Couldn’t be reached'],
+  ['mismatch', 'A download that doesn’t match'],
+  ['pulled', 'Withdrawn and blocked']
+];
+const BANNERS = {
+  refused: 'The catalogue’s latest copy was refused: its signature doesn’t check out. Showing the copy read on 15 December, 21:10.',
+  refusedNone: 'The catalogue’s latest copy was refused: its signature doesn’t check out. Nothing is listed, and nothing can be installed from it.',
+  older: 'The catalogue’s latest copy was refused: it is older than the copy already read. Showing the copy read on 15 December, 21:10.',
+  offline: 'The catalogue couldn’t be reached. Showing the copy read on 15 December, 21:10.'
+};
 class Component extends DCLogic {
   constructor(props) {
     super(props);
-    this.state = { tab: 'installed', installed: ['discogs'], on: { musicbrainz: true, acoustid: true, caa: true, profiles: true, discogs: false }, updated: false, sheet: props.open === 'discogs' ? 'discogs' : '', editing: '', token: '', images: false };
+    this.state = { tab: props.tab === 'catalogue' ? 'catalogue' : 'installed', stage: 'read', installed: ['discogs'], gone: [], ever: ['discogs'], on: { musicbrainz: true, acoustid: true, caa: true, profiles: true, discogs: false, lrclib: true, lastfm: false, 'short-tracks': false }, updated: false, sheet: props.open === 'discogs' ? 'discogs' : '', editing: '', token: '', images: false, asking: '', failed: '' };
   }
   renderVals() {
     const say = this.props.say || (() => {});
     const st = this.state;
+    const pulled = st.stage === 'pulled';
     const flip = (id, name) => (next) => { this.setState({ on: { ...st.on, [id]: next } }); say(name + (next ? ' switched on' : ' switched off')); };
-    const installed = BUILT.map(([id, name, kinds, note]) => ({ name, kinds, origin: 'built in', note, noteCls: '', on: st.on[id] !== false, flip: flip(id, name), toggleLabel: 'Use ' + name, canRemove: false, hasUpdate: false, hasSettings: false }))
-      .concat(CATALOGUE.filter((c) => st.installed.includes(c[0])).map(([id, name, what, kinds, hosts, licence, container, needs]) => ({
-        name, kinds, origin: (id === 'discogs' ? (st.updated ? '0.1.1' : '0.1.0') : '0.1.0') + ' · ' + licence, note: st.on[id] ? what : 'Switched off. ' + (needs || 'Check its settings, then switch it on.'), noteCls: st.on[id] ? '' : 'cq-warn',
-        on: !!st.on[id], flip: flip(id, name), toggleLabel: 'Use ' + name, canRemove: true,
-        hasSettings: id === 'discogs', open: () => this.setState({ sheet: id, editing: '' }),
-        remove: () => { this.setState({ installed: st.installed.filter((x) => x !== id) }); say(name + ' removed · its settings are kept for a reinstall'); },
-        hasUpdate: id === 'discogs' && !st.updated, next: '0.1.1', update: () => { this.setState({ updated: true }); say('Discogs updated to 0.1.1'); }
-      })));
-    const catalogue = CATALOGUE.map(([id, name, what, kinds, hosts, licence, container]) => {
-      const has = st.installed.includes(id);
+    const has = pulled ? [...new Set([...st.installed, 'lrclib', 'lastfm'])].filter((id) => !st.gone.includes(id)) : st.installed;
+    const listed = (id) => CATALOGUE.find((c) => c[0] === id);
+    const versionOf = (id) => (id === 'discogs' ? (st.updated ? '0.1.1' : '0.1.0') : listed(id)[8]);
+    const installed = BUILT.map(([id, name, kinds, note]) => ({ name, kinds, origin: 'built in', note, noteCls: '', on: st.on[id] !== false, blocked: false, canSwitch: id !== 'profiles', flip: flip(id, name), toggleLabel: 'Use ' + name, canRemove: false, hasUpdate: false, hasSettings: false }))
+      .concat(CATALOGUE.filter((c) => has.includes(c[0])).map(([id, name, what, kinds, hosts, licence, container, needs]) => {
+        const withdrawn = pulled && id === 'lrclib';
+        const blocked = pulled && id === 'lastfm';
+        const on = !blocked && !!st.on[id];
+        const note = blocked ? 'Blocked by the catalogue and switched off: found to send more than it declares (mock).'
+          : withdrawn ? 'Withdrawn from the catalogue: its author no longer looks after it (mock). It keeps working until you remove it.'
+          : on ? what : 'Switched off. ' + (needs || 'Check its settings, then switch it on.');
+        return {
+          name, kinds, origin: versionOf(id) + ' · ' + licence + ' · from the catalogue', note, noteCls: blocked || withdrawn || !on ? 'cq-warn' : '',
+          on, blocked, canSwitch: true, flip: flip(id, name), toggleLabel: 'Use ' + name, canRemove: true,
+          hasSettings: id === 'discogs', open: () => this.setState({ sheet: id, editing: '' }),
+          remove: () => { this.setState({ installed: st.installed.filter((x) => x !== id), gone: [...st.gone, id] }); say(name + ' removed · its settings are kept for a reinstall'); },
+          hasUpdate: id === 'discogs' && !st.updated && !pulled, next: '0.1.1', update: () => { this.setState({ updated: true }); say('Discogs updated to 0.1.1'); }
+        };
+      }))
+      .concat([{ name: 'Short tracks', kinds: 'report check', origin: '0.1.0 · GPL-3.0-or-later · added by hand', note: st.on['short-tracks'] ? 'Contacts nothing outside.' : 'Switched off. Check its settings, then switch it on.', noteCls: st.on['short-tracks'] ? '' : 'cq-warn', on: !!st.on['short-tracks'], blocked: false, canSwitch: true, flip: flip('short-tracks', 'Short tracks'), toggleLabel: 'Use Short tracks', canRemove: false, hasUpdate: false, hasSettings: false }]);
+    const ask = (id) => this.setState({ asking: id });
+    const install = (id, name) => {
+      if (st.stage === 'mismatch') { this.setState({ asking: '', failed: id }); return; }
+      this.setState({ asking: '', failed: '', installed: [...st.installed, id], ever: [...new Set([...st.ever, id])], on: { ...st.on, [id]: false } });
+      say(name + ' installed, switched off · fill in its settings, then switch it on');
+    };
+    const catalogue = CATALOGUE.map(([id, name, what, kinds, hosts, licence, container, , version]) => {
+      const there = has.includes(id);
+      const update = id === 'discogs' && there && !st.updated;
+      const failed = st.failed === id;
       return {
-        name, what, kinds, hosts, licence: 'Licence ' + licence, container, btn: has ? 'Installed' : 'Install', btnCls: has ? 'cq-btn--ghost' : 'cq-btn--quiet',
+        name, what, kinds, hosts, version, licence: 'Licence ' + licence, author: AUTHOR, source: SOURCE, container, failed,
+        btn: update ? 'Update to ' + version : there ? 'Installed' : failed ? 'Try again' : 'Install',
+        btnCls: there && !update ? 'cq-btn--ghost' : 'cq-btn--quiet',
         install: () => {
-          if (has) { this.setState({ tab: 'installed' }); return; }
-          this.setState({ installed: [...st.installed, id], on: { ...st.on, [id]: false } });
-          say(name + ' installed, switched off · fill in its settings, then switch it on');
+          if (update && st.stage === 'mismatch') { this.setState({ failed: id }); return; }
+          if (update) { this.setState({ updated: true }); say('Discogs updated to 0.1.1'); return; }
+          if (there) { this.setState({ tab: 'installed' }); return; }
+          // The notice comes before a first install only; Try again goes straight on.
+          if (failed || st.ever.includes(id)) { install(id, name); return; }
+          ask(id);
         }
       };
     });
+    const asked = listed(st.asking);
+    const notice = {
+      open: !!asked, close: () => this.setState({ asking: '' }),
+      name: asked ? asked[1] : '', hosts: asked ? asked[4] : '', licence: asked ? 'Licence ' + asked[5] : '', author: AUTHOR,
+      go: () => install(asked[0], asked[1])
+    };
     // A plugin's sheet (Phase 3, criterion 6): its switch, what it contacts, and the
     // settings its plugin.json declares; a row with onlyWhen shows only while that holds.
     const on = !!st.on.discogs;
     const ps = {
       open: st.sheet === 'discogs', close: () => this.setState({ sheet: '', editing: '' }),
-      name: 'Discogs', meta: 'metadata source, artwork source · ' + (st.updated ? '0.1.1' : '0.1.0') + ' · MIT (mock)',
+      name: 'Discogs', meta: 'metadata source, artwork source · ' + (st.updated ? '0.1.1' : '0.1.0') + ' · MIT (mock) · from the catalogue',
       hosts: 'Contacts api.discogs.com, at most 1 request a second.',
       useLabel: 'Use Discogs', on, useNote: on ? 'Used from the next job.' : 'Switched off. Fill in its settings, then switch it on.',
       flip: flip('discogs', 'Discogs'),
@@ -173,10 +265,15 @@ class Component extends DCLogic {
       images: st.images, flipImages: (next) => { this.setState({ images: next }); say(next ? 'Discogs images on' : 'Discogs images off'); }
     };
     const refused = [{ folder: 'lyrics-old', reason: 'Its plugin.json asks for contract 1. This curator knows contract 0.' }];
+    const none = st.stage === 'refusedNone';
     return {
-      ps, refused,
+      ps, refused, notice, strip: !!this.props.strip,
+      stages: STAGES.map(([id, label]) => ({ label, cls: st.stage === id ? 'is-on' : '', go: () => this.setState({ stage: id, failed: '', gone: [], tab: id === 'pulled' ? 'installed' : 'catalogue' }) })),
       tabs: [['installed', 'Installed'], ['catalogue', 'Catalogue']].map(([id, label]) => ({ label, cls: st.tab === id ? 'is-on' : '', go: () => this.setState({ tab: id }) })),
-      showInstalled: st.tab === 'installed', showCatalogue: st.tab === 'catalogue', installed, catalogue
+      showInstalled: st.tab === 'installed', showCatalogue: st.tab === 'catalogue', installed, catalogue,
+      readLine: none ? 'No copy of the catalogue has been accepted yet.' : (BANNERS[st.stage] ? 'Read 15 December, 21:10' : 'Read 16 December, 10:42') + ' · ' + CATALOGUE.length + ' plugins listed',
+      again: () => say('Catalogue read again (mock)'),
+      hasBanner: !!BANNERS[st.stage], banner: BANNERS[st.stage] || '', hasList: !none
     };
   }
 }

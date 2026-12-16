@@ -22,6 +22,8 @@ A self-hosted service that identifies, tags and organises a music library, so th
 | `ui` | The screens, built from the approved design |
 | `Dockerfile` | The image; `tools/preview.sh` starts a branch's preview on R2D2 |
 | [docs/PLUGIN-CONTRACT.md](docs/PLUGIN-CONTRACT.md) | What a plugin declares and may do (version 0, a draft) |
+| [gexis-curator-plugins](https://github.com/gcarstoiu/gexis-curator-plugins) | The plugin catalogue: reviewed listings, their check, the signed index the curator reads, and the authors' guide ([0030](docs/decisions/0030-a-plugin-catalogue.md)) |
+| [gexis-curator-sample-plugins](https://github.com/gcarstoiu/gexis-curator-sample-plugins) | Sample plugins for authors; the first listing the catalogue was tested with |
 | [docs/findings](docs/findings/README.md) | What measurements and code readings returned, numbered |
 | [docs/research](docs/research/2026-12-13-planning-research.md) | Evidence gathered during planning: tools, limits, estimates |
 | [docs/SETTINGS.md](docs/SETTINGS.md) | Every setting and its default, as George confirmed it |

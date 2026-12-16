@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -325,14 +326,24 @@ class PluginStore:
         )
 
 
+def _from_hand(plugin: Plugin) -> dict[str, Any]:
+    origin = "builtin" if plugin.builtin else "hand"
+    return {"origin": origin, "update": None, "withdrawn": None, "blocked": None}
+
+
 @dataclass
 class PluginService:
     root: Path
     store: PluginStore
     limiter: Limiter
     builtin: Path | None = BUILTIN
+    # Where a plugin came from, and what the catalogue says of it: set by the catalogue
+    # (Phase 9). A plugin the catalogue blocks is off, whatever its switch says.
+    about: Callable[[Plugin], dict[str, Any]] = _from_hand
 
     def on(self, plugin: Plugin) -> bool:
+        if self.about(plugin)["blocked"]:
+            return False
         return self.store.enabled(plugin.id, default=plugin.builtin)
 
     def is_on(self, plugin_id: str) -> bool:
@@ -398,6 +409,7 @@ class PluginService:
             "enabled": self.on(plugin),
             "builtin": plugin.builtin,
             "settings": rows,
+            **self.about(plugin),
         }
 
 
@@ -423,6 +435,9 @@ async def switch_plugin(request: web.Request) -> web.Response:
     if plugin.builtin and plugin.profile is not None:
         # Libraries name their players; the built-in profiles stay on (Phase 7).
         return web.json_response({"error": "always on"}, status=409)
+    blocked = service.about(plugin)["blocked"]
+    if on and blocked:
+        return web.json_response({"error": "blocked", "reason": blocked}, status=409)
     service.store.switch(plugin.id, on)
     return web.json_response({"plugin": service.shown(plugin)})
 

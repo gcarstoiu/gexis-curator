@@ -67,6 +67,7 @@ Since Phase 3 every image build also writes the list of what it actually holds, 
 | Debian 13 base system | as in `python:3.14-slim` | various; listed per package for release (Phase 11) | The image's operating system |
 | Chromaprint, Debian's `libchromaprint-tools` | 1.5.1-7 | Expat; some files BSD-3-Clause and LGPL-2.1-or-later | `fpcalc`, which computes fingerprints (M5) |
 | FFmpeg libraries, Debian's `libavcodec61`, `libavformat61` and `libavutil59` | 7.1.6-0+deb13u1 | Built by Debian as GPL-2.0-or-later, because some GPL files are used; source files LGPL-2.1-or-later, Expat, BSD and others | Decode audio for `fpcalc` |
+| GnuPG's `gpgv`, Debian's `gpgv`, with `libgcrypt20` and `libgpg-error0` | 2.4.7-21+deb13u1+b5; 1.11.0-7+deb13u1; 1.51-4 | `gpgv` GPL-3.0-or-later; the libraries LGPL-2.1-or-later (read from Debian's copyright files, 16 December 2026) | Checks the plugin catalogue's signature (decision 0030) |
 | SQLite, Debian's `libsqlite3-0`, through Python's `sqlite3` | 3.46.1-7+deb13u2 | Public domain | The service's database |
 
 ## Screens

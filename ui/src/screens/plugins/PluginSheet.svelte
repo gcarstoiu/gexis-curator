@@ -115,7 +115,7 @@
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
     <div class="cq-stack" style="gap: 4px;">
-      <span class="cq-li__meta">{kinds} · {plugin.version} · {plugin.licence}</span>
+      <span class="cq-li__meta">{kinds} · {plugin.builtin ? 'built in' : `${plugin.version} · ${plugin.licence} · ${plugin.origin === 'catalogue' ? 'from the catalogue' : 'added by hand'}`}</span>
       <span class="cq-hint">{hosts}</span>
     </div>
     <div class="cq-card" style="gap: 0; padding: 0; border: 0; background: transparent;">

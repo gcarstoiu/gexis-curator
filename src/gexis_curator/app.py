@@ -16,6 +16,7 @@ from . import (
     access,
     acoustid,
     apply,
+    catalogue,
     jobs,
     keys,
     library,
@@ -27,6 +28,7 @@ from . import (
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .apply import APPLY_KEY, ApplyService, apply_hooks, undo_hooks
 from .breach import seen_in_breach
+from .catalogue import CATALOGUE_KEY, Catalogue, Installs
 from .config import Config
 from .db import open_database
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
@@ -149,6 +151,13 @@ def create_app(
     app[LIMITER_KEY] = Limiter(intervals)
     app[JOBS_KEY] = Jobs(conn)
     app[PLUGINS_KEY] = PluginService(config.plugin_folder, PluginStore(conn), app[LIMITER_KEY])
+    app[CATALOGUE_KEY] = Catalogue(
+        config.config_dir / "catalogue",
+        app[PLUGINS_KEY],
+        Installs(conn),
+        url=config.catalogue_url or catalogue.INDEX,
+        key=config.catalogue_key or catalogue.KEY,
+    )
     libraries = Libraries(conn)
     folders = (
         list(config.folders)
@@ -187,6 +196,7 @@ def create_app(
         conn.close()
 
     app.cleanup_ctx.append(_client)
+    app.cleanup_ctx.append(catalogue.daily())
     app.cleanup_ctx.append(_queue({**jobs.KINDS, **kinds}, hooks, calls))  # type: ignore[arg-type]
     app.on_cleanup.append(close_database)
     app.on_response_prepare.append(_add_security_headers)
@@ -195,6 +205,7 @@ def create_app(
     keys.add_routes(app)
     jobs.add_routes(app)
     plugins.add_routes(app)
+    catalogue.add_routes(app)
     library.add_routes(app)
     proposals.add_routes(app)
     apply.add_routes(app)
