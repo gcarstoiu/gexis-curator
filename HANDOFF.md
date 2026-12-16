@@ -27,13 +27,13 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull r
 **Phase 12 (`ph-first-release`)** started the same day, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
 
 - the library settings ([0037](docs/decisions/0037-libraries-changed-through-sheets.md)), in which a clean copy's duplicate tracks were found and fixed;
-- licences: pull request #30, [0036](docs/decisions/0036-debian-sources-with-each-release.md), and the section below.
+- licences: pull request #30, [0036](docs/decisions/0036-debian-sources-with-each-release.md), and the section below;
+- the user guide, [docs/guide](docs/guide/README.md), and a README that no longer says planning.
 
 Still open in Phase 12:
 
-- user documentation;
-- George's end-to-end check of a release candidate;
-- the release itself.
+- George's end-to-end check of a release candidate: the preview on 8484 runs main's image;
+- the release itself: tagging `v0.1.0` publishes the image on GitHub's container registry and attaches the Debian sources ([0036](docs/decisions/0036-debian-sources-with-each-release.md)). It is public, so it waits for George's go-ahead.
 
 Phase 0's results, which Phase 1 builds on:
 
