@@ -1,0 +1,38 @@
+# Services and keys
+
+Settings → Services and keys.
+
+## MusicBrainz
+
+Releases come from MusicBrainz. No key is needed.
+
+**The public MusicBrainz:**
+- It is asked with a gap of 2 seconds between requests. Its own limit is 1 request a second on average for each address, so this leaves room for other tools on the same connection.
+- When it is busy, it refuses requests. The curator then slows down, and an album that still fails waits for **Retry now** in review.
+
+**Your own MusicBrainz mirror**, such as MetaBrainz's musicbrainz-docker, removes that limit:
+1. Build its search indexes first.
+2. Give its address, such as `http://192.168.1.10:5000`, under MusicBrainz server.
+
+Before saving, the curator asks the mirror for a release and runs a search. It says what failed:
+- nothing answers at the address;
+- something answers, but not as MusicBrainz does;
+- there are no search indexes yet.
+
+A mirror is asked as fast as it answers. Albums already matched keep their results.
+
+## AcoustID
+
+AcoustID identifies songs by their sound. The curator fingerprints files with Chromaprint and asks AcoustID with your user key:
+- **Connect with AcoustID** opens acoustid.org to approve.
+- **Or paste the key** from acoustid.org.
+
+From 1 January 2027, AcoustID's lookups need a user key as well as the application's ([acoustid.org/webservice](https://acoustid.org/webservice)). Without a key, matching still works from tags, track counts and lengths.
+
+## The Cover Art Archive
+
+Covers come from the Cover Art Archive, for MusicBrainz releases. No key is needed. It can be switched off on the Plugins page; the files then keep the covers they have.
+
+## Discogs
+
+Discogs is a plugin, installed from the catalogue; see [Plugins](plugins.md).
