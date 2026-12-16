@@ -52,7 +52,14 @@ allowed-confusables = ["’", "×", "–"]
 [tool.mypy]
 strict = true
 python_version = "3.14"
-files = ["src", "tests", "tools/check_spdx.py", "tools/licences.py"]
+files = [
+    "src",
+    "tests",
+    "tools/check_spdx.py",
+    "tools/licences.py",
+    "tools/debian_licences.py",
+    "tools/debian_sources.py",
+]
 
 # mediafile 0.18.0 ships no type information.
 [[tool.mypy.overrides]]

@@ -252,6 +252,11 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-first-release` · **Covers:** M1, M16
 
+**Criterion 1 met on 16 December 2026**, in [THIRD-PARTY.md](../THIRD-PARTY.md):
+- Every part that runs in the curator's own process is under a licence compatible with GPL-3.0.
+- The Debian packages ship beside it as an aggregate (GPL-3.0, section 5), all from Debian's main area, and none under the AGPL.
+- Each build lists all three kinds of part. The release carries the Debian sources ([0036](decisions/0036-debian-sources-with-each-release.md)).
+
 **Acceptance (draft)**
 
 1. Every bundled component's licence is listed and compatible with GPL-3.0. AGPL components are not bundled.

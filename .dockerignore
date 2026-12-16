@@ -5,7 +5,9 @@
 !LICENSE
 !src/
 !tools/licences.py
+!tools/debian_licences.py
 !docker/entrypoint.sh
+!docker/SOURCES.txt
 !ui/
 ui/node_modules/
 ui/dist/

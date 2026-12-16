@@ -89,9 +89,9 @@ jobs:
     if: github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     permissions:
-      contents: read
+      contents: write
       packages: write
     steps:
       - uses: actions/download-artifact@v8
@@ -106,3 +106,21 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag "$loaded" "$target"
           docker push "$target"
+          echo "LOADED=$loaded" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+      # The exact Debian source packages behind the image's Debian packages, attached to
+      # the release (decision 0036). A release that doesn't exist yet is made as a draft.
+      - name: Attach the Debian sources to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          docker run --rm --entrypoint cat "$LOADED" /app/licences/debian.json > debian.json
+          python3 repo/tools/debian_sources.py debian.json debian-sources
+          sources="gexis-curator-${GITHUB_REF_NAME#v}-debian-sources.tar"
+          tar -cf "$sources" debian-sources
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes ""
+          gh release upload "$GITHUB_REF_NAME" "$sources" --clobber
