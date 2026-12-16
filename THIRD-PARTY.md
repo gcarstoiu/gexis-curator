@@ -35,7 +35,7 @@ Every component in the curator's image, its licence, and how the curator meets t
   - **Notices and licence texts ship in the image:**
     - each Debian package's in `/usr/share/doc/<package>/copyright`, which the build checks is there for all 211;
     - each Python package's in its `.dist-info` folder, which all 29 have;
-    - each screens package's in `/app/licences/screens/<package>/`. Two packages, `is-reference` and `locate-character` (both MIT by their `package.json`), ship no licence file. Their notices are still to be found in their repositories.
+    - each screens package's in `/app/licences/screens/<package>/`. Two packages, `is-reference` and `locate-character` (both MIT by their `package.json`), ship no licence file, and neither source repository has one (checked on 16 December 2026). Their notice is the MIT licence's text with the author their `package.json` names, kept in `ui/licences/` and shipped in their place.
   - **Source:**
     - The Debian packages' exact source packages are attached to each release ([0036](docs/decisions/0036-debian-sources-with-each-release.md)).
     - The GPL and MPL Python packages are pure Python wheels (`py3-none-any`), so the files installed in the image are their source.
@@ -266,4 +266,4 @@ Pinned in `ui/package.json` on 15 December 2026; versions and licences from the 
 | svelte-check | 4.8.0 | MIT | Used only to check |
 | typescript | 6.0.3 | Apache-2.0 | Used only by svelte-check |
 
-The packages used only to build or check don't reach the image. Each shipped package's own licence files are copied into `/app/licences/screens/<package>/`, and `screens.json` lists them; `is-reference` and `locate-character` ship none (see Result).
+The packages used only to build or check don't reach the image. Each shipped package's own licence files are copied into `/app/licences/screens/<package>/`, and `screens.json` lists them; `is-reference` and `locate-character` ship none, so the notices in `ui/licences/` go in their place (see Result).

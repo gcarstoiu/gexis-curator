@@ -3,7 +3,7 @@
 // it to dist/licences.json, and fails on a licence not checked against
 // GPL-3.0-or-later (Phase 3, criterion 7). Shipped means not marked dev-only
 // in package-lock.json: the runtime Svelte compiles in, and the fonts.
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const COMPATIBLE = new Set([
   '0BSD', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'CC0-1.0', 'ISC', 'MIT',
@@ -23,12 +23,18 @@ const shipped = Object.entries(lock.packages)
   .map(([path, info]) => [path, info]);
 // Each package's own licence files travel with the screens (dist/licences/<name>/): the
 // fonts' OFL-1.1 asks for its text with every copy, and MIT and Apache-2.0 for their
-// notices (Phase 12, M16). A package that ships none is listed with no texts.
+// notices (Phase 12, M16). A package that ships none takes the notice kept for it in
+// licences/<name>/ (licences/README.md says where each comes from); else it is listed
+// with no texts.
 const rows = shipped
   .map(([path, info]) => {
     const name = path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
-    const from = new URL(`../${path}/`, import.meta.url);
-    const files = readdirSync(from).filter((file) => /^(licen[cs]e|copying|notice)/i.test(file));
+    const own = new URL(`../${path}/`, import.meta.url);
+    const kept = new URL(`../licences/${name}/`, import.meta.url);
+    const pick = (/** @type {URL} */ at) => (existsSync(at) ? readdirSync(at).filter((file) => /^(licen[cs]e|copying|notice)/i.test(file)) : []);
+    const found = pick(own);
+    const from = found.length ? own : kept;
+    const files = found.length ? found : pick(kept);
     const into = new URL(`../dist/licences/${name}/`, import.meta.url);
     if (files.length) mkdirSync(into, { recursive: true });
     for (const file of files) copyFileSync(new URL(file, from), new URL(file, into));
