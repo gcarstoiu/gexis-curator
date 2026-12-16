@@ -232,6 +232,7 @@ Phase 11 work, branch `phase-11/mirror`:
 
 ## Waiting for George
 
+- On 16 December 2026 George confirmed two of Claude's calls, the ID3v2.4 default and the favoured player for several artists, so Settings has no amber dot left ([SETTINGS.md](docs/SETTINGS.md)).
 - From the Phase 3 report: confirming or reversing Claude's calls (listed above), and connecting a real AcoustID account on the preview, the one step of part 3 only George can run. Work doesn't wait for these ([0029](docs/decisions/0029-claude-merges-and-carries-on.md)).
 - From the Phase 7 report: looking at the curator's files in the players (criteria 2 and 3). Lyrion and Jellyfin can be opened on R2D2's address; Plex's own page needs a Plex account to sign in, a new outside service, so that one is George's to decide. Which player is favoured by default became Claude's call (above).
 - For Phase 11: the mirror's import to finish, its search indexes built, and its address on the home network.
