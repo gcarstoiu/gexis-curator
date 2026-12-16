@@ -12,6 +12,7 @@
   import PasswordSheet from './settings/PasswordSheet.svelte';
   import HomeSheet from './settings/HomeSheet.svelte';
   import MirrorSheet from './settings/MirrorSheet.svelte';
+  import FanartSheet from './settings/FanartSheet.svelte';
   import ClearUndoSheet from './settings/ClearUndoSheet.svelte';
   import ThresholdSheet from './settings/ThresholdSheet.svelte';
   import SureSheet from './settings/SureSheet.svelte';
@@ -27,6 +28,9 @@
   let version = $state('');
   /** @type {import('../lib/acoustid.svelte.js').Shown} */
   let acoustid = $state({ set: false, end: null });
+  // fanart.tv's key, the user's own (Phase 15).
+  let fanart = $state(/** @type {{ set: boolean, end: string | null }} */ ({ set: false, end: null }));
+  let fanartSheet = $state(false);
   let keySheet = $state(/** @type {'' | 'open'} */ (''));
   let passwordSheet = $state(false);
   let homeSheet = $state(false);
@@ -52,7 +56,10 @@
   onMount(() => {
     api('/api/health').then(({ data }) => (version = data.version ?? ''));
     api('/api/keys').then(({ status, data }) => {
-      if (status === 200) acoustid = data.acoustid;
+      if (status === 200) {
+        acoustid = data.acoustid;
+        fanart = data.fanart ?? fanart;
+      }
     });
     api('/api/musicbrainz').then(({ status, data }) => {
       if (status === 200) mirror = data.mirror;
@@ -126,6 +133,14 @@
         marks="N"
         onTap={() => (mirrorSheet = true)}
       />
+      <SettingRow
+        type="text"
+        label="fanart.tv"
+        value={fanart.set ? `•••• •••• ${fanart.end}` : 'None'}
+        note={fanart.set ? 'Artist pictures come from fanart.tv first, then Wikimedia Commons.' : 'Add a key for fanart.tv’s artist pictures. Without one, Wikimedia Commons alone.'}
+        marks="N"
+        onTap={() => (fanartSheet = true)}
+      />
       <SettingRow type="readonly" label="Cover Art Archive" value="No key needed" marks="R" />
     </div>
   {/if}
@@ -142,6 +157,9 @@
   {/if}
   {#if sureSheet}
     <SureSheet close={() => (sureSheet = false)} />
+  {/if}
+  {#if fanartSheet}
+    <FanartSheet shown={fanart} changed={(next) => (fanart = next)} close={() => (fanartSheet = false)} />
   {/if}
   {#if mirrorSheet}
     <MirrorSheet current={mirror} changed={(url) => (mirror = url)} close={() => (mirrorSheet = false)} />

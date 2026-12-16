@@ -17,6 +17,7 @@ from . import (
     acoustid,
     apply,
     catalogue,
+    fanart,
     jobs,
     keys,
     library,
@@ -144,6 +145,7 @@ def create_app(
     cost: Scrypt | None = None,
     breach_check: BreachCheck | None = None,
     acoustid_api: str = acoustid.API,
+    fanart_api: str = fanart.API,
     kinds: Mapping[str, str] = jobs.KINDS,
     intervals: Mapping[str, float] = limits.INTERVALS,
 ) -> web.Application:
@@ -162,7 +164,9 @@ def create_app(
         breach_check or ask_pwned_passwords,
         settings,
     )
-    app[KEYS_KEY] = KeyService(Keys(conn), config.acoustid_app_key, acoustid_api)
+    app[KEYS_KEY] = KeyService(
+        Keys(conn), config.acoustid_app_key, acoustid_api, fanart_api=fanart_api
+    )
     app[LIMITER_KEY] = Limiter(intervals)
     app[MIRROR_KEY] = MirrorService(settings, app[LIMITER_KEY])
     app[JOBS_KEY] = Jobs(conn)

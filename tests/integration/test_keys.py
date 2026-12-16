@@ -108,11 +108,19 @@ async def test_keys_need_a_login(
 async def test_a_pasted_key_is_checked_then_kept(
     client: Client, fake: tuple[AcoustID, str]
 ) -> None:
-    assert await shown(client) == {"acoustid": {"set": False, "end": None}, "linking": None}
+    assert await shown(client) == {
+        "acoustid": {"set": False, "end": None},
+        "fanart": {"set": False, "end": None},
+        "linking": None,
+    }
     response = await client.post("/api/keys/acoustid", json={"key": f"  {PASTED}\n"})
     assert response.status == 200
     assert await response.json() == {"acoustid": {"set": True, "end": "4567"}}
-    assert await shown(client) == {"acoustid": {"set": True, "end": "4567"}, "linking": None}
+    assert await shown(client) == {
+        "acoustid": {"set": True, "end": "4567"},
+        "fanart": {"set": False, "end": None},
+        "linking": None,
+    }
     assert fake[0].calls == ["link_status"]
 
 
@@ -168,7 +176,11 @@ async def test_connect_waits_for_approval(client: Client, fake: tuple[AcoustID, 
     fake[0].states[LINKED] = "approved"
     approved = await (await client.get("/api/keys/acoustid/link")).json()
     assert approved == {"state": "approved", "acoustid": {"set": True, "end": "8901"}}
-    assert await shown(client) == {"acoustid": {"set": True, "end": "8901"}, "linking": None}
+    assert await shown(client) == {
+        "acoustid": {"set": True, "end": "8901"},
+        "fanart": {"set": False, "end": None},
+        "linking": None,
+    }
 
 
 @pytest.mark.parametrize(
@@ -180,7 +192,11 @@ async def test_connect_declined_or_gone(
     await client.post("/api/keys/acoustid/link", json={})
     fake[0].states[LINKED] = answer
     assert await (await client.get("/api/keys/acoustid/link")).json() == {"state": state}
-    assert await shown(client) == {"acoustid": {"set": False, "end": None}, "linking": None}
+    assert await shown(client) == {
+        "acoustid": {"set": False, "end": None},
+        "fanart": {"set": False, "end": None},
+        "linking": None,
+    }
 
 
 async def test_a_link_past_its_time_isnt_asked_about(
@@ -228,3 +244,56 @@ async def test_no_key_reaches_a_response_or_a_log(
     for secret in (PASTED, LINKED, APP_KEY):
         assert not any(secret in body for body in bodies), secret
         assert secret not in caplog.text, secret
+
+
+FANART = "FANARTkey2468"
+
+
+@dataclass
+class FanartTv:
+    """Answers as fanart.tv did on 16 December 2026: 401 for a key it doesn't know."""
+
+    down: bool = False
+    keys: list[str] = field(default_factory=list)
+
+    async def handle(self, request: web.Request) -> web.Response:
+        key = request.headers.get("api-key", "")
+        self.keys.append(key)
+        assert "api_key" not in request.query, "the key goes in a header, never the address"
+        if self.down:
+            return web.Response(status=502, text="bad gateway")
+        if key != FANART:
+            return web.json_response({"error": "invalid API key"}, status=401)
+        return web.json_response({"name": "The Beatles", "artistthumb": []})
+
+
+async def test_a_fanart_key_is_checked_then_kept_and_removed(
+    aiohttp_client: ClientMaker, aiohttp_server: ServerMaker, tmp_path: Path
+) -> None:
+    fanart = FanartTv()
+    site = web.Application()
+    site.router.add_get("/v3/music/{mbid}", fanart.handle)
+    server = await aiohttp_server(site)
+    config = Config(8484, tmp_path, tmp_path / "no-ui", acoustid_app_key=APP_KEY)
+    app = create_app(
+        config,
+        cost=Scrypt(n=2**10),
+        breach_check=never_breached,
+        fanart_api=str(server.make_url("/v3/")),
+        intervals={"127.0.0.1": 0.0},
+    )
+    client = await logged_in(aiohttp_client, app)
+    wrong = await client.post("/api/keys/fanart", json={"key": "not-a-key"})
+    assert (wrong.status, await wrong.json()) == (422, {"error": "unknown"})
+    assert (await shown(client))["fanart"] == {"set": False, "end": None}
+    fanart.down = True
+    busy = await client.post("/api/keys/fanart", json={"key": FANART})
+    assert (busy.status, await busy.json()) == (503, {"error": "unreachable"})
+    fanart.down = False
+    right = await client.post("/api/keys/fanart", json={"key": f" {FANART} "})
+    assert (right.status, await right.json()) == (200, {"fanart": {"set": True, "end": "2468"}})
+    assert (await shown(client))["fanart"] == {"set": True, "end": "2468"}
+    assert app[KEYS_KEY].keys.get("fanart") == FANART
+    removed = await client.post("/api/keys/fanart/remove", json={})
+    assert await removed.json() == {"fanart": {"set": False, "end": None}}
+    assert fanart.keys == ["not-a-key", FANART, FANART]

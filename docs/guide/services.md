@@ -33,6 +33,12 @@ From 1 January 2027, AcoustID's lookups need a user key as well as the applicati
 
 Covers come from the Cover Art Archive, for MusicBrainz releases. No key is needed. It can be switched off on the Plugins page; the files then keep the covers they have.
 
+## fanart.tv
+
+fanart.tv has artist pictures: square portraits and wide backgrounds, found by each artist's MusicBrainz identity. It needs your own key, free with a fanart.tv account: paste it in **Settings → Services and keys → fanart.tv**. The curator asks fanart.tv whether it knows the key before saving it. The key is sent only to fanart.tv, and the settings show its last four characters.
+
+Without a key, artist pictures come from Wikimedia Commons alone.
+
 ## Discogs
 
 Discogs is a plugin, installed from the catalogue; see [Plugins](plugins.md).
