@@ -22,7 +22,7 @@
 
   const THRESHOLD = 0.04;
   const WAITING = ['review', 'working', 'failed'];
-  // An album opened from the Albums page shows first, on a phone too.
+  // An album opened from the Library page shows first, on a phone too.
   const focus = untrack(() => match.focus);
   match.focus = null;
   /** @type {number | null} */

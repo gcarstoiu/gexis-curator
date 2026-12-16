@@ -410,7 +410,7 @@ class Libraries:
                 "UPDATE OR REPLACE ignored SET folder = ? WHERE library_id = ? AND folder = ?",
                 (folder, library, gone),
             )
-        # When the album first came in stays with it (the Albums page's Recently added).
+        # When the album first came in stays with it (the Library page's Recently added).
         first = self.conn.execute(
             "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
         ).fetchone()
@@ -546,7 +546,7 @@ class Libraries:
                 "SELECT folder, named FROM folders WHERE library_id = ?", (library,)
             )
         }
-        # Names kept before the Albums page (Phase 12) lack what it shows: worked out again.
+        # Names kept before the Library page (Phase 12) lack what it shows: worked out again.
         missing = [f for f, named in found.items() if named is None or "matched" not in named]
         if missing:
             # Many at once (after a scan) are read in one pass of the index.

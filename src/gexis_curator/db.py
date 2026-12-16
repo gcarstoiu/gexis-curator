@@ -202,7 +202,7 @@ SCHEMA: list[list[str]] = [
     [
         "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     ],
-    # 16: Phase 12, the Albums page. When each album folder first came in, for its Recently
+    # 16: Phase 12, the Library page. When each album folder first came in, for its Recently
     # added; folders already known take the time their files were first read.
     [
         "ALTER TABLE folders ADD COLUMN added TEXT",

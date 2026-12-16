@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- The Albums page (design/screens/Library.dc.html, canvas version 82; decision 0040):
+<!-- The Library page (design/screens/Library.dc.html, canvas version 82; decision 0040; named
+     Library by George on 16 December 2026):
      every album of the library shown, by album, artist, genre, year or folder, as covers
      or a list, sorted, filtered and searched. An album opens beside the list on a wide
      screen and in its place on a phone. Edit opens the editor; Select picks several to
@@ -256,7 +257,7 @@
 <div class="cq-page" style="max-width: none;">
   <div class="cq-pagehead">
     <div class="cq-stack" style="gap: 4px;">
-      <h1 class="cq-h1">Albums</h1>
+      <h1 class="cq-h1">Library</h1>
       <p class="cq-sub" style="margin: 0;">{headline}</p>
     </div>
   </div>
@@ -387,7 +388,7 @@
       {#if album}
         {@const url = broken[album.folder] ? null : coverUrl(album)}
         <aside class="lb-panel" aria-label={album.title}>
-          <button type="button" class="cq-btn cq-btn--ghost lb-back" onclick={() => (sel = null)}>‹ Albums</button>
+          <button type="button" class="cq-btn cq-btn--ghost lb-back" onclick={() => (sel = null)}>‹ Library</button>
           <div class="lb-big {url ? '' : 'is-none'}">{#if url}<img src={url} alt="" />{:else}No cover{/if}</div>
           <div class="cq-stack" style="gap: 4px;">
             <div class="cq-row" style="justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: nowrap;">

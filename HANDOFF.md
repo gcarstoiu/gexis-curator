@@ -24,10 +24,10 @@ The phases are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), accepted in pull r
 - first start to end without starting anything ([0034](docs/decisions/0034-first-start-opens-without-a-check.md), pull request #28);
 - every action to say what happens before it starts, and only what acts to look like it acts ([0035](docs/decisions/0035-say-what-happens-first.md)).
 
-**Phase 12 (`ph-edit-in-browser`)** started on 16 December 2026, when George gave the go-ahead to build what he had asked to be drawn: editing in the browser (S3), an Albums page and a folder explorer ([0040](docs/decisions/0040-edit-in-the-browser-now.md)). The designs are canvas versions 77 to 83, copied into `design/screens`. It lands in four pull requests:
+**Phase 12 (`ph-edit-in-browser`)** started on 16 December 2026, when George gave the go-ahead to build what he had asked to be drawn: editing in the browser (S3), a Library page and a folder explorer ([0040](docs/decisions/0040-edit-in-the-browser-now.md)). The designs are canvas versions 77 to 83, copied into `design/screens`. It lands in four pull requests:
 
 1. the folder explorer: a library's folder, where copies go, first start; a library can be any folder inside a mount (pull request #39, merged);
-2. the Albums page: views, sort, search, filters, the album's panel, Match again for chosen albums, and Open in Review or the preview at the album (pull request #40, merged; #41 fixed its tests' types after it was merged with CI failing);
+2. the Library page: views, sort, search, filters, the album's panel, Match again for chosen albums, and Open in Review or the preview at the album (pull request #40, merged; #41 fixed its tests' types after it was merged with CI failing);
 3. Edit: hand edits as preview entries (`edited`), covers from the folders or uploaded, Edit together, the preview's Edit again and Remove the edit, and the health report's buttons (pull request #42, merged);
 4. Put together, and files that can't be read: set aside into `.set-aside`, or left as they are and skipped by matching and editing (pull request #43).
 

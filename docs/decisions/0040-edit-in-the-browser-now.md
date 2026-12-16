@@ -1,4 +1,4 @@
-# 0040 Editing in the browser, an Albums page and a folder explorer, before the first release
+# 0040 Editing in the browser, a Library page and a folder explorer, before the first release
 
 - **Date:** 2026-12-16
 - **Decided by:** George (paraphrased, not his exact words), in Claude Code. The calls listed below are Claude's, for George's review under [0029](0029-claude-merges-and-carries-on.md).
@@ -9,7 +9,7 @@
 S3, editing in the browser, moves into the first release. With it come:
 
 - **Edit on the health report:** an album with no release found is edited by hand; an album split across folders is put together; a file that can't be read is set aside or no longer flagged.
-- **An Albums page:** every album of the library shown.
+- **A Library page:** every album of the library shown.
   - Views: Albums, By artist, By genre, By year and Folders, as covers or a list.
   - A sort, and a search across album and artist names, track titles and file names.
   - Filters for albums not matched and those without a cover.
@@ -25,7 +25,7 @@ George first asked for mock-ups for fixing by hand what the health report shows 
 
 ## Claude's calls, for George's review
 
-1. The page is named **Albums** and placed second in the menu, because "Library" already labels the sidebar's library card.
+1. ~~The page is named Albums~~: George named it **Library** on 16 December 2026, reversing this call. It shows one library, the one the sidebar's card names. It is second in the menu.
 2. **What is edited by hand stays edited.** Matching the album again later leaves the fields changed by hand as they are.
 3. **A library can be any folder inside a mounted one.** Until now it could only be a whole mounted folder. It can never be a folder inside another library, or one holding another library.
 4. **A library on a folder mounted read-only can only build a clean copy.** The screens already said so; the service now refuses it as well.

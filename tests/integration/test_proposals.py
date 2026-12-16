@@ -180,7 +180,7 @@ async def test_a_match_says_what_it_will_do_first(client: Client) -> None:
 
 
 async def test_albums_chosen_are_matched_again(client: Client) -> None:
-    """Phase 12: Match again on the Albums page takes exactly the albums chosen, says so
+    """Phase 12: Match again on the Library page takes exactly the albums chosen, says so
     first, and leaves out any being looked up or written."""
     await client.post("/api/libraries/1/match", json={})
     await idle(client)

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The Albums page (Phase 12, decision 0040): every album of a library as the last check
+"""The Library page (Phase 12, decision 0040): every album of a library as the last check
 read it, one album with its tracks, its cover, and a search through track titles and file
 names. Everything here is read from the index; only a cover embedded in a file is read
 from the file itself.

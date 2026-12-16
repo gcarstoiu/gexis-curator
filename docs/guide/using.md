@@ -1,6 +1,6 @@
 # Everyday use
 
-The curator works in four steps: check, match, review, apply. The Albums page shows every album along the way. Each step that starts a job first shows a short sheet saying what will happen, and starts only when it is confirmed.
+The curator works in four steps: check, match, review, apply. The Library page shows every album along the way. Each step that starts a job first shows a short sheet saying what will happen, and starts only when it is confirmed.
 
 ## Check the library
 
@@ -8,9 +8,9 @@ The curator works in four steps: check, match, review, apply. The Albums page sh
 
 The **Health** page lists what the check found, with a figure for each check, such as albums without any tags. Plugins can add checks of their own.
 
-## Albums
+## Library
 
-The **Albums** page lists every album of the library shown, as the last check read it.
+The **Library** page lists every album of the library shown, as the last check read it.
 
 - **Views:** Albums, By artist, By genre, By year (by decade) and Folders, as they sit on disk. Each shows covers or a list; the list's Album, Artist and Year headings sort it too.
 - **Sort:** artist then year, album title, newest or oldest first, or recently added.
@@ -21,7 +21,7 @@ The **Albums** page lists every album of the library shown, as the last check re
 
 ## Edit
 
-**Edit**, on an album of the Albums page or a finding of the health report, changes an album's tags by hand. It opens on what the files have, or on what already waits in the preview for them.
+**Edit**, on an album of the Library page or a finding of the health report, changes an album's tags by hand. It opens on what the files have, or on what already waits in the preview for them.
 
 - **The album:** its title, album artist, year and genre. With several albums edited together, a field they differ in shows Mixed and changes only once something is typed.
 - **Each track:** disc, number, title and artist. Three quick fills number the tracks in file order, take titles from the file names, or put the album artist on every track.

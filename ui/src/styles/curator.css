@@ -352,7 +352,7 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
   .ex-foot .cq-btn { flex: 1 1 auto; }
 }
 
-/* the Albums page (design/screens/Library.dc.html, canvas version 82; decision 0040) */
+/* the Library page (design/screens/Library.dc.html, canvas version 82; decision 0040) */
 .lb-tools { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; }
 .lb-search { flex: 1 1 300px; position: relative; min-width: 0; }
 .lb-search .cq-input { padding-left: 40px; padding-right: 76px; font-family: var(--font-ui); font-size: 16px; }

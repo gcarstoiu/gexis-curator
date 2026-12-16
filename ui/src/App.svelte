@@ -14,7 +14,7 @@
   import { api } from './lib/api.js';
   import { session } from './lib/session.svelte.js';
   import Home from './screens/Home.svelte';
-  import Albums from './screens/Albums.svelte';
+  import Library from './screens/Library.svelte';
   import Review from './screens/Review.svelte';
   import Preview from './screens/Preview.svelte';
   import Jobs from './screens/Jobs.svelte';
@@ -166,7 +166,7 @@
         {/if}
 
         {#if route.page === 'home'}<Home />
-        {:else if route.page === 'albums'}<Albums />
+        {:else if route.page === 'library'}<Library />
         {:else if route.page === 'review'}<Review />
         {:else if route.page === 'preview'}<Preview />
         {:else if route.page === 'jobs'}<Jobs />

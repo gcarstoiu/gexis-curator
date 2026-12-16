@@ -305,7 +305,7 @@ def summary(albums: Sequence[Album], sections: Mapping[str, list[Finding]]) -> d
 
 def describe(album: Album) -> dict[str, Any]:
     """How the screens name an album: its most common title and artist, else its folder;
-    and what the Albums page shows and sorts by (Phase 12)."""
+    and what the Library page shows and sorts by (Phase 12)."""
     files = _readable(album)
     formats = sorted({str(f.get("format") or "").upper() for f in files if f.get("format")})
     year = _common(_tags(album, "year"))
