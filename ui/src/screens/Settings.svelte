@@ -24,7 +24,7 @@
   let version = $state('');
   /** @type {import('../lib/acoustid.svelte.js').Shown} */
   let acoustid = $state({ set: false, end: null });
-  let keySheet = $state(/** @type {'' | 'open' | 'connect'} */ (''));
+  let keySheet = $state(/** @type {'' | 'open'} */ (''));
   let passwordSheet = $state(false);
   let homeSheet = $state(false);
   // The MusicBrainz server: null for the public one, else the mirror's address (Phase 11).
@@ -98,13 +98,12 @@
       <SettingRow type="group" label="Services and keys" accent="var(--group-device)" />
       <SettingRow
         type="text"
-        label="AcoustID user key"
+        label="AcoustID"
         value={acoustid.set ? `•••• •••• ${acoustid.end}` : 'None'}
         note={acoustid.set ? 'Connected. AcoustID needs it for fingerprint lookups from 1 January 2027.' : 'Files with wrong or missing tags can’t be identified until a key is added.'}
         marks="N"
         onTap={() => (keySheet = 'open')}
       />
-      <SettingRow type="action" label="Connect with AcoustID instead of pasting a key" marks="N" onTap={() => (keySheet = 'connect')} />
       <SettingRow
         type="text"
         label="MusicBrainz server"
@@ -118,7 +117,7 @@
   {/if}
 
   {#if keySheet}
-    <KeySheet shown={acoustid} connect={keySheet === 'connect'} changed={(next) => (acoustid = next)} close={() => (keySheet = '')} />
+    <KeySheet shown={acoustid} changed={(next) => (acoustid = next)} close={() => (keySheet = '')} />
   {/if}
 
   {#if passwordSheet}
