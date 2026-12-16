@@ -17,7 +17,7 @@ S3, editing in the browser, moves into the first release. With it come:
 - **Several albums at once:** edited together (album artist, genre, year), or matched again.
 - **A folder explorer** wherever a folder or a cover image is chosen: a library's folder, where its copies go, and a cover for an album without one.
 
-The work is Phase 12 (`ph-edit-in-browser`); the first release becomes Phase 13. Every change made by hand goes to the preview first, like a match's, and is written with an undo record.
+The work is Phase 12 (`ph-edit-in-browser`); the first release becomes Phase 13 (18 since [0042](0042-home-every-tag-and-sound.md)). Every change made by hand goes to the preview first, like a match's, and is written with an undo record.
 
 ## Intent
 

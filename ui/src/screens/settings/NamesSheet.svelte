@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- A library's folder and file names (Phase 13, canvas version 70). Claude's call under
-     decision 0029, for George's review at the end of Phase 13. The rules are the
+<!-- A library's folder and file names (ph-first-release, canvas version 70). Claude's call under
+     decision 0029, for George's review at the end of ph-first-release. The rules are the
      service's (matching.template_fault). -->
 <script>
   import { onMount, untrack } from 'svelte';

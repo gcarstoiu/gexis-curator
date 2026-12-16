@@ -245,7 +245,7 @@ def _busy(request: web.Request, library: dict[str, Any]) -> bool:
 
 
 async def set_template(request: web.Request) -> web.Response:
-    """A library's folder and file names (Phase 13); null for the default."""
+    """A library's folder and file names (ph-first-release); null for the default."""
     service = request.app[PLAYERS_KEY]
     body = await read_json(request, {"template": object})
     library = service.libraries.get(int(request.match_info["id"]))
@@ -271,7 +271,7 @@ async def set_template(request: web.Request) -> web.Response:
 
 
 async def set_mode(request: web.Request) -> web.Response:
-    """What a library does with the files, and where copies go (Phase 13): checked as
+    """What a library does with the files, and where copies go (ph-first-release): checked as
     when it was added (0004)."""
     service = request.app[PLAYERS_KEY]
     body = await read_json(request, {"mode": str, "copy_to": object})

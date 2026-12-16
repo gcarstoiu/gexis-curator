@@ -1,6 +1,6 @@
 # Third-party components
 
-Every component in the curator's image, its licence, and how the curator meets that licence when it ships the image. The curator's own licence is GPL-3.0-or-later ([0010](docs/decisions/0010-repository-name-visibility-licence.md)). Roadmap item M16, completed for the first release in Phase 13.
+Every component in the curator's image, its licence, and how the curator meets that licence when it ships the image. The curator's own licence is GPL-3.0-or-later ([0010](docs/decisions/0010-repository-name-visibility-licence.md)). Roadmap item M16, completed for the first release in `ph-first-release`.
 
 **Each image build writes the list of what it actually holds** into `/app/licences/`:
 

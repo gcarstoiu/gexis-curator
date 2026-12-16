@@ -21,7 +21,7 @@ import { api } from './api.js';
  *   albums: Record<string, { title: string, artist: string, files: number, formats: string[] }> }} Report
  */
 
-// The library every page shows, kept in this browser (Phase 13).
+// The library every page shows, kept in this browser (ph-first-release).
 const SHOWN = 'curator.library';
 
 export const lib = $state({

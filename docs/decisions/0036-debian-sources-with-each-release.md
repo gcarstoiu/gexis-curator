@@ -1,7 +1,7 @@
 # 0036 The Debian sources are published with each release
 
 - **Date:** 2026-12-16
-- **Decided by:** Claude, in George's place under [0029](0029-claude-merges-and-carries-on.md), for his review at the end of Phase 13
+- **Decided by:** Claude, in George's place under [0029](0029-claude-merges-and-carries-on.md), for his review at the end of `ph-first-release`
 - **Status:** Claude's call for George's review
 
 ## Decision
