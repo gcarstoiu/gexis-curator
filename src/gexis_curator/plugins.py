@@ -367,6 +367,8 @@ class PluginService:
     # Where a plugin came from, and what the catalogue says of it: set by the catalogue
     # (Phase 9). A plugin the catalogue blocks is off, whatever its switch says.
     about: Callable[[Plugin], dict[str, Any]] = _from_hand
+    # A notifier's last result, sent or failed and why: set by notify.py (Phase 10).
+    last: Callable[[Plugin], dict[str, Any] | None] = lambda _plugin: None
 
     def on(self, plugin: Plugin) -> bool:
         if self.about(plugin)["blocked"]:
@@ -383,24 +385,26 @@ class PluginService:
                 self.limiter.at_most(host, 1 / per_second)
         return found, refused
 
+    def loaded(self, plugin: Plugin) -> dict[str, Any]:
+        """A plugin as a worker loads it: folder, entry and the values of its settings,
+        defaults filled in."""
+        values = self.store.values(plugin.id)
+        return {
+            "id": plugin.id,
+            "name": plugin.name,
+            "builtin": plugin.builtin,
+            "path": plugin.folder,
+            "entry": plugin.entry,
+            "settings": {s.key: values.get(s.key, s.default) for s in plugin.settings},
+        }
+
     def running(self, kind: str) -> list[dict[str, Any]]:
-        """The switched-on plugins of a kind, as a worker loads them: folder, entry and
-        the values of their settings, defaults filled in."""
-        found = []
-        for plugin in self.scan()[0]:
-            if kind in plugin.kinds and plugin.form == "python" and self.on(plugin):
-                values = self.store.values(plugin.id)
-                found.append(
-                    {
-                        "id": plugin.id,
-                        "name": plugin.name,
-                        "builtin": plugin.builtin,
-                        "path": plugin.folder,
-                        "entry": plugin.entry,
-                        "settings": {s.key: values.get(s.key, s.default) for s in plugin.settings},
-                    }
-                )
-        return found
+        """The switched-on plugins of a kind, as a worker loads them."""
+        return [
+            self.loaded(plugin)
+            for plugin in self.scan()[0]
+            if kind in plugin.kinds and plugin.form == "python" and self.on(plugin)
+        ]
 
     def shown(self, plugin: Plugin) -> dict[str, Any]:
         values = self.store.values(plugin.id)
@@ -438,6 +442,7 @@ class PluginService:
             "enabled": self.on(plugin),
             "builtin": plugin.builtin,
             "settings": rows,
+            "last": self.last(plugin),
             **self.about(plugin),
         }
 

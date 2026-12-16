@@ -21,6 +21,7 @@ from . import (
     keys,
     library,
     limits,
+    notify,
     players,
     plugins,
     proposals,
@@ -42,6 +43,7 @@ from .library import (
     scan_hooks,
 )
 from .limits import Limiter
+from .notify import NOTIFY_KEY, Notifications, Results
 from .outside import CLIENT_KEY, new_client
 from .players import PLAYERS_KEY, PlayerService
 from .plugins import PLUGINS_KEY, PluginService, PluginStore
@@ -107,7 +109,10 @@ async def _client(app: web.Application) -> AsyncIterator[None]:
 
 
 def _queue(
-    kinds: Mapping[str, str], hooks: Mapping[str, Hooks], calls: Mapping[str, Any]
+    kinds: Mapping[str, str],
+    hooks: Mapping[str, Hooks],
+    calls: Mapping[str, Any],
+    finished: list[Any],
 ) -> object:
     """The slot socket for workers, and the scheduler, for the life of the service."""
 
@@ -115,6 +120,7 @@ def _queue(
         slots = SlotServer(app[LIMITER_KEY], asyncio.get_running_loop())
         slots.calls.update(calls)
         scheduler = Scheduler(app[JOBS_KEY], kinds, slots, hooks)
+        scheduler.finished.extend(finished)
         app[SCHEDULER_KEY] = scheduler
         task = asyncio.create_task(scheduler.run())
         yield
@@ -188,6 +194,7 @@ def create_app(
         undo,
         covers=lambda: app[PLUGINS_KEY].is_on("caa"),
     )
+    app[NOTIFY_KEY] = Notifications(app[PLUGINS_KEY], libraries, app[JOBS_KEY], Results(conn))
     hooks["apply"] = apply_hooks(app[APPLY_KEY])
     hooks["undo"] = undo_hooks(app[APPLY_KEY])
     calls = {"undo.keep": undo.keep, "undo.written": undo.written}
@@ -197,7 +204,9 @@ def create_app(
 
     app.cleanup_ctx.append(_client)
     app.cleanup_ctx.append(catalogue.daily())
-    app.cleanup_ctx.append(_queue({**jobs.KINDS, **kinds}, hooks, calls))  # type: ignore[arg-type]
+    app.cleanup_ctx.append(
+        _queue({**jobs.KINDS, **kinds}, hooks, calls, [app[NOTIFY_KEY].finished])  # type: ignore[arg-type]
+    )
     app.on_cleanup.append(close_database)
     app.on_response_prepare.append(_add_security_headers)
     app.router.add_get("/api/health", health)
@@ -206,6 +215,7 @@ def create_app(
     jobs.add_routes(app)
     plugins.add_routes(app)
     catalogue.add_routes(app)
+    notify.add_routes(app)
     library.add_routes(app)
     proposals.add_routes(app)
     apply.add_routes(app)
