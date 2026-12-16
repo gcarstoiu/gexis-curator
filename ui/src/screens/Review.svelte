@@ -2,13 +2,15 @@
 <!-- Ports design/screens/Main.dc.html, layout A only (layout="split", embedded):
      the review queue beside the album. Layouts B and C are not built. -->
 <script>
+  import MatchSheet from './shared/MatchSheet.svelte';
+  import { lib } from '../lib/library.svelte.js';
   import { onMount, untrack } from 'svelte';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import Artwork from '../lib/ds/Artwork.svelte';
   import { go as goPage } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
   import { when } from '../lib/library.svelte.js';
-  import { match, loadDetail, loadProposals, pickRelease, skipAlbum, differs, matchNew, lastMatch, region } from '../lib/matching.svelte.js';
+  import { match, loadDetail, loadProposals, pickRelease, skipAlbum, differs, lastMatch, region } from '../lib/matching.svelte.js';
   import { api } from '../lib/api.js';
   import AlbumDetail from './review/AlbumDetail.svelte';
 
@@ -167,9 +169,10 @@
     say('Skipped · asked again after the next scan');
   }
 
-  async function retry() {
-    const status = await matchNew();
-    say(status === 202 ? 'Matching again · busy albums are tried first' : 'A match is already running');
+  // Retrying is a match: it says first what it takes (George, 16 December 2026).
+  let retrying = $state(false);
+  function retry() {
+    retrying = true;
   }
 
   const actions = $derived(
@@ -273,4 +276,8 @@
       <button type="button" class="cq-btn cq-btn--primary" onclick={lookUp}>Look up</button>
     </div>
   </div>
+{/if}
+
+{#if retrying && lib.libraries[0]}
+  <MatchSheet library={lib.libraries[0].id} close={() => (retrying = false)} />
 {/if}

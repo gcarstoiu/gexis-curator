@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Say what happens first</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>body{margin:0}
+.k-sheet{position:static;transform:none;margin:0;max-width:520px}
+.k-go{position:relative;padding-right:34px}
+.k-go::after{content:'';position:absolute;top:20px;right:18px;width:6px;height:6px;border-left:2px solid rgba(233,238,242,.42);border-bottom:2px solid rgba(233,238,242,.42);transform:rotate(225deg)}
+</style>
+</helmet>
+<div class="cq-app cq-page" style="font-family: var(--font-ui); color: var(--ink);">
+  <p class="cq-mockhint" style="margin: 0;">George, 16 December 2026: nothing starts without saying what happens next, and only what acts looks like it acts. Figures, albums and paths are mock.</p>
+
+  <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Before anything starts: a short sheet</x-import>
+  <div class="cq-grid2">
+    <div class="cq-modal k-sheet" role="dialog" aria-labelledby="ov-match">
+      <div class="cq-stack" style="gap: 14px;">
+        <h2 id="ov-match" class="cq-h2">Match 240 albums?</h2>
+        <p class="cq-sub" style="margin: 0;">180 new, 40 changed since they were matched, 20 a busy service couldn’t finish.</p>
+        <p class="cq-sub" style="margin: 0;">Each is looked up on MusicBrainz, with fingerprints from AcoustID. Nothing is written: sure matches wait in the preview, the others in review.</p>
+        <p class="cq-hint" style="margin: 0;">About 1 hour 10 minutes at the public MusicBrainz’s pace, longer while it is busy. You can pause it on Jobs; it carries on after a restart.</p>
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Start matching</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+      </div>
+    </div>
+    <div class="cq-modal k-sheet" role="dialog" aria-labelledby="ov-check">
+      <div class="cq-stack" style="gap: 14px;">
+        <h2 id="ov-check" class="cq-h2">Check the library?</h2>
+        <p class="cq-sub" style="margin: 0;">Reads the tags, covers and folder of 772 files in /music for the health report. It changes nothing.</p>
+        <p class="cq-hint" style="margin: 0;">A few seconds here; about a minute for 100,000 files.</p>
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Check the library</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+      </div>
+    </div>
+    <div class="cq-modal k-sheet" role="dialog" aria-labelledby="ov-apply">
+      <div class="cq-stack" style="gap: 14px;">
+        <h2 id="ov-apply" class="cq-h2">Write 54 albums?</h2>
+        <p class="cq-sub" style="margin: 0;">Their tags, covers and names change as the preview shows: 612 files.</p>
+        <p class="cq-hint" style="margin: 0;">The undo record keeps what each file had, so each album can be put back from Jobs.</p>
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Write 54 albums</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+      </div>
+    </div>
+    <div class="cq-modal k-sheet" role="dialog" aria-labelledby="ov-undo">
+      <div class="cq-stack" style="gap: 14px;">
+        <h2 id="ov-undo" class="cq-h2">Put back 54 albums?</h2>
+        <p class="cq-sub" style="margin: 0;">Their files get back the tags, covers and names they had before 22:30.</p>
+        <p class="cq-hint" style="margin: 0;">A file changed since then is left as it is, and the report says which.</p>
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Put back 54 albums</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+      </div>
+    </div>
+    <div class="cq-modal k-sheet" role="dialog" aria-labelledby="ov-remove">
+      <div class="cq-stack" style="gap: 14px;">
+        <h2 id="ov-remove" class="cq-h2">Remove Discogs?</h2>
+        <p class="cq-sub" style="margin: 0;">It stops being asked from the next match. Its settings are kept for a reinstall.</p>
+        <div class="cq-row"><button type="button" class="cq-btn cq-warn">Remove Discogs</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+      </div>
+    </div>
+  </div>
+
+  <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Only what acts looks like it acts</x-import>
+  <p class="cq-hint" style="margin: 0;">In a group, every tile opens something and shows the same chevron, or none does. Home’s libraries each open their settings; Add a library comes back when adding one is built. A report’s figures are information, with the way on below them.</p>
+  <div class="cq-grid">
+    <button type="button" class="cq-tile k-go"><span class="cq-li__title">Music</span><span class="cq-path cq-quiet">/music</span><span class="cq-tile__label">Cleaned in place · Lyrion, Plex · 76 albums</span><span class="cq-chip cq-chip--ok" style="align-self: flex-start;">checked 14 December</span></button>
+    <button type="button" class="cq-tile k-go"><span class="cq-li__title">Incoming</span><span class="cq-path cq-quiet">/downloads → /music</span><span class="cq-tile__label">Clean copy into Music · originals untouched</span><span class="cq-chip" style="align-self: flex-start;">not checked yet</span></button>
+  </div>
+  <div class="cq-grid">
+    <div class="cq-tile"><span class="cq-tile__num">54</span><span class="cq-tile__label">ready in the preview</span><span class="cq-hint">Matched with confidence, or chosen by you.</span></div>
+    <div class="cq-tile"><span class="cq-tile__num">6</span><span class="cq-tile__label">wait for review</span><span class="cq-hint">No candidate was sure enough.</span></div>
+    <div class="cq-tile"><span class="cq-tile__num">16</span><span class="cq-tile__label">already up to date</span><span class="cq-hint">Their tags already match the release.</span></div>
+  </div>
+  <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet">Open the preview</button><button type="button" class="cq-btn cq-btn--ghost">Open the review</button></div>
+  <div class="cq-card" style="gap: 8px;">
+    <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="action" label="Change the password" marks="R"></x-import>
+    <div class="cq-row" style="justify-content: space-between; padding: 14px 20px; border: 1px solid var(--line-strong); border-radius: var(--r-lg);"><span style="font-weight: 600;">Version</span><span class="cq-mono cq-quiet">0.1.0</span></div>
+    <p class="cq-hint" style="margin: 0;">A setting row shows a chevron only when it opens something. Version, Forgotten the password and the read-only values have none.</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

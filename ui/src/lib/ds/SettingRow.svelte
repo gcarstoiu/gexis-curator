@@ -65,7 +65,8 @@
       {/if}
       {#if isToggle}
         <Toggle checked={!!value} {onChange} {label} />
-      {:else}
+      {:else if tappable}
+        <!-- Only a row that opens something shows the chevron (George, 16 December 2026). -->
         <!-- The design system's chevron icon at 14 px: stroke max(2, round(14 × 0.115)) = 2. -->
         <span
           aria-hidden="true"
@@ -105,11 +106,6 @@
     data-srow
     role="group"
     aria-label={label}
-    onpointerdown={() => {
-      if (!isToggle) down = true;
-    }}
-    onpointerup={() => (down = false)}
-    onpointerleave={() => (down = false)}
     style="{rowStyle} {style}"
   >
     {@render content()}

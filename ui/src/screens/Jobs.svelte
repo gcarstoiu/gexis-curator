@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Ports design/screens/Jobs.dc.html. -->
 <script>
+  import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
@@ -80,6 +81,15 @@
     }
     return 'Report written';
   }
+
+  // Putting back asks first, saying what changes (George, 16 December 2026).
+  /** @typedef {{ job: import('../lib/library.svelte.js').Job, folder?: string, label?: string }} Back */
+  let back = $state(/** @type {Back | null} */ (null));
+  /** @param {import('../lib/library.svelte.js').Job} job @param {string} [folder] @param {string} [label] */
+  const askBack = (job, folder, label) => (back = { job, folder, label });
+  const backAt = (/** @type {import('../lib/library.svelte.js').Job} */ j) =>
+    new Date(j.started ?? j.created).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const backHow = $derived(back ? (back.folder ? back.label ?? albumName(back.folder) : plural(undo.jobs[back.job.id]?.albums ?? count(back.job.id, 'applied'))) : '');
 
   /** @param {import('../lib/library.svelte.js').Job} j @param {string} [folder] @param {string} [label] */
   async function undoApply(j, folder, label) {
@@ -279,7 +289,7 @@
             </div>
             <div class="cq-row" style="gap: 4px; flex-wrap: nowrap;">
               {#if j.kind === 'apply' && undo.jobs[j.id]}
-                <button type="button" class="cq-btn cq-btn--ghost" onclick={() => undoApply(j)}>Undo</button>
+                <button type="button" class="cq-btn cq-btn--ghost" onclick={() => askBack(j)}>Undo</button>
               {/if}
               {#if j.kind !== 'undo'}
                 <button type="button" class="cq-btn {j.kind === 'scan' ? 'cq-btn--ghost' : 'cq-btn--quiet'}" onclick={() => (['match', 'apply'].includes(j.kind) ? (report = j) : go('health'))}>Report</button>
@@ -304,16 +314,19 @@
       </div>
       <div class="cq-grid">
         <div class="cq-tile"><span class="cq-tile__num">{count(report.id, 'applied')}</span><span class="cq-tile__label">{count(report.id, 'applied') === 1 ? 'album' : 'albums'} written</span><span class="cq-hint">Tags, covers and names. The undo record keeps what each file had.</span></div>
-        <button type="button" class="cq-tile" onclick={() => go('preview')}><span class="cq-tile__num">{count(report.id, 'not applied')}</span><span class="cq-tile__label">not applied</span><span class="cq-hint">Nothing was written to them. They stay in the preview.</span></button>
+        <div class="cq-tile"><span class="cq-tile__num">{count(report.id, 'not applied')}</span><span class="cq-tile__label">not applied</span><span class="cq-hint">Nothing was written to them. They stay in the preview.</span></div>
         <div class="cq-tile"><span class="cq-tile__num">{applied.filter((u) => u.result?.cover).length}</span><span class="cq-tile__label">covers saved</span><span class="cq-hint">Embedded in each file and saved in the album’s folder.</span></div>
       </div>
+      {#if count(report.id, 'not applied')}
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('preview')}>Open the preview</button></div>
+      {/if}
       <SectionLabel count={count(report.id, 'applied')}>Written</SectionLabel>
       <div class="cq-list">
         {#each applied.filter((u) => u.result?.state === 'applied') as u (u.seq)}
           <div class="cq-li">
             <div class="cq-li__main"><span class="cq-li__title">{albumName(u.result?.to || u.subject)}</span><span class="cq-li__meta">{written(u)}</span></div>
             {#if undo.jobs[report.id]}
-              <button type="button" class="cq-btn cq-btn--ghost" onclick={() => report && undoApply(report, u.subject, albumName(u.result?.to || u.subject))}>Undo</button>
+              <button type="button" class="cq-btn cq-btn--ghost" onclick={() => report && askBack(report, u.subject, albumName(u.result?.to || u.subject))}>Undo</button>
             {/if}
           </div>
         {:else}
@@ -330,7 +343,7 @@
       </div>
       {#if undo.jobs[report.id]}
         <div class="cq-actions">
-          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => report && undoApply(report)}>Undo every album</button>
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => report && askBack(report)}>Undo every album</button>
         </div>
       {/if}
     </section>
@@ -344,9 +357,13 @@
         <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (report = null)}>Close</button>
       </div>
       <div class="cq-grid">
-        <button type="button" class="cq-tile" onclick={() => go('preview')}><span class="cq-tile__num">{count(report.id, 'sure') + count(report.id, 'picked')}</span><span class="cq-tile__label">ready in the preview</span><span class="cq-hint">Matched with confidence, or chosen by you.</span></button>
-        <button type="button" class="cq-tile" onclick={() => go('review')}><span class="cq-tile__num">{count(report.id, 'review')}</span><span class="cq-tile__label">wait for review</span><span class="cq-hint">No candidate was sure enough to apply without asking.</span></button>
+        <div class="cq-tile"><span class="cq-tile__num">{count(report.id, 'sure') + count(report.id, 'picked')}</span><span class="cq-tile__label">ready in the preview</span><span class="cq-hint">Matched with confidence, or chosen by you.</span></div>
+        <div class="cq-tile"><span class="cq-tile__num">{count(report.id, 'review')}</span><span class="cq-tile__label">wait for review</span><span class="cq-hint">No candidate was sure enough to apply without asking.</span></div>
         <div class="cq-tile"><span class="cq-tile__num">{count(report.id, 'up to date')}</span><span class="cq-tile__label">already up to date</span><span class="cq-hint">Their tags already match the release.</span></div>
+      </div>
+      <div class="cq-row">
+        <button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('preview')}>Open the preview</button>
+        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('review')}>Open the review</button>
       </div>
       <SectionLabel count={skipped.length}>Skipped, and why</SectionLabel>
       <div class="cq-list">
@@ -363,3 +380,14 @@
     </section>
   {/if}
 </div>
+
+{#if back}
+  <ConfirmSheet
+    title={`Put back ${backHow}?`}
+    lines={[`${back.folder ? 'Its files get' : 'Their files get'} back the tags, covers and names they had before ${backAt(back.job)}.`]}
+    note="A file changed since then is left as it is, and the report says which."
+    confirm={`Put back ${backHow}`}
+    go={async () => { if (back) await undoApply(back.job, back.folder, back.label); }}
+    close={() => (back = null)}
+  />
+{/if}

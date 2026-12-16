@@ -5,6 +5,7 @@
      applying (Phase 6); title tags that name another track, with fingerprints
      (Phase 5). -->
 <script>
+  import CheckSheet from './shared/CheckSheet.svelte';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import { say } from '../lib/toast.svelte.js';
   import { lib, latestCheck, progress, checkLibrary, when } from '../lib/library.svelte.js';
@@ -54,6 +55,7 @@
     };
   }
 
+  let asking = $state(false);
   async function checkNow() {
     if (await checkLibrary()) say('Checking the library · it reads every file and changes nothing');
   }
@@ -75,7 +77,7 @@
     </div>
     <div class="cq-row">
       {#if report}
-        <button type="button" class="cq-btn cq-btn--quiet" disabled={!!check?.active} onclick={checkNow}>Check again</button>
+        <button type="button" class="cq-btn cq-btn--quiet" disabled={!!check?.active} onclick={() => (asking = true)}>Check again</button>
       {/if}
     </div>
   </div>
@@ -90,7 +92,7 @@
     <div class="cq-card" style="gap: 14px; align-items: flex-start;">
       <h2 class="cq-h2">Not checked yet</h2>
       <p class="cq-sub" style="margin: 0;">A check reads every file’s tags and covers, and changes nothing. The report shows what is missing, what disagrees and what is split.</p>
-      <button type="button" class="cq-btn cq-btn--primary" onclick={checkNow}>Check the library</button>
+      <button type="button" class="cq-btn cq-btn--primary" onclick={() => (asking = true)}>Check the library</button>
     </div>
   {/if}
 
@@ -129,3 +131,7 @@
     {#if nothing}<p class="cq-hint" style="margin: 0;">Nothing found: {nothing}.</p>{/if}
   {/if}
 </div>
+
+{#if asking}
+  <CheckSheet go={checkNow} close={() => (asking = false)} />
+{/if}

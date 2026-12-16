@@ -5,8 +5,13 @@
   import { say } from '../lib/toast.svelte.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import { lib, latestCheck, progress, checkLibrary, changeCheck, describeLibrary, when } from '../lib/library.svelte.js';
-  import { match, matchNew, matching } from '../lib/matching.svelte.js';
+  import { match, matching } from '../lib/matching.svelte.js';
   import { writingJob } from '../lib/applying.svelte.js';
+  import MatchSheet from './shared/MatchSheet.svelte';
+  import CheckSheet from './shared/CheckSheet.svelte';
+
+  // Nothing starts without saying first what it does (George, 16 December 2026).
+  let sheet = $state(/** @type {'' | 'match' | 'check'} */ (''));
 
   // The library and its check (Phase 4); matching's parts stay the design's, marked for Phase 5.
   const library = $derived(lib.libraries[0] ?? null);
@@ -25,10 +30,6 @@
   const waiting = $derived((match.counts.review ?? 0) + (match.counts.working ?? 0) + (match.counts.failed ?? 0));
   const ready = $derived((match.counts.sure ?? 0) + (match.counts.picked ?? 0));
 
-  async function matchNow() {
-    const status = await matchNew();
-    say(status === 202 ? 'Matching new music · it starts after the current job' : status === 409 ? 'A match is already running' : 'Matching couldn’t start');
-  }
 
   async function toggle() {
     const paused = now?.state === 'paused';
@@ -47,8 +48,8 @@
       {/if}
     </div>
     <div class="cq-row">
-      <button type="button" class="cq-btn cq-btn--quiet" disabled={!!check?.active} onclick={checkNow}>Check the library</button>
-      <button type="button" class="cq-btn cq-btn--primary" disabled={!!matching()} onclick={matchNow}>Match new music</button>
+      <button type="button" class="cq-btn cq-btn--quiet" disabled={!!check?.active} onclick={() => (sheet = 'check')}>Check the library</button>
+      <button type="button" class="cq-btn cq-btn--primary" disabled={!!matching()} onclick={() => (sheet = 'match')}>Match new music</button>
     </div>
   </div>
 
@@ -101,7 +102,7 @@
       {:else}
         <h2 class="cq-h2">Not checked yet</h2>
         <p class="cq-sub" style="margin: 0;">A check reads every file’s tags and covers, and changes nothing.</p>
-        <div class="cq-actions"><button type="button" class="cq-btn cq-btn--quiet" onclick={checkNow}>Check the library</button></div>
+        <div class="cq-actions"><button type="button" class="cq-btn cq-btn--quiet" onclick={() => (sheet = 'check')}>Check the library</button></div>
       {/if}
     </section>
 
@@ -127,7 +128,8 @@
   <div class="cq-grid">
     {#each lib.libraries as each (each.id)}
       {@const d = describeLibrary(each)}
-      <div class="cq-tile">
+      <!-- Each library tile opens its settings; every tile in a group acts the same. -->
+      <button type="button" class="cq-tile" onclick={() => go('settings')} aria-label={'Settings of ' + each.name}>
         <span class="cq-li__title">{each.name}</span>
         <span class="cq-path cq-quiet">{each.folder}{each.copy_to ? ' → ' + each.copy_to : ''}</span>
         <span class="cq-tile__label">{d.mode[0].toUpperCase() + d.mode.slice(1)} · {each.player_names.join(', ')} · {each.counts.albums} albums</span>
@@ -136,11 +138,13 @@
         {:else}
           <span class="cq-chip" style="align-self: flex-start;">not checked yet</span>
         {/if}
-      </div>
+      </button>
     {/each}
-    <button type="button" class="cq-tile" data-unwired="ph-first-release" style="border-style: dashed; align-items: flex-start; justify-content: center;" onclick={() => go('settings')}>
-      <span class="cq-li__title">Add a library</span>
-      <span class="cq-hint">A folder, a mode and the players that read it.</span>
-    </button>
   </div>
 </div>
+
+{#if sheet === 'match' && library}
+  <MatchSheet library={library.id} close={() => (sheet = '')} />
+{:else if sheet === 'check'}
+  <CheckSheet go={checkNow} close={() => (sheet = '')} />
+{/if}
