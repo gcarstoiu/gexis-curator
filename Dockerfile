@@ -2,9 +2,11 @@
 # One image (docs/ARCHITECTURE.md, section 5). Base images are pinned by
 # digest and upgraded on purpose. Checked on 15 December 2026:
 # python:3.14-slim (Debian 13) and node:24-slim, both last updated in December 2026.
+# They are pulled from Google's mirror of Docker Hub (mirror.gcr.io), which serves the
+# same digests: Docker Hub refused GitHub's runners on 16 December 2026 (HTTP 429).
 
 # 1. The screens, built with Node; Node does not reach the final image.
-FROM node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS screens
+FROM mirror.gcr.io/library/node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS screens
 WORKDIR /ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -12,7 +14,7 @@ COPY ui/ ./
 RUN npm run check && npm run build
 
 # 2. The service.
-FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
+FROM mirror.gcr.io/library/python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \

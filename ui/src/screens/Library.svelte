@@ -14,8 +14,9 @@
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
   import { lib, current, latestCheck, checkLibrary, when } from '../lib/library.svelte.js';
-  import { match } from '../lib/matching.svelte.js';
-  import { albums, loadAlbums, loadAlbum, searchTracks, coverUrl, status } from '../lib/albums.svelte.js';
+  import { match, region } from '../lib/matching.svelte.js';
+  import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, status } from '../lib/albums.svelte.js';
+  import { releaseFacts } from '../lib/tags.js';
 
   /** @typedef {import('../lib/albums.svelte.js').Album} Album */
 
@@ -170,9 +171,18 @@
 
   // The album open.
   const album = $derived(sel === null ? null : (albums.list.find((a) => a.folder === sel) ?? null));
+  // Its release, read from the files when it opens (Phase 14, decision 0042).
+  let release = $state(/** @type {{ folder: string, facts: string[][], release: string } | null} */ (null));
   $effect(() => {
     const a = album;
-    if (a) untrack(() => loadAlbum(a.folder));
+    void a?.state;
+    if (!a) return;
+    untrack(() => {
+      loadAlbum(a.folder);
+      loadTags(a.folder).then((files) => {
+        if (files && sel === a.folder) release = { folder: a.folder, ...releaseFacts(files, region) };
+      });
+    });
   });
   const detail = $derived(album ? (albums.details[album.folder] ?? null) : null);
   const said = $derived(album ? status(album) : null);
@@ -411,6 +421,17 @@
               {#if !url && !['working', 'editing', 'applying'].includes(album.state ?? '')}
                 <button type="button" class="cq-btn cq-btn--quiet" onclick={() => album && (editing = { folder: album.folder, browse: true })}>Add a cover</button>
               {/if}
+            </div>
+          {/if}
+          {#if release && release.folder === album.folder && (release.facts.length || release.release)}
+            <div class="lb-release">
+              <span class="gx-label">Release</span>
+              {#if release.facts.length}
+                <dl class="cq-facts">
+                  {#each release.facts as [label, value] (label)}<dt>{label}</dt><dd>{value}</dd>{/each}
+                </dl>
+              {/if}
+              {#if release.release}<a href={'https://musicbrainz.org/release/' + release.release} target="_blank" rel="noopener noreferrer">Open the release on MusicBrainz ↗</a>{/if}
             </div>
           {/if}
           <div class="cq-stack" style="gap: 4px;">
