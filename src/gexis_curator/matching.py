@@ -276,7 +276,8 @@ def describe(match: Any, recordings: Mapping[str, list[str]]) -> dict[str, Any]:
         if _name(item) in recordings and recordings[_name(item)]
     ]
     return {
-        "release": info.album_id,
+        # Always text: Discogs' release IDs are numbers in beets.
+        "release": str(info.album_id),
         # Where it comes from: fingerprints name MusicBrainz recordings, so they can
         # confirm only a MusicBrainz release.
         "source": source,

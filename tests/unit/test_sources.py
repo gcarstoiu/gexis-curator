@@ -141,6 +141,12 @@ def test_fingerprints_keep_a_discogs_release_from_being_sure(
     assert result["candidates"][0]["acoustid"] == {"files": 1, "agree": 0}
 
 
+def test_a_release_id_is_always_text(tmp_path: Path) -> None:
+    found = album_match(tmp_path, "Discogs", "123", 0.1)
+    found.info.album_id = 123  # as beets' Discogs source keeps it
+    assert matching.describe(found, {})["release"] == "123"
+
+
 def test_a_pick_asks_every_source(
     tmp_path: Path, asked: tuple[list[list[str]], dict[str, list[Any]]]
 ) -> None:
