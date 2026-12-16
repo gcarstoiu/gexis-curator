@@ -42,6 +42,7 @@ from .matching import FIELDS, NAMING, path_for
 from .outside import USER_AGENT
 from .plugins import PluginService
 from .settings import Settings
+from .sources import used
 
 # The distance below which a match is chosen without asking: a setting (decision 0041),
 # 0.04 by default (0007, beets' strong match), at most 0.25, where beets' medium
@@ -402,6 +403,7 @@ class MatchService:
         # Names follow the library the files are written to ([0023]), and so do players.
         landing = self.libraries.landing(library)
         forms, v23 = self.forms(library)
+        cover_keys = {name: self.keys.keys.get(name) for name in ("fanart", "theaudiodb")}
         return {
             # Files that can't be read and are left as they are (Phase 12): not matched.
             "skip": sorted(self.libraries.ignored(library["id"]).get(folder, set())),
@@ -410,8 +412,15 @@ class MatchService:
             "user_agent": USER_AGENT,
             "template": landing.get("template") or TEMPLATE,
             "threshold": self.threshold(),
-            # Switched off, the Cover Art Archive isn't asked: files keep their covers.
-            "covers": not every_file and self.plugins.is_on("caa"),
+            # A cover is looked for only when the files don't all carry one: from the order
+            # of sources (Phase 15, 0044); the Cover Art Archive only while its plugin is on.
+            "covers": not every_file,
+            "cover_order": [
+                s
+                for s in used(self.settings, "cover", {k: bool(v) for k, v in cover_keys.items()})
+                if s != "caa" or self.plugins.is_on("caa")
+            ],
+            "keys": cover_keys,
             "acoustid": {"app": self.keys.app_key, "user": user_key}
             if "acoustid" in on and user_key and self.keys.app_key
             else None,
@@ -476,7 +485,6 @@ class MatchService:
         those albums, matched again."""
         reasons = self.reasons(library) if folders is None else self.chosen(library, folders)
         why = {r: sum(1 for v in reasons.values() if v == r) for r in REASONS}
-        on = {p.id: p for p in self.plugins.scan()[0] if self.plugins.on(p)}
         params = self.params(library, "")
         sources = ["MusicBrainz", *(s["name"] for s in params["sources"])]
         # The pace: the library's last match, else Finding 007's measured pace against
@@ -517,7 +525,7 @@ class MatchService:
             "sources": sources,
             "mirror": params["musicbrainz"] is not None,
             "acoustid": params["acoustid"] is not None,
-            "covers": "caa" in on,
+            "covers": bool(params["cover_order"]),
             "seconds": round(each * len(reasons)) if each is not None else None,
             "basis": basis,
             # Whether its sure matches are applied when it ends, not left in the preview.
