@@ -344,5 +344,5 @@ def test_several_artists_take_the_library_s_form(
     ],
 )
 def test_what_a_naming_template_may_use(template: str, fault: str | None) -> None:
-    """ph-first-release: folders take album fields only, and the file name needs %track% or %title%."""
+    """ph-first-release: folders take album fields only; the file name needs %track% or %title%."""
     assert matching.template_fault(template) == fault
