@@ -147,7 +147,7 @@ The audio stays out of Git; the list, the answers and a download script go in. T
 
 Nothing is written to files in this phase.
 
-**Merged on 15 December 2026** (pull request #19). Complete once the accuracy run on the sample (criterion 5) lands; MusicBrainz was shedding load that day.
+**Merged on 15 December 2026** (pull request #19). **Complete on 16 December 2026:** criterion 5 from the sample matched against George's MusicBrainz mirror ([Finding 008](findings/008-sample-on-a-mirror.md)): all 53 albums chosen without asking were right, as all 54 were in Finding 004, with one album fewer chosen. AcoustID was off for want of a user key.
 
 **Acceptance (draft)**
 
@@ -194,7 +194,7 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-scale` · **Covers:** M11, M12, M13
 
-**Merged on 15 December 2026** (pull request #23), under [0029](decisions/0029-claude-merges-and-carries-on.md). Criterion 1: 100,000 generated tracks matched against a stand-in for MusicBrainz, paused, restarted and followed per service ([Finding 007](findings/007-library-scale.md)). Criterion 2: a later match takes only new, failed, skipped and changed albums. Criterion 3: each match job's report counts what that run did. Criterion 4: the estimate for 100,000 tracks follows from Phase 0's measurements on the sample; the sample timed again with this phase's counts per service follows in its own pull request, once MusicBrainz lets the run finish.
+**Merged on 15 December 2026** (pull request #23), under [0029](decisions/0029-claude-merges-and-carries-on.md). Criterion 1: 100,000 generated tracks matched against a stand-in for MusicBrainz, paused, restarted and followed per service ([Finding 007](findings/007-library-scale.md)). Criterion 2: a later match takes only new, failed, skipped and changed albums. Criterion 3: each match job's report counts what that run did. Criterion 4: the estimate for 100,000 tracks follows from Phase 0's measurements on the sample. **Complete on 16 December 2026:** the sample timed again with this phase's counts per service, against George's MusicBrainz mirror since the public one kept refusing ([Finding 008](findings/008-sample-on-a-mirror.md)): 2.9 seconds an album, about 10 hours for 100,000 tracks.
 
 **Acceptance (draft)**
 
@@ -238,7 +238,7 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-mirror` · **Covers:** S10 ([0032](decisions/0032-local-musicbrainz-mirror-now.md))
 
-**Started on 16 December 2026**, the day George moved S10 into the first release.
+**Started on 16 December 2026**, the day George moved S10 into the first release. **Complete the same day:** criterion 1 in Settings → Services and keys (the sheet checks a lookup and a search before saving), criterion 2 by the limiter giving a mirror no gap, and criterion 3 in [Finding 008](findings/008-sample-on-a-mirror.md): the test sample against George's mirror, 2.9 seconds an album, every album chosen without asking right.
 
 **Acceptance (draft)**
 

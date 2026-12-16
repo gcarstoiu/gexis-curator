@@ -11,3 +11,4 @@ What a measurement or a code reading returned, with its scope and method, apart 
 | [005](005-what-players-read.md) | 2026-12-15 | `ph-design` | What Lyrion, Jellyfin and Plex read from tags |
 | [006](006-players-checked.md) | 2026-12-15 | `ph-player-profiles` | What Lyrion, Jellyfin and Plex show, checked on running players |
 | [007](007-library-scale.md) | 2026-12-15 | `ph-scale` | The curator at 100,000 tracks |
+| [008](008-sample-on-a-mirror.md) | 2026-12-16 | `ph-mirror` | The test sample matched against a local MusicBrainz mirror |

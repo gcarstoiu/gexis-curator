@@ -61,7 +61,7 @@ This is more than the 18.3 hours that decision 0008 gave as an upper bound for M
 
 ## Not checked yet
 
-- The sample against MusicBrainz with this phase's counts per service: started on 15 December 2026, while MusicBrainz was refusing most requests (the curator's gap stood at 30 seconds); its result goes in its own pull request.
+- The sample against the public MusicBrainz with this phase's counts per service: started on 15 December 2026, while MusicBrainz was refusing most requests (the curator's gap stood at 30 seconds), and not finished. The sample was timed against a local mirror instead on 16 December 2026 ([Finding 008](008-sample-on-a-mirror.md)).
 - AcoustID and the Cover Art Archive at this scale: the stand-in serves only MusicBrainz.
 - Libraries on network storage, where reading 100,000 files may be slower than on R2D2's local disk.
 
