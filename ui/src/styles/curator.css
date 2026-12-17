@@ -602,7 +602,8 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
   .ed-trk--more .ed-disc, .ed-trk--more .ed-art { grid-column: 2 / 3; }
   .ed-trk--more .ed-alltags { grid-column: 3; grid-row: 1; }
   .ed-trk--more .ed-file { grid-column: 1 / -1; }
-  .ed-sound { grid-column: 1 / -1; grid-template-columns: 5.5em 5.5em minmax(0, 1fr); }
+  .ed-sound { grid-column: 1 / -1; grid-template-columns: 5.5em 5.5em minmax(0, 1fr); order: 5; }
+  .ed-trk--more .ed-file { order: 6; }
   .ed-sound .ed-moods { grid-column: 1 / -1; grid-row: 2; }
   .ed-keys { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .ed-trkopen { padding: 12px; }

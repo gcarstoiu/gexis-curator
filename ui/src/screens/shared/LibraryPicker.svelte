@@ -30,7 +30,7 @@
         {@const d = describeLibrary(each)}
         <button type="button" role="radio" aria-checked={on ? 'true' : 'false'} class="cq-choice {on ? 'is-on' : ''}" onclick={() => pick(each.id)}
           ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"
-            ><strong>{each.name}</strong><span class="cq-hint">{each.folder}{each.copy_to ? ' → ' + each.copy_to : ''} · {each.counts.albums} albums · {d.mode}</span></span
+            ><strong>{each.name}</strong><span class="cq-hint">{each.folder}{each.copy_to ? ' → ' + each.copy_to : ''} · {each.counts.albums} {each.counts.albums === 1 ? 'album' : 'albums'} · {d.mode}</span></span
           ></button
         >
       {/each}

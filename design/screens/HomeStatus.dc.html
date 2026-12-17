@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home · three options (rc.9 findings)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* Home, three options for George's rc.9 findings (17 December 2026): the state of things now, the library's facts, jobs running, to-dos and a health report that tells the truth; no history. Mock data only. */
+.hs-optbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 32px; border-bottom: 1px dashed var(--line-strong); background: rgba(8, 12, 16, 0.55); }
+.hs-optbar strong { font-size: 15px; }
+.hs-optbar .cq-seg { margin-left: auto; }
+.hs-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; color: var(--ink-muted); font-size: 15px; }
+.hs-facts span + span::before { content: "·"; margin-right: 14px; color: var(--ink-quiet); }
+.hs-label { margin: 0; font: 600 12px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); }
+.hs-num { font-family: var(--font-mono); font-weight: 700; font-size: 22px; line-height: 1; color: var(--ink); min-width: 2.4ch; text-align: right; }
+.hs-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--ink-quiet); }
+.hs-dot.is-ok { background: var(--accent-lms); }
+.hs-dot.is-warn { background: var(--accent-warn); }
+.hs-dot.is-run { background: var(--accent-lms); box-shadow: 0 0 0 4px rgba(126, 214, 188, .18); }
+.hs-dot.is-wait { background: transparent; box-shadow: inset 0 0 0 2px var(--ink-quiet); }
+
+/* Jobs */
+.hs-job { display: flex; flex-direction: column; gap: 8px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.hs-job:first-child { padding-top: 2px; }
+.hs-job:last-child { border-bottom: 0; padding-bottom: 0; }
+.hs-jobtop { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; justify-content: space-between; }
+.hs-jobtop strong { font-size: 16px; color: var(--ink); }
+.hs-jobline { font: 600 13px var(--font-mono); color: var(--ink-body); }
+.hs-jobnow { font-size: 14px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.hs-wait { display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--ink-muted); }
+.hs-watch { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--fill); font-size: 14px; color: var(--ink-body); }
+.hs-watch .cq-path { color: var(--ink); }
+
+/* To-dos */
+.hs-todo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 12px 2px; border-bottom: 1px solid var(--line); }
+.hs-todo:last-child { border-bottom: 0; }
+.hs-todo__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hs-todo__title { font-weight: 600; overflow-wrap: anywhere; }
+.hs-todo__meta { font-size: 14px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.hs-new { font: 700 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--bg-base); background: var(--accent-lms); border-radius: 6px; padding: 2px 6px; margin-left: 8px; vertical-align: 2px; }
+
+/* Health */
+.hs-check { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 4px 12px; align-items: center; width: 100%; min-height: 48px; padding: 8px 2px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.hs-check:disabled { cursor: default; }
+.hs-check__title { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.hs-check__n { font: 600 14px var(--font-mono); color: var(--ink-body); }
+.hs-check__n.is-ok { color: var(--ink-quiet); font-weight: 400; }
+.hs-chev { width: 8px; height: 8px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); margin: 0 6px 4px; }
+.hs-check.is-open .hs-chev { transform: rotate(225deg); margin-bottom: -4px; }
+.hs-check__none { width: 20px; }
+.hs-checkbody { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 14px 22px; border-bottom: 1px solid var(--line); }
+.hs-checkbody p { margin: 0; font-size: 14px; color: var(--ink-body); }
+.hs-checkalb { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 10px; background: var(--fill); }
+.hs-checkalb strong { font-size: 14px; }
+.hs-checkalb span { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.hs-ring { display: flex; gap: 16px; align-items: center; }
+.hs-ring svg { flex: none; }
+.hs-ring b { font: 700 28px var(--font-mono); color: var(--ink); }
+
+/* Library facts */
+.hs-factgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.hs-fact { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); min-width: 0; }
+.hs-fact h3 { margin: 0; font-size: 16px; color: var(--ink); }
+.hs-fact__note { margin: -6px 0 0; font-size: 13px; color: var(--ink-quiet); }
+.hs-bars { display: flex; flex-direction: column; gap: 2px; }
+.hs-barrow { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr) 5.2em; gap: 10px; align-items: center; min-height: 32px; padding: 0 4px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-body); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.hs-barrow:hover { background: var(--fill-raised); }
+.hs-barrow > span:first-child { overflow-wrap: anywhere; }
+.hs-track { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.hs-track i { display: block; height: 100%; border-radius: 4px; background: var(--accent-lms); }
+.hs-barrow b { font: 600 13px var(--font-mono); color: var(--ink-body); text-align: right; }
+.hs-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; align-items: end; height: 120px; }
+.hs-col { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: 6px; }
+.hs-col:hover { background: var(--fill-raised); }
+.hs-col i { display: block; width: 100%; border-radius: 4px 4px 0 0; background: var(--accent-lms); }
+.hs-colaxis { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin-top: -6px; }
+.hs-colaxis span { font: 600 11px var(--font-mono); color: var(--ink-quiet); text-align: center; overflow-wrap: anywhere; }
+.hs-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.hs-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.hs-chip:hover { background: var(--fill-raised); }
+.hs-chip b { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+.hs-split { display: flex; gap: 14px; flex-wrap: wrap; font-size: 14px; color: var(--ink-muted); }
+.hs-split b { font-family: var(--font-mono); color: var(--ink); }
+.hs-picked { position: sticky; bottom: 12px; align-self: center; display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-radius: var(--r-pill); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); font-size: 14px; color: var(--ink); max-width: 100%; }
+.hs-picked span { color: var(--ink-muted); overflow-wrap: anywhere; }
+
+/* A: status board */
+.hs-acols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+/* B: needs you first */
+.hs-strip { display: flex; flex-wrap: wrap; gap: 10px; }
+.hs-pill { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font-size: 15px; }
+.hs-pill b { font-family: var(--font-mono); }
+.hs-task { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 14px; align-items: start; padding: 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.hs-task .hs-dot { margin-top: 7px; }
+.hs-task__acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.hs-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.hs-tab { min-height: 40px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 15px; cursor: pointer; }
+.hs-tab.is-on { background: var(--fill-raised); color: var(--ink); box-shadow: var(--ring-ink); font-weight: 700; }
+.hs-bgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.hs-hero { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.hs-hero .cq-tile__num { font-size: 26px; }
+/* C: library first, status rail */
+.hs-ccols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.hs-rail { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 16px; }
+.hs-rail .cq-card { gap: 10px; }
+.hs-mini { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.hs-mini:last-child { border-bottom: 0; }
+.hs-mini strong { font-size: 14px; }
+.hs-mini .cq-bar { grid-column: 1 / -1; height: 6px; }
+.hs-mini small { grid-column: 1 / -1; font-size: 13px; color: var(--ink-quiet); }
+.hs-cgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+
+@media (max-width: 1100px) {
+  .hs-factgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hs-hero { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hs-ccols { grid-template-columns: minmax(0, 1fr); }
+  .hs-rail { position: static; order: -1; }
+}
+@media (max-width: 760px) {
+  .hs-acols, .hs-bgrid, .hs-cgrid, .hs-factgrid { grid-template-columns: minmax(0, 1fr); }
+  .hs-optbar { padding: 10px 16px; }
+  .hs-optbar .cq-seg { margin-left: 0; }
+  .hs-hero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hs-task { grid-template-columns: auto minmax(0, 1fr); }
+  .hs-task__acts { grid-column: 1 / -1; justify-content: flex-start; }
+  .hs-todo { grid-template-columns: auto minmax(0, 1fr); }
+  .hs-todo .cq-btn { grid-column: 2; justify-self: start; }
+  .hs-head-acts { width: 100%; }
+  .hs-head-acts .cq-btn { flex: 1 1 auto; }
+}
+</style>
+</helmet>
+
+<div class="cq-app" style="min-height: 100vh;">
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand" style="padding: 0 12px;">gexis <span>curator</span></div>
+      <nav class="cq-navlist">
+        <sc-for list="{{ nav }}" as="n" hint-placeholder-count="7">
+          <button type="button" class="cq-navitem {{ n.cls }}">{{ n.label }}<sc-if value="{{ n.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ n.count }}</span></sc-if></button>
+        </sc-for>
+      </nav>
+      <div class="cq-sidefoot">
+        <span class="gx-label">Library</span>
+        <strong style="color: var(--ink); font-size: 16px;">Music</strong>
+        <span>1,284 albums · cleaned in place · Lyrion, Plex</span>
+      </div>
+    </aside>
+
+    <div style="min-width: 0; display: flex; flex-direction: column;">
+      <header class="cq-mtop">
+        <div class="cq-brand">gexis <span>curator</span></div>
+        <span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">Home</span>
+        <button type="button" class="cq-btn cq-btn--quiet">Menu</button>
+      </header>
+
+      <div class="hs-optbar" aria-label="Mock-up">
+        <span class="cq-mockbar__label">Mock-up · Home {{ letter }}</span>
+        <strong>{{ optName }}</strong>
+        <span class="cq-hint">{{ optWhat }}</span>
+        <div class="cq-seg" role="group" aria-label="Option">
+          <sc-for list="{{ opts }}" as="o" hint-placeholder-count="3">
+            <button type="button" class="{{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+          </sc-for>
+        </div>
+      </div>
+
+      <div class="cq-page" style="flex: 1 1 auto;">
+        <div class="cq-pagehead">
+          <div style="min-width: 0;">
+            <span class="gx-label">Library</span>
+            <h1 class="cq-h1">Music</h1>
+            <p class="hs-facts"><span>1,284 albums</span><span>15,902 tracks</span><span>1,064 hours</span><span>612 GB</span><span>cleaned in place</span><span>read by Lyrion and Plex</span></p>
+            <p class="cq-hint" style="margin-top: 4px;">Checked today at 09:12 · the check writes nothing</p>
+          </div>
+          <div class="cq-row hs-head-acts">
+            <button type="button" class="cq-btn cq-btn--quiet">Check again</button>
+            <button type="button" class="cq-btn cq-btn--primary">Match 3 new albums</button>
+          </div>
+        </div>
+
+        <!-- ───────── A · status board ───────── -->
+        <sc-if value="{{ isA }}" hint-placeholder-val="{{ true }}">
+          <section class="cq-card" aria-label="Running now" style="gap: 10px;">
+            <div class="cq-row" style="justify-content: space-between;"><x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="2">Running now</x-import><button type="button" class="cq-btn cq-btn--ghost">Jobs</button></div>
+            <div>
+              <sc-for list="{{ jobs }}" as="j" hint-placeholder-count="2">
+                <div class="hs-job">
+                  <div class="hs-jobtop"><strong>{{ j.title }}</strong><span class="hs-jobline">{{ j.line }}</span></div>
+                  <div class="cq-bar" aria-hidden="true"><span style="width: {{ j.pct }};"></span></div>
+                  <span class="hs-jobnow">{{ j.now }}</span>
+                </div>
+              </sc-for>
+            </div>
+            <sc-for list="{{ queued }}" as="q" hint-placeholder-count="1">
+              <div class="hs-wait"><span class="hs-dot is-wait"></span><span><b style="color: var(--ink);">{{ q.title }}</b> · {{ q.why }}</span></div>
+            </sc-for>
+            <div class="hs-watch"><span class="hs-dot is-run"></span><span>Watching <span class="cq-path">/incoming</span> · 3 albums came in today · looked 2 minutes ago</span></div>
+          </section>
+
+          <div class="hs-acols">
+            <section class="cq-card" aria-label="To do" style="gap: 4px;">
+              <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="5">To do</x-import>
+              <sc-for list="{{ todos }}" as="t" hint-placeholder-count="5">
+                <div class="hs-todo">
+                  <span class="hs-num">{{ t.n }}</span>
+                  <div class="hs-todo__main"><span class="hs-todo__title">{{ t.title }}<sc-if value="{{ t.isNew }}" hint-placeholder-val="{{ false }}"><span class="hs-new">new</span></sc-if></span><span class="hs-todo__meta">{{ t.meta }}</span></div>
+                  <button type="button" class="cq-btn {{ t.btn }}">{{ t.action }}</button>
+                </div>
+              </sc-for>
+            </section>
+            <section class="cq-card" aria-label="Health" style="gap: 4px;">
+              <div class="cq-row" style="justify-content: space-between;"><x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Health</x-import><span class="cq-hint">{{ cleanLine }}</span></div>
+              <sc-for list="{{ checks }}" as="c" hint-placeholder-count="8">
+                <div>
+                  <button type="button" class="hs-check {{ c.cls }}" aria-expanded="{{ c.aria }}" onClick="{{ c.toggle }}">
+                    <span class="hs-dot {{ c.dot }}"></span><span class="hs-check__title">{{ c.title }}</span><span class="hs-check__n {{ c.ncls }}">{{ c.nText }}</span>
+                    <sc-if value="{{ c.hasMore }}" hint-placeholder-val="{{ true }}"><span class="hs-chev" aria-hidden="true"></span></sc-if>
+                    <sc-if value="{{ c.ok }}" hint-placeholder-val="{{ false }}"><span class="hs-check__none"></span></sc-if>
+                  </button>
+                  <sc-if value="{{ c.open }}" hint-placeholder-val="{{ false }}">
+                    <div class="hs-checkbody">
+                      <p>{{ c.about }}</p>
+                      <sc-for list="{{ c.albums }}" as="a" hint-placeholder-count="2">
+                        <div class="hs-checkalb"><strong>{{ a.name }}</strong><span>{{ a.why }}</span></div>
+                      </sc-for>
+                      <div class="cq-row" style="gap: 8px;"><button type="button" class="cq-btn cq-btn--quiet">{{ c.action }}</button><button type="button" class="cq-btn cq-btn--ghost">Show in the Library</button></div>
+                    </div>
+                  </sc-if>
+                </div>
+              </sc-for>
+            </section>
+          </div>
+
+          <section class="cq-stack" style="gap: 12px;" aria-label="Your library">
+            <div class="cq-row" style="justify-content: space-between;"><x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Your library</x-import><span class="cq-hint">Tap a bar to see those albums in the Library.</span></div>
+            <div class="hs-factgrid">
+              <sc-for list="{{ cards }}" as="k" hint-placeholder-count="9">
+                <div class="hs-fact">
+                  <h3>{{ k.title }}</h3>
+                  <p class="hs-fact__note">{{ k.note }}</p>
+                  <sc-if value="{{ k.isBars }}" hint-placeholder-val="{{ true }}">
+                    <div class="hs-bars">
+                      <sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="4">
+                        <button type="button" class="hs-barrow" title="{{ r.tip }}" onClick="{{ r.pick }}"><span>{{ r.label }}</span><span class="hs-track"><i style="width: {{ r.pct }};"></i></span><b>{{ r.value }}</b></button>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ k.isCols }}" hint-placeholder-val="{{ false }}">
+                    <div class="hs-cols">
+                      <sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="7">
+                        <button type="button" class="hs-col" title="{{ r.tip }}" aria-label="{{ r.tip }}" onClick="{{ r.pick }}"><i style="height: {{ r.pct }};"></i></button>
+                      </sc-for>
+                    </div>
+                    <div class="hs-colaxis"><sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="7"><span>{{ r.label }}</span></sc-for></div>
+                  </sc-if>
+                  <sc-if value="{{ k.isChips }}" hint-placeholder-val="{{ false }}">
+                    <div class="hs-chips">
+                      <sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="7">
+                        <button type="button" class="hs-chip" title="{{ r.tip }}" onClick="{{ r.pick }}">{{ r.label }} <b>{{ r.value }}</b></button>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ k.hasSplit }}" hint-placeholder-val="{{ false }}"><div class="hs-split">{{ k.split }}</div></sc-if>
+                </div>
+              </sc-for>
+            </div>
+          </section>
+        </sc-if>
+
+        <!-- ───────── B · needs you first ───────── -->
+        <sc-if value="{{ isB }}" hint-placeholder-val="{{ false }}">
+          <div class="hs-strip" aria-label="Now">
+            <span class="hs-pill"><span class="hs-dot is-run"></span><b>2</b> jobs running</span>
+            <span class="hs-pill"><span class="hs-dot is-warn"></span><b>{{ needN }}</b> things need you</span>
+            <span class="hs-pill"><span class="hs-dot is-ok"></span>Health · {{ cleanLine }}</span>
+          </div>
+
+          <section class="cq-stack" style="gap: 12px;" aria-label="Needs you">
+            <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="{{ needN }}">Needs you</x-import>
+            <sc-for list="{{ tasks }}" as="t" hint-placeholder-count="7">
+              <article class="hs-task">
+                <span class="hs-dot {{ t.dot }}"></span>
+                <div class="cq-stack" style="gap: 4px; min-width: 0;">
+                  <span class="hs-todo__title">{{ t.title }}<sc-if value="{{ t.isNew }}" hint-placeholder-val="{{ false }}"><span class="hs-new">new</span></sc-if></span>
+                  <span class="hs-todo__meta">{{ t.meta }}</span>
+                  <sc-if value="{{ t.isHealth }}" hint-placeholder-val="{{ false }}"><span class="cq-hint" style="font-size: 13px;">From the health report · {{ t.check }}</span></sc-if>
+                </div>
+                <div class="hs-task__acts"><button type="button" class="cq-btn {{ t.btn }}">{{ t.action }}</button></div>
+              </article>
+            </sc-for>
+          </section>
+
+          <section class="cq-card" aria-label="Running now" style="gap: 10px;">
+            <div class="cq-row" style="justify-content: space-between;"><x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="2">Running now</x-import><button type="button" class="cq-btn cq-btn--ghost">Jobs</button></div>
+            <div>
+              <sc-for list="{{ jobs }}" as="j" hint-placeholder-count="2">
+                <div class="hs-job">
+                  <div class="hs-jobtop"><strong>{{ j.title }}</strong><span class="hs-jobline">{{ j.line }}</span></div>
+                  <div class="cq-bar" aria-hidden="true"><span style="width: {{ j.pct }};"></span></div>
+                </div>
+              </sc-for>
+            </div>
+            <div class="hs-watch"><span class="hs-dot is-run"></span><span>Watching <span class="cq-path">/incoming</span> · looked 2 minutes ago</span></div>
+          </section>
+
+          <section class="cq-stack" style="gap: 14px;" aria-label="Your library">
+            <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Your library</x-import>
+            <div class="hs-hero">
+              <sc-for list="{{ hero }}" as="h" hint-placeholder-count="6">
+                <div class="cq-tile"><span class="cq-tile__num">{{ h.num }}</span><span class="cq-tile__label">{{ h.label }}</span></div>
+              </sc-for>
+            </div>
+            <div class="hs-tabs" role="tablist" aria-label="Facts">
+              <sc-for list="{{ tabs }}" as="b" hint-placeholder-count="5">
+                <button type="button" role="tab" aria-selected="{{ b.on }}" class="hs-tab {{ b.cls }}" onClick="{{ b.pick }}">{{ b.label }}</button>
+              </sc-for>
+            </div>
+            <div class="hs-bgrid">
+              <sc-for list="{{ tabCards }}" as="k" hint-placeholder-count="2">
+                <div class="hs-fact">
+                  <h3>{{ k.title }}</h3>
+                  <p class="hs-fact__note">{{ k.note }}</p>
+                  <sc-if value="{{ k.isBars }}" hint-placeholder-val="{{ true }}">
+                    <div class="hs-bars">
+                      <sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="4">
+                        <button type="button" class="hs-barrow" title="{{ r.tip }}" onClick="{{ r.pick }}"><span>{{ r.label }}</span><span class="hs-track"><i style="width: {{ r.pct }};"></i></span><b>{{ r.value }}</b></button>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ k.isCols }}" hint-placeholder-val="{{ false }}">
+                    <div class="hs-cols">
+                      <sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="7">
+                        <button type="button" class="hs-col" title="{{ r.tip }}" aria-label="{{ r.tip }}" onClick="{{ r.pick }}"><i style="height: {{ r.pct }};"></i></button>
+                      </sc-for>
+                    </div>
+                    <div class="hs-colaxis"><sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="7"><span>{{ r.label }}</span></sc-for></div>
+                  </sc-if>
+                  <sc-if value="{{ k.isChips }}" hint-placeholder-val="{{ false }}">
+                    <div class="hs-chips">
+                      <sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="7">
+                        <button type="button" class="hs-chip" title="{{ r.tip }}" onClick="{{ r.pick }}">{{ r.label }} <b>{{ r.value }}</b></button>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ k.hasSplit }}" hint-placeholder-val="{{ false }}"><div class="hs-split">{{ k.split }}</div></sc-if>
+                </div>
+              </sc-for>
+            </div>
+          </section>
+          <button type="button" class="cq-btn cq-btn--ghost" style="align-self: flex-start;">The full health report · all 8 checks</button>
+        </sc-if>
+
+        <!-- ───────── C · library first, status rail ───────── -->
+        <sc-if value="{{ isC }}" hint-placeholder-val="{{ false }}">
+          <div class="hs-ccols">
+            <div class="cq-stack" style="gap: 16px; min-width: 0;">
+              <div class="hs-hero">
+                <sc-for list="{{ hero }}" as="h" hint-placeholder-count="6">
+                  <div class="cq-tile"><span class="cq-tile__num">{{ h.num }}</span><span class="cq-tile__label">{{ h.label }}</span></div>
+                </sc-for>
+              </div>
+              <span class="cq-hint">Tap a bar or a mood to see those albums in the Library.</span>
+              <div class="hs-cgrid">
+                <sc-for list="{{ cards }}" as="k" hint-placeholder-count="9">
+                  <div class="hs-fact">
+                    <h3>{{ k.title }}</h3>
+                    <p class="hs-fact__note">{{ k.note }}</p>
+                    <sc-if value="{{ k.isBars }}" hint-placeholder-val="{{ true }}">
+                      <div class="hs-bars">
+                        <sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="4">
+                          <button type="button" class="hs-barrow" title="{{ r.tip }}" onClick="{{ r.pick }}"><span>{{ r.label }}</span><span class="hs-track"><i style="width: {{ r.pct }};"></i></span><b>{{ r.value }}</b></button>
+                        </sc-for>
+                      </div>
+                    </sc-if>
+                    <sc-if value="{{ k.isCols }}" hint-placeholder-val="{{ false }}">
+                      <div class="hs-cols">
+                        <sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="7">
+                          <button type="button" class="hs-col" title="{{ r.tip }}" aria-label="{{ r.tip }}" onClick="{{ r.pick }}"><i style="height: {{ r.pct }};"></i></button>
+                        </sc-for>
+                      </div>
+                      <div class="hs-colaxis"><sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="7"><span>{{ r.label }}</span></sc-for></div>
+                    </sc-if>
+                    <sc-if value="{{ k.isChips }}" hint-placeholder-val="{{ false }}">
+                      <div class="hs-chips">
+                        <sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="7">
+                          <button type="button" class="hs-chip" title="{{ r.tip }}" onClick="{{ r.pick }}">{{ r.label }} <b>{{ r.value }}</b></button>
+                        </sc-for>
+                      </div>
+                    </sc-if>
+                    <sc-if value="{{ k.hasSplit }}" hint-placeholder-val="{{ false }}"><div class="hs-split">{{ k.split }}</div></sc-if>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+
+            <aside class="hs-rail" aria-label="Status">
+              <section class="cq-card">
+                <div class="cq-row" style="justify-content: space-between;"><x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="2">Now</x-import><button type="button" class="cq-btn cq-btn--ghost">Jobs</button></div>
+                <sc-for list="{{ jobs }}" as="j" hint-placeholder-count="2">
+                  <div class="hs-mini"><strong>{{ j.title }}</strong><span class="cq-mono cq-quiet" style="font-size: 13px;">{{ j.pctText }}</span><div class="cq-bar" aria-hidden="true"><span style="width: {{ j.pct }};"></span></div><small>{{ j.left }}</small></div>
+                </sc-for>
+                <div class="hs-wait"><span class="hs-dot is-run"></span><span>Watching <span class="cq-path">/incoming</span></span></div>
+              </section>
+              <section class="cq-card">
+                <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="5">To do</x-import>
+                <sc-for list="{{ todos }}" as="t" hint-placeholder-count="5">
+                  <button type="button" class="cq-li" style="width: 100%; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: left; padding: 10px 0; cursor: pointer;"><span class="hs-num" style="font-size: 18px;">{{ t.n }}</span><span class="cq-li__main"><span class="cq-li__title">{{ t.short }}</span></span></button>
+                </sc-for>
+              </section>
+              <section class="cq-card">
+                <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Health</x-import>
+                <div class="hs-ring">
+                  <svg width="72" height="72" viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="30" fill="none" stroke="var(--track)" stroke-width="8"/><circle cx="36" cy="36" r="30" fill="none" stroke="var(--accent-lms)" stroke-width="8" stroke-linecap="round" stroke-dasharray="185 189" transform="rotate(-90 36 36)"/></svg>
+                  <div class="cq-stack" style="gap: 2px;"><b>1,256</b><span class="cq-hint">of 1,284 albums pass every check</span></div>
+                </div>
+                <sc-for list="{{ checks }}" as="c" hint-placeholder-count="8">
+                  <div class="hs-mini" style="grid-template-columns: auto minmax(0, 1fr) auto;"><span class="hs-dot {{ c.dot }}"></span><span>{{ c.title }}</span><span class="hs-check__n {{ c.ncls }}">{{ c.nShort }}</span></div>
+                </sc-for>
+                <button type="button" class="cq-btn cq-btn--ghost">The full health report</button>
+              </section>
+            </aside>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ hasPicked }}" hint-placeholder-val="{{ false }}">
+          <div class="hs-picked" role="status"><b>Library</b><span>{{ picked }}</span><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ unpick }}">Close</button></div>
+        </sc-if>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2400}}'>
+// Mock data only: made-up names, albums and figures.
+const NAV = [['Home', 0], ['Library', 0], ['Review', 7], ['Preview', 56], ['Jobs', 2], ['Settings', 0], ['Plugins', 0]];
+const OPTS = {
+  a: ['Status board', 'What runs now on top, to-dos beside the health checks, then the library’s facts in cards. Everything on one screen, the densest of the three.'],
+  b: ['Needs you first', 'One list of what needs you, the health report’s problems among the to-dos; what runs now below it; the library’s facts one topic at a time.'],
+  c: ['The library first', 'The library’s profile fills the page; what runs, the to-dos and the health checks sit in a rail beside it (above it on a phone).']
+};
+const JOBS = [
+  ['Sound analysis', 312, 1284, 'albums', 'about 2 h 10 min left', 'Tempo, key and moods · 4 at a time · now: Quay Lights, Mooring, The Long Pier, Harbour Songs'],
+  ['Lyrics look-up', 81, 220, 'albums', 'about 6 min left', 'From LRCLIB · now: Lantern']
+];
+const QUEUED = [['Artist look-up', 'starts when the lyrics look-up ends · 40 artists']];
+// n, title, meta, action, short, primary, new
+const TODOS = [
+  [54, 'albums ready to write', 'Sure matches and your edits wait in the preview.', 'Open the preview', 'ready in the preview', true, false],
+  [6, 'albums wait for your choice', 'No candidate was sure enough to choose by itself.', 'Open Review', 'wait in Review', false, false],
+  [3, 'new albums came into /incoming', '2 matched and in the preview, 1 waits in Review. Once applied, they move into Music.', 'Show them', 'new in /incoming', false, true],
+  [12, 'artists’ pictures and biographies found', 'Waiting in the preview with their credits.', 'Open the preview', 'artists ready', false, false],
+  [418, 'albums carry tags no player uses', 'Left by other programs: rip logs, old IDs, tagging dates.', 'Clear old tags…', 'albums with old tags', false, true]
+];
+// id, title, albums, about, action, short, [example albums]
+const CHECKS = [
+  ['untagged', 'No tags at all', 0, '', '', []],
+  ['missing', 'Some tags missing', 3, 'Title, artist, album and track number, on every file.', 'Edit them', [['Harbour Songs', '2 of 11 tracks without an artist'], ['Early Tapes', 'no file has a track number']]],
+  ['inconsistent', 'Albums that disagree with themselves', 0, '', '', []],
+  ['tracks', 'Missing track numbers', 2, 'Track numbers that skip, or two files with the same number on one disc. An album numbered straight through its discs, as some programs do, counts as complete.', 'Edit them', [['Pier Sessions', 'tracks 5 and 6 missing: the files say 8 tracks, 6 are here'], ['Lantern', '2 files are both track 3']]],
+  ['split', 'Split across folders', 1, 'One album in more than one folder.', 'Put together…', [['The Long Pier', 'in The Long Pier and The Long Pier (CD2)']]],
+  ['unmatched', 'Not identified on MusicBrainz', 14, '11 of them are matched in the preview and will be identified once it is applied.', 'Match them', [['Mooring Remixed', 'waits in Review'], ['A Radio Session', 'no release found']]],
+  ['artwork', 'Without a front cover', 9, '4 of them have a cover waiting in the preview.', 'Look up covers…', [['Wet Pavement', 'no image in its folder or files']]],
+  ['unreadable', 'Files that can’t be read', 0, '', '', []]
+];
+const SHORT = { untagged: 'No tags', missing: 'Tags missing', inconsistent: 'Disagree', tracks: 'Track numbers', split: 'Split', unmatched: 'Not identified', artwork: 'No cover', unreadable: 'Unreadable' };
+// Facts: [id, title, note, kind, rows [label, value], split, condition]
+const CARDS = [
+  ['formats', 'Formats', 'Tracks by file type.', 'bars', [['FLAC', 12402], ['MP3', 2860], ['AAC', 480], ['Opus', 160]], '78% lossless', 'Format'],
+  ['rates', 'Sample rate', 'Tracks by sample rate.', 'bars', [['44.1 kHz', 11450], ['48 kHz', 1750], ['88.2 kHz', 320], ['96 kHz', 1910], ['192 kHz', 472]], '', 'Sample rate'],
+  ['depth', 'Bit depth and bit rate', 'Lossless tracks by depth; lossy ones by bit rate.', 'bars', [['16-bit', 8930], ['24-bit', 3472], ['320 kbps', 1920], ['256 kbps', 640], ['Under 256', 940]], '22% of tracks are 24-bit', 'Quality'],
+  ['tempo', 'Tempo', '9,860 tracks analysed so far. Median 121 BPM.', 'cols', [['<80', 620], ['80', 1710], ['100', 2640], ['120', 2980], ['140', 1240], ['160', 520], ['180+', 150]], '', 'Tempo'],
+  ['keys', 'Key', 'The eight most common, of 9,860 tracks.', 'bars', [['A minor', 880], ['C major', 820], ['G major', 790], ['E minor', 760], ['D major', 700], ['F major', 610], ['D minor', 540], ['B♭ major', 470]], 'Major 58% · minor 42%', 'Key'],
+  ['moods', 'Moods', 'Tracks with each mood; a track can have several.', 'chips', [['Relaxed', 3410], ['Acoustic', 2950], ['Electronic', 2600], ['Happy', 2180], ['Sad', 1940], ['Party', 1120], ['Aggressive', 860]], '', 'Mood'],
+  ['lyrics', 'Lyrics', 'Tracks by the lyrics they carry.', 'bars', [['Synced', 6540], ['Plain only', 1910], ['None', 7452]], '', 'Lyrics'],
+  ['art', 'Covers and pictures', 'Albums with a front cover; artists with a picture.', 'bars', [['Album covers', 1275, 1284], ['Artist pictures', 310, 352]], '', 'Covers'],
+  ['years', 'Years', 'Albums by the decade they first came out.', 'cols', [['60s', 40], ['70s', 120], ['80s', 160], ['90s', 280], ['00s', 340], ['10s', 260], ['20s', 84]], '', 'First released']
+];
+const TABS = [['quality', 'Sound quality', ['formats', 'rates', 'depth']], ['tempo', 'Tempo and key', ['tempo', 'keys']], ['moods', 'Moods', ['moods', 'lyrics']], ['art', 'Covers and years', ['art', 'years']]];
+const HERO = [['1,284', 'albums'], ['15,902', 'tracks'], ['1,064 h', 'of music'], ['612 GB', 'on disk'], ['78%', 'lossless'], ['22%', 'in 24-bit']];
+const fmt = (n) => n.toLocaleString('en-GB');
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { opt: props.option || 'a', open: { tracks: true }, tab: 'quality', picked: '' };
+  }
+  card(c) {
+    const [id, title, note, kind, rows, split, cond] = c;
+    const top = Math.max(...rows.map((r) => (r[2] ? r[2] : r[1])));
+    return {
+      title, note, isBars: kind === 'bars', isCols: kind === 'cols', isChips: kind === 'chips', hasSplit: !!split, split,
+      rows: rows.map(([label, value, of]) => {
+        const pct = of ? (value / of) * 100 : (value / top) * 100;
+        const v = of ? `${fmt(value)}/${fmt(of)}` : fmt(value);
+        const tip = `${cond}: ${label} · ${v}`;
+        return { label, value: v, pct: `${Math.max(2, Math.round(pct))}%`, tip, pick: () => this.setState({ picked: `Filtered by ${cond.toLowerCase()}: ${label} · the albums with these tracks` }) };
+      })
+    };
+  }
+  renderVals() {
+    const s = this.state;
+    const checks = CHECKS.map(([id, title, n, about, action, albums]) => {
+      const open = !!s.open[id] && n > 0;
+      return {
+        title, about, action, ok: n === 0, open, hasMore: n > 0, aria: open ? 'true' : 'false', cls: open ? 'is-open' : '',
+        dot: n ? 'is-warn' : 'is-ok', ncls: n ? '' : 'is-ok', nText: n ? `${n} ${n === 1 ? 'album' : 'albums'}` : 'none', nShort: n ? String(n) : '✓',
+        albums: albums.map(([name, why]) => ({ name, why })),
+        toggle: () => (n ? this.setState({ open: { ...s.open, [id]: !s.open[id] } }) : null)
+      };
+    });
+    const clean = CHECKS.filter((c) => c[2] === 0).length;
+    const tasks = [
+      ...TODOS.slice(0, 3).map(([n, title, meta, action, , primary, isNew]) => ({ title: `${n} ${title}`, meta, action, isNew, isHealth: false, check: '', dot: 'is-ok', btn: primary ? 'cq-btn--primary' : 'cq-btn--quiet' })),
+      ...CHECKS.filter((c) => c[2] > 0 && ['tracks', 'artwork', 'missing'].includes(c[0])).map(([id, title, n, about, action, albums]) => ({ title: `${n} ${n === 1 ? 'album' : 'albums'}: ${albums[0][1]}${n > 1 ? ', and more' : ''}`, meta: about, action, isNew: false, isHealth: true, check: title, dot: 'is-warn', btn: 'cq-btn--quiet' })),
+      ...TODOS.slice(3).map(([n, title, meta, action, , primary, isNew]) => ({ title: `${n} ${title}`, meta, action, isNew, isHealth: false, check: '', dot: 'is-ok', btn: 'cq-btn--quiet' }))
+    ];
+    const tab = TABS.find((t) => t[0] === s.tab);
+    return {
+      nav: NAV.map(([label, count]) => ({ label, count, hasCount: count > 0, cls: label === 'Home' ? 'is-on' : '' })),
+      letter: s.opt.toUpperCase(),
+      optName: OPTS[s.opt][0],
+      optWhat: OPTS[s.opt][1],
+      opts: ['a', 'b', 'c'].map((o) => ({ label: `${o.toUpperCase()} · ${OPTS[o][0]}`, on: s.opt === o ? 'true' : 'false', cls: s.opt === o ? 'is-on' : '', pick: () => this.setState({ opt: o, picked: '' }) })),
+      isA: s.opt === 'a', isB: s.opt === 'b', isC: s.opt === 'c',
+      jobs: JOBS.map(([title, done, of, unit, left, now]) => ({ title, now, left, pct: `${Math.round((done / of) * 100)}%`, pctText: `${Math.round((done / of) * 100)}%`, line: `${fmt(done)} of ${fmt(of)} ${unit} · ${left}` })),
+      queued: QUEUED.map(([title, why]) => ({ title, why })),
+      todos: TODOS.map(([n, title, meta, action, short, primary, isNew]) => ({ n: fmt(n), title, meta, action, short, isNew, btn: primary ? 'cq-btn--primary' : 'cq-btn--quiet' })),
+      checks,
+      cleanLine: `${clean} of ${CHECKS.length} checks clean`,
+      cards: CARDS.map((c) => this.card(c)),
+      tabs: TABS.map(([id, label]) => ({ label, on: s.tab === id ? 'true' : 'false', cls: s.tab === id ? 'is-on' : '', pick: () => this.setState({ tab: id }) })),
+      tabCards: CARDS.filter((c) => tab[2].includes(c[0])).map((c) => this.card(c)),
+      hero: HERO.map(([num, label]) => ({ num, label })),
+      tasks,
+      needN: String(tasks.length),
+      hasPicked: !!s.picked,
+      picked: s.picked,
+      unpick: () => this.setState({ picked: '' })
+    };
+  }
+}
+</script>
+</body>
+</html>

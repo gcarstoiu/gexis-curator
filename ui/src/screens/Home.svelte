@@ -9,7 +9,7 @@
   import { say } from '../lib/toast.svelte.js';
   import { api } from '../lib/api.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { lib, current, latestCheck, checkLibrary, describeLibrary, when } from '../lib/library.svelte.js';
+  import { lib, current, latestCheck, checkLibrary, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
   import { match, matching } from '../lib/matching.svelte.js';
   import { size } from '../lib/applying.svelte.js';
   import MatchSheet from './shared/MatchSheet.svelte';
@@ -41,6 +41,8 @@
   // updates and undo's space. Asked again when a job ends.
   /** @type {any} */
   let plan = $state(null);
+  /** @type {Record<string, number> | null} */
+  let incoming = $state(null);
   /** @type {{ title: string, meta: string, page: 'settings' | 'plugins', action: string }[]} */
   let upkeep = $state([]);
   async function loadAside() {
@@ -52,6 +54,12 @@
       api('/api/undo'),
     ]);
     if (planned.status === 200) plan = planned.data;
+    // Albums that came into the watched folder (decision 0056): what waits for them.
+    const watched = library.watch?.library;
+    if (watched) {
+      const { status, data } = await api(`/api/libraries/${watched}/proposals?counts=1`);
+      incoming = status === 200 ? data.counts : null;
+    } else incoming = null;
     loadFacts();
     loadArtists();
     loadSound();
@@ -228,6 +236,22 @@
     const ready = (c.sure ?? 0) + (c.picked ?? 0) + (c.edited ?? 0);
     const review = (c.review ?? 0) + (c.working ?? 0);
     const items = [];
+    const inReady = incoming ? (incoming.sure ?? 0) + (incoming.picked ?? 0) + (incoming.edited ?? 0) : 0;
+    const inReview = incoming ? (incoming.review ?? 0) + (incoming.working ?? 0) + (incoming.failed ?? 0) : 0;
+    if (library?.watch?.library && inReady + inReview) {
+      const watched = library.watch.library;
+      items.push({
+        n: inReady + inReview,
+        title: inReady + inReview === 1 ? `new album in ${library.watch.folder}` : `new albums in ${library.watch.folder}`,
+        meta: `${[inReady ? `${inReady} ready in the preview` : '', inReview ? `${inReview} waiting in Review` : ''].filter(Boolean).join(', ')}. Applied, ${inReady + inReview === 1 ? 'it moves' : 'they move'} into ${library.name}.`,
+        action: 'Show them',
+        primary: false,
+        go: () => {
+          showLibrary(watched);
+          go(inReady ? 'preview' : 'review');
+        },
+      });
+    }
     if (ready) {
       const gains = [gainIds ? `identifies ${count(gainIds, 'album')}` : '', gainCovers ? `adds ${count(gainCovers, 'cover')}` : ''].filter(Boolean).join(' and ');
       items.push({ n: ready, title: ready === 1 ? 'album ready to apply' : 'albums ready to apply', meta: `${gains ? gains[0].toUpperCase() + gains.slice(1) + '. ' : ''}Nothing is written until you apply.`, action: 'Open the preview', primary: true, go: () => go('preview') });
@@ -343,6 +367,9 @@
       <section class="cq-card" aria-label="Running now">
         <div class="cq-row" style="justify-content: space-between;"><SectionLabel>Now</SectionLabel><button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('jobs')}>Jobs</button></div>
         <div><RunningNow compact /></div>
+        {#if library?.watch?.folder}
+          <p class="hc-watch"><span class="ho-dot is-match"></span><span>Watching <span class="cq-path">{library.watch.folder}</span> {library.watch.every === 60 ? 'every hour' : library.watch.every === 1 ? 'every minute' : `every ${library.watch.every} minutes`}</span></p>
+        {/if}
       </section>
 
       <section class="cq-card" aria-label="To do">
@@ -449,6 +476,7 @@
   .hc-todo__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .hc-todo__title { font-weight: 600; overflow-wrap: anywhere; }
   .hc-todo__meta { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+  .hc-watch { display: flex; gap: 10px; align-items: center; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--fill); font-size: 14px; color: var(--ink-body); overflow-wrap: anywhere; }
   .hc-ring { display: flex; gap: 16px; align-items: center; }
   .hc-ring svg { flex: none; }
   .hc-ring b { font: 700 28px var(--font-mono); color: var(--ink); }
