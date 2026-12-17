@@ -10,6 +10,10 @@ A cover chosen from the folders or uploaded is embedded and saved as cover.jpg t
 
 What was edited by hand stays edited (Claude's call in 0040): once applied, a later match
 of the album leaves those fields as they are (proposals.keep_hand).
+
+Look up's "File and folder names" is an edit that changes no field and renames every file
+by the library's names (George's rc.8 findings, decision 0055): an album whose tags would
+leave a whole folder or file name empty is left as it is, never filed under Unknown.
 """
 
 from __future__ import annotations
@@ -103,7 +107,8 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     # Only the fields the library's template uses: a label or a month edited where the
     # names don't show it renames nothing (Phase 14).
     used = set(re.findall(r"%(\w+)%", template)) & set(NAMING)
-    rename = bool(edited & used) or any(c.get("path") for c in base.values())
+    asked = bool(params.get("rename"))
+    rename = asked or bool(edited & used) or any(c.get("path") for c in base.values())
     read: list[tuple[str, dict[str, Any], dict[str, Any], dict[str, Any]]] = []
     for name in names:
         path = here / name
@@ -148,6 +153,13 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         made = {f: after[f] for f in NAMING if _none(after.get(f)) is not None}
         if "albumartist" not in made and fallback:
             made["albumartist"] = fallback
+        lacking = _unnamed(template, made) if asked else []
+        if lacking:
+            return {
+                "state": "refused",
+                "reason": f"{name} has no {_either(lacking)}, which its names are made from. "
+                "Match or edit the album first.",
+            }
         old = f"{subject}/{name}" if subject else name
         new = path_for(template, made, os.path.splitext(name)[1].lower()) if rename else old
         change: dict[str, Any] = {
@@ -172,6 +184,33 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             "reason": "Two tracks would get the same name. Give each a number or a title.",
         }
     return {"state": "edited", "changes": changes}
+
+
+# How the fields a name is made from are called in a refusal.
+_SAID = {
+    "albumartist": "album artist",
+    "original_year": "first release year",
+    "albumtype": "release type",
+    "tracktotal": "number of tracks",
+    "disc": "disc number",
+    "disctotal": "number of discs",
+    "track": "track number",
+}
+
+
+def _unnamed(template: str, made: Mapping[str, Any]) -> list[str]:
+    """The fields of a folder or file name the template would leave empty: one made only of
+    fields the file lacks would be called Unknown."""
+    lacking: list[str] = []
+    for piece in template.split("/"):
+        used = re.findall(r"%(\w+)%", piece)
+        if used and all(_none(made.get(f)) is None for f in used):
+            lacking += [_SAID.get(f, f) for f in used if _SAID.get(f, f) not in lacking]
+    return lacking
+
+
+def _either(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " or " + words[-1]
 
 
 def _fields(params: Mapping[str, Any]) -> list[str]:
@@ -209,6 +248,18 @@ def edit_hooks(service: MatchService) -> Hooks:
         waiting = before.get("chosen") if before.get("state") in IN_PREVIEW else None
         changes = detail.get("changes", []) if outcome == "done" else []
         cover = params.get("cover")
+        # New names asked for, and every file already has its own: what waited for the
+        # album waits as it did, rather than as an edit.
+        if (
+            params.get("rename")
+            and outcome == "done"
+            and detail.get("state") == "edited"
+            and not any(c["path"] for c in changes)
+            and not (params.get("album") or params.get("tracks") or cover)
+        ):
+            why = "Its names already follow the library's."
+            _restore(service, found, why)
+            return {"state": "already named", "reason": why}
         if (
             outcome != "done"
             or detail.get("state") != "edited"
@@ -324,8 +375,8 @@ async def edit_albums(request: web.Request) -> web.Response:
     service = request.app[MATCH_KEY]
     body = await read_json(
         request,
-        {"folders": list, "album": dict, "tracks": dict, "cover": object},
-        optional=("tracks", "cover"),
+        {"folders": list, "album": dict, "tracks": dict, "cover": object, "rename": bool},
+        optional=("tracks", "cover", "rename"),
     )
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
@@ -351,7 +402,8 @@ async def edit_albums(request: web.Request) -> web.Response:
     if len(folders) > 1 and (tracks or cover):
         # Several albums together share only their album fields (canvas version 82).
         return web.json_response({"error": "together"}, status=422)
-    if not (album or tracks or cover):
+    rename = bool(body.get("rename"))
+    if not (album or tracks or cover or rename):
         return web.json_response({"error": "nothing"}, status=422)
     known = set(service.libraries.folders(library["id"]))
     found = {f: service.proposals.find(library["id"], f) for f in folders}
@@ -371,6 +423,8 @@ async def edit_albums(request: web.Request) -> web.Response:
                 library["id"], folder, "editing", [], None, {"pre_edit": None}, None
             )
     params = {"library": library["id"], "album": album, "tracks": tracks, "cover": cover}
+    if rename:
+        params["rename"] = True
     job = service.jobs.add(f"{library['id']}:you", "edit", folders, params)
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()

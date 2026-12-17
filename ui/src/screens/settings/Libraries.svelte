@@ -15,6 +15,8 @@
   import NamesSheet from './NamesSheet.svelte';
   import AddLibrarySheet from './AddLibrarySheet.svelte';
   import { TEMPLATE, example } from '../../lib/names.js';
+  import ReleaseTypesSheet from '../shared/ReleaseTypesSheet.svelte';
+  import { releaseTypes, loadReleaseTypes, typesLine } from '../../lib/artists.svelte.js';
 
   const ACCENTS = ['var(--group-audio)', 'var(--group-sources)'];
   const MODE_SAYS = /** @type {Record<string, [string, string]>} */ ({
@@ -26,11 +28,13 @@
   let sheet = $state(null);
   let adding = $state(false);
   let saving = $state(false);
+  let typesOpen = $state(false);
   const open = $derived(sheet ? lib.libraries.find((l) => l.id === sheet?.id) ?? null : null);
 
   onMount(() => {
     if (!lib.loaded) loadLibraries();
     if (!players.loaded) loadPlayers();
+    if (!releaseTypes.loaded) loadReleaseTypes();
   });
 
   /** @param {import('../../lib/library.svelte.js').Library} library @param {string} id */
@@ -156,6 +160,18 @@
     </div>
   {/each}
   <button type="button" class="cq-btn cq-btn--quiet" style="align-self: flex-start;" onclick={() => (adding = true)}>Add a library</button>
+  <!-- For every library: the release types an artist's page lists (decision 0055). -->
+  <div class="cq-card" style="gap: 8px;">
+    <SettingRow type="group" label="Artist pages" accent="var(--group-enrich)" />
+    <SettingRow
+      type="choice"
+      label="Release types"
+      value={releaseTypes.loaded ? typesLine(releaseTypes.chosen) : ''}
+      note="Which of an artist’s releases its page lists from MusicBrainz. Its albums in your library always show."
+      marks="N"
+      onTap={() => (typesOpen = true)}
+    />
+  </div>
 </div>
 
 {#if open && sheet?.kind === 'several'}
@@ -169,4 +185,7 @@
 {/if}
 {#if adding}
   <AddLibrarySheet close={() => (adding = false)} />
+{/if}
+{#if typesOpen}
+  <ReleaseTypesSheet close={() => (typesOpen = false)} />
 {/if}

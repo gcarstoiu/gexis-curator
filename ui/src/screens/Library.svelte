@@ -101,6 +101,13 @@
     return found[a.folder] ?? null;
   }
   const searched = $derived(albums.list.filter((a) => why(a) !== null));
+  // The time Added is counted from, moved on once a minute while the page is open, so a
+  // filter of the last few minutes keeps up (decision 0055).
+  let clock = $state(Date.now());
+  onMount(() => {
+    const tick = setInterval(() => (clock = Date.now()), 60000);
+    return () => clearInterval(tick);
+  });
   // What the filters read beyond the album list: the health report's sections, and each
   // album artist's picture (decision 0053).
   const ctx = $derived.by(() => {
@@ -121,7 +128,7 @@
       if (who.state === 'found') return 'found';
       return who.folder ? 'none' : 'nofolder';
     };
-    return { sections, titles, picture, now: Date.now() };
+    return { sections, titles, picture, now: clock };
   });
   /** @param {string} x @param {string} y */
   const text = (x, y) => (x === '' ? (y === '' ? 0 : 1) : y === '' ? -1 : x.localeCompare(y, undefined, { sensitivity: 'base' }));
