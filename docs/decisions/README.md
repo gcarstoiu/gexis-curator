@@ -51,6 +51,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0043](0043-after-the-first-release-s6-c3-c7.md) | 2026-12-16 | After the first release: S6 consistent genres and C3 lyrics (Phases 19, 20), then C7 offline Discogs (Phase 21) |
 | [0044](0044-artist-pictures-and-biographies.md) | 2026-12-16 | Artist pictures and biographies in each artist's own folder (folder.jpg, artist.jpg, fanart.jpg, artist.nfo), from fanart.tv, TheAudioDB, Wikimedia Commons and Wikipedia, each topic's sources in the user's order (George); the layout and default orders Claude's calls |
 | [0045](0045-mood-and-style-models-downloaded-by-the-user.md) | 2026-12-16 | C1's MTG models (Discogs-EffNet styles, mood heads) downloaded by each user after seeing their non-commercial licence, never bundled; run by the curator with onnxruntime |
+| [0046](0046-sound-analysis-with-essentia.md) | 2026-12-17 | Tempo, key, moods and styles with Essentia inside the image (AGPL bundled with its source offered, amending M16); styles as genre values, moods written (TXXX:MOOD in ID3v2.3), key in standard notation; measured first, scheduled if needed |
 
 ## Technical log (Claude)
 

@@ -316,11 +316,13 @@ Nothing is written to files in this phase.
 
 **ID:** `ph-sound-analysis` · **Covers:** C10, C1 ([0042](decisions/0042-home-every-tag-and-sound.md))
 
-**Acceptance (draft, settled from research when the phase starts)**
+**Started on 16 December 2026**, from research and a measurement of the tools on the test sample; George chose Essentia inside the image ([0046](decisions/0046-sound-analysis-with-essentia.md)), with MTG's models downloaded by each user ([0045](decisions/0045-mood-and-style-models-downloaded-by-the-user.md)).
 
-1. Tempo and key are measured from the audio on the user's own server and written to the BPM and key tags through the preview.
-2. Moods and styles come from audio analysis and are written as separate tag values through the preview. The analysis runs where its licence allows: nothing AGPL inside the curator's image.
-3. The measurements are checked on the test sample, in a finding.
+**Acceptance**
+
+1. Tempo and key are measured from the audio with Essentia on the user's own server, each with its confidence, and written to the BPM and key tags (standard notation) through the preview. Doubtful values are shown, not written.
+2. Moods and styles come from MTG's models through Essentia, after the user has downloaded them; styles are written as extra genre values, moods to the MOOD tag (TXXX:MOOD in ID3v2.3 MP3s), through the preview.
+3. The CPU time and memory are measured on the test sample, in a finding; the analysis is scheduled so it doesn't overload the server if the measurements call for it.
 4. What each player shows is checked on running players.
 
 ### Phase 17 — Sound-based mixes
@@ -348,7 +350,7 @@ Nothing is written to files in this phase.
 
 **Acceptance (draft)**
 
-1. Every bundled component's licence is listed and compatible with GPL-3.0. AGPL components are not bundled.
+1. Every bundled component's licence is listed and compatible with GPL-3.0. AGPL components are bundled only with their source offered beside the release (Essentia, [0046](decisions/0046-sound-analysis-with-essentia.md)); none other is.
 2. Documentation for installing and using it: keys, first run, library modes and plugins.
 3. George checks a release candidate end to end, plugins installed from the catalogue included. Release candidate 6 comes once Phases 13 to 17 are built (0042).
 4. The release is built on GitHub and published.
