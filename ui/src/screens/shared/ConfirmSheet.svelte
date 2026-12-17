@@ -17,9 +17,12 @@
   async function run() {
     if (busy || !ready) return;
     busy = true;
-    await go();
-    busy = false;
-    close();
+    try {
+      await go();
+    } finally {
+      busy = false;
+      close();
+    }
   }
 </script>
 

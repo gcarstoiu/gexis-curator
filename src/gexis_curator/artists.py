@@ -21,6 +21,7 @@ pictures are taken, since the names players look for end in .jpg.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import html
 import json
@@ -56,6 +57,29 @@ PICTURES = ("folder.jpg", "artist.jpg")
 BACKGROUND = "fanart.jpg"
 NFO = "artist.nfo"
 FILES = (*PICTURES, BACKGROUND, NFO)
+
+
+def _has(root: Path, entries: list[tuple[str, dict[str, Any]]]) -> dict[str, list[str]]:
+    """Which of the artist files each artist's folder has now."""
+    return {
+        folder: [f for f in FILES if (root / folder / f).is_file()]
+        for _, entry in entries
+        if (folder := entry["folder"])
+    }
+
+
+def wanted_of(listed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Artists to look up: with a folder of their own, and a picture or artist.nfo
+    missing there; those already written or looked up without a result are left."""
+    return [
+        a
+        for a in listed
+        if a["folder"] is not None
+        and not (set(PICTURES) <= set(a["has"]) and NFO in a["has"])
+        and a["state"] not in ("found", "written", "writing", "dismissed")
+    ]
+
+
 # A picture larger than this isn't taken; fanart.tv's portraits are 1000 × 1000.
 LARGEST = 12 * 1024 * 1024
 WIDTH = 1000
@@ -588,20 +612,38 @@ class ArtistService:
     def listed(self, library: dict[str, Any]) -> list[dict[str, Any]]:
         """Every album artist of the library: its folder, which files it has there now, and
         what was found for it."""
-        root = Path(library["folder"])
-        found = self.artists.all(library["id"])
-        out = []
-        for mbid, entry in sorted(
+        entries, found = self._entries(library)
+        return self._merged(entries, found, _has(Path(library["folder"]), entries))
+
+    async def listed_now(self, library: dict[str, Any]) -> list[dict[str, Any]]:
+        """listed, with the folders looked at in a thread: on a large library over a slow
+        share, a file check per artist held every request up (rc.9 findings)."""
+        entries, found = self._entries(library)
+        has = await asyncio.to_thread(_has, Path(library["folder"]), entries)
+        return self._merged(entries, found, has)
+
+    def _entries(
+        self, library: dict[str, Any]
+    ) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, Any]]:
+        entries = sorted(
             album_artists(self.libraries.albums(library["id"])).items(),
             key=lambda kv: kv[1]["name"].casefold(),
-        ):
-            folder = entry["folder"]
-            has = [f for f in FILES if folder and (root / folder / f).is_file()]
+        )
+        return entries, self.artists.all(library["id"])
+
+    @staticmethod
+    def _merged(
+        entries: list[tuple[str, dict[str, Any]]],
+        found: dict[str, Any],
+        has: dict[str, list[str]],
+    ) -> list[dict[str, Any]]:
+        out = []
+        for mbid, entry in entries:
             kept = found.get(mbid)
             out.append(
                 {
                     **entry,
-                    "has": has,
+                    "has": has.get(entry["folder"] or "", []),
                     "id": kept["id"] if kept else None,
                     "state": kept["state"] if kept else None,
                     "detail": kept["detail"] if kept else None,
@@ -610,15 +652,12 @@ class ArtistService:
         return out
 
     def wanted(self, library: dict[str, Any]) -> list[dict[str, Any]]:
-        """Artists to look up: with a folder of their own, and a picture or artist.nfo
-        missing there; those already written or looked up without a result are left."""
-        return [
-            a
-            for a in self.listed(library)
-            if a["folder"] is not None
-            and not (set(PICTURES) <= set(a["has"]) and NFO in a["has"])
-            and a["state"] not in ("found", "written", "writing", "dismissed")
-        ]
+        return wanted_of(self.listed(library))
+
+    def states(self, library: dict[str, Any]) -> list[dict[str, Any]]:
+        """listed without looking at the folders: for what needs only the states."""
+        entries, found = self._entries(library)
+        return self._merged(entries, found, {})
 
     def params(self) -> dict[str, Any]:
         """What a look-up needs: the keys travel to the worker only, never to a log."""
@@ -733,7 +772,7 @@ def _chosen(
         return None
     return [
         a["id"]
-        for a in service.listed(library)
+        for a in service.states(library)
         if a["id"] is not None
         and a["state"] == state
         and a["folder"]
@@ -798,7 +837,7 @@ async def list_artists(request: web.Request) -> web.Response:
     service, library = _library(request)
     if library is None:
         return web.json_response({"error": "not found"}, status=404)
-    return web.json_response({"artists": service.listed(library)})
+    return web.json_response({"artists": await service.listed_now(library)})
 
 
 async def artists_plan(request: web.Request) -> web.Response:
@@ -806,11 +845,11 @@ async def artists_plan(request: web.Request) -> web.Response:
     service, library = _library(request)
     if library is None:
         return web.json_response({"error": "not found"}, status=404)
-    every = service.listed(library)
+    every = await service.listed_now(library)
     params = service.params()
     return web.json_response(
         {
-            "artists": len(service.wanted(library)),
+            "artists": len(wanted_of(every)),
             "without_folder": sum(1 for a in every if a["folder"] is None),
             "mirror": params["musicbrainz"] is not None,
             "order": params["order"],
@@ -829,18 +868,19 @@ async def look_up_artists(request: web.Request) -> web.Response:
         for j in service.jobs.runnable()
     ):
         return web.json_response({"error": "running"}, status=409)
+    every = await service.listed_now(library)
     if "folders" in body:
         # The artists of the albums the user chose, looked up again (rc.6 findings).
         chosen = [f for f in body["folders"] if isinstance(f, str)]
         wanted = [
             a
-            for a in service.listed(library)
+            for a in every
             if a["folder"] is not None
             and a["state"] != "writing"
             and any(f == a["folder"] or f.startswith(a["folder"] + "/") for f in chosen)
         ]
     else:
-        wanted = service.wanted(library)
+        wanted = wanted_of(every)
     if not wanted:
         return web.json_response({"error": "nothing"}, status=409)
     job = service.jobs.add(

@@ -124,12 +124,14 @@
         },
       };
     });
+    // Each disc is numbered from 1: on several discs the position says which (rc.9 findings).
+    const discs = (cand?.files ?? []).some((/** @type {any} */ r) => (r.disc ?? 1) > 1);
     const rows = (cand?.files ?? []).map((/** @type {any} */ r) => {
       const tag = r.file_title ?? '';
       const same = tag.trim().toLowerCase() === String(r.title ?? '').trim().toLowerCase();
       const tagSays = !tag ? 'no tag' : same ? '' : `tag says ${tag}`;
       return {
-        pos: String(r.track ?? '–'),
+        pos: discs && r.track ? `${r.disc ?? 1}-${r.track}` : String(r.track ?? '–'),
         file: r.file,
         title: r.title ?? '',
         tagSays,
