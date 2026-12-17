@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The sound analysis through the preview and apply, two albums at once (Phase 16;
+decision 0047), with Essentia's part stood in for by fixed values."""
+
+import asyncio
+import shutil
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient
+from mediafile import MediaFile
+
+from gexis_curator import jobs, several
+from gexis_curator.access import Scrypt
+from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.config import Config
+from gexis_curator.jobs import SCHEDULER_KEY
+from gexis_curator.proposals import MATCH_KEY
+
+Client = TestClient[web.Request, web.Application]
+ClientMaker = Callable[[web.Application], Awaitable[Client]]
+AUDIO = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
+
+
+async def never_breached(_password: str) -> bool:
+    return False
+
+
+@pytest.fixture
+async def client(aiohttp_client: ClientMaker, tmp_path: Path) -> Client:
+    music = tmp_path / "music"
+    for album in ("One", "Two", "Three"):
+        (music / album).mkdir(parents=True)
+        for name, source in (("01 a.flac", "silence.flac"), ("02 b.mp3", "silence.mp3")):
+            shutil.copyfile(AUDIO / source, music / album / name)
+            media = MediaFile(str(music / album / name))
+            media.album, media.genre = album, "Rock"
+            media.save()
+    media = MediaFile(str(music / "One" / "01 a.flac"))
+    media.bpm = 98
+    media.save()
+    (tmp_path / "config").mkdir()
+    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(music,))
+    kinds = {**jobs.KINDS, "sound": "kinds_for_tests:fake_sound"}
+    client = await aiohttp_client(
+        create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached, kinds=kinds)
+    )
+    password = "a fairly long test passphrase"
+    await client.post("/api/setup", json={"password": password, "again": password})
+    body = {"folder": str(music), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
+    assert (await client.post("/api/libraries", json=body)).status == 201
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    return client
+
+
+async def idle(client: Client) -> None:
+    for _ in range(600):
+        if not client.app[JOBS_KEY].runnable():
+            return
+        await asyncio.sleep(0.05)
+    raise TimeoutError
+
+
+async def test_albums_are_analysed_side_by_side_and_wait_in_the_preview(
+    client: Client, tmp_path: Path
+) -> None:
+    assert (await client.post("/api/sound", json={"at": 2})).status == 200
+    shown = await (await client.get("/api/libraries/1/sound")).json()
+    assert shown["albums"] == 3 and shown["job"] is None and shown["models"] == "missing"
+    started = await client.post("/api/libraries/1/sound", json={})
+    assert started.status == 202 and (await started.json())["albums"] == 3
+    assert (await client.post("/api/libraries/1/sound", json={})).status == 409
+    await idle(client)
+    marks = tmp_path / "sound-marks"
+    spans = sorted(
+        (float((marks / f"{a}.start").read_text()), float((marks / f"{a}.end").read_text()))
+        for a in ("One", "Two", "Three")
+    )
+    # Two at once: the second began before the first ended; the third waited for one.
+    assert spans[1][0] < spans[0][1] and spans[2][0] >= min(spans[0][1], spans[1][1]) - 0.05
+    found = client.app[MATCH_KEY].proposals.find(1, "One")
+    assert found is not None and found["state"] == "edited" and found["chosen"]["sound"]
+    flac = next(c for c in found["chosen"]["changes"] if c["file"] == "01 a.flac")
+    # The tempo already there is kept; key, mood and style are added.
+    assert {t["field"]: t["to"] for t in flac["tags"]} == {
+        "initial_key": "Am",
+        "mood": ["Happy"],
+        "genre": ["Rock", "Indie Rock"],
+    }
+    album = await (
+        await client.get("/api/libraries/1/sound/album", params={"folder": "One"})
+    ).json()
+    assert album["sound"]["state"] == "proposed"
+    assert album["sound"]["styles"] == [{"name": "Indie Rock", "sure": True}]
+    assert (await (await client.get("/api/libraries/1/sound")).json())["albums"] == 0
+    applied = await client.post(f"/api/proposals/{found['id']}/apply", json={})
+    assert applied.status == 202
+    await idle(client)
+    music = tmp_path / "music"
+    mp3 = MediaFile(str(music / "One" / "02 b.mp3"))
+    assert (mp3.bpm, mp3.initial_key) == (120, "Am")
+    assert several.read(music / "One" / "02 b.mp3") == {
+        "genre": ["Rock", "Indie Rock"],
+        "mood": ["Happy"],
+    }
+    assert MediaFile(str(music / "One" / "01 a.flac")).bpm == 98
+
+
+async def test_outside_its_hours_the_analysis_waits(client: Client) -> None:
+    assert (await client.post("/api/sound", json={"when": "paused"})).status == 200
+    started = await client.post("/api/libraries/1/sound", json={})
+    number = (await started.json())["job"]["id"]
+    scheduler = client.app[SCHEDULER_KEY]
+    for _ in range(100):
+        if number in scheduler.waiting:
+            break
+        await asyncio.sleep(0.05)
+    listed = await (await client.get("/api/jobs")).json()
+    job = next(j for j in listed["jobs"] if j["id"] == number)
+    assert job["waiting"] == "" and job["units"]["done"] == 0
+    assert (await client.post("/api/sound", json={"when": "any"})).status == 200
+    await idle(client)
+    finished = client.app[JOBS_KEY].get(number)
+    assert finished is not None and finished["units"]["done"] == 3
+
+
+async def test_settings_and_models(client: Client) -> None:
+    shown = await (await client.get("/api/sound")).json()
+    assert shown["settings"]["at"] == 1 and shown["settings"]["sure"] == "sure"
+    assert shown["server"]["cores"] >= 1 and shown["models"] == "missing"
+    assert (await client.post("/api/sound", json={"at": 0})).status == 422
+    removed = await client.post("/api/sound/models/remove", json={})
+    assert (await removed.json())["models"] == "missing"

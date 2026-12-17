@@ -233,6 +233,17 @@ SCHEMA: list[list[str]] = [
             UNIQUE (library_id, mbid)
         )""",
     ],
+    # 19: Phase 16, what each album's sound analysis found, by its folder.
+    [
+        """CREATE TABLE sound (
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            folder TEXT NOT NULL,
+            state TEXT NOT NULL,
+            result TEXT NOT NULL,
+            analysed TEXT NOT NULL,
+            PRIMARY KEY (library_id, folder)
+        )""",
+    ],
 ]
 
 

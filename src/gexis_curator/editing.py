@@ -64,10 +64,13 @@ def _same(a: Any, b: Any) -> bool:
 def _now(path: Path, media: MediaFile, field: str) -> Any:
     """A field as apply's check reads it (applying._check): the artist fields' several
     values as a list when there are several, else the one value."""
-    if field in several.FIELDS:
+    if field in several.ALL:
         values = several.read(path).get(field) or []
         if len(values) > 1:
             return values
+        if field in several.LISTED:
+            # A mood in TXXX:MOOD (ID3v2.3) is one mediafile doesn't read.
+            return values[0] if values else None
     return _none(getattr(media, field, None))
 
 

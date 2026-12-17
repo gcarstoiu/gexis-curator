@@ -115,3 +115,29 @@ def fake_artist(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
         facts = {"name": "Band", "type": "Group", "begin": "2001"}
         return {"state": "found", "facts": facts, "picture": picture, "bio": bio, "given": given}
     return {"state": "nothing", "facts": {"name": "Other"}, "given": given}
+
+
+def fake_sound(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """Stands in for Essentia in analysis.analyse_album: the same values for every track,
+    then the real work of turning them into an edit; how many ran at once is noted."""
+    from gexis_curator import analysis, editing
+
+    marks = Path(params["root"]).parent / "sound-marks"
+    marks.mkdir(exist_ok=True)
+    (marks / f"{subject}.start").write_text(str(time.monotonic()))
+    time.sleep(0.3)
+    names = editing._audio(Path(params["root"]) / subject, params.get("skip", ()))
+    track = {
+        "bpm": 120.2,
+        "bpm_confidence": 3.0,
+        "keys": {p: ["A", "minor", 0.9] for p in analysis.PROFILES},
+        "moods": {"mood_happy": 0.95, "mood_sad": 0.1},
+    }
+    stored = {
+        "tracks": dict.fromkeys(names, track),
+        "styles": [["Rock---Indie Rock", 0.5]],
+        "models": True,
+    }
+    result = analysis.analyse_album(subject, {**params, "stored": stored}, slots)
+    (marks / f"{subject}.end").write_text(str(time.monotonic()))
+    return result

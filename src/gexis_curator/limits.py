@@ -40,6 +40,8 @@ INTERVALS: Mapping[str, float] = {
     "en.wikipedia.org": 0.3,
     "webservice.fanart.tv": 1.0,
     "www.theaudiodb.com": 1.0,
+    # MTG publishes no limit for its models' downloads (Phase 16): one file a second.
+    "essentia.upf.edu": 1.0,
     "api.pwnedpasswords.com": 1.0,
 }
 # Any other host, including each archive.org image host.

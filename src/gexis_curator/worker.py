@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import faulthandler
 import importlib
+import os
 import signal
 from collections.abc import Callable, Mapping
 from multiprocessing.connection import Connection
@@ -30,10 +31,18 @@ def _load(path: str) -> Unit:
 
 
 def main(
-    kinds: Mapping[str, str], units: Connection, address: str, authkey: bytes, urgent: bool = False
+    kinds: Mapping[str, str],
+    units: Connection,
+    address: str,
+    authkey: bytes,
+    urgent: bool = False,
+    nice: int = 0,
 ) -> None:
     # `kill -USR1 <worker>` prints every thread's stack to the service's log, for diagnosis.
     faulthandler.register(signal.SIGUSR1, all_threads=True)
+    if nice > 0:
+        # Lowest priority, for the sound analysis (0047); a process can't raise it again.
+        os.nice(nice)
     slots = SlotClient(address, authkey, urgent)
     loaded: dict[str, Unit] = {}
     while True:

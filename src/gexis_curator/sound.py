@@ -1,0 +1,434 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The sound analysis, the service's side (Phase 16; decisions 0045 to 0047): its settings,
+what each album's analysis found, and its way into the preview.
+
+An album's analysis (analysis.py) runs in a queue of its own beside the library's other
+jobs, several albums at once on the schedule the user sets. What it would write goes into
+the preview as an edit does, on top of what already waits there for the album; an album
+waiting for the user's review, or busy, keeps its analysis until the next run proposes it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+
+from . import analysis
+from .body import read_json
+from .jobs import SCHEDULER_KEY, Hooks, Jobs, Pace
+from .library import Libraries
+from .outside import USER_AGENT
+from .players import ID3_DEFAULT
+from .proposals import IN_PREVIEW, TEMPLATE, MatchService
+from .settings import Settings
+
+SETTING = "sound"
+# The defaults George accepted on 17 December 2026 (0047).
+DEFAULTS: dict[str, Any] = {
+    "when": "any",
+    "from": "01:00",
+    "until": "07:00",
+    "at": 1,
+    "priority": "lowest",
+    "sure": "sure",
+}
+WHEN = ("any", "between", "paused")
+PRIORITY = {"lowest": 19, "normal": 0}
+# Albums whose proposal is waiting for the user, or being worked on, aren't analysed.
+HELD = ("review", "working", "applying", "editing")
+MODELS_JOB = "sound:models"
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def cores() -> int:
+    """The processors this service may use."""
+    counted = getattr(os, "process_cpu_count", os.cpu_count)()
+    return max(1, int(counted or 1))
+
+
+def memory() -> int | None:
+    """The memory this service may use, in bytes: its container's limit, else the server's."""
+    limit = Path("/sys/fs/cgroup/memory.max")
+    try:
+        text = limit.read_text().strip()
+        if text.isdigit():
+            return int(text)
+    except OSError:
+        pass
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) * 1024
+    except OSError, ValueError, IndexError:
+        pass
+    return None
+
+
+def _clock(value: Any) -> str | None:
+    """'HH:MM', 24-hour, or None."""
+    text = str(value or "")
+    parts = text.split(":")
+    if len(parts) != 2 or not all(p.isdigit() and len(p) == 2 for p in parts):
+        return None
+    hour, minute = int(parts[0]), int(parts[1])
+    return text if hour < 24 and minute < 60 else None
+
+
+def settings_of(store: Settings | None) -> dict[str, Any]:
+    kept = (store.get(SETTING) if store else None) or {}
+    out = {**DEFAULTS, **{k: v for k, v in kept.items() if k in DEFAULTS}}
+    out["at"] = max(1, min(int(out["at"]), cores()))
+    return out
+
+
+def clean(body: dict[str, Any], current: dict[str, Any]) -> dict[str, Any] | None:
+    """The settings with the body's changes, or None if one isn't valid."""
+    valid: dict[str, Callable[[Any], bool]] = {
+        "when": lambda v: v in WHEN,
+        "from": lambda v: _clock(v) is not None,
+        "until": lambda v: _clock(v) is not None,
+        "at": lambda v: type(v) is int and 1 <= v <= cores(),
+        "priority": lambda v: v in PRIORITY,
+        "sure": lambda v: v in analysis.LEVELS,
+    }
+    out = dict(current)
+    for key, value in body.items():
+        if key not in valid or not valid[key](value):
+            return None
+        out[key] = value
+    if out["from"] == out["until"]:
+        return None
+    return out
+
+
+def pace(chosen: dict[str, Any], now: datetime | None = None) -> Pace:
+    """How the analysis runs now: the user's number and priority, within their schedule."""
+    nice = PRIORITY[chosen["priority"]]
+    if chosen["when"] == "paused":
+        return Pace(at=chosen["at"], nice=nice, now=False)
+    if chosen["when"] == "any":
+        return Pace(at=chosen["at"], nice=nice, now=True)
+    local = (now or datetime.now()).strftime("%H:%M")
+    start, end = chosen["from"], chosen["until"]
+    inside = start <= local < end if start < end else (local >= start or local < end)
+    return Pace(at=chosen["at"], nice=nice, now=inside, until=None if inside else start)
+
+
+class Sound:
+    """What each album's analysis found, in the database (schema 19), by its folder."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+
+    def keep(self, library: int, folder: str, state: str, found: dict[str, Any]) -> None:
+        self.conn.execute(
+            "INSERT INTO sound (library_id, folder, state, result, analysed)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT (library_id, folder) DO UPDATE SET"
+            " state = excluded.state, result = excluded.result, analysed = excluded.analysed",
+            (library, folder, state, json.dumps(found), _now()),
+        )
+
+    def get(self, library: int, folder: str) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "SELECT state, result, analysed FROM sound WHERE library_id = ? AND folder = ?",
+            (library, folder),
+        ).fetchone()
+        if row is None:
+            return None
+        return {"state": row[0], "sound": json.loads(row[1]), "analysed": row[2]}
+
+    def states(self, library: int) -> dict[str, str]:
+        return dict(
+            self.conn.execute(
+                "SELECT folder, state FROM sound WHERE library_id = ?", (library,)
+            ).fetchall()
+        )
+
+
+def _token(found: dict[str, Any] | None) -> str:
+    """What waits for an album, as a checksum: the analysis is proposed on top of it only if
+    it hasn't changed while the album was being analysed."""
+    if found is None:
+        return ""
+    text = json.dumps([found["state"], found.get("chosen")], sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+@dataclass
+class SoundService:
+    sound: Sound
+    matches: MatchService
+    libraries: Libraries
+    jobs: Jobs
+    settings: Settings
+    models: Path
+
+    def chosen(self) -> dict[str, Any]:
+        return settings_of(self.settings)
+
+    def wanted(self, library: int) -> list[str]:
+        """The albums an analysis would take now: not analysed yet, or analysed with what
+        it found still to propose; none that waits for the user's review or is busy."""
+        kept = self.sound.states(library)
+        held = {p["folder"] for p in self.matches.proposals.all(library) if p["state"] in HELD}
+        return [
+            f
+            for f in self.libraries.folders(library)
+            if f not in held and kept.get(f) in (None, "waiting")
+        ]
+
+    def running(self, library: int) -> dict[str, Any] | None:
+        for job in self.jobs.runnable():
+            if job["library"] == f"{library}:sound":
+                return job
+        return None
+
+    def models_state(self) -> str:
+        for job in self.jobs.runnable():
+            if job["library"] == MODELS_JOB:
+                return "downloading"
+        return "ready" if analysis.models_ready(self.models) else "missing"
+
+
+def sound_hooks(service: SoundService) -> Hooks:
+    def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
+        library = service.libraries.get(job["params"]["library"])
+        if library is None:
+            return dict(job["params"])
+        found = service.matches.proposals.find(library["id"], folder)
+        waiting = found["chosen"] if found and found["state"] in IN_PREVIEW else None
+        kept = service.sound.get(library["id"], folder)
+        landing = service.libraries.landing(library)
+        chosen = service.chosen()
+        return {
+            **job["params"],
+            "skip": sorted(service.libraries.ignored(library["id"]).get(folder, set())),
+            "root": library["folder"],
+            "template": landing.get("template") or TEMPLATE,
+            "id3v23": (landing.get("id3") or ID3_DEFAULT) == "2.3",
+            "base": waiting["changes"] if waiting else None,
+            "token": _token(found),
+            "sure": chosen["sure"],
+            "models": str(service.models) if analysis.models_ready(service.models) else None,
+            "stored": kept["sound"] if kept and kept["state"] == "waiting" else None,
+        }
+
+    def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
+        library = job["params"]["library"]
+        if outcome != "done" or not isinstance(detail, dict) or detail.get("state") != "analysed":
+            return detail
+        found = service.matches.proposals.find(library, folder)
+        sound = detail["sound"]
+        edit = detail.get("edit")
+        changes = (edit or {}).get("changes") or []
+        if (
+            edit is None
+            or edit.get("state") != "edited"
+            or not any(c["tags"] or c["path"] for c in changes)
+        ):
+            service.sound.keep(library, folder, "nothing", sound)
+            return {"state": "nothing", "reason": (edit or {}).get("reason")}
+        if (found and found["state"] in HELD) or _token(found) != detail.get("token"):
+            # Busy, or changed while it was analysed: proposed by the next run.
+            service.sound.keep(library, folder, "waiting", sound)
+            return {"state": "waiting"}
+        waiting = found["chosen"] if found and found["state"] in IN_PREVIEW else None
+        chosen = {
+            "release": (waiting or {}).get("release"),
+            "changes": changes,
+            "cover": (waiting or {}).get("cover"),
+            "cover_path": (waiting or {}).get("cover_path"),
+            "by_hand": (waiting or {}).get("by_hand") or [],
+            "sound": True,
+        }
+        before = {"state": found["state"], "chosen": found["chosen"]} if found else None
+        extra = {
+            **(found["detail"] if found else {}),
+            "pre_edit": before,
+            "edit_error": None,
+            "seen": service.libraries.signature(library, folder),
+        }
+        service.matches.proposals.keep(
+            library,
+            folder,
+            "edited",
+            found["candidates"] if found else [],
+            chosen,
+            extra,
+            job["id"],
+        )
+        service.sound.keep(library, folder, "proposed", sound)
+        return {"state": "proposed", "files": sum(1 for c in changes if c["tags"])}
+
+    return Hooks(prepare=prepare, record=record)
+
+
+def make_pace(service: SoundService) -> Callable[[], Pace]:
+    return lambda: pace(service.chosen())
+
+
+SOUND_KEY = web.AppKey("sound", SoundService)
+
+
+def _scheduler_poke(request: web.Request, repace: bool = False) -> None:
+    if SCHEDULER_KEY in request.app:
+        scheduler = request.app[SCHEDULER_KEY]
+        scheduler.poke()
+        if repace:
+            scheduler.repace()
+
+
+async def show_sound(request: web.Request) -> web.Response:
+    service = request.app[SOUND_KEY]
+    return web.json_response(
+        {
+            "settings": service.chosen(),
+            "server": {"cores": cores(), "memory": memory()},
+            "models": service.models_state(),
+            "levels": list(analysis.LEVELS),
+        }
+    )
+
+
+async def change_sound(request: web.Request) -> web.Response:
+    service = request.app[SOUND_KEY]
+    shape = {"when": str, "from": str, "until": str, "at": int, "priority": str, "sure": str}
+    body = await read_json(request, shape, optional=tuple(shape))
+    changed = clean(body, service.chosen())
+    if changed is None:
+        return web.json_response({"error": "settings"}, status=422)
+    service.settings.put(SETTING, changed)
+    _scheduler_poke(request, repace=True)
+    return web.json_response({"settings": service.chosen()})
+
+
+async def get_models(request: web.Request) -> web.Response:
+    """Download MTG's models, once the user has seen their licence (0045)."""
+    service = request.app[SOUND_KEY]
+    await read_json(request, {})
+    if service.models_state() == "downloading":
+        return web.json_response({"error": "running"}, status=409)
+    params = {"library": None, "folder": str(service.models), "user_agent": USER_AGENT}
+    job = service.jobs.add(MODELS_JOB, "models", ["models"], params)
+    _scheduler_poke(request)
+    return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+async def remove_models(request: web.Request) -> web.Response:
+    service = request.app[SOUND_KEY]
+    await read_json(request, {})
+    if service.models_state() == "downloading":
+        return web.json_response({"error": "running"}, status=409)
+    shutil.rmtree(service.models, ignore_errors=True)
+    return web.json_response({"models": service.models_state()})
+
+
+async def library_sound(request: web.Request) -> web.Response:
+    """For Home's to-do: the albums an analysis would take, and the one running."""
+    service = request.app[SOUND_KEY]
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    return web.json_response(
+        {
+            "albums": len(service.wanted(library["id"])),
+            "job": service.running(library["id"]),
+            "models": service.models_state(),
+        }
+    )
+
+
+async def analyse(request: web.Request) -> web.Response:
+    """Start the analysis of every album that wants one; one run at a time per library."""
+    service = request.app[SOUND_KEY]
+    await read_json(request, {})
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    if service.running(library["id"]):
+        return web.json_response({"error": "running"}, status=409)
+    folders = service.wanted(library["id"])
+    if not folders:
+        return web.json_response({"error": "nothing"}, status=422)
+    job = service.jobs.add(f"{library['id']}:sound", "sound", folders, {"library": library["id"]})
+    _scheduler_poke(request)
+    return web.json_response({"job": service.jobs.get(job), "albums": len(folders)}, status=202)
+
+
+def _shown(found: dict[str, Any], level: str) -> dict[str, Any]:
+    """An album's analysis as the preview shows it: each value, and whether it is sure
+    enough to be written at the chosen level."""
+    sound = found["sound"]
+    tracks = []
+    for name, track in sorted((sound.get("tracks") or {}).items()):
+        if "bpm" not in track:
+            tracks.append({"file": name, "skipped": track.get("skipped") or "error"})
+            continue
+        key = track["keys"]["bgate"]
+        moods = track.get("moods") or {}
+        tracks.append(
+            {
+                "file": name,
+                "bpm": round(float(track["bpm"])),
+                "bpm_sure": analysis.tempo_sure(track, level),
+                "key": analysis.notation(key),
+                "key_sure": analysis.key_sure(track, level),
+                "moods": [
+                    {"name": label, "sure": float(moods[h]) >= analysis.LEVELS[level]["mood"]}
+                    for h, (_cls, label) in analysis.HEADS.items()
+                    if float(moods.get(h, 0)) >= analysis.LEVELS["any"]["mood"]
+                ],
+            }
+        )
+    written = set(analysis.styles_sure(sound.get("styles") or [], level))
+    styles = [
+        {
+            "name": analysis.style_name(str(label)),
+            "sure": analysis.style_name(str(label)) in written,
+        }
+        for label, value in (sound.get("styles") or [])[: analysis.STYLES]
+        if float(value) >= analysis.LEVELS["any"]["style"]
+    ]
+    return {
+        "state": found["state"],
+        "analysed": found["analysed"],
+        "models": bool(sound.get("models")),
+        "tracks": tracks,
+        "styles": styles,
+    }
+
+
+async def album_sound(request: web.Request) -> web.Response:
+    """One album's analysis, for its Sound tab in the preview."""
+    service = request.app[SOUND_KEY]
+    library = service.libraries.get(int(request.match_info["id"]))
+    folder = request.query.get("folder")
+    if library is None or folder is None:
+        return web.json_response({"error": "not found"}, status=404)
+    found = service.sound.get(library["id"], folder)
+    if found is None:
+        return web.json_response({"sound": None})
+    return web.json_response({"sound": _shown(found, service.chosen()["sure"])})
+
+
+def add_routes(app: web.Application) -> None:
+    app.router.add_get("/api/sound", show_sound)
+    app.router.add_post("/api/sound", change_sound)
+    app.router.add_post("/api/sound/models", get_models)
+    app.router.add_post("/api/sound/models/remove", remove_models)
+    app.router.add_get(r"/api/libraries/{id:\d+}/sound", library_sound)
+    app.router.add_post(r"/api/libraries/{id:\d+}/sound", analyse)
+    app.router.add_get(r"/api/libraries/{id:\d+}/sound/album", album_sound)
