@@ -60,7 +60,7 @@
 <svelte:window onkeydown={(event) => event.key === 'Escape' && (browsing ? (browsing = false) : close())} />
 
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal cq-modal--tall cq-modal--wide" role="dialog" aria-modal="true" aria-labelledby="mode-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal cq-modal--wide" role="dialog" aria-modal="true" aria-labelledby="mode-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   {#if browsing}
     <div class="cq-stack" style="gap: 12px;">
       <h2 id="mode-title" class="cq-h2" style="margin: 0;">Where copies go</h2>

@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Ports design/screens/Jobs.dc.html. -->
 <script>
+  import { tick } from 'svelte';
   import RunningNow from './shared/RunningNow.svelte';
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import { go } from '../lib/router.svelte.js';
@@ -10,12 +11,19 @@
   import { api } from '../lib/api.js';
   import { match, matching } from '../lib/matching.svelte.js';
   import { undo, loadUndo, undoJob, jobUnits, writingJob, albumName } from '../lib/applying.svelte.js';
+  import { change } from './home/home.js';
 
   // The library's checks (Phase 4), matches (Phase 5), applying and undo (Phase 6, as
   // drawn on the canvas, version 53), and each service's progress and time left (Phase 8,
   // as the approved design draws it).
   /** @type {import('../lib/library.svelte.js').Job | null} */
   let report = $state(null);
+  /** A job's report opens below the lists: brought into view, or it seems not to open. @param {import('../lib/library.svelte.js').Job} j */
+  async function openReport(j) {
+    report = j;
+    await tick();
+    document.getElementById('job-report')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   /** @type {Record<number, import('../lib/applying.svelte.js').Unit[]>} */
   let units = $state({});
   const running = $derived(matching() ?? writingJob());
@@ -102,7 +110,13 @@
       const part = count(j.id, 'partly undone');
       return `${plural(count(j.id, 'undone'))} put back${part ? ` · ${part} in part` : ''}${failed}`;
     }
-    return 'Report written';
+    if (j.kind === 'report') return 'Report written';
+    if (j.kind === 'sound') return `${plural(j.units.done)} analysed · nothing written until you apply${failed}`;
+    if (j.kind === 'lyrics') return `${plural(j.units.done)} looked up · nothing written until you apply${failed}`;
+    if (j.kind === 'models') return `Downloaded${failed}`;
+    // The artist look-ups' own words, as Home's latest changes give them.
+    const said = change(j)?.meta;
+    return said ? `${said}${failed}` : `Finished${failed}`;
   }
 
   // Putting back asks first, saying what changes (George, 16 December 2026).
@@ -264,7 +278,7 @@
       <div class="cq-bar" aria-hidden="true"><span style="width: 100%;"></span></div>
       {#if lastWrite.kind === 'apply'}
         <div class="cq-actions">
-          <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (report = lastWrite)}>Open the report</button>
+          <button type="button" class="cq-btn cq-btn--quiet" onclick={() => lastWrite && openReport(lastWrite)}>Open the report</button>
         </div>
       {/if}
     {:else if now}
@@ -321,8 +335,10 @@
               {#if j.kind === 'apply' && undo.jobs[j.id]}
                 <button type="button" class="cq-btn cq-btn--ghost" onclick={() => askBack(j)}>Undo</button>
               {/if}
-              {#if j.kind !== 'undo'}
-                <button type="button" class="cq-btn {j.kind === 'scan' ? 'cq-btn--ghost' : 'cq-btn--quiet'}" onclick={() => (['match', 'apply'].includes(j.kind) ? (report = j) : go('health'))}>Report</button>
+              {#if ['match', 'apply'].includes(j.kind)}
+                <button type="button" class="cq-btn cq-btn--quiet" onclick={() => openReport(j)}>Report</button>
+              {:else if ['scan', 'report'].includes(j.kind)}
+                <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('health')}>Report</button>
               {/if}
             </div>
           </div>
@@ -334,7 +350,7 @@
   </div>
 
   {#if report && report.kind === 'apply'}
-    <section class="cq-card" aria-label="Job report">
+    <section class="cq-card" aria-label="Job report" id="job-report" style="scroll-margin-top: 16px;">
       <div class="cq-row" style="justify-content: space-between;">
         <div>
           <span class="gx-label">Job report</span>
@@ -378,7 +394,7 @@
       {/if}
     </section>
   {:else if report}
-    <section class="cq-card" aria-label="Job report">
+    <section class="cq-card" aria-label="Job report" id="job-report" style="scroll-margin-top: 16px;">
       <div class="cq-row" style="justify-content: space-between;">
         <div>
           <span class="gx-label">Job report</span>

@@ -43,7 +43,7 @@
 <svelte:window onkeydown={(event) => event.key === 'Escape' && (browsing ? (browsing = '') : close())} />
 
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal cq-modal--tall cq-modal--wide" role="dialog" aria-modal="true" aria-labelledby="add-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal cq-modal--wide" role="dialog" aria-modal="true" aria-labelledby="add-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 14px;">
     {#if !browsing}<h2 id="add-title" class="cq-h2">Add a library</h2>{/if}
     <LibraryForm bind:value bind:ready bind:browsing />
