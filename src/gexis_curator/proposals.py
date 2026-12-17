@@ -276,17 +276,25 @@ class Proposals:
         """An album that had no proposal before an edit goes back to having none."""
         self.conn.execute("DELETE FROM proposals WHERE id = ?", (proposal,))
 
-    def move(self, proposal: int, folder: str, state: str, detail: Any) -> None:
-        """The album's folder changed (applied in place, or put back): its proposal follows."""
+    def move(
+        self, proposal: int, folder: str, state: str, detail: Any, library: int | None = None
+    ) -> None:
+        """The album's folder changed (applied in place, or put back): its proposal follows;
+        into another library, for an album moved there from a watched folder."""
         self.conn.execute("BEGIN")
+        if library is None:
+            row = self.conn.execute(
+                "SELECT library_id FROM proposals WHERE id = ?", (proposal,)
+            ).fetchone()
+            library = int(row[0]) if row else None
         self.conn.execute(
-            "DELETE FROM proposals WHERE folder = ? AND id != ?"
-            " AND library_id = (SELECT library_id FROM proposals WHERE id = ?)",
-            (folder, proposal, proposal),
+            "DELETE FROM proposals WHERE folder = ? AND id != ? AND library_id = ?",
+            (folder, proposal, library),
         )
         self.conn.execute(
-            "UPDATE proposals SET folder = ?, state = ?, detail = ?, updated = ? WHERE id = ?",
-            (folder, state, json.dumps(detail), _now(), proposal),
+            "UPDATE proposals SET library_id = ?, folder = ?, state = ?, detail = ?, updated = ?"
+            " WHERE id = ?",
+            (library, folder, state, json.dumps(detail), _now(), proposal),
         )
         self.conn.execute("COMMIT")
 

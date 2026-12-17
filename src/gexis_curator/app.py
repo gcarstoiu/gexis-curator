@@ -32,6 +32,7 @@ from . import (
     proposals,
     sound,
     sources,
+    watch,
 )
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .albums import add_routes as add_album_routes
@@ -271,6 +272,8 @@ def create_app(
         lyrics.Lyrics(conn), app[MATCH_KEY], libraries, app[JOBS_KEY], settings, lyrics_api
     )
     hooks["lyrics"] = lyrics.lyrics_hooks(app[lyrics.LYRICS_KEY])
+    # A watched folder for each library's new music (decision 0056).
+    app[watch.WATCH_KEY] = watch.WatchService(libraries, app[JOBS_KEY], app[MATCH_KEY], undo)
     calls = {"undo.keep": undo.keep, "undo.written": undo.written}
 
     async def close_database(_app: web.Application) -> None:
@@ -287,10 +290,12 @@ def create_app(
                 apply_sure(app[APPLY_KEY]),
                 app[NOTIFY_KEY].finished,
                 sound.models_finished(app[sound.SOUND_KEY]),
+                watch.finished(app[watch.WATCH_KEY]),
             ],  # type: ignore[arg-type]
             {"sound": sound.make_pace(app[sound.SOUND_KEY])},
         )
     )
+    app.cleanup_ctx.append(watch.poller())
     app.on_cleanup.append(close_database)
     app.on_response_prepare.append(_add_security_headers)
     app.router.add_get("/api/health", health)
@@ -309,6 +314,7 @@ def create_app(
     sources.add_routes(app)
     sound.add_routes(app)
     lyrics.add_routes(app)
+    watch.add_routes(app)
     filters.add_routes(app)
     proposals.add_routes(app)
     apply.add_routes(app)

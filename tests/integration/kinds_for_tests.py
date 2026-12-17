@@ -2,6 +2,7 @@
 """Kinds of job used by the job-queue tests. They run in real worker processes,
 which import this module by its name, so it stays on the tests' import path."""
 
+import os
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -141,3 +142,43 @@ def fake_sound(subject: str, params: Mapping[str, Any], slots: SlotClient) -> di
     result = analysis.analyse_album(subject, {**params, "stored": stored}, slots)
     (marks / f"{subject}.end").write_text(str(time.monotonic()))
     return result
+
+
+def watch_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """Stands in for matching.match_album for a watched folder's album: sure of one release,
+    its files titled and named by the library's names, as matching.changes does."""
+    from mediafile import MediaFile
+
+    from gexis_curator.matching import path_for
+
+    here = Path(params["root"]) / subject
+    names = sorted(n for n in os.listdir(here) if n.endswith((".mp3", ".flac")))
+    changes = []
+    for number, name in enumerate(names, 1):
+        made = {
+            "albumartist": "Band",
+            "album": subject,
+            "year": 2020,
+            "track": number,
+            "title": f"Song {number}",
+        }
+        now = MediaFile(str(here / name)).title
+        old = f"{subject}/{name}" if subject else name
+        new = path_for(params["template"], made, os.path.splitext(name)[1].lower())
+        changes.append(
+            {
+                "file": name,
+                "tags": [{"field": "title", "from": now or None, "to": made["title"]}],
+                "path": {"from": old, "to": new} if new != old else None,
+                "names": made,
+            }
+        )
+    release = subject.lower().replace(" ", "-")
+    return {
+        "acoustid": False,
+        "files": len(names),
+        "recordings": 0,
+        "state": "sure",
+        "candidates": [_candidate(release, 0.01)],
+        "chosen": {"release": release, "changes": changes, "cover": None},
+    }

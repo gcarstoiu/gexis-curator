@@ -204,9 +204,11 @@ def _plan(
     changes: list[dict[str, Any]],
     copy: bool,
     edited: bool = False,
+    move: bool = False,
 ) -> list[dict[str, Any]]:
     """Each file's source, new place and tag changes, in an order where no file is
-    moved onto a name another file still holds."""
+    moved onto a name another file still holds. Moved from a watched folder, every file
+    goes into the library's folder, and never into an album folder already there."""
     here = root / subject
     plan = []
     for change in changes:
@@ -216,7 +218,7 @@ def _plan(
         if change["path"]:
             dest = target / change["path"]["to"]
         else:
-            dest = target / subject / change["file"] if copy else source
+            dest = target / subject / change["file"] if copy or move else source
         plan.append(
             {
                 "source": source,
@@ -230,6 +232,12 @@ def _plan(
         raise Refused("Two files would get the same name. Nothing was written.")
     if not copy and len({d.parent for d in dests}) > 1:
         raise Refused("The naming template puts the album’s files in several folders.")
+    if move and dests and os.path.lexists(dests[0].parent):
+        where = dests[0].parent.relative_to(target).as_posix()
+        raise Refused(
+            f"{where} is already in the library, so the album stays where it is. "
+            "Nothing was written."
+        )
     taken = {p["source"] for p in plan}
     for p in plan:
         if p["dest"] != p["source"] and p["dest"] not in taken and os.path.lexists(p["dest"]):
@@ -385,10 +393,11 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         return set_aside(subject, params, slots)
     root, target = Path(params["root"]), Path(params["target"])
     copy = params["mode"] == "copy"
+    move = params["mode"] == "move"
     here = root / subject
     edited = bool(params.get("by_hand"))
     try:
-        plan = _plan(root, target, subject, params["changes"], copy, edited)
+        plan = _plan(root, target, subject, params["changes"], copy, edited, move)
         _check(plan, copy, edited)
     except Refused as error:
         return {"state": "refused", "reason": str(error)}
@@ -442,6 +451,8 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     if not copy:
         out["files"] = _audio(new)
         out["names"] = sorted(os.listdir(new))
+    if move:
+        out["mode"] = "move"
     return out
 
 

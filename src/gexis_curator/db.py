@@ -261,6 +261,13 @@ SCHEMA: list[list[str]] = [
         "ALTER TABLE files ADD COLUMN extra TEXT",
         "ALTER TABLE files ADD COLUMN read_v INTEGER NOT NULL DEFAULT 1",
     ],
+    # 22: a library's watched folder for new music (decision 0056): a library of its own,
+    # linked to the one it is watched for, whose albums move there when applied; looked at
+    # every so many minutes.
+    [
+        "ALTER TABLE libraries ADD COLUMN watched_for INTEGER",
+        "ALTER TABLE libraries ADD COLUMN every INTEGER",
+    ],
 ]
 
 
