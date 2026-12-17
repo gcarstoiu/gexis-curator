@@ -47,6 +47,10 @@ TheAudioDB has artist pictures, backgrounds and biographies, and album covers. T
 
 Moods and styles come from the Music Technology Group's models, run on your server by Essentia. They aren't part of the curator: **Settings → Sound → Mood and style models** shows their licence, CC BY-NC-ND 4.0 (non-commercial use, unchanged), and downloads them once from essentia.upf.edu: 25.2 MB, each file checked against its checksum before it is kept. **Remove them** deletes them; tempo and key work without them.
 
+## LRCLIB
+
+LRCLIB (lrclib.net) has plain and synced lyrics, free and crowd-sourced; it asks for no key or account. It states no licence for its lyrics, so the curator asks it only once you turn lyrics on (see [Using the curator](using.md#lyrics)). Each track is looked up by its title, artist, album and length; the curator names itself in every request and asks about 90 times a minute at most, as LRCLIB's documentation asks.
+
 ## Sources, in order
 
 **Settings → Services and keys → Sources, in order** sets, for each kind of picture and text, which source comes first:

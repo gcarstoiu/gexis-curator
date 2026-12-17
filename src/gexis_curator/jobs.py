@@ -53,6 +53,8 @@ KINDS: Mapping[str, str] = {
     # Phase 16: an album's tempo, key, moods and styles; MTG's models, downloaded.
     "sound": "gexis_curator.analysis:analyse_album",
     "models": "gexis_curator.analysis:download_models",
+    # Phase 17: an album's lyrics, from LRCLIB.
+    "lyrics": "gexis_curator.lyrics:look_up",
 }
 
 RUNNABLE = ("queued", "running")

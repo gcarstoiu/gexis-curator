@@ -42,6 +42,9 @@ INTERVALS: Mapping[str, float] = {
     "www.theaudiodb.com": 1.0,
     # MTG publishes no limit for its models' downloads (Phase 16): one file a second.
     "essentia.upf.edu": 1.0,
+    # LRCLIB asks for one request at a time and gives an identified client about 90 a minute
+    # (its docs, 17 December 2026; decision 0049).
+    "lrclib.net": 0.7,
     "api.pwnedpasswords.com": 1.0,
 }
 # Any other host, including each archive.org image host.

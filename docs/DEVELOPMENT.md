@@ -333,7 +333,13 @@ Nothing is written to files in this phase.
 
 **Started on 17 December 2026**, from research. Synced lyrics come first (George).
 
-**Acceptance (draft, settled from research):** plain and synced lyrics from LRCLIB, saved where the players show them, through the preview with an undo record. Starts from Gexis Player's research on LRCLIB (its Finding 030 and decision 0040). What each player shows is checked on running players.
+**Acceptance** (settled from research on 17 December 2026; [0049](decisions/0049-lyrics-off-until-turned-on.md))
+
+1. Off until the user turns it on, saying first where lyrics come from and that LRCLIB states no licence for them.
+2. Plain and synced lyrics from LRCLIB, for tracks without synced lyrics, wait in the preview and are written with an undo record: synced ones in the tag and a `.lrc` file, plain ones in the tag and a `.txt` file. Synced lyrics already there are never touched.
+3. What each player shows is checked on running players ([Finding 013](findings/013-lyrics-on-players.md)).
+
+**Built on 17 December 2026** in pull request #76.
 
 ### Phase 18 — First release
 

@@ -153,6 +153,8 @@ class Album:
         self.sent: set[str] = set()
         self.done: list[dict[str, Any]] = []  # newest last
         self.images: dict[str, bytes] = {}
+        # Lyrics files carried with their tracks (Phase 17), left out of the album's extras.
+        self.sidecars: set[Path] = set()
 
     def keep(
         self,
@@ -215,7 +217,14 @@ def _plan(
             dest = target / change["path"]["to"]
         else:
             dest = target / subject / change["file"] if copy else source
-        plan.append({"source": source, "dest": dest, "tags": change["tags"]})
+        plan.append(
+            {
+                "source": source,
+                "dest": dest,
+                "tags": change["tags"],
+                "sidecars": change.get("sidecars") or [],
+            }
+        )
     dests = [p["dest"] for p in plan]
     if len(set(dests)) != len(dests):
         raise Refused("Two files would get the same name. Nothing was written.")
@@ -279,6 +288,10 @@ def _edit(tags: list[dict[str, Any]], cover: bytes | None, v23: bool) -> Callabl
     def edit(copy: Path) -> None:
         media = MediaFile(str(copy), id3v23=v23)
         lists = {}
+        id3_tags = getattr(media.mgfile, "tags", None)
+        if any(t["field"] == "lyrics" for t in tags) and hasattr(id3_tags, "delall"):
+            # One lyrics frame only: with two, Lyrion showed none (Finding 013).
+            id3_tags.delall("USLT")  # type: ignore[union-attr]
         for tag in tags:
             if tag["field"] == "mood":
                 # Always through several.write: an ID3v2.3 file keeps it in TXXX:MOOD.
@@ -400,7 +413,7 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         counts = _write(album, plan, cover, bool(params.get("id3v23")), copy)
         new = plan[0]["dest"].parent if plan else here
         if new != here:
-            planned = {p["source"] for p in plan}
+            planned = {p["source"] for p in plan} | album.sidecars
             counts["moved"] = _extras(album, here, new, copy, root, planned)
         saved = cover or keep_cover
         name = None
@@ -437,36 +450,89 @@ def _write(
 ) -> dict[str, int]:
     written = renamed = 0
     for p in plan:
-        source, dest, tags = p["source"], p["dest"], p["tags"]
-        if copy:
-            before = writing.examine(source)
-            for folder in [f for f in reversed(dest.parents) if not f.exists()]:
-                made = album.keep("folder", None, folder, {"made": True})
-                writing.make_folder(folder)
-                album.written(made, folder, {})
-            record = album.keep("copy", None, dest, {"digest": before.digest})
-            after = writing.write_copy(source, dest, _edit(tags, cover, v23), before)
-            album.written(record, dest, {"sha_after": after.sha256})
-            written += 1
-            continue
-        if tags or cover is not None:
-            before = writing.examine(source)
-            head, tail = writing.envelope(source, before.layout)
-            images = [i.data for i in MediaFile(str(source)).images or []]
-            packed, pieces = writing.pack(head, tail, images, before.layout.ogg)
-            detail = {"digest": before.digest, "sha_before": before.sha256, "to": str(dest)}
-            record = album.keep("tags", source, None, detail, packed, pieces)
-            after = writing.write_copy(source, source, _edit(tags, cover, v23), before)
-            album.written(record, source, {"sha_after": after.sha256})
-            written += 1
-            if dest != source:
-                _rename(album, record, source, dest)
-                renamed += 1
-        elif dest != source:
-            record = album.keep("move", source, dest, {})
-            _rename(album, record, source, dest)
-            renamed += 1
+        _one(album, p, cover, v23, copy)
+        written += bool(copy or p["tags"] or cover is not None)
+        renamed += bool(not copy and p["dest"] != p["source"])
     return {"written": written, "renamed": renamed}
+
+
+# A track's lyrics files beside it (Phase 17; Finding 013): "<name>.lrc" or "<name>.txt",
+# and Music & Artist Information's "<name>.<ext>.lrc".
+SIDECARS = (".lrc", ".txt")
+
+
+def _sidecars_of(source: Path) -> list[tuple[Path, str]]:
+    """A track's lyrics files that exist, each with the ending its new name keeps."""
+    found = [(source.with_suffix(ext), ext) for ext in SIDECARS]
+    found += [(source.with_name(source.name + ext), source.suffix + ext) for ext in SIDECARS]
+    return [(path, ext) for path, ext in found if path.is_file() and not path.is_symlink()]
+
+
+def _one(album: Album, p: dict[str, Any], cover: bytes | None, v23: bool, copy: bool) -> None:
+    """One track written, its lyrics files carried to its new name, and new ones made."""
+    _file(p, album, cover, v23, copy)
+    source, dest = p["source"], p["dest"]
+    if dest != source:
+        for path, ext in _sidecars_of(source):
+            album.sidecars.add(path)
+            new = dest.with_name(dest.stem + ext)
+            if os.path.lexists(new):
+                continue
+            if copy:
+                record = album.keep("copy", None, new, {})
+                shutil.copyfile(path, new)
+                writing.same_owner(path, new)
+                album.written(record, new, {"sha_after": _sha(new)})
+            else:
+                record = album.keep("move", path, new, {})
+                writing.move(path, new)
+                album.written(record, new, {})
+    for side in p.get("sidecars") or []:
+        _new_file(album, dest.with_suffix(str(side["ext"])), str(side["text"]).encode("utf-8"))
+
+
+def _file(p: dict[str, Any], album: Album, cover: bytes | None, v23: bool, copy: bool) -> None:
+    source, dest, tags = p["source"], p["dest"], p["tags"]
+    if copy:
+        before = writing.examine(source)
+        for folder in [f for f in reversed(dest.parents) if not f.exists()]:
+            made = album.keep("folder", None, folder, {"made": True})
+            writing.make_folder(folder)
+            album.written(made, folder, {})
+        record = album.keep("copy", None, dest, {"digest": before.digest})
+        after = writing.write_copy(source, dest, _edit(tags, cover, v23), before)
+        album.written(record, dest, {"sha_after": after.sha256})
+        return
+    if tags or cover is not None:
+        before = writing.examine(source)
+        head, tail = writing.envelope(source, before.layout)
+        images = [i.data for i in MediaFile(str(source)).images or []]
+        packed, pieces = writing.pack(head, tail, images, before.layout.ogg)
+        detail = {"digest": before.digest, "sha_before": before.sha256, "to": str(dest)}
+        record = album.keep("tags", source, None, detail, packed, pieces)
+        after = writing.write_copy(source, source, _edit(tags, cover, v23), before)
+        album.written(record, source, {"sha_after": after.sha256})
+        if dest != source:
+            _rename(album, record, source, dest)
+    elif dest != source:
+        record = album.keep("move", source, dest, {})
+        _rename(album, record, source, dest)
+
+
+def _new_file(album: Album, path: Path, data: bytes) -> None:
+    """A lyrics file made beside its track, never over one already there (0049)."""
+    if os.path.lexists(path):
+        return
+    record = album.keep("file", None, path, {})
+    temp = path.with_name(f".{path.name}.curator-new")
+    with temp.open("wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    writing.like_its_neighbours(temp, _first_audio(path.parent))
+    os.link(temp, path)  # fails, rather than replace, if a file of that name appeared
+    temp.unlink()
+    album.written(record, path, {"sha_after": hashlib.sha256(data).hexdigest()})
 
 
 def _rename(album: Album, record: dict[str, Any], source: Path, dest: Path) -> None:
@@ -612,7 +678,7 @@ def _undo(record: dict[str, Any], images: Mapping[str, bytes], made: list[Path])
         if os.path.lexists(before) and not after.exists():
             return "undone", ""
         return "left", f"{before.name} couldn’t go back: another file has its old name."
-    if action == "cover" and after:
+    if action in ("cover", "file") and after:
         if after.exists() and state == "written" and _sha(after) != detail.get("sha_after"):
             return "left", f"{after.name} changed since it was saved, so it was left as it is."
         if detail.get("replaced"):

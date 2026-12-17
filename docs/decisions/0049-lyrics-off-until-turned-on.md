@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-17
 - **Decided by:** George (paraphrased, not his exact words), in Claude Code, from questions Claude put to him one at a time; points 4 to 7 are Claude's calls under [0029](0029-claude-merges-and-carries-on.md), for George's review
-- **Status:** Accepted; which forms are written follows the players check
+- **Status:** Accepted
 - **Builds on:** [0048](0048-lyrics-before-the-release-mixes-parked.md)
 
 ## Decision
@@ -14,6 +14,11 @@
 5. **Plain lyrics only at the source:** they fill a gap now. A later run upgrades them to synced (point 2).
 6. **Size:** lyrics over 20,000 characters, the editor's cap, are skipped.
 7. **Synced lyrics whose timing runs past the end of the track are dropped,** as beets' lyrics plugin does.
+8. **Where they go** (George, after [Finding 013](../findings/013-lyrics-on-players.md)): synced lyrics in the track's lyrics tag and in a `.lrc` file beside it; plain ones in the tag and a `.txt` file. No single form reached Lyrion, Jellyfin and Plex: Plex reads only the files beside the track, and Lyrion's own track info only the tag.
+9. **How they are written** (Claude's calls, from Finding 013):
+   - line timings only, since every player damaged word timings;
+   - one lyrics frame in an MP3, since two made Lyrion show none;
+   - a lyrics file never replaces one already there, and goes with its track when apply renames it.
 
 ## Intent
 

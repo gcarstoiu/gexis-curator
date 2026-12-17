@@ -15,6 +15,8 @@
   import CheckSheet from './shared/CheckSheet.svelte';
   import ArtistsSheet from './shared/ArtistsSheet.svelte';
   import AnalyseSheet from './shared/AnalyseSheet.svelte';
+  import FindLyricsSheet from './shared/FindLyricsSheet.svelte';
+  import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import { sound, loadSound, loadLibrarySound } from '../lib/sound.svelte.js';
   import { artists, loadArtists } from '../lib/artists.svelte.js';
   import Report from './home/Report.svelte';
@@ -23,7 +25,7 @@
   /** @type {{ report?: boolean }} */
   let { report: atReport = false } = $props();
 
-  let sheet = $state(/** @type {'' | 'match' | 'check' | 'artists' | 'analyse'} */ (''));
+  let sheet = $state(/** @type {'' | 'match' | 'check' | 'artists' | 'analyse' | 'lyrics'} */ (''));
   /** Which checks of the report are open. @type {Record<string, boolean>} */
   let open = $state({});
 
@@ -56,6 +58,7 @@
     loadArtists();
     loadSound();
     loadLibrarySound();
+    loadLyrics();
     /** @type {{ title: string, meta: string, page: 'settings' | 'plugins', action: string }[]} */
     const items = [];
     if (keys.status === 200 && !keys.data.acoustid?.set) {
@@ -168,6 +171,9 @@
     // The sound analysis (Phase 16): albums whose tempo, key, moods and styles aren't worked out.
     const unanalysed = sound.job ? 0 : (sound.albums ?? 0);
     if (unanalysed) items.push({ n: unanalysed, title: unanalysed === 1 ? 'album not analysed' : 'albums not analysed', meta: 'Tempo, key, moods and styles from the sound, waiting in the preview before anything is written.', action: 'Analyse', primary: false, go: () => (sheet = 'analyse') });
+    // Lyrics (Phase 17), only while they are on: tracks of albums not looked up yet.
+    const unlooked = lyrics.on && !lyrics.job ? lyrics.tracks : 0;
+    if (unlooked) items.push({ n: unlooked, title: unlooked === 1 ? 'track not looked up for lyrics' : 'tracks not looked up for lyrics', meta: 'Looked up on LRCLIB, synced where they exist, then waiting in the preview.', action: 'Find lyrics', primary: false, go: () => (sheet = 'lyrics') });
     const broken = sections.unreadable?.findings ?? [];
     if (broken.length) items.push({ n: broken.length, title: broken.length === 1 ? 'file that can’t be read' : 'files that can’t be read', meta: 'Set it aside, or leave it as it is.', action: 'Show', primary: false, go: () => show('unreadable') });
     return items;
@@ -322,4 +328,6 @@
   <ArtistsSheet close={() => (sheet = '')} />
 {:else if sheet === 'analyse'}
   <AnalyseSheet close={() => (sheet = '')} />
+{:else if sheet === 'lyrics'}
+  <FindLyricsSheet close={() => (sheet = '')} />
 {/if}

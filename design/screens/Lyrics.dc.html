@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lyrics: synced first, off until turned on</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* Lyrics (Phase 17; decisions 0048, 0049; Finding 013). Mock data only. */
+.ly-page { padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 24px; max-width: 1240px; }
+.ly-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.ly-sheet { padding: 24px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 14px; }
+.ly-sheet p { margin: 0; }
+.ly-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) auto; gap: 12px; align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--ink-body); }
+.ly-row.is-head { font: 600 11px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); }
+.ly-new { color: var(--accent-lms); }
+.ly-quiet { color: var(--ink-quiet); }
+.ly-text { font: 13px/1.7 var(--font-mono); color: var(--ink-body); background: var(--bg-sunk, rgba(0,0,0,.2)); border-radius: 12px; padding: 14px 16px; white-space: pre-wrap; margin: 0; }
+.ly-text b { color: var(--ink-quiet); font-weight: 400; }
+@media (max-width: 999px) { .ly-cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .ly-page { padding: 18px 16px 32px; }
+  .ly-row { grid-template-columns: 1fr auto; }
+  .ly-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .ly-row.is-head { display: none; }
+}
+</style>
+</helmet>
+<div class="cq-app">
+  <div class="cq-mockbar" aria-label="Mock-up">
+    <span class="cq-mockbar__label">Mock-up · Phase 17</span>
+    <span class="cq-hint">Lyrics from LRCLIB, synced first; off until the user turns them on. Made-up albums and lyrics.</span>
+  </div>
+  <div class="ly-page">
+    <div class="ly-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="Settings">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Settings · Services and keys</x-import>
+        <div class="cq-card" style="gap: 8px;">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Lyrics" accent="var(--group-enrich)"></x-import>
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Lyrics from LRCLIB" value="{{ on.value }}" note="{{ on.note }}" marks="N" on-tap="{{ on.open }}"></x-import>
+        </div>
+        <p class="cq-hint" style="margin: 0;">Tap the row to see its sheet (mock-up: it turns lyrics on and off).</p>
+      </section>
+      <section class="cq-stack" style="gap: 12px;" aria-label="Turning lyrics on">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">The sheet before lyrics are turned on</x-import>
+        <div class="ly-sheet" role="dialog" aria-label="Lyrics from LRCLIB">
+          <h2 class="cq-h2">Lyrics from LRCLIB</h2>
+          <p class="cq-sub">Lyrics come from LRCLIB, a free, crowd-sourced collection, synced to the music where it has them. It states no licence for the lyrics: keeping them in your files is your own choice.</p>
+          <p class="cq-sub">Synced lyrics are saved in each track and in a .lrc file beside it; plain ones in the track and a .txt file. Lyrics already synced are never changed; plain ones are replaced only by synced ones.</p>
+          <p class="cq-hint">Nothing is looked up until you start it from Home, and nothing is written until you apply the preview.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ on.flip }}">{{ on.action }}</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="ly-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="Home">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Home · To do (only while lyrics are on)</x-import>
+        <div class="cq-card">
+          <div class="ho-todo"><span class="ho-num">1,284</span><div class="ho-todo__main"><span class="ho-todo__title">tracks not looked up for lyrics</span><span class="ho-todo__meta">Looked up on LRCLIB, then waiting in the preview.</span></div><button type="button" class="cq-btn cq-btn--quiet">Find lyrics</button></div>
+        </div>
+      </section>
+      <section class="cq-stack" style="gap: 12px;" aria-label="Find lyrics">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Its sheet</x-import>
+        <div class="ly-sheet" role="dialog" aria-label="Find lyrics">
+          <h2 class="cq-h2">Find lyrics for 1,284 tracks?</h2>
+          <p class="cq-sub">The tracks of 112 albums not looked up yet. Each track without synced lyrics is looked up on LRCLIB by its title, artist, album and length; one with synced lyrics is left as it is.</p>
+          <p class="cq-sub">About 15 minutes: LRCLIB is asked about 90 times a minute. Nothing is written: what is found waits in the preview.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Find lyrics</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="cq-stack" style="gap: 12px;" aria-label="Preview">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Preview · an album · its Lyrics tab</x-import>
+      <div class="cq-card" style="gap: 6px;">
+        <div class="ly-row is-head"><span>Track</span><span>Lyrics</span><span></span></div>
+        <sc-for list="{{ rows }}" as="r" hint-placeholder-count="5">
+          <div class="ly-row">
+            <span>{{ r.title }}</span>
+            <span class="{{ r.cls }}">{{ r.what }}</span>
+            <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ r.show }}">{{ r.action }}</button>
+          </div>
+        </sc-for>
+        <p class="cq-hint" style="margin: 6px 0 0;">Synced lyrics go in the track and in a .lrc file beside it; plain ones in the track and a .txt file.</p>
+      </div>
+      <sc-if value="{{ open.on }}">
+        <div class="cq-card" style="gap: 10px;">
+          <div class="cq-row" style="justify-content: space-between;"><strong>{{ open.title }}</strong><span class="cq-hint">{{ open.kind }}</span></div>
+          <pre class="ly-text">{{ open.text }}</pre>
+        </div>
+      </sc-if>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1900}}'>
+// Mock data only: made-up tracks and lyrics.
+const ROWS = [
+  ['01 Lantern Song', 'Synced lyrics added', 'ly-new', 'Show'],
+  ['02 Harbour Light', 'Plain lyrics replaced by synced', 'ly-new', 'Show'],
+  ['03 Night Swim', 'Instrumental: nothing to add', 'ly-quiet', ''],
+  ['04 Tide', 'Plain lyrics added; none synced yet', 'ly-new', 'Show'],
+  ['05 Paper Boats', 'Not found', 'ly-quiet', '']
+];
+const TEXT = '0:00.90  Lanterns on the water\n0:05.50  carry what we said\n0:10.25  down to where the river\n0:20.00  sleeps beneath its bed';
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { on: false, open: 0 }; }
+  renderVals() {
+    const st = this.state;
+    return {
+      on: {
+        value: st.on ? 'On' : 'Off',
+        note: st.on ? 'Lyrics are looked up when you start it from Home. LRCLIB states no licence for them.' : 'Turn on to find lyrics, synced where they exist, for tracks that have none.',
+        open: () => {}, flip: () => this.setState({ on: !st.on }), action: st.on ? 'Turn off' : 'Turn on'
+      },
+      rows: ROWS.map(([title, what, cls, action], i) => ({ title, what, cls, action, show: () => this.setState({ open: action ? i : st.open }) })),
+      open: { on: true, title: ROWS[st.open][0], kind: st.open === 3 ? 'plain' : 'synced: times shown, saved as LRC', text: st.open === 3 ? TEXT.replace(/^\S+\s+/gm, '') : TEXT }
+    };
+  }
+}
+</script>
+</body>
+</html>

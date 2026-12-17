@@ -244,6 +244,17 @@ SCHEMA: list[list[str]] = [
             PRIMARY KEY (library_id, folder)
         )""",
     ],
+    # 20: Phase 17, what each album's lyrics look-up found, by its folder.
+    [
+        """CREATE TABLE lyrics (
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            folder TEXT NOT NULL,
+            state TEXT NOT NULL,
+            result TEXT NOT NULL,
+            looked TEXT NOT NULL,
+            PRIMARY KEY (library_id, folder)
+        )""",
+    ],
 ]
 
 

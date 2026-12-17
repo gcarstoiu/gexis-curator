@@ -14,6 +14,7 @@
   import EditSheet from './shared/EditSheet.svelte';
   import ArtistsPart from './preview/ArtistsPart.svelte';
   import { albumSound } from '../lib/sound.svelte.js';
+  import { albumLyrics, LOOKED, shownLyrics } from '../lib/lyrics.svelte.js';
 
   // The albums matching chose, or the user picked, with every change they propose (Phase 5).
   // Nothing is written until applied (Phase 6): an apply job in the library's queue, each
@@ -58,6 +59,7 @@
         // sound analysis (Phase 16).
         edited: p.state === 'edited',
         sound: !!p.sound,
+        lyrics: !!p.lyrics,
         folder: p.folder,
         release: !!p.release,
       })),
@@ -79,6 +81,25 @@
     const a = curA;
     if (a && view === 'album') untrack(() => loadDetail(a.id));
   });
+  // The open album's lyrics look-up, if it has one (Phase 17): its Lyrics tab, each track's
+  // result and the text that waits in the preview.
+  let lyricsOf = $state(/** @type {any} */ (null));
+  let lyricOpen = $state('');
+  $effect(() => {
+    const a = curA;
+    const library = current();
+    lyricsOf = null;
+    lyricOpen = '';
+    if (a && library && view === 'album') untrack(() => albumLyrics(library.id, a.folder).then((found) => a === curA && (lyricsOf = found)));
+  });
+  const lyricRows = $derived.by(() => {
+    if (!lyricsOf) return [];
+    const changes = /** @type {any[]} */ (detail?.proposal?.chosen?.changes ?? []);
+    return Object.entries(/** @type {Record<string, any>} */ (lyricsOf.tracks)).map(([file, t]) => {
+      const tag = changes.find((c) => c.file === file)?.tags.find((/** @type {any} */ x) => x.field === 'lyrics');
+      return { file, what: LOOKED[t.state] ?? t.state, added: ['synced', 'plain'].includes(t.state), text: tag?.to ?? '' };
+    });
+  });
   // The open album's sound analysis, if it has one (Phase 16): its Sound tab.
   let soundOf = $state(/** @type {any} */ (null));
   $effect(() => {
@@ -91,13 +112,15 @@
   const curOn = $derived(curA ? !off.includes(curA.id) : false);
   const isList = $derived(view === 'list' || left.length === 0);
 
-  /** @param {{ known: number, agree: number, edited?: boolean, release?: boolean, sound?: boolean }} a */
-  const prints = (a) => (a.edited && !a.release ? (a.sound ? 'from the sound' : 'edited by you') : a.known ? `${a.agree} of ${a.known} files` : 'not compared');
+  /** @param {{ known: number, agree: number, edited?: boolean, release?: boolean, sound?: boolean, lyrics?: boolean }} a */
+  const prints = (a) => (a.edited && !a.release ? (a.sound ? 'from the sound' : a.lyrics ? 'lyrics found' : 'edited by you') : a.known ? `${a.agree} of ${a.known} files` : 'not compared');
   /** @param {{ dist: number, edited?: boolean, release?: boolean }} a */
   const dist = (a) => (a.edited && !a.release ? '—' : d3(a.dist));
-  /** @param {{ dist: number, known: number, agree: number, picked: boolean, edited: boolean, release: boolean, sound: boolean }} a */
+  /** @param {{ dist: number, known: number, agree: number, picked: boolean, edited: boolean, release: boolean, sound: boolean, lyrics: boolean }} a */
   const how = (a) =>
-    a.edited && a.sound
+    a.edited && a.lyrics && !a.sound && !a.release
+      ? 'Lyrics from LRCLIB · no release'
+      : a.edited && a.sound
       ? a.release
         ? `Sound analysis, on a match · distance ${d3(a.dist)} · fingerprints ${prints(a)}`
         : 'From the sound analysis · no release'
@@ -334,7 +357,7 @@
       {#if dr}
         <div class="cq-stack">
           <div class="cq-seg" role="tablist" aria-label="Changes" style="align-self: flex-start;">
-            {#each [['tags', 'Tags'], ['art', 'Artwork'], ['files', 'File names'], ...(soundOf ? [['sound', 'Sound']] : [])] as [id, label] (id)}
+            {#each [['tags', 'Tags'], ['art', 'Artwork'], ['files', 'File names'], ...(soundOf ? [['sound', 'Sound']] : []), ...(lyricsOf ? [['lyrics', 'Lyrics']] : [])] as [id, label] (id)}
               <button type="button" role="tab" aria-selected={tab === id} class={tab === id ? 'is-on' : ''} onclick={() => (tab = id)}>{label}</button>
             {/each}
           </div>
@@ -407,6 +430,30 @@
             </p>
           {/if}
 
+          {#if tab === 'lyrics' && lyricsOf}
+            <!-- The album's lyrics look-up (Lyrics.dc.html, canvas version 124). -->
+            <div class="cq-card pv-sound" role="table" aria-label="Lyrics">
+              <div class="pv-lrow is-head" role="row"><span role="columnheader">Track</span><span role="columnheader">Lyrics</span><span></span></div>
+              {#each lyricRows as r (r.file)}
+                <div class="pv-lrow" role="row">
+                  <span class="pv-sfile" role="cell">{r.file}</span>
+                  <span role="cell" class={r.added ? 'cq-new' : 'cq-quiet'}>{r.what}</span>
+                  <span role="cell">{#if r.text}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (lyricOpen = lyricOpen === r.file ? '' : r.file)}>{lyricOpen === r.file ? 'Hide' : 'Show'}</button>{/if}</span>
+                </div>
+              {/each}
+            </div>
+            {#if lyricOpen}
+              {@const open = lyricRows.find((r) => r.file === lyricOpen)}
+              {#if open}
+                <div class="cq-card" style="gap: 10px;">
+                  <strong style="overflow-wrap: anywhere;">{open.file}</strong>
+                  <pre class="pv-lyrics">{shownLyrics(open.text)}</pre>
+                </div>
+              {/if}
+            {/if}
+            <p class="cq-hint" style="margin: 0;">Synced lyrics go in the track and in a .lrc file beside it; plain ones in the track and a .txt file.</p>
+          {/if}
+
           {#if tab === 'files'}
             <div class="cq-card" style="gap: 10px;">
               <span class="cq-hint">Folder <span class="cq-path cq-before">{dr.folder}</span> becomes <span class="cq-path cq-after">{dr.newFolder}</span></span>
@@ -474,10 +521,16 @@
   .pv-sfile { overflow-wrap: anywhere; }
   .pv-swide { grid-column: 2 / -1; }
   .pv-sunit { display: none; }
+  .pv-lrow { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) 5.5em; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--ink-body); }
+  .pv-lrow:last-child { border-bottom: 0; }
+  .pv-lrow.is-head { font: 600 11px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); }
+  .pv-lyrics { font: 13px/1.7 var(--font-mono); color: var(--ink-body); white-space: pre-wrap; margin: 0; max-height: 420px; overflow: auto; }
   @media (max-width: 640px) {
     .pv-srow { grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 12px; }
     .pv-srow.is-head { display: none; }
     .pv-sfile, .pv-swide { grid-column: 1 / -1; }
     .pv-sunit { display: inline; }
+    .pv-lrow { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+    .pv-lrow.is-head { display: none; }
   }
 </style>

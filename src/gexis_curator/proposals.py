@@ -630,12 +630,16 @@ def _brief(candidates: list[Any], chosen: Any) -> dict[str, Any]:
         "chosen": {k: picked.get(k, "MusicBrainz" if k == "source" else None) for k in CANDIDATE}
         if picked
         else None,
-        "changed_files": sum(1 for f in chosen["changes"] if f["tags"] or f["path"])
+        "changed_files": sum(
+            1 for f in chosen["changes"] if f["tags"] or f["path"] or f.get("sidecars")
+        )
         if chosen
         else 0,
         "cover": bool(chosen and chosen.get("cover")),
         # Its changes came from the sound analysis (Phase 16), with none made by hand.
         "sound": bool(chosen and chosen.get("sound") and not chosen.get("by_hand")),
+        # Lyrics found on LRCLIB wait in it (Phase 17).
+        "lyrics": bool(chosen and chosen.get("lyrics")),
     }
 
 

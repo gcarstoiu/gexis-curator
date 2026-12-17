@@ -161,6 +161,9 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         credit = base.get(name, {}).get("credit")
         if credit is not None and not any(f in mine for f in _LISTS):
             change["credit"] = credit
+        # Lyrics files waiting to be made beside the track (Phase 17) stay with it.
+        if base.get(name, {}).get("sidecars"):
+            change["sidecars"] = base[name]["sidecars"]
         changes.append(change)
     targets = [c["path"]["to"] if c["path"] else f"{subject}/{c['file']}" for c in changes]
     if len(set(targets)) != len(targets):
@@ -209,7 +212,7 @@ def edit_hooks(service: MatchService) -> Hooks:
         if (
             outcome != "done"
             or detail.get("state") != "edited"
-            or not (cover or any(c["tags"] or c["path"] for c in changes))
+            or not (cover or any(c["tags"] or c["path"] or c.get("sidecars") for c in changes))
         ):
             why = (
                 str(detail)
