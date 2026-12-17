@@ -13,6 +13,7 @@ The licence is free-culture, and the table shows who states it:
 - no mark: the Internet Archive item and MusicBrainz, in the same licence family (63 albums; the table shows the archive's)
 - †: MusicBrainz, and a License.txt in the archive item, which states the same licence for every track (8 albums)
 - ‡: MusicBrainz only, because the archive item states none ([decision 0016](../../docs/decisions/0016-sample-licence-from-musicbrainz.md); 5 albums)
+- §: the sources disagree. For album 33 the archive item and MusicBrainz state CC BY 3.0, but each file's own copyright tag, from the Free Music Archive, states Creative Commons Attribution-NonCommercial-NoDerivatives. Found on 17 December 2026; the other 75 albums' files state no NC or ND licence. Read as the stricter licence, it is still fine for local tests, but not free-culture.
 
 The audio is not in Git. To download it (9.5 GB, 772 tracks) into a folder outside the repository:
 
@@ -70,7 +71,7 @@ Each album lands in a folder named after its MusicBrainz release ID. Files whose
 | 30 | Josh Woodward | The Shade from Our Trees | 2019 | 12 | MP3 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [MusicBrainz](https://musicbrainz.org/release/6277b039-ccdb-45bf-852c-9243f92ca910) · [Archive](https://archive.org/details/JoshWoodward-TheShadeFromOurTrees) |
 | 31 | K.M.Krebs | Fog Sequences | 2006 | 6 | MP3 | [CC BY 2.5](https://creativecommons.org/licenses/by/2.5/) | [MusicBrainz](https://musicbrainz.org/release/0ac0db9d-b66e-484c-afab-8df2d6a7152c) · [Archive](https://archive.org/details/Fog_Sequences) |
 | 32 | K.M.Krebs | The Jade Furnace I | 2006 | 20 | MP3 | [CC BY 2.5](https://creativecommons.org/licenses/by/2.5/) | [MusicBrainz](https://musicbrainz.org/release/c9f8a525-9fd7-48b7-84b4-b0c88ae773ff) · [Archive](https://archive.org/details/Jade_Furnace_I) |
-| 33 | Kellee Maize | Age of Feminine | 2007 | 11 | MP3 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [MusicBrainz](https://musicbrainz.org/release/a1aa577f-54e2-48c1-9f8a-a2f29f1d37e3) · [Archive](https://archive.org/details/Age_of_Feminine-13285) |
+| 33 | Kellee Maize | Age of Feminine | 2007 | 11 | MP3 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) § | [MusicBrainz](https://musicbrainz.org/release/a1aa577f-54e2-48c1-9f8a-a2f29f1d37e3) · [Archive](https://archive.org/details/Age_of_Feminine-13285) |
 | 34 | Kotinäky | Tulkoon omanlaisensa | 2010 | 9 | MP3 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [MusicBrainz](https://musicbrainz.org/release/cd026d7c-e3af-4fe9-bd4d-1bf76e8d4e0c) · [Archive](https://archive.org/details/Kotinky-TulkoonOmanlaisensamt026) |
 | 35 | KraftiM | etSitara | 2007 | 11 | MP3 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [MusicBrainz](https://musicbrainz.org/release/3acce980-fcd1-4a1f-9b65-bdc3a2082ea0) · [Archive](https://archive.org/details/mt013) |
 | 36 | KraftiM | FraxurY | 2008 | 6 | MP3 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [MusicBrainz](https://musicbrainz.org/release/0d989a16-97fb-4fa5-9d41-0cd11e9307db) · [Archive](https://archive.org/details/mt020) |
