@@ -20,7 +20,12 @@ Every component in the curator's image, its licence, and how the curator meets t
 
 ## Result
 
-- **No component is under the AGPL.** AGPL components on the roadmap, such as Essentia and AudioMuse-AI (C1, C2), stay outside the image as `container` plugins ([PLUGIN-CONTRACT.md](docs/PLUGIN-CONTRACT.md)).
+- **One component is under the AGPL: Essentia**, in the `essentia-tensorflow` package (AGPL-3.0-only), bundled with its source offered ([0046](docs/decisions/0046-sound-analysis-with-essentia.md)). `tools/licences.py` allows the AGPL for that package by name only, so any other AGPL package still stops the build.
+  - **GPL-3.0 and the AGPL:** GPL-3.0's section 13 permits combining a GPL-3.0 work with one under AGPL-3.0, each part keeping its own licence. Anyone who runs a modified curator as a network service must offer its source, as the AGPL requires.
+  - **Built into the package**, from Essentia's build files at the commit it names, checked against version strings in its binary where they appear: TensorFlow 2.5.0 (Apache-2.0), Gaia (AGPL-3.0), FFmpeg 7.1.1, FFTW 3.3.2 (GPL-2.0-or-later), libsamplerate 0.1.8 (GPL-2.0-or-later), TagLib 1.11.1, LAME 3.100, Chromaprint 1.5.1, libyaml 0.1.5, zlib 1.2.12 and Eigen 3.3.7. TagLib, LAME, Chromaprint and libyaml show no version in the binary; those are taken from the build files [UNVERIFIED].
+  - **Source:** all of them, at those versions, attached to each release as `gexis-curator-<version>-essentia-sources.tar` by `tools/essentia_sources.py`, each file checked against its SHA-256.
+  - **MTG's models aren't bundled:** each user downloads them ([0045](docs/decisions/0045-mood-and-style-models-downloaded-by-the-user.md)).
+- AudioMuse-AI (C2), also AGPL, stays outside the image.
 - **Parts that run in the curator's own process** are its Python packages and the screens' packages. All of them are under licences compatible with GPL-3.0-or-later:
   - **Permissive licences** are compatible with GPL-3.0, according to the FSF's list: MIT (Expat), BSD-2-Clause, BSD-3-Clause, zlib, the Python licence (PSF-2.0) and Apache-2.0. The FSF notes that Apache-2.0 is compatible with version 3 of the GPL but not version 2.
   - **MPL-2.0** (`certifi`) is compatible through its section 3.3, unless a file carries an "Incompatible With Secondary Licenses" notice. `certifi` 2026.11.20 carries none.

@@ -133,3 +133,13 @@ jobs:
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes ""
           gh release upload "$GITHUB_REF_NAME" "$sources" --clobber
+      # Essentia's source, and that of the libraries built into its package (decision 0046).
+      - name: Attach Essentia's sources to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 repo/tools/essentia_sources.py essentia-sources
+          sources="gexis-curator-${GITHUB_REF_NAME#v}-essentia-sources.tar"
+          tar -cf "$sources" essentia-sources
+          gh release upload "$GITHUB_REF_NAME" "$sources" --clobber
