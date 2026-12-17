@@ -24,18 +24,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     CURATOR_UI=/app/ui \
     CURATOR_ACOUSTID_APP_KEY_FILE=/app/acoustid-app-key
 WORKDIR /app
-# Chromaprint's fpcalc, for AcoustID fingerprints (docs/ARCHITECTURE.md, section 5), and
-# GnuPG's gpgv, which checks the plugin catalogue's signature (decision 0030); the base
-# image's apt verifies with Sequoia's sqv instead.
+# Chromaprint's fpcalc, for AcoustID fingerprints (docs/ARCHITECTURE.md, section 5);
+# GnuPG's gpgv, which checks the plugin catalogue's signature (decision 0030), the base
+# image's apt verifying with Sequoia's sqv instead; and opusdec, which decodes Opus for the
+# sound analysis, since Essentia's own loaders crash on it (decision 0047).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libchromaprint-tools gpgv \
+    && apt-get install -y --no-install-recommends libchromaprint-tools gpgv opus-tools \
     && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 COPY tools/licences.py tools/debian_licences.py ./tools/
 # The licence lists of everything installed: the Python packages, checked against GPL-3.0
 # (Phase 3, criterion 7), and the Debian packages with their sources (ph-first-release, M16).
-RUN pip install --no-compile . \
+RUN pip install --no-compile ".[analysis]" \
     && mkdir -p /app/licences \
     && python tools/licences.py /app/licences/python.json \
     && python tools/debian_licences.py /app/licences/debian.json

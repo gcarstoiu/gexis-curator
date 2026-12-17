@@ -18,6 +18,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Tempo, key, moods and styles from the sound (Phase 16, decision 0046): Essentia with its
+# TensorFlow, AGPL-3.0, its source offered with each release. Installed in the image.
+analysis = [
+    "essentia-tensorflow==2.1b6.dev1438",
+]
 dev = [
     "mypy==2.4.1",
     "pytest==9.2.0",

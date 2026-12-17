@@ -36,6 +36,11 @@ COMPATIBLE = {
     "Zlib",
 }
 
+# AGPL parts bundled with their source offered beside each release (decision 0046), by
+# name: an AGPL package not listed here still stops the build.
+AGPL_BUNDLED = {"essentia-tensorflow"}
+AGPL = {"AGPL-3.0-only", "AGPL-3.0-or-later"}
+
 # Older packages state their licence only as a classifier.
 CLASSIFIERS = {
     "License :: OSI Approved :: Apache Software License": "Apache-2.0",
@@ -76,13 +81,15 @@ def licence_of(dist: metadata.Distribution) -> str:
     return " OR ".join(sorted(set(found)))
 
 
-def compatible(expression: str) -> bool:
-    """True when every AND-part has at least one compatible choice. No nesting is expected."""
+def compatible(expression: str, name: str = "") -> bool:
+    """True when every AND-part has at least one compatible choice. No nesting is expected.
+    The AGPL counts only for the packages named in AGPL_BUNDLED."""
     if not expression:
         return False
+    allowed = COMPATIBLE | (AGPL if name.lower() in AGPL_BUNDLED else set())
     for part in re.split(r"\s+AND\s+", expression.strip("() ")):
         choices = [c.strip("() ") for c in re.split(r"\s+OR\s+", part)]
-        if not any(c in COMPATIBLE for c in choices):
+        if not any(c in allowed for c in choices):
             return False
     return True
 
@@ -99,7 +106,7 @@ def main(argv: list[str]) -> int:
         rows.append({"name": name, "version": dist.version, "licence": licence_of(dist)})
     rows.sort(key=lambda row: row["name"].lower())
     Path(argv[1]).write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
-    refused = [row for row in rows if not compatible(row["licence"])]
+    refused = [row for row in rows if not compatible(row["licence"], row["name"])]
     for row in refused:
         stated = row["licence"] or "no licence found"
         print(f"{row['name']} {row['version']}: {stated} - check it against GPL-3.0 first")
