@@ -16,7 +16,7 @@ The service is one Docker install with one web interface. It cleans, tags and or
 
 ## Must have
 
-The first release has 26 outcomes: the 18 Musts, S8 and S13, which George moved in on 16 December 2026 to prove the plugin contract ([0031](docs/decisions/0031-discogs-and-notifications-prove-the-contract.md)), S10, the local MusicBrainz mirror, moved in the same day ([0032](docs/decisions/0032-local-musicbrainz-mirror-now.md)), S3, editing in the browser, moved in later that day ([0040](docs/decisions/0040-edit-in-the-browser-now.md)), and S7, C1, C2 and C10, artist pictures, moods, mixes, tempo and key, moved in that evening ([0042](docs/decisions/0042-home-every-tag-and-sound.md)); they keep their IDs. Together they identify, tag and organise a 100,000-track library safely and with little supervision, all from one web interface.
+The first release has 26 outcomes: the 18 Musts, S8 and S13, which George moved in on 16 December 2026 to prove the plugin contract ([0031](docs/decisions/0031-discogs-and-notifications-prove-the-contract.md)), S10, the local MusicBrainz mirror, moved in the same day ([0032](docs/decisions/0032-local-musicbrainz-mirror-now.md)), S3, editing in the browser, moved in later that day ([0040](docs/decisions/0040-edit-in-the-browser-now.md)), and S7, C1, C2 and C10, artist pictures, moods, mixes, tempo and key, moved in that evening ([0042](docs/decisions/0042-home-every-tag-and-sound.md)); on 17 December 2026 George parked C2 and moved C3, lyrics, in ([0048](docs/decisions/0048-lyrics-before-the-release-mixes-parked.md)). They keep their IDs. Together they identify, tag and organise a 100,000-track library safely and with little supervision, all from one web interface.
 
 | ID | Outcome | What the user gets | Seen in |
 | --- | --- | --- | --- |
@@ -44,7 +44,7 @@ The first release has 26 outcomes: the 18 Musts, S8 and S13, which George moved 
 | S13 | Notifications | A message when a long job finishes or albums wait for review, sent through Apprise from inside the curator, as a plugin from the catalogue; moved from Should on 16 December 2026 ([0031](docs/decisions/0031-discogs-and-notifications-prove-the-contract.md)) | Proposed in this document |
 | S7 | Artist pictures and biographies | Artist images and bios saved in each artist's own folder, where Lyrion, Gexis Player, Jellyfin and Plex read them, from sources in the user's order (fanart.tv, TheAudioDB, Wikimedia Commons, Wikipedia; [0044](docs/decisions/0044-artist-pictures-and-biographies.md)); moved from Should on 16 December 2026 ([0042](docs/decisions/0042-home-every-tag-and-sound.md)) | Conversation (fanart.tv, TheAudioDB) |
 | C1 | Mood and style tags | Moods and detailed styles from on-device audio analysis with Essentia models, each written as a separate tag value; moved from Could on 16 December 2026 ([0042](docs/decisions/0042-home-every-tag-and-sound.md)) | Conversation; essentia-autotagger |
-| C2 | Sound-based mixes | AudioMuse-AI connected, so players such as Lyrion offer similar-track mixes; moved from Could on 16 December 2026 ([0042](docs/decisions/0042-home-every-tag-and-sound.md)) | Conversation; AudioMuse-AI |
+| C2 | Sound-based mixes | Players offer similar-track mixes, through their own tools; moved from Could on 16 December 2026 ([0042](docs/decisions/0042-home-every-tag-and-sound.md)), **parked on 17 December 2026** ([0048](docs/decisions/0048-lyrics-before-the-release-mixes-parked.md)) | Conversation; AudioMuse-AI |
 | C10 | Tempo and key | BPM and musical key added from audio analysis; moved from Could on 16 December 2026 ([0042](docs/decisions/0042-home-every-tag-and-sound.md)) | beets autobpm and keyfinder [plugins](https://docs.beets.io/en/latest/plugins/index.html) |
 
 ## Should have
@@ -57,7 +57,7 @@ Eight outcomes follow the first release: ongoing intake, cleanup tools, richer m
 | S2 | Duplicates found and quarantined | Duplicates found by MusicBrainz ID, fingerprint or checksum; a keep rule (bitrate, format, completeness); the other copies moved to a quarantine folder, not deleted | SongKong Delete Duplicates; beets [duplicates](https://docs.beets.io/en/latest/plugins/duplicates.html); [Picard](https://picard-docs.musicbrainz.org/en/about_picard/introduction.html) lists this as something it cannot do |
 | S4 | Bulk fix rules | Capitalisation, find and replace, extra spaces and unwanted fields fixed across many files at once | SongKong Auto Edit, Scripter and Meta Grater; beets [plugins](https://docs.beets.io/en/latest/plugins/index.html) |
 | S5 | Classical browsing | Composer, work, movement, conductor and orchestra written so players such as [Lyrion 9](https://lyrion.org/getting-started/beginners-guide-to-classical-music-on-lms/) can browse by work | Conversation; SongKong classical options; Picard Classical Extras plugin |
-| S6 | Consistent genres | Genres from MusicBrainz and Last.fm, limited to an allowed list and merged into canonical names; **next after the first release, with C3: Phase 19** ([0043](docs/decisions/0043-after-the-first-release-s6-c3-c7.md)) | beets lastgenre; Picard genres; conversation |
+| S6 | Consistent genres | Genres from MusicBrainz and Last.fm, limited to an allowed list and merged into canonical names; **next after the first release: Phase 19** ([0043](docs/decisions/0043-after-the-first-release-s6-c3-c7.md)) | beets lastgenre; Picard genres; conversation |
 | S9 | More player profiles | Tag conventions for players beyond the first four (M15), such as Navidrome and Kodi | SongKong Lyrion profile; conversation |
 | S11 | Fix broken characters | Text stored with the wrong character encoding is repaired | SongKong Fix Charset Encoding |
 | S12 | Volume-levelling tags | ReplayGain values written for players that use them, never applied to the audio itself | Conversation (Lyrion reads ReplayGain; Gexis plays bit-perfect) |
@@ -68,11 +68,11 @@ Seven outcomes add richer browsing and let the service give back to the open dat
 
 | ID | Outcome | What the user gets | Seen in |
 | --- | --- | --- | --- |
-| C3 | Lyrics | Plain and synced lyrics from LRCLIB saved for players that show them; **next after the first release, with S6: Phase 20** ([0043](docs/decisions/0043-after-the-first-release-s6-c3-c7.md)) | Conversation |
+| C3 | Lyrics | Plain and synced lyrics from LRCLIB saved for players that show them; **in the first release, Phase 17** ([0048](docs/decisions/0048-lyrics-before-the-release-mixes-parked.md)) | Conversation |
 | C4 | Bandcamp matching | Albums sold on Bandcamp identified from their release page | [SongKong](https://community.jthink.net/t/other-things-you-can-do-with-songkong/14273) Bandcamp Match; beets beetcamp plugin |
 | C5 | Give back to MusicBrainz | Help adding an album that MusicBrainz lacks, pre-filled from the files | SongKong Add Album to MusicBrainz; Picard submit cluster as release |
 | C6 | Give back to AcoustID | Fingerprints of confidently matched files submitted to AcoustID | [Picard](https://picard-docs.musicbrainz.org/en/about_picard/introduction.html) fingerprint submission |
-| C7 | Offline Discogs | A local copy of the monthly Discogs data dumps, so Discogs matching is not held to its per-minute API limit; **after S6 and C3: Phase 21** ([0043](docs/decisions/0043-after-the-first-release-s6-c3-c7.md)) | Conversation |
+| C7 | Offline Discogs | A local copy of the monthly Discogs data dumps, so Discogs matching is not held to its per-minute API limit; **after S6: Phase 21** ([0043](docs/decisions/0043-after-the-first-release-s6-c3-c7.md)) | Conversation |
 | C8 | Metadata spreadsheet | All stored metadata exported as a spreadsheet | SongKong Status Report |
 | C9 | Power-user terminal | A web terminal for advanced commands | [beets-flask](https://beets-flask.readthedocs.io/en/latest/) |
 

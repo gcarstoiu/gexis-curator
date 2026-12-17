@@ -53,6 +53,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0045](0045-mood-and-style-models-downloaded-by-the-user.md) | 2026-12-16 | C1's MTG models (Discogs-EffNet styles, mood heads) downloaded by each user after seeing their non-commercial licence, never bundled; run by the curator with onnxruntime |
 | [0046](0046-sound-analysis-with-essentia.md) | 2026-12-17 | Tempo, key, moods and styles with Essentia inside the image (AGPL bundled with its source offered, amending M16); styles as genre values, moods written (TXXX:MOOD in ID3v2.3), key in standard notation; measured first, scheduled if needed |
 | [0047](0047-sound-analysis-scheduling-and-cut-offs.md) | 2026-12-17 | Sound analysis on a schedule the user sets (when, how many albums at once, priority; George); one "written when the analysis is" level with cut-offs from Finding 011, tempo and key only where a file has none, moods and styles added (Claude's calls) |
+| [0048](0048-lyrics-before-the-release-mixes-parked.md) | 2026-12-17 | Sound-based mixes (C2) parked, unnumbered; lyrics (C3) moved before the next release as Phase 17; then rc.6 for George's test |
 
 ## Technical log (Claude)
 

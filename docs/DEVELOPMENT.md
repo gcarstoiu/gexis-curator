@@ -327,15 +327,13 @@ Nothing is written to files in this phase.
 3. The CPU time and memory are measured on the test sample, in a finding; the analysis is scheduled so it doesn't overload the server if the measurements call for it.
 4. What each player shows is checked on running players.
 
-### Phase 17 — Sound-based mixes
+### Phase 17 — Lyrics
 
-**ID:** `ph-sound-mixes` · **Covers:** C2 ([0042](decisions/0042-home-every-tag-and-sound.md))
+**ID:** `ph-lyrics` · **Covers:** C3 · numbered 20 until 17 December 2026, when George moved it before the next release and parked sound-based mixes ([0048](decisions/0048-lyrics-before-the-release-mixes-parked.md))
 
-**Acceptance (draft, settled from research when the phase starts)**
+**Started on 17 December 2026**, from research. Synced lyrics come first (George).
 
-1. A sound-analysis service the user runs, such as AudioMuse-AI, is connected by its address, checked before it is saved.
-2. Its analysis of a library is started and followed from the curator.
-3. Similar-track mixes reach the players that can use them; the guide says which.
+**Acceptance (draft, settled from research):** plain and synced lyrics from LRCLIB, saved where the players show them, through the preview with an undo record. Starts from Gexis Player's research on LRCLIB (its Finding 030 and decision 0040). What each player shows is checked on running players.
 
 ### Phase 18 — First release
 
@@ -354,7 +352,7 @@ Nothing is written to files in this phase.
 
 1. Every bundled component's licence is listed and compatible with GPL-3.0. AGPL components are bundled only with their source offered beside the release (Essentia, [0046](decisions/0046-sound-analysis-with-essentia.md)); none other is.
 2. Documentation for installing and using it: keys, first run, library modes and plugins.
-3. George checks a release candidate end to end, plugins installed from the catalogue included. Release candidate 6 comes once Phases 13 to 17 are built (0042).
+3. George checks a release candidate end to end, plugins installed from the catalogue included. Release candidate 6 comes once Phases 13 to 17 are built (0042), Phase 17 now being lyrics ([0048](decisions/0048-lyrics-before-the-release-mixes-parked.md)).
 4. The release is built on GitHub and published.
 
 **Needs George:** the Unraid check (waiting since 13 December 2026); whether to try a copy of his own library, only with his consent, since the tests use freely licensed music only (0011).
@@ -369,12 +367,6 @@ George ordered the first of them on 16 December 2026 ([0043](decisions/0043-afte
 
 **Acceptance (draft, settled when the phase starts):** genres from MusicBrainz and Last.fm, limited to an allowed list and merged into canonical names, written through the preview with an undo record.
 
-### Phase 20 — Lyrics
-
-**ID:** `ph-lyrics` · **Covers:** C3
-
-**Acceptance (draft, settled when the phase starts):** plain and synced lyrics from LRCLIB, saved for the players that show them, through the preview with an undo record. Starts from Gexis Player's research on LRCLIB (its Finding 030 and decision 0040).
-
 ### Phase 21 — Offline Discogs
 
 **ID:** `ph-offline-discogs` · **Covers:** C7
@@ -384,6 +376,16 @@ George ordered the first of them on 16 December 2026 ([0043](decisions/0043-afte
 ### Not numbered yet
 
 Not numbered until George orders them. The candidates from ROADMAP.md: inbox folders (S1), duplicates (S2), bulk rules (S4), classical browsing (S5), Discogs (S8), more player profiles (S9), the local MusicBrainz mirror (S10), broken characters (S11), ReplayGain (S12) and notifications (S13). Nine of the thirteen Should outcomes fit an extension point in the table above; S3, S7, S8, S10 and S13 have since moved into the first release, with C1, C2 and C10.
+
+#### Parked: sound-based mixes
+
+**ID:** `ph-sound-mixes` · **Covers:** C2 · numbered 17 until George parked it on 17 December 2026 ([0048](decisions/0048-lyrics-before-the-release-mixes-parked.md)); its research of that day found the players' own routes: Bliss for Lyrion, Plex's sonic analysis, AudioMuse-AI for Jellyfin
+
+**Acceptance (draft, settled from research when the phase starts)**
+
+1. A sound-analysis service the user runs, such as AudioMuse-AI, is connected by its address, checked before it is saved.
+2. Its analysis of a library is started and followed from the curator.
+3. Similar-track mixes reach the players that can use them; the guide says which.
 
 ## Test tiers
 
