@@ -18,16 +18,20 @@
   /** @type {Record<number, import('../lib/applying.svelte.js').Unit[]>} */
   let units = $state({});
   const running = $derived(matching() ?? writingJob());
-  const TITLES = /** @type {Record<string, string>} */ ({ match: 'Matching new music', apply: 'Applying the preview', undo: 'Putting albums back' });
+  const TITLES = /** @type {Record<string, string>} */ ({ match: 'Matching new music', apply: 'Applying the preview', undo: 'Putting albums back', sound: 'Analysing the sound', models: 'Downloading the mood and style models' });
   // An apply started by a match whose sure matches are applied when it ends (decision 0041).
   /** @param {{ kind: string, params?: Record<string, any> }} j */
   const title = (j) => (j.kind === 'apply' && j.params?.after ? 'Applying sure matches' : TITLES[j.kind]);
-  const DOING = /** @type {Record<string, string>} */ ({ match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was' });
+  const DOING = /** @type {Record<string, string>} */ ({ match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was', sound: 'nothing is written until you apply the preview', models: 'from essentia.upf.edu' });
   const now = $derived(progress());
   const library = $derived(current());
-  const NAMES = /** @type {Record<string, string>} */ ({ scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up', edit: 'Edit', artists: 'Artist look-up', 'artist-files': 'Artist files', apply: 'Apply', undo: 'Undo' });
+  const NAMES = /** @type {Record<string, string>} */ ({ scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up', edit: 'Edit', artists: 'Artist look-up', 'artist-files': 'Artist files', apply: 'Apply', undo: 'Undo', sound: 'Sound analysis', models: 'Mood and style models' });
+  // A library's sound analysis runs on its own queue ('<id>:sound'); the models' download
+  // belongs to no library (Phase 16).
   const name = (/** @type {import('../lib/library.svelte.js').Job} */ j) =>
-    `${NAMES[j.kind] ?? j.kind} · ${library && String(library.id) === j.library ? library.name : 'library ' + j.library}`;
+    j.kind === 'models'
+      ? NAMES.models
+      : `${NAMES[j.kind] ?? j.kind} · ${library && [String(library.id), `${library.id}:sound`].includes(j.library) ? library.name : 'library ' + j.library.split(':')[0]}`;
   // A check's report job is part of the check, a look-up part of the review, and an edit
   // part of the editor: they show on their own only if they failed.
   const own = $derived(lib.jobs.filter((j) => !['report', 'pick', 'edit'].includes(j.kind) || j.units.failed > 0));
@@ -43,7 +47,23 @@
     await api(`/api/jobs/${running.id}/${action}`, {});
     say(action === 'pause' ? 'Paused · the current album finishes first' : 'Resumed from the next album');
   }
-  const waiting = $derived(own.filter((j) => j.state === 'queued' || j.state === 'paused').reverse());
+  // The sound analysis and the models' download run beside the library's other jobs (Phase 16).
+  const BESIDE = ['sound', 'models'];
+  const waiting = $derived([
+    ...own.filter((j) => BESIDE.includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state)),
+    ...own.filter((j) => !BESIDE.includes(j.kind) && (j.state === 'queued' || j.state === 'paused')).reverse(),
+  ]);
+  /** @param {import('../lib/library.svelte.js').Job} j */
+  const besideMeta = (j) => {
+    const { done, total } = j.units;
+    const state = j.state === 'paused' ? 'Paused' : j.waiting !== undefined ? (j.waiting ? `Waits until ${j.waiting}, as set in Settings → Sound` : 'Paused in Settings → Sound') : j.state === 'running' ? 'Running beside other jobs' : 'Starting';
+    return j.kind === 'models' ? state : `${state} · ${done} of ${total} albums · ${DOING.sound}`;
+  };
+  /** @param {number} id @param {'pause' | 'resume'} action */
+  async function pauseBeside(id, action) {
+    await api(`/api/jobs/${id}/${action}`, {});
+    say(action === 'pause' ? 'Paused · the albums in progress finish first' : 'Resumed');
+  }
   const earlier = $derived(own.filter((j) => j.state === 'finished' || j.state === 'cancelled').slice(0, 6));
 
   // What apply and undo jobs did, from their units, for the list and the report.
@@ -164,6 +184,8 @@
     const name = library?.name ?? '';
     const { done, total } = running.units;
     if (paused) return `${name} · paused at ${done} of ${total} albums · carries on from album ${done + 1}`;
+    // Held by its schedule, set in Settings → Sound (decision 0047).
+    if (running.waiting !== undefined) return `${name} · ${done} of ${total} albums · ${running.waiting ? `waits until ${running.waiting}, as set in Settings → Sound` : 'paused in Settings → Sound'}`;
     if (slowed.length) return `${name} · ${done} of ${total} albums · waiting for ${slowed.map((s) => s.name).join(' and ')}`;
     const started = running.started ? ` · started ${new Date(running.started).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : '';
     const left = running.kind === 'match' && running.seconds_left ? ` · about ${span(running.seconds_left)} left` : '';
@@ -273,7 +295,10 @@
       <div class="cq-list">
         {#each waiting as j (j.id)}
           <div class="cq-li">
-            <div class="cq-li__main"><span class="cq-li__title">{name(j)}</span><span class="cq-li__meta">{j.state === 'paused' ? 'Paused' : 'Waits for the current job'}</span></div>
+            <div class="cq-li__main"><span class="cq-li__title">{name(j)}</span><span class="cq-li__meta">{BESIDE.includes(j.kind) ? besideMeta(j) : j.state === 'paused' ? 'Paused' : 'Waits for the current job'}</span></div>
+            {#if j.kind === 'sound'}
+              <button type="button" class="cq-btn cq-btn--ghost" onclick={() => pauseBeside(j.id, j.state === 'paused' ? 'resume' : 'pause')}>{j.state === 'paused' ? 'Resume' : 'Pause'}</button>
+            {/if}
             <button type="button" class="cq-btn cq-btn--ghost" onclick={() => cancel(j.id)}>Cancel</button>
           </div>
         {:else}

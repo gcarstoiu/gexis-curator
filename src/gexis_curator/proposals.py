@@ -634,6 +634,8 @@ def _brief(candidates: list[Any], chosen: Any) -> dict[str, Any]:
         if chosen
         else 0,
         "cover": bool(chosen and chosen.get("cover")),
+        # Its changes came from the sound analysis (Phase 16), with none made by hand.
+        "sound": bool(chosen and chosen.get("sound") and not chosen.get("by_hand")),
     }
 
 

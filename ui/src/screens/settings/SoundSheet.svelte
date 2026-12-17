@@ -1,0 +1,149 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The sound analysis's settings, as drawn on the design canvas (SoundAnalysis.dc.html,
+     version 121; decision 0047): when it runs, albums at the same time, priority, how sure
+     before writing; and MTG's models, with their licence shown before the download (0045). -->
+<script>
+  import { onMount } from 'svelte';
+  import { say } from '../../lib/toast.svelte.js';
+  import { sound, saveSound, getModels, removeModels } from '../../lib/sound.svelte.js';
+  import { WHEN, PRIORITY, LEVELS } from './mock.js';
+
+  /** @type {{ what: 'when' | 'at' | 'priority' | 'sure' | 'models', close: () => void }} */
+  let { what, close } = $props();
+  let busy = $state(false);
+  /** @type {HTMLDivElement | undefined} */
+  let dialog = $state();
+  onMount(() => dialog?.focus());
+
+  let when = $state(sound.settings.when);
+  let from = $state(sound.settings.from);
+  let until = $state(sound.settings.until);
+  let at = $state(sound.settings.at);
+  const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const timesOk = $derived(when !== 'between' || (clock.test(from) && clock.test(until) && from !== until));
+  const gb = (/** @type {number} */ bytes) => `${Math.round(bytes / 1e9)} GB`;
+
+  const TITLES = {
+    when: 'When it runs',
+    at: 'Albums at the same time',
+    priority: 'Priority',
+    sure: 'Written when the analysis is',
+    models: 'Mood and style models',
+  };
+
+  /** @param {Record<string, unknown>} changes @param {string} done */
+  async function save(changes, done) {
+    if (busy) return;
+    busy = true;
+    const status = await saveSound(changes);
+    busy = false;
+    close();
+    say(status === 200 ? done : 'The choice couldn’t be saved · try again');
+  }
+
+  async function download() {
+    if (busy) return;
+    busy = true;
+    const status = await getModels();
+    busy = false;
+    close();
+    say(status === 202 ? 'Downloading the models · 25.2 MB' : status === 409 ? 'The models are already downloading' : 'The download couldn’t start · try again');
+  }
+
+  async function remove() {
+    if (busy) return;
+    busy = true;
+    const status = await removeModels();
+    busy = false;
+    close();
+    say(status === 200 ? 'Models removed · moods and styles are no longer analysed' : 'The models couldn’t be removed · try again');
+  }
+</script>
+
+<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
+
+<button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="so-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+  <div class="cq-stack" style="gap: 16px;">
+    <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
+      <h2 style="min-width: 0;" id="so-title" class="cq-h2">{TITLES[what]}</h2>
+      <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
+    </div>
+
+    {#if what === 'when'}
+      <div class="cq-stack" role="radiogroup" aria-label="When it runs" style="gap: 10px;">
+        {#each WHEN as [id, title, note] (id)}
+          {@const on = id === when}
+          <button type="button" role="radio" aria-checked={on ? 'true' : 'false'} class="cq-choice {on ? 'is-on' : ''}" disabled={busy} onclick={() => (when = id)}
+            ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 4px;"><strong>{title}</strong><span class="cq-hint">{note}</span></span></button
+          >
+        {/each}
+      </div>
+      {#if when === 'between'}
+        <div class="cq-row" style="gap: 8px; align-items: center;">
+          <input class="cq-input" style="width: 6.5em;" aria-label="From" placeholder="01:00" bind:value={from} />
+          <span>and</span>
+          <input class="cq-input" style="width: 6.5em;" aria-label="Until" placeholder="07:00" bind:value={until} />
+        </div>
+        {#if !timesOk}<p class="cq-hint" style="margin: 0;">Two different times, as 01:00 or 23:30.</p>{/if}
+      {/if}
+      <div class="cq-row">
+        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !timesOk} onclick={() => save(when === 'between' ? { when, from, until } : { when }, when === 'paused' ? 'Analysis paused · the album in progress finishes first' : when === 'between' ? `The analysis runs between ${from} and ${until}` : 'The analysis runs any time')}>Save</button>
+      </div>
+    {:else if what === 'at'}
+      <p class="cq-sub" style="margin: 0;">Each album is analysed on one processor core, so more albums at once finish sooner and use more of the server. This server: {sound.server.cores} {sound.server.cores === 1 ? 'core' : 'cores'}{sound.server.memory ? `, ${gb(sound.server.memory)} of memory` : ''}.</p>
+      <div class="cq-row" style="gap: 8px; align-items: center;">
+        <button type="button" class="cq-btn cq-btn--quiet" aria-label="Fewer" disabled={at <= 1} onclick={() => (at = Math.max(1, at - 1))}>−</button>
+        <span class="cq-input" style="width: 4em; text-align: center;" aria-live="polite">{at}</span>
+        <button type="button" class="cq-btn cq-btn--quiet" aria-label="More" disabled={at >= sound.server.cores} onclick={() => (at = Math.min(sound.server.cores, at + 1))}>+</button>
+        <span class="cq-hint">up to {sound.server.cores}</span>
+      </div>
+      <p class="cq-hint" style="margin: 0;">{at === 1 ? 'One album needs' : `${at} albums need`} up to {(2.4 * at).toFixed(1)} GB of memory on very long tracks{sound.server.memory && 2.4e9 * at > sound.server.memory ? ': more than this server has' : ''}.</p>
+      <div class="cq-row">
+        <button type="button" class="cq-btn cq-btn--primary" disabled={busy} onclick={() => save({ at }, `${at} ${at === 1 ? 'album' : 'albums'} at the same time · from the next album`)}>Save</button>
+      </div>
+    {:else if what === 'priority' || what === 'sure'}
+      {@const list = what === 'priority' ? PRIORITY : LEVELS}
+      {@const chosen = what === 'priority' ? sound.settings.priority : sound.settings.sure}
+      <div class="cq-stack" role="radiogroup" aria-label={TITLES[what]} style="gap: 10px;">
+        {#each list as [id, title, note] (id)}
+          {@const on = id === chosen}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={on ? 'true' : 'false'}
+            class="cq-choice {on ? 'is-on' : ''}"
+            disabled={busy}
+            onclick={() => (on ? close() : save({ [what]: id }, what === 'priority' ? `${title} priority · from the next album` : `Written when the analysis is ${title.toLowerCase()} · from the next album`))}
+            ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 4px;"><strong>{title}</strong><span class="cq-hint">{note}</span></span></button
+          >
+        {/each}
+      </div>
+      {#if what === 'sure'}
+        <p class="cq-hint" style="margin: 0;">A tempo or key already in a file is kept. Albums already in the preview keep what they have.</p>
+      {/if}
+    {:else}
+      <p class="cq-sub" style="margin: 0;">Moods and about 400 styles come from the Music Technology Group’s models. They aren’t part of the curator: you download them once, from essentia.upf.edu.</p>
+      <dl class="so-facts">
+        <dt>Licence</dt><dd>CC BY-NC-ND 4.0: free for non-commercial use, unchanged</dd>
+        <dt>Size</dt><dd>25.2 MB, 22 files</dd>
+        <dt>From</dt><dd>essentia.upf.edu, each file checked before it is kept</dd>
+      </dl>
+      <p class="cq-hint" style="margin: 0;">Tempo and key work without them.</p>
+      <div class="cq-row">
+        {#if sound.models === 'ready'}
+          <button type="button" class="cq-btn cq-btn--quiet" disabled={busy} onclick={remove}>Remove them</button>
+        {:else}
+          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || sound.models === 'downloading'} onclick={download}>{sound.models === 'downloading' ? 'Downloading…' : 'Download them, 25.2 MB'}</button>
+        {/if}
+        <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
+      </div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .so-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 0; font-size: 14px; color: var(--ink-body); }
+  .so-facts dt { color: var(--ink-quiet); }
+  .so-facts dd { margin: 0; }
+</style>

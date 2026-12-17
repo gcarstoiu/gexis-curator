@@ -3,6 +3,7 @@
 import { api } from './api.js';
 import { lib, current } from './library.svelte.js';
 import { route } from './router.svelte.js';
+import { LABELS } from './tags.js';
 
 /**
  * @typedef {{ id: number, folder: string, state: string, title: string, artist: string, files: number,
@@ -10,7 +11,7 @@ import { route } from './router.svelte.js';
  *   acoustid: { files: number, agree: number } } | null, release: string | null,
  *   chosen: { release: string, source?: string, title: string, artist: string, year: number | null, distance: number,
  *   acoustid: { files: number, agree: number } } | null, changed_files: number,
- *   cover: boolean, error: string | null }} Summary
+ *   cover: boolean, sound?: boolean, error: string | null }} Summary
  */
 
 export const match = $state({
@@ -207,7 +208,8 @@ export function tagRows(changes) {
     const perFileId = PER_FILE.has(g.field) && g.field.startsWith('mb_');
     rows.push({
       where,
-      field: FIELD_NAMES[g.field] ?? g.field,
+      // Any other tag by the name Edit gives it (Phase 14): genre, BPM, key, mood and the rest.
+      field: FIELD_NAMES[g.field] ?? LABELS[g.field] ?? g.field,
       now: g.from || g.from === 0 ? shown(g.from) : 'none',
       after: perFileId ? (g.from ? 'changed on each file' : 'added to each file') : g.to === null || g.to === undefined ? 'none' : shown(g.to),
       nowCls: g.from ? 'cq-before' : 'cq-quiet',

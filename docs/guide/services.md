@@ -43,6 +43,10 @@ Without a key, the next source in **Sources, in order** is used.
 
 TheAudioDB has artist pictures, backgrounds and biographies, and album covers. The curator asks its newer API, which needs a paid key: its free test key is refused. Paste the key in **Settings → Services and keys → TheAudioDB**; it is checked with TheAudioDB before it is saved, and sent only to TheAudioDB. What it gives is credited to it, as its terms ask.
 
+## Mood and style models
+
+Moods and styles come from the Music Technology Group's models, run on your server by Essentia. They aren't part of the curator: **Settings → Sound → Mood and style models** shows their licence, CC BY-NC-ND 4.0 (non-commercial use, unchanged), and downloads them once from essentia.upf.edu: 25.2 MB, each file checked against its checksum before it is kept. **Remove them** deletes them; tempo and key work without them.
+
 ## Sources, in order
 
 **Settings → Services and keys → Sources, in order** sets, for each kind of picture and text, which source comes first:

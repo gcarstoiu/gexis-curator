@@ -4,6 +4,7 @@
 export const TABS = [
   ['libraries', 'Libraries'],
   ['matching', 'Matching'],
+  ['sound', 'Sound'],
   ['keys', 'Services and keys'],
   ['undo', 'Undo'],
   ['account', 'Access'],
@@ -26,3 +27,21 @@ export const TOPICS = [
 ];
 /** @type {Record<string, string>} */
 export const SOURCE_NAMES = { fanart: 'fanart.tv', theaudiodb: 'TheAudioDB', commons: 'Wikimedia Commons', wikipedia: 'Wikipedia', caa: 'Cover Art Archive' };
+
+// The sound analysis's choices (SoundAnalysis.dc.html, canvas version 121; decision 0047):
+// id, title, what it means.
+export const WHEN = [
+  ['any', 'Any time', 'As soon as you start an analysis, until it is done.'],
+  ['between', 'Between', 'Every day; it stops at the end and carries on the next time.'],
+  ['paused', 'Paused', 'Nothing is analysed until you choose again.'],
+];
+export const PRIORITY = [
+  ['lowest', 'Lowest', 'Every other program on the server comes first, so playing and transcoding aren’t slowed.'],
+  ['normal', 'Normal', 'As important as everything else: faster, and the server is busier while it runs.'],
+];
+export const LEVELS = [
+  ['sure', 'Sure', 'Only values the analysis is confident about are written; the others wait in the preview, in grey.'],
+  ['fairly', 'Fairly sure', 'More values are written, and more of them may be wrong.'],
+  ['any', 'Every value', 'Everything found is written, including values that are likely to be wrong.'],
+];
+
