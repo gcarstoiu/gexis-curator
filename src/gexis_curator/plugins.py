@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Plugins found in the plugins folder (Phase 3, criterion 6; docs/PLUGIN-CONTRACT.md).
+"""Plugins found in the plugins folder (Phase 3, criterion 6; the wiki's Plugin contract page).
 
 Each subfolder holding a plugin.json is a plugin. Its manifest is checked
-against contract version 1 (docs/PLUGIN-CONTRACT.md); one that fails is listed
+against contract version 1 (the wiki's Plugin contract page); one that fails is listed
 with the reason and never loaded, and the others carry on. Every plugin gets a switch it doesn't
 declare, off until the user turns it on, and the settings its manifest
 declares. The hosts it names are added to the limiter, at the lower of its

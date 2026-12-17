@@ -30,7 +30,7 @@ def main() -> int:
         log.error("%s", error)
         return 2
     # The service changes users' files, so it never runs with root's reach
-    # (docs/ARCHITECTURE.md, section 5).
+    # (the wiki's Architecture page, section 5).
     if os.geteuid() == 0:
         log.error(
             "Refusing to run as root. Set PUID and PGID to the user and group that own the music."

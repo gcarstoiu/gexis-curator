@@ -1,6 +1,6 @@
 # Player checks
 
-What Lyrion, Jellyfin and Plex show for tags written in different forms ([Finding 006](../../docs/findings/006-players-checked.md)). Mock albums with made-up names, on players in Docker that reach only `127.0.0.1` and resolve no names, so they contact no outside service.
+What Lyrion, Jellyfin and Plex show for tags written in different forms ([Finding 006](https://github.com/gcarstoiu/gexis-curator/wiki/Finding-006-players-checked)). Mock albums with made-up names, on players in Docker that reach only `127.0.0.1` and resolve no names, so they contact no outside service.
 
 Run from a working folder outside the repository; the readers write `results/` and Jellyfin's check password there.
 
@@ -39,4 +39,4 @@ Run from a working folder outside the repository; the readers write `results/` a
 
 5. Once each has scanned: `lyrion_read.py`, `jellyfin_api.py read`, `plex_read.py`, then `table.py lyrion jellyfin plex`.
 6. The curator's own files: `curator_written.py tones <work folder> music` writes one album per set of players and format with the curator's apply jobs (run with this repository's `src` on the path), into `music`. After the players have read them again (Jellyfin with a full metadata refresh), `curator_table.py` shows them side by side and `predicted.py` compares each with what the profiles predict.
-7. Artist pictures and biographies ([Finding 009](../../docs/findings/009-artist-files-on-players.md)): an artist folder with `folder.jpg`, `artist.jpg`, `fanart.jpg` and `artist.nfo` beside its album folders, then `artists_read.py` after the players have scanned.
+7. Artist pictures and biographies ([Finding 009](https://github.com/gcarstoiu/gexis-curator/wiki/Finding-009-artist-files-on-players)): an artist folder with `folder.jpg`, `artist.jpg`, `fanart.jpg` and `artist.nfo` beside its album folders, then `artists_read.py` after the players have scanned.

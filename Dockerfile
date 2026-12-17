@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# One image (docs/ARCHITECTURE.md, section 5). Base images are pinned by
+# One image (the wiki's Architecture page, section 5). Base images are pinned by
 # digest and upgraded on purpose. Checked on 15 December 2026:
 # python:3.14-slim (Debian 13) and node:24-slim, both last updated in December 2026.
 # They are pulled from Google's mirror of Docker Hub (mirror.gcr.io), which serves the
@@ -24,7 +24,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     CURATOR_UI=/app/ui \
     CURATOR_ACOUSTID_APP_KEY_FILE=/app/acoustid-app-key
 WORKDIR /app
-# Chromaprint's fpcalc, for AcoustID fingerprints (docs/ARCHITECTURE.md, section 5);
+# Chromaprint's fpcalc, for AcoustID fingerprints (the wiki's Architecture page, section 5);
 # GnuPG's gpgv, which checks the plugin catalogue's signature (decision 0030), the base
 # image's apt verifying with Sequoia's sqv instead; and opusdec, which decodes Opus for the
 # sound analysis, since Essentia's own loaders crash on it (decision 0047).

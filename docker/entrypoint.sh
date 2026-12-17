@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The service never runs as root (docs/ARCHITECTURE.md, section 5). Started
+# The service never runs as root (the wiki's Architecture page, section 5). Started
 # as root, this switches to PUID and PGID, which must be set; started as
 # another user (docker run --user), it runs as that user.
 set -eu

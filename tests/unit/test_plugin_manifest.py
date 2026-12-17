@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Reading plugin.json against contract version 1 (docs/PLUGIN-CONTRACT.md)."""
+"""Reading plugin.json against contract version 1 (the wiki's Plugin contract page)."""
 
 import json
 from pathlib import Path

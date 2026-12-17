@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Reading a library's files, in a worker (Phase 4; docs/ARCHITECTURE.md, sections 1 and 3).
+"""Reading a library's files, in a worker (Phase 4; the wiki's Architecture page, sections 1 and 3).
 
 Only reads. Tags come through mediafile, the tag layer beets itself uses,
 which opens each file for reading and writes nothing unless asked to save.

@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-# Confirmed by George on 14 December 2026 (docs/SETTINGS.md).
+# Confirmed by George on 14 December 2026 (the wiki's Settings page).
 DEFAULT_PORT = 8484
 
 # The built screens, when running from a checkout; the image sets CURATOR_UI.

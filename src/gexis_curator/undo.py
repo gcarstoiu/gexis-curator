@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The undo record (M3; docs/ARCHITECTURE.md, section 3), kept by the service.
+"""The undo record (M3; the wiki's Architecture page, section 3), kept by the service.
 
 A worker hands over each record before it changes anything ('undo.keep'), and says
 when the change is made ('undo.written'). A record holds what a file had around its

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Changing a music file safely, in a worker (decision 0018; docs/ARCHITECTURE.md, section 3).
+"""Changing a music file safely, in a worker (decision 0018; the wiki's Architecture page,
+section 3).
 
 A file is read as three parts: what comes before the audio, the audio, and what comes
 after it. Tags live in the first and last parts; the audio part is never touched.

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One limit per outside host, for every request the curator sends
-(docs/ARCHITECTURE.md, section 2; Phase 3, criterion 5).
+(the wiki's Architecture page, section 2; Phase 3, criterion 5).
 
 Each host has a lane: requests wait their turn, one per interval, and a
 request the user is waiting for goes ahead of background ones. A refusal
@@ -22,9 +22,9 @@ from email.utils import parsedate_to_datetime
 
 from aiohttp import ClientHandlerType, ClientMiddlewareType, ClientRequest, ClientResponse
 
-# Seconds between requests to each host, from the limits in docs/ARCHITECTURE.md:
+# Seconds between requests to each host, from the limits in the wiki's Architecture page:
 # MusicBrainz's default gap is the setting confirmed by George on 14 December 2026
-# (docs/SETTINGS.md); AcoustID allows 3 requests a second; the Cover Art Archive
+# (the wiki's Settings page); AcoustID allows 3 requests a second; the Cover Art Archive
 # and the archive.org hosts it redirects to state no limit, so 1 a second each.
 INTERVALS: Mapping[str, float] = {
     "musicbrainz.org": 2.0,
@@ -90,7 +90,7 @@ class Limiter:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.intervals = dict(intervals)
-        # Limits plugins ask for, for hosts they name (docs/PLUGIN-CONTRACT.md).
+        # Limits plugins ask for, for hosts they name (the wiki's Plugin contract page).
         self.asked: dict[str, float] = {}
         self.clock = clock
         self.lanes: dict[str, _Lane] = {}

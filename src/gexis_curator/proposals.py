@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Proposals: what matching found for each album, and what the user chose (Phase 5;
-roadmap M2, M4, M6; docs/ARCHITECTURE.md, section 3).
+roadmap M2, M4, M6; the wiki's Architecture page, section 3).
 
 A match job runs over every album not matched yet, and those a busy service
 made fail before. Each album's proposal keeps its ranked candidates and why,
