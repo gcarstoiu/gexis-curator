@@ -22,6 +22,7 @@ from typing import Any
 from mediafile import FileTypeError, MediaFile, UnreadableFileError
 
 from . import several
+from .lrc import held
 
 # Editable for the whole album: one value on every file.
 EDIT_ALBUM = (
@@ -153,7 +154,9 @@ def _plain(value: Any) -> Any:
 
 
 def _other(media: MediaFile) -> dict[str, str]:
-    """Tags other programs wrote under names mediafile doesn't read."""
+    """Tags other programs wrote under names mediafile doesn't read: what Edit lists as
+    other tags, and what clearing old tags offers (decision 0056). An ID3 comment under a
+    description of its own, such as iTunes' iTunNORM, is one; the comment is not."""
     tags = getattr(media.mgfile, "tags", None)
     if not tags:
         return {}
@@ -163,7 +166,9 @@ def _other(media: MediaFile) -> dict[str, str]:
         key = str(raw)
         low = key.lower()
         head = low.split(":", 1)[0]
-        if low in KNOWN or head in _BINARY or head in ("comm", "uslt", "sylt"):
+        if head == "comm" and not [*low.split(":"), ""][1]:
+            continue  # COMM::eng, the comment itself
+        if low in KNOWN or head in _BINARY or head in ("uslt", "sylt"):
             continue
         try:
             value = tags[raw]
@@ -177,6 +182,30 @@ def _other(media: MediaFile) -> dict[str, str]:
         # Vorbis comment names don't mind case; mutagen lists them in lower case.
         out[key.upper() if vorbis else key] = str(text)[:200]
     return dict(sorted(out.items()))
+
+
+# The old tags the user unticked, offered unticked the next time (decision 0056).
+KEEP_OLD = "tags.keep_old"
+
+
+def old_tags(media: MediaFile) -> list[str]:
+    """The names of the tags other programs wrote, as clearing them names them."""
+    return list(_other(media))
+
+
+def remove_old(media: MediaFile, names: list[str]) -> list[str]:
+    """Take these tags other programs wrote off the opened file, where it has them; the
+    names taken. Only ever a name _other lists, so nothing the curator reads goes. The
+    caller saves, through mediafile, so an ID3v2.3 file stays one."""
+    tags = getattr(media.mgfile, "tags", None)
+    if tags is None:
+        return []
+    there = set(_other(media))
+    gone = [n for n in names if n in there]
+    for name in gone:
+        # Vorbis comment names don't mind case: _other lists them in upper case.
+        del tags[name.lower() if hasattr(tags, "vendor") else name]
+    return gone
 
 
 def read_file(path: Path) -> dict[str, Any]:
@@ -205,6 +234,10 @@ def read_file(path: Path) -> dict[str, Any]:
     audio["size"] = path.stat().st_size
     entry["audio"] = {f: v for f, v in audio.items() if v is not None}
     entry["other"] = _other(media)
+    # The lyrics it has, in its tags or in a file beside it, as the Library shows them.
+    tags = getattr(media.mgfile, "tags", None)
+    sylt = hasattr(tags, "getall") and bool(tags.getall("SYLT"))  # type: ignore[union-attr]
+    entry["lyrics"] = held(path, media.lyrics, sylt)
     return entry
 
 

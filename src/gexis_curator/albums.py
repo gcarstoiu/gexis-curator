@@ -8,9 +8,11 @@ from the file itself.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from collections import OrderedDict
 from collections.abc import Mapping
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -18,10 +20,12 @@ from urllib.parse import urlsplit
 from aiohttp import ClientError, ClientSession, web
 from mediafile import ImageType, MediaFile, UnreadableFileError
 
+from .body import read_json
+from .checks import LOSSLESS, band
 from .library import AUDIO
 from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, MatchService
-from .tags import EDIT_ALBUM, EDIT_TRACK, read_album
+from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_file
 
 # A search lists at most this many albums found by a track title or file name.
 FOUND = 500
@@ -194,6 +198,210 @@ async def album_tags(request: web.Request) -> web.Response:
     )
 
 
+# Home's facts (decision 0056): tempo in steps of 20 BPM.
+TEMPO_STEPS = (80, 100, 120, 140, 160, 180)
+
+
+def _tempo(bpm: int) -> str:
+    if bpm < TEMPO_STEPS[0]:
+        return f"Under {TEMPO_STEPS[0]}"
+    for low, high in pairwise(TEMPO_STEPS):
+        if bpm < high:
+            return f"{low} to {high - 1}"
+    return f"{TEMPO_STEPS[-1]} and over"
+
+
+def _ranked(counts: Mapping[Any, int], key: str) -> list[dict[str, Any]]:
+    return [{key: k, "n": n} for k, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+
+def facts(conn: Any, library: int) -> dict[str, Any]:
+    """A library's facts from the check's index: what its files are and hold. Tempo, key,
+    moods, bit rates and old tags count once a file was read since they were kept
+    ("read"); the rest from every file read."""
+    covers = dict(
+        conn.execute("SELECT folder, cover FROM folders WHERE library_id = ?", (library,))
+    )
+    rows = conn.execute(
+        "SELECT folder, format, length, size, tags, front, error, extra FROM files"
+        " WHERE library_id = ?",
+        (library,),
+    )
+    tracks = size = read = analysed = unreadable = 0
+    seconds = 0.0
+    formats: dict[str, int] = {}
+    rates: dict[int, int] = {}
+    depths: dict[int, int] = {}
+    bands: dict[str, int] = {}
+    tempo: dict[str, int] = {}
+    keys: dict[str, int] = {}
+    moods: dict[str, int] = {}
+    lyrics = {"synced": 0, "plain": 0, "none": 0}
+    bpms: list[int] = []
+    albums: dict[str, dict[str, Any]] = {}
+    lossless = hires = old = 0
+    for folder, fmt, length, bytes_, tags, front, error, extra in rows:
+        album = albums.setdefault(folder, {"front": False, "years": {}})
+        tracks += 1
+        size += int(bytes_ or 0)
+        if error:
+            unreadable += 1
+            continue
+        seconds += float(length or 0)
+        album["front"] = album["front"] or bool(front)
+        year = json.loads(tags).get("year")
+        if year:
+            album["years"][year] = album["years"].get(year, 0) + 1
+        kind = str(fmt or "").upper()
+        if kind:
+            formats[kind] = formats.get(kind, 0) + 1
+        e = json.loads(extra) if extra else {}
+        rate, depth = int(e.get("samplerate") or 0), int(e.get("bitdepth") or 0)
+        if rate:
+            rates[rate] = rates.get(rate, 0) + 1
+        if kind in LOSSLESS:
+            lossless += 1
+            if depth:
+                depths[depth] = depths.get(depth, 0) + 1
+            hires += depth > 16 or rate > 48000
+        if e.get("lyrics") in ("synced", "plain"):
+            lyrics[e["lyrics"]] += 1
+        elif e:
+            lyrics["none"] += 1
+        if "old" not in e:
+            continue  # read before tempo, key and moods were kept as values
+        read += 1
+        old += bool(e["old"])
+        if kind and kind not in LOSSLESS and e.get("bitrate"):
+            band_ = band(int(e["bitrate"]))
+            bands[band_] = bands.get(band_, 0) + 1
+        bpm = int(e.get("bpm") or 0)
+        if bpm:
+            bpms.append(bpm)
+            label = _tempo(bpm)
+            tempo[label] = tempo.get(label, 0) + 1
+        key = str(e.get("key") or "").strip()
+        if key:
+            keys[key] = keys.get(key, 0) + 1
+        for mood in e.get("mood") or []:
+            name = str(mood).strip().capitalize()
+            moods[name] = moods.get(name, 0) + 1
+        analysed += bool(bpm or key or e.get("mood"))
+    decades: dict[int, int] = {}
+    for album in albums.values():
+        if album["years"]:
+            year = max(album["years"].items(), key=lambda kv: kv[1])[0]
+            decade = int(year) // 10 * 10
+            decades[decade] = decades.get(decade, 0) + 1
+    minor = sum(n for k, n in keys.items() if k.endswith("m") or k.lower().endswith("minor"))
+    bpms.sort()
+    order = [
+        "Under 80",
+        *(f"{a} to {b - 1}" for a, b in pairwise(TEMPO_STEPS)),
+        "180 and over",
+    ]
+    return {
+        "albums": len(albums),
+        "tracks": tracks,
+        "seconds": round(seconds),
+        "bytes": size,
+        "read": read,
+        "unreadable": unreadable,
+        "formats": _ranked(formats, "format"),
+        "lossless": lossless,
+        "hires": hires,
+        "samplerates": [{"hz": k, "n": rates[k]} for k in sorted(rates)],
+        "bitdepths": [{"bits": k, "n": depths[k]} for k in sorted(depths)],
+        "bitrates": [
+            {"band": b, "n": bands[b]}
+            for b in ("320 kbps", "256 kbps", "192 to 249 kbps", "Under 192 kbps")
+            if b in bands
+        ],
+        "tempo": [{"band": b, "n": tempo.get(b, 0)} for b in order],
+        "median_bpm": bpms[len(bpms) // 2] if bpms else None,
+        "analysed": analysed,
+        "keys": _ranked(keys, "key"),
+        "minor": minor,
+        "major": sum(keys.values()) - minor,
+        "moods": _ranked(moods, "mood"),
+        "lyrics": lyrics,
+        "covers": sum(1 for f, a in albums.items() if a["front"] or covers.get(f)),
+        "decades": [{"decade": d, "albums": decades[d]} for d in sorted(decades)],
+        "old": old,
+    }
+
+
+async def library_facts(request: web.Request) -> web.Response:
+    service, library = _service(request)
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    found = await asyncio.to_thread(facts, service.libraries.conn, library["id"])
+    return web.json_response(found)
+
+
+# Old tags listed for at most this many albums at once.
+OLD_ALBUMS = 5000
+
+
+def old_in(root: Path, albums: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The tags other programs left in these albums' files (decision 0056): each name, how
+    many files and albums have it, and a value from one of them. From the index where its
+    files were read since old tags were looked for, else from the files."""
+    files: dict[str, int] = {}
+    folders: dict[str, set[str]] = {}
+    example: dict[str, str] = {}
+    for album in albums:
+        for f in album["files"]:
+            extra = f.get("extra") or {}
+            if f.get("error"):
+                continue
+            if "old" in extra:
+                names = list(extra["old"])
+                values: dict[str, str] = {}
+            else:
+                read = read_file(root / album["folder"] / f["name"])
+                values = read.get("other") or {}
+                names = list(values)
+            for name in names:
+                files[name] = files.get(name, 0) + 1
+                folders.setdefault(name, set()).add(album["folder"])
+                if name not in example and name in values:
+                    example[name] = values[name]
+    for name in [n for n in files if n not in example]:
+        # One file read for what the tag holds.
+        album = next(a for a in albums if a["folder"] in folders[name])
+        for f in album["files"]:
+            if name in ((f.get("extra") or {}).get("old") or []):
+                value = (read_file(root / album["folder"] / f["name"]).get("other") or {}).get(name)
+                if value:
+                    example[name] = value
+                break
+    return [
+        {"name": n, "files": files[n], "albums": len(folders[n]), "example": example.get(n, "")}
+        for n in sorted(files, key=lambda n: (-files[n], n.casefold()))
+    ]
+
+
+async def old_tags(request: web.Request) -> web.Response:
+    """The old tags in chosen albums, for clearing them, with those left unticked last time."""
+    service, library = _service(request)
+    body = await read_json(request, {"folders": list})
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    chosen = body["folders"]
+    if not chosen or len(chosen) > OLD_ALBUMS or not all(isinstance(f, str) for f in chosen):
+        return web.json_response({"error": "folders"}, status=422)
+    wanted = set(chosen)
+
+    def gather() -> list[dict[str, Any]]:
+        albums = [a for a in service.libraries.albums(library["id"]) if a["folder"] in wanted]
+        return old_in(Path(library["folder"]), albums)
+
+    found = await asyncio.to_thread(gather)
+    keep = service.settings.get(KEEP_OLD, []) if service.settings is not None else []
+    return web.json_response({"tags": found, "keep": keep})
+
+
 def _embedded(folder: Path) -> tuple[bytes, str] | None:
     """The front cover embedded in the album's first file that has one."""
     for name in sorted(os.listdir(folder)):
@@ -296,3 +504,5 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get(r"/api/libraries/{id:\d+}/album", show_album)
     app.router.add_get(r"/api/libraries/{id:\d+}/album/cover", album_cover)
     app.router.add_get(r"/api/libraries/{id:\d+}/album/tags", album_tags)
+    app.router.add_post(r"/api/libraries/{id:\d+}/old-tags", old_tags)
+    app.router.add_get(r"/api/libraries/{id:\d+}/facts", library_facts)

@@ -1,0 +1,279 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""A library's watched folder for new music (decision 0056).
+
+The watched folder is a library of its own, linked to the one it is watched for: mode
+"move", its copies' folder that library's. It is looked at every so many minutes; an album
+whose files have stopped changing is checked, then matched like any other, and a sure match
+waits in the preview or is applied, as matching's settings say. Applied, it is tagged and
+moved into the library by the library's names (apply.py); until then it stays where it is.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import os
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+
+from .body import read_json
+from .jobs import SCHEDULER_KEY, Jobs, Scheduler
+from .library import SERVICE_KEY, Libraries, Listing, library_fault, resolve, walk
+from .proposals import MatchService
+from .undo import UndoStore
+
+log = logging.getLogger(__name__)
+
+# Minutes between looks, as the screens offer them; and the default.
+EVERY = (1, 5, 15, 60)
+DEFAULT_EVERY = 5
+# A folder is taken once its files have not changed for this long (seconds); and the
+# poller wakes this often to see which watched folders are due. Tests lower both.
+SETTLE = 120.0
+TICK = 15.0
+
+
+@dataclass
+class WatchService:
+    libraries: Libraries
+    jobs: Jobs
+    matches: MatchService
+    undo: UndoStore
+    # When each watched library is next looked at (time.monotonic()), by its id.
+    due: dict[int, float] = field(default_factory=dict)
+    # Each album folder's listing as last seen, and since when it has looked that way.
+    seen: dict[tuple[int, str], tuple[str, float]] = field(default_factory=dict)
+    wake: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def shown(self, library: dict[str, Any]) -> dict[str, Any]:
+        """A library's watched folder as the screens get it."""
+        linked = self.libraries.watcher(library["id"])
+        if linked is None:
+            return {"folder": None, "every": DEFAULT_EVERY, "library": None, "fault": None}
+        folder = Path(linked["folder"])
+        fault = None
+        if not folder.is_dir():
+            fault = "The folder can’t be found. Check that it is still mounted."
+        elif not os.access(folder, os.W_OK):
+            fault = "The folder can’t be written to, so new albums can’t be moved out of it."
+        return {
+            "folder": linked["folder"],
+            "every": int(linked["every"] or DEFAULT_EVERY),
+            "library": linked["id"],
+            "fault": fault,
+        }
+
+    def busy(self, library: int) -> bool:
+        return any(j["library"] == str(library) for j in self.jobs.runnable())
+
+    def written(self, library: int) -> bool:
+        """Albums of the watched folder written into the library that can still be put
+        back: their undo records belong to the watched folder's library."""
+        return bool(self.undo.jobs(library))
+
+    def watched(self) -> list[dict[str, Any]]:
+        return [
+            lib
+            for lib in self.libraries.all(counts=False)
+            if lib.get("watched_for") and lib["mode"] == "move"
+        ]
+
+
+WATCH_KEY = web.AppKey("watch", WatchService)
+
+
+def queue_match(service: WatchService, library: dict[str, Any]) -> int | None:
+    """Match the watched folder's new and changed albums, as Match new music does; albums
+    that failed or were skipped wait for the user, rather than being asked again on every
+    look."""
+    matches = service.matches
+    if not any(p.id == "musicbrainz" and matches.plugins.on(p) for p in matches.plugins.scan()[0]):
+        return None
+    if any(
+        j["library"] == str(library["id"]) and j["kind"] == "match" for j in service.jobs.runnable()
+    ):
+        return None
+    folders = [f for f, why in matches.reasons(library).items() if why in ("new", "changed")]
+    if not folders:
+        return None
+    return service.jobs.add(
+        str(library["id"]),
+        "match",
+        folders,
+        {
+            "library": library["id"],
+            "root": library["folder"],
+            "threshold": matches.threshold(),
+            "apply": matches.applies(),
+        },
+    )
+
+
+def look(
+    service: WatchService, library: dict[str, Any], found: dict[str, Listing]
+) -> tuple[int | None, bool]:
+    """Look at one watched folder, as walked: check the albums whose files have settled,
+    or, with nothing new to read, match what the last check found. The job queued, if any,
+    and whether an album was still changing."""
+    # Settled: its files' times are older than SETTLE, and its listing (names, sizes, times)
+    # has looked the same for as long; a copy that keeps the files' own times passes the
+    # first but not the second while it is still under way.
+    settled_before = time.time_ns() - int(SETTLE * 1e9)
+    now = time.monotonic()
+    for folder, listing in found.items():
+        mark = repr(sorted(listing.files.items()))
+        was = service.seen.get((library["id"], folder))
+        if was is None or was[0] != mark:
+            service.seen[(library["id"], folder)] = (mark, now)
+    for key in [k for k in service.seen if k[0] == library["id"] and k[1] not in found]:
+        del service.seen[key]
+    settled = {
+        folder
+        for folder, listing in found.items()
+        if max(mtime for _size, mtime in listing.files.values()) <= settled_before
+        and now - service.seen[(library["id"], folder)][1] >= SETTLE
+    }
+    changing = len(settled) < len(found)
+    read = [f for f in service.libraries.plan(library["id"], found) if f in settled]
+    if read:
+        params = {"library": library["id"], "root": library["folder"]}
+        return service.jobs.add(str(library["id"]), "scan", read, params), changing
+    return queue_match(service, library), changing
+
+
+def finished(service: WatchService) -> Callable[[Scheduler, dict[str, Any]], None]:
+    """Told of each finished job: a watched folder's check is followed by its match."""
+
+    def done(scheduler: Scheduler, job: dict[str, Any]) -> None:
+        if job["kind"] != "scan":
+            return
+        library = service.libraries.get(int(job["params"]["library"]))
+        if library is None or not library.get("watched_for"):
+            return
+        if queue_match(service, library) is not None:
+            scheduler.poke()
+
+    return done
+
+
+async def _round(app: web.Application) -> None:
+    service = app[WATCH_KEY]
+    now = time.monotonic()
+    for library in service.watched():
+        if service.due.get(library["id"], 0.0) > now or service.busy(library["id"]):
+            continue
+        if not Path(library["folder"]).is_dir():
+            service.due[library["id"]] = now + 60 * int(library["every"] or DEFAULT_EVERY)
+            continue
+        found = await asyncio.to_thread(walk, Path(library["folder"]))
+        job, changing = look(service, library, found)
+        every = 60.0 * int(library["every"] or DEFAULT_EVERY)
+        # An album still arriving is looked at again once it may have settled.
+        service.due[library["id"]] = now + (min(every, SETTLE + 1) if changing else every)
+        if job is not None and SCHEDULER_KEY in app:
+            app[SCHEDULER_KEY].poke()
+
+
+def poller() -> Callable[[web.Application], AsyncIterator[None]]:
+    """Looks at the watched folders for the life of the service."""
+
+    async def loop(app: web.Application) -> None:
+        service = app[WATCH_KEY]
+        while True:
+            service.wake.clear()
+            try:
+                await _round(app)
+            except Exception:
+                log.exception("Looking at the watched folders failed")
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(service.wake.wait(), timeout=TICK)
+
+    async def run(app: web.Application) -> AsyncIterator[None]:
+        task = asyncio.create_task(loop(app))
+        yield
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+    return run
+
+
+async def show_watch(request: web.Request) -> web.Response:
+    service = request.app[WATCH_KEY]
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    return web.json_response(service.shown(library))
+
+
+async def set_watch(request: web.Request) -> web.Response:
+    """Watch a folder for the library's new music, look at it this often, or stop (null)."""
+    service = request.app[WATCH_KEY]
+    body = await read_json(request, {"folder": object, "every": int})
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return web.json_response({"error": "not found"}, status=404)
+    if library.get("watched_for"):
+        return web.json_response({"error": "watched"}, status=422)
+    if library["mode"] == "copy" and body["folder"] is not None:
+        # Its folder holds the originals a clean copy is made from: nothing is moved there.
+        return web.json_response({"error": "copy"}, status=422)
+    asked, every = body["folder"], body["every"]
+    if isinstance(every, bool) or every not in EVERY:
+        return web.json_response({"error": "every"}, status=422)
+    if asked is not None and not isinstance(asked, str):
+        return web.json_response({"error": "folder"}, status=422)
+    linked = service.libraries.watcher(library["id"])
+    folder = None
+    if asked is not None:
+        found = resolve(asked, request.app[SERVICE_KEY].folders)
+        if found is None or not found[0].is_dir():
+            return web.json_response({"error": "folder"}, status=422)
+        folder = found[0]
+        others = [
+            lib
+            for lib in service.libraries.all(counts=False)
+            if linked is None or lib["id"] != linked["id"]
+        ]
+        fault, name = library_fault(folder, others)
+        if fault:
+            return web.json_response({"error": fault, "library": name}, status=422)
+        if not os.access(folder, os.W_OK):
+            return web.json_response({"error": "readonly"}, status=422)
+    if linked is not None and folder is not None and Path(linked["folder"]) == folder:
+        service.libraries.watch(linked["id"], library["id"], every)
+        service.due.pop(linked["id"], None)
+        service.wake.set()
+        return web.json_response(service.shown(library))
+    if linked is not None:
+        # Another folder, or none: the old one's albums and what was found for them go,
+        # unless some were written into the library and can still be put back.
+        if service.busy(linked["id"]):
+            return web.json_response({"error": "busy"}, status=409)
+        if service.written(linked["id"]):
+            return web.json_response(
+                {
+                    "error": "written",
+                    "reason": "Albums from it were written into the library and can still be "
+                    "put back. Put them back or clear the undo records first.",
+                },
+                status=409,
+            )
+        service.libraries.remove(linked["id"])
+        service.due.pop(linked["id"], None)
+    if folder is not None:
+        made = service.libraries.add(folder, "move", Path(library["folder"]), library["players"])
+        service.libraries.watch(made, library["id"], every)
+        service.wake.set()
+    return web.json_response(service.shown(library))
+
+
+def add_routes(app: web.Application) -> None:
+    app.router.add_get(r"/api/libraries/{id:\d+}/watch", show_watch)
+    app.router.add_post(r"/api/libraries/{id:\d+}/watch", set_watch)

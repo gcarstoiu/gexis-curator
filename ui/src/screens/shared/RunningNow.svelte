@@ -9,8 +9,9 @@
   import { say } from '../../lib/toast.svelte.js';
   import SectionLabel from '../../lib/ds/SectionLabel.svelte';
 
-  /** @type {{ actions?: boolean }} */
-  let { actions = false } = $props();
+  /** Compact: Home's rail (option C, canvas version 136; decision 0056), every job, no card.
+   * @type {{ actions?: boolean, compact?: boolean }} */
+  let { actions = false, compact = false } = $props();
   // Checking, matching, applying and putting back have their own cards on Home and Jobs,
   // with each service's pace: Running now shows every other job.
   const OWN_CARD = ['scan', 'report', 'match', 'apply', 'undo'];
@@ -44,7 +45,7 @@
 
   const runs = $derived(
     lib.jobs
-      .filter((j) => ['running', 'queued', 'paused'].includes(j.state) && !OWN_CARD.includes(j.kind))
+      .filter((j) => ['running', 'queued', 'paused'].includes(j.state) && (compact || !OWN_CARD.includes(j.kind)))
       .map((j) => {
         const { done, total } = j.units;
         const [one, many] = UNIT[j.kind] ?? ['album', 'albums'];
@@ -64,7 +65,7 @@
           id: j.id,
           kind: j.kind,
           state: j.state,
-          title: [j.kind === 'edit' && j.params?.rename ? 'Working out new names' : TITLES[j.kind] ?? j.kind, name].filter(Boolean).join(' · '),
+          title: [j.kind === 'edit' && j.params?.rename ? 'Working out new names' : j.kind === 'edit' && j.params?.clean ? 'Working out old tags to clear' : TITLES[j.kind] ?? j.kind, name].filter(Boolean).join(' · '),
           num: `${done} of ${total} ${total === 1 ? one : many}`,
           pct: total ? Math.round((100 * done) / total) : 0,
           waiting: held || j.state === 'paused',
@@ -80,7 +81,18 @@
   }
 </script>
 
-{#if runs.length}
+{#if compact}
+  {#each runs as r (r.id)}
+    <button type="button" class="rn-mini" onclick={() => go('jobs')}>
+      <span class="rn-title">{r.title}</span>
+      <span class="rn-num">{r.pct}%</span>
+      <span class="rn-bar {r.waiting ? 'is-wait' : ''}" role="progressbar" aria-label={r.title} aria-valuenow={r.pct} aria-valuemin="0" aria-valuemax="100"><i style="width: {r.pct}%"></i></span>
+      <span class="rn-meta">{[r.num, r.meta].filter(Boolean).join(' · ')}</span>
+    </button>
+  {:else}
+    <p class="cq-hint" style="margin: 0;">Nothing is running.</p>
+  {/each}
+{:else if runs.length}
   <section class="cq-card rn-card" aria-label="Running now">
     <SectionLabel count={runs.length}>Running now</SectionLabel>
     <div>
@@ -118,4 +130,7 @@
   .rn-bar.is-wait > i { background: var(--ink-quiet); }
   .rn-meta { grid-column: 1 / -1; font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
   .rn-acts { grid-column: 1 / -1; display: flex; gap: 6px; }
+  .rn-mini { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+  .rn-mini:last-of-type { border-bottom: 0; }
+  .rn-mini .rn-bar { display: block; height: 6px; }
 </style>

@@ -1,0 +1,190 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Clearing tags other programs left (decision 0056): listed for chosen albums, cleared
+through the preview, and returned by Put back, with the real workers on generated files."""
+
+import asyncio
+import hashlib
+import shutil
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient
+from mediafile import MediaFile
+from mutagen.flac import FLAC
+from mutagen.id3 import COMM, ID3, TXXX
+
+from gexis_curator.access import Scrypt
+from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.config import Config
+from gexis_curator.proposals import MATCH_KEY
+from gexis_curator.tags import read_file
+
+Client = TestClient[web.Request, web.Application]
+ClientMaker = Callable[[web.Application], Awaitable[Client]]
+AUDIO = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
+
+
+async def never_breached(_password: str) -> bool:
+    return False
+
+
+def album(folder: Path) -> None:
+    """An MP3 and a FLAC, each with a title, a comment and tags a ripper and a tagger left."""
+    folder.mkdir(parents=True)
+    shutil.copyfile(AUDIO / "silence.mp3", folder / "01.mp3")
+    shutil.copyfile(AUDIO / "silence.flac", folder / "02.flac")
+    for name, title in (("01.mp3", "One"), ("02.flac", "Two")):
+        media = MediaFile(str(folder / name))
+        media.title, media.album, media.track, media.comments = title, "Tapes", int(name[1]), "Kept"
+        media.save()
+    id3: Any = ID3(str(folder / "01.mp3"))  # type: ignore[no-untyped-call]
+    id3.add(TXXX(encoding=3, desc="Tagging time", text=["2014-03-02T21:40:11"]))  # type: ignore[no-untyped-call]
+    id3.add(COMM(encoding=3, lang="eng", desc="iTunNORM", text=[" 00000310"]))  # type: ignore[no-untyped-call]
+    id3.save()
+    flac: Any = FLAC(str(folder / "02.flac"))  # type: ignore[no-untyped-call]
+    flac["RIPPING TOOL"] = "EAC"
+    flac["DISCOGS_RELEASE_ID"] = "4417630"
+    flac.save()
+
+
+def sums(folder: Path) -> dict[str, str]:
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(folder.iterdir())}
+
+
+@pytest.fixture
+async def client(aiohttp_client: ClientMaker, tmp_path: Path) -> Client:
+    music = tmp_path / "music"
+    album(music / "Tapes")
+    plain = music / "Plain"
+    plain.mkdir(parents=True)
+    shutil.copyfile(AUDIO / "silence.mp3", plain / "01.mp3")
+    (tmp_path / "config").mkdir()
+    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(music,))
+    client = await aiohttp_client(
+        create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached)
+    )
+    password = "a fairly long test passphrase"
+    await client.post("/api/setup", json={"password": password, "again": password})
+    body = {"folder": str(music), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
+    assert (await client.post("/api/libraries", json=body)).status == 201
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    return client
+
+
+async def idle(client: Client) -> None:
+    for _ in range(600):
+        if not client.app[JOBS_KEY].runnable():
+            return
+        await asyncio.sleep(0.05)
+    raise TimeoutError
+
+
+def test_only_tags_the_curator_doesnt_know_are_old(tmp_path: Path) -> None:
+    album(tmp_path / "A")
+    # TSSE, the encoder's settings, is in the test files from the start.
+    assert sorted(read_file(tmp_path / "A" / "01.mp3")["other"]) == [
+        "COMM:iTunNORM:eng",
+        "TSSE",
+        "TXXX:Tagging time",
+    ]
+    assert sorted(read_file(tmp_path / "A" / "02.flac")["other"]) == [
+        "DISCOGS_RELEASE_ID",
+        "RIPPING TOOL",
+    ]
+
+
+async def test_old_tags_are_listed_cleared_and_put_back(client: Client, tmp_path: Path) -> None:
+    here = tmp_path / "music" / "Tapes"
+    before = sums(here)
+    listed = await (
+        await client.post("/api/libraries/1/old-tags", json={"folders": ["Tapes", "Plain"]})
+    ).json()
+    assert listed["keep"] == []
+    assert {t["name"]: (t["files"], t["albums"]) for t in listed["tags"]} == {
+        "COMM:iTunNORM:eng": (1, 1),
+        "DISCOGS_RELEASE_ID": (1, 1),
+        "RIPPING TOOL": (1, 1),
+        "TSSE": (2, 2),
+        "TXXX:Tagging time": (1, 1),
+    }
+    assert {t["name"]: t["example"] for t in listed["tags"]}["RIPPING TOOL"] == "EAC"
+
+    clear = ["COMM:iTunNORM:eng", "RIPPING TOOL", "TXXX:Tagging time"]
+    response = await client.post(
+        "/api/libraries/1/edit",
+        json={"folders": ["Tapes"], "album": {}, "clean": clear, "keep": ["DISCOGS_RELEASE_ID"]},
+    )
+    assert response.status == 202
+    await idle(client)
+    found = client.app[MATCH_KEY].proposals.find(1, "Tapes")
+    assert found is not None and found["state"] == "edited"
+    assert {c["file"]: c.get("drop") for c in found["chosen"]["changes"]} == {
+        "01.mp3": ["COMM:iTunNORM:eng", "TXXX:Tagging time"],
+        "02.flac": ["RIPPING TOOL"],
+    }
+    assert sums(here) == before  # nothing written yet
+    # What was left unticked is remembered.
+    again = await (
+        await client.post("/api/libraries/1/old-tags", json={"folders": ["Tapes"]})
+    ).json()
+    assert again["keep"] == ["DISCOGS_RELEASE_ID"]
+
+    assert (await client.post(f"/api/proposals/{found['id']}/apply", json={})).status == 202
+    await idle(client)
+    assert list(read_file(here / "01.mp3")["other"]) == ["TSSE"]
+    assert read_file(here / "02.flac")["other"] == {"DISCOGS_RELEASE_ID": "4417630"}
+    kept: dict[str, Any] = {
+        n: (MediaFile(str(here / n)).title, MediaFile(str(here / n)).comments)
+        for n in ("01.mp3", "02.flac")
+    }
+    assert kept == {"01.mp3": ("One", "Kept"), "02.flac": ("Two", "Kept")}
+
+    done = client.app[MATCH_KEY].proposals.find(1, "Tapes")
+    assert done is not None and done["state"] == "applied"
+    job = done["detail"]["applied_by"]
+    assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
+    await idle(client)
+    assert sums(here) == before
+
+
+async def test_an_album_without_the_tags_is_left_as_it_was(client: Client) -> None:
+    response = await client.post(
+        "/api/libraries/1/edit",
+        json={"folders": ["Plain"], "album": {}, "clean": ["RIPPING TOOL"]},
+    )
+    assert response.status == 202
+    job = (await response.json())["job"]["id"]
+    await idle(client)
+    results = {u["subject"]: u["result"] for u in client.app[JOBS_KEY].results(job)}
+    assert results["Plain"]["state"] == "no old tags"
+    assert client.app[MATCH_KEY].proposals.find(1, "Plain") is None
+
+
+async def test_the_names_to_clear_are_checked(client: Client) -> None:
+    for clean in (["x" * 201], [""], [3]):
+        response = await client.post(
+            "/api/libraries/1/edit", json={"folders": ["Tapes"], "album": {}, "clean": clean}
+        )
+        assert response.status == 422
+
+
+async def test_home_has_the_librarys_facts(client: Client) -> None:
+    # Home's facts (decision 0056), from the check's index.
+    facts = await (await client.get("/api/libraries/1/facts")).json()
+    assert (facts["albums"], facts["tracks"], facts["read"]) == (2, 3, 3)
+    assert facts["formats"] == [{"format": "MP3", "n": 2}, {"format": "FLAC", "n": 1}]
+    assert (facts["lossless"], facts["lyrics"]["none"], facts["old"]) == (1, 3, 3)
+    assert facts["analysed"] == 0 and facts["median_bpm"] is None
+    assert [b["band"] for b in facts["tempo"]] == [
+        "Under 80",
+        "80 to 99",
+        "100 to 119",
+        "120 to 139",
+        "140 to 159",
+        "160 to 179",
+        "180 and over",
+    ]

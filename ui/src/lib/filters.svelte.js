@@ -14,7 +14,7 @@ import { api } from './api.js';
  *   picture: (name: string) => string, now: number }} Context
  * @typedef {{ id: string, label: string, kind: 'text' | 'chips' | 'range' | 'folders' | 'since', note: string,
  *   options?: (albums: Album[], ctx: Context) => { value: string, label: string, n: number }[],
- *   test: (a: Album, c: Cond, ctx: Context) => boolean, files?: boolean }} Field
+ *   test: (a: Album, c: Cond, ctx: Context) => boolean, files?: boolean, keepCase?: boolean }} Field
  */
 
 export const filter = $state({
@@ -104,6 +104,31 @@ function chips(list) {
 
 const QUALITY = /** @type {Record<string, string>} */ ({ OGG: 'Ogg Vorbis', OPUS: 'Opus', AAC: 'AAC', ASF: 'WMA' });
 
+/** A sample rate as people say it. @param {number} hz */
+export const khz = (hz) => `${(hz / 1000).toLocaleString('en-GB', { maximumFractionDigits: 1 })} kHz`;
+/** The order bit-rate bands are listed in. */
+const BANDS = ['320 kbps', '256 kbps', '192 to 249 kbps', 'Under 192 kbps'];
+
+/** Chips from the values an album's files have (decision 0056): an album counts under each.
+ * @param {(a: Album) => (string | number)[] | undefined} of @param {(v: string) => string} [label]
+ * @param {(x: string, y: string) => number} [order] */
+function valued(of, label = (v) => v, order) {
+  return {
+    kind: /** @type {const} */ ('chips'),
+    files: true,
+    /** @param {Album[]} albums */
+    options: (albums) => {
+      /** @type {Map<string, number>} */
+      const n = new Map();
+      for (const a of albums) for (const v of new Set((of(a) ?? []).map(String))) n.set(v, (n.get(v) ?? 0) + 1);
+      const sorted = [...n.entries()].sort(order ? (x, y) => order(x[0], y[0]) : (x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
+      return sorted.map(([value, count]) => ({ value, label: label(value), n: count }));
+    },
+    /** @param {Album} a @param {Cond} c */
+    test: (a, c) => (c.values ?? []).some((v) => (of(a) ?? []).map(String).includes(v)),
+  };
+}
+
 /** @type {Field[]} */
 export const FIELDS = [
   { id: 'artist', label: 'Artist', kind: 'text', note: 'The album’s artist, as its tags give it.', test: (a, c) => textTest(a.artist, c) },
@@ -140,6 +165,7 @@ export const FIELDS = [
     id: 'format',
     label: 'Format',
     kind: 'chips',
+    keepCase: true,
     note: 'An album with several formats counts under each, and under Mixed.',
     options: (albums) => {
       const all = [...new Set(albums.flatMap((a) => a.formats))].sort();
@@ -160,6 +186,29 @@ export const FIELDS = [
     ]),
   },
   { id: 'tracks', label: 'Number of tracks', kind: 'range', note: 'Files in the album’s folder.', test: (a, c) => inRange(a.files, c) },
+  { id: 'rate', label: 'Sample rate', keepCase: true, note: 'An album whose tracks differ counts under each rate.', ...valued((a) => a.rates, (v) => khz(Number(v)), (x, y) => Number(x) - Number(y)) },
+  { id: 'depth', label: 'Bit depth', keepCase: true, note: 'Of its lossless tracks.', ...valued((a) => a.depths, (v) => `${v}-bit`, (x, y) => Number(x) - Number(y)) },
+  { id: 'bitrate', label: 'Bit rate', keepCase: true, note: 'Of its lossy tracks.', ...valued((a) => a.bands, (v) => v, (x, y) => BANDS.indexOf(x) - BANDS.indexOf(y)) },
+  {
+    id: 'tempo',
+    label: 'Tempo',
+    kind: 'range',
+    note: 'In BPM: albums with a track in the range. Either end may stay empty.',
+    files: true,
+    test: (a, c) => (a.bpms ?? []).some((b) => inRange(b, c)),
+  },
+  { id: 'key', label: 'Key', keepCase: true, note: 'Albums with a track in the key.', ...valued((a) => a.keys) },
+  { id: 'mood', label: 'Mood', note: 'Albums with a track of the mood.', ...valued((a) => a.moods) },
+  {
+    id: 'old',
+    label: 'Old tags',
+    note: 'Tags other programs left that no player uses. Known once the library has been checked again since this update.',
+    files: true,
+    ...chips([
+      ['any', 'Any', (a) => !!a.old_read && (a.old ?? 0) > 0],
+      ['none', 'None', (a) => !!a.old_read && (a.old ?? 0) === 0],
+    ]),
+  },
   { id: 'added', label: 'Added', kind: 'since', note: 'When the check first found the album.', test: sinceTest },
   {
     id: 'matched',
@@ -248,7 +297,8 @@ export function healthFields(ctx) {
 }
 
 export const GROUPS = [
-  ['The album', ['artist', 'albumartist', 'title', 'genre', 'year', 'folder', 'format', 'quality', 'tracks', 'added']],
+  ['The album', ['artist', 'albumartist', 'title', 'genre', 'year', 'folder', 'format', 'quality', 'tracks', 'added', 'old']],
+  ['The sound', ['rate', 'depth', 'bitrate', 'tempo', 'key', 'mood']],
   ['What the curator did', ['matched', 'cover', 'lyrics', 'sound', 'picture', 'written']],
 ];
 
@@ -277,7 +327,9 @@ export function describe(c, ctx, albums) {
   if (f.kind === 'folders') return { label: f.label, value: `in ${(c.values ?? []).map((p) => p + '/').join(' or ')}${c.inside ? ', and inside' : ''}` };
   if (f.kind === 'since') return { label: f.label, value: sinceWords(c) };
   const labels = f.options?.(albums, ctx) ?? [];
-  return { label: f.label, value: (c.values ?? []).map((v) => labels.find((o) => o.value === v)?.label ?? v).join(' or ').toLocaleLowerCase() };
+  const value = (c.values ?? []).map((v) => labels.find((o) => o.value === v)?.label ?? v).join(' or ');
+  // Keys, rates and formats keep their case: Am is not am, kHz not khz.
+  return { label: f.label, value: f.keepCase ? value : value.toLocaleLowerCase() };
 }
 
 /** Every folder holding albums, with how many albums are in it or below it. @param {Album[]} albums */

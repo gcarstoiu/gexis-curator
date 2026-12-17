@@ -12,6 +12,7 @@
   import SeveralSheet from './SeveralSheet.svelte';
   import Id3Sheet from './Id3Sheet.svelte';
   import ModeSheet from './ModeSheet.svelte';
+  import WatchSheet from './WatchSheet.svelte';
   import NamesSheet from './NamesSheet.svelte';
   import AddLibrarySheet from './AddLibrarySheet.svelte';
   import { TEMPLATE, example } from '../../lib/names.js';
@@ -20,11 +21,12 @@
 
   const ACCENTS = ['var(--group-audio)', 'var(--group-sources)'];
   const MODE_SAYS = /** @type {Record<string, [string, string]>} */ ({
+    move: ['Moved in when applied', 'New albums are matched where they land, then tagged and moved into their library.'],
     inplace: ['Clean in place', 'Changes the files where they are, after a preview. The undo record keeps what each file had.'],
     copy: ['Build a clean copy', 'Leaves these files untouched and writes a tidied copy into another folder.'],
   });
 
-  /** @type {{ kind: 'several' | 'id3' | 'mode' | 'names', id: number } | null} */
+  /** @type {{ kind: 'several' | 'id3' | 'mode' | 'names' | 'watch', id: number } | null} */
   let sheet = $state(null);
   let adding = $state(false);
   let saving = $state(false);
@@ -99,7 +101,8 @@
 {/snippet}
 
 <div class="cq-stack">
-  {#each lib.libraries as library, i (library.id)}
+  <!-- A watched folder is set on the library its albums move into (decision 0056). -->
+  {#each lib.libraries.filter((l) => !l.watched_for) as library, i (library.id)}
     {@const row = severalRow(library)}
     <div class="cq-card" style="gap: 8px;">
       <SettingRow type="group" label={library.name} accent={ACCENTS[i % ACCENTS.length]} />
@@ -156,6 +159,16 @@
           onTap={() => (sheet = { kind: 'id3', id: library.id })}
         />
       {/if}
+      {#if library.mode === 'inplace'}
+        <SettingRow
+          type="choice"
+          label="Watched folder"
+          value={library.watch?.folder ? `${library.watch.folder} · ${library.watch.every === 60 ? 'every hour' : library.watch.every === 1 ? 'every minute' : `every ${library.watch.every} minutes`}` : 'Off'}
+          note={`New albums that land there are matched, and moved into ${library.name} when applied.`}
+          marks="N"
+          onTap={() => (sheet = { kind: 'watch', id: library.id })}
+        />
+      {/if}
       <SettingRow type="readonly" label="Artwork" value="Embedded and saved as cover.jpg" marks="R" />
     </div>
   {/each}
@@ -182,6 +195,8 @@
   <ModeSheet library={open} close={() => (sheet = null)} />
 {:else if open && sheet?.kind === 'names'}
   <NamesSheet library={open} close={() => (sheet = null)} />
+{:else if open && sheet?.kind === 'watch'}
+  <WatchSheet library={open} close={() => (sheet = null)} />
 {/if}
 {#if adding}
   <AddLibrarySheet close={() => (adding = false)} />

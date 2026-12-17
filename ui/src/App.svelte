@@ -104,7 +104,7 @@
   <span class="gx-label">Library{several ? ` · ${lib.libraries.findIndex((l) => l.id === library?.id) + 1} of ${lib.libraries.length}` : ''}</span>
   {#if library && described}
     <strong style="color: var(--ink); font-size: {full ? '16px' : 'inherit'};">{library.name}</strong>
-    {#if full}<span>{library.counts.albums} albums · {described.mode} · {library.player_names.join(', ')}</span>{/if}
+    {#if full}<span>{library.counts.albums} {library.counts.albums === 1 ? 'album' : 'albums'} · {described.mode} · {library.player_names.join(', ')}</span>{/if}
   {/if}
   {#if now}
     <div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>

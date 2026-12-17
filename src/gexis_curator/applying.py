@@ -25,6 +25,7 @@ from mediafile import Image, ImageType, MediaFile
 from . import matching, several, writing
 from .scan import read_file
 from .slots import SlotClient
+from .tags import remove_old
 
 # The Cover Art Archive's front cover, at 1200 and else 500 pixels, the sizes it makes
 # (musicbrainz.org/doc/Cover_Art_Archive/API, read 15 December 2026).
@@ -204,9 +205,11 @@ def _plan(
     changes: list[dict[str, Any]],
     copy: bool,
     edited: bool = False,
+    move: bool = False,
 ) -> list[dict[str, Any]]:
     """Each file's source, new place and tag changes, in an order where no file is
-    moved onto a name another file still holds."""
+    moved onto a name another file still holds. Moved from a watched folder, every file
+    goes into the library's folder, and never into an album folder already there."""
     here = root / subject
     plan = []
     for change in changes:
@@ -216,13 +219,15 @@ def _plan(
         if change["path"]:
             dest = target / change["path"]["to"]
         else:
-            dest = target / subject / change["file"] if copy else source
+            dest = target / subject / change["file"] if copy or move else source
         plan.append(
             {
                 "source": source,
                 "dest": dest,
                 "tags": change["tags"],
                 "sidecars": change.get("sidecars") or [],
+                # Tags other programs left, to be cleared (decision 0056).
+                "drop": change.get("drop") or [],
             }
         )
     dests = [p["dest"] for p in plan]
@@ -230,6 +235,12 @@ def _plan(
         raise Refused("Two files would get the same name. Nothing was written.")
     if not copy and len({d.parent for d in dests}) > 1:
         raise Refused("The naming template puts the album’s files in several folders.")
+    if move and dests and os.path.lexists(dests[0].parent):
+        where = dests[0].parent.relative_to(target).as_posix()
+        raise Refused(
+            f"{where} is already in the library, so the album stays where it is. "
+            "Nothing was written."
+        )
     taken = {p["source"] for p in plan}
     for p in plan:
         if p["dest"] != p["source"] and p["dest"] not in taken and os.path.lexists(p["dest"]):
@@ -269,7 +280,7 @@ def _check(plan: list[dict[str, Any]], copy: bool, edited: bool = False) -> None
                     current = getattr(media, tag["field"], None)
                 if not _same(current, tag["from"]):
                     raise Refused(f"{p['source'].name} changed since the album {_again(edited)}")
-        if p["tags"] or copy:
+        if p["tags"] or p.get("drop") or copy:
             try:
                 writing.layout(p["source"])
             except writing.Unsupported as error:
@@ -284,9 +295,13 @@ def _several(tags: list[dict[str, Any]]) -> bool:
     )
 
 
-def _edit(tags: list[dict[str, Any]], cover: bytes | None, v23: bool) -> Callable[[Path], None]:
+def _edit(
+    tags: list[dict[str, Any]], cover: bytes | None, v23: bool, drop: list[str] | None = None
+) -> Callable[[Path], None]:
     def edit(copy: Path) -> None:
         media = MediaFile(str(copy), id3v23=v23)
+        if drop:
+            remove_old(media, drop)
         lists = {}
         id3_tags = getattr(media.mgfile, "tags", None)
         if any(t["field"] == "lyrics" for t in tags) and hasattr(id3_tags, "delall"):
@@ -385,10 +400,11 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         return set_aside(subject, params, slots)
     root, target = Path(params["root"]), Path(params["target"])
     copy = params["mode"] == "copy"
+    move = params["mode"] == "move"
     here = root / subject
     edited = bool(params.get("by_hand"))
     try:
-        plan = _plan(root, target, subject, params["changes"], copy, edited)
+        plan = _plan(root, target, subject, params["changes"], copy, edited, move)
         _check(plan, copy, edited)
     except Refused as error:
         return {"state": "refused", "reason": str(error)}
@@ -442,6 +458,8 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     if not copy:
         out["files"] = _audio(new)
         out["names"] = sorted(os.listdir(new))
+    if move:
+        out["mode"] = "move"
     return out
 
 
@@ -451,7 +469,7 @@ def _write(
     written = renamed = 0
     for p in plan:
         _one(album, p, cover, v23, copy)
-        written += bool(copy or p["tags"] or cover is not None)
+        written += bool(copy or p["tags"] or p.get("drop") or cover is not None)
         renamed += bool(not copy and p["dest"] != p["source"])
     return {"written": written, "renamed": renamed}
 
@@ -500,17 +518,17 @@ def _file(p: dict[str, Any], album: Album, cover: bytes | None, v23: bool, copy:
             writing.make_folder(folder)
             album.written(made, folder, {})
         record = album.keep("copy", None, dest, {"digest": before.digest})
-        after = writing.write_copy(source, dest, _edit(tags, cover, v23), before)
+        after = writing.write_copy(source, dest, _edit(tags, cover, v23, p.get("drop")), before)
         album.written(record, dest, {"sha_after": after.sha256})
         return
-    if tags or cover is not None:
+    if tags or p.get("drop") or cover is not None:
         before = writing.examine(source)
         head, tail = writing.envelope(source, before.layout)
         images = [i.data for i in MediaFile(str(source)).images or []]
         packed, pieces = writing.pack(head, tail, images, before.layout.ogg)
         detail = {"digest": before.digest, "sha_before": before.sha256, "to": str(dest)}
         record = album.keep("tags", source, None, detail, packed, pieces)
-        after = writing.write_copy(source, source, _edit(tags, cover, v23), before)
+        after = writing.write_copy(source, source, _edit(tags, cover, v23, p.get("drop")), before)
         album.written(record, source, {"sha_after": after.sha256})
         if dest != source:
             _rename(album, record, source, dest)

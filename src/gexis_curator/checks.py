@@ -394,7 +394,47 @@ def _for_filters(files: list[Mapping[str, Any]], formats: list[str]) -> dict[str
         "bpm": sum(1 for e in known if e.get("bpm")),
         "key": sum(1 for e in known if e.get("key")),
         "mood": sum(1 for e in known if e.get("mood")),
+        # Files with tags other programs left (decision 0056), known once every file was
+        # read since they were looked for.
+        "old": sum(1 for e in known if e.get("old")),
+        "old_read": bool(files) and len(known) == len(files) and all("old" in e for e in known),
+        # What Home's facts open in the Library (decision 0056): the values its files have.
+        "rates": sorted({int(e.get("samplerate") or 0) for e in known} - {0}),
+        "depths": sorted({int(e.get("bitdepth") or 0) for e in known} - {0}),
+        "bands": sorted(
+            {
+                band(int(e["bitrate"]))
+                for f, e in zip(files, extras, strict=True)
+                if e and e.get("bitrate") and str(f.get("format") or "").upper() not in LOSSLESS
+            }
+        ),
+        "bpms": sorted(
+            {int(e["bpm"]) for e in known if isinstance(e.get("bpm"), int) and e["bpm"]}
+        )[:60],
+        "keys": sorted(
+            {str(e["key"]) for e in known if isinstance(e.get("key"), str) and e["key"]}
+        ),
+        "moods": sorted(
+            {
+                str(m).strip().capitalize()
+                for e in known
+                if isinstance(e.get("mood"), list)
+                for m in e["mood"]
+            }
+        ),
     }
+
+
+def band(bitrate: int) -> str:
+    """A lossy file's bit rate, in the four bands Home counts (decision 0056)."""
+    kbps = bitrate // 1000
+    if kbps >= 315:
+        return "320 kbps"
+    if kbps >= 250:
+        return "256 kbps"
+    if kbps >= 192:
+        return "192 to 249 kbps"
+    return "Under 192 kbps"
 
 
 def _plugin_check(plugin: Mapping[str, Any]) -> Any:

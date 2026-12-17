@@ -35,10 +35,21 @@ from .body import read_json
 from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
 from .library import AUDIO, SERVICE_KEY, resolve
+from .lrc import is_synced
 from .matching import FIELDS, NAMING, path_for
 from .proposals import IN_PREVIEW, MATCH_KEY, TEMPLATE, MatchService
 from .slots import SlotClient
-from .tags import EDIT_ALBUM, EDIT_TRACK, FLAGS, LONG, LONGEST, LONGEST_TEXT, NUMBERS
+from .tags import (
+    EDIT_ALBUM,
+    EDIT_TRACK,
+    FLAGS,
+    KEEP_OLD,
+    LONG,
+    LONGEST,
+    LONGEST_TEXT,
+    NUMBERS,
+    old_tags,
+)
 
 # What can be edited: for the whole album, and for each track (every tag since Phase 14,
 # but for what decision 0042 keeps read-only; tags.py).
@@ -109,6 +120,10 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     used = set(re.findall(r"%(\w+)%", template)) & set(NAMING)
     asked = bool(params.get("rename"))
     rename = asked or bool(edited & used) or any(c.get("path") for c in base.values())
+    # Tags other programs left, ticked to be cleared (decision 0056), with those cleared
+    # by what already waits for the album.
+    clean = [str(n) for n in params.get("clean") or []]
+    drops: dict[str, list[str]] = {}
     read: list[tuple[str, dict[str, Any], dict[str, Any], dict[str, Any]]] = []
     for name in names:
         path = here / name
@@ -120,6 +135,9 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
                 "reason": f"{name} can’t be read ({type(error).__name__}), so the album "
                 "can’t be edited. Set it aside first, from the health report.",
             }
+        there = set(old_tags(media)) if clean else set()
+        waiting = list(base.get(name, {}).get("drop") or [])
+        drops[name] = waiting + [n for n in clean if n in there and n not in waiting]
         mine = {**album, **tracks.get(name, {})}
         proposed = {t["field"]: t["to"] for t in base.get(name, {}).get("tags", [])}
         fields = list(dict.fromkeys([*FIELDS, "genre", *NAMING, *proposed, *mine]))
@@ -173,9 +191,17 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         credit = base.get(name, {}).get("credit")
         if credit is not None and not any(f in mine for f in _LISTS):
             change["credit"] = credit
-        # Lyrics files waiting to be made beside the track (Phase 17) stay with it.
+        # Lyrics files waiting to be made beside the track (Phase 17) stay with it; lyrics
+        # typed by hand take their place, as a .lrc when synced, else a .txt, made only
+        # where no such file is there already (decision 0056).
         if base.get(name, {}).get("sidecars"):
             change["sidecars"] = base[name]["sidecars"]
+        if params.get("typed") and mine.get("lyrics"):
+            text = str(mine["lyrics"])
+            ext = ".lrc" if is_synced(text) else ".txt"
+            change["sidecars"] = [{"ext": ext, "text": text.rstrip("\n") + "\n"}]
+        if drops.get(name):
+            change["drop"] = drops[name]
         changes.append(change)
     targets = [c["path"]["to"] if c["path"] else f"{subject}/{c['file']}" for c in changes]
     if len(set(targets)) != len(targets):
@@ -260,10 +286,26 @@ def edit_hooks(service: MatchService) -> Hooks:
             why = "Its names already follow the library's."
             _restore(service, found, why)
             return {"state": "already named", "reason": why}
+        # Old tags asked to be cleared, and none of them is in the album's files.
+        if (
+            params.get("clean")
+            and outcome == "done"
+            and detail.get("state") == "edited"
+            and not any(c.get("drop") for c in changes)
+            and not (params.get("album") or params.get("tracks") or cover or params.get("rename"))
+        ):
+            why = "None of the tags ticked is in its files."
+            _restore(service, found, why)
+            return {"state": "no old tags", "reason": why}
         if (
             outcome != "done"
             or detail.get("state") != "edited"
-            or not (cover or any(c["tags"] or c["path"] or c.get("sidecars") for c in changes))
+            or not (
+                cover
+                or any(
+                    c["tags"] or c["path"] or c.get("sidecars") or c.get("drop") for c in changes
+                )
+            )
         ):
             why = (
                 str(detail)
@@ -288,7 +330,11 @@ def edit_hooks(service: MatchService) -> Hooks:
         service.proposals.keep(
             library, folder, "edited", found["candidates"], chosen, extra, job["id"]
         )
-        return {"state": "edited", "files": sum(1 for c in changes if c["tags"] or c["path"])}
+        return {
+            "state": "edited",
+            "files": sum(1 for c in changes if c["tags"] or c["path"] or c.get("drop")),
+            "cleared": sum(1 for c in changes if c.get("drop")),
+        }
 
     return Hooks(prepare=prepare, record=record)
 
@@ -336,6 +382,18 @@ def _clean(values: Any, allowed: tuple[str, ...]) -> dict[str, Any] | None:
         return None
     out = {}
     for field, value in values.items():
+        if field in several.LISTED and (
+            isinstance(value, list) or (isinstance(value, str) and ";" in value)
+        ):
+            # Several genres or moods, as Edit shows them: "Relaxed; Sad", or a list. Each is
+            # written as a value of its own (decision 0056), as the sound analysis writes them.
+            parts = value if isinstance(value, list) else value.split(";")
+            cleaned = [_text(v, LONGEST) for v in parts]
+            if not all(ok for ok, _ in cleaned):
+                return None
+            kept = list(dict.fromkeys(str(v).strip() for _, v in cleaned if v and str(v).strip()))
+            out[field] = kept if len(kept) > 1 else (kept[0] if kept else None)
+            continue
         if field in NUMBERS:
             ok, clean = _number(value, NUMBERS[field])
         elif field in FLAGS:
@@ -375,8 +433,16 @@ async def edit_albums(request: web.Request) -> web.Response:
     service = request.app[MATCH_KEY]
     body = await read_json(
         request,
-        {"folders": list, "album": dict, "tracks": dict, "cover": object, "rename": bool},
-        optional=("tracks", "cover", "rename"),
+        {
+            "folders": list,
+            "album": dict,
+            "tracks": dict,
+            "cover": object,
+            "rename": bool,
+            "clean": list,
+            "keep": list,
+        },
+        optional=("tracks", "cover", "rename", "clean", "keep"),
     )
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
@@ -403,7 +469,13 @@ async def edit_albums(request: web.Request) -> web.Response:
         # Several albums together share only their album fields (canvas version 82).
         return web.json_response({"error": "together"}, status=422)
     rename = bool(body.get("rename"))
-    if not (album or tracks or cover or rename):
+    clean = body.get("clean") or []
+    keep = body.get("keep")
+    if not all(isinstance(n, str) and 0 < len(n) <= 200 for n in [*clean, *(keep or [])]):
+        return web.json_response({"error": "clean"}, status=422)
+    if len(clean) > 500 or len(keep or []) > 500:
+        return web.json_response({"error": "clean"}, status=422)
+    if not (album or tracks or cover or rename or clean):
         return web.json_response({"error": "nothing"}, status=422)
     known = set(service.libraries.folders(library["id"]))
     found = {f: service.proposals.find(library["id"], f) for f in folders}
@@ -422,9 +494,21 @@ async def edit_albums(request: web.Request) -> web.Response:
             service.proposals.keep(
                 library["id"], folder, "editing", [], None, {"pre_edit": None}, None
             )
-    params = {"library": library["id"], "album": album, "tracks": tracks, "cover": cover}
+    # Typed in Edit, not found by a look-up that works its changes out the same way.
+    params = {
+        "library": library["id"],
+        "album": album,
+        "tracks": tracks,
+        "cover": cover,
+        "typed": True,
+    }
     if rename:
         params["rename"] = True
+    if clean:
+        params["clean"] = sorted(set(clean))
+    if keep is not None and service.settings is not None:
+        # The old tags unticked, left ticked off the next time (decision 0056).
+        service.settings.put(KEEP_OLD, sorted(set(keep))[:500])
     job = service.jobs.add(f"{library['id']}:you", "edit", folders, params)
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()

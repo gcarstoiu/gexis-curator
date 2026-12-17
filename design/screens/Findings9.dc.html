@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rc.9 findings</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* George's rc.9 findings of 17 December 2026: tempo, key, moods and lyrics shown and edited; a watched folder for new music; clearing tags no player uses. Mock data only. */
+.f9-page { padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 34px; max-width: 1240px; }
+.f9-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.f9-sheet { padding: 24px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.f9-sheet p { margin: 0; }
+.f9-h3 { margin: 0; font: 600 11px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); }
+.f9-sum { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; color: var(--ink-muted); }
+.f9-sum span + span::before { content: "·"; margin-right: 12px; color: var(--ink-quiet); }
+
+/* Album panel: tracks with their tempo, key, moods and lyrics */
+.f9-panel { display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--ring-strong); min-width: 0; }
+.f9-panelhead { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; align-items: center; }
+.f9-cover { width: 96px; height: 96px; border-radius: 12px; background: linear-gradient(135deg, #2c4a52, #6d8f8a 55%, #c7b98f); }
+.f9-trks { display: flex; flex-direction: column; }
+.f9-trkhead, .f9-trk { display: grid; grid-template-columns: 2.2em minmax(0, 1fr) 3.4em 4.6em 1.6em 3.2em; gap: 10px; align-items: center; }
+.f9-trkhead { padding: 0 8px 6px; font: 600 11px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-quiet); border-bottom: 1px solid var(--line); }
+.f9-trk { min-height: 52px; padding: 6px 8px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink-body); font: inherit; font-size: 15px; text-align: left; cursor: pointer; border-radius: 0; }
+.f9-trk:hover { background: var(--fill-raised); }
+.f9-trk.is-open { background: var(--fill); border-bottom-color: transparent; }
+.f9-trk .f9-n { font: 600 13px var(--font-mono); color: var(--ink-quiet); }
+.f9-trk .f9-m { font: 600 13px var(--font-mono); color: var(--ink-body); }
+.f9-tt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.f9-tt strong { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.f9-tt small { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.f9-ly { width: 22px; height: 22px; border-radius: 6px; display: inline-grid; place-items: center; font: 700 11px var(--font-mono); }
+.f9-ly.is-synced { background: var(--accent-lms); color: var(--bg-base); }
+.f9-ly.is-plain { box-shadow: inset 0 0 0 2px var(--accent-lms); color: var(--accent-lms); }
+.f9-ly.is-none { color: var(--ink-quiet); }
+.f9-open { display: flex; flex-direction: column; gap: 14px; padding: 12px 8px 18px; background: var(--fill); border-bottom: 1px solid var(--line); }
+.f9-opencols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.f9-lyrics { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--bg-panel); font: 14px/1.7 var(--font-ui); color: var(--ink-body); white-space: pre-wrap; max-height: 210px; overflow: auto; }
+.f9-lyrics b { font: 600 12px var(--font-mono); color: var(--ink-quiet); margin-right: 10px; }
+.f9-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--ink-quiet); align-items: center; }
+.f9-legend span { display: inline-flex; gap: 6px; align-items: center; }
+
+/* Edit: the track table */
+.f9-etable { display: flex; flex-direction: column; gap: 8px; }
+.f9-erow { display: grid; grid-template-columns: 3em minmax(0, 1.4fr) minmax(0, 1fr) 4.4em 6em minmax(0, 1.2fr) auto; gap: 8px; align-items: center; }
+.f9-erow.is-head { font: 600 11px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-quiet); }
+.f9-in { min-height: 44px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; min-width: 0; width: 100%; box-sizing: border-box; display: flex; align-items: center; }
+.f9-in.is-new { border-color: var(--accent-lms); box-shadow: 0 0 0 1px var(--accent-lms); }
+.f9-moods { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 44px; padding: 4px 6px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--fill-card); min-width: 0; box-sizing: border-box; }
+.f9-mood { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 4px 0 10px; border-radius: var(--r-pill); background: var(--fill-raised); font-size: 13px; color: var(--ink); }
+.f9-mood i { font-style: normal; width: 24px; text-align: center; color: var(--ink-muted); }
+.f9-mood.is-add { padding: 0 10px; background: transparent; color: var(--accent-lms); font-weight: 700; }
+.f9-lybtn { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: transparent; color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.f9-lybtn.is-on { border-color: var(--accent-lms); color: var(--accent-lms); }
+.f9-all { min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.f9-lyed { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; background: var(--fill); }
+.f9-textarea { min-height: 150px; padding: 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: 14px/1.6 var(--font-mono); white-space: pre-wrap; overflow: auto; }
+.f9-keys { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.f9-key { min-height: 36px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink-body); font: 600 12px var(--font-mono); cursor: pointer; }
+.f9-key.is-on { border-color: var(--accent-lms); background: var(--fill-press); color: var(--ink); }
+
+/* Watched folder */
+.f9-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; counter-reset: s; }
+.f9-steps li { position: relative; padding-left: 34px; font-size: 15px; color: var(--ink-body); }
+.f9-steps li::before { counter-increment: s; content: counter(s); position: absolute; left: 0; top: -1px; width: 24px; height: 24px; border-radius: 50%; background: var(--fill-raised); display: grid; place-items: center; font: 700 12px var(--font-mono); color: var(--ink); }
+.f9-folder { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); }
+.f9-move { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); font: 13px var(--font-mono); }
+.f9-move s { color: var(--ink-quiet); text-decoration-color: rgba(255, 255, 255, .35); overflow-wrap: anywhere; }
+.f9-move span { color: var(--ink); overflow-wrap: anywhere; }
+.f9-move b { font: 600 11px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent-lms); }
+
+/* Old tags */
+.f9-check { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; width: 100%; box-sizing: border-box; }
+.f9-check.is-on { border-color: var(--accent-lms); }
+.f9-box { width: 20px; height: 20px; flex: none; margin-top: 2px; border-radius: 6px; border: 2px solid var(--line-strong); box-sizing: border-box; }
+.f9-check.is-on .f9-box, .f9-tag.is-on .f9-box { background: var(--accent-lms); border-color: var(--accent-lms); }
+.f9-tags { display: flex; flex-direction: column; border-radius: 12px; border: 1px solid var(--line); }
+.f9-tag { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; min-height: 48px; padding: 6px 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink-body); font: inherit; text-align: left; cursor: pointer; }
+.f9-tag:last-child { border-bottom: 0; }
+.f9-tag .f9-box { margin-top: 0; }
+.f9-tag code { font: 600 13px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
+.f9-tag small { grid-column: 2 / -1; font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.f9-tag b { font: 600 13px var(--font-mono); color: var(--ink-quiet); }
+.f9-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px; border-radius: 14px; background: var(--fill); box-shadow: var(--ring-ink); }
+.f9-cond { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid rgba(126, 214, 188, .55); background: var(--fill-press); color: var(--ink); font-size: 14px; }
+
+@media (max-width: 999px) { .f9-cols, .f9-opencols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .f9-erow.is-head { display: none; }
+  .f9-erow { grid-template-columns: 3em minmax(0, 1fr); padding: 12px; border-radius: 14px; border: 1px solid var(--line); }
+  .f9-erow > :nth-child(n+3) { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .f9-page { padding: 18px 16px 32px; }
+  .f9-trkhead, .f9-trk { grid-template-columns: 2em minmax(0, 1fr) 3em 1.6em; }
+  .f9-trkhead > :nth-child(4), .f9-trkhead > :nth-child(6), .f9-trk > :nth-child(4), .f9-trk > :nth-child(6) { display: none; }
+  .f9-panelhead { grid-template-columns: 72px minmax(0, 1fr); }
+  .f9-cover { width: 72px; height: 72px; }
+  .f9-keys { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .f9-sheet { padding: 18px; }
+}
+</style>
+</helmet>
+<div class="cq-app">
+  <div class="cq-mockbar" aria-label="Mock-up">
+    <span class="cq-mockbar__label">Mock-up · rc.9 findings</span>
+    <span class="cq-hint">Tempo, key, moods and lyrics shown in the Library and edited in Edit; a watched folder for new music; clearing tags no player uses. Made-up names and figures.</span>
+  </div>
+  <div class="f9-page">
+
+    <div class="f9-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="Shown in the Library">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Library · the album’s panel shows every track’s tempo, key, moods and lyrics</x-import>
+        <div class="f9-panel">
+          <div class="f9-panelhead">
+            <div class="f9-cover" aria-hidden="true"></div>
+            <div class="cq-stack" style="gap: 4px; min-width: 0;">
+              <h2 class="cq-h2" style="margin: 0;">Mooring</h2>
+              <span style="color: var(--accent-lms); font-weight: 600;">The Quay Lights</span>
+              <div class="f9-sum"><span>2012</span><span>Folk</span><span>11 tracks</span><span>46 min</span></div>
+            </div>
+          </div>
+          <div class="cq-stack" style="gap: 6px;">
+            <span class="f9-h3">Sound</span>
+            <div class="f9-sum"><span>FLAC</span><span>24-bit / 96 kHz</span><span>about 2,300 kbps</span><span>stereo</span><span>1.2 GB</span></div>
+            <div class="f9-sum"><span>Tempo 84 to 132 BPM</span><span>moods: relaxed, acoustic, sad</span><span>synced lyrics on 9 of 11</span></div>
+          </div>
+          <div class="f9-trks" role="list">
+            <div class="f9-trkhead"><span>No.</span><span>Title · moods</span><span>BPM</span><span>Key</span><span title="Lyrics">Ly</span><span style="text-align: right;">Time</span></div>
+            <sc-for list="{{ tracks }}" as="t" hint-placeholder-count="5">
+              <div role="listitem">
+                <button type="button" class="f9-trk {{ t.cls }}" aria-expanded="{{ t.aria }}" onClick="{{ t.toggle }}">
+                  <span class="f9-n">{{ t.n }}</span>
+                  <span class="f9-tt"><strong>{{ t.title }}</strong><small>{{ t.moods }}</small></span>
+                  <span class="f9-m">{{ t.bpm }}</span>
+                  <span class="f9-m">{{ t.key }}</span>
+                  <span class="f9-ly {{ t.lyCls }}" title="{{ t.lyTip }}">{{ t.ly }}</span>
+                  <span class="f9-m" style="text-align: right; color: var(--ink-quiet);">{{ t.len }}</span>
+                </button>
+                <sc-if value="{{ t.open }}" hint-placeholder-val="{{ false }}">
+                  <div class="f9-open">
+                    <div class="f9-opencols">
+                      <div class="cq-stack" style="gap: 8px; min-width: 0;">
+                        <span class="f9-h3">Every tag</span>
+                        <dl class="cq-facts">
+                          <sc-for list="{{ t.tags }}" as="g" hint-placeholder-count="8"><dt>{{ g.k }}</dt><dd>{{ g.v }}</dd></sc-for>
+                        </dl>
+                      </div>
+                      <div class="cq-stack" style="gap: 8px; min-width: 0;">
+                        <span class="f9-h3">Lyrics · synced, from LRCLIB</span>
+                        <p class="f9-lyrics"><b>0:12</b>Low tide, and the lanterns out
+<b>0:18</b>The rope still warm where you let go
+<b>0:25</b>I count the boats along the quay
+<b>0:31</b>And every one of them is slow
+<b>0:44</b>Mooring, mooring
+<b>0:50</b>Hold me where the water knows</p>
+                      </div>
+                    </div>
+                    <div class="cq-row" style="gap: 8px;"><button type="button" class="cq-btn cq-btn--quiet">Edit this track</button><span class="cq-hint">Opens Edit at this track.</span></div>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-for>
+          </div>
+          <div class="f9-legend"><span><span class="f9-ly is-synced">S</span>synced lyrics</span><span><span class="f9-ly is-plain">P</span>plain lyrics</span><span><span class="f9-ly is-none">–</span>none</span><span>Tap a track for every tag and its lyrics.</span></div>
+        </div>
+      </section>
+
+      <section class="cq-stack" style="gap: 12px;" aria-label="Edited in Edit">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Edit · tempo, key, moods and lyrics in each track’s row</x-import>
+        <div class="f9-sheet" role="dialog" aria-label="Edit Mooring">
+          <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;"><h2 class="cq-h2">Edit Mooring</h2><button type="button" class="cq-btn cq-btn--ghost">Close</button></div>
+          <p class="cq-sub">Nothing is written here: the changes go to the preview, and can be put back after they’re applied.</p>
+          <span class="cq-label">Tracks · 11 files</span>
+          <div class="f9-etable">
+            <div class="f9-erow is-head"><span>No.</span><span>Title</span><span>Artist</span><span>BPM</span><span>Key</span><span>Moods</span><span>Lyrics</span></div>
+            <sc-for list="{{ erows }}" as="e" hint-placeholder-count="3">
+              <div class="cq-stack" style="gap: 8px;">
+                <div class="f9-erow">
+                  <span class="f9-in" style="justify-content: center;">{{ e.n }}</span>
+                  <span class="f9-in">{{ e.title }}</span>
+                  <span class="f9-in" style="color: var(--ink-quiet);">{{ e.artist }}</span>
+                  <span class="f9-in {{ e.bpmCls }}">{{ e.bpm }}</span>
+                  <button type="button" class="f9-in {{ e.keyCls }}" onClick="{{ e.pickKey }}" style="cursor: pointer;">{{ e.key }}</button>
+                  <span class="f9-moods"><sc-for list="{{ e.moods }}" as="m" hint-placeholder-count="2"><span class="f9-mood">{{ m.label }}<i>×</i></span></sc-for><span class="f9-mood is-add">+</span></span>
+                  <span class="cq-row" style="gap: 2px; flex-wrap: nowrap;"><button type="button" class="f9-lybtn {{ e.lyCls }}" onClick="{{ e.toggleLy }}">{{ e.ly }}</button><button type="button" class="f9-all">All tags</button></span>
+                </div>
+                <sc-if value="{{ e.keyOpen }}" hint-placeholder-val="{{ false }}">
+                  <div class="f9-lyed">
+                    <span class="f9-h3">Key of {{ e.title }}</span>
+                    <div class="f9-keys"><sc-for list="{{ keys }}" as="k" hint-placeholder-count="24"><button type="button" class="f9-key {{ k.cls }}" onClick="{{ k.pick }}">{{ k.label }}</button></sc-for></div>
+                    <p class="cq-hint">Written as players read it, such as Am or F#. Clear it to leave the track without a key.</p>
+                  </div>
+                </sc-if>
+                <sc-if value="{{ e.lyOpen }}" hint-placeholder-val="{{ false }}">
+                  <div class="f9-lyed">
+                    <div class="cq-row" style="justify-content: space-between;"><span class="f9-h3">Lyrics of {{ e.title }}</span><div class="cq-seg" role="group" aria-label="Kind"><button type="button" class="is-on" aria-pressed="true">Synced</button><button type="button" aria-pressed="false">Plain</button></div></div>
+                    <div class="f9-textarea" role="textbox" aria-multiline="true">[00:12.40] Low tide, and the lanterns out
+[00:18.05] The rope still warm where you let go
+[00:25.70] I count the boats along the quay
+[00:31.20] And every one of them is slow</div>
+                    <p class="cq-hint">Synced lines start with their time. Applied, they go in the track’s lyrics tag and in Mooring.lrc beside it, as lyrics from LRCLIB do; plain lyrics in the tag and a .txt file.</p>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-for>
+          </div>
+          <p class="cq-hint">All tags opens the rest: composer, sort names, ISRC and the others, and what’s shown but not edited. BPM and key from the sound analysis are filled in already; change them here and the analysis leaves your values.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Add 2 changes to the preview</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="f9-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="Watched folder">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Settings · Libraries · Music · a watched folder</x-import>
+        <div class="cq-card" style="gap: 8px;">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Music" accent="var(--group-enrich)"></x-import>
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Watched folder" value="{{ watchValue }}" note="New albums that land there are matched, and moved into Music when applied." marks="N" on-tap="{{ noop }}"></x-import>
+        </div>
+        <div class="f9-sheet" role="dialog" aria-label="Watched folder for Music">
+          <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;"><h2 class="cq-h2">Watched folder for Music</h2><button type="button" class="cq-btn cq-btn--ghost">Close</button></div>
+          <button type="button" class="f9-check {{ watchCls }}" role="checkbox" aria-checked="{{ watchOn }}" onClick="{{ flipWatch }}"><span class="f9-box" aria-hidden="true"></span><span class="cq-stack" style="gap: 4px;"><strong>Watch a folder for new music</strong><span class="cq-hint">Such as where downloads or rips land. It must be outside /music.</span></span></button>
+          <sc-if value="{{ watching }}" hint-placeholder-val="{{ true }}">
+            <div class="f9-folder"><span class="cq-path" style="color: var(--ink);">/incoming</span><button type="button" class="cq-btn cq-btn--ghost">Choose another…</button></div>
+            <div class="cq-stack" style="gap: 8px;">
+              <span class="f9-h3">Look for new albums</span>
+              <div class="cq-seg" role="group" aria-label="How often">
+                <sc-for list="{{ every }}" as="v" hint-placeholder-count="4"><button type="button" class="{{ v.cls }}" aria-pressed="{{ v.on }}" onClick="{{ v.pick }}">{{ v.label }}</button></sc-for>
+              </div>
+            </div>
+            <span class="f9-h3">What happens to a new album</span>
+            <ol class="f9-steps">
+              <li>Once its files have stopped changing for 2 minutes, it is checked and matched, like any album of Music.</li>
+              <li>A sure match waits in the preview, or is applied, as Settings → Matching says. The others wait in Review.</li>
+              <li>Applied, it is tagged and moved into /music by Music’s names. The emptied folder in /incoming is removed.</li>
+              <li>Until then it stays in /incoming. So does an album already in Music under the same name: it is listed, never merged.</li>
+            </ol>
+            <div class="f9-move"><b>In the preview</b><s>/incoming/quay_lights-harbour_songs-WEB-2024</s><span>/music/The Quay Lights/2024 - Harbour Songs</span></div>
+          </sc-if>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Save</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+
+      <section class="cq-stack" style="gap: 12px;" aria-label="Old tags">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Library · Look up · clearing tags no player uses</x-import>
+        <div class="f9-bar" role="group" aria-label="Filter">
+          <span class="f9-cond"><b>Old tags</b> <span style="color: var(--ink-body);">any</span></span>
+          <span class="cq-hint">418 of 1,284 albums</span>
+        </div>
+        <div class="f9-sheet" role="dialog" aria-label="Look up 24 albums">
+          <h2 class="cq-h2">Look up 24 albums</h2>
+          <sc-for list="{{ kinds }}" as="k" hint-placeholder-count="6">
+            <button type="button" class="f9-check {{ k.cls }}" role="checkbox" aria-checked="{{ k.on }}" onClick="{{ k.flip }}"><span class="f9-box" aria-hidden="true"></span><span class="cq-stack" style="gap: 4px;"><strong>{{ k.title }}</strong><span class="cq-hint">{{ k.note }}</span></span></button>
+          </sc-for>
+          <sc-if value="{{ cleanOn }}" hint-placeholder-val="{{ true }}">
+            <div class="cq-stack" style="gap: 8px;">
+              <div class="cq-row" style="justify-content: space-between;"><span class="f9-h3">Old tags in these albums</span><span class="cq-hint">{{ tagsLine }}</span></div>
+              <div class="f9-tags">
+                <sc-for list="{{ tags }}" as="g" hint-placeholder-count="7">
+                  <button type="button" class="f9-tag {{ g.cls }}" role="checkbox" aria-checked="{{ g.on }}" onClick="{{ g.flip }}"><span class="f9-box" aria-hidden="true"></span><code>{{ g.name }}</code><b>{{ g.files }}</b><small>{{ g.eg }}</small></button>
+                </sc-for>
+              </div>
+              <p class="cq-hint">Only tags the curator doesn’t know are listed. Titles, artists, lyrics, moods, loudness, MusicBrainz IDs and the rest are never removed here. Untick any to keep them; what you keep is remembered for the next time.</p>
+            </div>
+          </sc-if>
+          <p class="cq-sub">{{ lookSum }}</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">{{ lookGo }}</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+    </div>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2900}}'>
+// Mock data only: made-up artists, albums, lyrics, figures and file names.
+const TRACKS = [
+  ['1', 'Low Tide', ['Relaxed', 'Acoustic'], 92, 'Am', 'synced', '4:12'],
+  ['2', 'Mooring', ['Relaxed', 'Sad'], 84, 'F', 'synced', '5:03'],
+  ['3', 'Rope and Lantern', ['Acoustic'], 118, 'C', 'plain', '3:40'],
+  ['4', 'The Slow Boats', ['Sad', 'Acoustic'], 102, 'Dm', 'synced', '4:47'],
+  ['5', 'Harbour Wall (instrumental)', ['Relaxed'], 132, 'G', 'none', '2:58']
+];
+const KEYS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B', 'Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm'];
+const LY = { synced: ['S', 'is-synced', 'Synced lyrics'], plain: ['P', 'is-plain', 'Plain lyrics'], none: ['–', 'is-none', 'No lyrics'] };
+const KINDS = [
+  ['match', 'Match again', 'Against MusicBrainz and your other sources.'],
+  ['sound', 'Tempo, key, moods and styles', 'From the sound, on this server.'],
+  ['lyrics', 'Lyrics', 'From LRCLIB, synced where they exist.'],
+  ['names', 'File and folder names', 'By this library’s names.'],
+  ['clean', 'Old tags', 'Removes tags other programs left that no player uses: rip logs, old IDs, tagging dates.']
+];
+const OLD = [
+  ['ACCURATERIPRESULT', 212, 'AccurateRip: tracks 1-12 accurate (confidence 8)'],
+  ['RIPPING TOOL', 212, 'EAC v1.6'],
+  ['CDDB DISCID', 180, 'a50d6c0c'],
+  ['DISCOGS_RELEASE_ID', 96, '4417630'],
+  ['TXXX:Tagging time', 64, '2014-03-02T21:40:11'],
+  ['COMMENT:iTunNORM', 40, '00000310 0000031A 00001F2C…'],
+  ['LOG', 12, 'Exact Audio Copy V1.0 beta 3 from 29. August 2011…']
+];
+const EVERY = [['1', 'Every minute'], ['5', 'Every 5 minutes'], ['15', 'Every 15 minutes'], ['60', 'Every hour']];
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { openTrack: '2', ly: { 0: true }, keyFor: null, keys: { 0: 'Am', 1: 'F', 2: 'C' }, watch: true, every: '5', on: { match: false, sound: false, lyrics: false, names: false, clean: true }, keep: { 'DISCOGS_RELEASE_ID': true } };
+  }
+  renderVals() {
+    const s = this.state;
+    const picked = OLD.filter(([name]) => !s.keep[name]);
+    const files = Math.max(0, ...picked.map((o) => o[1]));
+    const count = Object.values(s.on).filter(Boolean).length;
+    return {
+      tracks: TRACKS.map(([n, title, moods, bpm, key, ly, len]) => {
+        const open = s.openTrack === n;
+        return {
+          n, title, moods: moods.join(', ').toLowerCase(), bpm: String(bpm), key, len, open,
+          ly: LY[ly][0], lyCls: LY[ly][1], lyTip: LY[ly][2], cls: open ? 'is-open' : '', aria: open ? 'true' : 'false',
+          toggle: () => this.setState({ openTrack: open ? null : n }),
+          tags: [
+            { k: 'Title', v: title }, { k: 'Artist', v: 'The Quay Lights' }, { k: 'Track', v: `${n} of 11` }, { k: 'BPM', v: String(bpm) },
+            { k: 'Key', v: key }, { k: 'Moods', v: moods.join('; ') }, { k: 'Composer', v: 'Ann Mercer' }, { k: 'ISRC', v: 'GBXYZ1200102' },
+            { k: 'Audio', v: 'FLAC · 24-bit / 96 kHz · 2,284 kbps · 41 MB' }, { k: 'Loudness', v: 'ReplayGain −7.9 dB · peak 0.98' }
+          ]
+        };
+      }),
+      erows: TRACKS.slice(0, 3).map(([n, title, moods, bpm, , ly], i) => {
+        const lyOn = !!s.ly[i];
+        const keyOpen = s.keyFor === i;
+        return {
+          n, title, artist: 'The Quay Lights', bpm: String(bpm), bpmCls: '', moods: moods.map((label) => ({ label })), key: s.keys[i] || '—', keyCls: s.keys[i] !== ['Am', 'F', 'C'][i] ? 'is-new' : '',
+          ly: ly === 'synced' ? 'Synced' : ly === 'plain' ? 'Plain' : 'Add', lyCls: lyOn ? 'is-on' : '', lyOpen: lyOn, keyOpen,
+          toggleLy: () => this.setState({ ly: { ...s.ly, [i]: !s.ly[i] } }),
+          pickKey: () => this.setState({ keyFor: keyOpen ? null : i })
+        };
+      }),
+      keys: KEYS.map((k) => {
+        const i = s.keyFor;
+        const on = i !== null && s.keys[i] === k;
+        return { label: k, cls: on ? 'is-on' : '', pick: () => this.setState({ keys: { ...s.keys, [i]: k }, keyFor: null }) };
+      }),
+      watchOn: s.watch ? 'true' : 'false', watchCls: s.watch ? 'is-on' : '', watching: s.watch,
+      flipWatch: () => this.setState({ watch: !s.watch }),
+      watchValue: s.watch ? `/incoming · ${EVERY.find((e) => e[0] === s.every)[1].toLowerCase()}` : 'Off',
+      every: EVERY.map(([id, label]) => ({ label, on: s.every === id ? 'true' : 'false', cls: s.every === id ? 'is-on' : '', pick: () => this.setState({ every: id }) })),
+      noop: () => {},
+      kinds: KINDS.map(([id, title, note]) => ({ title, note, on: s.on[id] ? 'true' : 'false', cls: s.on[id] ? 'is-on' : '', flip: () => this.setState({ on: { ...s.on, [id]: !s.on[id] } }) })),
+      cleanOn: s.on.clean,
+      tags: OLD.map(([name, n, eg]) => {
+        const on = !s.keep[name];
+        return { name, files: `${n} files`, eg: `such as “${eg}”`, on: on ? 'true' : 'false', cls: on ? 'is-on' : '', flip: () => this.setState({ keep: { ...s.keep, [name]: on } }) };
+      }),
+      tagsLine: `${picked.length} of ${OLD.length} ticked`,
+      lookSum: s.on.clean && picked.length ? `The ${picked.length} ticked tags come off up to ${files} files. Nothing is written until the preview is applied; Put back returns them.` : 'Nothing is written until the preview is applied.',
+      lookGo: count ? `Look up · ${count} ${count === 1 ? 'kind' : 'kinds'}` : 'Choose what to look up'
+    };
+  }
+}
+</script>
+</body>
+</html>

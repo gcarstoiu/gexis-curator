@@ -7,10 +7,12 @@ import { api } from './api.js';
  * @typedef {{ names: string[], shows: Record<string, string[]>, album: Record<string, string[]> | null }} Outcome
  * @typedef {{ conflicts: string[], favour: string | null, options: { id: string, names: string[], outcomes: Outcome[] }[],
  *   outcomes: Outcome[] }} Several
- * @typedef {{ id: number, name: string, folder: string, mode: 'inplace' | 'copy', copy_to: string | null,
+ * @typedef {{ id: number, name: string, folder: string, mode: 'inplace' | 'copy' | 'move', copy_to: string | null,
  *   players: string[], player_names: string[], favour: string | null, id3: string, template: string | null,
  *   set_by: number | null, several: Several,
- *   counts: { albums: number, files: number, bytes: number } }} Library
+ *   counts: { albums: number, files: number, bytes: number },
+ *   watched_for?: number | null, every?: number | null, watch?: Watch | null }} Library
+ * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null }} Watch
  * @typedef {{ id: number, library: string, kind: string, state: string, created: string,
  *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } ,
  *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, seconds_left: number | null }[],
@@ -59,8 +61,42 @@ export function showLibrary(id) {
 
 export async function loadLibraries() {
   const { status, data } = await api('/api/libraries');
-  if (status === 200) lib.libraries = data.libraries;
+  if (status === 200) {
+    /** @type {Library[]} */
+    const all = data.libraries;
+    // A watched folder is a library of its own, named for the one its albums move into
+    // (decision 0056).
+    lib.libraries = all.map((l) => (l.watched_for ? { ...l, name: `Incoming for ${all.find((t) => t.id === l.watched_for)?.name ?? 'a library'}` } : l));
+  }
   lib.loaded = true;
+}
+
+/** A library's watched folder for new music (decision 0056). @param {number} id */
+export async function loadWatch(id) {
+  const { status, data } = await api(`/api/libraries/${id}/watch`);
+  return status === 200 ? /** @type {Watch} */ (data) : null;
+}
+
+const WATCH_FAULTS = /** @type {Record<string, (data: any) => string>} */ ({
+  every: () => 'Choose how often to look.',
+  folder: () => 'That folder can’t be watched: it must be inside a mounted folder, and not hidden.',
+  taken: (d) => `That folder is the ${d.library} library already.`,
+  inside: (d) => `That folder is inside the ${d.library} library. Choose one outside it.`,
+  holds: (d) => `That folder holds the ${d.library} library. Choose one beside it.`,
+  readonly: () => 'That folder is mounted read-only, so albums can’t be moved out of it.',
+  copy: () => 'A library that builds a clean copy keeps its originals as they are, so nothing is moved into its folder.',
+  busy: () => 'A job of the watched folder is under way. Change this once it has finished.',
+  written: (d) => d.reason || 'Albums moved in from the watched folder can still be put back. Put them back, or clear the undo records, first.',
+});
+
+/** Watch a folder, change how often, or stop (folder null). @param {number} id @param {string | null} folder @param {number} every */
+export async function setWatch(id, folder, every) {
+  const { status, data } = await api(`/api/libraries/${id}/watch`, { folder, every });
+  if (status === 200) {
+    await loadLibraries();
+    return { ok: true, watch: /** @type {Watch} */ (data) };
+  }
+  return { ok: false, fault: WATCH_FAULTS[data?.error]?.(data) ?? 'The watched folder couldn’t be saved. Try again.' };
 }
 
 export async function loadReport() {
@@ -186,7 +222,7 @@ export async function changeCheck(action) {
 
 /** The library's mode and players, as Home and the sidebar say them. */
 export function describeLibrary(/** @type {Library} */ library) {
-  const mode = library.mode === 'copy' ? `clean copy into ${library.copy_to}` : 'cleaned in place';
+  const mode = library.mode === 'copy' ? `clean copy into ${library.copy_to}` : library.mode === 'move' ? `new music, moved into ${library.copy_to} when applied` : 'cleaned in place';
   const names = library.player_names;
   const players = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
   return { mode, players };

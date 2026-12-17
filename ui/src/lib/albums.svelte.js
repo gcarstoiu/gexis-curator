@@ -11,7 +11,9 @@ import { current } from './library.svelte.js';
  *   added: string | null, state: string | null, proposal: number | null, found: boolean,
  *   albumartist?: string, artists?: string[], mbartist?: string, releasegroup?: string, quality?: string,
  *   read?: boolean, lyrics?: { synced: number, plain: number }, bpm?: number, key?: number, mood?: number,
- *   looked?: { state: string, instrumental: number } | null, analysed?: string | null, written?: string | null }} Album
+ *   looked?: { state: string, instrumental: number } | null, analysed?: string | null, written?: string | null,
+ *   old?: number, old_read?: boolean, rates?: number[], depths?: number[], bands?: string[], bpms?: number[],
+ *   keys?: string[], moods?: string[] }} Album
  * @typedef {{ name: string, format: string | null, length: number | null, images: number, error: string | null,
  *   ignored?: boolean, tags: Record<string, any> }} Track
  * @typedef {Album & { path: string, files: Track[], proposal: { id: number, state: string, found: boolean, error: string | null } | null }} Detail

@@ -18,6 +18,7 @@ numbers and checksums, and undo numbers the pages back.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import os
 import shutil
@@ -464,11 +465,46 @@ def move(source: Path, target: Path) -> list[Path]:
             made.append(folder)
     if target.exists():
         raise FileExistsError(f"{target.name} is already there")
-    os.rename(source, target)
+    try:
+        os.rename(source, target)
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+        _across(source, target)
     _fsync(target.parent)
     if source.parent != target.parent:
         _fsync(source.parent)
     return made
+
+
+def _across(source: Path, target: Path) -> None:
+    """A move between two mounts, which can't be renamed even on one disk (a watched
+    folder and its library, mounted apart): copied, checked, and only then removed."""
+    temp = _beside(target)
+    try:
+        shutil.copyfile(source, temp)
+        shutil.copystat(source, temp)
+        same_owner(source, temp)
+        with temp.open("rb") as f:
+            os.fsync(f.fileno())
+        if _digest_of(temp) != _digest_of(source):
+            raise OSError(f"{target.name} didn't arrive whole")
+        if target.exists():
+            raise FileExistsError(f"{target.name} is already there")
+        os.replace(temp, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            temp.unlink()
+        raise
+    source.unlink()
+
+
+def _digest_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def rebuild(current: Path, head: bytes, tail: bytes, digest: str) -> Examined:
