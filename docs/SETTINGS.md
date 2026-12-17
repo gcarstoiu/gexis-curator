@@ -29,3 +29,4 @@ Every setting the curator has, and its default. Defaults need George's go-ahead 
 | The sound analysis's priority | global, Settings → Sound | Lowest; or normal | George, 17 December 2026 (0047) |
 | Written when the analysis is | global, Settings → Sound | Sure; or Fairly sure, or Every value, with the cut-offs of Finding 011 | Claude's call, 17 December 2026, under 0029 (0047); for George's review |
 | Mood and style models | global, Settings → Sound | Not downloaded; downloaded by the user, after seeing their licence | George, 16 December 2026 ([0045](decisions/0045-mood-and-style-models-downloaded-by-the-user.md)) |
+| Lyrics from LRCLIB | global, Settings → Services and keys | Off; turned on after a sheet saying where lyrics come from and that LRCLIB states no licence | George, 17 December 2026 ([0049](decisions/0049-lyrics-off-until-turned-on.md)) |

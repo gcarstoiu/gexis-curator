@@ -406,7 +406,7 @@ class Libraries:
         index, and its new one comes in as just read. Files left as they are follow it."""
         self.conn.execute("BEGIN")
         if gone != folder:
-            for table in ("ignored", "sound"):
+            for table in ("ignored", "sound", "lyrics"):
                 self.conn.execute(
                     f"UPDATE OR REPLACE {table} SET folder = ? WHERE library_id = ? AND folder = ?",  # noqa: S608
                     (folder, library, gone),

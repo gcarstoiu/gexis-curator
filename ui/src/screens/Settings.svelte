@@ -18,6 +18,8 @@
   import ThresholdSheet from './settings/ThresholdSheet.svelte';
   import SureSheet from './settings/SureSheet.svelte';
   import SoundSheet from './settings/SoundSheet.svelte';
+  import LyricsSheet from './settings/LyricsSheet.svelte';
+  import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import { sound, loadSound } from '../lib/sound.svelte.js';
   import { settings as matching, loadSettings, distance, DEFAULT_THRESHOLD } from '../lib/matching.svelte.js';
   import { undo, loadUndo, size } from '../lib/applying.svelte.js';
@@ -28,7 +30,10 @@
   $effect(() => {
     if (tab === 'undo') loadUndo();
     if (tab === 'sound') loadSound();
+    if (tab === 'keys') loadLyrics();
   });
+  // Lyrics from LRCLIB (Phase 17; Lyrics.dc.html, canvas version 124).
+  let lyricsSheet = $state(false);
   // The sound analysis (Phase 16; SoundAnalysis.dc.html, canvas version 121).
   let soundSheet = $state(/** @type {'' | 'when' | 'at' | 'priority' | 'sure' | 'models'} */ (''));
   const pick = (/** @type {string[][]} */ list, /** @type {string} */ id) => list.find(([x]) => x === id) ?? list[0];
@@ -165,6 +170,9 @@
       <SettingRow type="text" label="Mood and style models" value={sound.loaded ? modelsRow[0] : ''} note={modelsRow[1]} marks="N" onTap={() => (soundSheet = 'models')} />
     </div>
   {/if}
+  {#if lyricsSheet}
+    <LyricsSheet close={() => (lyricsSheet = false)} />
+  {/if}
   {#if soundSheet}
     <SoundSheet what={soundSheet} close={() => (soundSheet = '')} />
   {/if}
@@ -207,6 +215,15 @@
       <SettingRow type="readonly" label="Cover Art Archive" value="No key needed" marks="R" />
     </div>
     <div class="cq-card" style="gap: 8px;">
+      <SettingRow type="group" label="Lyrics" accent="var(--group-enrich)" />
+      <SettingRow
+        type="choice"
+        label="Lyrics from LRCLIB"
+        value={lyrics.loaded ? (lyrics.on ? 'On' : 'Off') : ''}
+        note={lyrics.on ? 'Lyrics are looked up when you start it from Home. LRCLIB states no licence for them.' : 'Turn on to find lyrics, synced where they exist, for tracks that have none.'}
+        marks="N"
+        onTap={() => (lyricsSheet = true)}
+      />
       <SettingRow type="group" label="Sources, in order" accent="var(--group-enrich)" />
       {#each TOPICS as [id, label, note] (id)}
         <SettingRow type="choice" {label} value={line(id)} {note} marks="N" onTap={() => (topicSheet = id)} />

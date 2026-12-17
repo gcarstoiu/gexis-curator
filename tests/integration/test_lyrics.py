@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Lyrics from a stand-in LRCLIB, through the preview and apply, with the real workers
+(Phase 17; decision 0049; Finding 013)."""
+
+import asyncio
+import shutil
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+from mediafile import MediaFile
+
+from gexis_curator.access import Scrypt
+from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.config import Config
+from gexis_curator.proposals import MATCH_KEY
+
+Client = TestClient[web.Request, web.Application]
+ClientMaker = Callable[[web.Application], Awaitable[Client]]
+ServerMaker = Callable[[web.Application], Awaitable[TestServer]]
+AUDIO = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
+SYNCED = "[00:00.10] la la\n[00:00.60] la la la"
+
+
+async def never_breached(_password: str) -> bool:
+    return False
+
+
+class Lrclib:
+    """Answers /api/get as LRCLIB does: synced for one title, plain for another, instrumental
+    for a third, 404 otherwise; it keeps what it was asked."""
+
+    def __init__(self) -> None:
+        self.asked: list[dict[str, str]] = []
+
+    async def get(self, request: web.Request) -> web.Response:
+        query = dict(request.query)
+        self.asked.append(query)
+        title = query.get("track_name")
+        if title == "Sung":
+            return web.json_response({"id": 1, "syncedLyrics": SYNCED, "plainLyrics": "la la"})
+        if title == "Spoken" and "album_name" not in query:
+            return web.json_response({"id": 2, "syncedLyrics": None, "plainLyrics": "words"})
+        if title == "Hummed":
+            return web.json_response({"id": 3, "instrumental": True})
+        return web.json_response({"code": 404, "name": "TrackNotFound"}, status=404)
+
+
+@pytest.fixture
+async def setup(
+    aiohttp_client: ClientMaker, aiohttp_server: ServerMaker, tmp_path: Path
+) -> tuple[Client, Lrclib]:
+    lrclib = Lrclib()
+    fake = web.Application()
+    fake.router.add_get("/api/get", lrclib.get)
+    server = await aiohttp_server(fake)
+    music = tmp_path / "music"
+    (music / "Album").mkdir(parents=True)
+    for number, (title, source) in enumerate(
+        (
+            ("Sung", "silence.flac"),
+            ("Spoken", "silence.mp3"),
+            ("Hummed", "silence.ogg"),
+            ("Kept", "silence.m4a"),
+        ),
+        1,
+    ):
+        name = f"0{number} {title}{Path(source).suffix}"
+        shutil.copyfile(AUDIO / source, music / "Album" / name)
+        media = MediaFile(str(music / "Album" / name))
+        media.title, media.artist, media.album, media.track = title, "Band", "Album", number
+        if title == "Kept":
+            media.lyrics = SYNCED
+        media.save()
+    (tmp_path / "config").mkdir()
+    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(music,))
+    client = await aiohttp_client(
+        create_app(
+            config,
+            cost=Scrypt(n=2**10),
+            breach_check=never_breached,
+            lyrics_api=str(server.make_url("/api/")),
+        )
+    )
+    password = "a fairly long test passphrase"
+    await client.post("/api/setup", json={"password": password, "again": password})
+    body = {"folder": str(music), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
+    assert (await client.post("/api/libraries", json=body)).status == 201
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    return client, lrclib
+
+
+async def idle(client: Client) -> None:
+    for _ in range(600):
+        if not client.app[JOBS_KEY].runnable():
+            return
+        await asyncio.sleep(0.05)
+    raise TimeoutError
+
+
+async def test_lyrics_are_off_until_turned_on(setup: tuple[Client, Lrclib]) -> None:
+    client, lrclib = setup
+    shown = await (await client.get("/api/libraries/1/lyrics")).json()
+    assert shown == {"on": False, "albums": 0, "tracks": 0, "job": None}
+    assert (await client.post("/api/libraries/1/lyrics", json={})).status == 409
+    assert not lrclib.asked
+
+
+async def test_found_lyrics_wait_in_the_preview_then_are_written(
+    setup: tuple[Client, Lrclib], tmp_path: Path
+) -> None:
+    client, lrclib = setup
+    assert (await (await client.post("/api/lyrics", json={"on": True})).json()) == {"on": True}
+    shown = await (await client.get("/api/libraries/1/lyrics")).json()
+    assert shown["albums"] == 1 and shown["tracks"] == 4
+    assert (await client.post("/api/libraries/1/lyrics", json={})).status == 202
+    await idle(client)
+    # The track with synced lyrics already isn't asked for; the album is asked first.
+    titles = [q["track_name"] for q in lrclib.asked]
+    assert "Kept" not in titles and lrclib.asked[0]["album_name"] == "Album"
+    found = client.app[MATCH_KEY].proposals.find(1, "Album")
+    assert found is not None and found["state"] == "edited" and found["chosen"]["lyrics"]
+    changes = {c["file"]: c for c in found["chosen"]["changes"]}
+    assert changes["01 Sung.flac"]["sidecars"] == [{"ext": ".lrc", "text": SYNCED + "\n"}]
+    assert changes["02 Spoken.mp3"]["sidecars"] == [{"ext": ".txt", "text": "words\n"}]
+    looked = await (
+        await client.get("/api/libraries/1/lyrics/album", params={"folder": "Album"})
+    ).json()
+    states = {name: t["state"] for name, t in looked["lyrics"]["tracks"].items()}
+    assert states == {
+        "01 Sung.flac": "synced",
+        "02 Spoken.mp3": "plain",
+        "03 Hummed.ogg": "instrumental",
+        "04 Kept.m4a": "kept",
+    }
+    assert (await client.post(f"/api/proposals/{found['id']}/apply", json={})).status == 202
+    await idle(client)
+    album = tmp_path / "music" / "Album"
+    assert MediaFile(str(album / "01 Sung.flac")).lyrics == SYNCED
+    assert (album / "01 Sung.lrc").read_text() == SYNCED + "\n"
+    assert (album / "02 Spoken.txt").read_text() == "words\n"
+    assert not (album / "03 Hummed.lrc").exists()
+    assert (await (await client.get("/api/libraries/1/lyrics")).json())["albums"] == 0

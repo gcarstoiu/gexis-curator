@@ -23,6 +23,7 @@ from . import (
     keys,
     library,
     limits,
+    lyrics,
     mirror,
     notify,
     players,
@@ -151,6 +152,7 @@ def create_app(
     breach_check: BreachCheck | None = None,
     acoustid_api: str = acoustid.API,
     fanart_api: str = fanart.API,
+    lyrics_api: str = lyrics.API,
     kinds: Mapping[str, str] = jobs.KINDS,
     intervals: Mapping[str, float] = limits.INTERVALS,
 ) -> web.Application:
@@ -244,6 +246,11 @@ def create_app(
         config.config_dir / "models" / "essentia",
     )
     hooks["sound"] = sound.sound_hooks(app[sound.SOUND_KEY])
+    # Lyrics from LRCLIB (Phase 17), off until the user turns them on.
+    app[lyrics.LYRICS_KEY] = lyrics.LyricsService(
+        lyrics.Lyrics(conn), app[MATCH_KEY], libraries, app[JOBS_KEY], settings, lyrics_api
+    )
+    hooks["lyrics"] = lyrics.lyrics_hooks(app[lyrics.LYRICS_KEY])
     calls = {"undo.keep": undo.keep, "undo.written": undo.written}
 
     async def close_database(_app: web.Application) -> None:
@@ -277,6 +284,7 @@ def create_app(
     artists.add_routes(app)
     sources.add_routes(app)
     sound.add_routes(app)
+    lyrics.add_routes(app)
     proposals.add_routes(app)
     apply.add_routes(app)
     players.add_routes(app)

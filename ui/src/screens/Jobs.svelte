@@ -18,20 +18,20 @@
   /** @type {Record<number, import('../lib/applying.svelte.js').Unit[]>} */
   let units = $state({});
   const running = $derived(matching() ?? writingJob());
-  const TITLES = /** @type {Record<string, string>} */ ({ match: 'Matching new music', apply: 'Applying the preview', undo: 'Putting albums back', sound: 'Analysing the sound', models: 'Downloading the mood and style models' });
+  const TITLES = /** @type {Record<string, string>} */ ({ match: 'Matching new music', apply: 'Applying the preview', undo: 'Putting albums back', sound: 'Analysing the sound', models: 'Downloading the mood and style models', lyrics: 'Looking up lyrics' });
   // An apply started by a match whose sure matches are applied when it ends (decision 0041).
   /** @param {{ kind: string, params?: Record<string, any> }} j */
   const title = (j) => (j.kind === 'apply' && j.params?.after ? 'Applying sure matches' : TITLES[j.kind]);
-  const DOING = /** @type {Record<string, string>} */ ({ match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was', sound: 'nothing is written until you apply the preview', models: 'from essentia.upf.edu' });
+  const DOING = /** @type {Record<string, string>} */ ({ match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was', sound: 'nothing is written until you apply the preview', models: 'from essentia.upf.edu', lyrics: 'nothing is written until you apply the preview' });
   const now = $derived(progress());
   const library = $derived(current());
-  const NAMES = /** @type {Record<string, string>} */ ({ scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up', edit: 'Edit', artists: 'Artist look-up', 'artist-files': 'Artist files', apply: 'Apply', undo: 'Undo', sound: 'Sound analysis', models: 'Mood and style models' });
+  const NAMES = /** @type {Record<string, string>} */ ({ scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up', edit: 'Edit', artists: 'Artist look-up', 'artist-files': 'Artist files', apply: 'Apply', undo: 'Undo', sound: 'Sound analysis', models: 'Mood and style models', lyrics: 'Lyrics look-up' });
   // A library's sound analysis runs on its own queue ('<id>:sound'); the models' download
   // belongs to no library (Phase 16).
   const name = (/** @type {import('../lib/library.svelte.js').Job} */ j) =>
     j.kind === 'models'
       ? NAMES.models
-      : `${NAMES[j.kind] ?? j.kind} · ${library && [String(library.id), `${library.id}:sound`].includes(j.library) ? library.name : 'library ' + j.library.split(':')[0]}`;
+      : `${NAMES[j.kind] ?? j.kind} · ${library && [String(library.id), `${library.id}:sound`, `${library.id}:lyrics`].includes(j.library) ? library.name : 'library ' + j.library.split(':')[0]}`;
   // A check's report job is part of the check, a look-up part of the review, and an edit
   // part of the editor: they show on their own only if they failed.
   const own = $derived(lib.jobs.filter((j) => !['report', 'pick', 'edit'].includes(j.kind) || j.units.failed > 0));
@@ -48,7 +48,7 @@
     say(action === 'pause' ? 'Paused · the current album finishes first' : 'Resumed from the next album');
   }
   // The sound analysis and the models' download run beside the library's other jobs (Phase 16).
-  const BESIDE = ['sound', 'models'];
+  const BESIDE = ['sound', 'models', 'lyrics'];
   const waiting = $derived([
     ...own.filter((j) => BESIDE.includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state)),
     ...own.filter((j) => !BESIDE.includes(j.kind) && (j.state === 'queued' || j.state === 'paused')).reverse(),
@@ -57,7 +57,7 @@
   const besideMeta = (j) => {
     const { done, total } = j.units;
     const state = j.state === 'paused' ? 'Paused' : j.waiting !== undefined ? (j.waiting ? `Waits until ${j.waiting}, as set in Settings → Sound` : 'Paused in Settings → Sound') : j.state === 'running' ? 'Running beside other jobs' : 'Starting';
-    return j.kind === 'models' ? state : `${state} · ${done} of ${total} albums · ${DOING.sound}`;
+    return j.kind === 'models' ? state : `${state} · ${done} of ${total} albums · ${DOING[j.kind]}`;
   };
   /** @param {number} id @param {'pause' | 'resume'} action */
   async function pauseBeside(id, action) {
