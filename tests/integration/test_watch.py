@@ -1,0 +1,293 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""A library's watched folder for new music (decision 0056): set and refused, albums taken
+once settled, matched, moved into the library when applied and put back, with the real
+workers on generated files; matching stood in for by kinds_for_tests.watch_match."""
+
+import asyncio
+import errno
+import hashlib
+import os
+import shutil
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient
+from mediafile import MediaFile
+
+from gexis_curator import watch, writing
+from gexis_curator.access import Scrypt
+from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.config import Config
+from gexis_curator.library import walk
+from gexis_curator.proposals import MATCH_KEY, SURE_KEY
+
+Client = TestClient[web.Request, web.Application]
+ClientMaker = Callable[[web.Application], Awaitable[Client]]
+AUDIO = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
+KINDS = {"match": "kinds_for_tests:watch_match"}
+
+
+async def never_breached(_password: str) -> bool:
+    return False
+
+
+def arrive(folder: Path) -> None:
+    """An album landing in the watched folder: two files with names of their own."""
+    folder.mkdir(parents=True)
+    for name, source in (("track one.mp3", "silence.mp3"), ("track two.flac", "silence.flac")):
+        shutil.copyfile(AUDIO / source, folder / name)
+        media = MediaFile(str(folder / name))
+        media.title = name.split(".")[0]
+        media.save()
+    (folder / "front.jpg").write_bytes(b"\xff\xd8 not really a picture")
+
+
+def sums(folder: Path) -> dict[str, str]:
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(folder.iterdir())}
+
+
+@pytest.fixture
+async def client(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Client:
+    # Nothing is taken until a test says it has settled; the poller looks often.
+    monkeypatch.setattr(watch, "SETTLE", 3600.0)
+    monkeypatch.setattr(watch, "TICK", 0.05)
+    share = tmp_path / "share"
+    (share / "music" / "Old" / "2001 - Kept").mkdir(parents=True)
+    shutil.copyfile(AUDIO / "silence.mp3", share / "music" / "Old" / "2001 - Kept" / "01.mp3")
+    (share / "incoming").mkdir()
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "config").mkdir()
+    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(share,))
+    client = await aiohttp_client(
+        create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached, kinds=KINDS)
+    )
+    password = "a fairly long test passphrase"
+    await client.post("/api/setup", json={"password": password, "again": password})
+    body = {
+        "folder": str(share / "music"),
+        "mode": "inplace",
+        "copy_to": None,
+        "players": ["lyrion"],
+    }
+    assert (await client.post("/api/libraries", json=body)).status == 201
+    return client
+
+
+async def until(check: Callable[[], Any], seconds: float = 30) -> None:
+    for _ in range(int(seconds / 0.05)):
+        if check():
+            return
+        await asyncio.sleep(0.05)
+    raise TimeoutError
+
+
+async def idle(client: Client) -> None:
+    await until(lambda: not client.app[JOBS_KEY].runnable())
+
+
+async def set_watch(client: Client, folder: Any, every: int = 5) -> tuple[int, Any]:
+    response = await client.post("/api/libraries/1/watch", json={"folder": folder, "every": every})
+    return response.status, await response.json()
+
+
+async def test_a_watched_folder_is_set_changed_and_turned_off(
+    client: Client, tmp_path: Path
+) -> None:
+    share = tmp_path / "share"
+    off = await (await client.get("/api/libraries/1/watch")).json()
+    assert off == {"folder": None, "every": 5, "library": None, "fault": None}
+    status, on = await set_watch(client, str(share / "incoming"))
+    assert status == 200
+    assert on == {"folder": str(share / "incoming"), "every": 5, "library": 2, "fault": None}
+    assert await (await client.get("/api/libraries/1/watch")).json() == on
+    listed = (await (await client.get("/api/libraries")).json())["libraries"]
+    by_id = {lib["id"]: lib for lib in listed}
+    assert by_id[1]["watch"] == {"folder": str(share / "incoming"), "every": 5, "library": 2}
+    assert (by_id[2]["watched_for"], by_id[2]["mode"], by_id[2]["copy_to"]) == (
+        1,
+        "move",
+        str(share / "music"),
+    )
+    # Its names, players and ID3 version are the library's.
+    assert by_id[2]["set_by"] == 1
+    status, changed = await set_watch(client, str(share / "incoming"), 15)
+    assert (status, changed["every"], changed["library"]) == (200, 15, 2)
+    # The watched folder's own library takes no watch, and keeps its mode.
+    refused = await client.post("/api/libraries/2/watch", json={"folder": None, "every": 5})
+    assert refused.status == 422
+    mode = await client.post("/api/libraries/2/mode", json={"mode": "inplace", "copy_to": None})
+    assert mode.status == 409
+    status, gone = await set_watch(client, None)
+    assert (status, gone["folder"], gone["library"]) == (200, None, None)
+    assert [
+        lib["id"] for lib in (await (await client.get("/api/libraries")).json())["libraries"]
+    ] == [1]
+
+
+@pytest.mark.parametrize(
+    ("where", "every", "error"),
+    [
+        ("share/incoming", 3, "every"),
+        ("share/music/Old", 5, "inside"),
+        ("share", 5, "holds"),
+        ("share/music", 5, "taken"),
+        ("elsewhere", 5, "folder"),
+        ("share/nowhere", 5, "folder"),
+    ],
+)
+async def test_folders_that_cant_be_watched(
+    client: Client, tmp_path: Path, where: str, every: int, error: str
+) -> None:
+    status, body = await set_watch(client, str(tmp_path / where), every)
+    assert (status, body["error"]) == (422, error)
+
+
+async def test_a_library_making_a_clean_copy_takes_no_watched_folder(
+    client: Client, tmp_path: Path
+) -> None:
+    share = tmp_path / "share"
+    (share / "copies").mkdir()
+    body = {"mode": "copy", "copy_to": str(share / "copies")}
+    assert (await client.post("/api/libraries/1/mode", json=body)).status == 200
+    status, refused = await set_watch(client, str(share / "incoming"))
+    assert (status, refused["error"]) == (422, "copy")
+
+
+async def test_an_album_is_taken_once_settled_matched_moved_and_put_back(
+    client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    share = tmp_path / "share"
+    await set_watch(client, str(share / "incoming"))
+    arrive(share / "incoming" / "New Album")
+    before = sums(share / "incoming" / "New Album")
+    # Still arriving: looked at, but not taken.
+    await asyncio.sleep(0.3)
+    assert not [j for j in client.app[JOBS_KEY].all() if j["library"] == "2"]
+    monkeypatch.setattr(watch, "SETTLE", 0.0)
+    client.app[watch.WATCH_KEY].due.clear()
+    client.app[watch.WATCH_KEY].wake.set()
+    proposals = client.app[MATCH_KEY].proposals
+    await until(lambda: (proposals.find(2, "New Album") or {}).get("state") == "sure")
+    kinds = [j["kind"] for j in client.app[JOBS_KEY].all() if j["library"] == "2"]
+    assert sorted(kinds) == ["match", "scan"]
+    found = proposals.find(2, "New Album")
+    assert found is not None
+    # Nothing written yet: it waits in the preview, in the watched folder.
+    assert sums(share / "incoming" / "New Album") == before
+
+    assert (await client.post(f"/api/proposals/{found['id']}/apply", json={})).status == 202
+    await idle(client)
+    new = share / "music" / "Band" / "2020 - New Album"
+    assert sorted(os.listdir(new)) == ["01 Song 1.mp3", "02 Song 2.flac", "front.jpg"]
+    assert MediaFile(str(new / "02 Song 2.flac")).title == "Song 2"
+    # The emptied folder in the watched folder is gone; the watched folder stays.
+    assert not (share / "incoming" / "New Album").exists()
+    assert (share / "incoming").is_dir()
+    # The album is the library's now: its index and its proposal.
+    libraries = client.app[MATCH_KEY].libraries
+    assert "Band/2020 - New Album" in libraries.folders(1)
+    assert libraries.folders(2) == []
+    moved = proposals.find(1, "Band/2020 - New Album")
+    assert moved is not None and moved["state"] == "applied" and moved["id"] == found["id"]
+    assert proposals.find(2, "New Album") is None
+    # Matching the library's new music doesn't take it again.
+    assert "Band/2020 - New Album" not in client.app[MATCH_KEY].reasons(libraries.get(1) or {})
+    # It can't be stopped while the album can be put back.
+    status, body = await set_watch(client, None)
+    assert (status, body["error"]) == (409, "written")
+
+    job = moved["detail"]["applied_by"]
+    assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
+    await idle(client)
+    assert sums(share / "incoming" / "New Album") == before
+    assert not (share / "music" / "Band").exists()
+    back = proposals.find(2, "New Album")
+    assert back is not None and back["state"] == "sure" and back["id"] == found["id"]
+    assert libraries.folders(2) == ["New Album"]
+    assert "Band/2020 - New Album" not in libraries.folders(1)
+
+
+async def test_a_copy_keeping_old_file_times_is_taken_only_once_still(
+    client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    share = tmp_path / "share"
+    monkeypatch.setattr(watch, "SETTLE", 60.0)
+    await set_watch(client, str(share / "incoming"))
+    service = client.app[watch.WATCH_KEY]
+    arrive(share / "incoming" / "Old Rip")
+    for path in (share / "incoming" / "Old Rip").iterdir():
+        os.utime(path, (1_000_000_000, 1_000_000_000))  # 2001, as cp -a keeps them
+    library = service.libraries.get(2)
+    assert library is not None
+    found = walk(share / "incoming")
+    assert watch.look(service, library, found) == (None, True)
+    # The same listing a minute later: taken.
+    mark, since = service.seen[(2, "Old Rip")]
+    service.seen[(2, "Old Rip")] = (mark, since - 61)
+    job, changing = watch.look(service, library, walk(share / "incoming"))
+    assert job is not None and not changing
+    assert (client.app[JOBS_KEY].get(job) or {})["kind"] == "scan"
+
+
+async def test_sure_matches_are_moved_in_at_once_when_set(
+    client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    share = tmp_path / "share"
+    client.app[MATCH_KEY].settings.put(SURE_KEY, "apply")  # type: ignore[union-attr]
+    monkeypatch.setattr(watch, "SETTLE", 0.0)
+    arrive(share / "incoming" / "Live")
+    await set_watch(client, str(share / "incoming"))
+    new = share / "music" / "Band" / "2020 - Live"
+    await until(lambda: (new / "02 Song 2.flac").is_file())
+    await idle(client)
+    assert not (share / "incoming" / "Live").exists()
+
+
+async def test_an_album_already_in_the_library_stays_where_it_is(
+    client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    share = tmp_path / "share"
+    (share / "music" / "Band" / "2020 - Twice").mkdir(parents=True)
+    (share / "music" / "Band" / "2020 - Twice" / "notes.txt").write_text("already here\n")
+    monkeypatch.setattr(watch, "SETTLE", 0.0)
+    arrive(share / "incoming" / "Twice")
+    before = sums(share / "incoming" / "Twice")
+    await set_watch(client, str(share / "incoming"))
+    proposals = client.app[MATCH_KEY].proposals
+    await until(lambda: (proposals.find(2, "Twice") or {}).get("state") == "sure")
+    found = proposals.find(2, "Twice")
+    assert found is not None
+    assert (await client.post(f"/api/proposals/{found['id']}/apply", json={})).status == 202
+    await idle(client)
+    after = proposals.find(2, "Twice")
+    assert after is not None and after["state"] == "sure"
+    assert after["detail"]["apply_error"] == (
+        "Band/2020 - Twice is already in the library, so the album stays where it is. "
+        "Nothing was written."
+    )
+    assert sums(share / "incoming" / "Twice") == before
+    assert os.listdir(share / "music" / "Band" / "2020 - Twice") == ["notes.txt"]
+
+
+def test_a_move_between_mounts_copies_checks_then_removes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "a" / "01.mp3"
+    source.parent.mkdir()
+    shutil.copyfile(AUDIO / "silence.mp3", source)
+    data = source.read_bytes()
+
+    def across(_src: Any, _dst: Any) -> None:
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    monkeypatch.setattr(os, "rename", across)
+    target = tmp_path / "b" / "c" / "01.mp3"
+    made = writing.move(source, target)
+    assert made == [tmp_path / "b", tmp_path / "b" / "c"]
+    assert target.read_bytes() == data and not source.exists()
+    assert not [p for p in target.parent.iterdir() if p.name.startswith(".")]

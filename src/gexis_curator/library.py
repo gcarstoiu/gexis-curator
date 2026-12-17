@@ -250,14 +250,16 @@ class Libraries:
         """Every library; without its counts, which read the whole index, when they
         aren't needed."""
         rows = self.conn.execute(
-            "SELECT id, name, folder, mode, copy_to, players, created, template, id3, favour"
+            "SELECT id, name, folder, mode, copy_to, players, created, template, id3, favour,"
+            " watched_for, every"
             " FROM libraries ORDER BY id"
         ).fetchall()
         return [self._shown(row, counts) for row in rows]
 
     def get(self, library: int) -> dict[str, Any] | None:
         row = self.conn.execute(
-            "SELECT id, name, folder, mode, copy_to, players, created, template, id3, favour"
+            "SELECT id, name, folder, mode, copy_to, players, created, template, id3, favour,"
+            " watched_for, every"
             " FROM libraries WHERE id = ?",
             (library,),
         ).fetchone()
@@ -277,6 +279,8 @@ class Libraries:
                     "template",
                     "id3",
                     "favour",
+                    "watched_for",
+                    "every",
                 ),
                 row,
                 strict=True,
@@ -484,8 +488,9 @@ class Libraries:
 
     def landing(self, library: dict[str, Any]) -> dict[str, Any]:
         """The library whose settings written files follow ([0023]): its own, or for a
-        clean copy built in another library's folder, that library's."""
-        if library["mode"] != "copy" or not library["copy_to"]:
+        clean copy built in another library's folder, or a watched folder's albums moved
+        into its library, that library's."""
+        if library["mode"] not in ("copy", "move") or not library["copy_to"]:
             return library
         to = Path(library["copy_to"])
         for other in self.all(counts=False):
@@ -493,6 +498,56 @@ class Libraries:
             if other["id"] != library["id"] and (to == home or home in to.parents):
                 return other
         return library
+
+    def watcher(self, library: int) -> dict[str, Any] | None:
+        """The library made of the folder watched for this one, if it has one."""
+        row = self.conn.execute(
+            "SELECT id FROM libraries WHERE watched_for = ?", (library,)
+        ).fetchone()
+        return self.get(int(row[0])) if row else None
+
+    def watch(self, library: int, target: int, every: int) -> None:
+        self.conn.execute(
+            "UPDATE libraries SET watched_for = ?, every = ? WHERE id = ?", (target, every, library)
+        )
+
+    def remove(self, library: int) -> None:
+        """A library and everything kept for it: only a watched folder's is ever removed."""
+        self.conn.execute("DELETE FROM libraries WHERE id = ?", (library,))
+
+    def carry(
+        self,
+        library: int,
+        gone: str,
+        into: int,
+        folder: str,
+        files: list[dict[str, Any]],
+        cover: str | None,
+    ) -> None:
+        """An album moved into another library (a watched folder's, applied; or put back):
+        it leaves this library's index for that one's, with what was found for it."""
+        self.conn.execute("BEGIN")
+        for table in ("ignored", "sound", "lyrics"):
+            self.conn.execute(
+                f"UPDATE OR REPLACE {table} SET library_id = ?, folder = ?"  # noqa: S608
+                " WHERE library_id = ? AND folder = ?",
+                (into, folder, library, gone),
+            )
+        first = self.conn.execute(
+            "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
+        ).fetchone()
+        self.conn.execute("DELETE FROM files WHERE library_id = ? AND folder = ?", (library, gone))
+        self.conn.execute(
+            "DELETE FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
+        )
+        self.conn.execute("DELETE FROM files WHERE library_id = ? AND folder = ?", (into, folder))
+        self.conn.execute("DELETE FROM folders WHERE library_id = ? AND folder = ?", (into, folder))
+        self.conn.execute(
+            "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)",
+            (into, folder, cover, first[0] if first and first[0] else _now()),
+        )
+        self.conn.execute("COMMIT")
+        self.keep(into, folder, files)
 
     def albums(self, library: int, only: str | None = None) -> list[dict[str, Any]]:
         """The index as the report's checks read it: every album (folder), its cover
@@ -747,7 +802,24 @@ async def list_folders(request: web.Request) -> web.Response:
 
 async def list_libraries(request: web.Request) -> web.Response:
     service = request.app[SERVICE_KEY]
-    return web.json_response({"libraries": [service.shown(lib) for lib in service.libraries.all()]})
+    every = service.libraries.all()
+    # A watched folder's library names the one it is watched for; that one, its watch.
+    watches = {
+        int(lib["watched_for"]): {
+            "folder": lib["folder"],
+            "every": lib["every"],
+            "library": lib["id"],
+        }
+        for lib in every
+        if lib.get("watched_for")
+    }
+    shown = []
+    for lib in every:
+        out = service.shown(lib)
+        if lib["id"] in watches:
+            out["watch"] = watches[lib["id"]]
+        shown.append(out)
+    return web.json_response({"libraries": shown})
 
 
 async def add_library(request: web.Request) -> web.Response:

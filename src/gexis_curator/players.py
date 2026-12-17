@@ -278,6 +278,9 @@ async def set_mode(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return web.json_response({"error": "not found"}, status=404)
+    if library.get("watched_for"):
+        # A watched folder's albums always move into the library it is watched for.
+        return web.json_response({"error": "watched"}, status=409)
     mode, copy_to = body["mode"], body["copy_to"]
     if mode not in MODES:
         return web.json_response({"error": "mode"}, status=422)

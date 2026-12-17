@@ -63,13 +63,21 @@ def apply_hooks(service: ApplyService) -> Hooks:
             return {"gone": True}
         landing = service.libraries.landing(library)
         copy = library["mode"] == "copy" and bool(library["copy_to"])
+        # A watched folder's album moves into its library; a file set aside or folders put
+        # together stay in the watched folder.
+        move = (
+            library["mode"] == "move"
+            and bool(library["copy_to"])
+            and not found["chosen"].get("aside")
+            and found["chosen"].get("together") is None
+        )
         album = service.libraries.album(library["id"], folder) or {}
         return {
             "job": job["id"],
             "library": library["id"],
             "root": library["folder"],
-            "target": library["copy_to"] if copy else library["folder"],
-            "mode": "copy" if copy else "inplace",
+            "target": library["copy_to"] if copy or move else library["folder"],
+            "mode": "copy" if copy else "move" if move else "inplace",
             "changes": found["chosen"]["changes"],
             # A Cover Art Archive cover only while its plugin is on; fanart.tv's and
             # TheAudioDB's follow the order of sources (Phase 15).
@@ -102,7 +110,17 @@ def apply_hooks(service: ApplyService) -> Hooks:
             return {"state": "not applied", "reason": why}
         seen = found["detail"].get("seen") if found else None
         chosen = (found or {}).get("chosen") or {}
-        if "files" in detail:  # in place: the album's folder is now its new one
+        into = None
+        if detail.get("mode") == "move":
+            # Moved from a watched folder: the album, and its proposal, are the library's now.
+            source = service.libraries.get(library)
+            into = service.libraries.landing(source)["id"] if source else None
+        if into is not None and into != library:
+            service.libraries.carry(
+                library, folder, into, detail["to"], detail["files"], cover_file(detail["names"])
+            )
+            seen = service.libraries.signature(into, detail["to"])
+        elif "files" in detail:  # in place: the album's folder is now its new one
             service.libraries.moved(
                 library, folder, detail["to"], detail["files"], cover_file(detail["names"])
             )
@@ -128,13 +146,21 @@ def apply_hooks(service: ApplyService) -> Hooks:
                     "seen": seen,
                     **({"hand": hand} if hand else {}),
                 },
+                library=into,
             )
         keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note")
         # How it was written, so Put back follows it after the library's mode changes; and
         # the folder it was put together into, whose own files Put back leaves (Phase 12).
-        how = "inplace" if "files" in detail else "copy"
+        how = "move" if into is not None else "inplace" if "files" in detail else "copy"
         together = {"together": chosen["together"]} if chosen.get("together") is not None else {}
-        return {"state": "applied", "mode": how, **{k: detail.get(k) for k in keep}, **together}
+        moved = {"into": into} if into is not None else {}
+        return {
+            "state": "applied",
+            "mode": how,
+            **{k: detail.get(k) for k in keep},
+            **together,
+            **moved,
+        }
 
     return Hooks(prepare=prepare, record=record)
 
@@ -162,7 +188,13 @@ def undo_hooks(service: ApplyService) -> Hooks:
             service.undo.mark(result["id"], result["outcome"], result["note"] or None)
         applied = service.jobs.result(of, folder) or {}
         moved_to = applied.get("to", folder)
-        if "files" in detail:
+        # Moved from a watched folder: back out of the library, into the watched folder.
+        into = applied.get("into") if applied.get("mode") == "move" else None
+        if into is not None and "files" in detail:
+            service.libraries.carry(
+                into, moved_to, library, folder, detail["files"], cover_file(detail["names"])
+            )
+        elif "files" in detail:
             service.libraries.moved(
                 library, moved_to, folder, detail["files"], cover_file(detail["names"])
             )
@@ -171,7 +203,9 @@ def undo_hooks(service: ApplyService) -> Hooks:
                 service.libraries.replace(
                     library, moved_to, detail["also_files"], cover_file(detail["also_names"])
                 )
-        found = service.proposals.find(library, moved_to if "files" in detail else folder)
+        found = service.proposals.find(
+            into if into is not None else library, moved_to if "files" in detail else folder
+        )
         if found and found["state"] == "applied":
             back = {k: v for k, v in found["detail"].items() if k not in ("applied_by", "from")}
             # Put back, the fields edited by hand have their old values again.
@@ -184,7 +218,9 @@ def undo_hooks(service: ApplyService) -> Hooks:
                     back.pop("hand")
             if "files" in detail:
                 back["seen"] = service.libraries.signature(library, folder)
-            service.proposals.move(found["id"], folder, back.pop("was", "sure"), back)
+            service.proposals.move(
+                found["id"], folder, back.pop("was", "sure"), back, library=library
+            )
         service.undo.prune()
         left = [r for r in detail["results"] if r["outcome"] != "undone"]
         return {
