@@ -84,9 +84,29 @@ def test_tracks() -> None:
             file("c.mp3", track=3, disc=2),
         ),
         album("whole", file("a.mp3", track=1), file("b.mp3", track=2)),
+        # Numbered straight through its discs, as beets does by default: complete.
+        album(
+            "straight",
+            *(file(f"{n}.mp3", track=n, tracktotal=4, disc=1, disctotal=2) for n in (1, 2)),
+            *(file(f"{n}.mp3", track=n, tracktotal=4, disc=2, disctotal=2) for n in (3, 4)),
+        ),
+        # ... with each disc's total, and one track gone from the first disc.
+        album(
+            "straight-gap",
+            file("1.mp3", track=1, tracktotal=3, disc=1),
+            file("3.mp3", track=3, tracktotal=3, disc=1),
+            *(file(f"{n}.mp3", track=n, tracktotal=3, disc=2) for n in (4, 5, 6)),
+        ),
+        # Each disc from 1, the totals each disc's.
+        album(
+            "per-disc",
+            *(file(f"a{n}.mp3", track=n, tracktotal=2, disc=1) for n in (1, 2)),
+            *(file(f"b{n}.mp3", track=n, tracktotal=2, disc=2) for n in (1, 2)),
+        ),
     ]
     assert messages(tracks(albums)) == {
-        "gap": "tracks 3, 5 missing",
+        "gap": "tracks 3, 5 missing: the files say 5 tracks, 3 are here",
+        "straight-gap": "track 2 missing",
         "shared": "2 files share track 2; track 1 missing; 1 of 3 without a track number",
         "discs": "track 2 missing on disc 2",
     }

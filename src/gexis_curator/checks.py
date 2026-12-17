@@ -16,6 +16,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import PurePath
 from typing import Any
 
@@ -110,31 +111,58 @@ def inconsistent(albums: Sequence[Album]) -> list[Finding]:
     return found
 
 
+def _int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except TypeError, ValueError:
+        return 0
+
+
 def tracks(albums: Sequence[Album]) -> list[Finding]:
-    """Track numbers missing from the sequence, shared, or fewer files than the total says."""
+    """Track numbers missing from the sequence, shared, or fewer files than the total says.
+
+    Each disc is numbered from 1, or the album straight through its discs, as beets does
+    by default and some programs do: disc 2 carrying on from disc 1 is not a gap (rc.9
+    findings)."""
     found = []
     for album in albums:
         files = _readable(album)
-        numbered = [f for f in files if f["tags"].get("track")]
+        numbered = [f for f in files if _int(f["tags"].get("track"))]
         if not numbered:
             continue
         parts = []
-        discs: dict[Any, list[Mapping[str, Any]]] = {}
+        discs: dict[int, list[Mapping[str, Any]]] = {}
         for f in numbered:
-            discs.setdefault(f["tags"].get("disc") or 1, []).append(f)
-        for disc, members in sorted(discs.items(), key=lambda d: str(d[0])):
-            where = f" on disc {disc}" if len(discs) > 1 else ""
-            counts = Counter(int(f["tags"]["track"]) for f in members)
-            shared = sorted(n for n, c in counts.items() if c > 1)
-            for n in shared:
+            discs.setdefault(_int(f["tags"].get("disc")) or 1, []).append(f)
+        order = sorted(discs)
+        numbers = {d: [_int(f["tags"]["track"]) for f in discs[d]] for d in order}
+        straight = len(order) > 1 and all(
+            min(numbers[later]) > max(numbers[earlier]) for earlier, later in pairwise(order)
+        )
+        groups = [(0, numbered)] if straight else [(d, discs[d]) for d in order]
+        for disc, members in groups:
+            where = f" on disc {disc}" if disc and len(order) > 1 else ""
+            counts = Counter(_int(f["tags"]["track"]) for f in members)
+            for n in sorted(n for n, c in counts.items() if c > 1):
                 parts.append(f"{counts[n]} files share track {n}{where}")
-            total = _common([f["tags"].get("tracktotal") for f in members]) or max(counts)
-            gaps = [n for n in range(1, int(total) + 1) if n not in counts]
+            said = _int(_common([f["tags"].get("tracktotal") for f in members]))
+            if straight and said < max(counts):
+                # The total may be each disc's: the files can't say how many the album has.
+                said = 0
+            total = said if said >= max(counts) else max(counts)
+            gaps = [n for n in range(1, total + 1) if n not in counts]
             if gaps:
                 listed = ", ".join(str(n) for n in gaps[:5]) + (
                     " and more" if len(gaps) > 5 else ""
                 )
-                parts.append(f"{'track' if len(gaps) == 1 else 'tracks'} {listed} missing{where}")
+                why = (
+                    f": the files say {said} tracks, {len(counts)} are here"
+                    if said > max(counts)
+                    else ""
+                )
+                parts.append(
+                    f"{'track' if len(gaps) == 1 else 'tracks'} {listed} missing{where}{why}"
+                )
         unnumbered = len(files) - len(numbered)
         if unnumbered:
             parts.append(f"{unnumbered} of {len(files)} without a track number")

@@ -52,10 +52,13 @@ function part(text, fallback) {
 
 /**
  * Where a file goes by the naming template, as the service works it out
- * (matching.path_for): %field% replaced, track and disc in two digits.
+ * (matching.path_for): %field% replaced, track and disc in two digits, and the disc before
+ * the track on albums of several discs.
  * @param {string} template @param {Record<string, any>} fields @param {string} extension
  */
 export function pathFor(template, fields, extension) {
+  // On several discs, each numbered from 1, the file name starts with the disc (rc.9 findings).
+  const several = !template.includes('%disc%') && (Number(fields.disctotal) > 1 || Number(fields.disc) > 1);
   return (
     template
       .split('/')
@@ -63,6 +66,7 @@ export function pathFor(template, fields, extension) {
         part(
           piece.replace(/%(\w+)%/g, (_, name) => {
             const raw = fields[name];
+            if (name === 'track' && raw && several) return `${Number(fields.disc) || 1}-${String(Number(raw)).padStart(2, '0')}`;
             if ((name === 'track' || name === 'disc') && raw) return String(Number(raw)).padStart(2, '0');
             return raw === null || raw === undefined || raw === '' || raw === 0 ? '' : String(raw);
           }),

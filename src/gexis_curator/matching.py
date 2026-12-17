@@ -124,6 +124,9 @@ def setup(
         config["pluginpath"] = [str(source["path"]) for source in sources]
         config["plugins"] = ["musicbrainz", *modules]
         config["raise_on_error"] = True
+        # Each disc numbered from 1, as MusicBrainz and Picard do, not straight through
+        # (George, rc.9 findings).
+        config["per_disc_numbering"] = True
         config["musicbrainz"]["data_source_mismatch_penalty"] = 0
         if server:
             # A mirror (Phase 11): beets' own limiter would hold it to its default; the
@@ -371,7 +374,8 @@ def describe(match: Any, recordings: Mapping[str, list[str]]) -> dict[str, Any]:
         "files": [
             {
                 "file": _name(item),
-                "track": track.index,
+                "track": track.medium_index or track.index,
+                "disc": track.medium,
                 "title": track.title,
                 "length": round(float(track.length), 1) if track.length else None,
                 "file_track": item.get("track") or None,
@@ -434,13 +438,28 @@ def template_fault(template: str) -> str | None:
     return None
 
 
+def _number(raw: Any) -> int:
+    try:
+        return int(raw or 0)
+    except TypeError, ValueError:
+        return 0
+
+
 def path_for(template: str, fields: Mapping[str, Any], extension: str) -> str:
     """A file's place in the library by the naming template, %field% replaced, each
     folder name made safe."""
 
+    # On an album of several discs, each numbered from 1, a file name without the disc
+    # number would clash with another disc's: 1-01, 2-01 (rc.9 findings).
+    several = "%disc%" not in template and (
+        _number(fields.get("disctotal")) > 1 or _number(fields.get("disc")) > 1
+    )
+
     def value(match: re.Match[str]) -> str:
         name = match.group(1)
         raw = fields.get(name)
+        if name == "track" and raw and several:
+            return f"{_number(fields.get('disc')) or 1}-{int(raw):02d}"
         if name in ("track", "disc") and raw:
             return f"{int(raw):02d}"
         return str(raw) if raw not in (None, "", 0) else ""
@@ -461,6 +480,9 @@ def changes(
     The artist and album artist take the form the library's players need (Phase 7): each
     file keeps its credit, printed and as separate names, and what the file has now, so
     a later change of players reshapes the proposal without asking again."""
+    from beets import config
+
+    config["per_disc_numbering"] = True  # as setup says; also where setup didn't run
     before = {_name(item): {f: item.get(f) for f in FIELDS} for item in match.items}
     match.apply_metadata()
     out = []

@@ -29,10 +29,12 @@ export async function loadArtists() {
   artists.loaded = true;
 }
 
-/** @param {string} path @param {any} [body] */
+/** The request, then the list read again without waiting for it: on a large library the
+ * list takes a while, and a sheet waiting for it looked stuck (rc.9 findings).
+ * @param {string} path @param {any} [body] */
 async function act(path, body = {}) {
   const { status, data } = await api(path, body);
-  await loadArtists();
+  loadArtists();
   return { status, data };
 }
 

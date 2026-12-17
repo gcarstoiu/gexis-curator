@@ -262,6 +262,65 @@ def test_changes_are_worked_out_in_memory(tmp_path: Path) -> None:
     assert matching.path_for("%album%/%title%", names, ".mp3") == "Galaxy Sleep/Star.mp3"
 
 
+def test_each_disc_is_numbered_from_one_and_named_with_its_disc(tmp_path: Path) -> None:
+    """rc.9 findings: as MusicBrainz and Picard number them, and names that don't clash."""
+    import os
+
+    os.environ["BEETSDIR"] = str(tmp_path / "beets")
+    from beets.autotag.distance import Distance
+    from beets.autotag.hooks import AlbumInfo, TrackInfo
+    from beets.autotag.match import AlbumMatch
+    from beets.library import Item
+
+    tracks = [
+        TrackInfo(
+            title=t,
+            track_id=f"rec-{i}",
+            index=i,
+            medium=disc,
+            medium_index=n,
+            medium_total=2,
+            length=200.0,
+            artist="AAGSF",
+        )
+        for i, (t, disc, n) in enumerate(
+            [("Star", 1, 1), ("Moon", 1, 2), ("Sun", 2, 1), ("Dust", 2, 2)], start=1
+        )
+    ]
+    info = AlbumInfo(
+        tracks=tracks, album="Galaxy Sleep", album_id="rel-1", artist="AAGSF", year=2009, mediums=2
+    )
+    items = [
+        Item(
+            path=str(tmp_path / f"{i:02d}.mp3").encode(),
+            title=t.title,
+            track=i,
+            album="Galaxy Sleep",
+            artist="AAGSF",
+        )
+        for i, t in enumerate(tracks, start=1)
+    ]
+    match = AlbumMatch(Distance(), info, dict(zip(items, tracks, strict=True)), [], [])
+    found = matching.changes(match, "%albumartist%/%album%/%track% %title%", "In")
+    after = [
+        (
+            {**f["names"]}.get("disc"),
+            f["names"]["track"],
+            f["names"].get("tracktotal"),
+            f["path"]["to"],
+        )
+        for f in found
+    ]
+    assert after == [
+        (1, 1, 2, "AAGSF/Galaxy Sleep/1-01 Star.mp3"),
+        (1, 2, 2, "AAGSF/Galaxy Sleep/1-02 Moon.mp3"),
+        (2, 1, 2, "AAGSF/Galaxy Sleep/2-01 Sun.mp3"),
+        (2, 2, 2, "AAGSF/Galaxy Sleep/2-02 Dust.mp3"),
+    ]
+    # A pattern with the disc in it is left as it is.
+    assert matching.path_for("%disc%/%track% %title%", found[2]["names"], ".mp3") == "02/01 Sun.mp3"
+
+
 def _two_artists(tmp_path: Path) -> Any:
     """A match whose first track is credited to two artists, on real files."""
     import os
