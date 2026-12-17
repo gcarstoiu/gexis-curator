@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What the scan reads of a file beyond the kept tags, for the Library's filters (decision
+0053): its rate and depth, and whether it has lyrics, a tempo, a key and moods."""
+
+import shutil
+from pathlib import Path
+
+from mediafile import MediaFile
+
+from gexis_curator import several
+from gexis_curator.scan import READ_VERSION, read_file
+
+AUDIO = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
+
+
+def test_the_extra_facts(tmp_path: Path) -> None:
+    path = tmp_path / "01.flac"
+    shutil.copyfile(AUDIO / "silence.flac", path)
+    bare = read_file(path)
+    assert bare["read_v"] == READ_VERSION
+    assert bare["extra"]["samplerate"] > 0 and bare["extra"]["bitdepth"] > 0
+    assert {k: bare["extra"][k] for k in ("lyrics", "bpm", "key", "mood")} == {
+        "lyrics": "",
+        "bpm": False,
+        "key": False,
+        "mood": False,
+    }
+    media = MediaFile(str(path))
+    media.bpm, media.initial_key = 98, "Am"
+    media.save()
+    several.write(path, {"mood": ["calm"]}, False)
+    path.with_suffix(".txt").write_text("words\n")
+    tagged = read_file(path)["extra"]
+    assert tagged["bpm"] and tagged["key"] and tagged["mood"]
+    assert tagged["lyrics"] == "plain"
+    path.with_suffix(".lrc").write_text("[00:00.10] la\n")
+    assert read_file(path)["extra"]["lyrics"] == "synced"

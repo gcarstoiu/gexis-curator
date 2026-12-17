@@ -49,6 +49,26 @@ export const lookUpAgain = (id) => act(`/api/artists/${id}/again`);
 /** @param {Artist} a @param {'picture' | 'background'} [kind] */
 export const pictureUrl = (a, kind = 'picture') => (a.id && a.detail?.[kind]?.staged ? `/api/artists/${a.id}/${kind}?v=${a.detail[kind].staged.slice(0, 8)}` : null);
 
+/** The picture to show for an artist: the one a look-up found, else the one already in its
+ * folder (the Library's Artists view, decision 0053). @param {Artist} a */
+export function artistPicture(a) {
+  const found = pictureUrl(a);
+  if (found) return found;
+  const library = current();
+  if (!library || !a.folder || !a.has.some((f) => f === 'folder.jpg' || f === 'artist.jpg')) return null;
+  return `/api/libraries/${library.id}/artists/folder-picture?${new URLSearchParams({ folder: a.folder })}`;
+}
+
+/** An artist's release groups in MusicBrainz, without bootlegs: for its page.
+ * @param {string} mbid
+ * @returns {Promise<{ groups?: { id: string, title: string, year: string, type: string, secondary: string[] }[], total?: number, error?: string }>} */
+export async function discography(mbid) {
+  const library = current();
+  if (!library) return { error: 'No library' };
+  const { status, data } = await api(`/api/libraries/${library.id}/artists/discography?${new URLSearchParams({ mbid })}`);
+  return status === 200 ? data : { error: data?.error ?? 'MusicBrainz couldn’t be asked' };
+}
+
 /** The files a found artist would get, in its folder. @param {Artist} a */
 export function plannedFiles(a) {
   const d = a.detail ?? {};

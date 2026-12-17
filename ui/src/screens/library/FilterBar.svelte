@@ -1,0 +1,134 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The Library's filter (Filters.dc.html, canvas version 127; decision 0053): the saved
+     filters' menu, each condition as a chip that opens to change it, + Add a condition,
+     Save as… and Clear, then how many albums it shows and Look up these… -->
+<script>
+  import { onMount } from 'svelte';
+  import { say } from '../../lib/toast.svelte.js';
+  import { filter, loadFilters, keepFilters, applied, describe, same } from '../../lib/filters.svelte.js';
+  import ConditionSheet from './ConditionSheet.svelte';
+  import SaveFilterSheet from './SaveFilterSheet.svelte';
+  import ConfirmSheet from '../shared/ConfirmSheet.svelte';
+
+  /** @typedef {import('../../lib/filters.svelte.js').Cond} Cond */
+  /** @type {{ albums: import('../../lib/albums.svelte.js').Album[], ctx: import('../../lib/filters.svelte.js').Context,
+   *   shown: number, look: () => void }} */
+  let { albums, ctx, shown, look } = $props();
+  let menu = $state(false);
+  /** @type {{ index: number | null } | null} */
+  let editing = $state(null);
+  /** @type {'save' | 'rename' | 'delete' | null} */
+  let sheet = $state(null);
+  onMount(() => {
+    if (!filter.loaded) loadFilters();
+  });
+
+  const chips = $derived(filter.conds.map((c, i) => ({ i, ...describe(c, ctx, albums) })));
+  const changed = $derived(filter.name !== null && !same(filter.saved.find((f) => f.name === filter.name)?.conds ?? [], filter.conds));
+  const label = $derived(filter.name ? (changed ? `${filter.name}, changed` : filter.name) : filter.conds.length ? 'Not saved' : '');
+  const counts = $derived(menu ? filter.saved.map((f) => applied(albums, f.conds, ctx).length) : []);
+  const summary = $derived(chips.map((c) => `${c.label} ${c.value}`).join(' · '));
+
+  /** @param {Cond} cond */
+  function done(cond) {
+    if (editing?.index != null) filter.conds = filter.conds.map((c, i) => (i === editing?.index ? cond : c));
+    else filter.conds = [...filter.conds, cond];
+    editing = null;
+  }
+  /** @param {number} index */
+  const drop = (index) => (filter.conds = filter.conds.filter((_, i) => i !== index));
+  /** @param {import('../../lib/filters.svelte.js').Saved} f */
+  function pick(f) {
+    filter.conds = structuredClone($state.snapshot(f.conds));
+    filter.name = f.name;
+    menu = false;
+  }
+  function clear() {
+    filter.conds = [];
+    filter.name = null;
+  }
+  async function remove() {
+    const gone = filter.name;
+    const { status } = await keepFilters(filter.saved.filter((f) => f.name !== gone));
+    if (status === 200) {
+      filter.name = null;
+      say(`Deleted · ${gone} · the albums it showed stay shown until you clear it`);
+    } else say('It couldn’t be deleted. Try again.');
+  }
+</script>
+
+<svelte:window onkeydown={(event) => menu && event.key === 'Escape' && (menu = false)} />
+
+<div class="fb-bar" role="group" aria-label="Filter">
+  <div class="fb-menu">
+    <button type="button" class="fb-menubtn" aria-expanded={menu ? 'true' : 'false'} aria-haspopup="menu" onclick={() => (menu = !menu)}
+      >Filters{#if label}<span class="fb-name"> · {label}</span>{/if} <small aria-hidden="true">▾</small></button
+    >
+    {#if menu}
+      <div class="fb-pop" role="menu" aria-label="Saved filters">
+        {#each filter.saved as f, i (f.name)}
+          <button type="button" role="menuitem" class="fb-saved {f.name === filter.name ? 'is-on' : ''}" onclick={() => pick(f)}><span>{f.name}</span><small>{counts[i]}</small></button>
+        {:else}
+          <p class="cq-hint" style="margin: 0; padding: 10px 12px;">No saved filters yet. Add conditions, then Save as…</p>
+        {/each}
+        {#if filter.name && !changed}
+          <div class="fb-popfoot">
+            <button type="button" class="cq-btn cq-btn--quiet" onclick={() => ((menu = false), (sheet = 'rename'))}>Rename</button>
+            <button type="button" class="cq-btn cq-btn--quiet" onclick={() => ((menu = false), (sheet = 'delete'))}>Delete</button>
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </div>
+  {#each chips as c (c.i)}
+    <span class="fb-cond"
+      ><button type="button" class="fb-open" aria-label={`Change ${c.label} ${c.value}`} onclick={() => (editing = { index: c.i })}><b>{c.label}</b> <span>{c.value}</span></button
+      ><button type="button" class="fb-x" aria-label={`Remove ${c.label} ${c.value}`} onclick={() => drop(c.i)}>×</button></span
+    >
+  {/each}
+  <button type="button" class="fb-add" onclick={() => (editing = { index: null })}>+ Add a condition</button>
+  {#if filter.conds.length}
+    <span class="fb-spacer"></span>
+    {#if !filter.name || changed}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (sheet = 'save')}>Save as…</button>{/if}
+    <button type="button" class="cq-btn cq-btn--quiet" onclick={clear}>Clear</button>
+  {/if}
+</div>
+<div class="fb-result">
+  <span class="fb-count">{filter.conds.length ? `${shown.toLocaleString('en-GB')} of ${albums.length.toLocaleString('en-GB')} albums` : `${albums.length.toLocaleString('en-GB')} albums`}</span>
+  {#if shown}<button type="button" class="cq-btn cq-btn--primary" onclick={look}>{filter.conds.length ? `Look up these ${shown.toLocaleString('en-GB')}…` : `Look up all ${shown.toLocaleString('en-GB')}…`}</button>{/if}
+</div>
+
+{#if editing}
+  <ConditionSheet {albums} {ctx} cond={editing.index != null ? filter.conds[editing.index] : null} {done} close={() => (editing = null)} />
+{/if}
+{#if sheet === 'save' || sheet === 'rename'}
+  <SaveFilterSheet {summary} renaming={sheet === 'rename' ? filter.name : null} close={() => (sheet = null)} />
+{/if}
+{#if sheet === 'delete'}
+  <ConfirmSheet title={`Delete the filter ${filter.name}?`} lines={['It leaves the Filters menu of every library. No album changes.']} confirm="Delete" go={remove} close={() => (sheet = null)} />
+{/if}
+
+<style>
+  .fb-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; border-radius: 14px; background: var(--fill); box-shadow: var(--ring-ink); }
+  .fb-menu { position: relative; }
+  .fb-menubtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; max-width: 100%; }
+  .fb-name { font-weight: 600; color: var(--ink-body); overflow-wrap: anywhere; }
+  .fb-menubtn small { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+  .fb-pop { position: absolute; top: 50px; left: 0; z-index: 6; width: 340px; max-width: calc(100vw - 48px); max-height: 60vh; overflow-y: auto; padding: 8px; border-radius: 16px; background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; }
+  .fb-saved { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-body); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+  .fb-saved span { min-width: 0; overflow-wrap: anywhere; }
+  .fb-saved.is-on { background: var(--fill-raised); color: var(--ink); font-weight: 700; }
+  .fb-saved small { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+  .fb-popfoot { display: flex; gap: 6px; padding: 8px 4px 2px; margin-top: 4px; border-top: 1px solid var(--line); }
+  .fb-cond { display: inline-flex; align-items: center; min-height: 44px; border-radius: var(--r-pill); border: 1px solid rgba(126, 214, 188, 0.55); background: var(--fill-press); max-width: 100%; }
+  .fb-open { min-height: 42px; padding: 0 4px 0 14px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+  .fb-open span { color: var(--ink-body); }
+  .fb-x { width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-muted); font: 700 18px var(--font-ui); cursor: pointer; }
+  .fb-add { min-height: 44px; padding: 0 14px; border-radius: var(--r-pill); border: 1px dashed var(--line-strong); background: transparent; color: var(--accent-lms); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .fb-spacer { flex: 1 1 auto; }
+  .fb-result { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between; }
+  .fb-count { font: 600 14px var(--font-mono); color: var(--ink-body); }
+  @media (max-width: 640px) {
+    .fb-result .cq-btn { flex: 1 1 auto; }
+  }
+</style>

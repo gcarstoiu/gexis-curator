@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The Library's filters (Filters.dc.html, canvas version 127; decision 0053): conditions on
+// what the album list already holds, every one of which must hold; a condition with several
+// values takes any of them. Saved filters are kept by the service, for every library.
+import { api } from './api.js';
+
+/** @typedef {import('./albums.svelte.js').Album} Album */
+/**
+ * @typedef {{ field: string, values?: string[], from?: number | null, to?: number | null,
+ *   how?: 'contains' | 'is' | 'not' | 'empty', text?: string, inside?: boolean }} Cond
+ * @typedef {{ name: string, conds: Cond[] }} Saved
+ * @typedef {{ sections: Map<string, Set<string>>, titles: Map<string, string>,
+ *   picture: (name: string) => string, now: number }} Context
+ * @typedef {{ id: string, label: string, kind: 'text' | 'chips' | 'range' | 'folders', note: string,
+ *   options?: (albums: Album[], ctx: Context) => { value: string, label: string, n: number }[],
+ *   test: (a: Album, c: Cond, ctx: Context) => boolean, files?: boolean }} Field
+ */
+
+export const filter = $state({
+  /** @type {Cond[]} */
+  conds: [],
+  /** The saved filter these conditions came from, while unchanged. @type {string | null} */
+  name: null,
+  /** @type {Saved[]} */
+  saved: [],
+  loaded: false,
+});
+
+export async function loadFilters() {
+  const { status, data } = await api('/api/filters');
+  if (status === 200) filter.saved = data.filters;
+  filter.loaded = true;
+}
+
+/** @param {Saved[]} list */
+export async function keepFilters(list) {
+  const { status, data } = await api('/api/filters', { filters: list });
+  if (status === 200) filter.saved = data.filters;
+  return { status, error: data?.error };
+}
+
+const DAY = 86400000;
+const PREVIEW = ['sure', 'picked', 'edited'];
+/** @param {string} x */
+const low = (x) => (x ?? '').toLocaleLowerCase();
+/** @param {string} folder */
+const parent = (folder) => (folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : '');
+/** @param {Album} a */
+const readable = (a) => a.files - a.unreadable;
+/** @param {Album} a */
+const lyricsOn = (a) => (a.lyrics?.synced ?? 0) + (a.lyrics?.plain ?? 0);
+/** @param {string} value @param {Cond} c */
+const textTest = (value, c) => {
+  const v = low(value);
+  const t = low(c.text ?? '').trim();
+  if (c.how === 'empty') return v === '';
+  if (c.how === 'is') return v === t;
+  if (c.how === 'not') return v !== t;
+  return t.split(/\s+/).every((w) => v.includes(w));
+};
+/** @param {number | null | undefined} v @param {Cond} c */
+const inRange = (v, c) => v != null && (c.from == null || v >= c.from) && (c.to == null || v <= c.to);
+
+/** Chips fields: the album matches when any chosen value holds for it. @param {[string, string, (a: Album, ctx: Context) => boolean][]} list */
+function chips(list) {
+  return {
+    kind: /** @type {const} */ ('chips'),
+    /** @param {Album[]} albums @param {Context} ctx */
+    options: (albums, ctx) => list.map(([value, label, has]) => ({ value, label, n: albums.filter((a) => has(a, ctx)).length })),
+    /** @param {Album} a @param {Cond} c @param {Context} ctx */
+    test: (a, c, ctx) => (c.values ?? []).some((v) => list.find(([value]) => value === v)?.[2](a, ctx) ?? false),
+  };
+}
+
+const QUALITY = /** @type {Record<string, string>} */ ({ OGG: 'Ogg Vorbis', OPUS: 'Opus', AAC: 'AAC', ASF: 'WMA' });
+
+/** @type {Field[]} */
+export const FIELDS = [
+  { id: 'artist', label: 'Artist', kind: 'text', note: 'The album’s artist, as its tags give it.', test: (a, c) => textTest(a.artist, c) },
+  { id: 'albumartist', label: 'Album artist', kind: 'text', note: 'The album artist tag itself; empty where the files have none.', test: (a, c) => textTest(a.albumartist ?? '', c) },
+  { id: 'title', label: 'Album title', kind: 'text', note: 'The album’s title, as its tags give it, else its folder’s name.', test: (a, c) => textTest(a.title, c) },
+  {
+    id: 'genre',
+    label: 'Genre',
+    kind: 'chips',
+    note: 'The genres the library’s tags name.',
+    options: (albums) => {
+      /** @type {Map<string, number>} */
+      const n = new Map();
+      for (const a of albums) n.set(a.genre ?? '', (n.get(a.genre ?? '') ?? 0) + 1);
+      return [...n.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([value, count]) => ({ value, label: value || 'No genre', n: count }));
+    },
+    test: (a, c) => (c.values ?? []).some((v) => low(v) === low(a.genre ?? '')),
+  },
+  {
+    id: 'year',
+    label: 'Year',
+    kind: 'range',
+    note: 'The album’s year, as its tags give it. Either end may stay empty.',
+    test: (a, c) => (c.from == null && c.to == null ? a.year != null : inRange(a.year, c)) || ((c.values ?? []).includes('none') && a.year == null),
+  },
+  {
+    id: 'folder',
+    label: 'Folder',
+    kind: 'folders',
+    note: 'Folders of this library. A folder condition only finds albums in the library it was made in.',
+    test: (a, c) => (c.values ?? []).some((p) => (c.inside ? a.folder.startsWith(p + '/') : parent(a.folder) === p)),
+  },
+  {
+    id: 'format',
+    label: 'Format',
+    kind: 'chips',
+    note: 'An album with several formats counts under each, and under Mixed.',
+    options: (albums) => {
+      const all = [...new Set(albums.flatMap((a) => a.formats))].sort();
+      return [...all.map((f) => ({ value: f, label: QUALITY[f] ?? f, n: albums.filter((a) => a.formats.includes(f)).length })), { value: 'mixed', label: 'Mixed', n: albums.filter((a) => a.formats.length > 1).length }];
+    },
+    test: (a, c) => (c.values ?? []).some((v) => (v === 'mixed' ? a.formats.length > 1 : a.formats.includes(v))),
+  },
+  {
+    id: 'quality',
+    label: 'Lossless or lossy',
+    note: 'Hi-res: lossless with more than 16 bits or above 48 kHz.',
+    files: true,
+    ...chips([
+      ['lossless', 'Lossless', (a) => a.quality === 'lossless' || a.quality === 'hi-res'],
+      ['hi-res', 'Hi-res', (a) => a.quality === 'hi-res'],
+      ['lossy', 'Lossy', (a) => a.quality === 'lossy'],
+      ['mixed', 'Both in one album', (a) => a.quality === 'mixed'],
+    ]),
+  },
+  { id: 'tracks', label: 'Number of tracks', kind: 'range', note: 'Files in the album’s folder.', test: (a, c) => inRange(a.files, c) },
+  {
+    id: 'added',
+    label: 'Added',
+    note: 'When the check first found the album.',
+    ...chips([
+      ['7', 'In the last 7 days', (a, ctx) => !!a.added && ctx.now - Date.parse(a.added) <= 7 * DAY],
+      ['30', 'In the last 30 days', (a, ctx) => !!a.added && ctx.now - Date.parse(a.added) <= 30 * DAY],
+      ['90', 'In the last 90 days', (a, ctx) => !!a.added && ctx.now - Date.parse(a.added) <= 90 * DAY],
+      ['older', 'Earlier', (a, ctx) => !a.added || ctx.now - Date.parse(a.added) > 90 * DAY],
+    ]),
+  },
+  {
+    id: 'matched',
+    label: 'Matched',
+    note: 'What matching made of the album.',
+    ...chips([
+      ['matched', 'Matched', (a) => a.matched],
+      ['unmatched', 'Not matched', (a) => !a.matched],
+      ['review', 'Waiting in Review', (a) => a.state === 'review' && a.found],
+      ['preview', 'Waiting in the preview', (a) => PREVIEW.includes(a.state ?? '')],
+      ['none', 'No release found', (a) => a.state === 'review' && !a.found],
+    ]),
+  },
+  {
+    id: 'cover',
+    label: 'Cover',
+    note: 'Where the album’s front cover is.',
+    ...chips([
+      ['none', 'None', (a) => !a.cover_file && !a.embedded],
+      ['folder', 'A folder image only', (a) => !!a.cover_file && !a.embedded],
+      ['files', 'In the files only', (a) => !a.cover_file && !!a.embedded],
+      ['both', 'Both', (a) => !!a.cover_file && !!a.embedded],
+    ]),
+  },
+  {
+    id: 'lyrics',
+    label: 'Lyrics',
+    note: 'None: no track has lyrics. Plain or synced: every track has them.',
+    files: true,
+    ...chips([
+      ['none', 'None', (a) => !!a.read && lyricsOn(a) === 0],
+      ['plain', 'Plain', (a) => !!a.read && lyricsOn(a) === readable(a) && (a.lyrics?.plain ?? 0) > 0],
+      ['synced', 'Synced', (a) => !!a.read && (a.lyrics?.synced ?? 0) === readable(a)],
+      ['some', 'Some tracks', (a) => !!a.read && lyricsOn(a) > 0 && lyricsOn(a) < readable(a)],
+      ['instrumental', 'Instrumental', (a) => (a.looked?.instrumental ?? 0) > 0],
+      ['notlooked', 'Not looked up yet', (a) => !a.looked],
+    ]),
+  },
+  {
+    id: 'sound',
+    label: 'Tempo, key, moods',
+    note: 'From the sound analysis, or the files’ own tags.',
+    files: true,
+    ...chips([
+      ['analysed', 'Analysed', (a) => a.analysed != null],
+      ['not', 'Not analysed', (a) => a.analysed == null],
+      ['nobpm', 'No tempo tag', (a) => !!a.read && (a.bpm ?? 0) < readable(a)],
+      ['nokey', 'No key tag', (a) => !!a.read && (a.key ?? 0) < readable(a)],
+      ['nomood', 'No moods', (a) => !!a.read && (a.mood ?? 0) === 0],
+    ]),
+  },
+  {
+    id: 'picture',
+    label: 'Artist picture',
+    note: 'The album artist’s picture, in its own folder.',
+    ...chips([
+      ['saved', 'Saved', (a, ctx) => ctx.picture(a.artist) === 'saved'],
+      ['found', 'Waiting in the preview', (a, ctx) => ctx.picture(a.artist) === 'found'],
+      ['none', 'None', (a, ctx) => ctx.picture(a.artist) === 'none'],
+      ['nofolder', 'No folder of its own', (a, ctx) => ctx.picture(a.artist) === 'nofolder'],
+    ]),
+  },
+  {
+    id: 'written',
+    label: 'Changed by the curator',
+    note: 'Albums whose changes the curator has written.',
+    ...chips([
+      ['yes', 'Yes', (a) => !!a.written],
+      ['week', 'In the last 7 days', (a, ctx) => !!a.written && ctx.now - Date.parse(a.written) <= 7 * DAY],
+      ['no', 'No', (a) => !a.written],
+    ]),
+  },
+];
+
+/** The health report's sections, each a field (a plugin's check too). @param {Context} ctx @returns {Field[]} */
+export function healthFields(ctx) {
+  return [...ctx.titles.entries()].map(([id, title]) => ({
+    id: `health:${id}`,
+    label: title,
+    note: 'Albums the last health report lists in this section.',
+    ...chips([
+      ['listed', 'Listed', (a, c) => c.sections.get(id)?.has(a.folder) ?? false],
+      ['not', 'Not listed', (a, c) => !(c.sections.get(id)?.has(a.folder) ?? false)],
+    ]),
+  }));
+}
+
+export const GROUPS = [
+  ['The album', ['artist', 'albumartist', 'title', 'genre', 'year', 'folder', 'format', 'quality', 'tracks', 'added']],
+  ['What the curator did', ['matched', 'cover', 'lyrics', 'sound', 'picture', 'written']],
+];
+
+/** @param {string} id @param {Context} ctx */
+export const field = (id, ctx) => FIELDS.find((f) => f.id === id) ?? healthFields(ctx).find((f) => f.id === id);
+
+/** The albums every condition holds for. @param {Album[]} albums @param {Cond[]} conds @param {Context} ctx */
+export function applied(albums, conds, ctx) {
+  const tests = conds.map((c) => ({ c, f: field(c.field, ctx) })).filter((t) => t.f);
+  return tests.length ? albums.filter((a) => tests.every(({ c, f }) => f?.test(a, c, ctx))) : albums;
+}
+
+/** How a condition reads on its chip: its field, then its values. @param {Cond} c @param {Context} ctx @param {Album[]} albums */
+export function describe(c, ctx, albums) {
+  const f = field(c.field, ctx);
+  if (!f) return { label: c.field, value: 'no longer known' };
+  if (f.kind === 'text') {
+    const how = { contains: 'contains', is: 'is', not: 'is not', empty: 'is empty' }[c.how ?? 'contains'];
+    return { label: f.label, value: c.how === 'empty' ? how : `${how} “${c.text ?? ''}”` };
+  }
+  if (f.kind === 'range') {
+    const span = c.from != null && c.to != null ? `${c.from} to ${c.to}` : c.from != null ? `from ${c.from}` : c.to != null ? `up to ${c.to}` : '';
+    const none = (c.values ?? []).includes('none') ? (f.id === 'year' ? 'no year' : '') : '';
+    return { label: f.label, value: [span, none].filter(Boolean).join(' or ') || 'any' };
+  }
+  if (f.kind === 'folders') return { label: f.label, value: `in ${(c.values ?? []).map((p) => p + '/').join(' or ')}${c.inside ? ', and inside' : ''}` };
+  const labels = f.options?.(albums, ctx) ?? [];
+  return { label: f.label, value: (c.values ?? []).map((v) => labels.find((o) => o.value === v)?.label ?? v).join(' or ').toLocaleLowerCase() };
+}
+
+/** Every folder holding albums, with how many albums are in it or below it. @param {Album[]} albums */
+export function folderOptions(albums) {
+  /** @type {Map<string, { here: number, below: number }>} */
+  const n = new Map();
+  for (const a of albums) {
+    let p = parent(a.folder);
+    let direct = true;
+    while (p) {
+      const e = n.get(p) ?? { here: 0, below: 0 };
+      if (direct) e.here += 1;
+      e.below += 1;
+      n.set(p, e);
+      direct = false;
+      p = parent(p);
+    }
+  }
+  return [...n.entries()].sort((x, y) => x[0].localeCompare(y[0])).map(([path, e]) => ({ path, ...e }));
+}
+
+/** Two condition lists alike, for telling a saved filter from a changed one. @param {Cond[]} x @param {Cond[]} y */
+export const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);

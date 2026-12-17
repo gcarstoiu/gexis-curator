@@ -19,6 +19,7 @@ from . import (
     artists,
     catalogue,
     fanart,
+    filters,
     jobs,
     keys,
     library,
@@ -183,6 +184,7 @@ def create_app(
         return await seen_in_breach(password, app[CLIENT_KEY])
 
     settings = Settings(conn)
+    app[filters.FILTERS_KEY] = settings
     app[ACCESS_KEY] = Access(
         PasswordFile(config.config_dir / "password", cost or Scrypt()),
         Sessions(conn),
@@ -307,6 +309,7 @@ def create_app(
     sources.add_routes(app)
     sound.add_routes(app)
     lyrics.add_routes(app)
+    filters.add_routes(app)
     proposals.add_routes(app)
     apply.add_routes(app)
     players.add_routes(app)

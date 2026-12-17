@@ -16,7 +16,13 @@ from typing import Any
 
 from mediafile import FileTypeError, ImageType, MediaFile, UnreadableFileError
 
+from . import several
+from .lrc import held
 from .slots import SlotClient
+
+# A file read before version 2 lacks what the Library's filters ask (decision 0053): the
+# next check reads it once more.
+READ_VERSION = 2
 
 # The tags the index keeps, by mediafile's names.
 FIELDS = (
@@ -61,8 +67,30 @@ def read_file(path: Path) -> dict[str, Any]:
         tags=tags,
         images=len(images),
         front=any(image.type == ImageType.front for image in images),
+        extra=_extra(path, media),
+        read_v=READ_VERSION,
     )
     return entry
+
+
+def _extra(path: Path, media: MediaFile) -> dict[str, Any]:
+    """What the Library's filters ask beyond the kept tags: the audio's rate and depth, and
+    whether it has lyrics, a tempo, a key and moods."""
+    opened = media.mgfile
+    tags = getattr(opened, "tags", None)
+    sylt = hasattr(tags, "getall") and bool(tags.getall("SYLT"))  # type: ignore[union-attr]
+    try:
+        mood = bool(several.read_opened(opened, several.FAMILY[type(opened).__name__]).get("mood"))
+    except KeyError, ValueError:
+        mood = False
+    return {
+        "samplerate": int(media.samplerate or 0),
+        "bitdepth": int(media.bitdepth or 0),
+        "lyrics": held(path, media.lyrics, sylt),
+        "bpm": bool(media.bpm),
+        "key": bool(media.initial_key),
+        "mood": mood,
+    }
 
 
 def read_folder(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:

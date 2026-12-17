@@ -1,0 +1,239 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- An artist opened from the Library's Artists view (Filters.dc.html, canvas version 127;
+     decision 0053): its picture, facts and biography, how far its albums have got, its
+     albums here and the compilations it is on, then the rest of its discography from
+     MusicBrainz. Look up… covers the whole artist: its albums and the artist itself. -->
+<script>
+  import ConfirmSheet from '../shared/ConfirmSheet.svelte';
+  import { go } from '../../lib/router.svelte.js';
+  import { say } from '../../lib/toast.svelte.js';
+  import { coverUrl } from '../../lib/albums.svelte.js';
+  import { artistPicture, credits, factsLine, putBackArtists, discography } from '../../lib/artists.svelte.js';
+
+  /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
+  /** @type {{ name: string, albums: Album[], who?: import('../../lib/artists.svelte.js').Artist, sel: string | null,
+   *   back: () => void, openAlbum: (folder: string) => void, lookUp: (folders: string[]) => void, select: (folders: string[]) => void }} */
+  let { name, albums, who, sel, back, openAlbum, lookUp, select } = $props();
+  let asking = $state(false);
+  let singles = $state(false);
+  /** @type {Record<string, boolean>} */
+  let broken = $state({});
+  let picBroken = $state(false);
+
+  const own = $derived(albums.filter((a) => (a.artist || 'No artist tag') === name).sort((x, y) => (x.year ?? 9999) - (y.year ?? 9999) || x.title.localeCompare(y.title)));
+  const on = $derived(albums.filter((a) => (a.artist || '') !== name && (a.artists ?? []).includes(name)));
+  const mbid = $derived(who?.mbid || own.map((a) => a.mbartist).find((m) => m) || '');
+  const pic = $derived(who && !picBroken ? artistPicture(who) : null);
+
+  /** @param {Album} a */
+  const readable = (a) => a.files - a.unreadable;
+  const stats = $derived([
+    ['Matched', own.filter((a) => a.matched).length],
+    ['Covers', own.filter((a) => a.cover_file || a.embedded).length],
+    ['Lyrics', own.filter((a) => a.read && (a.lyrics?.synced ?? 0) + (a.lyrics?.plain ?? 0) === readable(a)).length],
+    ['Sound analysed', own.filter((a) => a.analysed != null).length],
+  ].map(([label, n]) => ({ label: String(label), n: Number(n), pct: own.length ? Math.round((100 * Number(n)) / own.length) : 0 })));
+  const facts = $derived.by(() => {
+    const tracks = own.reduce((n, a) => n + a.files, 0);
+    const seconds = own.reduce((n, a) => n + a.seconds, 0);
+    const hours = Math.floor(seconds / 3600);
+    const length = hours ? `${hours} h ${Math.round((seconds % 3600) / 60)} min` : seconds < 60 ? 'under a minute' : `${Math.round(seconds / 60)} min`;
+    const years = own.map((a) => a.year).filter((y) => y != null);
+    const span = years.length ? (Math.min(...years) === Math.max(...years) ? String(years[0]) : `${Math.min(...years)} to ${Math.max(...years)}`) : '';
+    const genres = [...new Set(own.map((a) => a.genre).filter(Boolean))].slice(0, 3).join(', ');
+    /** @type {Record<string, number>} */
+    const formats = {};
+    for (const a of own) for (const f of a.formats) formats[f] = (formats[f] ?? 0) + 1;
+    const fmt = Object.entries(formats).map(([f, n]) => `${f} ${n}`).join(', ');
+    return [`${own.length} ${own.length === 1 ? 'album' : 'albums'}, ${tracks} tracks, ${length}`, span, genres, fmt].filter(Boolean).join(' · ');
+  });
+
+  // The rest of its discography, asked when the page opens (one request, kept an hour).
+  /** @type {{ state: 'idle' | 'asking' | 'done' | 'failed', groups: { id: string, title: string, year: string, type: string, secondary: string[] }[], total: number, error: string }} */
+  let disc = $state({ state: 'idle', groups: [], total: 0, error: '' });
+  $effect(() => {
+    const id = mbid;
+    if (!id) return;
+    disc = { state: 'asking', groups: [], total: 0, error: '' };
+    discography(id).then((found) => {
+      if (id !== mbid) return;
+      disc = found.groups ? { state: 'done', groups: found.groups, total: found.total ?? found.groups.length, error: '' } : { state: 'failed', groups: [], total: 0, error: found.error ?? '' };
+    });
+  });
+  const kinds = $derived.by(() => {
+    const have = new Set(own.map((a) => a.releasegroup).filter(Boolean));
+    const rest = disc.groups.filter((g) => !have.has(g.id));
+    /** @param {{ type: string, secondary: string[] }} g */
+    const kind = (g) => (g.secondary.includes('Live') ? 'Live' : g.secondary.includes('Compilation') ? 'Compilations' : g.secondary.length ? 'Other' : ({ Album: 'Albums', EP: 'EPs', Single: 'Singles' })[g.type] ?? 'Other');
+    return ['Albums', 'EPs', 'Singles', 'Live', 'Compilations', 'Other']
+      .map((head) => ({ head, rows: rest.filter((g) => kind(g) === head).sort((x, y) => (x.year || '9999').localeCompare(y.year || '9999') || x.title.localeCompare(y.title)) }))
+      .filter((k) => k.rows.length);
+  });
+
+  const chip = $derived.by(() => {
+    if (!who) return null;
+    if (!who.folder) return { text: 'no folder of its own', cls: '' };
+    if (who.has.some((f) => f === 'folder.jpg' || f === 'artist.jpg') && who.state !== 'found') return { text: 'picture in its folder', cls: 'cq-chip--ok' };
+    if (who.state === 'found') return { text: 'waiting in the preview', cls: '' };
+    if (who.state === 'writing') return { text: 'being written', cls: 'cq-chip--ok' };
+    if (who.state === 'nothing') return { text: 'no picture found', cls: '' };
+    if (who.state === 'failed') return { text: 'look-up failed', cls: 'cq-chip--warn' };
+    return { text: 'no picture yet', cls: '' };
+  });
+  async function putBack() {
+    if (!who?.id) return;
+    const { status } = await putBackArtists([who.id]);
+    say(status === 202 ? `Putting ${name}’s files back · a file changed since is kept` : 'Nothing to put back');
+  }
+  /** @param {string} title */
+  const code = (title) =>
+    title
+      .split(/\s+/)
+      .map((w) => w[0] ?? '')
+      .join('')
+      .slice(0, 3)
+      .toLocaleUpperCase();
+</script>
+
+<div class="ap-page">
+  <button type="button" class="ap-back" onclick={back}>← Artists</button>
+  <div class="ap-head">
+    {#if pic}<img class="ap-big" src={pic} alt={'Picture of ' + name} onerror={() => (picBroken = true)} />{:else}<div class="ap-big is-none" aria-hidden="true">No picture</div>{/if}
+    <div class="cq-stack" style="gap: 10px; min-width: 0;">
+      <div class="cq-row" style="justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
+        <h2 class="cq-h1" style="margin: 0; overflow-wrap: anywhere;">{name}</h2>
+        {#if chip}<span class="cq-chip {chip.cls}">{chip.text}</span>{/if}
+      </div>
+      {#if who}<p class="ap-facts">{factsLine(who)}</p>{/if}
+      {#if mbid || who?.detail?.bio?.page}
+        <div class="ap-links">
+          {#if mbid}<a href={`https://musicbrainz.org/artist/${mbid}`} target="_blank" rel="noopener noreferrer">MusicBrainz ↗</a>{/if}
+          {#if who?.detail?.bio?.page}<a href={who.detail.bio.page} target="_blank" rel="noopener noreferrer">{who.detail.bio.source} ↗</a>{/if}
+        </div>
+      {/if}
+      {#if who?.detail?.bio}<p class="ap-bio">{who.detail.bio.text}</p>{/if}
+      {#if who?.detail}<p class="ap-credit">{credits(who)}</p>{/if}
+      <div class="cq-row" style="gap: 10px; flex-wrap: wrap;">
+        <button type="button" class="cq-btn cq-btn--primary" disabled={!own.length} onclick={() => lookUp(own.map((a) => a.folder))}>Look up…</button>
+        <button type="button" class="cq-btn cq-btn--ghost" disabled={!own.length} onclick={() => select(own.map((a) => a.folder))}>Select albums</button>
+        {#if who?.state === 'written'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Put back</button>{/if}
+        {#if who?.state === 'found'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('preview')}>Open the preview</button>{/if}
+      </div>
+      {#if !mbid}<p class="cq-hint" style="margin: 0;">Its facts, picture and the rest of its discography need its MusicBrainz artist, which matching finds: Look up… can match its albums first.</p>{/if}
+    </div>
+  </div>
+
+  {#if own.length}
+    <section class="cq-stack" style="gap: 10px;" aria-label="How far its albums have got">
+      <h3 class="cq-h2" style="margin: 0;">How far its albums have got</h3>
+      <div class="ap-stats">
+        {#each stats as s (s.label)}
+          <div class="ap-stat"><span>{s.label}</span><b>{s.n} of {own.length}</b><div class="ap-bar" role="progressbar" aria-label={s.label} aria-valuenow={s.pct} aria-valuemin="0" aria-valuemax="100"><i style="width: {s.pct}%"></i></div></div>
+        {/each}
+      </div>
+      <p class="cq-hint" style="margin: 0;">{facts}</p>
+    </section>
+
+    <section class="cq-stack" style="gap: 12px;" aria-label="In your library">
+      <h3 class="cq-h2" style="margin: 0;">In your library · {own.length} {own.length === 1 ? 'album' : 'albums'}</h3>
+      <div class="ap-grid">
+        {#each own as a (a.folder)}
+          {@const url = broken[a.folder] ? null : coverUrl(a)}
+          <button type="button" class="ap-card {sel === a.folder ? 'is-sel' : ''}" onclick={() => openAlbum(a.folder)}>
+            {#if url}<img class="ap-cover" src={url} alt="" loading="lazy" onerror={() => (broken = { ...broken, [a.folder]: true })} />{:else}<span class="ap-cover is-none">{code(a.title) || 'No cover'}</span>{/if}
+            <span class="ap-t">{a.title}</span>
+            <span class="ap-m">{a.year ?? 'No year'}</span>
+          </button>
+        {/each}
+      </div>
+      {#if on.length}
+        <p class="cq-hint" style="margin: 0;">
+          Also on {on.length} {on.length === 1 ? 'album' : 'albums'} in your library, as a track artist:
+          {#each on as a, i (a.folder)}<button type="button" class="ap-inline" onclick={() => openAlbum(a.folder)}>{a.title}</button>{i < on.length - 1 ? ', ' : '.'}{/each}
+        </p>
+      {/if}
+    </section>
+  {/if}
+
+  {#if mbid}
+    <section class="cq-stack" style="gap: 12px;" aria-label="Not in your library">
+      <h3 class="cq-h2" style="margin: 0;">Not in your library · from MusicBrainz</h3>
+      {#if disc.state === 'asking'}
+        <p class="cq-hint" style="margin: 0;">Asking MusicBrainz…</p>
+      {:else if disc.state === 'failed'}
+        <p class="cq-hint" style="margin: 0;">{disc.error || 'MusicBrainz couldn’t be asked'}. Open the artist again to try once more.</p>
+      {:else if disc.state === 'done' && !kinds.length}
+        <p class="cq-hint" style="margin: 0;">Everything MusicBrainz lists for {name} is in your library.</p>
+      {:else}
+        <div class="ap-disc">
+          {#each kinds as k (k.head)}
+            {@const folded = k.head === 'Singles' && !singles}
+            <div class="ap-kind">
+              <h4>{k.head} <small>{k.rows.length}</small></h4>
+              {#if !folded}
+                {#each k.rows as r (r.id)}
+                  <div class="ap-rel"><span>{r.year || '—'}</span><span>{r.title}</span><a href={`https://musicbrainz.org/release-group/${r.id}`} target="_blank" rel="noopener noreferrer">MusicBrainz ↗</a></div>
+                {/each}
+              {/if}
+              {#if k.head === 'Singles'}<button type="button" class="ap-more" onclick={() => (singles = !singles)}>{folded ? `Show ${k.rows.length} ${k.rows.length === 1 ? 'single' : 'singles'}` : 'Hide the singles'}</button>{/if}
+            </div>
+          {/each}
+        </div>
+        {#if disc.total > disc.groups.length}<p class="cq-hint" style="margin: 0;">The first {disc.groups.length} of {disc.total} release groups MusicBrainz lists.</p>{/if}
+      {/if}
+      <p class="cq-hint" style="margin: 0;">Asked from MusicBrainz when the page opens: the artist’s release groups, without bootlegs.</p>
+    </section>
+  {/if}
+</div>
+
+{#if asking && who}
+  <ConfirmSheet
+    title={`Put back ${name}’s files?`}
+    lines={[`Removes what the curator wrote into ${who.folder}/: ${(who.detail?.written ?? []).map((f) => f.name).join(', ')}.`, 'A file changed since it was written is kept. What was found waits in the preview again.']}
+    confirm="Put back"
+    go={putBack}
+    close={() => (asking = false)}
+  />
+{/if}
+
+<style>
+  .ap-page { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+  .ap-back { align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink-muted); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .ap-head { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .ap-big { width: 100%; max-width: 200px; aspect-ratio: 1 / 1; border-radius: 50%; object-fit: cover; }
+  .ap-big.is-none { display: grid; place-items: center; border: 1px dashed var(--line-strong); color: var(--ink-quiet); font-weight: 600; box-sizing: border-box; }
+  .ap-facts { margin: 0; font-size: 14px; color: var(--ink-muted); }
+  .ap-links { display: flex; flex-wrap: wrap; gap: 14px; }
+  .ap-links a { color: var(--accent-lms); font-weight: 600; font-size: 14px; }
+  .ap-bio { margin: 0; color: var(--ink-body); line-height: 1.5; max-width: 70ch; }
+  .ap-credit { margin: 0; font-size: 13px; color: var(--ink-quiet); }
+  .ap-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .ap-stat { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .ap-stat span { font-size: 13px; color: var(--ink-quiet); }
+  .ap-stat b { font: 600 15px var(--font-mono); color: var(--ink); }
+  .ap-bar { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+  .ap-bar > i { display: block; height: 100%; border-radius: 99px; background: var(--accent-lms); }
+  .ap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 16px; }
+  .ap-card { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .ap-cover { width: 100%; max-width: 100%; aspect-ratio: 1 / 1; border-radius: 12px; object-fit: cover; }
+  .ap-cover.is-none { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--line-strong); color: var(--ink-quiet); font: 700 13px var(--font-mono); box-sizing: border-box; }
+  .ap-card.is-sel .ap-cover { outline: 2px solid var(--accent-lms); outline-offset: 3px; }
+  .ap-t { font-weight: 600; font-size: 15px; line-height: 1.3; color: var(--ink); overflow-wrap: anywhere; }
+  .ap-m { font-size: 13px; color: var(--ink-quiet); }
+  .ap-inline { padding: 0; border: 0; background: none; color: var(--accent-lms); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  .ap-disc { display: flex; flex-direction: column; gap: 16px; }
+  .ap-kind { display: flex; flex-direction: column; gap: 2px; }
+  .ap-kind h4 { margin: 0 0 4px; display: flex; gap: 10px; align-items: baseline; font-size: 15px; color: var(--ink); }
+  .ap-kind h4 small { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+  .ap-rel { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 44px; border-bottom: 1px solid var(--line); font-size: 15px; color: var(--ink-body); }
+  .ap-rel span:first-child { font: 600 13px var(--font-mono); color: var(--ink-quiet); }
+  .ap-rel span:nth-child(2) { overflow-wrap: anywhere; }
+  .ap-rel a { color: var(--ink-muted); font-size: 13px; }
+  .ap-more { align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent-lms); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+  @media (max-width: 999px) { .ap-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 640px) {
+    .ap-head { grid-template-columns: minmax(0, 1fr); }
+    .ap-big { max-width: 160px; }
+    .ap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
+  }
+</style>

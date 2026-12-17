@@ -25,10 +25,12 @@ import mutagen
 from aiohttp import web
 from mediafile import MediaFile
 
+from . import lrc
 from .body import read_json
 from .editing import _audio, edit_album
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
+from .lrc import LINE
 from .outside import USER_AGENT
 from .proposals import IN_PREVIEW, TEMPLATE, MatchService
 from .settings import Settings
@@ -40,7 +42,6 @@ SETTING = "lyrics.on"
 LONGEST = 20000
 # Albums waiting for the user's review, or being worked on, aren't looked up.
 HELD = ("review", "working", "applying", "editing")
-_LINE = re.compile(r"^\[(\d+):(\d{1,2}(?:\.\d{1,3})?)\]")
 _WORD = re.compile(r"<\d+:\d{1,2}(?:\.\d{1,3})?>")
 
 
@@ -55,24 +56,18 @@ class Failed(Exception):
     """LRCLIB couldn't be asked; the album is looked up again next time."""
 
 
-def is_synced(text: str | None) -> bool:
-    """LRC: every line that isn't blank starts with a time, as Material reads it."""
-    lines = [line for line in (text or "").splitlines() if line.strip()]
-    return bool(lines) and all(_LINE.match(line.strip()) for line in lines)
-
-
 def lines_only(text: str) -> str:
     """Line timings only: header tags and word timings go, since every player checked
     damaged word timings (Finding 013)."""
     kept = []
     for line in text.splitlines():
-        if _LINE.match(line.strip()):
+        if LINE.match(line.strip()):
             kept.append(re.sub(r"\s{2,}", " ", _WORD.sub("", line)).rstrip())
     return "\n".join(kept).strip("\n")
 
 
 def last_time(text: str) -> float:
-    found = [_LINE.match(line.strip()) for line in text.splitlines()]
+    found = [LINE.match(line.strip()) for line in text.splitlines()]
     times = [int(m.group(1)) * 60 + float(m.group(2)) for m in found if m]
     return max(times, default=0.0)
 
@@ -80,20 +75,10 @@ def last_time(text: str) -> float:
 def _has(path: Path) -> str:
     """What lyrics a track has: 'synced', 'plain' or ''; its tag, an ID3 SYLT frame and the
     files beside it count."""
-    for ext in (".lrc",):
-        side = path.with_suffix(ext)
-        if side.is_file() and is_synced(side.read_text(encoding="utf-8", errors="replace")):
-            return "synced"
     media = MediaFile(str(path))
     tags = getattr(mutagen.File(str(path)), "tags", None)
-    if hasattr(tags, "getall") and tags.getall("SYLT"):  # type: ignore[union-attr]
-        return "synced"
-    text = media.lyrics or ""
-    if is_synced(text):
-        return "synced"
-    if text.strip() or path.with_suffix(".txt").is_file() or path.with_suffix(".lrc").is_file():
-        return "plain"
-    return ""
+    sylt = hasattr(tags, "getall") and bool(tags.getall("SYLT"))  # type: ignore[union-attr]
+    return lrc.held(path, media.lyrics, sylt)
 
 
 def _ask(session: Any, params: dict[str, Any], api: str = API) -> dict[str, Any] | None:
@@ -228,6 +213,24 @@ class Lyrics:
                 "SELECT folder, state FROM lyrics WHERE library_id = ?", (library,)
             ).fetchall()
         )
+
+    def looked(self, library: int) -> dict[str, dict[str, Any]]:
+        """Each album looked up, and how many of its tracks LRCLIB knows as instrumental: for
+        the Library's filters (decision 0053)."""
+        out = {}
+        for folder, state, result in self.conn.execute(
+            "SELECT folder, state, result FROM lyrics WHERE library_id = ?", (library,)
+        ):
+            tracks = json.loads(result)
+            out[folder] = {
+                "state": state,
+                "instrumental": sum(
+                    1
+                    for t in tracks.values()
+                    if isinstance(t, dict) and t.get("state") == "instrumental"
+                ),
+            }
+        return out
 
 
 def _token(found: dict[str, Any] | None) -> str:

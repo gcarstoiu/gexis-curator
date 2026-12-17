@@ -11,7 +11,7 @@ from typing import Any
 import mutagen.id3
 from mediafile import MediaFile
 
-from gexis_curator import lyrics
+from gexis_curator import lrc, lyrics
 from gexis_curator.applying import Album, _one, undo_records
 
 AUDIO = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
@@ -19,9 +19,9 @@ SYNCED = "[00:00.10] first line\n[00:00.50] second line"
 
 
 def test_synced_and_lines_only() -> None:
-    assert lyrics.is_synced(SYNCED)
-    assert not lyrics.is_synced("first line\n[00:01.00] second")
-    assert not lyrics.is_synced("")
+    assert lrc.is_synced(SYNCED)
+    assert not lrc.is_synced("first line\n[00:01.00] second")
+    assert not lrc.is_synced("")
     enhanced = "[ar: Someone]\n[00:01.00] <00:01.00> word <00:01.50> two\n\n[00:02.00] next"
     assert lyrics.lines_only(enhanced) == "[00:01.00] word two\n[00:02.00] next"
     assert lyrics.last_time("[00:01.00] a\n[01:02.50] b") == 62.5

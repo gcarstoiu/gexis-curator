@@ -35,14 +35,14 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
 
-from aiohttp import web
+from aiohttp import ClientError, ClientTimeout, web
 
 from . import fanart, theaudiodb
 from .body import read_json
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
 from .library import Libraries
-from .outside import USER_AGENT
+from .outside import CLIENT_KEY, USER_AGENT
 from .settings import Settings
 from .slots import SlotClient
 from .sources import used
@@ -580,6 +580,8 @@ class ArtistService:
     server: Callable[[], dict[str, Any] | None] = field(default=lambda: None)
     # The order of sources for each topic (sources.py).
     settings: Settings | None = None
+    # Discographies asked lately, by server and artist, with when (an artist's page).
+    discographies: dict[tuple[str, str], tuple[float, dict[str, Any]]] = field(default_factory=dict)
 
     def listed(self, library: dict[str, Any]) -> list[dict[str, Any]]:
         """Every album artist of the library: its folder, which files it has there now, and
@@ -867,8 +869,93 @@ async def artist_picture(request: web.Request) -> web.StreamResponse:
     )
 
 
+# An artist's page asks MusicBrainz at most this many pages of release groups, and keeps
+# what it got for an hour (decision 0053).
+PAGES, KEPT_FOR = 3, 3600.0
+
+
+async def discography(request: web.Request) -> web.Response:
+    """An artist's release groups in MusicBrainz, without bootlegs ("website-default", as
+    MusicBrainz's own pages show them): for its page in the Library."""
+    import time
+
+    service, library = _library(request)
+    mbid = request.query.get("mbid", "")
+    if library is None or not _UUID.match(mbid):
+        return web.json_response({"error": "not found"}, status=404)
+    base = _musicbrainz(service.server())
+    kept = service.discographies.get((base, mbid))
+    if kept and time.monotonic() - kept[0] < KEPT_FOR:
+        return web.json_response(kept[1])
+    groups: list[dict[str, Any]] = []
+    total = 0
+    try:
+        for page in range(PAGES):
+            async with request.app[CLIENT_KEY].get(
+                base + "release-group",
+                params={
+                    "artist": mbid,
+                    "release-group-status": "website-default",
+                    "limit": "100",
+                    "offset": str(100 * page),
+                    "fmt": "json",
+                },
+                timeout=ClientTimeout(total=30),
+            ) as response:
+                if response.status == 404:
+                    break
+                if response.status != 200:
+                    return web.json_response(
+                        {"error": f"MusicBrainz answered HTTP {response.status}"}, status=502
+                    )
+                found = await response.json()
+            total = int(found.get("release-group-count") or 0)
+            for group in found.get("release-groups") or []:
+                groups.append(
+                    {
+                        "id": group.get("id"),
+                        "title": group.get("title") or "",
+                        "year": (group.get("first-release-date") or "")[:4],
+                        "type": group.get("primary-type") or "",
+                        "secondary": group.get("secondary-types") or [],
+                    }
+                )
+            if len(groups) >= total:
+                break
+    except ClientError, TimeoutError, ValueError:
+        return web.json_response({"error": "MusicBrainz couldn't be reached"}, status=502)
+    answer = {"groups": groups, "total": total}
+    service.discographies[(base, mbid)] = (time.monotonic(), answer)
+    return web.json_response(answer)
+
+
+async def folder_picture(request: web.Request) -> web.StreamResponse:
+    """The picture already in an artist's folder (folder.jpg or artist.jpg), for the Artists
+    view: a folder of the library holding albums, read nowhere else."""
+    service, library = _library(request)
+    folder = request.query.get("folder", "").strip("/")
+    if library is None or not folder:
+        return web.json_response({"error": "not found"}, status=404)
+    albums = service.libraries.covers(library["id"])
+    if not any(f.startswith(folder + "/") for f in albums):
+        return web.json_response({"error": "not found"}, status=404)
+    root = Path(os.path.realpath(library["folder"]))
+    path = Path(os.path.realpath(root / folder))
+    if root not in path.parents:
+        return web.json_response({"error": "not found"}, status=404)
+    for name in PICTURES:
+        if (path / name).is_file():
+            return web.FileResponse(
+                path / name,
+                headers={"Content-Type": "image/jpeg", "Cache-Control": "private, max-age=300"},
+            )
+    return web.json_response({"error": "no picture"}, status=404)
+
+
 def add_routes(app: web.Application) -> None:
     app.router.add_get(r"/api/libraries/{id:\d+}/artists", list_artists)
+    app.router.add_get(r"/api/libraries/{id:\d+}/artists/discography", discography)
+    app.router.add_get(r"/api/libraries/{id:\d+}/artists/folder-picture", folder_picture)
     app.router.add_get(r"/api/libraries/{id:\d+}/artists/plan", artists_plan)
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/look-up", look_up_artists)
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/apply", apply_artists)

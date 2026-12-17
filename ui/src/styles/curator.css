@@ -591,9 +591,4 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .ai-bio { margin: 0; color: var(--ink-body); line-height: 1.5; }
 .ai-files { display: flex; flex-direction: column; gap: 4px; font: 13px var(--font-mono); color: var(--ink-body); }
 .ai-files span::before { content: "+ "; color: var(--accent-lms); }
-.ai-card { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 18px; align-items: start; margin: 4px 0 14px; }
-.ai-card .ai-big { max-width: 140px; border-radius: 50%; }
-.lb-ghead .ai-pic { width: 28px; height: 28px; }
-.lb-ghead button.ai-head { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
 @media (max-width: 999px) { .ai-cols { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 640px) { .ai-card { grid-template-columns: minmax(0, 1fr); } .ai-card .ai-big { max-width: 120px; } }

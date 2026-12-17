@@ -29,6 +29,7 @@ from .body import read_json
 from .checks import describe
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .plugins import PluginService
+from .scan import READ_VERSION
 
 AUDIO = frozenset(
     {
@@ -361,11 +362,30 @@ class Libraries:
             [(library, folder, listing.cover, now) for folder, listing in found.items()],
         )
         self.conn.execute("COMMIT")
+        stale = self.stale(library)
         return [
             folder
             for folder, listing in found.items()
-            if any(self.indexed(library, folder).get(n) != v for n, v in listing.files.items())
+            if folder in stale
+            or any(self.indexed(library, folder).get(n) != v for n, v in listing.files.items())
         ]
+
+    def stale(self, library: int, folder: str | None = None) -> set[str]:
+        """Folders with files read before the scan's READ_VERSION; or, for one folder, those
+        files' names: they are read once more."""
+        if folder is None:
+            rows = self.conn.execute(
+                "SELECT DISTINCT folder FROM files WHERE library_id = ? AND read_v < ?"
+                " AND error IS NULL",
+                (library, READ_VERSION),
+            )
+        else:
+            rows = self.conn.execute(
+                "SELECT name FROM files WHERE library_id = ? AND folder = ? AND read_v < ?"
+                " AND error IS NULL",
+                (library, folder, READ_VERSION),
+            )
+        return {str(r[0]) for r in rows}
 
     def keep(self, library: int, folder: str, files: list[dict[str, Any]]) -> None:
         self.conn.execute("BEGIN")
@@ -374,11 +394,13 @@ class Libraries:
         )
         self.conn.executemany(
             "INSERT INTO files (library_id, folder, name, size, mtime_ns, format, length, tags,"
-            " images, front, error, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " images, front, error, read_at, extra, read_v)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (library_id, folder, name) DO UPDATE SET size = excluded.size,"
             " mtime_ns = excluded.mtime_ns, format = excluded.format, length = excluded.length,"
             " tags = excluded.tags, images = excluded.images, front = excluded.front,"
-            " error = excluded.error, read_at = excluded.read_at",
+            " error = excluded.error, read_at = excluded.read_at, extra = excluded.extra,"
+            " read_v = excluded.read_v",
             [
                 (
                     library,
@@ -393,6 +415,8 @@ class Libraries:
                     int(bool(f.get("front"))),
                     f.get("error"),
                     _now(),
+                    json.dumps(f["extra"]) if f.get("extra") is not None else None,
+                    int(f.get("read_v") or 1),
                 )
                 for f in files
             ],
@@ -480,7 +504,7 @@ class Libraries:
                 ).fetchall()
             )
             rows = self.conn.execute(
-                "SELECT folder, name, format, length, tags, images, front, error FROM files"
+                "SELECT folder, name, format, length, tags, images, front, error, extra FROM files"
                 " WHERE library_id = ? ORDER BY folder, name",
                 (library,),
             )
@@ -492,12 +516,12 @@ class Libraries:
                 ).fetchall()
             )
             rows = self.conn.execute(
-                "SELECT folder, name, format, length, tags, images, front, error FROM files"
+                "SELECT folder, name, format, length, tags, images, front, error, extra FROM files"
                 " WHERE library_id = ? AND folder = ? ORDER BY name",
                 (library, only),
             )
         albums: dict[str, dict[str, Any]] = {}
-        for folder, name, fmt, length, tags, images, front, error in rows:
+        for folder, name, fmt, length, tags, images, front, error, extra in rows:
             album = albums.setdefault(
                 folder, {"folder": folder, "cover": covers.get(folder), "files": []}
             )
@@ -510,6 +534,7 @@ class Libraries:
                     "images": images,
                     "front": bool(front),
                     "error": error,
+                    "extra": json.loads(extra) if extra else None,
                 }
             )
         return list(albums.values())
@@ -547,8 +572,9 @@ class Libraries:
                 "SELECT folder, named FROM folders WHERE library_id = ?", (library,)
             )
         }
-        # Names kept before the Library page (Phase 12) lack what it shows: worked out again.
-        missing = [f for f, named in found.items() if named is None or "matched" not in named]
+        # Names kept before the Library's filters (decision 0053) lack what they read: worked
+        # out again.
+        missing = [f for f, named in found.items() if named is None or "quality" not in named]
         if missing:
             # Many at once (after a scan) are read in one pass of the index.
             albums = (
@@ -645,7 +671,12 @@ def scan_hooks(libraries: Libraries) -> Hooks:
         library, root = job["params"]["library"], Path(job["params"]["root"])
         listing = walk_one(root, folder)
         known = libraries.indexed(library, folder)
-        return {"read": [name for name, seen in listing.items() if known.get(name) != seen]}
+        stale = libraries.stale(library, folder)
+        return {
+            "read": [
+                name for name, seen in listing.items() if known.get(name) != seen or name in stale
+            ]
+        }
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
         if outcome != "done":
