@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sound analysis: tempo, key, moods and styles</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* Sound analysis (Phase 16, decisions 0045 and 0046). Mock data only. */
+.sa-page { padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 24px; max-width: 1240px; }
+.sa-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.sa-sheet { padding: 24px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 14px; }
+.sa-sheet p { margin: 0; }
+.sa-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 0; font-size: 14px; color: var(--ink-body); }
+.sa-facts dt { color: var(--ink-quiet); }
+.sa-facts dd { margin: 0; }
+.sa-row { display: grid; grid-template-columns: 1.2fr 0.6fr 0.5fr 1.4fr 1.6fr; gap: 10px; align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--ink-body); }
+.sa-row.is-head { font: 600 11px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); }
+.sa-new { color: var(--accent-lms); }
+.sa-doubt { color: var(--ink-quiet); font-style: italic; }
+.sa-chip { display: inline-flex; padding: 1px 8px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); font-size: 12px; margin: 0 4px 4px 0; }
+@media (max-width: 999px) { .sa-cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .sa-page { padding: 18px 16px 32px; }
+  .sa-row { grid-template-columns: 1fr 1fr; }
+  .sa-row.is-head { display: none; }
+}
+</style>
+</helmet>
+<div class="cq-app">
+  <div class="cq-mockbar" aria-label="Mock-up">
+    <span class="cq-mockbar__label">Mock-up · Phase 16</span>
+    <span class="cq-hint">Tempo, key, moods and styles from the sound, with Essentia. Figures from the measurement on the test sample, 17 December 2026 (one core of an i5-11600K); made-up albums.</span>
+  </div>
+  <div class="sa-page">
+    <section class="cq-stack" style="gap: 12px;" aria-label="Settings">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Settings · a new tab, Sound</x-import>
+      <div class="cq-card" style="gap: 8px;">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Sound analysis" accent="var(--group-enrich)"></x-import>
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="When it runs" value="{{ when.value }}" note="{{ when.note }}" marks="N" on-tap="{{ when.next }}"></x-import>
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Albums at the same time" value="{{ at.value }}" note="{{ at.note }}" marks="N" on-tap="{{ at.next }}"></x-import>
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Priority" value="{{ pri.value }}" note="{{ pri.note }}" marks="N" on-tap="{{ pri.next }}"></x-import>
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Written when the analysis is" value="{{ sure.value }}" note="{{ sure.note }}" marks="N" on-tap="{{ sure.next }}"></x-import>
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="Mood and style models" value="{{ models.value }}" note="{{ models.note }}" marks="N" on-tap="{{ models.open }}"></x-import>
+      </div>
+      <p class="cq-hint" style="margin: 0;">Tap a row to try its choices (mock-up). A first analysis of 100,000 tracks takes about {{ days }} with these settings, on a processor like R2D2’s.</p>
+    </section>
+
+    <div class="sa-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="When it runs">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">The sheets for When it runs and Albums at the same time</x-import>
+        <div class="sa-sheet" role="dialog" aria-label="When it runs">
+          <h2 class="cq-h2">When it runs</h2>
+          <div class="cq-stack" role="radiogroup" style="gap: 8px;">
+            <button type="button" role="radio" aria-checked="true" class="cq-choice is-on"><span class="cq-radio" aria-hidden="true"></span><span class="cq-stack" style="gap: 2px;"><strong>Any time</strong><span class="cq-hint">As soon as you start an analysis, until it is done.</span></span></button>
+            <button type="button" role="radio" aria-checked="false" class="cq-choice"><span class="cq-radio" aria-hidden="true"></span><span class="cq-stack" style="gap: 6px;"><strong>Between</strong><span class="cq-row" style="gap: 8px;"><input class="cq-input" value="01:00" style="width: 6em;" aria-label="From"> and <input class="cq-input" value="07:00" style="width: 6em;" aria-label="Until"></span><span class="cq-hint">Every day; it stops at the end and carries on the next time.</span></span></button>
+            <button type="button" role="radio" aria-checked="false" class="cq-choice"><span class="cq-radio" aria-hidden="true"></span><span class="cq-stack" style="gap: 2px;"><strong>Paused</strong><span class="cq-hint">Nothing is analysed until you choose again.</span></span></button>
+          </div>
+        </div>
+        <div class="sa-sheet" role="dialog" aria-label="Albums at the same time">
+          <h2 class="cq-h2">Albums at the same time</h2>
+          <p class="cq-sub">Each album is analysed on one processor core, so more albums at once finish sooner and use more of the server. This server: 12 cores, 31 GB of memory (mock).</p>
+          <div class="cq-row" style="gap: 8px;"><button type="button" class="cq-btn cq-btn--quiet" aria-label="Fewer">−</button><input class="cq-input" value="1" style="width: 5em; text-align: center;" aria-label="Albums"><button type="button" class="cq-btn cq-btn--quiet" aria-label="More">+</button><span class="cq-hint">up to 12</span></div>
+          <p class="cq-hint">Each needs up to 2.4 GB of memory on very long tracks. With 12 at once and Priority set to Normal, the server gives the analysis all it has.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Save</button></div>
+        </div>
+      </section>
+      <section class="cq-stack" style="gap: 12px;" aria-label="The models">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">The models’ sheet</x-import>
+        <div class="sa-sheet" role="dialog" aria-label="Mood and style models">
+          <h2 class="cq-h2">Mood and style models</h2>
+          <p class="cq-sub">Moods and about 400 styles come from the Music Technology Group’s models. They aren’t part of the curator: you download them once, from essentia.upf.edu.</p>
+          <dl class="sa-facts">
+            <dt>Licence</dt><dd>CC BY-NC-ND 4.0: free for non-commercial use, unchanged</dd>
+            <dt>Size</dt><dd>25.2 MB, 22 files</dd>
+            <dt>From</dt><dd>essentia.upf.edu, checked against their checksums</dd>
+          </dl>
+          <p class="cq-hint">Tempo and key work without them.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ models.get }}">{{ models.action }}</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+
+      <section class="cq-stack" style="gap: 12px;" aria-label="Analyse">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">From Home’s to-do: 312 albums not analysed · Analyse</x-import>
+        <div class="sa-sheet" role="dialog" aria-label="Analyse the sound">
+          <h2 class="cq-h2">Analyse 312 albums?</h2>
+          <p class="cq-sub">Each track’s tempo and key, and with the models its moods and styles, worked out from the sound on this server. Nothing is sent anywhere.</p>
+          <p class="cq-sub">Nothing is written: what is found waits in the preview. Styles are added to the genres; a tempo or key the analysis isn’t sure of is shown, not written.</p>
+          <p class="cq-hint">About {{ eta }} with your settings ({{ when.value }}, {{ at.value }} at once). It pauses and carries on by itself, and after a restart.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Analyse</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="cq-stack" style="gap: 12px;" aria-label="In the preview">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Preview · an album · its Sound tab</x-import>
+      <div class="cq-card" style="gap: 8px;">
+        <div class="sa-row is-head"><span>Track</span><span>Tempo</span><span>Key</span><span>Moods</span><span>Styles, added to the genres</span></div>
+        <sc-for list="{{ rows }}" as="r" hint-placeholder-count="4">
+          <div class="sa-row">
+            <span>{{ r.title }}</span>
+            <span class="{{ r.bpmCls }}">{{ r.bpm }}</span>
+            <span class="{{ r.keyCls }}">{{ r.key }}</span>
+            <span>{{ r.moods }}</span>
+            <span class="sa-new">{{ r.styles }}</span>
+          </div>
+        </sc-for>
+        <p class="cq-hint" style="margin: 0;">In grey: values below Written when the analysis is, shown but not written. A tempo or key already in a file is kept. Moods go into the MOOD tag (TXXX:MOOD in ID3v2.3 MP3s); styles join the genres; the key is written as “Am”.</p>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1700}}'>
+// Mock data only. Days at 205 CPU hours for 100,000 tracks (the measurement), one core each.
+const WHEN = [
+  ['any', 'Any time', 'As soon as you start an analysis, until it is done.', 24],
+  ['night', 'Between 01:00 and 07:00', 'Only in those hours, every day; the hours are yours to set. A first analysis takes four times longer.', 6],
+  ['paused', 'Paused', 'Nothing is analysed until you choose a time again.', 0]
+];
+const AT = [[1, 'One processor core, and up to 2.4 GB of memory.'], [2, 'Two cores, and up to 4.8 GB.'], [12, 'Every core of this server (mock: 12), and up to 29 GB.']];
+const SURE = [['Sure', 'Only values the analysis is confident about are written; the others wait in the preview, in grey.'], ['Fairly sure', 'More values are written, and more of them may be wrong.'], ['Every value', 'Everything found is written, including values that are likely to be wrong.']];
+const PRI = [['Lowest', 'Every other program on the server comes first, so playing and transcoding aren’t slowed.'], ['Normal', 'As important as everything else: faster, and the server is busier while it runs.']];
+const ROWS = [
+  ['01 Lantern Song', '96', '', 'Am', '', 'relaxed, acoustic', 'Folk, Indie Folk'],
+  ['02 Harbour Light', '122', '', 'C', '', 'happy, party', 'Indie Pop'],
+  ['03 Night Swim', '78?', 'sa-doubt', 'F#m?', 'sa-doubt', 'sad, instrumental', 'Ambient, Downtempo'],
+  ['04 Tide', '140', '', 'D', '', 'electronic, danceable', 'Techno']
+];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { when: 0, at: 0, pri: 0, sure: 0, models: false }; }
+  renderVals() {
+    const st = this.state;
+    const [, wv, wn, hours] = WHEN[st.when];
+    const [n, an] = AT[st.at];
+    const days = hours ? Math.round((205 / n / hours) * 10) / 10 : null;
+    const said = days === null ? 'nothing while paused' : days >= 1.5 ? Math.round(days) + ' days' : Math.round(days * 24) + ' hours';
+    const eta = days === null ? 'nothing while paused' : Math.max(1, Math.round((312 * 10 * 9.1) / 3600 / n / (hours / 24))) + ' hours';
+    return {
+      when: { value: wv, note: wn, next: () => this.setState({ when: (st.when + 1) % WHEN.length }) },
+      at: { value: String(n), note: an, next: () => this.setState({ at: (st.at + 1) % AT.length }) },
+      sure: { value: SURE[st.sure][0], note: SURE[st.sure][1], next: () => this.setState({ sure: (st.sure + 1) % SURE.length }) },
+      pri: { value: PRI[st.pri][0], note: PRI[st.pri][1], next: () => this.setState({ pri: (st.pri + 1) % PRI.length }) },
+      models: {
+        value: st.models ? 'Downloaded · 25.2 MB' : 'Not downloaded',
+        note: st.models ? 'Moods and styles are analysed too. CC BY-NC-ND 4.0, from essentia.upf.edu.' : 'Needed for moods and styles; tempo and key work without them.',
+        open: () => {}, get: () => this.setState({ models: !st.models }), action: st.models ? 'Remove them' : 'Download them, 25.2 MB'
+      },
+      days: said, eta,
+      rows: ROWS.map(([title, bpm, bpmCls, key, keyCls, moods, styles]) => ({ title, bpm, bpmCls, key, keyCls, moods, styles }))
+    };
+  }
+}
+</script>
+</body>
+</html>

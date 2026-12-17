@@ -13,6 +13,7 @@
   import { loadAlbums } from '../lib/albums.svelte.js';
   import EditSheet from './shared/EditSheet.svelte';
   import ArtistsPart from './preview/ArtistsPart.svelte';
+  import { albumSound } from '../lib/sound.svelte.js';
 
   // The albums matching chose, or the user picked, with every change they propose (Phase 5).
   // Nothing is written until applied (Phase 6): an apply job in the library's queue, each
@@ -53,8 +54,10 @@
         agree: p.chosen?.acoustid.agree ?? 0,
         known: p.chosen?.acoustid.files ?? 0,
         picked: p.state === 'picked',
-        // Edited by hand (Phase 12): on a match, or on its own with no release.
+        // Edited by hand (Phase 12): on a match, or on its own with no release; or by the
+        // sound analysis (Phase 16).
         edited: p.state === 'edited',
+        sound: !!p.sound,
         folder: p.folder,
         release: !!p.release,
       })),
@@ -76,17 +79,29 @@
     const a = curA;
     if (a && view === 'album') untrack(() => loadDetail(a.id));
   });
+  // The open album's sound analysis, if it has one (Phase 16): its Sound tab.
+  let soundOf = $state(/** @type {any} */ (null));
+  $effect(() => {
+    const a = curA;
+    const library = current();
+    soundOf = null;
+    if (a && library && view === 'album') untrack(() => albumSound(library.id, a.folder).then((found) => a === curA && (soundOf = found)));
+  });
   const detail = $derived(curA ? match.details[curA.id] : null);
   const curOn = $derived(curA ? !off.includes(curA.id) : false);
   const isList = $derived(view === 'list' || left.length === 0);
 
-  /** @param {{ known: number, agree: number, edited?: boolean, release?: boolean }} a */
-  const prints = (a) => (a.edited && !a.release ? 'edited by you' : a.known ? `${a.agree} of ${a.known} files` : 'not compared');
+  /** @param {{ known: number, agree: number, edited?: boolean, release?: boolean, sound?: boolean }} a */
+  const prints = (a) => (a.edited && !a.release ? (a.sound ? 'from the sound' : 'edited by you') : a.known ? `${a.agree} of ${a.known} files` : 'not compared');
   /** @param {{ dist: number, edited?: boolean, release?: boolean }} a */
   const dist = (a) => (a.edited && !a.release ? '—' : d3(a.dist));
-  /** @param {{ dist: number, known: number, agree: number, picked: boolean, edited: boolean, release: boolean }} a */
+  /** @param {{ dist: number, known: number, agree: number, picked: boolean, edited: boolean, release: boolean, sound: boolean }} a */
   const how = (a) =>
-    a.edited
+    a.edited && a.sound
+      ? a.release
+        ? `Sound analysis, on a match · distance ${d3(a.dist)} · fingerprints ${prints(a)}`
+        : 'From the sound analysis · no release'
+      : a.edited
       ? a.release
         ? `Edited by you, on a match · distance ${d3(a.dist)} · fingerprints ${prints(a)}`
         : 'Edited by you · no release'
@@ -275,7 +290,7 @@
               <span class="cq-prow__main">
                 <span class="cq-qrow__title">{a.title}</span>
                 <span class="cq-qrow__meta">{a.artist}</span>
-                <span class="cq-prow__sub">{a.edited && !a.release ? `${a.files} files · edited by you` : a.files + ' files · distance ' + d3(a.dist) + ' · fingerprints ' + prints(a)}</span>
+                <span class="cq-prow__sub">{a.edited && !a.release ? `${a.files} files · ${prints(a)}` : a.files + ' files · distance ' + d3(a.dist) + ' · fingerprints ' + prints(a)}</span>
               </span>
               <span class="cq-prow__fact cq-mono">{a.files}</span>
               <span class="cq-prow__fact cq-mono">{dist(a)}</span>
@@ -305,7 +320,7 @@
             >{dr?.moves === 'aside' ? 'Set aside by you' : dr?.moves === 'together' ? `Put together by you, into /${dr.into}/` : how(curA)}</span
           >
           <h1 class="cq-h1" style="overflow-wrap: anywhere;">{curA.title}</h1>
-          <p class="cq-sub" style="margin: 0;">{curA.artist}{dr ? ' · ' + dr.release : ''}</p>
+          <p class="cq-sub" style="margin: 0;">{curA.artist}{dr?.release ? ' · ' + dr.release : ''}</p>
         </div>
         <button
           type="button"
@@ -319,7 +334,7 @@
       {#if dr}
         <div class="cq-stack">
           <div class="cq-seg" role="tablist" aria-label="Changes" style="align-self: flex-start;">
-            {#each [['tags', 'Tags'], ['art', 'Artwork'], ['files', 'File names']] as [id, label] (id)}
+            {#each [['tags', 'Tags'], ['art', 'Artwork'], ['files', 'File names'], ...(soundOf ? [['sound', 'Sound']] : [])] as [id, label] (id)}
               <button type="button" role="tab" aria-selected={tab === id} class={tab === id ? 'is-on' : ''} onclick={() => (tab = id)}>{label}</button>
             {/each}
           </div>
@@ -362,6 +377,34 @@
                 <p class="cq-hint">{dr.artAfter}</p>
               </div>
             </div>
+          {/if}
+
+          {#if tab === 'sound' && soundOf}
+            <!-- The album's analysis (SoundAnalysis.dc.html, canvas version 121): values in grey
+                 are below Written when the analysis is, shown but not written. -->
+            <div class="cq-card pv-sound" role="table" aria-label="Sound">
+              <div class="pv-srow is-head" role="row"><span role="columnheader">Track</span><span role="columnheader">Tempo</span><span role="columnheader">Key</span><span role="columnheader">Moods</span></div>
+              {#each soundOf.tracks as t (t.file)}
+                <div class="pv-srow" role="row">
+                  <span class="pv-sfile" role="cell">{t.file}</span>
+                  {#if t.skipped}
+                    <span class="cq-quiet pv-swide" role="cell">{t.skipped === 'long' ? 'Longer than 40 minutes: not analysed' : 'Couldn’t be analysed'}</span>
+                  {:else}
+                    <span role="cell" class={t.bpm_sure ? '' : 'pv-doubt'}>{t.bpm}<span class="pv-sunit">{'\u00a0BPM'}</span></span>
+                    <span role="cell" class={t.key_sure ? '' : 'pv-doubt'}>{t.key}</span>
+                    <span role="cell">{#each t.moods as m, i (m.name)}<span class={m.sure ? '' : 'pv-doubt'}>{m.name}</span>{i < t.moods.length - 1 ? ', ' : ''}{/each}{#if !t.moods.length}<span class="cq-quiet">{soundOf.models ? 'no mood' : 'moods need the models'}</span>{/if}</span>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+            <p class="cq-hint" style="margin: 0;">
+              {#if soundOf.models}
+                Styles, added to the genres: {#each soundOf.styles as st, i (st.name)}<span class={st.sure ? 'cq-new' : 'pv-doubt'}>{st.name}</span>{i < soundOf.styles.length - 1 ? ', ' : ''}{/each}{#if !soundOf.styles.length}none found{/if}.
+              {:else}
+                Moods and styles need the mood and style models, in Settings → Sound.
+              {/if}
+              In grey: values below Written when the analysis is, shown but not written. A tempo or key already in a file is kept.
+            </p>
           {/if}
 
           {#if tab === 'files'}
@@ -420,3 +463,21 @@
 {#if editing}
   <EditSheet folder={editing} close={() => ((editing = null), curA && loadDetail(curA.id))} />
 {/if}
+
+<style>
+  .pv-doubt { color: var(--ink-quiet); font-style: italic; }
+  /* The Sound tab (SoundAnalysis.dc.html): four columns, stacked on a phone. */
+  .pv-sound { gap: 0; padding: 4px 16px; }
+  .pv-srow { display: grid; grid-template-columns: minmax(0, 2.2fr) 0.7fr 0.5fr minmax(0, 2fr); gap: 10px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--ink-body); }
+  .pv-srow:last-child { border-bottom: 0; }
+  .pv-srow.is-head { font: 600 11px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); }
+  .pv-sfile { overflow-wrap: anywhere; }
+  .pv-swide { grid-column: 2 / -1; }
+  .pv-sunit { display: none; }
+  @media (max-width: 640px) {
+    .pv-srow { grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 12px; }
+    .pv-srow.is-head { display: none; }
+    .pv-sfile, .pv-swide { grid-column: 1 / -1; }
+    .pv-sunit { display: inline; }
+  }
+</style>

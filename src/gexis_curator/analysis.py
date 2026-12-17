@@ -259,6 +259,8 @@ def _track(path: Path, tools: Mapping[str, Any]) -> tuple[dict[str, Any], Any]:
         return found, None
     low = es.Resample(inputSampleRate=44100, outputSampleRate=16000, quality=4)(audio)
     embeddings = tools["effnet"](low)
+    if len(embeddings) == 0:
+        return found, None  # shorter than one of the model's patches
     found["moods"] = {
         head: round(float(model(embeddings).mean(axis=0)[index]), 3)
         for head, (model, index) in tools["heads"].items()

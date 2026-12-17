@@ -17,15 +17,33 @@
   import ClearUndoSheet from './settings/ClearUndoSheet.svelte';
   import ThresholdSheet from './settings/ThresholdSheet.svelte';
   import SureSheet from './settings/SureSheet.svelte';
+  import SoundSheet from './settings/SoundSheet.svelte';
+  import { sound, loadSound } from '../lib/sound.svelte.js';
   import { settings as matching, loadSettings, distance, DEFAULT_THRESHOLD } from '../lib/matching.svelte.js';
   import { undo, loadUndo, size } from '../lib/applying.svelte.js';
-  import { TABS, SURE, TOPICS, SOURCE_NAMES } from './settings/mock.js';
+  import { TABS, SURE, TOPICS, SOURCE_NAMES, WHEN, PRIORITY, LEVELS } from './settings/mock.js';
 
   let tab = $state('libraries');
   let clearSheet = $state(false);
   $effect(() => {
     if (tab === 'undo') loadUndo();
+    if (tab === 'sound') loadSound();
   });
+  // The sound analysis (Phase 16; SoundAnalysis.dc.html, canvas version 121).
+  let soundSheet = $state(/** @type {'' | 'when' | 'at' | 'priority' | 'sure' | 'models'} */ (''));
+  const pick = (/** @type {string[][]} */ list, /** @type {string} */ id) => list.find(([x]) => x === id) ?? list[0];
+  const whenRow = $derived(
+    sound.settings.when === 'between'
+      ? [`Between ${sound.settings.from} and ${sound.settings.until}`, 'Only in those hours, every day.']
+      : [pick(WHEN, sound.settings.when)[1], pick(WHEN, sound.settings.when)[2]],
+  );
+  const modelsRow = $derived(
+    sound.models === 'ready'
+      ? ['Downloaded · 25.2 MB', 'Moods and styles are analysed too. CC BY-NC-ND 4.0, from essentia.upf.edu.']
+      : sound.models === 'downloading'
+        ? ['Downloading…', 'Moods and styles are analysed once they are here.']
+        : ['Not downloaded', 'Needed for moods and styles; tempo and key work without them.'],
+  );
   let version = $state('');
   /** @type {import('../lib/acoustid.svelte.js').Shown} */
   let acoustid = $state({ set: false, end: null });
@@ -128,6 +146,27 @@
         <SettingRow type="number" label="Gap between MusicBrainz requests" value="2 s" note="Never below 1 s, MusicBrainz’s limit. Leaves room for other tools on the same connection." marks="R" />
       {/if}
     </div>
+  {/if}
+
+  {#if tab === 'sound'}
+    <div class="cq-card" style="gap: 8px;">
+      <SettingRow type="group" label="Sound analysis" accent="var(--group-enrich)" />
+      <SettingRow type="choice" label="When it runs" value={sound.loaded ? whenRow[0] : ''} note={whenRow[1]} marks="N" onTap={() => (soundSheet = 'when')} />
+      <SettingRow
+        type="choice"
+        label="Albums at the same time"
+        value={sound.loaded ? String(sound.settings.at) : ''}
+        note={sound.settings.at === 1 ? 'One processor core, and up to 2.4 GB of memory.' : `${sound.settings.at} cores, and up to ${(2.4 * sound.settings.at).toFixed(1)} GB of memory.`}
+        marks="N"
+        onTap={() => (soundSheet = 'at')}
+      />
+      <SettingRow type="choice" label="Priority" value={sound.loaded ? pick(PRIORITY, sound.settings.priority)[1] : ''} note={pick(PRIORITY, sound.settings.priority)[2]} marks="N" onTap={() => (soundSheet = 'priority')} />
+      <SettingRow type="choice" label="Written when the analysis is" value={sound.loaded ? pick(LEVELS, sound.settings.sure)[1] : ''} note={pick(LEVELS, sound.settings.sure)[2]} marks="N" onTap={() => (soundSheet = 'sure')} />
+      <SettingRow type="text" label="Mood and style models" value={sound.loaded ? modelsRow[0] : ''} note={modelsRow[1]} marks="N" onTap={() => (soundSheet = 'models')} />
+    </div>
+  {/if}
+  {#if soundSheet}
+    <SoundSheet what={soundSheet} close={() => (soundSheet = '')} />
   {/if}
 
   {#if tab === 'keys'}

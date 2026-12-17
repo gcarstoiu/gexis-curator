@@ -140,6 +140,24 @@ Each picture and text comes from the first source in **Settings → Services and
 
 A file already there is never replaced. On the Library page's **By artist** view, an artist's name opens its picture, facts, biography and credits, and **Put back** removes what the curator wrote, each file only while it is unchanged. Gexis Player shows its own picture sources first, so a picture written here shows there only for artists they lack.
 
+## Tempo, key, moods and styles
+
+Home's to-do list says how many albums haven't been analysed; **Analyse** works out each track's tempo and key from its sound, on your own server, after a sheet saying how many albums, roughly how long at your settings, and that nothing is written yet. Nothing is sent anywhere. Moods (happy, sad, relaxed, aggressive, party, danceable, acoustic, electronic, instrumental) and about 400 styles need the mood and style models, which you download once in **Settings → Sound** (see [Services and keys](services.md)).
+
+What is found waits in the **preview**, as an album's edit does, with a **Sound** tab listing each track's values:
+- a tempo or key is written only to a file that has none, in standard notation for the key ("Am");
+- moods are added to the file's moods, and up to three styles to its genres; nothing already there is removed;
+- a value the analysis isn't sure enough of is shown in grey and not written. **Settings → Sound → Written when the analysis is** sets how sure: Sure, Fairly sure or Every value.
+
+In ID3v2.3 MP3s, which have no mood frame, moods go in a user text frame named MOOD. A track longer than 40 minutes isn't analysed.
+
+The analysis is slow: measured on a six-core desktop processor, about 9 seconds of processor time per track with the models, 4 without. **Settings → Sound** sets:
+- **When it runs:** any time, between two times you choose each day, or paused;
+- **Albums at the same time:** each album uses one processor core and, on very long tracks, up to 2.4 GB of memory;
+- **Priority:** lowest, so playing and transcoding on the same server come first, or normal.
+
+It runs beside matching and writing, which don't wait for it, and carries on after a restart. The **Jobs** page shows it with Pause and Cancel, and says when its hours hold it.
+
 ## Put back
 
 On **Jobs**, each apply job has a report: the albums written, those not applied and why, and the covers saved.

@@ -14,6 +14,8 @@
   import MatchSheet from './shared/MatchSheet.svelte';
   import CheckSheet from './shared/CheckSheet.svelte';
   import ArtistsSheet from './shared/ArtistsSheet.svelte';
+  import AnalyseSheet from './shared/AnalyseSheet.svelte';
+  import { sound, loadSound, loadLibrarySound } from '../lib/sound.svelte.js';
   import { artists, loadArtists } from '../lib/artists.svelte.js';
   import Report from './home/Report.svelte';
   import { count, since, change } from './home/home.js';
@@ -21,7 +23,7 @@
   /** @type {{ report?: boolean }} */
   let { report: atReport = false } = $props();
 
-  let sheet = $state(/** @type {'' | 'match' | 'check' | 'artists'} */ (''));
+  let sheet = $state(/** @type {'' | 'match' | 'check' | 'artists' | 'analyse'} */ (''));
   /** Which checks of the report are open. @type {Record<string, boolean>} */
   let open = $state({});
 
@@ -52,6 +54,8 @@
     ]);
     if (planned.status === 200) plan = planned.data;
     loadArtists();
+    loadSound();
+    loadLibrarySound();
     /** @type {{ title: string, meta: string, page: 'settings' | 'plugins', action: string }[]} */
     const items = [];
     if (keys.status === 200 && !keys.data.acoustid?.set) {
@@ -161,6 +165,9 @@
     if (found) items.push({ n: found, title: found === 1 ? 'artist’s picture and biography ready to write' : 'artists’ pictures and biographies ready to write', meta: 'Found and waiting in the preview, with their credits. Nothing is written until you apply.', action: 'Open the preview', primary: false, go: () => go('preview') });
     const missing = artists.plan?.artists ?? 0;
     if (missing) items.push({ n: missing, title: missing === 1 ? 'album artist without a picture or biography' : 'album artists without a picture or biography', meta: 'Looked up from your sources, in order, then waiting in the preview.', action: 'Find them', primary: false, go: () => (sheet = 'artists') });
+    // The sound analysis (Phase 16): albums whose tempo, key, moods and styles aren't worked out.
+    const unanalysed = sound.job ? 0 : (sound.albums ?? 0);
+    if (unanalysed) items.push({ n: unanalysed, title: unanalysed === 1 ? 'album not analysed' : 'albums not analysed', meta: 'Tempo, key, moods and styles from the sound, waiting in the preview before anything is written.', action: 'Analyse', primary: false, go: () => (sheet = 'analyse') });
     const broken = sections.unreadable?.findings ?? [];
     if (broken.length) items.push({ n: broken.length, title: broken.length === 1 ? 'file that can’t be read' : 'files that can’t be read', meta: 'Set it aside, or leave it as it is.', action: 'Show', primary: false, go: () => show('unreadable') });
     return items;
@@ -313,4 +320,6 @@
   <CheckSheet go={checkNow} close={() => (sheet = '')} />
 {:else if sheet === 'artists'}
   <ArtistsSheet close={() => (sheet = '')} />
+{:else if sheet === 'analyse'}
+  <AnalyseSheet close={() => (sheet = '')} />
 {/if}
