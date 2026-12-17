@@ -18,7 +18,8 @@
   import { lib, current, latestCheck, checkLibrary, when } from '../lib/library.svelte.js';
   import { match, region } from '../lib/matching.svelte.js';
   import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, status } from '../lib/albums.svelte.js';
-  import { releaseFacts } from '../lib/tags.js';
+  import { releaseFacts, LABELS, audioLine, loudnessLine, showDate } from '../lib/tags.js';
+  import { shownLyrics } from '../lib/lyrics.svelte.js';
   import FilterBar from './library/FilterBar.svelte';
   import ArtistGrid from './library/ArtistGrid.svelte';
   import ArtistPage from './library/ArtistPage.svelte';
@@ -53,7 +54,7 @@
   // Look-ups for chosen albums (rc.6 findings): the folders the sheet is for.
   let lookingUp = $state(/** @type {{ folders: string[], artist?: string } | null} */ (null));
   let asking = $state(false);
-  /** @type {{ folder: string, browse: boolean } | null} */
+  /** @type {{ folder: string, browse: boolean, track?: string } | null} */
   let editing = $state(null);
   /** @type {string[] | null} */
   let together = $state(null);
@@ -212,15 +213,18 @@
   // The album open.
   const album = $derived(sel === null ? null : (albums.list.find((a) => a.folder === sel) ?? null));
   // Its release, read from the files when it opens (Phase 14, decision 0042).
-  let release = $state(/** @type {{ folder: string, facts: string[][], release: string } | null} */ (null));
+  let release = $state(/** @type {{ folder: string, facts: string[][], release: string, files: any[] } | null} */ (null));
+  // The track opened in the album's panel: every tag and its lyrics (decision 0056).
+  let openTrack = $state(/** @type {string | null} */ (null));
   $effect(() => {
     const a = album;
     void a?.state;
     if (!a) return;
     untrack(() => {
+      if (release?.folder !== a.folder) openTrack = null;
       loadAlbum(a.folder);
       loadTags(a.folder).then((files) => {
-        if (files && sel === a.folder) release = { folder: a.folder, ...releaseFacts(files, region) };
+        if (files && sel === a.folder) release = { folder: a.folder, files, ...releaseFacts(files, region) };
       });
     });
   });
@@ -230,14 +234,84 @@
   const minutes = (s) => (s ? `${Math.max(1, Math.round(s / 60))} min` : '');
   /** @param {number | null} s */
   const mmss = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '');
+  // Each track with its tempo, key, moods and lyrics, from its tags as read now (George's rc.9
+  // findings, decision 0056); the index's until they are read.
+  const read = $derived(release && album && release.folder === album.folder ? Object.fromEntries(release.files.map((f) => [f.name, f])) : {});
+  /** @param {any} v */
+  const list = (v) => (Array.isArray(v) ? v : v ? String(v).split(/;\s*/) : []).filter(Boolean);
   const tracks = $derived(
-    (detail?.files ?? []).map((f) => ({
-      num: f.tags.track ? String(f.tags.track) : '·',
-      title: f.error ? `${f.name}: can’t be read` : (f.tags.title || f.name),
-      bad: !!f.error,
-      len: mmss(f.length),
-    })),
+    (detail?.files ?? []).map((f) => {
+      const t = read[f.name]?.tags ?? null;
+      return {
+        name: f.name,
+        num: f.tags.track ? String(f.tags.track) : '·',
+        title: f.error ? `${f.name}: can’t be read` : (t?.title || f.tags.title || f.name),
+        bad: !!f.error,
+        len: mmss(f.length),
+        bpm: t?.bpm ? String(t.bpm) : '',
+        key: t?.initial_key ?? '',
+        moods: list(t?.mood),
+        lyrics: /** @type {string} */ (read[f.name]?.lyrics ?? ''),
+        file: read[f.name] ?? null,
+      };
+    }),
   );
+  const soundLine = $derived.by(() => {
+    const files = Object.values(read).filter((f) => f.audio);
+    if (!files.length) return { audio: '', more: '' };
+    const one = (/** @type {(f: any) => any} */ get) => {
+      const v = [...new Set(files.map(get).filter(Boolean))];
+      return v.length === 1 ? v[0] : '';
+    };
+    const depth = one((f) => f.audio.bitdepth);
+    const rate = one((f) => f.audio.samplerate);
+    const kbps = Math.round(files.reduce((n, f) => n + (f.audio.bitrate ?? 0), 0) / files.length / 1000);
+    const audio = [[...new Set(files.map((f) => f.audio.format))].join(', '), [depth ? `${depth}-bit` : '', rate ? `${rate / 1000} kHz` : ''].filter(Boolean).join(' / '), kbps ? `about ${kbps.toLocaleString('en-GB')} kbps` : ''].filter(Boolean).join(' · ');
+    const bpms = tracks.map((t) => Number(t.bpm)).filter(Boolean);
+    const moods = [...new Set(tracks.flatMap((t) => t.moods))];
+    const synced = tracks.filter((t) => t.lyrics === 'synced').length;
+    const plain = tracks.filter((t) => t.lyrics === 'plain').length;
+    const more = [
+      bpms.length ? (Math.min(...bpms) === Math.max(...bpms) ? `Tempo ${bpms[0]} BPM` : `Tempo ${Math.min(...bpms)} to ${Math.max(...bpms)} BPM`) : 'No tempo',
+      moods.length ? `moods: ${moods.slice(0, 4).join(', ').toLowerCase()}` : 'no moods',
+      synced + plain ? `lyrics on ${synced + plain} of ${tracks.length}${synced ? ` (${synced} synced)` : ''}` : 'no lyrics',
+    ].join(' · ');
+    return { audio, more };
+  });
+  const NAMED = /** @type {Record<string, string>} */ ({
+    comp: 'Part of a compilation',
+    artists: 'Artists',
+    albumartists: 'Album artists',
+    mb_trackid: 'MusicBrainz recording',
+    mb_releasetrackid: 'MusicBrainz track',
+    mb_albumid: 'MusicBrainz release',
+    mb_releasegroupid: 'Release group',
+    mb_artistid: 'MusicBrainz artist',
+    mb_artistids: 'MusicBrainz artists',
+    mb_albumartistid: 'MusicBrainz album artist',
+    mb_albumartistids: 'MusicBrainz album artists',
+    acoustid_id: 'AcoustID',
+  });
+  // Shown together: the dates as one, the loudness values on their own line.
+  const TOGETHER = ['month', 'day', 'original_month', 'original_day', 'rg_track_gain', 'rg_track_peak', 'rg_album_gain', 'rg_album_peak', 'r128_track_gain', 'r128_album_gain'];
+  /** Every tag a track has, labelled, for its opened row. @param {any} file */
+  function everyTag(file) {
+    const t = file?.tags ?? {};
+    const shown = Object.entries(t)
+      .filter(([k, v]) => k !== 'lyrics' && !TOGETHER.includes(k) && v !== null && v !== '' && !(Array.isArray(v) && !v.length))
+      .map(([k, v]) => {
+        if (k === 'year') return ['Released', showDate(String(v), String(t.month ?? ''), String(t.day ?? ''))];
+        if (k === 'original_year') return ['First released', showDate(String(v), String(t.original_month ?? ''), String(t.original_day ?? ''))];
+        if (k === 'comp') return [NAMED.comp, v ? 'Yes' : 'No'];
+        return [LABELS[k] ?? NAMED[k] ?? k, Array.isArray(v) ? v.join('; ') : String(v)];
+      });
+    if (file?.audio) shown.push(['Audio', audioLine(file.audio)]);
+    const loud = loudnessLine(t);
+    if (loud) shown.push(['Loudness', loud]);
+    const other = Object.keys(file?.other ?? {});
+    if (other.length) shown.push(['Old tags', other.join(', ')]);
+    return shown;
+  }
   // The panel's buttons follow what matching made of the album.
   const actions = $derived.by(() => {
     const a = album;
@@ -505,13 +579,48 @@
             <span class="gx-label">Folder</span>
             <span class="cq-path" style="overflow-wrap: anywhere;">{detail?.path ?? album.folder}</span>
           </div>
+          {#if soundLine.audio}
+            <div class="cq-stack" style="gap: 4px;">
+              <span class="gx-label">Sound</span>
+              <span class="cq-hint">{soundLine.audio}</span>
+              <span class="cq-hint">{soundLine.more}</span>
+            </div>
+          {/if}
           <div class="cq-stack" style="gap: 2px;">
             <span class="gx-label">Tracks · {album.files}</span>
+            <div class="lb-trkhead" aria-hidden="true"><span>No.</span><span>Title · moods</span><span>BPM</span><span class="lb-key">Key</span><span title="Lyrics">Ly</span><span class="lb-len">Time</span></div>
             <div class="lb-tracks">
-              {#each tracks as t, i (i)}
-                <div class="lb-trk"><span class="lb-num">{t.num}</span><span class={t.bad ? 'cq-warn' : ''}>{t.title}</span><span class="lb-num">{t.len}</span></div>
+              {#each tracks as t (t.name)}
+                {@const isOpen = openTrack === t.name}
+                <button type="button" class="lb-trk2 {isOpen ? 'is-open' : ''}" aria-expanded={isOpen ? 'true' : 'false'} disabled={t.bad} onclick={() => (openTrack = isOpen ? null : t.name)}>
+                  <span class="lb-num">{t.num}</span>
+                  <span class="lb-tt"><span class={t.bad ? 'cq-warn' : ''}>{t.title}</span>{#if t.moods.length}<small>{t.moods.join(', ').toLowerCase()}</small>{/if}</span>
+                  <span class="lb-num">{t.bpm}</span>
+                  <span class="lb-num lb-key">{t.key}</span>
+                  <span class="lb-ly {t.lyrics ? 'is-' + t.lyrics : 'is-none'}" title={t.lyrics === 'synced' ? 'Synced lyrics' : t.lyrics === 'plain' ? 'Plain lyrics' : 'No lyrics'}>{t.lyrics === 'synced' ? 'S' : t.lyrics === 'plain' ? 'P' : '–'}</span>
+                  <span class="lb-num lb-len">{t.len}</span>
+                </button>
+                {#if isOpen}
+                  <div class="lb-open">
+                    {#if t.file}
+                      <dl class="cq-facts">
+                        {#each everyTag(t.file) as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
+                      </dl>
+                      {#if t.file.tags?.lyrics}
+                        <span class="gx-label">Lyrics</span>
+                        <p class="lb-lyrics">{shownLyrics(String(t.file.tags.lyrics))}</p>
+                      {:else if t.lyrics}
+                        <p class="cq-hint" style="margin: 0;">Its lyrics are in a file beside it.</p>
+                      {/if}
+                    {:else}
+                      <p class="cq-hint" style="margin: 0;">Reading its tags…</p>
+                    {/if}
+                    <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={() => album && (editing = { folder: album.folder, browse: false, track: t.name })}>Edit this track</button></div>
+                  </div>
+                {/if}
               {/each}
             </div>
+            <div class="lb-legend"><span><span class="lb-ly is-synced">S</span>synced</span><span><span class="lb-ly is-plain">P</span>plain</span><span>Tap a track for every tag and its lyrics.</span></div>
           </div>
         </aside>
       {/if}
@@ -523,7 +632,7 @@
   <CheckSheet go={checkNow} close={() => (asking = false)} />
 {/if}
 {#if editing}
-  <EditSheet folder={editing.folder} browse={editing.browse} close={() => (editing = null)} />
+  <EditSheet folder={editing.folder} browse={editing.browse} track={editing.track} close={() => (editing = null)} />
 {/if}
 {#if together}
   <BulkEditSheet folders={together} close={() => (together = null)} done={() => ((picking = false), (picked = []))} />

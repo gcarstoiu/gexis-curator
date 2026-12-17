@@ -416,6 +416,30 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .lb-trk:last-child { border-bottom: 0; }
 .lb-trk .lb-num { text-align: right; }
 .lb-trk .cq-warn { color: var(--accent-warn); }
+/* Tracks with their tempo, key, moods and lyrics (decision 0056). */
+.lb-trkhead, .lb-trk2 { display: grid; grid-template-columns: 2em minmax(0, 1fr) 3em 3.6em 1.6em 3.2em; gap: 8px; align-items: center; }
+.lb-trkhead { padding: 4px 6px; font: 600 11px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-quiet); border-bottom: 1px solid var(--line); }
+.lb-trk2 { min-height: 44px; padding: 6px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink-body); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.lb-trk2:hover:not(:disabled) { background: var(--fill-raised); }
+.lb-trk2:disabled { cursor: default; }
+.lb-trk2.is-open { background: var(--fill); border-bottom-color: transparent; }
+.lb-trk2 .lb-num { text-align: right; }
+.lb-trk2 .cq-warn { color: var(--accent-warn); }
+.lb-tt { display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
+.lb-tt small { font-size: 12px; color: var(--ink-quiet); }
+.lb-ly { width: 20px; height: 20px; border-radius: 6px; display: inline-grid; place-items: center; font: 700 11px var(--font-mono); }
+.lb-ly.is-synced { background: var(--accent-lms); color: var(--bg-base); }
+.lb-ly.is-plain { box-shadow: inset 0 0 0 2px var(--accent-lms); color: var(--accent-lms); }
+.lb-ly.is-none { color: var(--ink-quiet); }
+.lb-open { display: flex; flex-direction: column; gap: 10px; padding: 10px 6px 14px; background: var(--fill); border-bottom: 1px solid var(--line); min-width: 0; }
+.lb-open .cq-facts dd { overflow-wrap: anywhere; }
+.lb-lyrics { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--bg-panel); font-size: 14px; line-height: 1.7; color: var(--ink-body); white-space: pre-wrap; max-height: 240px; overflow: auto; overflow-wrap: anywhere; }
+.lb-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 12px; color: var(--ink-quiet); align-items: center; }
+.lb-legend > span { display: inline-flex; gap: 6px; align-items: center; }
+@media (max-width: 640px) {
+  .lb-trkhead, .lb-trk2 { grid-template-columns: 2em minmax(0, 1fr) 3em 1.6em; }
+  .lb-key, .lb-len { display: none; }
+}
 .lb-back { display: none; }
 @media (hover: hover) {
   .lb-card:hover .lb-t, .lb-artistlink:hover { color: var(--accent-lms); }
@@ -547,8 +571,23 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .ed-ro dl { margin: 0; }
 .ed-ro dd { font-family: var(--font-mono); font-size: 13px; }
 .ed-ro p { margin: 0; }
-.ed-trk--more { grid-template-columns: 52px 52px minmax(0, 1.5fr) minmax(0, 1fr) 40px; }
+.ed-trk--more { grid-template-columns: 52px 52px minmax(0, 1.5fr) minmax(0, 1fr) auto; }
 .ed-trk--more .ed-file { grid-column: 3 / -2; }
+/* Tempo, key, moods and lyrics in each track's row (decision 0056). */
+.ed-sound { grid-column: 3 / -1; display: grid; grid-template-columns: 5.5em 5.5em minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.ed-trk .ed-sound input.ed-bpm { text-align: center; }
+.ed-alltags { min-height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; }
+.ed-alltags.is-open { color: var(--ink); background: var(--fill-raised); }
+.ed-chipbtn { min-height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.ed-chipbtn.is-on { border-color: var(--accent-lms); background: var(--fill-press); }
+.ed-moods { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 40px; padding: 3px 6px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--fill-card); min-width: 0; box-sizing: border-box; }
+.ed-mood { display: inline-flex; align-items: center; gap: 2px; min-height: 30px; padding: 0 0 0 10px; border-radius: var(--r-pill); background: var(--fill-raised); font-size: 13px; color: var(--ink); }
+.ed-mood button { width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-muted); font: 700 15px var(--font-ui); cursor: pointer; }
+.ed-trk .ed-moods input.ed-moodin { flex: 1 1 6em; min-width: 6em; min-height: 30px; padding: 0 6px; border: 0; background: transparent; }
+.ed-keys { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; }
+.ed-key { min-height: 40px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink-body); font: 600 13px var(--font-mono); cursor: pointer; }
+.ed-key.is-on { border-color: var(--accent-lms); background: var(--fill-press); color: var(--ink); }
+.ed-lyrics { min-height: 180px; font-family: var(--font-mono); font-size: 14px; line-height: 1.6; }
 .ed-moreb { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line-strong); background: transparent; display: grid; place-items: center; cursor: pointer; }
 .ed-moreb i { width: 7px; height: 7px; border-right: 2px solid var(--ink-muted); border-bottom: 2px solid var(--ink-muted); transform: rotate(45deg); margin-bottom: 3px; }
 .ed-moreb.is-open i { transform: rotate(225deg); margin: 3px 0 0; }
@@ -559,10 +598,13 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 @media (max-width: 640px) {
   .ed-grid { grid-template-columns: 1fr 1fr; }
   .ed-grid .is-wide, .ed-grid .is-full { grid-column: 1 / -1; }
-  .ed-trk--more { grid-template-columns: 52px minmax(0, 1fr) 40px; }
+  .ed-trk--more { grid-template-columns: 52px minmax(0, 1fr) auto; }
   .ed-trk--more .ed-disc, .ed-trk--more .ed-art { grid-column: 2 / 3; }
-  .ed-trk--more .ed-moreb { grid-column: 3; grid-row: 1; }
+  .ed-trk--more .ed-alltags { grid-column: 3; grid-row: 1; }
   .ed-trk--more .ed-file { grid-column: 1 / -1; }
+  .ed-sound { grid-column: 1 / -1; grid-template-columns: 5.5em 5.5em minmax(0, 1fr); }
+  .ed-sound .ed-moods { grid-column: 1 / -1; grid-row: 2; }
+  .ed-keys { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .ed-trkopen { padding: 12px; }
 }
 

@@ -22,6 +22,7 @@ from typing import Any
 from mediafile import FileTypeError, MediaFile, UnreadableFileError
 
 from . import several
+from .lrc import held
 
 # Editable for the whole album: one value on every file.
 EDIT_ALBUM = (
@@ -233,6 +234,10 @@ def read_file(path: Path) -> dict[str, Any]:
     audio["size"] = path.stat().st_size
     entry["audio"] = {f: v for f, v in audio.items() if v is not None}
     entry["other"] = _other(media)
+    # The lyrics it has, in its tags or in a file beside it, as the Library shows them.
+    tags = getattr(media.mgfile, "tags", None)
+    sylt = hasattr(tags, "getall") and bool(tags.getall("SYLT"))  # type: ignore[union-attr]
+    entry["lyrics"] = held(path, media.lyrics, sylt)
     return entry
 
 

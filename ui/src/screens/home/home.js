@@ -76,6 +76,15 @@ export function change(j) {
       ? { title: n === 1 ? 'Put back one artist’s files' : `Put back ${n} artists’ files`, meta: 'Removed what the curator wrote, where it was unchanged', write: true }
       : { title: `Wrote pictures and biographies for ${count(n, 'artist')}`, meta: 'Into each artist’s own folder · each can be put back', write: true };
   }
+  if (j.kind === 'edit' && j.params?.clean && !j.params?.rename) {
+    // Look up's old tags (decision 0056).
+    const parts = [
+      o.edited ? `${albums(o.edited)} to clear, waiting in the preview` : '',
+      o['no old tags'] ? `${o['no old tags']} without the tags ticked` : '',
+      (o['not edited'] ?? 0) + j.units.failed ? `${(o['not edited'] ?? 0) + j.units.failed} left as they are: busy, or can’t be read` : '',
+    ].filter(Boolean);
+    return { title: `Worked out old tags to clear in ${albums(j.units.total)}`, meta: parts.join(' · ') || 'Nothing to clear', write: false };
+  }
   if (j.kind === 'edit' && j.params?.rename) {
     // Look up's new file and folder names (decision 0055).
     const parts = [

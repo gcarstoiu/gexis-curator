@@ -567,3 +567,42 @@ def test_new_names_are_refused_where_a_name_would_be_empty(tmp_path: Path) -> No
     )
     assert result["state"] == "refused"
     assert result["reason"].startswith("x.mp3 has no album artist, year or album,")
+
+
+async def test_moods_and_lyrics_typed_in_edit(client: Client, tmp_path: Path) -> None:
+    # George's rc.9 findings (decision 0056): moods typed as Edit shows them are written as
+    # values of their own; typed lyrics also get a file beside the track, where none is.
+    from gexis_curator import several
+
+    here = tmp_path / "music" / "Garage Tapes"
+    (here / "02 untitled.txt").write_text("already here\n")
+    status, _ = await edit(
+        client,
+        folders=["Garage Tapes"],
+        album={},
+        tracks={
+            "01 intro.mp3": {
+                "mood": "Relaxed; Sad",
+                "bpm": "98",
+                "initial_key": "Am",
+                "lyrics": "[00:01.00] la",
+            },
+            "02 untitled.flac": {"lyrics": "Plain words"},
+        },
+    )
+    assert status == 202
+    found = proposal(client, "Garage Tapes")
+    assert found is not None and found["state"] == "edited"
+    changes = {c["file"]: c for c in found["chosen"]["changes"]}
+    mood = next(t for t in changes["01 intro.mp3"]["tags"] if t["field"] == "mood")
+    assert mood["to"] == ["Relaxed", "Sad"]
+    assert changes["01 intro.mp3"]["sidecars"] == [{"ext": ".lrc", "text": "[00:01.00] la\n"}]
+    assert changes["02 untitled.flac"]["sidecars"] == [{"ext": ".txt", "text": "Plain words\n"}]
+    assert (await client.post(f"/api/proposals/{found['id']}/apply", json={})).status == 202
+    await idle(client)
+    assert several.read(here / "01 intro.mp3")["mood"] == ["Relaxed", "Sad"]
+    media = MediaFile(str(here / "01 intro.mp3"))
+    assert (media.bpm, media.initial_key) == (98, "Am")
+    assert (here / "01 intro.lrc").read_text() == "[00:01.00] la\n"
+    # A lyrics file already beside a track is left as it is.
+    assert (here / "02 untitled.txt").read_text() == "already here\n"

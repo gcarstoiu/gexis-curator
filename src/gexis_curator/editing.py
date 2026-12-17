@@ -35,6 +35,7 @@ from .body import read_json
 from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
 from .library import AUDIO, SERVICE_KEY, resolve
+from .lrc import is_synced
 from .matching import FIELDS, NAMING, path_for
 from .proposals import IN_PREVIEW, MATCH_KEY, TEMPLATE, MatchService
 from .slots import SlotClient
@@ -190,9 +191,15 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         credit = base.get(name, {}).get("credit")
         if credit is not None and not any(f in mine for f in _LISTS):
             change["credit"] = credit
-        # Lyrics files waiting to be made beside the track (Phase 17) stay with it.
+        # Lyrics files waiting to be made beside the track (Phase 17) stay with it; lyrics
+        # typed by hand take their place, as a .lrc when synced, else a .txt, made only
+        # where no such file is there already (decision 0056).
         if base.get(name, {}).get("sidecars"):
             change["sidecars"] = base[name]["sidecars"]
+        if params.get("typed") and mine.get("lyrics"):
+            text = str(mine["lyrics"])
+            ext = ".lrc" if is_synced(text) else ".txt"
+            change["sidecars"] = [{"ext": ext, "text": text.rstrip("\n") + "\n"}]
         if drops.get(name):
             change["drop"] = drops[name]
         changes.append(change)
@@ -375,6 +382,18 @@ def _clean(values: Any, allowed: tuple[str, ...]) -> dict[str, Any] | None:
         return None
     out = {}
     for field, value in values.items():
+        if field in several.LISTED and (
+            isinstance(value, list) or (isinstance(value, str) and ";" in value)
+        ):
+            # Several genres or moods, as Edit shows them: "Relaxed; Sad", or a list. Each is
+            # written as a value of its own (decision 0056), as the sound analysis writes them.
+            parts = value if isinstance(value, list) else value.split(";")
+            cleaned = [_text(v, LONGEST) for v in parts]
+            if not all(ok for ok, _ in cleaned):
+                return None
+            kept = list(dict.fromkeys(str(v).strip() for _, v in cleaned if v and str(v).strip()))
+            out[field] = kept if len(kept) > 1 else (kept[0] if kept else None)
+            continue
         if field in NUMBERS:
             ok, clean = _number(value, NUMBERS[field])
         elif field in FLAGS:
@@ -475,7 +494,14 @@ async def edit_albums(request: web.Request) -> web.Response:
             service.proposals.keep(
                 library["id"], folder, "editing", [], None, {"pre_edit": None}, None
             )
-    params = {"library": library["id"], "album": album, "tracks": tracks, "cover": cover}
+    # Typed in Edit, not found by a look-up that works its changes out the same way.
+    params = {
+        "library": library["id"],
+        "album": album,
+        "tracks": tracks,
+        "cover": cover,
+        "typed": True,
+    }
     if rename:
         params["rename"] = True
     if clean:

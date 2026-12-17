@@ -187,7 +187,7 @@ function shown(value) {
 /**
  * A proposal's tag changes as the preview lists them: a change made to every file once,
  * as "album" or "all N"; the rest per track.
- * @param {{ file: string, tags: { field: string, from: any, to: any }[] }[]} changes
+ * @param {{ file: string, tags: { field: string, from: any, to: any }[], drop?: string[] }[]} changes
  */
 export function tagRows(changes) {
   const count = changes.length;
@@ -215,6 +215,16 @@ export function tagRows(changes) {
       nowCls: g.from ? 'cq-before' : 'cq-quiet',
       afterCls: g.from ? 'cq-after' : 'cq-new',
     });
+  }
+  // Old tags cleared (decision 0056), by name.
+  /** @type {Map<string, number[]>} */
+  const dropped = new Map();
+  changes.forEach((file, i) => {
+    for (const name of file.drop ?? []) dropped.set(name, [...(dropped.get(name) ?? []), i]);
+  });
+  for (const [name, files] of dropped) {
+    const where = files.length === count ? `all ${count}` : files.length === 1 ? `track ${files[0] + 1}` : `${files.length} files`;
+    rows.push({ where, field: `Old tag ${name}`, now: 'there', after: 'removed', nowCls: 'cq-before', afterCls: 'cq-quiet' });
   }
   return rows;
 }

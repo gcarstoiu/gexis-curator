@@ -6,7 +6,7 @@
      by the library's worker and wait in the preview, like a match's, and can be put back
      once applied. -->
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { api } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
   import { current } from '../../lib/library.svelte.js';
@@ -16,8 +16,35 @@
   import { TOP, RELEASE, MORE, ALBUM, ROW, TRACK_MORE, TRACK, NUMBERS, LABELS, WIDE, parseDate, showDate, usedBy, audioLine, loudnessLine, shared } from '../../lib/tags.js';
   import Explorer from './Explorer.svelte';
 
-  /** @type {{ folder: string, close: () => void, browse?: boolean }} */
-  let { folder, close, browse = false } = $props();
+  /** @type {{ folder: string, close: () => void, browse?: boolean, track?: string }} */
+  let { folder, close, browse = false, track = undefined } = $props();
+  // Tempo, key, moods and lyrics sit in each track's row (George's rc.9 findings, decision
+  // 0056); All tags opens the rest.
+  const SOUND = ['bpm', 'initial_key', 'mood', 'lyrics'];
+  const REST = TRACK_MORE.filter((k) => !SOUND.includes(k));
+  const KEYS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B', 'Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm'];
+  const MOODS = ['Happy', 'Sad', 'Relaxed', 'Aggressive', 'Party', 'Acoustic', 'Electronic'];
+  let keyFor = $state(/** @type {string | null} */ (null));
+  let lyricsFor = $state(/** @type {string | null} */ (null));
+  /** @type {Record<string, string>} */
+  let moodDraft = $state({});
+  /** @param {string} name */
+  const moodsOf = (name) => (tracks[name]?.mood ?? '').split(';').map((m) => m.trim()).filter(Boolean);
+  /** @param {string} name @param {string[]} list */
+  const setMoods = (name, list) => (tracks[name].mood = [...new Set(list)].join('; '));
+  /** @param {string} name */
+  function addMood(name) {
+    const typed = (moodDraft[name] ?? '').trim();
+    if (!typed) return;
+    setMoods(name, [...moodsOf(name), typed.charAt(0).toUpperCase() + typed.slice(1)]);
+    moodDraft[name] = '';
+  }
+  /** @param {string} text */
+  const synced = (text) => /^\s*\[\d+:\d{1,2}(?:[.:]\d+)?\]/m.test(text ?? '');
+  /** Synced lyrics without their times. @param {string} name */
+  function plainOnly(name) {
+    tracks[name].lyrics = (tracks[name].lyrics ?? '').replace(/^\s*(\[\d+:\d{1,2}(?:[.:]\d+)?\])+\s?/gm, '');
+  }
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
 
@@ -99,6 +126,12 @@
     album = { ...albumStart };
     tracks = Object.fromEntries(Object.entries(start.tracks).map(([name, t]) => [name, { ...t }]));
     loaded = true;
+    // Opened at one track, from the Library's album panel.
+    if (track && tracks[track]) {
+      openTrack = track;
+      await tick();
+      document.getElementById(`ed-trk-${names.indexOf(track)}`)?.scrollIntoView({ block: 'center' });
+    }
   });
 
   const names = $derived(Object.keys(tracks));
@@ -357,20 +390,54 @@
       </div>
       <div class="cq-stack" style="gap: 10px;">
         <div class="ed-trk ed-trk--more is-head"><span class="ed-disc">Disc</span><span class="ed-num">No.</span><span class="ed-title">Title</span><span class="ed-art">Artist</span><span></span></div>
-        {#each names as name (name)}
+        {#each names as name, i (name)}
           {@const isOpen = openTrack === name}
-          <div class="ed-trk ed-trk--more">
+          {@const lyrics = tracks[name].lyrics ?? ''}
+          <div class="ed-trk ed-trk--more" id="ed-trk-{i}">
             <input class="ed-n ed-disc {isChanged(name, 'disc') ? 'k-changed' : ''}" bind:value={tracks[name].disc} inputmode="numeric" placeholder="Disc" aria-label="Disc of {name}" />
             <input class="ed-n ed-num {isChanged(name, 'track') ? 'k-changed' : ''}" bind:value={tracks[name].track} inputmode="numeric" aria-label="Track number of {name}" />
             <input class="ed-title {isChanged(name, 'title') ? 'k-changed' : ''}" bind:value={tracks[name].title} aria-label="Title of {name}" spellcheck="false" />
             <input class="ed-art {isChanged(name, 'artist') ? 'k-changed' : ''}" bind:value={tracks[name].artist} placeholder="Artist" aria-label="Artist of {name}" spellcheck="false" />
-            <button type="button" class="ed-moreb {isOpen ? 'is-open' : ''} {TRACK_MORE.some((k) => isChanged(name, k)) ? 'k-changed' : ''}" aria-expanded={isOpen ? 'true' : 'false'} aria-label={(isOpen ? 'Close every tag of ' : 'Every tag of ') + name} onclick={() => (openTrack = isOpen ? null : name)}><i aria-hidden="true"></i></button>
+            <button type="button" class="ed-alltags {isOpen ? 'is-open' : ''} {REST.some((k) => isChanged(name, k)) ? 'k-changed' : ''}" aria-expanded={isOpen ? 'true' : 'false'} aria-label={(isOpen ? 'Close all tags of ' : 'All tags of ') + name} onclick={() => (openTrack = isOpen ? null : name)}>All tags</button>
+            <div class="ed-sound">
+              <input class="ed-bpm {isChanged(name, 'bpm') ? 'k-changed' : ''}" bind:value={tracks[name].bpm} inputmode="numeric" placeholder="BPM" aria-label="BPM of {name}" />
+              <button type="button" class="ed-chipbtn {isChanged(name, 'initial_key') ? 'k-changed' : ''} {keyFor === name ? 'is-on' : ''}" aria-expanded={keyFor === name ? 'true' : 'false'} aria-label="Key of {name}" onclick={() => (keyFor = keyFor === name ? null : name)}>{tracks[name].initial_key || 'Key'}</button>
+              <div class="ed-moods {isChanged(name, 'mood') ? 'k-changed' : ''}" role="group" aria-label="Moods of {name}">
+                {#each moodsOf(name) as m (m)}
+                  <span class="ed-mood">{m}<button type="button" aria-label="Remove {m}" onclick={() => setMoods(name, moodsOf(name).filter((x) => x !== m))}>×</button></span>
+                {/each}
+                <input class="ed-moodin" list="ed-moods-list" bind:value={moodDraft[name]} placeholder={moodsOf(name).length ? '+ mood' : 'Moods'} aria-label="Add a mood to {name}" onkeydown={(event) => event.key === 'Enter' && (event.preventDefault(), addMood(name))} onchange={() => addMood(name)} />
+              </div>
+              <button type="button" class="ed-chipbtn {isChanged(name, 'lyrics') ? 'k-changed' : ''} {lyricsFor === name ? 'is-on' : ''}" aria-expanded={lyricsFor === name ? 'true' : 'false'} onclick={() => (lyricsFor = lyricsFor === name ? null : name)}>{lyrics ? (synced(lyrics) ? 'Synced lyrics' : 'Plain lyrics') : 'Add lyrics'}</button>
+            </div>
             <span class="ed-file">{name}</span>
           </div>
+          {#if keyFor === name}
+            <div class="ed-trkopen">
+              <span class="gx-label">Key of {tracks[name].title || name}</span>
+              <div class="ed-keys">
+                {#each KEYS as k (k)}<button type="button" class="ed-key {tracks[name].initial_key === k ? 'is-on' : ''}" onclick={() => ((tracks[name].initial_key = k), (keyFor = null))}>{k}</button>{/each}
+              </div>
+              <div class="cq-row" style="justify-content: space-between;">
+                <span class="cq-hint">Written as players read it: m for minor, such as Am.</span>
+                <button type="button" class="cq-btn cq-btn--ghost" onclick={() => ((tracks[name].initial_key = ''), (keyFor = null))}>No key</button>
+              </div>
+            </div>
+          {/if}
+          {#if lyricsFor === name}
+            <div class="ed-trkopen">
+              <div class="cq-row" style="justify-content: space-between;">
+                <span class="gx-label">Lyrics of {tracks[name].title || name}</span>
+                {#if synced(lyrics)}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => plainOnly(name)}>Remove the times</button>{/if}
+              </div>
+              <textarea class="cq-input ed-lyrics {isChanged(name, 'lyrics') ? 'k-changed' : ''}" bind:value={tracks[name].lyrics} placeholder="Type or paste the lyrics. Synced lines start with their time: [00:12.40] First line" aria-label="Lyrics of {name}" spellcheck="false"></textarea>
+              <p class="cq-hint" style="margin: 0;">{synced(lyrics) ? 'Synced: each line starts with its time.' : 'Plain lyrics.'} Applied, they go in the track’s lyrics tag and in a {synced(lyrics) ? '.lrc' : '.txt'} file beside it, as lyrics from LRCLIB do; a lyrics file already there is left as it is.</p>
+            </div>
+          {/if}
           {#if isOpen}
             <div class="ed-trkopen">
               <div class="ed-grid">
-                {#each TRACK_MORE as key (key)}{@render field(key, tracks[name], isChanged(name, key), 'none', `${LABELS[key]} of ${name}`)}{/each}
+                {#each REST as key (key)}{@render field(key, tracks[name], isChanged(name, key), 'none', `${LABELS[key]} of ${name}`)}{/each}
               </div>
               <div class="ed-ro">
                 <span class="gx-label">Shown, not edited</span>
@@ -379,13 +446,14 @@
                   {#if facts[name]?.loudness}<dt>Loudness</dt><dd>{facts[name].loudness}</dd>{/if}
                   {#if facts[name]?.recording}<dt>MusicBrainz recording</dt><dd>{facts[name].recording}</dd>{/if}
                   {#if facts[name]?.acoustid}<dt>AcoustID</dt><dd>{facts[name].acoustid}</dd>{/if}
-                  {#if facts[name]?.other}<dt>Other tags</dt><dd>{facts[name].other}</dd>{/if}
+                  {#if facts[name]?.other}<dt>Old tags</dt><dd>{facts[name].other}</dd>{/if}
                 </dl>
-                <p class="cq-hint">The audio’s own properties aren’t tags. Loudness is measured from the audio, so a typed value would change how loud players play the track. Other tags were written by other programs under names the curator doesn’t know; they are kept as they are.</p>
+                <p class="cq-hint">The audio’s own properties aren’t tags. Loudness is measured from the audio, so a typed value would change how loud players play the track. Old tags were written by other programs under names the curator doesn’t know; they are kept until cleared with Look up.</p>
               </div>
             </div>
           {/if}
         {/each}
+        <datalist id="ed-moods-list">{#each MOODS as m (m)}<option value={m}></option>{/each}</datalist>
       </div>
 
       <span class="cq-label">Cover</span>

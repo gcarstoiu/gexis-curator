@@ -21,6 +21,7 @@ from aiohttp import ClientError, ClientSession, web
 from mediafile import ImageType, MediaFile, UnreadableFileError
 
 from .body import read_json
+from .checks import LOSSLESS, band
 from .library import AUDIO
 from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, MatchService
@@ -197,20 +198,8 @@ async def album_tags(request: web.Request) -> web.Response:
     )
 
 
-# Home's facts (decision 0056): tempo in steps of 20 BPM, lossy bit rates in four bands.
+# Home's facts (decision 0056): tempo in steps of 20 BPM.
 TEMPO_STEPS = (80, 100, 120, 140, 160, 180)
-LOSSLESS = frozenset({"FLAC", "ALAC", "WAV", "AIFF", "APE", "WV", "DSF"})
-
-
-def _band(bitrate: int) -> str:
-    kbps = bitrate // 1000
-    if kbps >= 315:
-        return "320 kbps"
-    if kbps >= 250:
-        return "256 kbps"
-    if kbps >= 192:
-        return "192 to 249 kbps"
-    return "Under 192 kbps"
 
 
 def _tempo(bpm: int) -> str:
@@ -238,7 +227,7 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
         " WHERE library_id = ?",
         (library,),
     )
-    tracks = size = read = analysed = 0
+    tracks = size = read = analysed = unreadable = 0
     seconds = 0.0
     formats: dict[str, int] = {}
     rates: dict[int, int] = {}
@@ -256,6 +245,7 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
         tracks += 1
         size += int(bytes_ or 0)
         if error:
+            unreadable += 1
             continue
         seconds += float(length or 0)
         album["front"] = album["front"] or bool(front)
@@ -283,8 +273,8 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
         read += 1
         old += bool(e["old"])
         if kind and kind not in LOSSLESS and e.get("bitrate"):
-            band = _band(int(e["bitrate"]))
-            bands[band] = bands.get(band, 0) + 1
+            band_ = band(int(e["bitrate"]))
+            bands[band_] = bands.get(band_, 0) + 1
         bpm = int(e.get("bpm") or 0)
         if bpm:
             bpms.append(bpm)
@@ -316,6 +306,7 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
         "seconds": round(seconds),
         "bytes": size,
         "read": read,
+        "unreadable": unreadable,
         "formats": _ranked(formats, "format"),
         "lossless": lossless,
         "hires": hires,
