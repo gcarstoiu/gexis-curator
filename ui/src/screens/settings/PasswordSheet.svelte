@@ -76,7 +76,7 @@
 <svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
 
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="pw-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="pw-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <form
     class="cq-stack"
     style="gap: 16px;"

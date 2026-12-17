@@ -107,7 +107,8 @@
 .cq-sheet { position: fixed; top: 0; right: 0; bottom: 0; z-index: 20; width: min(720px, 100%); overflow-y: auto; background: var(--bg-panel); box-shadow: var(--lift-sheet); padding: 20px 24px; }
 
 /* modal and toast */
-.cq-modal { position: fixed; z-index: 30; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100% - 32px)); padding: 24px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 14px; }
+/* every dialog scrolls when it is taller than the window */
+.cq-modal { position: fixed; z-index: 30; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; padding: 24px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 14px; }
 .cq-input { min-height: 44px; width: 100%; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.45); color: var(--ink); font-family: var(--font-mono); font-size: 15px; }
 .cq-label { font-size: 15px; font-weight: 600; }
 .cq-toast { position: fixed; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 12px 20px; border-radius: var(--r-pill); background: var(--scrim-strong); box-shadow: var(--lift-sm), var(--ring); color: var(--ink); font-weight: 600; }
@@ -310,8 +311,6 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .cq-fielderr { margin: 0; font-size: 14px; line-height: var(--lh-body); color: var(--accent-warn); }
 .cq-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
-/* settings sheets: a dialog that scrolls when it is taller than the window */
-.cq-modal--tall { max-height: calc(100dvh - 32px); overflow-y: auto; }
 .cq-btn.cq-warn { color: var(--accent-warn); }
 
 /* the folder explorer and the fields it fills (design/screens/Explorer.dc.html and

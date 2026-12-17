@@ -36,7 +36,7 @@
 <svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
 
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="art-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="art-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between;">
       <h2 id="art-title" class="cq-h2">Tracks with several artists</h2>
