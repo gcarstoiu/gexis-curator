@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Progress everywhere, and look-ups for chosen albums</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* George's rc.6 findings, 17 December 2026. Mock data only. */
+.pg-page { padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 26px; max-width: 1240px; }
+.pg-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.pg-run { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.pg-run:last-child { border-bottom: 0; }
+.pg-run__title { font-weight: 700; color: var(--ink-title, var(--ink-body)); }
+.pg-run__meta { font-size: 13px; color: var(--ink-quiet); grid-column: 1 / -1; }
+.pg-bar { grid-column: 1 / -1; height: 8px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; }
+.pg-bar > i { display: block; height: 100%; background: var(--accent-lms); border-radius: 99px; }
+.pg-bar.is-wait > i { background: var(--ink-quiet); }
+.pg-num { font: 600 13px var(--font-mono); color: var(--ink-body); white-space: nowrap; }
+.pg-acts { display: flex; gap: 6px; }
+.pg-sheet { padding: 24px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 14px; }
+.pg-sheet p { margin: 0; }
+.pg-check { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); }
+.pg-check.is-on { border-color: var(--accent-lms); }
+.pg-box { width: 20px; height: 20px; border-radius: 6px; border: 2px solid var(--line-strong); flex: none; margin-top: 2px; }
+.pg-check.is-on .pg-box { background: var(--accent-lms); border-color: var(--accent-lms); }
+.pg-step { display: flex; gap: 8px; align-items: center; }
+.pg-step__n { min-width: 4em; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; border: 1px solid var(--line-strong); font: 600 16px var(--font-mono); }
+@media (max-width: 999px) { .pg-cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .pg-page { padding: 18px 16px 32px; } }
+</style>
+</helmet>
+<div class="cq-app">
+  <div class="cq-mockbar" aria-label="Mock-up">
+    <span class="cq-mockbar__label">Mock-up · rc.6 findings</span>
+    <span class="cq-hint">Every job shows how far it has got; look-ups for chosen albums. Made-up albums and figures.</span>
+  </div>
+  <div class="pg-page">
+    <section class="cq-stack" style="gap: 12px;" aria-label="Running now">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Home and Jobs · Running now (shown while anything runs)</x-import>
+      <div class="cq-card" style="gap: 0;">
+        <sc-for list="{{ runs }}" as="r" hint-placeholder-count="4">
+          <div class="pg-run">
+            <span class="pg-run__title">{{ r.title }}</span>
+            <span class="pg-num">{{ r.num }}</span>
+            <div class="{{ r.barCls }}"><i style="{{ r.width }}"></i></div>
+            <span class="pg-run__meta">{{ r.meta }}</span>
+          </div>
+        </sc-for>
+      </div>
+      <p class="cq-hint" style="margin: 0;">On the Jobs page each row also has Pause and Cancel, and opens its report. On Home a row opens the Jobs page. Every number updates as it goes.</p>
+    </section>
+
+    <div class="pg-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="Models row">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Settings → Sound · the models while they download</x-import>
+        <div class="cq-card" style="gap: 8px;">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="text" label="Mood and style models" value="Downloading · 9 of 22 files" note="14.6 of 25.2 MB from essentia.upf.edu. You can leave this page; it carries on." marks="N"></x-import>
+          <div class="pg-bar" style="margin: 0 4px 6px;"><i style="width: 58%"></i></div>
+        </div>
+      </section>
+      <section class="cq-stack" style="gap: 12px;" aria-label="Albums at once">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Albums at the same time · the number centred</x-import>
+        <div class="pg-sheet">
+          <div class="pg-step"><button type="button" class="cq-btn cq-btn--quiet">−</button><span class="pg-step__n">2</span><button type="button" class="cq-btn cq-btn--quiet">+</button><span class="cq-hint">up to 12</span></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="pg-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="Library">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Library · chosen albums</x-import>
+        <div class="cq-card">
+          <div class="cq-row" style="justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+            <span class="cq-label">14 albums selected</span>
+            <div class="cq-row" style="gap: 10px;"><button type="button" class="cq-btn cq-btn--quiet">Select none</button><button type="button" class="cq-btn cq-btn--ghost">Look up…</button><button type="button" class="cq-btn cq-btn--primary">Edit together</button></div>
+          </div>
+        </div>
+        <p class="cq-hint" style="margin: 0;">An album's own panel gets the same Look up… beside Match again.</p>
+      </section>
+      <section class="cq-stack" style="gap: 12px;" aria-label="Look up sheet">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Its sheet</x-import>
+        <div class="pg-sheet" role="dialog" aria-label="Look up">
+          <h2 class="cq-h2">Look up 14 albums</h2>
+          <p class="cq-sub">Done again for these albums, even where it was done before. Nothing is written: what is found waits in the preview.</p>
+          <sc-for list="{{ checks }}" as="c" hint-placeholder-count="4">
+            <button type="button" class="{{ c.cls }}" onClick="{{ c.flip }}"><span class="pg-box"></span><span class="cq-stack" style="gap: 2px; text-align: left;"><strong>{{ c.title }}</strong><span class="cq-hint">{{ c.note }}</span></span></button>
+          </sc-for>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">{{ go }}</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1500}}'>
+// Mock data only.
+const RUNS = [
+  ['Analysing the sound · Music', '37 of 312 albums', 12, false, 'Now: Fog Sequences, Harbour Lights · 2 at once · about 9 hours left · nothing is written until you apply the preview'],
+  ['Looking up lyrics · Music', '410 of 1,284 tracks', 32, false, 'Now: The Shade from Our Trees · about 10 minutes left · LRCLIB, 1 request every 0.7 s'],
+  ['Mood and style models', '9 of 22 files', 58, false, '14.6 of 25.2 MB from essentia.upf.edu · a few seconds left'],
+  ['Analysing the sound · Classical', '0 of 88 albums', 0, true, 'Waits until 01:00, as set in Settings → Sound']
+];
+const CHECKS = [
+  ['match', 'Match again', 'Against MusicBrainz and your other sources, as Match does.'],
+  ['sound', 'Tempo, key, moods and styles', 'From the sound, on this server: about 9 seconds a track.'],
+  ['lyrics', 'Lyrics', 'From LRCLIB, synced where they exist. Only while lyrics are on.'],
+  ['artists', 'Artist pictures and biographies', 'For the albums’ artists, from your sources in order.']
+];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { on: { sound: true, lyrics: true } }; }
+  renderVals() {
+    const on = this.state.on;
+    const n = Object.values(on).filter(Boolean).length;
+    return {
+      runs: RUNS.map(([title, num, pct, wait, meta]) => ({ title, num, meta, width: `width: ${pct}%`, barCls: wait ? 'pg-bar is-wait' : 'pg-bar' })),
+      checks: CHECKS.map(([id, title, note]) => ({ title, note, cls: on[id] ? 'pg-check is-on' : 'pg-check', flip: () => this.setState({ on: { ...on, [id]: !on[id] } }) })),
+      go: n ? `Look up · ${n} ${n === 1 ? 'kind' : 'kinds'}` : 'Choose what to look up'
+    };
+  }
+}
+</script>
+</body>
+</html>

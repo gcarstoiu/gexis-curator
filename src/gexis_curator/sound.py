@@ -196,11 +196,42 @@ class SoundService:
                 return job
         return None
 
+    def picked(self, library: int, folders: list[Any]) -> list[str]:
+        """Albums the user chose, analysed again: those the library has, and none busy."""
+        known = set(self.libraries.folders(library))
+        held = {p["folder"] for p in self.matches.proposals.all(library) if p["state"] in HELD}
+        return [
+            f for f in dict.fromkeys(folders) if isinstance(f, str) and f in known and f not in held
+        ]
+
     def models_state(self) -> str:
         for job in self.jobs.runnable():
             if job["library"] == MODELS_JOB:
                 return "downloading"
         return "ready" if analysis.models_ready(self.models) else "missing"
+
+    def download(self) -> dict[str, int] | None:
+        """How far the models' download has got: files and bytes (rc.6 findings)."""
+        for job in self.jobs.runnable():
+            if job["library"] == MODELS_JOB:
+                done = [u for u in self.jobs.results(job["id"]) if u["state"] == "done"]
+                return {
+                    "files": len(done),
+                    "of": job["units"]["total"],
+                    "bytes": sum(int((u["result"] or {}).get("bytes") or 0) for u in done),
+                    "total": analysis.MODEL_BYTES,
+                }
+        return None
+
+
+def models_finished(service: SoundService) -> Any:
+    """Told of each job's end: a models download whose every file came puts them in place."""
+
+    def told(_scheduler: Any, job: dict[str, Any]) -> None:
+        if job["kind"] == "models" and job["units"]["failed"] == 0:
+            analysis.models_in_place(service.models)
+
+    return told
 
 
 def sound_hooks(service: SoundService) -> Hooks:
@@ -298,6 +329,7 @@ async def show_sound(request: web.Request) -> web.Response:
             "settings": service.chosen(),
             "server": {"cores": cores(), "memory": memory()},
             "models": service.models_state(),
+            "download": service.download(),
             "levels": list(analysis.LEVELS),
         }
     )
@@ -322,7 +354,8 @@ async def get_models(request: web.Request) -> web.Response:
     if service.models_state() == "downloading":
         return web.json_response({"error": "running"}, status=409)
     params = {"library": None, "folder": str(service.models), "user_agent": USER_AGENT}
-    job = service.jobs.add(MODELS_JOB, "models", ["models"], params)
+    files = [path for path, _ in analysis.MODEL_FILES]
+    job = service.jobs.add(MODELS_JOB, "models", files, params)
     _scheduler_poke(request)
     return web.json_response({"job": service.jobs.get(job)}, status=202)
 
@@ -352,19 +385,30 @@ async def library_sound(request: web.Request) -> web.Response:
 
 
 async def analyse(request: web.Request) -> web.Response:
-    """Start the analysis of every album that wants one; one run at a time per library."""
+    """Start the analysis of every album that wants one; or, with folders, of those albums
+    again, joining the run in progress if there is one (George's rc.6 findings)."""
     service = request.app[SOUND_KEY]
-    await read_json(request, {})
+    body = await read_json(request, {"folders": list}, optional=("folders",))
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return web.json_response({"error": "not found"}, status=404)
-    if service.running(library["id"]):
-        return web.json_response({"error": "running"}, status=409)
-    folders = service.wanted(library["id"])
+    running = service.running(library["id"])
+    if "folders" in body:
+        folders = service.picked(library["id"], body["folders"])
+    else:
+        if running:
+            return web.json_response({"error": "running"}, status=409)
+        folders = service.wanted(library["id"])
     if not folders:
         return web.json_response({"error": "nothing"}, status=422)
-    job = service.jobs.add(f"{library['id']}:sound", "sound", folders, {"library": library["id"]})
-    _scheduler_poke(request)
+    if running:
+        service.jobs.append(running["id"], folders)
+        job = running["id"]
+    else:
+        job = service.jobs.add(
+            f"{library['id']}:sound", "sound", folders, {"library": library["id"]}
+        )
+    _scheduler_poke(request, repace=True)
     return web.json_response({"job": service.jobs.get(job), "albums": len(folders)}, status=202)
 
 

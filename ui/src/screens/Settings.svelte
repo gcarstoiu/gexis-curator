@@ -30,6 +30,12 @@
   $effect(() => {
     if (tab === 'undo') loadUndo();
     if (tab === 'sound') loadSound();
+  });
+  // While the models download, their row follows it (George's rc.6 findings).
+  $effect(() => {
+    if (tab !== 'sound' || sound.models !== 'downloading') return;
+    const timer = setInterval(loadSound, 1000);
+    return () => clearInterval(timer);
     if (tab === 'keys') loadLyrics();
   });
   // Lyrics from LRCLIB (Phase 17; Lyrics.dc.html, canvas version 124).
@@ -46,7 +52,12 @@
     sound.models === 'ready'
       ? ['Downloaded · 25.2 MB', 'Moods and styles are analysed too. CC BY-NC-ND 4.0, from essentia.upf.edu.']
       : sound.models === 'downloading'
-        ? ['Downloading…', 'Moods and styles are analysed once they are here.']
+        ? [
+            sound.download ? `Downloading · ${sound.download.files} of ${sound.download.of} files` : 'Starting the download',
+            sound.download
+              ? `${(sound.download.bytes / 1e6).toFixed(1)} of ${(sound.download.total / 1e6).toFixed(1)} MB from essentia.upf.edu. You can leave this page; it carries on.`
+              : 'From essentia.upf.edu. You can leave this page; it carries on.',
+          ]
         : ['Not downloaded', 'Needed for moods and styles; tempo and key work without them.'],
   );
   let version = $state('');
@@ -168,6 +179,10 @@
       <SettingRow type="choice" label="Priority" value={sound.loaded ? pick(PRIORITY, sound.settings.priority)[1] : ''} note={pick(PRIORITY, sound.settings.priority)[2]} marks="N" onTap={() => (soundSheet = 'priority')} />
       <SettingRow type="choice" label="Written when the analysis is" value={sound.loaded ? pick(LEVELS, sound.settings.sure)[1] : ''} note={pick(LEVELS, sound.settings.sure)[2]} marks="N" onTap={() => (soundSheet = 'sure')} />
       <SettingRow type="text" label="Mood and style models" value={sound.loaded ? modelsRow[0] : ''} note={modelsRow[1]} marks="N" onTap={() => (soundSheet = 'models')} />
+      {#if sound.models === 'downloading'}
+        {@const pct = sound.download ? Math.round((100 * sound.download.bytes) / sound.download.total) : 0}
+        <div class="st-bar" role="progressbar" aria-label="Models downloaded" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100"><i style="width: {pct}%"></i></div>
+      {/if}
     </div>
   {/if}
   {#if lyricsSheet}
@@ -297,3 +312,8 @@
     </div>
   {/if}
 </div>
+
+<style>
+  .st-bar { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); overflow: hidden; margin: 0 4px 6px; }
+  .st-bar > i { display: block; height: 100%; background: var(--accent-lms); border-radius: 99px; transition: width 0.4s ease; }
+</style>

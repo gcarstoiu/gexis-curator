@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Ports design/screens/Jobs.dc.html. -->
 <script>
+  import RunningNow from './shared/RunningNow.svelte';
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
@@ -49,10 +50,8 @@
   }
   // The sound analysis and the models' download run beside the library's other jobs (Phase 16).
   const BESIDE = ['sound', 'models', 'lyrics'];
-  const waiting = $derived([
-    ...own.filter((j) => BESIDE.includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state)),
-    ...own.filter((j) => !BESIDE.includes(j.kind) && (j.state === 'queued' || j.state === 'paused')).reverse(),
-  ]);
+  // Jobs that run beside the library's others show in Running now, above.
+  const waiting = $derived(own.filter((j) => !BESIDE.includes(j.kind) && (j.state === 'queued' || j.state === 'paused')).reverse());
   /** @param {import('../lib/library.svelte.js').Job} j */
   const besideMeta = (j) => {
     const { done, total } = j.units;
@@ -203,9 +202,11 @@
   <div class="cq-pagehead">
     <div>
       <h1 class="cq-h1">Jobs</h1>
-      <p class="cq-sub">One job at a time. Each outside service keeps its own limit, shared by every library.</p>
+      <p class="cq-sub">A library's jobs run one after another; the sound analysis and lyrics run beside them. Each outside service keeps its own limit, shared by every library.</p>
     </div>
   </div>
+
+  <RunningNow actions={true} />
 
   <section class="cq-card" aria-label="Current job">
     {#if running}

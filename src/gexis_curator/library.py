@@ -580,6 +580,17 @@ class Libraries:
         ).fetchall()
         return [str(r[0]) for r in rows]
 
+    def titles(self, library: int, folders: list[str]) -> list[str]:
+        """Each album's title as the screens show it, else its folder: for a job's progress."""
+        out = []
+        for folder in folders:
+            row = self.conn.execute(
+                "SELECT named FROM folders WHERE library_id = ? AND folder = ?", (library, folder)
+            ).fetchone()
+            named = json.loads(row[0]) if row and row[0] else {}
+            out.append(str(named.get("title") or folder.rsplit("/", 1)[-1] or folder))
+        return out
+
     def album(self, library: int, folder: str) -> dict[str, Any] | None:
         found = self.albums(library, only=folder)
         return found[0] if found else None

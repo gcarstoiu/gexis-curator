@@ -116,6 +116,25 @@ class Jobs:
         self.conn.execute("COMMIT")
         return job
 
+    def append(self, job: int, subjects: list[str]) -> int:
+        """More units for a job that hasn't ended: those it doesn't hold pending already.
+        A paced job's lanes, or the next unit of any other, take them up."""
+        pending = {
+            str(row[0])
+            for row in self.conn.execute(
+                "SELECT subject FROM units WHERE job_id = ? AND state = 'pending'", (job,)
+            )
+        }
+        last = self.conn.execute(
+            "SELECT COALESCE(MAX(seq), -1) FROM units WHERE job_id = ?", (job,)
+        ).fetchone()[0]
+        new = [s for s in dict.fromkeys(subjects) if s not in pending]
+        self.conn.executemany(
+            "INSERT INTO units (job_id, seq, subject, state) VALUES (?, ?, ?, 'pending')",
+            [(job, last + 1 + i, s) for i, s in enumerate(new)],
+        )
+        return len(new)
+
     def get(self, job: int) -> dict[str, Any] | None:
         row = self.conn.execute(
             "SELECT id, library, kind, state, params, created, started, finished FROM jobs"
@@ -346,6 +365,10 @@ class Scheduler:
         # waits now, by job: the time it may carry on, or "" while paused by its schedule.
         self.paces: dict[str, Callable[[], Pace]] = {}
         self.waiting: dict[int, str] = {}
+        # What each job is on now, by subject, for its progress (George's rc.6 findings);
+        # and how a library's subjects are named on screen.
+        self.current: dict[int, list[str]] = {}
+        self.describe: Callable[[dict[str, Any], list[str]], list[str]] = lambda _j, s: s
         self.repaced = asyncio.Event()
 
     def poke(self) -> None:
@@ -376,6 +399,7 @@ class Scheduler:
             log.exception("Job %d stopped", number)
         finally:
             del self.running[library]
+            self.current.pop(number, None)
             # Its next job, if any, starts at once; an idle library's worker stops.
             if library in self.workers and not any(
                 j["library"] == library for j in self.jobs.runnable()
@@ -403,6 +427,7 @@ class Scheduler:
             params = dict(job["params"])
             if hooks.prepare:
                 params.update(hooks.prepare(job, subject))
+            self.current[number] = [subject]
             if library not in self.workers:
                 # A library's second worker ('<id>:you') does what the user waits for.
                 self.workers[library] = Worker(
@@ -460,6 +485,7 @@ class Scheduler:
                     return
                 seq, subject = unit
                 taken.add(seq)
+                self.current.setdefault(number, []).append(subject)
                 try:
                     params = dict(job["params"])
                     if hooks.prepare:
@@ -488,14 +514,21 @@ class Scheduler:
                     self.jobs.unit_finished(number, seq, outcome, detail)
                 finally:
                     taken.discard(seq)
+                    with contextlib.suppress(ValueError, KeyError):
+                        self.current[number].remove(subject)
                     # Waiting lanes look again: they end once nothing is left.
                     self.repaced.set()
 
         lanes = max(1, os.cpu_count() or 1)
         try:
-            await asyncio.gather(*(lane(i) for i in range(lanes)))
-            if self.jobs.state(number) == "running" and self.jobs.next_unit(number) is None:
-                self._ended(number, job)
+            # Units appended while the last lanes ended start them again (Jobs.append).
+            while True:
+                await asyncio.gather(*(lane(i) for i in range(lanes)))
+                if self.jobs.state(number) != "running":
+                    break
+                if self.jobs.next_unit(number) is None:
+                    self._ended(number, job)
+                    break
         finally:
             self.waiting.pop(number, None)
             for key in keys.values():
@@ -575,6 +608,9 @@ async def list_jobs(request: web.Request) -> web.Response:
     for job in shown:
         if job["state"] in ("queued", "running", "paused"):
             job.update(progress(scheduler.jobs, scheduler.slots.limiter, job))
+        if scheduler.current.get(job["id"]) and job["state"] == "running":
+            # What it is on now, named as the screens name it.
+            job["now"] = scheduler.describe(job, list(scheduler.current[job["id"]]))
         if job["id"] in scheduler.waiting:
             # Held by its schedule: the time it carries on, or "" while paused (0047).
             job["waiting"] = scheduler.waiting[job["id"]]

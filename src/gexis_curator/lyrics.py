@@ -265,6 +265,14 @@ class LyricsService:
                 return job
         return None
 
+    def picked(self, library: int, folders: list[Any]) -> list[str]:
+        """Albums the user chose, looked up again: those the library has, and none busy."""
+        known = set(self.libraries.folders(library))
+        held = {p["folder"] for p in self.matches.proposals.all(library) if p["state"] in HELD}
+        return [
+            f for f in dict.fromkeys(folders) if isinstance(f, str) and f in known and f not in held
+        ]
+
 
 def lyrics_hooks(service: LyricsService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
@@ -368,18 +376,29 @@ async def library_lyrics(request: web.Request) -> web.Response:
 
 async def find_lyrics(request: web.Request) -> web.Response:
     service = request.app[LYRICS_KEY]
-    await read_json(request, {})
+    body = await read_json(request, {"folders": list}, optional=("folders",))
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return web.json_response({"error": "not found"}, status=404)
     if not service.on():
         return web.json_response({"error": "off"}, status=409)
-    if service.running(library["id"]):
-        return web.json_response({"error": "running"}, status=409)
-    folders = service.wanted(library["id"])
+    running = service.running(library["id"])
+    if "folders" in body:
+        # Chosen albums are looked up again, joining a look-up in progress (rc.6 findings).
+        folders = service.picked(library["id"], body["folders"])
+    else:
+        if running:
+            return web.json_response({"error": "running"}, status=409)
+        folders = service.wanted(library["id"])
     if not folders:
         return web.json_response({"error": "nothing"}, status=422)
-    job = service.jobs.add(f"{library['id']}:lyrics", "lyrics", folders, {"library": library["id"]})
+    if running:
+        service.jobs.append(running["id"], folders)
+        job = running["id"]
+    else:
+        job = service.jobs.add(
+            f"{library['id']}:lyrics", "lyrics", folders, {"library": library["id"]}
+        )
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
     return web.json_response({"job": service.jobs.get(job), "albums": len(folders)}, status=202)

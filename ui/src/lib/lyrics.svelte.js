@@ -2,7 +2,7 @@
 // Lyrics from LRCLIB (Phase 17; decisions 0048, 0049; Lyrics.dc.html, canvas version 124):
 // off until the user turns them on; each library's albums to look up.
 import { api } from './api.js';
-import { current } from './library.svelte.js';
+import { current, pokeJobs } from './library.svelte.js';
 
 export const lyrics = $state({
   on: false,
@@ -34,6 +34,7 @@ export async function turnLyrics(on) {
 export async function findLyrics() {
   const { status, data } = await api(`/api/libraries/${current()?.id}/lyrics`, {});
   await loadLyrics();
+  await pokeJobs();
   return { status, data };
 }
 
