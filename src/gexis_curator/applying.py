@@ -248,7 +248,12 @@ def _check(plan: list[dict[str, Any]], copy: bool, edited: bool = False) -> None
             # The artist tags may hold several values, which mediafile reads one of.
             now = several.read(p["source"]) if _several(p["tags"]) else {}
             for tag in p["tags"]:
-                if tag["field"] in several.FIELDS and _several(p["tags"]):
+                # A mood in TXXX:MOOD (ID3v2.3) is one mediafile doesn't read.
+                if tag["field"] in several.ALL and (
+                    _several(p["tags"]) or tag["field"] in several.LISTED
+                ):
+                    if not now:
+                        now = several.read(p["source"])
                     values = now.get(tag["field"]) or []
                     current: Any = values[0] if len(values) == 1 else (values or None)
                 else:
@@ -265,7 +270,7 @@ def _check(plan: list[dict[str, Any]], copy: bool, edited: bool = False) -> None
 def _several(tags: list[dict[str, Any]]) -> bool:
     """Whether the artist tags of a file's changes hold, or are to hold, several values."""
     return any(
-        t["field"] in several.FIELDS and (isinstance(t["to"], list) or isinstance(t["from"], list))
+        t["field"] in several.ALL and (isinstance(t["to"], list) or isinstance(t["from"], list))
         for t in tags
     )
 
@@ -275,9 +280,13 @@ def _edit(tags: list[dict[str, Any]], cover: bytes | None, v23: bool) -> Callabl
         media = MediaFile(str(copy), id3v23=v23)
         lists = {}
         for tag in tags:
-            if tag["to"] is None:
+            if tag["field"] == "mood":
+                # Always through several.write: an ID3v2.3 file keeps it in TXXX:MOOD.
+                given = tag["to"] if isinstance(tag["to"], list) else [tag["to"]]
+                lists["mood"] = [str(v) for v in given if v not in (None, "")]
+            elif tag["to"] is None:
                 delattr(media, tag["field"])
-            elif isinstance(tag["to"], list) and tag["field"] in several.FIELDS:
+            elif isinstance(tag["to"], list) and tag["field"] in several.ALL:
                 # mediafile writes one value; the rest follow once it has saved.
                 setattr(media, tag["field"], tag["to"][0])
                 lists[tag["field"]] = tag["to"]

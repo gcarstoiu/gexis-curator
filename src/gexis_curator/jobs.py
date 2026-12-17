@@ -15,6 +15,7 @@ import contextlib
 import json
 import logging
 import multiprocessing
+import os
 import re
 import sqlite3
 from collections.abc import Callable, Mapping
@@ -49,6 +50,9 @@ KINDS: Mapping[str, str] = {
     "artist-files": "gexis_curator.artists:artist_files",
     # Phase 10: a message, through one notifier; a unit outside any job (Scheduler.call).
     "notify": "gexis_curator.notify:send_unit",
+    # Phase 16: an album's tempo, key, moods and styles; MTG's models, downloaded.
+    "sound": "gexis_curator.analysis:analyse_album",
+    "models": "gexis_curator.analysis:download_models",
 }
 
 RUNNABLE = ("queued", "running")
@@ -167,13 +171,19 @@ class Jobs:
             first.setdefault(row[1], self._shown(row))
         return list(first.values())
 
-    def next_unit(self, job: int) -> tuple[int, str] | None:
-        row = self.conn.execute(
+    def next_unit(
+        self, job: int, taken: set[int] | frozenset[int] = frozenset()
+    ) -> tuple[int, str] | None:
+        """The job's first pending unit, apart from those taken by other lanes."""
+        rows = self.conn.execute(
             "SELECT seq, subject FROM units WHERE job_id = ? AND state = 'pending' ORDER BY seq"
-            " LIMIT 1",
-            (job,),
-        ).fetchone()
-        return (int(row[0]), str(row[1])) if row else None
+            " LIMIT ?",
+            (job, len(taken) + 1),
+        ).fetchall()
+        for seq, subject in rows:
+            if int(seq) not in taken:
+                return (int(seq), str(subject))
+        return None
 
     def unit_finished(self, job: int, seq: int, outcome: str, detail: Any) -> None:
         """Save a unit's result the moment it finishes (outcome 'done' or 'failed')."""
@@ -255,12 +265,15 @@ class Jobs:
 class Worker:
     """One library's worker process."""
 
-    def __init__(self, kinds: Mapping[str, str], slots: SlotServer, urgent: bool = False) -> None:
+    def __init__(
+        self, kinds: Mapping[str, str], slots: SlotServer, urgent: bool = False, nice: int = 0
+    ) -> None:
         context = multiprocessing.get_context("spawn")
         self.conn, child = context.Pipe()
+        self.nice = nice
         self.process = context.Process(
             target=worker.main,
-            args=(dict(kinds), child, slots.address, slots.authkey, urgent),
+            args=(dict(kinds), child, slots.address, slots.authkey, urgent, nice),
             daemon=True,
         )
         self.process.start()
@@ -285,6 +298,17 @@ class Worker:
             self.process.terminate()
             self.process.join(timeout=2)
         self.conn.close()
+
+
+@dataclass(frozen=True)
+class Pace:
+    """How a paced kind of job runs now (the sound analysis, 0047): how many units at once,
+    each worker's niceness, and whether its schedule lets it run; if not, when it may."""
+
+    at: int
+    nice: int
+    now: bool
+    until: str | None = None
 
 
 @dataclass(frozen=True)
@@ -316,10 +340,19 @@ class Scheduler:
         # Told of each job that finishes (notifications, Phase 10).
         self.finished: list[Callable[[Scheduler, dict[str, Any]], None]] = []
         self.calls = asyncio.Lock()
+        # Kinds that run several units at once, on a schedule (Pace); and why a paced job
+        # waits now, by job: the time it may carry on, or "" while paused by its schedule.
+        self.paces: dict[str, Callable[[], Pace]] = {}
+        self.waiting: dict[int, str] = {}
+        self.repaced = asyncio.Event()
 
     def poke(self) -> None:
         """Look for work now: a job was added or resumed."""
         self.wake.set()
+
+    def repace(self) -> None:
+        """A paced kind's settings changed: its lanes look again now."""
+        self.repaced.set()
 
     async def run(self) -> None:
         while True:
@@ -349,6 +382,9 @@ class Scheduler:
             self.poke()
 
     async def _units(self, library: str, number: int, job: dict[str, Any]) -> None:
+        if job["kind"] in self.paces:
+            await self._paced(library, number, job)
+            return
         self.jobs.set_state(number, "running")
         while self.jobs.state(number) == "running":
             unit = self.jobs.next_unit(number)
@@ -383,6 +419,87 @@ class Scheduler:
                     log.exception("Job %d, unit %d: its result couldn't be kept", number, seq)
                     outcome, detail = "failed", f"Its result couldn't be kept: {error}"
             self.jobs.unit_finished(number, seq, outcome, detail)
+
+    def _ended(self, number: int, job: dict[str, Any]) -> None:
+        self.jobs.set_state(number, "finished")
+        for told in self.finished:
+            try:
+                told(self, self.jobs.get(number) or job)
+            except Exception:
+                log.exception("Job %d: telling of its end failed", number)
+
+    async def _paced(self, library: str, number: int, job: dict[str, Any]) -> None:
+        """Several units at once, each lane on a worker of its own at the pace's niceness;
+        lanes beyond the pace's number, or outside its schedule, wait (0047)."""
+        self.jobs.set_state(number, "running")
+        hooks = self.hooks.get(job["kind"], Hooks())
+        taken: set[int] = set()
+        keys: dict[int, str] = {}
+
+        async def lane(i: int) -> None:
+            key = keys[i] = f"{library}#{i}"
+            while self.jobs.state(number) == "running":
+                pace = self.paces[job["kind"]]()
+                if self.jobs.next_unit(number, taken) is None:
+                    return  # nothing left that another lane hasn't taken
+                if i >= pace.at or not pace.now:
+                    if not pace.now:
+                        self.waiting[number] = pace.until or ""
+                    old = self.workers.pop(key, None)
+                    if old is not None:
+                        await asyncio.to_thread(old.stop)
+                    self.repaced.clear()
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(self.repaced.wait(), timeout=30)
+                    continue
+                self.waiting.pop(number, None)
+                unit = self.jobs.next_unit(number, taken)
+                if unit is None:
+                    return
+                seq, subject = unit
+                taken.add(seq)
+                try:
+                    params = dict(job["params"])
+                    if hooks.prepare:
+                        params.update(hooks.prepare(job, subject))
+                    current = self.workers.get(key)
+                    if current is None or current.nice != pace.nice:
+                        if current is not None:
+                            await asyncio.to_thread(current.stop)
+                        current = self.workers[key] = Worker(self.kinds, self.slots, nice=pace.nice)
+                    outcome, detail, asked = await current.run(job["kind"], subject, params)
+                    self.jobs.count_requests(number, asked)
+                    if outcome == "failed":
+                        log.warning("Job %d, unit %d failed: %s", number, seq, detail)
+                        if detail == "The worker stopped.":
+                            stopped = self.workers.pop(key, None)
+                            if stopped is not None:
+                                stopped.stop()
+                    if hooks.record:
+                        try:
+                            detail = hooks.record(job, subject, outcome, detail)
+                        except Exception as error:
+                            log.exception(
+                                "Job %d, unit %d: its result couldn't be kept", number, seq
+                            )
+                            outcome, detail = "failed", f"Its result couldn't be kept: {error}"
+                    self.jobs.unit_finished(number, seq, outcome, detail)
+                finally:
+                    taken.discard(seq)
+                    # Waiting lanes look again: they end once nothing is left.
+                    self.repaced.set()
+
+        lanes = max(1, os.cpu_count() or 1)
+        try:
+            await asyncio.gather(*(lane(i) for i in range(lanes)))
+            if self.jobs.state(number) == "running" and self.jobs.next_unit(number) is None:
+                self._ended(number, job)
+        finally:
+            self.waiting.pop(number, None)
+            for key in keys.values():
+                stopped = self.workers.pop(key, None)
+                if stopped is not None:
+                    await asyncio.to_thread(stopped.stop)
 
     async def call(
         self, key: str, kind: str, subject: str, params: Mapping[str, Any]
@@ -456,6 +573,9 @@ async def list_jobs(request: web.Request) -> web.Response:
     for job in shown:
         if job["state"] in ("queued", "running", "paused"):
             job.update(progress(scheduler.jobs, scheduler.slots.limiter, job))
+        if job["id"] in scheduler.waiting:
+            # Held by its schedule: the time it carries on, or "" while paused (0047).
+            job["waiting"] = scheduler.waiting[job["id"]]
     return web.json_response({"jobs": shown})
 
 

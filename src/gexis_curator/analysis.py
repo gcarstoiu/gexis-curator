@@ -1,0 +1,450 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tempo, key, moods and styles from the sound, with Essentia, in a worker process
+(Phase 16; decisions 0046 and 0047; Findings 010 and 011).
+
+Each album is analysed in a worker of its own, at the priority the user chose, with
+TensorFlow on one thread: its default threads cost 4.3 times the CPU time for the same
+results (Finding 011). Essentia's own loader decodes every file but Opus, which crashes it;
+Opus goes through Debian's opusdec. What is found becomes an edit of the album (editing.py),
+so it waits in the preview and is written by apply, with its undo.
+"""
+
+from __future__ import annotations
+
+import io
+import os
+import shutil
+import subprocess
+import wave
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import mutagen
+from mediafile import MediaFile
+
+from . import several
+from .editing import _audio, edit_album
+from .proposals import TEMPLATE
+from .slots import SlotClient
+
+# The longest track analysed: 40 minutes took 2.4 GB (Finding 011).
+LONGEST = 40 * 60
+PROFILES = ("bgate", "edma", "temperley")
+# Each mood head, the class its probability is of, and the value written.
+HEADS = {
+    "mood_happy": ("happy", "Happy"),
+    "mood_sad": ("sad", "Sad"),
+    "mood_relaxed": ("relaxed", "Relaxed"),
+    "mood_aggressive": ("aggressive", "Aggressive"),
+    "mood_party": ("party", "Party"),
+    "danceability": ("danceable", "Danceable"),
+    "mood_acoustic": ("acoustic", "Acoustic"),
+    "mood_electronic": ("electronic", "Electronic"),
+    "voice_instrumental": ("instrumental", "Instrumental"),
+}
+# "Written when the analysis is" (0047; cut-offs in Finding 011): tempo confidence, key
+# profiles agreeing, a mood's probability, a style's mean activation over the album.
+LEVELS: dict[str, dict[str, Any]] = {
+    "sure": {"tempo": 1.5, "key": "all", "mood": 0.8, "style": 0.3},
+    "fairly": {"tempo": 1.0, "key": "two", "mood": 0.65, "style": 0.2},
+    "any": {"tempo": None, "key": "one", "mood": 0.5, "style": 0.1},
+}
+STYLES = 3
+# The styles kept with an album's analysis, for the preview.
+KEPT_STYLES = 10
+
+# MTG's models (decision 0045), as published at essentia.upf.edu on 17 December 2026: each
+# file's path there and SHA-256. The JSON files name each model's classes.
+MODELS_URL = "https://essentia.upf.edu/models/"
+EFFNET = "feature-extractors/discogs-effnet/discogs-effnet-bs64-1.pb"
+STYLE_HEAD = "classification-heads/genre_discogs400/genre_discogs400-discogs-effnet-1"
+MODEL_FILES: tuple[tuple[str, str], ...] = (
+    (EFFNET, "3ed9af50d5367c0b9c795b294b00e7599e4943244f4cbd376869f3bfc87721b1"),
+    (f"{STYLE_HEAD}.pb", "3885ba078a35249af94b8e5e4247689afac40deca4401a4bc888daf5a579c01c"),
+    (f"{STYLE_HEAD}.json", "2d367319d9b782ffa10f69abf0e805b3ac4e10899025e5bdbaceda3919b243e0"),
+    *(
+        (f"classification-heads/{head}/{head}-discogs-effnet-1.{ext}", sha)
+        for head, ext, sha in (
+            (
+                "mood_happy",
+                "pb",
+                "de322aee7f4da29ecbd149c86e7964bd6fabe41ca85698a0be40a39d49e88633",
+            ),
+            (
+                "mood_happy",
+                "json",
+                "ed4601bc396b23367d29cf45aa327366cdfdbd3e2baeb7a3f7893237f1ffd9e6",
+            ),
+            ("mood_sad", "pb", "4865cba49968b6ec295db3e8af6b4a7bb506b1a646628b9f07ee9910d52df82c"),
+            (
+                "mood_sad",
+                "json",
+                "7f2c00099ad8255af33e43ab77d1ac2c86a1dd9f46d3e5ea2a9a52246f5033d9",
+            ),
+            (
+                "mood_relaxed",
+                "pb",
+                "2c5aa6666b58fe80429a2dc677a135e9995922889b5a399af87d1c15f0ebb71d",
+            ),
+            (
+                "mood_relaxed",
+                "json",
+                "86c0fe1c2c6d49bf08537bc2d3a602204feaede011ed119c1fc6c36270f60e6a",
+            ),
+            (
+                "mood_aggressive",
+                "pb",
+                "7705284e3a67f23f04d3f2fd75e18a82c0e70db8875b7b6f7061f2432de80858",
+            ),
+            (
+                "mood_aggressive",
+                "json",
+                "81773e95d78db1b93283d73b2d06344d1ff79685b57d9428a40d47fdfcf537b8",
+            ),
+            (
+                "mood_party",
+                "pb",
+                "bbd773a27002978179dd6fc5ffb75b7c41e6a7e412b5c5254d51a025e5b9373e",
+            ),
+            (
+                "mood_party",
+                "json",
+                "a7f15c6e05db7c3e9226646a87162ebb9cc00aea8bdbbc910aedafa7f4a8fdfb",
+            ),
+            (
+                "danceability",
+                "pb",
+                "e1251f02cdc846445e2bc1fb3fe9963e32728c5c000e009188ae47c8963cb4c4",
+            ),
+            (
+                "danceability",
+                "json",
+                "589e61dc05f0d7935be4b5fa7ab4341e5dc7cfecc6898f83503558564790cd75",
+            ),
+            (
+                "mood_acoustic",
+                "pb",
+                "96a48d403f52fe9047214437fe396dd2f46699da765c911cd6dfbd456a20f733",
+            ),
+            (
+                "mood_acoustic",
+                "json",
+                "45f61055d1d87d5e7f8a413b06b57eca20c3af1a23cf8912e0d916422e5207e1",
+            ),
+            (
+                "mood_electronic",
+                "pb",
+                "74cb244069c3803d86e6ee7c2817ecac46e37ac2759c457fa2f20d2132a8cb8b",
+            ),
+            (
+                "mood_electronic",
+                "json",
+                "150c21220b7f383868b60e495163498dbabfc4f73d4d1804f525ef352f2897b9",
+            ),
+            (
+                "voice_instrumental",
+                "pb",
+                "c8033548e17c292874265db62e82a051247768d10375a35a769e7bf695f16acf",
+            ),
+            (
+                "voice_instrumental",
+                "json",
+                "43ac2c3b055dfaed20f6232e0f10636c287f1c5a6e5bd02c5585860031964c8f",
+            ),
+        )
+    ),
+    ("LICENSE", "f0c076094cc08acb265ea3304ec522cf331917d19bdd271ed69f10ef174f3ea4"),
+)
+
+
+def models_ready(folder: Path) -> bool:
+    """Every model file is there (each was checked against its checksum when downloaded)."""
+    return all((folder / Path(path).name).is_file() for path, _ in MODEL_FILES)
+
+
+# The worker's side ------------------------------------------------------------------
+
+_tools: dict[str, Any] = {}
+
+
+def _essentia(models: Path | None) -> dict[str, Any]:
+    """Essentia's algorithms, made once per worker process; TensorFlow on one thread."""
+    key = str(models)
+    if key in _tools:
+        return dict(_tools[key])
+    for name in ("TF_NUM_INTRAOP_THREADS", "TF_NUM_INTEROP_THREADS", "OMP_NUM_THREADS"):
+        os.environ[name] = "1"
+    os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+    import importlib
+
+    essentia = importlib.import_module("essentia")
+    es = importlib.import_module("essentia.standard")
+
+    essentia.log.warningActive = False
+    essentia.log.infoActive = False
+    tools: dict[str, Any] = {
+        "es": es,
+        "rhythm": es.RhythmExtractor2013(method="multifeature"),
+        "keys": {p: es.KeyExtractor(profileType=p, sampleRate=44100) for p in PROFILES},
+    }
+    if models is not None:
+        import json
+
+        def classes(stem: str) -> list[str]:
+            return list(json.loads((models / f"{stem}.json").read_text())["classes"])
+
+        tools["effnet"] = es.TensorflowPredictEffnetDiscogs(
+            graphFilename=str(models / Path(EFFNET).name), output="PartitionedCall:1"
+        )
+        stem = Path(STYLE_HEAD).name
+        tools["styles"] = es.TensorflowPredict2D(
+            graphFilename=str(models / f"{stem}.pb"),
+            input="serving_default_model_Placeholder",
+            output="PartitionedCall:0",
+        )
+        tools["style_names"] = classes(stem)
+        tools["heads"] = {
+            head: (
+                es.TensorflowPredict2D(
+                    graphFilename=str(models / f"{head}-discogs-effnet-1.pb"),
+                    output="model/Softmax",
+                ),
+                classes(f"{head}-discogs-effnet-1").index(HEADS[head][0]),
+            )
+            for head in HEADS
+        }
+    _tools.clear()
+    _tools[key] = tools
+    return dict(tools)
+
+
+def _decode(path: Path, es: Any) -> Any:
+    """Mono at 44,100 Hz: Essentia's loader, or opusdec for Opus (which crashes Essentia)."""
+    opened = mutagen.File(str(path))
+    if type(opened).__name__ != "OggOpus":
+        return es.MonoLoader(filename=str(path), sampleRate=44100)()
+    import numpy as np
+
+    # opusdec from Debian's opus-tools, on the path; the file is the only input.
+    done = subprocess.run(  # noqa: S603
+        ["opusdec", "--quiet", "--force-wav", "--rate", "48000", str(path), "-"],  # noqa: S607
+        capture_output=True,
+        timeout=600,
+        check=True,
+    )
+    with wave.open(io.BytesIO(done.stdout)) as decoded:
+        channels, rate = decoded.getnchannels(), decoded.getframerate()
+        frames = decoded.readframes(decoded.getnframes())
+    samples = np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
+    mono = samples.reshape(-1, channels).mean(axis=1).astype(np.float32)
+    return es.Resample(inputSampleRate=rate, outputSampleRate=44100, quality=1)(mono)
+
+
+def _track(path: Path, tools: Mapping[str, Any]) -> tuple[dict[str, Any], Any]:
+    """One track's values, and its 400 style activations (or None without the models)."""
+    es = tools["es"]
+    audio = _decode(path, es)
+    bpm, _ticks, confidence, _estimates, _intervals = tools["rhythm"](audio)
+    keys = {}
+    for profile, extractor in tools["keys"].items():
+        key, scale, strength = extractor(audio)
+        keys[profile] = [str(key), str(scale), round(float(strength), 3)]
+    found: dict[str, Any] = {
+        "bpm": round(float(bpm), 2),
+        "bpm_confidence": round(float(confidence), 3),
+        "keys": keys,
+    }
+    if "effnet" not in tools:
+        return found, None
+    low = es.Resample(inputSampleRate=44100, outputSampleRate=16000, quality=4)(audio)
+    embeddings = tools["effnet"](low)
+    found["moods"] = {
+        head: round(float(model(embeddings).mean(axis=0)[index]), 3)
+        for head, (model, index) in tools["heads"].items()
+    }
+    return found, tools["styles"](embeddings).mean(axis=0)
+
+
+def analyse(here: Path, names: list[str], models: Path | None) -> dict[str, Any]:
+    """Every track's tempo, key and moods, and the album's styles: what the preview shows."""
+    tools = _essentia(models if models is not None and models_ready(models) else None)
+    tracks: dict[str, Any] = {}
+    activations = []
+    for name in names:
+        path = here / name
+        try:
+            length = float(MediaFile(str(path)).length or 0)
+        except Exception as error:
+            tracks[name] = {"error": f"{type(error).__name__}"}
+            continue
+        if length > LONGEST:
+            tracks[name] = {"skipped": "long"}
+            continue
+        try:
+            found, acts = _track(path, tools)
+        except Exception as error:
+            tracks[name] = {"error": f"{type(error).__name__}"}
+            continue
+        tracks[name] = found
+        if acts is not None:
+            activations.append(acts)
+    styles: list[list[Any]] = []
+    if activations:
+        import numpy as np
+
+        mean = np.mean(np.stack(activations), axis=0)
+        order = np.argsort(mean)[::-1][:KEPT_STYLES]
+        styles = [[tools["style_names"][i], round(float(mean[i]), 3)] for i in order]
+    return {"tracks": tracks, "styles": styles, "models": "effnet" in tools}
+
+
+def notation(key: list[Any]) -> str:
+    """Standard notation: 'Am' for A minor, 'C' for C major (0046)."""
+    return f"{key[0]}m" if key[1] == "minor" else str(key[0])
+
+
+def style_name(label: str) -> str:
+    """'Electronic---Techno' gives 'Techno': the style is what joins the genres (0046)."""
+    return label.split("---", 1)[-1]
+
+
+def tempo_sure(found: Mapping[str, Any], level: str) -> bool:
+    least = LEVELS[level]["tempo"]
+    if float(found.get("bpm") or 0) <= 0:
+        return False
+    confidence = float(found.get("bpm_confidence") or 0)
+    if least is None:
+        return True
+    return bool(confidence > least if level == "sure" else confidence >= least)
+
+
+def key_sure(found: Mapping[str, Any], level: str) -> bool:
+    keys = found.get("keys") or {}
+    if "bgate" not in keys:
+        return False
+    named = {p: (keys[p][0], keys[p][1]) for p in PROFILES if p in keys}
+    need = LEVELS[level]["key"]
+    if need == "all":
+        return len(named) == len(PROFILES) and len(set(named.values())) == 1
+    if need == "two":
+        return bool(named.get("edma") == named["bgate"])
+    return True
+
+
+def moods_sure(found: Mapping[str, Any], level: str) -> list[str]:
+    least = LEVELS[level]["mood"]
+    moods = found.get("moods") or {}
+    return [HEADS[h][1] for h in HEADS if float(moods.get(h, 0)) >= least]
+
+
+def styles_sure(styles: list[list[Any]], level: str) -> list[str]:
+    least = LEVELS[level]["style"]
+    out: list[str] = []
+    for label, value in styles:
+        name = style_name(str(label))
+        if float(value) >= least and name.lower() not in {o.lower() for o in out}:
+            out.append(name)
+    return out[:STYLES]
+
+
+def _added(now: list[str], new: list[str]) -> list[str]:
+    """What the file has, with the new values it lacks after it (any case)."""
+    have = {v.lower() for v in now}
+    return now + [v for v in new if v.lower() not in have]
+
+
+def wanted(
+    path: Path, found: Mapping[str, Any], styles: list[str], level: str, v23: bool
+) -> dict[str, Any]:
+    """What the analysis would write to one file: a tempo or key only where it has none
+    (0047); moods and styles added to what it has. An ID3v2.3 file keeps several values as
+    one, joined by '/', as mutagen writes them."""
+    media = MediaFile(str(path))
+    joined = v23 and several.FAMILY.get(type(mutagen.File(str(path))).__name__) == "id3"
+    listed = several.read(path)
+    out: dict[str, Any] = {}
+    if not media.bpm and tempo_sure(found, level):
+        out["bpm"] = round(float(found["bpm"]))
+    if not media.initial_key and key_sure(found, level):
+        out["initial_key"] = notation(found["keys"]["bgate"])
+    for field, new in (("mood", moods_sure(found, level)), ("genre", styles)):
+        now = [str(v) for v in listed.get(field) or []]
+        if joined:
+            now = [p for v in now for p in v.split("/") if p]
+        after = _added(now, new)
+        if new and after != now:
+            out[field] = "/".join(after) if joined else after
+    return out
+
+
+def analyse_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """A sound unit: one album analysed, unless its analysis is kept already, then what it
+    would write worked out as an edit on top of what waits in the preview (editing.py)."""
+    here = Path(params["root"]) / subject
+    names = _audio(here, params.get("skip", ()))
+    if not names:
+        return {"state": "nothing", "reason": "no audio files"}
+    sound = params.get("stored")
+    if not sound:
+        models = params.get("models")
+        sound = analyse(here, names, Path(models) if models else None)
+    level = str(params.get("sure") or "sure")
+    styles = styles_sure(sound.get("styles") or [], level)
+    tracks: dict[str, Any] = {}
+    for name in names:
+        found = (sound.get("tracks") or {}).get(name) or {}
+        if "bpm" not in found:
+            continue
+        want = wanted(here / name, found, styles, level, bool(params.get("id3v23")))
+        if want:
+            tracks[name] = want
+    token = params.get("token")
+    if not tracks:
+        return {"state": "analysed", "sound": sound, "edit": None, "token": token}
+    edit = edit_album(
+        subject,
+        {
+            "root": params["root"],
+            "skip": params.get("skip", ()),
+            "template": params.get("template") or TEMPLATE,
+            "base": params.get("base"),
+            "album": {},
+            "tracks": tracks,
+        },
+        slots,
+    )
+    return {"state": "analysed", "sound": sound, "edit": edit, "token": token}
+
+
+def download_models(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """A models unit: MTG's model files from essentia.upf.edu, each checked against its
+    checksum, into a folder that replaces the old one only when all of them are there."""
+    import hashlib
+
+    from .matching import _session, install_hook
+
+    install_hook(slots, str(params["user_agent"]))
+    session = _session()
+    folder = Path(params["folder"])
+    part = folder.with_name(folder.name + ".part")
+    shutil.rmtree(part, ignore_errors=True)
+    part.mkdir(parents=True)
+    total = 0
+    for path, sha in MODEL_FILES:
+        response = session.get(MODELS_URL + path, timeout=120)
+        if response.status_code != 200:
+            shutil.rmtree(part, ignore_errors=True)
+            return {
+                "state": "failed",
+                "reason": f"essentia.upf.edu answered HTTP {response.status_code}",
+            }
+        data = response.content
+        if hashlib.sha256(data).hexdigest() != sha:
+            shutil.rmtree(part, ignore_errors=True)
+            return {"state": "failed", "reason": f"{Path(path).name} isn't the file expected"}
+        (part / Path(path).name).write_bytes(data)
+        total += len(data)
+    shutil.rmtree(folder, ignore_errors=True)
+    part.rename(folder)
+    return {"state": "downloaded", "bytes": total}

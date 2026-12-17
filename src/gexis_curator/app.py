@@ -28,6 +28,7 @@ from . import (
     players,
     plugins,
     proposals,
+    sound,
     sources,
 )
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
@@ -123,6 +124,7 @@ def _queue(
     hooks: Mapping[str, Hooks],
     calls: Mapping[str, Any],
     finished: list[Any],
+    paces: Mapping[str, Any] | None = None,
 ) -> object:
     """The slot socket for workers, and the scheduler, for the life of the service."""
 
@@ -131,6 +133,7 @@ def _queue(
         slots.calls.update(calls)
         scheduler = Scheduler(app[JOBS_KEY], kinds, slots, hooks)
         scheduler.finished.extend(finished)
+        scheduler.paces.update(paces or {})
         app[SCHEDULER_KEY] = scheduler
         task = asyncio.create_task(scheduler.run())
         yield
@@ -231,6 +234,16 @@ def create_app(
     app[NOTIFY_KEY] = Notifications(app[PLUGINS_KEY], libraries, app[JOBS_KEY], Results(conn))
     hooks["apply"] = apply_hooks(app[APPLY_KEY])
     hooks["undo"] = undo_hooks(app[APPLY_KEY])
+    # The sound analysis (Phase 16): MTG's models, once downloaded, in /config/models.
+    app[sound.SOUND_KEY] = sound.SoundService(
+        sound.Sound(conn),
+        app[MATCH_KEY],
+        libraries,
+        app[JOBS_KEY],
+        settings,
+        config.config_dir / "models" / "essentia",
+    )
+    hooks["sound"] = sound.sound_hooks(app[sound.SOUND_KEY])
     calls = {"undo.keep": undo.keep, "undo.written": undo.written}
 
     async def close_database(_app: web.Application) -> None:
@@ -244,6 +257,7 @@ def create_app(
             hooks,
             calls,
             [apply_sure(app[APPLY_KEY]), app[NOTIFY_KEY].finished],  # type: ignore[arg-type]
+            {"sound": sound.make_pace(app[sound.SOUND_KEY])},
         )
     )
     app.on_cleanup.append(close_database)
@@ -262,6 +276,7 @@ def create_app(
     add_edit_routes(app)
     artists.add_routes(app)
     sources.add_routes(app)
+    sound.add_routes(app)
     proposals.add_routes(app)
     apply.add_routes(app)
     players.add_routes(app)

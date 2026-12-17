@@ -21,6 +21,8 @@ from typing import Any
 
 from mediafile import FileTypeError, MediaFile, UnreadableFileError
 
+from . import several
+
 # Editable for the whole album: one value on every file.
 EDIT_ALBUM = (
     "album",
@@ -130,7 +132,8 @@ def _known() -> set[str]:
     return keys
 
 
-KNOWN = _known()
+# An ID3v2.3 file's moods, which the curator writes there (several.py).
+KNOWN = _known() | {"txxx:mood"}
 
 
 def _plain(value: Any) -> Any:
@@ -186,6 +189,15 @@ def read_file(path: Path) -> dict[str, Any]:
         return entry
     fields = (*EDIT_ALBUM, *EDIT_TRACK, *IDENTIFIERS, *LOUDNESS)
     shown = {f: _plain(getattr(media, f, None)) for f in fields}
+    # Several genres or moods, which mediafile reads one of (Phase 16).
+    try:
+        listed = several.read(path)
+    except Exception:  # mediafile read it: its own values stand
+        listed = {}
+    for field in several.LISTED:
+        values = listed.get(field) or []
+        if len(values) > 1 or (values and shown.get(field) is None):
+            shown[field] = values if len(values) > 1 else values[0]
     # mediafile reads a missing number as 0.
     shown.update({f: None for f in NUMBERS if shown.get(f) == 0})
     entry["tags"] = {f: v for f, v in shown.items() if v is not None and v is not False}

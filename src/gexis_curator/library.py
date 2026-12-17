@@ -406,10 +406,11 @@ class Libraries:
         index, and its new one comes in as just read. Files left as they are follow it."""
         self.conn.execute("BEGIN")
         if gone != folder:
-            self.conn.execute(
-                "UPDATE OR REPLACE ignored SET folder = ? WHERE library_id = ? AND folder = ?",
-                (folder, library, gone),
-            )
+            for table in ("ignored", "sound"):
+                self.conn.execute(
+                    f"UPDATE OR REPLACE {table} SET folder = ? WHERE library_id = ? AND folder = ?",  # noqa: S608
+                    (folder, library, gone),
+                )
         # When the album first came in stays with it (the Library page's Recently added).
         first = self.conn.execute(
             "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
