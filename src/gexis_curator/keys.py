@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Keys for outside services (Phase 3, criterion 3; docs/ARCHITECTURE.md, section 3).
+"""Keys for outside services (Phase 3, criterion 3; the wiki's Architecture page, section 3).
 
 A key is entered once and kept in the database, which only the service's
 user can read. It is never logged (Redact scrubs any record that would

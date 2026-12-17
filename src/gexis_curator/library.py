@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Libraries, the folders they can be, and the index of their files (Phase 4;
-docs/ARCHITECTURE.md, section 3).
+the wiki's Architecture page, section 3).
 
 A library is a folder inside one mounted into the container (decision 0040). A scan
 walks it, which only

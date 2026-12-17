@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Matching an album, in a library's worker (Phase 5; docs/ARCHITECTURE.md, section 1;
+"""Matching an album, in a library's worker (Phase 5; the wiki's Architecture page, section 1;
 Finding 004).
 
 beets finds and ranks the candidates (its tag_album). The curator decides

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Request bodies are checked against a declared shape before use (docs/ARCHITECTURE.md,
+"""Request bodies are checked against a declared shape before use (the wiki's Architecture page,
 section 4): JSON, an object with exactly the declared keys, each of the declared type."""
 
 from __future__ import annotations

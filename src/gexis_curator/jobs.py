@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The job queue (docs/ARCHITECTURE.md, section 2; Phase 3, criterion 5).
+"""The job queue (the wiki's Architecture page, section 2; Phase 3, criterion 5).
 
 A job is one run over one library, split into units of one album. Jobs and
 units live in the database, and a unit's result is saved as soon as it

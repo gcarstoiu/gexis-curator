@@ -10,7 +10,7 @@ description = "A self-hosted service that tidies a music library's tags, artwork
 readme = "README.md"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.14"
-# Exact pins, upgraded on purpose (docs/ARCHITECTURE.md, section 4).
+# Exact pins, upgraded on purpose (the wiki's Architecture page, section 4).
 dependencies = [
     "aiohttp==3.14.5",
     "beets==2.15.0",

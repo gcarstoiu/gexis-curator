@@ -1,15 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""docs/PLUGIN-CONTRACT.md and the code say the same (Phase 10, criterion 1): each table
-the contract gives is compared with what the service checks or sends."""
+"""The wiki's Plugin contract page and the code say the same (Phase 10, criterion 1;
+decision 0050): each table the contract gives is compared with what the service checks or
+sends. The page is read from a clone of the wiki: CURATOR_WIKI, else the clone beside the
+repository, ~/projects/gexis-curator-wiki."""
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
 from gexis_curator import notify, packages, plugins
 
-DOC = (Path(__file__).parents[2] / "docs" / "PLUGIN-CONTRACT.md").read_text(encoding="utf-8")
+WIKI = Path(os.environ.get("CURATOR_WIKI") or Path(__file__).parents[3] / "gexis-curator-wiki")
+DOC = (WIKI / "Plugin-contract.md").read_text(encoding="utf-8")
 MB = 1024 * 1024
 
 

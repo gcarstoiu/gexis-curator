@@ -16,7 +16,7 @@ from importlib import metadata
 from pathlib import Path
 
 # Compatible with GPL-3.0-or-later (gnu.org's licence list, checked in Phase 1,
-# THIRD-PARTY.md). A package under anything else stops the build until checked.
+# the wiki's Third-party page). A package under anything else stops the build until checked.
 COMPATIBLE = {
     "0BSD",
     "Apache-2.0",

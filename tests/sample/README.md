@@ -1,6 +1,6 @@
 # Test sample
 
-76 freely licensed albums for measuring matching in Phase 0 (`ph-evidence`, criterion 2). Approved by George on 14 December 2026 (pull request #5). How they were found and what was left out: [Finding 002](../../docs/findings/002-test-sample.md). Albums from Russia, China, Iran or North Korea were taken out ([decision 0017](../../docs/decisions/0017-sample-excludes-four-countries.md)).
+76 freely licensed albums for measuring matching in Phase 0 (`ph-evidence`, criterion 2). Approved by George on 14 December 2026 (pull request #5). How they were found and what was left out: [Finding 002](https://github.com/gcarstoiu/gexis-curator/wiki/Finding-002-test-sample). Albums from Russia, China, Iran or North Korea were taken out ([decision 0017](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0017-sample-excludes-four-countries)).
 
 Every album:
 
@@ -12,7 +12,7 @@ The licence is free-culture, and the table shows who states it:
 
 - no mark: the Internet Archive item and MusicBrainz, in the same licence family (63 albums; the table shows the archive's)
 - †: MusicBrainz, and a License.txt in the archive item, which states the same licence for every track (8 albums)
-- ‡: MusicBrainz only, because the archive item states none ([decision 0016](../../docs/decisions/0016-sample-licence-from-musicbrainz.md); 5 albums)
+- ‡: MusicBrainz only, because the archive item states none ([decision 0016](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0016-sample-licence-from-musicbrainz); 5 albums)
 - §: the sources disagree. For album 33 the archive item and MusicBrainz state CC BY 3.0, but each file's own copyright tag, from the Free Music Archive, states Creative Commons Attribution-NonCommercial-NoDerivatives. Found on 17 December 2026; the other 75 albums' files state no NC or ND licence. Read as the stricter licence, it is still fine for local tests, but not free-culture.
 
 The audio is not in Git. To download it (9.5 GB, 772 tracks) into a folder outside the repository:
@@ -27,7 +27,7 @@ Each album lands in a folder named after its MusicBrainz release ID. Files whose
 
 ## Expected answers
 
-[answers.json](answers.json) gives, for each album, the MusicBrainz release a matcher should pick and the recording each file holds ([Finding 003](../../docs/findings/003-expected-answers.md), criterion 3):
+[answers.json](answers.json) gives, for each album, the MusicBrainz release a matcher should pick and the recording each file holds ([Finding 003](https://github.com/gcarstoiu/gexis-curator/wiki/Finding-003-expected-answers), criterion 3):
 
 - `release`: the release the album was sampled from
 - `equivalent`: other releases with the same recordings in the same order, which count as right

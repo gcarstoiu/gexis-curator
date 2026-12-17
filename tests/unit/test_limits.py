@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""One limit per host (docs/ARCHITECTURE.md, section 2; Phase 3, criterion 5)."""
+"""One limit per host (the wiki's Architecture page, section 2; Phase 3, criterion 5)."""
 
 import asyncio
 import itertools

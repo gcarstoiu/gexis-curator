@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A library's worker process (docs/ARCHITECTURE.md, section 1).
+"""A library's worker process (the wiki's Architecture page, section 1).
 
 The service starts one per library with work to do. It runs one unit (one
 album) at a time and returns the result as data; it never writes to a

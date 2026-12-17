@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Workers ask the service for a turn before each request (docs/ARCHITECTURE.md,
+"""Workers ask the service for a turn before each request (the wiki's Architecture page,
 section 2), so one limit per host holds across every library and job. They also hand
 the service what it must keep before they go on, such as a file's undo record before
 the file is changed (section 3): the call returns once the service has kept it.

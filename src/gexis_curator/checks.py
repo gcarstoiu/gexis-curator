@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The health report's checks (Phase 4; roadmap M10; docs/PLUGIN-CONTRACT.md, kind
+"""The health report's checks (Phase 4; roadmap M10; the wiki's Plugin contract page, kind
 report_check). They run in a library's worker, over the index as data, and only
 read. Each is one section of the report, and a plugin's check is one more.
 
@@ -328,7 +328,7 @@ def describe(album: Album) -> dict[str, Any]:
 
 def _plugin_check(plugin: Mapping[str, Any]) -> Any:
     """A report_check plugin: its folder joins the import path, and its entry class is
-    made with its settings (docs/PLUGIN-CONTRACT.md, as built in Phase 4)."""
+    made with its settings (the wiki's Plugin contract page, as built in Phase 4)."""
     if plugin["path"] not in sys.path:
         sys.path.insert(0, plugin["path"])
     module, _, name = plugin["entry"].partition(":")

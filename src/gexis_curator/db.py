@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The service's one SQLite database (docs/ARCHITECTURE.md, section 3).
+"""The service's one SQLite database (the wiki's Architecture page, section 3).
 
 Only the service opens it. Each schema version is a list of statements,
 applied in order and recorded in SQLite's user_version.
