@@ -29,16 +29,16 @@ Then open `http://<server address>:8484`. The [guide](https://github.com/gcarsto
 
 | File | What it holds |
 | --- | --- |
-| [ROADMAP.md](https://github.com/gcarstoiu/gexis-curator/wiki/Roadmap#outcomes) | The outcomes we pursue, by priority (Must, Should, Could, Not now) |
-| [docs/guide](https://github.com/gcarstoiu/gexis-curator/wiki/Guide) | The user guide |
-| [docs/DEVELOPMENT.md](https://github.com/gcarstoiu/gexis-curator/wiki/Roadmap) | The phases to the first release, the plugin approach and the test tiers |
-| [docs/decisions](https://github.com/gcarstoiu/gexis-curator/wiki/Decisions) | Every decision: George's as short records, Claude's technical ones as one line each |
-| [HANDOFF.md](https://github.com/gcarstoiu/gexis-curator/wiki/Handoff) | Where the project stands now and what comes next |
-| [TODO.md](https://github.com/gcarstoiu/gexis-curator/wiki/To-do) | Open tasks, split between George and Claude |
-| [LESSONS.md](https://github.com/gcarstoiu/gexis-curator/wiki/Lessons) | Mistakes and dead ends, so they are not repeated |
-| [CLAUDE.md](https://github.com/gcarstoiu/gexis-curator/wiki/Working-rules) | Working rules for Claude sessions |
-| [docs/REVIEW.md](https://github.com/gcarstoiu/gexis-curator/wiki/Weekly-review) | The weekly review checklist |
-| [docs/ARCHITECTURE.md](https://github.com/gcarstoiu/gexis-curator/wiki/Architecture) | How the curator is built, and why |
+| [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Roadmap) (wiki) | The phases, and the outcomes we pursue by priority (Must, Should, Could, Not now) |
+| [Guide](https://github.com/gcarstoiu/gexis-curator/wiki/Guide) (wiki) | The user guide |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | The plugin approach and the test tiers |
+| [Decisions](https://github.com/gcarstoiu/gexis-curator/wiki/Decisions) (wiki) | Every decision: George's as short records, Claude's technical ones as one line each |
+| [HANDOFF.md](HANDOFF.md) | Where the project stands now and what comes next |
+| [TODO.md](TODO.md) | Open tasks, split between George and Claude |
+| [LESSONS.md](LESSONS.md) | Mistakes and dead ends, so they are not repeated |
+| [CLAUDE.md](CLAUDE.md) | Working rules for Claude sessions |
+| [docs/REVIEW.md](docs/REVIEW.md) | The weekly review checklist |
+| [Architecture](https://github.com/gcarstoiu/gexis-curator/wiki/Architecture) (wiki) | How the curator is built, and why |
 | [design](design/README.md) | The approved screens from Claude Design, for reference when building them |
 | `src/gexis_curator` | The service |
 | `ui` | The screens, built from the approved design |
