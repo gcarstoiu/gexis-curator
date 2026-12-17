@@ -9,6 +9,12 @@ is taken; the rest is drawn in a fixed random order, format by format, with at
 most --per-artist albums per credited artist (Various Artists excepted), up to
 --count albums and --max-gb in total. Albums under decision 0017 are then
 removed without replacement.
+
+Decision 0052 then replaced album 33, whose files' own tags state a non-commercial,
+no-derivatives licence, by the first eligible album, in the same order and under the same
+rules, of a second run on the licence addresses the first left out
+(collect_candidates.py --ported, then check_archive.py, into --ported-out). It also passed
+decision 0017's check and the check of its files' own tags.
 """
 
 import argparse
@@ -52,6 +58,8 @@ REMOVED_AFTER_DRAW = {
     "f7c6bd82-89c9-4208-9af8-50d3eff83346", "0bb230d6-c05f-42e8-bf8f-daacefdc53e6",
     "1e145c76-9115-4be7-a15f-c8182b85d960",
 }
+# Decision 0052: removed after the draw, and replaced from the --ported-out run.
+REPLACED = {"a1aa577f-54e2-48c1-9f8a-a2f29f1d37e3"}  # the files' tags state CC BY-NC-ND 3.0
 FROM_WAVE = ("VBR MP3", "Flac")  # derivatives used when the upload is WAVE or AIFF; MP3 keeps the sample small
 
 
@@ -83,22 +91,16 @@ def choose_files(matches):
     return None
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, required=True, help="folder holding candidates.jsonl and archive_check.jsonl")
-    parser.add_argument("--albums", type=Path, required=True, help="albums.json to write")
-    parser.add_argument("--count", type=int, default=100)
-    parser.add_argument("--max-gb", type=float, default=30.0)
-    parser.add_argument("--max-album-gb", type=float, default=1.0)
-    parser.add_argument("--per-artist", type=int, default=2, help="so a few prolific artists do not dominate")
-    args = parser.parse_args()
-
+def eligible(out, max_album_gb, other=None):
+    """The albums of one run that pass every rule; an item another release links, in either
+    run, is left out."""
     candidates = {}
-    for line in (args.out / "candidates.jsonl").read_text().splitlines():
+    for line in (out / "candidates.jsonl").read_text().splitlines():
         entry = json.loads(line)
         candidates[entry["id"]] = entry
-    checks = [json.loads(line) for line in (args.out / "archive_check.jsonl").read_text().splitlines()]
-    item_users = collections.Counter(i for c in checks for i in c.get("archive_items", []))
+    checks = [json.loads(line) for line in (out / "archive_check.jsonl").read_text().splitlines()]
+    every = checks + ([json.loads(line) for line in (other / "archive_check.jsonl").read_text().splitlines()] if other else [])
+    item_users = collections.Counter(i for c in every for i in c.get("archive_items", []))
 
     pool = []
     for check in checks:
@@ -112,7 +114,7 @@ def main():
         if any(item_users[i] > 1 for i in check["archive_items"]):
             continue
         chosen = choose_files(check["matches"])
-        if not chosen or chosen["size"] > args.max_album_gb * 1e9:
+        if not chosen or chosen["size"] > max_album_gb * 1e9:
             continue
         release = candidates[check["id"]]
         if release["id"] in EXCLUDED or SPOKEN & set(release.get("secondary_types", [])):
@@ -138,6 +140,21 @@ def main():
             "files": [{k: f[k] for k in ("item", "name", "size", "sha1")} for f in chosen["files"]],
         })
 
+    return pool
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True, help="folder holding candidates.jsonl and archive_check.jsonl")
+    parser.add_argument("--albums", type=Path, required=True, help="albums.json to write")
+    parser.add_argument("--count", type=int, default=100)
+    parser.add_argument("--max-gb", type=float, default=30.0)
+    parser.add_argument("--max-album-gb", type=float, default=1.0)
+    parser.add_argument("--per-artist", type=int, default=2, help="so a few prolific artists do not dominate")
+    parser.add_argument("--ported-out", type=Path, help="the second run's folder, for decision 0052's replacement")
+    args = parser.parse_args()
+
+    pool = eligible(args.out, args.max_album_gb)
     # Albums whose licence the item's metadata states come first (decision 0016). Each tier
     # is shuffled on its own, so adding the second tier left the first tier's picks as they were.
     tiers = [[a for a in pool if a["licence_stated_by"] == STATED_BY[0]],
@@ -172,7 +189,18 @@ def main():
                 if queue:
                     take(queue.popleft())
 
-    picked = [album for album in picked if album["release"] not in REMOVED_AFTER_DRAW]
+    picked = [album for album in picked if album["release"] not in REMOVED_AFTER_DRAW | REPLACED]
+    if args.ported_out:
+        artists = collections.Counter(a["artist"] for a in picked)
+        second = eligible(args.ported_out, args.max_album_gb, args.out)
+        tiers = [[a for a in second if a["licence_stated_by"] == STATED_BY[0]],
+                 [a for a in second if a["licence_stated_by"] != STATED_BY[0]]]
+        for tier in tiers:
+            tier.sort(key=lambda a: a["release"])
+            random.Random(SEED).shuffle(tier)
+        fits = [a for a in tiers[0] + tiers[1]
+                if a["artist"] == "Various Artists" or artists[a["artist"]] < args.per_artist]
+        picked += fits[: len(REPLACED)]
     total = sum(album["size"] for album in picked)
     picked.sort(key=lambda a: (a["artist"].casefold(), a["title"].casefold()))
     args.albums.parent.mkdir(parents=True, exist_ok=True)

@@ -68,8 +68,8 @@ REVIEWED = {
     "8095104c-24a1-4d5d-8b7f-f0d3def72393": {
         "note": "Track 3's title tag shortens MusicBrainz's title.",
     },
-    "a1aa577f-54e2-48c1-9f8a-a2f29f1d37e3": {
-        "note": "The title tags of tracks 4 to 10 name other tracks of the album. AcoustID and the lengths put the audio in MusicBrainz's order, which is the order of the track tags.",
+    "288ae704-cc51-480b-809c-ebfd6d36bc2a": {
+        "note": "Tracks 6 to 8 add 'EP' to the album tag the others carry; no file has a year or genre.",
     },
     "45375198-a850-4765-800a-9992f3b8829a": {
         "order": ["01.mp3", "02.mp3", "04.mp3", "03.mp3", "05.mp3"],

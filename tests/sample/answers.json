@@ -442,6 +442,29 @@
   "note": ""
  },
  {
+  "release": "288ae704-cc51-480b-809c-ebfd6d36bc2a",
+  "release_group": "9a0d8903-5e87-4bd9-a074-1bf629be6195",
+  "artist": "Glenn Brown",
+  "title": "3 Crows and the Moon",
+  "equivalent": [],
+  "files": {
+   "plague015_g_brown_01_-_the_hundred_year_rule.mp3": "5e4daafd-27c3-42e5-82cc-4d161929b337",
+   "plague015_g_brown_02_-_the_ones_left_behind.mp3": "725ed4c1-e6f9-4da1-93bc-bbd7775172c9",
+   "plague015_g_brown_03_-_a_crystal_fascination_iii.mp3": "137d198d-fc59-477e-98f8-e8cae0f424b5",
+   "plague015_g_brown_04_-_a_crystal_fascination_iv.mp3": "0bc4dade-f5b0-490e-bb75-43488cbad689",
+   "plague015_g_brown_05_-_free_from_what_you_need.mp3": "eff89503-5b98-412e-b577-862b72955ab6",
+   "plague015_g_brown_06_-_3_crows_and_the_moon.mp3": "33058de3-aab8-4236-95f0-0c2a133495a8",
+   "plague015_g_brown_07_-_the_tanks_are_empty.mp3": "56861416-89c1-4d86-aacb-70470a0e5ad1",
+   "plague015_g_brown_08_-_panorama_without_panic.mp3": "287ee271-4cb1-4286-acfb-f3e3265d5fb0"
+  },
+  "checked": {
+   "order from": "track tags",
+   "largest length gap (s)": 0.9,
+   "titles matching": "8 of 8"
+  },
+  "note": "Tracks 6 to 8 add 'EP' to the album tag the others carry; no file has a year or genre."
+ },
+ {
   "release": "a8ed0a36-eb2e-4b5e-84ab-398d8e759c26",
   "release_group": "1203e5d0-1f0d-35a8-8be5-4901783802dd",
   "artist": "Gosprom",
@@ -867,32 +890,6 @@
    "titles matching": "20 of 20"
   },
   "note": ""
- },
- {
-  "release": "a1aa577f-54e2-48c1-9f8a-a2f29f1d37e3",
-  "release_group": "8e60a760-b4ce-4826-8c90-9ace7914a172",
-  "artist": "Kellee Maize",
-  "title": "Age of Feminine",
-  "equivalent": [],
-  "files": {
-   "Kellee_Maize_-_01_-_Winding_Road.mp3": "30fb6872-676e-47aa-92fc-5e3ae2a4019b",
-   "Kellee_Maize_-_02_-_Age_of_Feminine.mp3": "a449d6cf-8435-4af6-8994-4762182aa1ef",
-   "Kellee_Maize_-_03_-_Story_of_Me.mp3": "4adba2d5-dfc1-49f4-be7a-0539ad8dd430",
-   "Kellee_Maize_-_04_-_Yesterday.mp3": "4b15a747-e51c-4f8a-8999-489976691c31",
-   "Kellee_Maize_-_05_-_Raja.mp3": "5c97714f-2100-494c-ab8c-280b9423505c",
-   "Kellee_Maize_-_06_-_Please_Remember.mp3": "74c9bf25-8f02-4d15-bfb9-c2bd175a8c6f",
-   "Kellee_Maize_-_07_-_Hawk.mp3": "e1e7d98f-1eb7-4eab-a1ae-a243897eccf2",
-   "Kellee_Maize_-_08_-_Internal_Trouble.mp3": "acfbf28d-2d21-4e17-a508-665c77a967da",
-   "Kellee_Maize_-_09_-_Marchin.mp3": "0f7cd64a-90ca-4edb-bb86-3cdbae05c411",
-   "Kellee_Maize_-_10_-_Struggle.mp3": "f6b4f5b1-c1d5-4560-98ad-ff724a1149df",
-   "Kellee_Maize_-_11_-_412.mp3": "6d28e360-9a85-4705-8ad3-9b1d6c84ed1b"
-  },
-  "checked": {
-   "order from": "track tags",
-   "largest length gap (s)": 0.4,
-   "titles matching": "4 of 11"
-  },
-  "note": "The title tags of tracks 4 to 10 name other tracks of the album. AcoustID and the lengths put the audio in MusicBrainz's order, which is the order of the track tags."
  },
  {
   "release": "cd026d7c-e3af-4fe9-bd4d-1bf76e8d4e0c",
