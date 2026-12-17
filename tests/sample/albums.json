@@ -1388,6 +1388,77 @@
   ]
  },
  {
+  "release": "288ae704-cc51-480b-809c-ebfd6d36bc2a",
+  "artist": "Glenn Brown",
+  "title": "3 Crows and the Moon",
+  "date": "2007-11-10",
+  "country": "XW",
+  "type": "EP",
+  "secondary_types": [],
+  "discs": 1,
+  "tracks": 8,
+  "licence": "http://creativecommons.org/licenses/by/2.5/au/",
+  "licence_stated_by": "Internet Archive and MusicBrainz",
+  "musicbrainz_licence": "https://creativecommons.org/licenses/by/2.5/au/",
+  "source": [
+   "https://archive.org/details/plague015"
+  ],
+  "format": "MP3",
+  "archive_format": "VBR MP3",
+  "from_upload": true,
+  "size": 50215024,
+  "files": [
+   {
+    "item": "plague015",
+    "name": "plague015_g_brown_01_-_the_hundred_year_rule.mp3",
+    "size": 8880866,
+    "sha1": "19a304522b26c8c079228b31baba5be8328deee4"
+   },
+   {
+    "item": "plague015",
+    "name": "plague015_g_brown_02_-_the_ones_left_behind.mp3",
+    "size": 5510442,
+    "sha1": "5298fa95315bd70c5339beb6dd4f24d7801e8fed"
+   },
+   {
+    "item": "plague015",
+    "name": "plague015_g_brown_03_-_a_crystal_fascination_iii.mp3",
+    "size": 8385589,
+    "sha1": "1327cfaaeaa02d8e4ae95054ed5e48f60944c503"
+   },
+   {
+    "item": "plague015",
+    "name": "plague015_g_brown_04_-_a_crystal_fascination_iv.mp3",
+    "size": 2142530,
+    "sha1": "baf50bda9710e53891a94d8581cf0843bc79ee4d"
+   },
+   {
+    "item": "plague015",
+    "name": "plague015_g_brown_05_-_free_from_what_you_need.mp3",
+    "size": 8843882,
+    "sha1": "7db367aa400e6f1bf87d72bfb86bddae14440402"
+   },
+   {
+    "item": "plague015",
+    "name": "plague015_g_brown_06_-_3_crows_and_the_moon.mp3",
+    "size": 4753730,
+    "sha1": "f97c0e8ec6d00a7a985a5dde40455f781d59ea55"
+   },
+   {
+    "item": "plague015",
+    "name": "plague015_g_brown_07_-_the_tanks_are_empty.mp3",
+    "size": 3228387,
+    "sha1": "694b0e2fbbf3956e8fd50ab1437928e2d299da4e"
+   },
+   {
+    "item": "plague015",
+    "name": "plague015_g_brown_08_-_panorama_without_panic.mp3",
+    "size": 8469598,
+    "sha1": "ece93abefc66b9fa91963d08c75151d86edd8135"
+   }
+  ]
+ },
+ {
   "release": "a8ed0a36-eb2e-4b5e-84ab-398d8e759c26",
   "artist": "Gosprom",
   "title": "Broadway",
@@ -2978,95 +3049,6 @@
     "name": "20_Chisan.mp3",
     "size": 5265468,
     "sha1": "9d6f36a64b1cbbefa7ffb1d7b34f27c1ecd5d2d9"
-   }
-  ]
- },
- {
-  "release": "a1aa577f-54e2-48c1-9f8a-a2f29f1d37e3",
-  "artist": "Kellee Maize",
-  "title": "Age of Feminine",
-  "date": "2007-06-29",
-  "country": "US",
-  "type": "Album",
-  "secondary_types": [],
-  "discs": 1,
-  "tracks": 11,
-  "licence": "http://creativecommons.org/licenses/by/3.0/",
-  "licence_stated_by": "Internet Archive and MusicBrainz",
-  "musicbrainz_licence": "https://creativecommons.org/licenses/by/3.0/",
-  "source": [
-   "https://archive.org/details/Age_of_Feminine-13285"
-  ],
-  "format": "MP3",
-  "archive_format": "VBR MP3",
-  "from_upload": true,
-  "size": 86964320,
-  "files": [
-   {
-    "item": "Age_of_Feminine-13285",
-    "name": "Kellee_Maize_-_01_-_Winding_Road.mp3",
-    "size": 5910662,
-    "sha1": "7c4daf552d8b33cb555d37ab0fa9a72873764b5c"
-   },
-   {
-    "item": "Age_of_Feminine-13285",
-    "name": "Kellee_Maize_-_02_-_Age_of_Feminine.mp3",
-    "size": 10683756,
-    "sha1": "a368517b1924919fad72af6bbed5344daa9e836c"
-   },
-   {
-    "item": "Age_of_Feminine-13285",
-    "name": "Kellee_Maize_-_03_-_Story_of_Me.mp3",
-    "size": 11835234,
-    "sha1": "24a676527f5f8cfdd55fa18abe1069df0386b26f"
-   },
-   {
-    "item": "Age_of_Feminine-13285",
-    "name": "Kellee_Maize_-_04_-_Yesterday.mp3",
-    "size": 7242907,
-    "sha1": "26d31f1ba8a12e110a605b7142609746e6cbdce9"
-   },
-   {
-    "item": "Age_of_Feminine-13285",
-    "name": "Kellee_Maize_-_05_-_Raja.mp3",
-    "size": 8185405,
-    "sha1": "72a242381f294093f8454503edf2274a5b376ab1"
-   },
-   {
-    "item": "Age_of_Feminine-13285",
-    "name": "Kellee_Maize_-_06_-_Please_Remember.mp3",
-    "size": 10149813,
-    "sha1": "ad46773cb57c8aa538bdd406e57fcfdad6305e29"
-   },
-   {
-    "item": "Age_of_Feminine-13285",
-    "name": "Kellee_Maize_-_07_-_Hawk.mp3",
-    "size": 2710140,
-    "sha1": "52c10770f7cc6667bc30ac56adf45f7c286864ac"
-   },
-   {
-    "item": "Age_of_Feminine-13285",
-    "name": "Kellee_Maize_-_08_-_Internal_Trouble.mp3",
-    "size": 14444344,
-    "sha1": "ae5597b7eafef492f53065bf193aaa7193b9305a"
-   },
-   {
-    "item": "Age_of_Feminine-13285",
-    "name": "Kellee_Maize_-_09_-_Marchin.mp3",
-    "size": 1996474,
-    "sha1": "4caa8b76393891205e3348df64758971a28762f0"
-   },
-   {
-    "item": "Age_of_Feminine-13285",
-    "name": "Kellee_Maize_-_10_-_Struggle.mp3",
-    "size": 11030662,
-    "sha1": "822ab4755c15974798896d246a7de45e6966cf13"
-   },
-   {
-    "item": "Age_of_Feminine-13285",
-    "name": "Kellee_Maize_-_11_-_412.mp3",
-    "size": 2774923,
-    "sha1": "7c360865aa690d5bb8b2465dda131cbeca70cc04"
    }
   ]
  },

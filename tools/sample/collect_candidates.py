@@ -34,6 +34,18 @@ LICENCES = [
     for version in ("2.0", "2.5", "3.0", "4.0")
 ]
 LICENCES += [url.replace("https://", "http://", 1) for url in LICENCES]
+# What the first run left out (decision 0052): CC BY and BY-SA 1.0, and every country port of
+# 2.0, 2.5 and 3.0. MusicBrainz stores these addresses with https only.
+PORTS = (
+    "ar at au az be bg br ca ch cl cn co cr cz de dk ec ee eg es fi fr ge gr gt hk hr hu ie il in it jp "
+    "kr lu mk mt mx my nl no nz pe ph pl pr pt ro rs ru scotland se sg si sk th tw ug uk us ve vn za"
+).split()
+PORTED = [f"https://creativecommons.org/licenses/{kind}/1.0/" for kind in ("by", "by-sa")] + [
+    f"https://creativecommons.org/licenses/{kind}/{version}/{port}/"
+    for kind in ("by", "by-sa")
+    for version in ("2.0", "2.5", "3.0")
+    for port in PORTS
+]
 
 
 class Limiter:
@@ -171,8 +183,11 @@ def main():
     parser.add_argument("--max-releases", type=int, default=4000)
     parser.add_argument("--min-tracks", type=int, default=4)
     parser.add_argument("--mb-interval", type=float, default=2.0, help="seconds between MusicBrainz requests")
+    parser.add_argument("--ported", action="store_true", help="look up only the addresses the first run left out")
     args = parser.parse_args()
     MB_LIMIT.interval = max(args.mb_interval, 1.0)
+    if args.ported:
+        LICENCES[:] = PORTED
 
     def counts_towards_target(entry):
         return entry["qualifies"] and len(entry.get("tracks", [])) >= args.min_tracks
