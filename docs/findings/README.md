@@ -15,3 +15,4 @@ What a measurement or a code reading returned, with its scope and method, apart 
 | [009](009-artist-files-on-players.md) | 2026-12-16 | `ph-artist-info` | Artist pictures and biographies on running players |
 | [010](010-tempo-and-key-tools.md) | 2026-12-16 | `ph-sound-analysis` | Tempo and key from the audio: four tools on the test sample |
 | [011](011-essentia-in-the-image.md) | 2026-12-17 | `ph-sound-analysis` | Essentia with TensorFlow inside the image: cost on the test sample |
+| [012](012-sound-tags-on-players.md) | 2026-12-17 | `ph-sound-analysis` | Tempo, key, moods and styles on running players |

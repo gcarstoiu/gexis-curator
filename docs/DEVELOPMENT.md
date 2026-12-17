@@ -318,6 +318,8 @@ Nothing is written to files in this phase.
 
 **Started on 16 December 2026**, from research and a measurement of the tools on the test sample; George chose Essentia inside the image ([0046](decisions/0046-sound-analysis-with-essentia.md)), with MTG's models downloaded by each user ([0045](decisions/0045-mood-and-style-models-downloaded-by-the-user.md)). Measured in [Findings 010](findings/010-tempo-and-key-tools.md) and [011](findings/011-essentia-in-the-image.md); the schedule and cut-offs are [0047](decisions/0047-sound-analysis-scheduling-and-cut-offs.md).
 
+**Complete on 17 December 2026** (pull requests #68 to #71): criterion 3 in Finding 011 and 0047, criterion 4 in [Finding 012](findings/012-sound-tags-on-players.md).
+
 **Acceptance**
 
 1. Tempo and key are measured from the audio with Essentia on the user's own server, each with its confidence, and written to the BPM and key tags (standard notation) through the preview. Doubtful values are shown, not written.
