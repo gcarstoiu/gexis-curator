@@ -19,10 +19,12 @@ from mediafile import FileTypeError, ImageType, MediaFile, UnreadableFileError
 from . import several
 from .lrc import held
 from .slots import SlotClient
+from .tags import old_tags
 
-# A file read before version 2 lacks what the Library's filters ask (decision 0053): the
-# next check reads it once more.
-READ_VERSION = 2
+# A file read before version 2 lacks what the Library's filters ask (decision 0053), and
+# before version 3 its tempo, key and moods as values, its bit rate and the names of the
+# tags other programs left (decision 0056): the next check reads it once more.
+READ_VERSION = 3
 
 # The tags the index keeps, by mediafile's names.
 FIELDS = (
@@ -74,22 +76,26 @@ def read_file(path: Path) -> dict[str, Any]:
 
 
 def _extra(path: Path, media: MediaFile) -> dict[str, Any]:
-    """What the Library's filters ask beyond the kept tags: the audio's rate and depth, and
-    whether it has lyrics, a tempo, a key and moods."""
+    """What the Library's filters and Home's facts ask beyond the kept tags: the audio's
+    rate, depth and bit rate, its lyrics, tempo, key and moods, and the tags other
+    programs left."""
     opened = media.mgfile
     tags = getattr(opened, "tags", None)
     sylt = hasattr(tags, "getall") and bool(tags.getall("SYLT"))  # type: ignore[union-attr]
     try:
-        mood = bool(several.read_opened(opened, several.FAMILY[type(opened).__name__]).get("mood"))
+        moods = several.read_opened(opened, several.FAMILY[type(opened).__name__]).get("mood")
     except KeyError, ValueError:
-        mood = False
+        moods = None
     return {
         "samplerate": int(media.samplerate or 0),
         "bitdepth": int(media.bitdepth or 0),
+        "bitrate": int(media.bitrate or 0),
         "lyrics": held(path, media.lyrics, sylt),
-        "bpm": bool(media.bpm),
-        "key": bool(media.initial_key),
-        "mood": mood,
+        # Values since version 3, for Home's facts; each still reads as whether it has one.
+        "bpm": int(media.bpm or 0),
+        "key": str(media.initial_key or ""),
+        "mood": [str(m) for m in moods or [] if str(m).strip()][:12],
+        "old": old_tags(media),
     }
 
 

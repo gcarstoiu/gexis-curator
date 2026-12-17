@@ -394,6 +394,10 @@ def _for_filters(files: list[Mapping[str, Any]], formats: list[str]) -> dict[str
         "bpm": sum(1 for e in known if e.get("bpm")),
         "key": sum(1 for e in known if e.get("key")),
         "mood": sum(1 for e in known if e.get("mood")),
+        # Files with tags other programs left (decision 0056), known once every file was
+        # read since they were looked for.
+        "old": sum(1 for e in known if e.get("old")),
+        "old_read": bool(files) and len(known) == len(files) and all("old" in e for e in known),
     }
 
 

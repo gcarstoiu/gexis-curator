@@ -25,6 +25,7 @@ from mediafile import Image, ImageType, MediaFile
 from . import matching, several, writing
 from .scan import read_file
 from .slots import SlotClient
+from .tags import remove_old
 
 # The Cover Art Archive's front cover, at 1200 and else 500 pixels, the sizes it makes
 # (musicbrainz.org/doc/Cover_Art_Archive/API, read 15 December 2026).
@@ -223,6 +224,8 @@ def _plan(
                 "dest": dest,
                 "tags": change["tags"],
                 "sidecars": change.get("sidecars") or [],
+                # Tags other programs left, to be cleared (decision 0056).
+                "drop": change.get("drop") or [],
             }
         )
     dests = [p["dest"] for p in plan]
@@ -269,7 +272,7 @@ def _check(plan: list[dict[str, Any]], copy: bool, edited: bool = False) -> None
                     current = getattr(media, tag["field"], None)
                 if not _same(current, tag["from"]):
                     raise Refused(f"{p['source'].name} changed since the album {_again(edited)}")
-        if p["tags"] or copy:
+        if p["tags"] or p.get("drop") or copy:
             try:
                 writing.layout(p["source"])
             except writing.Unsupported as error:
@@ -284,9 +287,13 @@ def _several(tags: list[dict[str, Any]]) -> bool:
     )
 
 
-def _edit(tags: list[dict[str, Any]], cover: bytes | None, v23: bool) -> Callable[[Path], None]:
+def _edit(
+    tags: list[dict[str, Any]], cover: bytes | None, v23: bool, drop: list[str] | None = None
+) -> Callable[[Path], None]:
     def edit(copy: Path) -> None:
         media = MediaFile(str(copy), id3v23=v23)
+        if drop:
+            remove_old(media, drop)
         lists = {}
         id3_tags = getattr(media.mgfile, "tags", None)
         if any(t["field"] == "lyrics" for t in tags) and hasattr(id3_tags, "delall"):
@@ -451,7 +458,7 @@ def _write(
     written = renamed = 0
     for p in plan:
         _one(album, p, cover, v23, copy)
-        written += bool(copy or p["tags"] or cover is not None)
+        written += bool(copy or p["tags"] or p.get("drop") or cover is not None)
         renamed += bool(not copy and p["dest"] != p["source"])
     return {"written": written, "renamed": renamed}
 
@@ -500,17 +507,17 @@ def _file(p: dict[str, Any], album: Album, cover: bytes | None, v23: bool, copy:
             writing.make_folder(folder)
             album.written(made, folder, {})
         record = album.keep("copy", None, dest, {"digest": before.digest})
-        after = writing.write_copy(source, dest, _edit(tags, cover, v23), before)
+        after = writing.write_copy(source, dest, _edit(tags, cover, v23, p.get("drop")), before)
         album.written(record, dest, {"sha_after": after.sha256})
         return
-    if tags or cover is not None:
+    if tags or p.get("drop") or cover is not None:
         before = writing.examine(source)
         head, tail = writing.envelope(source, before.layout)
         images = [i.data for i in MediaFile(str(source)).images or []]
         packed, pieces = writing.pack(head, tail, images, before.layout.ogg)
         detail = {"digest": before.digest, "sha_before": before.sha256, "to": str(dest)}
         record = album.keep("tags", source, None, detail, packed, pieces)
-        after = writing.write_copy(source, source, _edit(tags, cover, v23), before)
+        after = writing.write_copy(source, source, _edit(tags, cover, v23, p.get("drop")), before)
         album.written(record, source, {"sha_after": after.sha256})
         if dest != source:
             _rename(album, record, source, dest)

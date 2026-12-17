@@ -19,19 +19,22 @@ def test_the_extra_facts(tmp_path: Path) -> None:
     bare = read_file(path)
     assert bare["read_v"] == READ_VERSION
     assert bare["extra"]["samplerate"] > 0 and bare["extra"]["bitdepth"] > 0
-    assert {k: bare["extra"][k] for k in ("lyrics", "bpm", "key", "mood")} == {
+    # Values since read version 3 (decision 0056); none reads as not having one.
+    assert {k: bare["extra"][k] for k in ("lyrics", "bpm", "key", "mood", "old")} == {
         "lyrics": "",
-        "bpm": False,
-        "key": False,
-        "mood": False,
+        "bpm": 0,
+        "key": "",
+        "mood": [],
+        "old": [],
     }
+    assert bare["extra"]["bitrate"] > 0
     media = MediaFile(str(path))
     media.bpm, media.initial_key = 98, "Am"
     media.save()
     several.write(path, {"mood": ["calm"]}, False)
     path.with_suffix(".txt").write_text("words\n")
     tagged = read_file(path)["extra"]
-    assert tagged["bpm"] and tagged["key"] and tagged["mood"]
+    assert (tagged["bpm"], tagged["key"], tagged["mood"]) == (98, "Am", ["calm"])
     assert tagged["lyrics"] == "plain"
     path.with_suffix(".lrc").write_text("[00:00.10] la\n")
     assert read_file(path)["extra"]["lyrics"] == "synced"

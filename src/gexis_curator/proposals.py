@@ -631,7 +631,9 @@ def _brief(candidates: list[Any], chosen: Any) -> dict[str, Any]:
         if picked
         else None,
         "changed_files": sum(
-            1 for f in chosen["changes"] if f["tags"] or f["path"] or f.get("sidecars")
+            1
+            for f in chosen["changes"]
+            if f["tags"] or f["path"] or f.get("sidecars") or f.get("drop")
         )
         if chosen
         else 0,
