@@ -323,6 +323,49 @@ def describe(album: Album) -> dict[str, Any]:
         "matched": bool(files) and all(f["tags"].get("mb_albumid") for f in files),
         "embedded": sum(1 for f in files if f.get("images")),
         "unreadable": len(album["files"]) - len(files),
+        **_for_filters(files, formats),
+    }
+
+
+# Formats that keep every bit of the recording (mediafile's names, upper case).
+LOSSLESS = frozenset({"FLAC", "ALAC", "WAV", "AIFF", "APE", "WV", "DSF"})
+
+
+def _for_filters(files: list[Mapping[str, Any]], formats: list[str]) -> dict[str, Any]:
+    """What the Library's filters and artist pages read (decision 0053). The counts from
+    each file's extra facts hold only once every file has been read with them ("read")."""
+    extras = [f.get("extra") for f in files]
+    known = [e for e in extras if e]
+    lossless = bool(formats) and all(f in LOSSLESS for f in formats)
+    lossy = bool(formats) and not any(f in LOSSLESS for f in formats)
+    hires = lossless and any(
+        int(e.get("bitdepth") or 0) > 16 or int(e.get("samplerate") or 0) > 48000 for e in known
+    )
+    artists = sorted({str(f["tags"]["artist"]) for f in files if f["tags"].get("artist")})
+    return {
+        "albumartist": _common(_tags({"files": files}, "albumartist")) or "",
+        "artists": artists[:30],
+        "mbartist": _common(_tags({"files": files}, "mb_albumartistid")) or "",
+        "releasegroup": _common(_tags({"files": files}, "mb_releasegroupid")) or "",
+        "quality": (
+            "hi-res"
+            if hires
+            else "lossless"
+            if lossless
+            else "lossy"
+            if lossy
+            else "mixed"
+            if formats
+            else ""
+        ),
+        "read": bool(files) and len(known) == len(files),
+        "lyrics": {
+            state: sum(1 for e in known if e.get("lyrics") == state)
+            for state in ("synced", "plain")
+        },
+        "bpm": sum(1 for e in known if e.get("bpm")),
+        "key": sum(1 for e in known if e.get("key")),
+        "mood": sum(1 for e in known if e.get("mood")),
     }
 
 

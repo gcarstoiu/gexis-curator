@@ -111,6 +111,8 @@ def test_albums_known_before_schema_16_take_when_their_files_were_first_read(
     conn.execute("DROP TABLE artists")
     conn.execute("DROP TABLE sound")
     conn.execute("DROP TABLE lyrics")
+    conn.execute("ALTER TABLE files DROP COLUMN extra")
+    conn.execute("ALTER TABLE files DROP COLUMN read_v")
     conn.execute("PRAGMA user_version = 15")
     conn.execute(
         "INSERT INTO libraries (name, folder, mode, players, created)"

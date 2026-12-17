@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import os
 from collections import OrderedDict
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -31,12 +32,19 @@ def _service(request: web.Request) -> tuple[MatchService, dict[str, Any] | None]
     return service, service.libraries.get(int(request.match_info["id"]))
 
 
-def listed(service: MatchService, library: int) -> list[dict[str, Any]]:
+def listed(
+    service: MatchService,
+    library: int,
+    lyrics: Mapping[str, dict[str, Any]] | None = None,
+    sound: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
     """Each album as the page lists it: its kept summary, cover file, when it came in,
-    and what matching made of it."""
+    what matching made of it, and, for the filters (decision 0053), what the lyrics
+    look-up and the sound analysis found and when the curator last wrote it."""
     named = service.libraries.named(library)
     covers = service.libraries.covers(library)
     briefs = {p["folder"]: p for p in service.proposals.briefs(library)}
+    lyrics, sound = lyrics or {}, sound or {}
     out = []
     for folder, summary in sorted(named.items()):
         cover, added = covers.get(folder, (None, None))
@@ -51,6 +59,9 @@ def listed(service: MatchService, library: int) -> list[dict[str, Any]]:
                 "proposal": brief["id"] if brief else None,
                 # Whether matching found any release for it: "No release found" if not.
                 "found": bool(brief and brief["brief"].get("top")),
+                "looked": lyrics.get(folder),
+                "analysed": sound.get(folder),
+                "written": brief["updated"] if brief and brief["state"] == "applied" else None,
             }
         )
     return out
@@ -60,7 +71,21 @@ async def list_albums(request: web.Request) -> web.Response:
     service, library = _service(request)
     if library is None:
         return web.json_response({"error": "not found"}, status=404)
-    albums = await asyncio.to_thread(listed, service, library["id"])
+    # Imported here: both modules build on this one's neighbours.
+    from .lyrics import LYRICS_KEY
+    from .sound import SOUND_KEY
+
+    lyrics, sound = request.app.get(LYRICS_KEY), request.app.get(SOUND_KEY)
+
+    def gather() -> list[dict[str, Any]]:
+        return listed(
+            service,
+            library["id"],
+            lyrics.lyrics.looked(library["id"]) if lyrics else None,
+            sound.sound.states(library["id"]) if sound else None,
+        )
+
+    albums = await asyncio.to_thread(gather)
     return web.json_response({"albums": albums})
 
 

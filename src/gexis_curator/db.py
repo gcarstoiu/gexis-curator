@@ -255,6 +255,12 @@ SCHEMA: list[list[str]] = [
             PRIMARY KEY (library_id, folder)
         )""",
     ],
+    # 21: the Library's filters (decision 0053). Each file's rate, depth and whether it has
+    # lyrics, a tempo, a key and moods; files read before this are read once more.
+    [
+        "ALTER TABLE files ADD COLUMN extra TEXT",
+        "ALTER TABLE files ADD COLUMN read_v INTEGER NOT NULL DEFAULT 1",
+    ],
 ]
 
 

@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Look up chosen albums (Progress.dc.html, canvas version 125; George's rc.6 findings):
      matching, the sound, lyrics and the albums' artists, each done again for these albums,
-     even where it was done before. Nothing is written until the preview is applied. -->
+     even where it was done before. Nothing is written until the preview is applied. For an
+     artist's page, the whole artist: its albums and the artist itself (decision 0053). -->
 <script>
   import { onMount } from 'svelte';
   import { say } from '../../lib/toast.svelte.js';
@@ -12,12 +13,13 @@
   import { sound, loadSound } from '../../lib/sound.svelte.js';
   import { count } from '../home/home.js';
 
-  /** @type {{ folders: string[], close: () => void, started?: () => void }} */
-  let { folders, close, started } = $props();
+  /** @type {{ folders: string[], artist?: string, close: () => void, started?: () => void }} */
+  let { folders, artist, close, started } = $props();
   let busy = $state(false);
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
-  let on = $state(/** @type {Record<string, boolean>} */ ({ match: false, sound: true, lyrics: false, artists: false }));
+  // svelte-ignore state_referenced_locally
+  let on = $state(/** @type {Record<string, boolean>} */ ({ match: false, sound: true, lyrics: false, artists: !!artist }));
   onMount(() => {
     dialog?.focus();
     loadLyrics().then(() => (on.lyrics = lyrics.on));
@@ -28,7 +30,9 @@
     { id: 'match', title: 'Match again', note: 'Against MusicBrainz and your other sources, as Match does. What these albums wait with now is replaced.', ready: true },
     { id: 'sound', title: 'Tempo, key, moods and styles', note: `From the sound, on this server${sound.models === 'ready' ? '' : '; moods and styles need the models, in Settings → Sound'}.`, ready: true },
     { id: 'lyrics', title: 'Lyrics', note: lyrics.on ? 'From LRCLIB, synced where they exist.' : 'Turned off: turn them on in Settings → Services and keys.', ready: lyrics.on },
-    { id: 'artists', title: 'Artist pictures and biographies', note: 'For the albums’ artists with a folder of their own, from your sources in order.', ready: true },
+    artist
+      ? { id: 'artists', title: 'Picture and biography', note: `For ${artist}, if its albums are in a folder of its own, from your sources in order.`, ready: true }
+      : { id: 'artists', title: 'Artist pictures and biographies', note: 'For the albums’ artists with a folder of their own, from your sources in order.', ready: true },
   ]);
   const chosen = $derived(KINDS.filter((k) => k.ready && on[k.id]));
 
@@ -60,10 +64,10 @@
 <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="lu-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
-      <h2 style="min-width: 0;" id="lu-title" class="cq-h2">Look up {count(folders.length, 'album')}</h2>
+      <h2 style="min-width: 0; overflow-wrap: anywhere;" id="lu-title" class="cq-h2">Look up {artist ?? count(folders.length, 'album')}</h2>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
-    <p class="cq-sub" style="margin: 0;">Done again for these albums, even where it was done before. Nothing is written: what is found waits in the preview.</p>
+    <p class="cq-sub" style="margin: 0;">{artist ? `Its ${count(folders.length, 'album')} and the artist itself. Done again, even where it was done before.` : 'Done again for these albums, even where it was done before.'} Nothing is written: what is found waits in the preview.</p>
     <div class="cq-stack" role="group" aria-label="What to look up" style="gap: 10px;">
       {#each KINDS as k (k.id)}
         {@const ticked = k.ready && on[k.id]}

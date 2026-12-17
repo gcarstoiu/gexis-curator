@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Filters, artists and look-ups for an artist</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* George's requests of 17 December 2026: filters made of conditions, saved; the Artists view; an artist's page; Look up for a whole artist. Mock data only. */
+.fl-page { padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 30px; max-width: 1240px; }
+.fl-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.fl-tools { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; }
+.fl-search { flex: 1 1 300px; min-width: 0; }
+.fl-search .cq-input { font-family: var(--font-ui); font-size: 16px; }
+.fl-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px; border-radius: 14px; background: var(--fill); box-shadow: var(--ring-ink); }
+.fl-menu { position: relative; }
+.fl-menubtn { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.fl-menubtn small { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+.fl-cond { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 4px 0 12px; border-radius: var(--r-pill); border: 1px solid rgba(126, 214, 188, .55); background: var(--fill-press); color: var(--ink); font-size: 14px; }
+.fl-cond b { font-weight: 700; }
+.fl-cond span { color: var(--ink-body); }
+.fl-x { width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-muted); font: 700 16px var(--font-ui); cursor: pointer; }
+.fl-add { min-height: 40px; padding: 0 14px; border-radius: var(--r-pill); border: 1px dashed var(--line-strong); background: transparent; color: var(--accent-lms); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.fl-spacer { flex: 1 1 auto; }
+.fl-result { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between; }
+.fl-count { font: 600 14px var(--font-mono); color: var(--ink-body); }
+.fl-pop { position: absolute; top: 46px; left: 0; z-index: 4; width: 340px; max-width: calc(100vw - 48px); padding: 8px; border-radius: 16px; background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; }
+.fl-saved { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-body); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.fl-saved.is-on { background: var(--fill-raised); color: var(--ink); font-weight: 700; }
+.fl-saved small { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+.fl-popfoot { display: flex; gap: 6px; padding: 8px 4px 2px; border-top: 1px solid var(--line); margin-top: 4px; }
+.fl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 16px; }
+.fl-card { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fl-cover { aspect-ratio: 1 / 1; width: 100%; max-width: 100%; border-radius: 12px; display: flex; align-items: flex-end; padding: 9px; box-sizing: border-box; font: 700 12px var(--font-mono); color: rgba(255, 255, 255, .82); letter-spacing: .06em; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+.fl-t { font-weight: 600; font-size: 15px; line-height: 1.3; color: var(--ink); overflow-wrap: anywhere; }
+.fl-m { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.fl-sheet { padding: 24px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.fl-sheet p { margin: 0; }
+.fl-group { display: flex; flex-direction: column; gap: 8px; }
+.fl-group h3 { margin: 0; font: 600 11px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); }
+.fl-fields { display: flex; flex-wrap: wrap; gap: 6px; }
+.fl-field { min-height: 36px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-body); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.fl-field.is-on { background: var(--fill-press); color: var(--ink); border-color: rgba(126, 214, 188, .55); }
+.fl-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.fl-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: transparent; color: var(--ink-body); font: inherit; font-size: 15px; cursor: pointer; }
+.fl-chip small { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+.fl-chip.is-on { border-color: var(--accent-lms); background: var(--fill-press); color: var(--ink); font-weight: 700; }
+.fl-range { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.fl-range .cq-input { width: 7em; text-align: center; }
+.fl-tree { display: flex; flex-direction: column; border-radius: 12px; border: 1px solid var(--line); }
+.fl-folder { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink-body); font: 14px var(--font-mono); text-align: left; cursor: pointer; }
+.fl-folder:last-child { border-bottom: 0; }
+.fl-box { width: 20px; height: 20px; flex: none; border-radius: 6px; border: 2px solid var(--line-strong); box-sizing: border-box; }
+.fl-folder.is-on .fl-box, .fl-check.is-on .fl-box { background: var(--accent-lms); border-color: var(--accent-lms); }
+.fl-folder small { margin-left: auto; color: var(--ink-quiet); }
+.fl-check { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fl-check.is-on { border-color: var(--accent-lms); }
+.fl-check .fl-box { margin-top: 2px; }
+.ar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 24px 16px; }
+.ar-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: center; cursor: pointer; min-width: 0; }
+.ar-pic { width: 100%; max-width: 132px; aspect-ratio: 1 / 1; border-radius: 50%; display: grid; place-items: center; font: 700 22px var(--font-mono); color: rgba(255, 255, 255, .88); letter-spacing: .04em; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+.ar-pic.is-none { background: transparent !important; border: 1px dashed var(--line-strong); color: var(--ink-quiet); font: 600 13px var(--font-ui); letter-spacing: 0; box-sizing: border-box; padding: 10px; }
+.ar-tile.is-sel .ar-pic { outline: 2px solid var(--accent-lms); outline-offset: 3px; }
+.ar-name { font-weight: 700; font-size: 15px; color: var(--ink); overflow-wrap: anywhere; }
+.ar-head { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
+.ar-big { width: 100%; max-width: 200px; aspect-ratio: 1 / 1; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 30%, #8fc4d8, #2f5566 60%, #14232c); font: 700 26px var(--font-mono); color: rgba(255, 255, 255, .88); }
+.ar-links { display: flex; flex-wrap: wrap; gap: 14px; }
+.ar-links a { color: var(--accent-lms); font-weight: 600; font-size: 14px; }
+.ar-bio { margin: 0; color: var(--ink-body); line-height: 1.5; max-width: 70ch; }
+.ar-credit { margin: 0; font-size: 13px; color: var(--ink-quiet); }
+.ar-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.ar-stat { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ar-stat span { font-size: 13px; color: var(--ink-quiet); }
+.ar-stat b { font: 600 15px var(--font-mono); color: var(--ink); }
+.ar-bar { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.ar-bar > i { display: block; height: 100%; border-radius: 99px; background: var(--accent-lms); }
+.ar-facts { margin: 0; font-size: 14px; color: var(--ink-muted); }
+.ar-disc { display: flex; flex-direction: column; gap: 16px; }
+.ar-kind { display: flex; flex-direction: column; gap: 2px; }
+.ar-kind h3 { margin: 0 0 4px; display: flex; gap: 10px; align-items: baseline; font-size: 15px; color: var(--ink); }
+.ar-kind h3 small { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+.ar-rel { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 40px; border-bottom: 1px solid var(--line); font-size: 15px; color: var(--ink-body); }
+.ar-rel:last-child { border-bottom: 0; }
+.ar-rel span:first-child { font: 600 13px var(--font-mono); color: var(--ink-quiet); }
+.ar-rel a { color: var(--ink-muted); font-size: 13px; }
+.ar-more { align-self: flex-start; min-height: 40px; padding: 0; border: 0; background: transparent; color: var(--accent-lms); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.ar-back { align-self: flex-start; min-height: 40px; padding: 0; border: 0; background: transparent; color: var(--ink-muted); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+@media (max-width: 999px) { .fl-cols { grid-template-columns: minmax(0, 1fr); } .ar-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .fl-page { padding: 18px 16px 32px; }
+  .fl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
+  .ar-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 10px; }
+  .ar-head { grid-template-columns: minmax(0, 1fr); }
+  .ar-big { max-width: 160px; }
+  .fl-result .cq-btn { flex: 1 1 auto; }
+}
+</style>
+</helmet>
+<div class="cq-app">
+  <div class="cq-mockbar" aria-label="Mock-up">
+    <span class="cq-mockbar__label">Mock-up · filters and artists</span>
+    <span class="cq-hint">Filters made of conditions, saved by name; the Artists view; an artist’s page with the rest of its discography; Look up for a whole artist. Made-up names and figures.</span>
+  </div>
+  <div class="fl-page">
+
+    <section class="cq-stack" style="gap: 12px;" aria-label="A filter">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Library · Albums · a saved filter in use</x-import>
+      <div class="cq-card" style="gap: 16px;">
+        <div class="fl-tools">
+          <label class="fl-search"><span class="cq-visually-hidden">Search</span><input class="cq-input" type="search" placeholder="Search albums, artists, tracks and file names" spellcheck="false"></label>
+          <div class="cq-seg" role="tablist" aria-label="View">
+            <button type="button" role="tab" aria-selected="true" class="is-on">Albums</button>
+            <button type="button" role="tab" aria-selected="false">Artists</button>
+            <button type="button" role="tab" aria-selected="false">Genres</button>
+            <button type="button" role="tab" aria-selected="false">Years</button>
+            <button type="button" role="tab" aria-selected="false">Folders</button>
+          </div>
+        </div>
+        <div class="fl-bar" role="group" aria-label="Filter">
+          <div class="fl-menu">
+            <button type="button" class="fl-menubtn" aria-expanded="{{ menuOpen }}" onClick="{{ flipMenu }}">{{ menuLabel }} <small>▾</small></button>
+            <sc-if value="{{ menuOpen }}" hint-placeholder-val="{{ false }}">
+              <div class="fl-pop" role="menu" aria-label="Saved filters">
+                <sc-for list="{{ saved }}" as="f" hint-placeholder-count="5">
+                  <button type="button" role="menuitem" class="{{ f.cls }}" onClick="{{ f.pick }}"><span>{{ f.name }}</span><small>{{ f.n }}</small></button>
+                </sc-for>
+                <div class="fl-popfoot"><button type="button" class="cq-btn cq-btn--quiet">Rename</button><button type="button" class="cq-btn cq-btn--quiet">Delete</button></div>
+              </div>
+            </sc-if>
+          </div>
+          <sc-for list="{{ conds }}" as="c" hint-placeholder-count="3">
+            <span class="fl-cond"><b>{{ c.label }}</b><span>{{ c.value }}</span><button type="button" class="fl-x" aria-label="{{ c.aria }}" onClick="{{ c.drop }}">×</button></span>
+          </sc-for>
+          <button type="button" class="fl-add">+ Add a condition</button>
+          <span class="fl-spacer"></span>
+          <button type="button" class="cq-btn cq-btn--quiet">Save as…</button>
+          <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ clearAll }}">Clear</button>
+        </div>
+        <div class="fl-result">
+          <span class="fl-count">{{ countLine }}</span>
+          <div class="cq-row" style="gap: 10px; flex-wrap: wrap;"><button type="button" class="cq-btn cq-btn--ghost">Select</button><button type="button" class="cq-btn cq-btn--primary">{{ lookLabel }}</button></div>
+        </div>
+        <div class="fl-grid">
+          <sc-for list="{{ albums }}" as="a" hint-placeholder-count="6">
+            <button type="button" class="fl-card"><span class="fl-cover" style="{{ a.bg }}">{{ a.code }}</span><span class="fl-t">{{ a.title }}</span><span class="fl-m">{{ a.meta }}</span></button>
+          </sc-for>
+        </div>
+      </div>
+      <p class="cq-hint" style="margin: 0;">Every condition must hold; a condition with several values takes any of them. The filter also narrows the Artists, Genres, Years and Folders views. Look up these… opens the same sheet as for chosen albums, for the albums shown when it is tapped.</p>
+    </section>
+
+    <div class="fl-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="Add a condition">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">+ Add a condition · what it can be about</x-import>
+        <div class="fl-sheet" role="dialog" aria-label="Add a condition">
+          <h2 class="cq-h2">Add a condition</h2>
+          <sc-for list="{{ groups }}" as="g" hint-placeholder-count="3">
+            <div class="fl-group">
+              <h3>{{ g.head }}</h3>
+              <div class="fl-fields">
+                <sc-for list="{{ g.fields }}" as="x" hint-placeholder-count="6">
+                  <button type="button" class="{{ x.cls }}" aria-pressed="{{ x.on }}" onClick="{{ x.pick }}">{{ x.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </section>
+      <section class="cq-stack" style="gap: 12px;" aria-label="Its values">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Then its values · tap a field on the left</x-import>
+        <div class="fl-sheet" role="dialog" aria-label="{{ ed.title }}">
+          <h2 class="cq-h2">{{ ed.title }}</h2>
+          <p class="cq-sub">{{ ed.note }}</p>
+          <sc-if value="{{ ed.isChips }}" hint-placeholder-val="{{ true }}">
+            <div class="fl-chips">
+              <sc-for list="{{ ed.chips }}" as="v" hint-placeholder-count="5">
+                <button type="button" class="{{ v.cls }}" aria-pressed="{{ v.on }}" onClick="{{ v.flip }}">{{ v.label }} <small>{{ v.n }}</small></button>
+              </sc-for>
+            </div>
+          </sc-if>
+          <sc-if value="{{ ed.isRange }}" hint-placeholder-val="{{ false }}">
+            <div class="fl-range"><label class="cq-hint" for="fl-from">From</label><input id="fl-from" class="cq-input" value="1990" inputmode="numeric"><label class="cq-hint" for="fl-to">to</label><input id="fl-to" class="cq-input" value="1999" inputmode="numeric"><button type="button" class="fl-chip">No year <small>31</small></button></div>
+          </sc-if>
+          <sc-if value="{{ ed.isFolders }}" hint-placeholder-val="{{ false }}">
+            <div class="fl-tree">
+              <sc-for list="{{ ed.folders }}" as="d" hint-placeholder-count="5">
+                <button type="button" class="{{ d.cls }}" aria-pressed="{{ d.on }}" onClick="{{ d.flip }}"><span class="fl-box"></span>{{ d.path }}<small>{{ d.n }}</small></button>
+              </sc-for>
+            </div>
+            <button type="button" class="fl-check is-on"><span class="fl-box"></span><span class="cq-stack" style="gap: 2px;"><strong>And the folders inside them</strong><span class="cq-hint">Jazz/ then also takes Jazz/Live/.</span></span></button>
+          </sc-if>
+          <sc-if value="{{ ed.isText }}" hint-placeholder-val="{{ false }}">
+            <div class="cq-seg" role="group" aria-label="How"><button type="button" class="is-on">contains</button><button type="button">is</button><button type="button">is not</button><button type="button">is empty</button></div>
+            <input class="cq-input" placeholder="{{ ed.placeholder }}">
+          </sc-if>
+          <div class="cq-row" style="gap: 10px;"><button type="button" class="cq-btn cq-btn--primary">{{ ed.go }}</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="fl-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="Save">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Save as… · a name to use it again</x-import>
+        <div class="fl-sheet" role="dialog" aria-label="Save the filter">
+          <h2 class="cq-h2">Save this filter</h2>
+          <label class="cq-stack" style="gap: 6px;" for="fl-name"><span class="cq-label">Name</span><input id="fl-name" class="cq-input" value="No lyrics, 1990s, Jazz"></label>
+          <p class="cq-sub">Lyrics none · Year 1990 to 1999 · Folder in Jazz/. Saved filters are in the Filters menu of every library; a folder condition only finds albums in the library it was made in.</p>
+          <div class="cq-row" style="gap: 10px;"><button type="button" class="cq-btn cq-btn--primary">Save</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+      <section class="cq-stack" style="gap: 12px;" aria-label="What a filter does not do">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">What a filter can’t do</x-import>
+        <div class="cq-card" style="gap: 10px;">
+          <p class="cq-sub" style="margin: 0;">It only shows: nothing runs or changes until Look up these… or Select is tapped.</p>
+          <p class="cq-sub" style="margin: 0;">It reads what the last check, matching, lyrics and sound recorded. A file changed outside the curator counts as it was until the next check.</p>
+        </div>
+      </section>
+    </div>
+
+    <section class="cq-stack" style="gap: 12px;" aria-label="Artists view">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Library · Artists · tap one to open its page</x-import>
+      <div class="cq-card" style="gap: 16px;">
+        <div class="fl-result">
+          <span class="fl-count">86 artists · album artists, as the tags name them</span>
+          <label class="cq-row" style="gap: 8px;" for="ar-sort"><span class="cq-hint">Sort</span><select id="ar-sort" class="cq-input" style="width: auto; font-family: var(--font-ui);"><option>Name</option><option>Most albums</option><option>Recently added</option></select></label>
+        </div>
+        <div class="ar-grid">
+          <sc-for list="{{ artists }}" as="t" hint-placeholder-count="8">
+            <button type="button" class="{{ t.cls }}" onClick="{{ t.open }}"><span class="{{ t.picCls }}" style="{{ t.bg }}">{{ t.face }}</span><span class="ar-name">{{ t.name }}</span><span class="fl-m">{{ t.meta }}</span></button>
+          </sc-for>
+        </div>
+      </div>
+      <p class="cq-hint" style="margin: 0;">An artist without a picture shows its initials until one is found. With a filter on, only artists with an album it shows are listed.</p>
+    </section>
+
+    <section class="cq-stack" style="gap: 12px;" aria-label="An artist's page">
+      <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">An artist opened · in place of the list</x-import>
+      <div class="cq-card" style="gap: 22px;">
+        <button type="button" class="ar-back">← Artists</button>
+        <div class="ar-head">
+          <div class="ar-big" role="img" aria-label="{{ picLabel }}">{{ openFace }}</div>
+          <div class="cq-stack" style="gap: 10px; min-width: 0;">
+            <div class="cq-row" style="justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
+              <h2 class="cq-h1" style="margin: 0;">{{ openName }}</h2>
+              <span class="cq-chip cq-chip--ok">picture saved in its folder</span>
+            </div>
+            <p class="ar-facts">Group · Bristol, United Kingdom · 1994 to now</p>
+            <div class="ar-links"><a href="#">MusicBrainz ↗</a><a href="#">Wikipedia ↗</a><a href="#">Official site ↗</a></div>
+            <p class="ar-bio">A made-up band, invented for this mock-up. In the real page this is the first paragraph of the artist’s Wikipedia article, as saved with the picture.</p>
+            <p class="ar-credit">Picture: A. Photographer (mock), CC BY-SA 4.0, from Wikimedia Commons. Biography: Wikipedia, CC BY-SA 4.0. Facts: MusicBrainz.</p>
+            <div class="cq-row" style="gap: 10px; flex-wrap: wrap;"><button type="button" class="cq-btn cq-btn--primary">Look up…</button><button type="button" class="cq-btn cq-btn--ghost">Select albums</button></div>
+          </div>
+        </div>
+
+        <div class="cq-stack" style="gap: 10px;">
+          <h3 class="cq-h2" style="margin: 0;">How far its albums have got</h3>
+          <div class="ar-stats">
+            <sc-for list="{{ stats }}" as="s" hint-placeholder-count="4">
+              <div class="ar-stat"><span>{{ s.label }}</span><b>{{ s.num }}</b><div class="ar-bar" role="progressbar" aria-label="{{ s.label }}" aria-valuenow="{{ s.pct }}" aria-valuemin="0" aria-valuemax="100"><i style="{{ s.width }}"></i></div></div>
+            </sc-for>
+          </div>
+          <p class="cq-hint" style="margin: 0;">6 albums, 71 tracks, 4 h 12 min · 1996 to 2021 · Trip hop, Downtempo · FLAC 5, MP3 1</p>
+        </div>
+
+        <div class="cq-stack" style="gap: 12px;">
+          <h3 class="cq-h2" style="margin: 0;">In your library · 6 albums</h3>
+          <div class="fl-grid">
+            <sc-for list="{{ own }}" as="a" hint-placeholder-count="6">
+              <button type="button" class="fl-card"><span class="fl-cover" style="{{ a.bg }}">{{ a.code }}</span><span class="fl-t">{{ a.title }}</span><span class="fl-m">{{ a.meta }}</span></button>
+            </sc-for>
+          </div>
+          <p class="cq-hint" style="margin: 0;">An album opens beside the list, as on the Albums view. Also on 2 compilations in your library, as a track artist: Night Bus Vol. 2, Harbour Sessions.</p>
+        </div>
+
+        <div class="cq-stack" style="gap: 12px;">
+          <h3 class="cq-h2" style="margin: 0;">Not in your library · from MusicBrainz</h3>
+          <div class="ar-disc">
+            <sc-for list="{{ disc }}" as="k" hint-placeholder-count="4">
+              <div class="ar-kind">
+                <h3>{{ k.head }} <small>{{ k.n }}</small></h3>
+                <sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="2">
+                  <div class="ar-rel"><span>{{ r.year }}</span><span>{{ r.title }}</span><a href="#">MusicBrainz ↗</a></div>
+                </sc-for>
+                <sc-if value="{{ k.hasMore }}" hint-placeholder-val="{{ false }}"><button type="button" class="ar-more" onClick="{{ k.more }}">{{ k.moreLabel }}</button></sc-if>
+              </div>
+            </sc-for>
+          </div>
+          <p class="cq-hint" style="margin: 0;">Asked from MusicBrainz when the page opens: the artist’s release groups, without bootlegs. One request, at MusicBrainz’s pace or the mirror’s.</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="fl-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="Look up a whole artist">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Look up… on an artist’s page · the whole artist</x-import>
+        <div class="fl-sheet" role="dialog" aria-label="Look up the artist">
+          <h2 class="cq-h2">Look up {{ openName }}</h2>
+          <p class="cq-sub">Its 6 albums and the artist itself. Done again, even where it was done before. Nothing is written: what is found waits in the preview.</p>
+          <sc-for list="{{ checks }}" as="c" hint-placeholder-count="4">
+            <button type="button" class="{{ c.cls }}" aria-pressed="{{ c.on }}" onClick="{{ c.flip }}"><span class="fl-box"></span><span class="cq-stack" style="gap: 2px;"><strong>{{ c.title }}</strong><span class="cq-hint">{{ c.note }}</span></span></button>
+          </sc-for>
+          <div class="cq-row" style="gap: 10px;"><button type="button" class="cq-btn cq-btn--primary">{{ go }}</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+      <section class="cq-stack" style="gap: 12px;" aria-label="Not matched yet">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">An artist whose albums aren’t matched yet</x-import>
+        <div class="cq-card" style="gap: 12px;">
+          <div class="cq-row" style="gap: 14px; align-items: center;"><span class="ar-pic is-none" style="width: 72px; flex: none;">No picture</span><div class="cq-stack" style="gap: 4px; min-width: 0;"><strong class="ar-name">Halden Static (mock)</strong><span class="fl-m">2 albums in your library · no MusicBrainz artist yet</span></div></div>
+          <p class="cq-sub" style="margin: 0;">The rest of its discography, its facts and its picture need its MusicBrainz artist, which matching finds. Look up… can match its albums first.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary">Look up…</button></div>
+        </div>
+      </section>
+    </div>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":4300}}'>
+// Mock data only: made-up artists, albums and folders.
+const SHADES = [
+  'background: linear-gradient(135deg, #2f5566, #14232c)', 'background: linear-gradient(135deg, #6b4a7a, #221a2e)',
+  'background: linear-gradient(135deg, #7a6a3a, #2a2414)', 'background: linear-gradient(135deg, #3a6b5a, #12261f)',
+  'background: linear-gradient(135deg, #7a3f3a, #2b1513)', 'background: linear-gradient(135deg, #3d4f7d, #151b2e)',
+  'background: linear-gradient(135deg, #5d6b3a, #1f2414)', 'background: linear-gradient(135deg, #46607a, #18212b)'
+];
+const CONDS = [['lyrics', 'Lyrics', 'none'], ['year', 'Year', '1990 to 1999'], ['folder', 'Folder', 'in Jazz/']];
+const COUNTS = { 'folder,lyrics,year': 38, 'lyrics,year': 212, 'folder,lyrics': 96, 'folder,year': 71, lyrics: 640, year: 301, folder: 148, '': 1284 };
+const SAVED = [['No lyrics, 1990s, Jazz', 38], ['Not analysed yet', 1102], ['No cover', 12], ['MP3 under Rock/', 240], ['Waiting in Review', 7]];
+const ALBUMS = [
+  ['Harbour Lights', 'Marlow Lane', 1994], ['Salt and Cedar', 'The Quiet Orchard', 1997], ['Night Ferry', 'Ines Varga', 1991],
+  ['Paper Lanterns', 'North Pier Ensemble', 1999], ['Copper Road', 'Ruth Okafor Trio', 1993], ['Low Tide Choir', 'Glass Harbour', 1996]
+];
+const GROUPS = [
+  ['The album', [['artist', 'Artist'], ['albumartist', 'Album artist'], ['title', 'Album title'], ['genre', 'Genre'], ['year', 'Year'], ['folder', 'Folder'], ['format', 'Format'], ['quality', 'Lossless or lossy'], ['tracks', 'Number of tracks'], ['added', 'Added']]],
+  ['What the curator did', [['matched', 'Matched'], ['cover', 'Cover'], ['lyrics', 'Lyrics'], ['sound', 'Tempo, key, moods'], ['picture', 'Artist picture'], ['changed', 'Changed by the curator']]],
+  ['In the health report', [['untagged', 'No tags'], ['missing', 'Missing tags'], ['differ', 'Tags differ between tracks'], ['numbers', 'Track numbers'], ['split', 'Split across folders'], ['unreadable', 'Unreadable files']]]
+];
+const EDITORS = {
+  lyrics: ['Lyrics', 'None: no track has lyrics. Plain or synced: every track has them.', [['None', 640], ['Plain', 212], ['Synced', 344], ['Instrumental', 41], ['Not looked up yet', 470]]],
+  cover: ['Cover', 'Where the album’s front cover is.', [['None', 12], ['A folder image only', 230], ['In the files only', 96], ['Both', 946]]],
+  matched: ['Matched', 'What matching made of the album.', [['Matched', 1101], ['Not matched', 148], ['Waiting in Review', 7], ['Waiting in the preview', 21], ['No release found', 7]]],
+  format: ['Format', 'An album with several formats counts under each.', [['FLAC', 702], ['MP3', 521], ['Ogg Vorbis', 34], ['Opus', 12], ['M4A', 15], ['Mixed', 6]]],
+  quality: ['Lossless or lossy', 'Hi-res: lossless above 44.1 kHz or 16 bit.', [['Lossless', 730], ['Hi-res', 118], ['Lossy', 554]]],
+  sound: ['Tempo, key, moods', 'From the sound analysis or the files’ own tags.', [['Analysed', 182], ['Not analysed', 1102], ['No tempo tag', 990], ['No key tag', 1040], ['No moods', 1180]]],
+  picture: ['Artist picture', 'The album artist’s picture in its own folder.', [['Saved', 54], ['Waiting in the preview', 6], ['None', 26], ['No folder of its own', 12]]],
+  changed: ['Changed by the curator', 'Albums the curator has written to, and when.', [['Ever', 410], ['In the last 7 days', 38], ['Never', 874]]],
+  genre: ['Genre', 'The genres the library’s tags name.', [['Jazz', 212], ['Rock', 340], ['Folk', 96], ['Classical', 88], ['No genre', 31]]]
+};
+const HEALTH = { untagged: 4, missing: 61, differ: 23, numbers: 17, split: 5, unreadable: 2 };
+const FOLDERS = [['Jazz/', 148, true], ['Jazz/Live/', 22, false], ['Rock/', 340, false], ['Classical/', 88, false], ['Spoken/', 9, false]];
+const ARTISTS = [
+  ['Marlow Lane', 6, true], ['The Quiet Orchard', 3, true], ['Ines Varga', 2, true], ['North Pier Ensemble', 4, false],
+  ['Ruth Okafor Trio', 5, true], ['Glass Harbour', 1, true], ['Halden Static', 2, false], ['Example Duo', 3, true]
+];
+const OWN = [['Salt Flats', 1996], ['Dunmore', 1999], ['Lantern Weather', 2004], ['Second Tide', 2009], ['Quay', 2015], ['Glasshouse', 2021]];
+const DISC = [
+  ['Albums', [['2002', 'The Long Pier'], ['2012', 'Mooring']]],
+  ['EPs', [['2001', 'Pier Sessions']]],
+  ['Singles', [['1995', 'Wet Pavement'], ['1999', 'Dunmore (radio edit)'], ['2004', 'Lantern'], ['2015', 'Quay Lights']]],
+  ['Live', [['2012', 'Live at the Corn Exchange']]]
+];
+const CHECKS = [
+  ['match', 'Match again', 'Its 6 albums, against MusicBrainz and your other sources.'],
+  ['sound', 'Tempo, key, moods and styles', '71 tracks, on this server: about 11 minutes.'],
+  ['lyrics', 'Lyrics', '71 tracks, from LRCLIB. Only while lyrics are on.'],
+  ['artist', 'Picture and biography', 'For the artist, from your sources in order.']
+];
+const initials = (n) => n.split(' ').filter((w) => w !== 'The').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { conds: ['lyrics', 'year', 'folder'], menu: false, saved: 0, field: 'lyrics', vals: { None: true }, folders: { 'Jazz/': true }, open: 'Marlow Lane', singles: false, on: { match: false, sound: true, lyrics: true, artist: true } };
+  }
+  renderVals() {
+    const s = this.state;
+    const key = [...s.conds].sort().join(',');
+    const n = COUNTS[key] ?? 1284;
+    const custom = s.conds.length !== 3;
+    const ed = EDITORS[s.field];
+    const health = HEALTH[s.field];
+    const label = GROUPS.flatMap((g) => g[1]).find((f) => f[0] === s.field)?.[1] ?? '';
+    let editor;
+    if (s.field === 'year') editor = { title: 'Year', note: 'The album’s year, as its tags give it. Either end may stay empty.', isRange: true, go: 'Add · Year 1990 to 1999' };
+    else if (s.field === 'folder') editor = { title: 'Folder', note: 'Folders of this library. A condition on folders is kept with the library it was made in.', isFolders: true, go: 'Add · Folder in Jazz/' };
+    else if (ed) {
+      const picked = Object.keys(s.vals).filter((v) => s.vals[v]);
+      editor = { title: ed[0], note: ed[1], isChips: true, go: picked.length ? `Add · ${ed[0]} ${picked.join(' or ').toLowerCase()}` : 'Choose at least one', chips: ed[2].map(([v, c]) => ({ label: v, n: String(c), on: s.vals[v] ? 'true' : 'false', cls: s.vals[v] ? 'fl-chip is-on' : 'fl-chip', flip: () => this.setState({ vals: { ...s.vals, [v]: !s.vals[v] } }) })) };
+    } else if (health !== undefined) {
+      editor = { title: label, note: 'Albums the last health report lists in this section.', isChips: true, go: `Add · ${label}`, chips: [{ label: 'Listed', n: String(health), on: 'true', cls: 'fl-chip is-on', flip: () => {} }, { label: 'Not listed', n: String(1284 - health), on: 'false', cls: 'fl-chip', flip: () => {} }] };
+    } else editor = { title: label, note: 'As the tags give it. Several words find albums with all of them.', isText: true, placeholder: label === 'Added' ? 'in the last 30 days' : 'Type a name', go: `Add · ${label}` };
+    editor = { isChips: false, isRange: false, isFolders: false, isText: false, chips: [], folders: FOLDERS.map(([p, c]) => ({ path: p, n: String(c), on: s.folders[p] ? 'true' : 'false', cls: s.folders[p] ? 'fl-folder is-on' : 'fl-folder', flip: () => this.setState({ folders: { ...s.folders, [p]: !s.folders[p] } }) })), placeholder: '', ...editor };
+    const picks = Object.values(s.on).filter(Boolean).length;
+    return {
+      menuOpen: s.menu, flipMenu: () => this.setState({ menu: !s.menu }),
+      menuLabel: custom ? 'Filters · changed' : `Filters · ${SAVED[s.saved][0]}`,
+      saved: SAVED.map(([name, c], i) => ({ name, n: c.toLocaleString('en-GB'), cls: i === s.saved && !custom ? 'fl-saved is-on' : 'fl-saved', pick: () => this.setState({ saved: i, menu: false, conds: ['lyrics', 'year', 'folder'] }) })),
+      conds: CONDS.filter(([id]) => s.conds.includes(id)).map(([id, l, v]) => ({ label: l, value: v, aria: `Remove ${l} ${v}`, drop: () => this.setState({ conds: s.conds.filter((c) => c !== id) }) })),
+      clearAll: () => this.setState({ conds: [] }),
+      countLine: s.conds.length ? `${n.toLocaleString('en-GB')} of 1,284 albums` : '1,284 albums · no filter',
+      lookLabel: s.conds.length ? `Look up these ${n.toLocaleString('en-GB')}…` : 'Look up all 1,284…',
+      albums: ALBUMS.map(([t, a, y], i) => ({ title: t, meta: `${a} · ${y}`, bg: SHADES[i % SHADES.length], code: initials(t) })),
+      groups: GROUPS.map(([head, fields]) => ({ head, fields: fields.map(([id, l]) => ({ label: l, on: s.field === id ? 'true' : 'false', cls: s.field === id ? 'fl-field is-on' : 'fl-field', pick: () => this.setState({ field: id, vals: id === 'lyrics' ? { None: true } : {} }) })) })),
+      ed: editor,
+      artists: ARTISTS.map(([name, c, pic], i) => ({ name, meta: `${c} ${c === 1 ? 'album' : 'albums'}`, face: pic ? initials(name) : 'No picture', picCls: pic ? 'ar-pic' : 'ar-pic is-none', bg: pic ? SHADES[(i + 3) % SHADES.length] : '', cls: s.open === name ? 'ar-tile is-sel' : 'ar-tile', open: () => this.setState({ open: name }) })),
+      openName: s.open, openFace: initials(s.open), picLabel: `Picture of ${s.open}`,
+      stats: [['Matched', 5, 6], ['Covers', 6, 6], ['Lyrics', 3, 6], ['Sound analysed', 0, 6]].map(([l, d, t]) => ({ label: l, num: `${d} of ${t}`, pct: String(Math.round((100 * d) / t)), width: `width: ${Math.round((100 * d) / t)}%` })),
+      own: OWN.map(([t, y], i) => ({ title: t, meta: String(y), bg: SHADES[(i + 1) % SHADES.length], code: initials(t) })),
+      disc: DISC.map(([head, rows]) => {
+        const folded = head === 'Singles' && !s.singles;
+        return { head, n: String(rows.length), rows: (folded ? [] : rows).map(([year, title]) => ({ year, title })), hasMore: head === 'Singles', moreLabel: folded ? `Show ${rows.length} singles` : 'Hide the singles', more: () => this.setState({ singles: !s.singles }) };
+      }),
+      checks: CHECKS.map(([id, title, note]) => ({ title, note, on: s.on[id] ? 'true' : 'false', cls: s.on[id] ? 'fl-check is-on' : 'fl-check', flip: () => this.setState({ on: { ...s.on, [id]: !s.on[id] } }) })),
+      go: picks ? `Look up · ${picks} ${picks === 1 ? 'kind' : 'kinds'}` : 'Choose what to look up'
+    };
+  }
+}
+</script>
+</body>
+</html>

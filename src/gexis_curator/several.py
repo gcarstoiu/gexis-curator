@@ -85,7 +85,11 @@ def _opened(path: Path) -> tuple[mutagen.FileType, str]:
 
 def read(path: Path) -> dict[str, list[str]]:
     """Every value of each field, from the first of its keys that has any."""
-    opened, kind = _opened(path)
+    return read_opened(*_opened(path))
+
+
+def read_opened(opened: mutagen.FileType, kind: str) -> dict[str, list[str]]:
+    """read(), for a file already open: the scan's (Library filters, decision 0053)."""
     tags = opened.tags
     out: dict[str, list[str]] = {}
     if tags is None:

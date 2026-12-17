@@ -230,3 +230,24 @@ def test_a_failing_plugin_is_shown_and_others_still_run(tmp_path: Any) -> None:
         [],
     )
     assert result["sections"][0]["findings"]
+
+
+def test_what_the_librarys_filters_read_of_an_album() -> None:
+    """Decision 0053: quality from the formats and the files' rate and depth; lyrics, tempo,
+    key and moods counted only once every file has been read with them."""
+
+    def flac(name: str, depth: int, **extra: Any) -> dict[str, Any]:
+        facts = {"samplerate": 44100, "bitdepth": depth, "lyrics": "", "bpm": False}
+        return {**file(name), "format": "flac", "extra": {**facts, **extra}}
+
+    both = album("A", flac("1.flac", 16, lyrics="synced", bpm=True), flac("2.flac", 24))
+    both["files"][0]["tags"] = {"artist": "B", "mb_albumartistid": "m"}
+    shown = describe(both)
+    assert shown["quality"] == "hi-res" and shown["read"] is True
+    assert shown["lyrics"] == {"synced": 1, "plain": 0} and shown["bpm"] == 1
+    assert shown["artists"] == ["B"] and shown["mbartist"] == "m"
+    both["files"][1]["extra"]["bitdepth"] = 16
+    assert describe(both)["quality"] == "lossless"
+    both["files"][1] = file("2.mp3")
+    assert describe(both)["quality"] == "mixed" and describe(both)["read"] is False
+    assert describe(album("B", file("1.mp3")))["quality"] == "lossy"

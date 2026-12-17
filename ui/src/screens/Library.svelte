@@ -4,7 +4,8 @@
      every album of the library shown, by album, artist, genre, year or folder, as covers
      or a list, sorted, filtered and searched. An album opens beside the list on a wide
      screen and in its place on a phone. Edit opens the editor; Select picks several to
-     edit together or match again. -->
+     edit together or match again. Filters of saved conditions, the Artists view and an
+     artist's page (Filters.dc.html, canvas version 127; decision 0053). -->
 <script>
   import { onMount, untrack } from 'svelte';
   import CheckSheet from './shared/CheckSheet.svelte';
@@ -18,12 +19,15 @@
   import { match, region } from '../lib/matching.svelte.js';
   import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, status } from '../lib/albums.svelte.js';
   import { releaseFacts } from '../lib/tags.js';
-  import ArtistCard from './library/ArtistCard.svelte';
-  import { artists as artistInfo, loadArtists, pictureUrl } from '../lib/artists.svelte.js';
+  import FilterBar from './library/FilterBar.svelte';
+  import ArtistGrid from './library/ArtistGrid.svelte';
+  import ArtistPage from './library/ArtistPage.svelte';
+  import { artists as artistInfo, loadArtists } from '../lib/artists.svelte.js';
+  import { filter, applied } from '../lib/filters.svelte.js';
 
   /** @typedef {import('../lib/albums.svelte.js').Album} Album */
 
-  const VIEWS = /** @type {const} */ ([['albums', 'Albums'], ['artists', 'By artist'], ['genres', 'By genre'], ['years', 'By year'], ['folders', 'Folders']]);
+  const VIEWS = /** @type {const} */ ([['albums', 'Albums'], ['artists', 'Artists'], ['genres', 'Genres'], ['years', 'Years'], ['folders', 'Folders']]);
   const SORTS = [['artist', 'Artist, then year'], ['album', 'Album title'], ['new', 'Newest first'], ['old', 'Oldest first'], ['added', 'Recently added']];
   const LAYOUT = 'curator.albums.layout';
   // How many albums show before "Show more": a library of thousands opens at once.
@@ -34,7 +38,6 @@
   /** @type {'albums' | 'artists' | 'genres' | 'years' | 'folders'} */
   let view = $state('albums');
   let sort = $state('artist');
-  let filter = $state('all');
   // A phone starts with the list, a wider screen with covers; the choice is kept.
   let layout = $state(localStorage.getItem(LAYOUT) ?? (matchMedia('(max-width: 640px)').matches ? 'list' : 'covers'));
   /** @type {string | null} */
@@ -48,7 +51,7 @@
   /** @type {string[] | null} */
   let matching = $state(null);
   // Look-ups for chosen albums (rc.6 findings): the folders the sheet is for.
-  let lookingUp = $state(/** @type {string[] | null} */ (null));
+  let lookingUp = $state(/** @type {{ folders: string[], artist?: string } | null} */ (null));
   let asking = $state(false);
   /** @type {{ folder: string, browse: boolean } | null} */
   let editing = $state(null);
@@ -67,7 +70,7 @@
     untrack(loadAlbums);
   });
   $effect(() => {
-    if (library && albums.library !== library.id) untrack(() => ((sel = null), (picked = []), (picking = false)));
+    if (library && albums.library !== library.id) untrack(() => ((sel = null), (picked = []), (picking = false), (artistOpen = null)));
   });
   // Track titles and file names are searched by the service, a moment after typing stops.
   /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -85,7 +88,7 @@
     }, 250);
   });
   $effect(() => {
-    void q, view, sort, filter;
+    void q, view, sort, filter.conds;
     cap = STEP;
   });
 
@@ -98,10 +101,27 @@
     return found[a.folder] ?? null;
   }
   const searched = $derived(albums.list.filter((a) => why(a) !== null));
-  const FILTERS = /** @type {Record<string, (a: Album) => boolean>} */ ({
-    all: () => true,
-    unmatched: (a) => !a.matched,
-    nocover: (a) => !a.cover_file && !a.embedded,
+  // What the filters read beyond the album list: the health report's sections, and each
+  // album artist's picture (decision 0053).
+  const ctx = $derived.by(() => {
+    /** @type {Map<string, Set<string>>} */
+    const sections = new Map();
+    /** @type {Map<string, string>} */
+    const titles = new Map();
+    for (const s of lib.report?.sections ?? []) {
+      if (s.error) continue;
+      titles.set(s.section, s.title);
+      sections.set(s.section, new Set(s.findings.map((/** @type {{ album: string }} */ f) => f.album)));
+    }
+    /** @param {string} name */
+    const picture = (name) => {
+      const who = byName.get((name ?? '').toLocaleLowerCase());
+      if (!who) return 'none';
+      if (who.has.some((f) => f === 'folder.jpg' || f === 'artist.jpg')) return 'saved';
+      if (who.state === 'found') return 'found';
+      return who.folder ? 'none' : 'nofolder';
+    };
+    return { sections, titles, picture, now: Date.now() };
   });
   /** @param {string} x @param {string} y */
   const text = (x, y) => (x === '' ? (y === '' ? 0 : 1) : y === '' ? -1 : x.localeCompare(y, undefined, { sensitivity: 'base' }));
@@ -112,7 +132,7 @@
     old: (x, y) => (x.year ?? 9999) - (y.year ?? 9999) || text(x.title, y.title),
     added: (x, y) => (y.added ?? '').localeCompare(x.added ?? '') || text(x.title, y.title),
   });
-  const shown = $derived([...searched.filter(FILTERS[filter])].sort(ORDER[sort]));
+  const shown = $derived([...applied(searched, filter.conds, ctx)].sort(ORDER[sort]));
 
   /** @param {string} folder */
   const parent = (folder) => (folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : '');
@@ -124,9 +144,11 @@
     years: (a) => (a.year ? `${Math.floor(a.year / 10) * 10}s` : 'No year'),
     folders: (a) => `${library?.folder ?? ''}${parent(a.folder) ? '/' + parent(a.folder) : ''}`,
   });
-  // The album artists' pictures and biographies, on the By artist view (Phase 15, 0044).
+  // The album artists' pictures and biographies (Phase 15, 0044): for the Artists view, an
+  // artist's page and the Artist picture condition.
   $effect(() => {
-    if (view === 'artists') untrack(loadArtists);
+    void library?.id;
+    untrack(loadArtists);
   });
   const byName = $derived(new Map(artistInfo.list.map((a) => [a.name.toLocaleLowerCase(), a])));
   let artistOpen = $state(/** @type {string | null} */ (null));
@@ -134,6 +156,7 @@
   const groups = $derived.by(() => {
     /** @type {{ head: string, items: Album[] }[]} */
     let all;
+    if (view === 'artists') return [];
     if (view === 'albums') all = [{ head: '', items: shown }];
     else {
       /** @type {Map<string, Album[]>} */
@@ -164,7 +187,6 @@
   /** @param {Album} a */
   function meta(a) {
     if (view === 'folders') return leaf(a.folder);
-    if (view === 'artists') return [a.year, count(a.files, 'track')].filter(Boolean).join(' · ');
     return [a.artist || 'No artist tag', a.year].filter(Boolean).join(' · ');
   }
   const artists = $derived(new Set(albums.list.filter((a) => a.artist && a.artist !== 'Various Artists').map((a) => a.artist)).size);
@@ -215,7 +237,7 @@
     if (!a) return [];
     const again = { label: a.matched || a.state ? 'Match again' : 'Match it', go: () => (matching = [a.folder]) };
     const edit = { label: 'Edit', go: () => (editing = { folder: a.folder, browse: false }) };
-    const look = { label: 'Look up…', go: () => (lookingUp = [a.folder]) };
+    const look = { label: 'Look up…', go: () => (lookingUp = { folders: [a.folder] }) };
     if (['working', 'editing', 'applying'].includes(a.state ?? '')) return [];
     if (['sure', 'picked', 'edited'].includes(a.state ?? '')) return [{ label: 'Open the preview', go: () => open('preview', a) }, edit, look];
     if (a.state === 'review' && a.found) return [{ label: 'Open in Review', go: () => open('review', a) }, edit];
@@ -229,10 +251,18 @@
   }
   function byArtist() {
     if (!album) return;
-    q = album.artist;
     view = 'artists';
-    filter = 'all';
+    artistOpen = album.artist;
     if (matchMedia('(max-width: 999px)').matches) sel = null;
+  }
+  /** Select an artist's albums, from its page. @param {string[]} folders */
+  function selectThese(folders) {
+    q = artistOpen ?? '';
+    view = 'albums';
+    artistOpen = null;
+    picking = true;
+    picked = [...folders];
+    sel = null;
   }
 
   /** @param {Album} a */
@@ -306,12 +336,8 @@
               {/each}
             </div>
           </div>
-          <div class="lb-tools" style="justify-content: space-between;">
-            <div class="lb-filters" role="group" aria-label="Show">
-              {#each [['all', 'All', searched.length], ['unmatched', 'Not matched', searched.filter(FILTERS.unmatched).length], ['nocover', 'Without a cover', searched.filter(FILTERS.nocover).length]] as [id, label, n] (id)}
-                <button type="button" class="lb-filt {filter === id ? 'is-on' : ''}" aria-pressed={filter === id ? 'true' : 'false'} onclick={() => (filter = String(id))}>{label}<b>{n}</b></button>
-              {/each}
-            </div>
+          {#if view !== 'artists'}
+          <div class="lb-tools" style="justify-content: flex-end;">
             <div class="lb-tools">
               <label class="lb-sort"
                 ><span class="cq-hint">Sort</span>
@@ -326,36 +352,47 @@
               <button type="button" class="cq-btn cq-btn--ghost" onclick={togglePicking}>{picking ? 'Done' : 'Select'}</button>
             </div>
           </div>
+          {/if}
+          {#if !(view === 'artists' && artistOpen)}
+            <FilterBar albums={searched} {ctx} shown={shown.length} look={() => (lookingUp = { folders: shown.map((a) => a.folder) })} />
+          {/if}
           {#if want}<p class="cq-hint" style="margin: 0;">{count(shown.length, 'album')} for “{q.trim()}”</p>{/if}
         </div>
 
-        {#if shown.length === 0}
+        {#if shown.length === 0 && !(view === 'artists' && artistOpen)}
           <div class="cq-empty" style="margin: 24px auto;">
             <h2 class="cq-h2" style="margin: 0;">{want ? `Nothing matches “${q.trim()}”` : 'No albums here'}</h2>
             {#if want}
               <p class="cq-sub" style="margin: 0;">The search looks in album and artist names, track titles and file names, in the whole library.</p>
-              <button type="button" class="cq-btn cq-btn--ghost" onclick={() => ((q = ''), (filter = 'all'))}>Clear the search</button>
-            {:else if filter !== 'all'}
-              <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (filter = 'all')}>Show every album</button>
+              <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (q = '')}>Clear the search</button>
+            {:else if filter.conds.length}
+              <p class="cq-sub" style="margin: 0;">No album meets every condition of the filter.</p>
+              <button type="button" class="cq-btn cq-btn--ghost" onclick={() => ((filter.conds = []), (filter.name = null))}>Clear the filter</button>
             {/if}
           </div>
+        {/if}
+
+        {#if view === 'artists' && (artistOpen || shown.length)}
+          {#if artistOpen}
+            <ArtistPage
+              name={artistOpen}
+              albums={albums.list}
+              who={byName.get(artistOpen.toLocaleLowerCase())}
+              {sel}
+              back={() => (artistOpen = null)}
+              openAlbum={(folder) => (sel = folder)}
+              lookUp={(folders) => (lookingUp = { folders, artist: artistOpen ?? undefined })}
+              select={(folders) => selectThese(folders)}
+            />
+          {:else}
+            <ArtistGrid albums={shown} {byName} open={(name) => (artistOpen = name)} />
+          {/if}
         {/if}
 
         {#each groups as g (g.head)}
           <section class="lb-group" aria-label={g.head || 'Albums'}>
             {#if view !== 'albums'}
-              {@const who = view === 'artists' ? byName.get(g.head.toLocaleLowerCase()) : undefined}
-              {#if who}
-                {@const pic = pictureUrl(who)}
-                <div class="lb-ghead">
-                  <button type="button" class="ai-head" aria-expanded={artistOpen === g.head ? 'true' : 'false'} onclick={() => (artistOpen = artistOpen === g.head ? null : g.head)}
-                    >{#if pic}<img class="ai-pic" src={pic} alt="" />{/if}<h3>{g.head}</h3></button
-                  ><span>{count(g.total, 'album')}</span>
-                </div>
-                {#if artistOpen === g.head}<ArtistCard artist={who} />{/if}
-              {:else}
-                <div class="lb-ghead"><h3 class={view === 'folders' ? 'is-path' : ''}>{g.head}</h3><span>{count(g.total, 'album')}</span></div>
-              {/if}
+              <div class="lb-ghead"><h3 class={view === 'folders' ? 'is-path' : ''}>{g.head}</h3><span>{count(g.total, 'album')}</span></div>
             {/if}
             {#if layout === 'covers'}
               <div class="lb-grid">
@@ -402,7 +439,7 @@
             {/if}
           </section>
         {/each}
-        {#if more}
+        {#if more && view !== 'artists'}
           <div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost" onclick={() => (cap += STEP)}>Show {Math.min(more, STEP)} more · {count(more, 'album')} not shown yet</button></div>
         {/if}
 
@@ -411,7 +448,7 @@
             <span class="cq-label">{picked.length ? `${count(picked.length, 'album')} selected` : 'No albums selected yet'}</span>
             <div class="cq-row" style="gap: 10px; flex-wrap: wrap;">
               <button type="button" class="cq-btn cq-btn--quiet" onclick={toggleAll}>{allShown ? 'Select none' : `Select all ${shown.length} shown`}</button>
-              <button type="button" class="cq-btn cq-btn--ghost" disabled={!picked.length} onclick={() => (lookingUp = [...picked])}>Look up…</button>
+              <button type="button" class="cq-btn cq-btn--ghost" disabled={!picked.length} onclick={() => (lookingUp = { folders: [...picked] })}>Look up…</button>
               <button type="button" class="cq-btn cq-btn--primary" disabled={!picked.length} onclick={() => (together = [...picked])}>Edit together</button>
             </div>
           </div>
@@ -485,7 +522,7 @@
   <BulkEditSheet folders={together} close={() => (together = null)} done={() => ((picking = false), (picked = []))} />
 {/if}
 {#if lookingUp}
-  <LookUpSheet folders={lookingUp} close={() => (lookingUp = null)} started={() => ((picking = false), (picked = []))} />
+  <LookUpSheet folders={lookingUp.folders} artist={lookingUp.artist} close={() => (lookingUp = null)} started={() => ((picking = false), (picked = []))} />
 {/if}
 {#if matching && library}
   <MatchSheet library={library.id} folders={matching} close={() => (matching = null)} started={() => ((picking = false), (picked = []))} />
