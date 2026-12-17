@@ -158,6 +158,10 @@ MODEL_FILES: tuple[tuple[str, str], ...] = (
 )
 
 
+# Their size together, for the download's progress: 22 files (measured 17 December 2026).
+MODEL_BYTES = 25_159_621
+
+
 def models_ready(folder: Path) -> bool:
     """Every model file is there (each was checked against its checksum when downloaded)."""
     return all((folder / Path(path).name).is_file() for path, _ in MODEL_FILES)
@@ -415,33 +419,34 @@ def analyse_album(subject: str, params: Mapping[str, Any], slots: SlotClient) ->
 
 
 def download_models(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
-    """A models unit: MTG's model files from essentia.upf.edu, each checked against its
-    checksum, into a folder that replaces the old one only when all of them are there."""
+    """A models unit: one of MTG's model files from essentia.upf.edu, checked against its
+    checksum, into the folder that replaces the old one once every file is there (sound.py).
+    One unit a file, so the download's progress shows file by file (rc.6 findings)."""
     import hashlib
 
     from .matching import _session, install_hook
 
+    sums = dict(MODEL_FILES)
+    if subject not in sums:
+        return {"state": "failed", "reason": "not one of the model files"}
     install_hook(slots, str(params["user_agent"]))
-    session = _session()
-    folder = Path(params["folder"])
+    part = Path(params["folder"] + ".part")
+    part.mkdir(parents=True, exist_ok=True)
+    response = _session().get(MODELS_URL + subject, timeout=120)
+    if response.status_code != 200:
+        raise RuntimeError(f"essentia.upf.edu answered HTTP {response.status_code}")
+    data = response.content
+    if hashlib.sha256(data).hexdigest() != sums[subject]:
+        raise RuntimeError(f"{Path(subject).name} isn't the file expected")
+    (part / Path(subject).name).write_bytes(data)
+    return {"state": "downloaded", "bytes": len(data)}
+
+
+def models_in_place(folder: Path) -> bool:
+    """The downloaded files take the old folder's place, once every one is there."""
     part = folder.with_name(folder.name + ".part")
-    shutil.rmtree(part, ignore_errors=True)
-    part.mkdir(parents=True)
-    total = 0
-    for path, sha in MODEL_FILES:
-        response = session.get(MODELS_URL + path, timeout=120)
-        if response.status_code != 200:
-            shutil.rmtree(part, ignore_errors=True)
-            return {
-                "state": "failed",
-                "reason": f"essentia.upf.edu answered HTTP {response.status_code}",
-            }
-        data = response.content
-        if hashlib.sha256(data).hexdigest() != sha:
-            shutil.rmtree(part, ignore_errors=True)
-            return {"state": "failed", "reason": f"{Path(path).name} isn't the file expected"}
-        (part / Path(path).name).write_bytes(data)
-        total += len(data)
+    if not models_ready(part):
+        return False
     shutil.rmtree(folder, ignore_errors=True)
     part.rename(folder)
-    return {"state": "downloaded", "bytes": total}
+    return True

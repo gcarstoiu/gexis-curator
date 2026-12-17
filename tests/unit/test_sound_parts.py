@@ -183,3 +183,17 @@ def test_id3v2_3_keeps_its_own_date_frames(tmp_path: Path) -> None:
     after = MediaFile(str(path))
     assert (after.year, after.month, after.day) == (2019, 5, 17)
     assert several.read(path)["genre"] == ["Rock", "Indie Rock"]
+
+
+def test_the_models_take_the_old_folders_place_only_when_complete(tmp_path: Path) -> None:
+    folder = tmp_path / "essentia"
+    part = tmp_path / "essentia.part"
+    part.mkdir()
+    (part / "LICENSE").write_text("x")
+    assert not analysis.models_in_place(folder)
+    for path, _ in analysis.MODEL_FILES:
+        (part / Path(path).name).write_text("x")
+    folder.mkdir()
+    (folder / "old").write_text("old")
+    assert analysis.models_in_place(folder)
+    assert analysis.models_ready(folder) and not part.exists() and not (folder / "old").exists()

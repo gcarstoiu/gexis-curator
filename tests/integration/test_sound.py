@@ -134,3 +134,51 @@ async def test_settings_and_models(client: Client) -> None:
     assert (await client.post("/api/sound", json={"at": 0})).status == 422
     removed = await client.post("/api/sound/models/remove", json={})
     assert (await removed.json())["models"] == "missing"
+
+
+async def test_chosen_albums_are_analysed_again_and_join_a_run(client: Client) -> None:
+    assert (await client.post("/api/libraries/1/sound", json={})).status == 202
+    await idle(client)
+    # Analysed already: chosen again, it runs again (George's rc.6 findings).
+    again = await client.post("/api/libraries/1/sound", json={"folders": ["Two", "Nowhere"]})
+    assert again.status == 202 and (await again.json())["albums"] == 1
+    await idle(client)
+    # While a run is held by its schedule, chosen albums join it instead of a second run.
+    assert (await client.post("/api/sound", json={"when": "paused"})).status == 200
+    started = await (await client.post("/api/libraries/1/sound", json={"folders": ["One"]})).json()
+    joined = await (await client.post("/api/libraries/1/sound", json={"folders": ["Three"]})).json()
+    assert joined["job"]["id"] == started["job"]["id"] and joined["job"]["units"]["total"] == 2
+    assert (await client.post("/api/sound", json={"when": "any"})).status == 200
+    await idle(client)
+    finished = client.app[JOBS_KEY].get(started["job"]["id"])
+    assert finished is not None and finished["units"]["done"] == 2
+
+
+async def test_a_running_job_names_the_album_it_is_on(client: Client) -> None:
+    assert (await client.post("/api/libraries/1/sound", json={})).status == 202
+    seen: set[str] = set()
+    for _ in range(200):
+        listed = await (await client.get("/api/jobs")).json()
+        for job in listed["jobs"]:
+            seen.update(job.get("now") or [])
+        if not client.app[JOBS_KEY].runnable():
+            break
+        await asyncio.sleep(0.05)
+    assert seen and seen <= {"One", "Two", "Three"}
+
+
+async def test_the_models_download_shows_files_and_bytes(client: Client) -> None:
+    from gexis_curator import analysis
+    from gexis_curator.sound import MODELS_JOB
+
+    jobs = client.app[JOBS_KEY]
+    files = [path for path, _ in analysis.MODEL_FILES]
+    number = jobs.add(MODELS_JOB, "models", files, {"library": None})
+    jobs.set_state(number, "paused")
+    jobs.set_state(number, "queued")
+    jobs.unit_finished(number, 0, "done", {"state": "downloaded", "bytes": 1000})
+    jobs.unit_finished(number, 1, "done", {"state": "downloaded", "bytes": 500})
+    shown = await (await client.get("/api/sound")).json()
+    assert shown["models"] == "downloading"
+    assert shown["download"] == {"files": 2, "of": 22, "bytes": 1500, "total": analysis.MODEL_BYTES}
+    jobs.set_state(number, "cancelled")

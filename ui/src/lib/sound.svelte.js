@@ -2,7 +2,7 @@
 // The sound analysis (Phase 16; decisions 0045 to 0047; SoundAnalysis.dc.html, canvas
 // version 121): its settings, MTG's models, and each library's albums to analyse.
 import { api } from './api.js';
-import { current } from './library.svelte.js';
+import { current, pokeJobs } from './library.svelte.js';
 
 export const sound = $state({
   loaded: false,
@@ -10,6 +10,8 @@ export const sound = $state({
   settings: { when: 'any', from: '01:00', until: '07:00', at: 1, priority: 'lowest', sure: 'sure' },
   server: { cores: 1, memory: /** @type {number | null} */ (null) },
   models: 'missing',
+  /** How far the models' download has got, while it runs. */
+  download: /** @type {{ files: number, of: number, bytes: number, total: number } | null} */ (null),
   /** For the library shown: albums an analysis would take, and the run in progress. */
   albums: /** @type {number | null} */ (null),
   job: /** @type {any} */ (null),
@@ -21,6 +23,7 @@ export async function loadSound() {
   sound.settings = data.settings;
   sound.server = data.server;
   sound.models = data.models;
+  sound.download = data.download ?? null;
   sound.loaded = true;
 }
 
@@ -45,12 +48,14 @@ export async function analyse() {
   const library = current();
   const { status, data } = await api(`/api/libraries/${library?.id}/sound`, {});
   await loadLibrarySound();
+  await pokeJobs();
   return { status, data };
 }
 
 export async function getModels() {
   const { status } = await api('/api/sound/models', {});
   await loadSound();
+  await pokeJobs();
   return status;
 }
 

@@ -40,8 +40,9 @@ INTERVALS: Mapping[str, float] = {
     "en.wikipedia.org": 0.3,
     "webservice.fanart.tv": 1.0,
     "www.theaudiodb.com": 1.0,
-    # MTG publishes no limit for its models' downloads (Phase 16): one file a second.
-    "essentia.upf.edu": 1.0,
+    # MTG publishes no limit for its models' downloads (Phase 16); its server sent 18 MB in
+    # 1.2 s on 17 December 2026, so 22 files a second apart took 22 s: four a second.
+    "essentia.upf.edu": 0.25,
     # LRCLIB asks for one request at a time and gives an identified client about 90 a minute
     # (its docs, 17 December 2026; decision 0049).
     "lrclib.net": 0.7,

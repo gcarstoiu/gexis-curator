@@ -15,6 +15,7 @@
   import CheckSheet from './shared/CheckSheet.svelte';
   import ArtistsSheet from './shared/ArtistsSheet.svelte';
   import AnalyseSheet from './shared/AnalyseSheet.svelte';
+  import RunningNow from './shared/RunningNow.svelte';
   import FindLyricsSheet from './shared/FindLyricsSheet.svelte';
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import { sound, loadSound, loadLibrarySound } from '../lib/sound.svelte.js';
@@ -220,6 +221,9 @@
       <button type="button" class="cq-btn cq-btn--primary" disabled={!!matching()} onclick={() => (sheet = 'match')}>{matchLabel}</button>
     </div>
   </div>
+
+  <!-- Every job in progress, first (George's rc.6 findings). -->
+  <RunningNow />
 
   {#if running}
     <section class="cq-card" aria-label="Current job" style="gap: 10px;">

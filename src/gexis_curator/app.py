@@ -120,6 +120,23 @@ async def _client(app: web.Application) -> AsyncIterator[None]:
     await app[CLIENT_KEY].close()
 
 
+def _describer(app: web.Application) -> Any:
+    """How a job's subjects are named in its progress: album titles, artist names, files."""
+
+    def describe(job: dict[str, Any], subjects: list[str]) -> list[str]:
+        if job["kind"] == "artists":
+            names = job["params"].get("names") or {}
+            return [str(names.get(s, s)) for s in subjects]
+        if job["kind"] == "models":
+            return [Path(s).name for s in subjects]
+        head = str(job["library"]).split(":")[0]
+        if not head.isdigit():
+            return subjects
+        return app[SERVICE_KEY].libraries.titles(int(head), subjects)
+
+    return describe
+
+
 def _queue(
     kinds: Mapping[str, str],
     hooks: Mapping[str, Hooks],
@@ -135,6 +152,7 @@ def _queue(
         scheduler = Scheduler(app[JOBS_KEY], kinds, slots, hooks)
         scheduler.finished.extend(finished)
         scheduler.paces.update(paces or {})
+        scheduler.describe = _describer(app)
         app[SCHEDULER_KEY] = scheduler
         task = asyncio.create_task(scheduler.run())
         yield
@@ -263,7 +281,11 @@ def create_app(
             {**jobs.KINDS, **kinds},
             hooks,
             calls,
-            [apply_sure(app[APPLY_KEY]), app[NOTIFY_KEY].finished],  # type: ignore[arg-type]
+            [
+                apply_sure(app[APPLY_KEY]),
+                app[NOTIFY_KEY].finished,
+                sound.models_finished(app[sound.SOUND_KEY]),
+            ],  # type: ignore[arg-type]
             {"sound": sound.make_pace(app[sound.SOUND_KEY])},
         )
     )

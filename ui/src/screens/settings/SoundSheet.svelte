@@ -94,7 +94,7 @@
       <p class="cq-sub" style="margin: 0;">Each album is analysed on one processor core, so more albums at once finish sooner and use more of the server. This server: {sound.server.cores} {sound.server.cores === 1 ? 'core' : 'cores'}{sound.server.memory ? `, ${gb(sound.server.memory)} of memory` : ''}.</p>
       <div class="cq-row" style="gap: 8px; align-items: center;">
         <button type="button" class="cq-btn cq-btn--quiet" aria-label="Fewer" disabled={at <= 1} onclick={() => (at = Math.max(1, at - 1))}>−</button>
-        <span class="cq-input" style="width: 4em; text-align: center;" aria-live="polite">{at}</span>
+        <span class="so-n" aria-live="polite">{at}</span>
         <button type="button" class="cq-btn cq-btn--quiet" aria-label="More" disabled={at >= sound.server.cores} onclick={() => (at = Math.min(sound.server.cores, at + 1))}>+</button>
         <span class="cq-hint">up to {sound.server.cores}</span>
       </div>
@@ -146,4 +146,6 @@
   .so-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 0; font-size: 14px; color: var(--ink-body); }
   .so-facts dt { color: var(--ink-quiet); }
   .so-facts dd { margin: 0; }
+  /* The number between − and +, centred in a box as tall as they are (rc.6 findings). */
+  .so-n { min-width: 4em; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; border: 1px solid var(--line-strong); font: 600 16px var(--font-mono); color: var(--ink-body); }
 </style>

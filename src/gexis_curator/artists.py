@@ -817,7 +817,7 @@ async def artists_plan(request: web.Request) -> web.Response:
 
 async def look_up_artists(request: web.Request) -> web.Response:
     service, library = _library(request)
-    await read_json(request, {})
+    body = await read_json(request, {"folders": list}, optional=("folders",))
     if library is None:
         return web.json_response({"error": "not found"}, status=404)
     if any(
@@ -825,7 +825,18 @@ async def look_up_artists(request: web.Request) -> web.Response:
         for j in service.jobs.runnable()
     ):
         return web.json_response({"error": "running"}, status=409)
-    wanted = service.wanted(library)
+    if "folders" in body:
+        # The artists of the albums the user chose, looked up again (rc.6 findings).
+        chosen = [f for f in body["folders"] if isinstance(f, str)]
+        wanted = [
+            a
+            for a in service.listed(library)
+            if a["folder"] is not None
+            and a["state"] != "writing"
+            and any(f == a["folder"] or f.startswith(a["folder"] + "/") for f in chosen)
+        ]
+    else:
+        wanted = service.wanted(library)
     if not wanted:
         return web.json_response({"error": "nothing"}, status=409)
     job = service.jobs.add(

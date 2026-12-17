@@ -8,6 +8,7 @@
 <script>
   import { onMount, untrack } from 'svelte';
   import CheckSheet from './shared/CheckSheet.svelte';
+  import LookUpSheet from './shared/LookUpSheet.svelte';
   import MatchSheet from './shared/MatchSheet.svelte';
   import EditSheet from './shared/EditSheet.svelte';
   import BulkEditSheet from './shared/BulkEditSheet.svelte';
@@ -46,6 +47,8 @@
   let found = $state({});
   /** @type {string[] | null} */
   let matching = $state(null);
+  // Look-ups for chosen albums (rc.6 findings): the folders the sheet is for.
+  let lookingUp = $state(/** @type {string[] | null} */ (null));
   let asking = $state(false);
   /** @type {{ folder: string, browse: boolean } | null} */
   let editing = $state(null);
@@ -212,11 +215,12 @@
     if (!a) return [];
     const again = { label: a.matched || a.state ? 'Match again' : 'Match it', go: () => (matching = [a.folder]) };
     const edit = { label: 'Edit', go: () => (editing = { folder: a.folder, browse: false }) };
+    const look = { label: 'Look up…', go: () => (lookingUp = [a.folder]) };
     if (['working', 'editing', 'applying'].includes(a.state ?? '')) return [];
-    if (['sure', 'picked', 'edited'].includes(a.state ?? '')) return [{ label: 'Open the preview', go: () => open('preview', a) }, edit];
+    if (['sure', 'picked', 'edited'].includes(a.state ?? '')) return [{ label: 'Open the preview', go: () => open('preview', a) }, edit, look];
     if (a.state === 'review' && a.found) return [{ label: 'Open in Review', go: () => open('review', a) }, edit];
-    if (a.matched || a.state === 'review') return [edit, again];
-    return [again, edit];
+    if (a.matched || a.state === 'review') return [edit, again, look];
+    return [again, edit, look];
   });
   /** @param {'review' | 'preview'} page @param {Album} a */
   function open(page, a) {
@@ -407,7 +411,7 @@
             <span class="cq-label">{picked.length ? `${count(picked.length, 'album')} selected` : 'No albums selected yet'}</span>
             <div class="cq-row" style="gap: 10px; flex-wrap: wrap;">
               <button type="button" class="cq-btn cq-btn--quiet" onclick={toggleAll}>{allShown ? 'Select none' : `Select all ${shown.length} shown`}</button>
-              <button type="button" class="cq-btn cq-btn--ghost" disabled={!picked.length} onclick={() => (matching = [...picked])}>Match again</button>
+              <button type="button" class="cq-btn cq-btn--ghost" disabled={!picked.length} onclick={() => (lookingUp = [...picked])}>Look up…</button>
               <button type="button" class="cq-btn cq-btn--primary" disabled={!picked.length} onclick={() => (together = [...picked])}>Edit together</button>
             </div>
           </div>
@@ -479,6 +483,9 @@
 {/if}
 {#if together}
   <BulkEditSheet folders={together} close={() => (together = null)} done={() => ((picking = false), (picked = []))} />
+{/if}
+{#if lookingUp}
+  <LookUpSheet folders={lookingUp} close={() => (lookingUp = null)} started={() => ((picking = false), (picked = []))} />
 {/if}
 {#if matching && library}
   <MatchSheet library={library.id} folders={matching} close={() => (matching = null)} started={() => ((picking = false), (picked = []))} />

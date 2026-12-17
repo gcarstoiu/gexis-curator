@@ -144,3 +144,16 @@ async def test_found_lyrics_wait_in_the_preview_then_are_written(
     assert (album / "02 Spoken.txt").read_text() == "words\n"
     assert not (album / "03 Hummed.lrc").exists()
     assert (await (await client.get("/api/libraries/1/lyrics")).json())["albums"] == 0
+
+
+async def test_chosen_albums_are_looked_up_again(setup: tuple[Client, Lrclib]) -> None:
+    client, lrclib = setup
+    await client.post("/api/lyrics", json={"on": True})
+    assert (await client.post("/api/libraries/1/lyrics", json={})).status == 202
+    await idle(client)
+    asked = len(lrclib.asked)
+    assert (await (await client.get("/api/libraries/1/lyrics")).json())["albums"] == 0
+    again = await client.post("/api/libraries/1/lyrics", json={"folders": ["Album"]})
+    assert again.status == 202 and (await again.json())["albums"] == 1
+    await idle(client)
+    assert len(lrclib.asked) > asked
