@@ -24,4 +24,4 @@
 
 - [ ] Tests pass
 - [ ] "How to check" steps are filled in
-- [ ] Updated on the wiki where relevant: Handoff, Decisions, Lessons, Roadmap, To-do
+- [ ] Updated where relevant: HANDOFF.md, LESSONS.md and TODO.md here; Decisions and the Roadmap on the wiki
