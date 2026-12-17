@@ -2,7 +2,9 @@
 """Several values in the artist and album artist tags, which mediafile reads and writes
 only one of: how each format stores several, and the tag family a player profile names.
 Genres and moods may hold several values too (Phase 16: styles join the genres, moods are
-added), with the mood of an ID3v2.3 file in TXXX:MOOD, since v2.3 has no TMOO."""
+added), with the mood of an ID3v2.3 file in TXXX:MOOD, since v2.3 has no TMOO. In ID3v2.3
+their values are null-separated: joined with '/', every player of Finding 012 showed one
+combined genre."""
 
 from __future__ import annotations
 
@@ -114,7 +116,8 @@ def _values(tags: object, kind: str, key: str) -> list[str]:
 
 def write(path: Path, values: dict[str, list[str]], v23: bool) -> None:
     """Writes each field's values as several values of every key mediafile uses for it.
-    ID3v2.3 has no several values: mutagen joins them with '/', so callers don't ask."""
+    In ID3v2.3, mutagen joins an artist's several values with '/', so callers don't ask for
+    them; genres and moods are null-separated there (Finding 012)."""
     opened, kind = _opened(path)
     if opened.tags is None:
         opened.add_tags()
@@ -150,6 +153,7 @@ def write(path: Path, values: dict[str, list[str]], v23: bool) -> None:
             else:
                 tags[key] = list(given)
     if kind == "id3":
-        opened.save(v2_version=3 if v23 else 4)
+        listed = any(field in LISTED for field in values)
+        opened.save(v2_version=3 if v23 else 4, v23_sep=None if listed else "/")
     else:
         opened.save()

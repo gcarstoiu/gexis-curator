@@ -149,7 +149,12 @@ What is found waits in the **preview**, as an album's edit does, with a **Sound*
 - moods are added to the file's moods, and up to three styles to its genres; nothing already there is removed;
 - a value the analysis isn't sure enough of is shown in grey and not written. **Settings → Sound → Written when the analysis is** sets how sure: Sure, Fairly sure or Every value.
 
-In ID3v2.3 MP3s, which have no mood frame, moods go in a user text frame named MOOD. A track longer than 40 minutes isn't analysed.
+In ID3v2.3 MP3s, which have no mood frame, moods go in a user text frame named MOOD, and several genres or moods are kept apart by a null character, the one form Lyrion, Jellyfin and Plex all show as separate genres. A track longer than 40 minutes isn't analysed.
+
+What the players show, checked with their default settings:
+- **Tempo:** Lyrion. Jellyfin and Plex have no tempo field.
+- **Key and moods:** none of the three; they stay in the files for other software.
+- **Styles:** as genres in all three, except in M4A files, where Lyrion and Plex show only a file's first genre.
 
 The analysis is slow: measured on a six-core desktop processor, about 9 seconds of processor time per track with the models, 4 without. **Settings → Sound** sets:
 - **When it runs:** any time, between two times you choose each day, or paused;

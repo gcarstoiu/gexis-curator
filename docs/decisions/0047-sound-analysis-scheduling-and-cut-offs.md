@@ -17,6 +17,7 @@
    - Moods are added to the file's moods, and styles to its genres; nothing already there is removed.
    - Styles are worked out per album, from the mean over its tracks, at most 3. Tempo, key and moods are per track.
    - A track longer than 40 minutes isn't analysed. The longest measured, 40 minutes, took 2.4 GB.
+   - In ID3v2.3 files, several genres and moods are null-separated: joined with "/", every player of [Finding 012](../findings/012-sound-tags-on-players.md) showed them as one combined genre. The null-separated form is outside the v2.3 standard [UNVERIFIED: the standard wasn't read], so other software may show only the first value. (Added 17 December 2026, after Finding 012.)
 4. **How it runs** (Claude's calls):
    - Each album is analysed in a worker process of its own, at the chosen priority, with TensorFlow on one thread. Default threads cost 4.3 times the CPU time for identical results.
    - The curator decodes Opus files with Debian's `opusdec` (opus-tools, about 4 MB with its libraries). Every other file goes to Essentia's own loader, as MTG's models were measured with it; Essentia's loaders crashed on Opus. PyAV, used in the measurement, was dropped: its wheel bundles GPL libraries such as x264, whose source each release would then have to carry too.

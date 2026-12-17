@@ -356,14 +356,11 @@ def _added(now: list[str], new: list[str]) -> list[str]:
     return now + [v for v in new if v.lower() not in have]
 
 
-def wanted(
-    path: Path, found: Mapping[str, Any], styles: list[str], level: str, v23: bool
-) -> dict[str, Any]:
+def wanted(path: Path, found: Mapping[str, Any], styles: list[str], level: str) -> dict[str, Any]:
     """What the analysis would write to one file: a tempo or key only where it has none
-    (0047); moods and styles added to what it has. An ID3v2.3 file keeps several values as
-    one, joined by '/', as mutagen writes them."""
+    (0047); moods and styles added to what it has, as several values in every format
+    (null-separated in ID3v2.3, several.py)."""
     media = MediaFile(str(path))
-    joined = v23 and several.FAMILY.get(type(mutagen.File(str(path))).__name__) == "id3"
     listed = several.read(path)
     out: dict[str, Any] = {}
     if not media.bpm and tempo_sure(found, level):
@@ -372,11 +369,9 @@ def wanted(
         out["initial_key"] = notation(found["keys"]["bgate"])
     for field, new in (("mood", moods_sure(found, level)), ("genre", styles)):
         now = [str(v) for v in listed.get(field) or []]
-        if joined:
-            now = [p for v in now for p in v.split("/") if p]
         after = _added(now, new)
         if new and after != now:
-            out[field] = "/".join(after) if joined else after
+            out[field] = after
     return out
 
 
@@ -398,7 +393,7 @@ def analyse_album(subject: str, params: Mapping[str, Any], slots: SlotClient) ->
         found = (sound.get("tracks") or {}).get(name) or {}
         if "bpm" not in found:
             continue
-        want = wanted(here / name, found, styles, level, bool(params.get("id3v23")))
+        want = wanted(here / name, found, styles, level)
         if want:
             tracks[name] = want
     token = params.get("token")

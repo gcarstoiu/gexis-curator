@@ -44,8 +44,10 @@ def test_id3v2_3_keeps_moods_in_a_user_text_frame(tmp_path: Path) -> None:
     several.write(path, {"mood": ["Happy", "Sad"]}, v23=True)
     tags = mutagen.id3.ID3(str(path))  # type: ignore[no-untyped-call]
     assert tags.version[:2] == (2, 3)
-    assert "TMOO" not in tags and tags["TXXX:MOOD"].text == ["Happy/Sad"]
-    assert several.read(path)["mood"] == ["Happy/Sad"]
+    # Null-separated, the one form every player of Finding 012 showed apart.
+    assert "TMOO" not in tags and tags["TXXX:MOOD"].text == ["Happy", "Sad"]
+    assert b"H\x00a\x00p\x00p\x00y\x00\x00\x00\xff\xfeS\x00a\x00d" in path.read_bytes()
+    assert several.read(path)["mood"] == ["Happy", "Sad"]
     # Back to ID3v2.4: TMOO, and the user text frame goes.
     several.write(path, {"mood": ["Happy"]}, v23=False)
     tags = mutagen.id3.ID3(str(path))  # type: ignore[no-untyped-call]
@@ -54,10 +56,19 @@ def test_id3v2_3_keeps_moods_in_a_user_text_frame(tmp_path: Path) -> None:
     assert "mood" not in several.read(path)
 
 
-def test_apply_writes_a_mood_to_an_id3v2_3_file(tmp_path: Path) -> None:
+def test_apply_writes_genres_and_moods_to_an_id3v2_3_file(tmp_path: Path) -> None:
     path = _copy(tmp_path, "silence.mp3")
-    _edit([{"field": "mood", "from": None, "to": "Happy/Party"}], None, True)(path)
-    assert several.read(path)["mood"] == ["Happy/Party"]
+    tags: list[dict[str, Any]] = [
+        {"field": "mood", "from": None, "to": ["Happy", "Party"]},
+        {"field": "genre", "from": None, "to": ["Rock", "Indie Rock"]},
+        {"field": "artist", "from": None, "to": "A/B"},
+    ]
+    _edit(tags, None, True)(path)
+    found = several.read(path)
+    assert found["mood"] == ["Happy", "Party"] and found["genre"] == ["Rock", "Indie Rock"]
+    # An artist's '/' is the artist's own, not a separator.
+    assert found["artist"] == ["A/B"]
+    assert mutagen.id3.ID3(str(path)).version[:2] == (2, 3)  # type: ignore[no-untyped-call]
 
 
 TRACK: dict[str, Any] = {
@@ -104,7 +115,7 @@ def test_a_tempo_or_key_already_there_is_kept_and_moods_are_added(tmp_path: Path
     media.bpm = 98
     media.save()
     several.write(path, {"mood": ["party"], "genre": ["Rock"]}, v23=False)
-    want = analysis.wanted(path, TRACK, ["Indie Rock"], "fairly", v23=False)
+    want = analysis.wanted(path, TRACK, ["Indie Rock"], "fairly")
     assert want == {
         "initial_key": "Am",
         "mood": ["party", "Happy"],
@@ -112,13 +123,13 @@ def test_a_tempo_or_key_already_there_is_kept_and_moods_are_added(tmp_path: Path
     }
 
 
-def test_an_id3v2_3_file_gets_one_joined_value(tmp_path: Path) -> None:
+def test_an_id3v2_3_file_gets_several_values(tmp_path: Path) -> None:
     path = _copy(tmp_path, "silence.mp3")
     media = MediaFile(str(path), id3v23=True)
     media.genre = "Rock"
     media.save()
-    want = analysis.wanted(path, TRACK, ["Indie Rock"], "fairly", v23=True)
-    assert want["genre"] == "Rock/Indie Rock" and want["mood"] == "Happy/Party"
+    want = analysis.wanted(path, TRACK, ["Indie Rock"], "fairly")
+    assert want["genre"] == ["Rock", "Indie Rock"] and want["mood"] == ["Happy", "Party"]
     assert want["bpm"] == 122
 
 
