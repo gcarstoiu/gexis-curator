@@ -54,6 +54,7 @@ George's decisions are short records, paraphrased in the intent of what he said.
 | [0046](0046-sound-analysis-with-essentia.md) | 2026-12-17 | Tempo, key, moods and styles with Essentia inside the image (AGPL bundled with its source offered, amending M16); styles as genre values, moods written (TXXX:MOOD in ID3v2.3), key in standard notation; measured first, scheduled if needed |
 | [0047](0047-sound-analysis-scheduling-and-cut-offs.md) | 2026-12-17 | Sound analysis on a schedule the user sets (when, how many albums at once, priority; George); one "written when the analysis is" level with cut-offs from Finding 011, tempo and key only where a file has none, moods and styles added (Claude's calls) |
 | [0048](0048-lyrics-before-the-release-mixes-parked.md) | 2026-12-17 | Sound-based mixes (C2) parked, unnumbered; lyrics (C3) moved before the next release as Phase 17; then rc.6 for George's test |
+| [0049](0049-lyrics-off-until-turned-on.md) | 2026-12-17 | Lyrics off until the user turns them on (LRCLIB states no licence); gaps filled and plain upgraded to synced, synced never touched; no LRCLIB registration for now; instrumental remembered, over 20,000 characters skipped (Claude's calls) |
 
 ## Technical log (Claude)
 
