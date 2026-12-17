@@ -168,3 +168,18 @@ def test_paused_and_full_power() -> None:
     assert not sound.pace({**sound.DEFAULTS, "when": "paused"}).now
     full = sound.pace({**sound.DEFAULTS, "priority": "normal", "at": sound.cores()})
     assert full.now and full.nice == 0 and full.at == sound.cores()
+
+
+def test_id3v2_3_keeps_its_own_date_frames(tmp_path: Path) -> None:
+    """Several values written to an ID3v2.3 file leave it a v2.3 tag: its year in TYER
+    and TDAT, not the v2.4 TDRC (found by the Bliss and Jukebox Moods check)."""
+    path = _copy(tmp_path, "silence.mp3")
+    media = MediaFile(str(path), id3v23=True)
+    media.year, media.month, media.day = 2019, 5, 17
+    media.save()
+    several.write(path, {"genre": ["Rock", "Indie Rock"], "mood": ["Happy"]}, v23=True)
+    raw = path.read_bytes()
+    assert b"TYER" in raw and b"TDAT" in raw and b"TDRC" not in raw
+    after = MediaFile(str(path))
+    assert (after.year, after.month, after.day) == (2019, 5, 17)
+    assert several.read(path)["genre"] == ["Rock", "Indie Rock"]

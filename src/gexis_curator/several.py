@@ -154,6 +154,10 @@ def write(path: Path, values: dict[str, list[str]], v23: bool) -> None:
                 tags[key] = list(given)
     if kind == "id3":
         listed = any(field in LISTED for field in values)
+        if v23:
+            # As mediafile does before saving ID3v2.3: mutagen reads every tag as v2.4, so
+            # its date (TDRC) and other v2.4 frames go back to TYER, TDAT and the rest.
+            tags.update_to_v23()
         opened.save(v2_version=3 if v23 else 4, v23_sep=None if listed else "/")
     else:
         opened.save()
