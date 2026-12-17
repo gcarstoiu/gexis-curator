@@ -95,3 +95,47 @@ export function factsLine(a) {
   const years = f.begin ? `${f.begin.slice(0, 4)} to ${f.end ? f.end.slice(0, 4) : 'now'}` : '';
   return [f.type, f.area, years, `${a.albums.length} ${a.albums.length === 1 ? 'album' : 'albums'} in this library`].filter(Boolean).join(' · ');
 }
+
+// The release types an artist's page lists (George's rc.8 findings, decision 0055): kept by
+// the service for every library. MusicBrainz's spoken kinds share one choice.
+export const PRIMARY = /** @type {const} */ ([['Album', 'Albums'], ['EP', 'EPs'], ['Single', 'Singles'], ['Broadcast', 'Broadcasts'], ['Other', 'Other']]);
+/** @type {[string[], string][]} */
+export const SECONDARY = [
+  [['Live'], 'Live'],
+  [['Compilation'], 'Compilations'],
+  [['Soundtrack'], 'Soundtracks'],
+  [['Remix'], 'Remixes'],
+  [['DJ-mix'], 'DJ-mixes'],
+  [['Mixtape/Street'], 'Mixtapes'],
+  [['Demo'], 'Demos'],
+  [['Spokenword', 'Interview', 'Audiobook', 'Audio drama'], 'Spoken word, interviews, audiobooks, audio drama'],
+  [['Field recording'], 'Field recordings'],
+];
+/** @typedef {{ types: string[], extras: string[], unofficial: boolean }} ReleaseTypes */
+export const releaseTypes = $state({ loaded: false, /** @type {ReleaseTypes} */ chosen: { types: ['Album', 'EP'], extras: ['Live', 'Compilation'], unofficial: false } });
+
+export async function loadReleaseTypes() {
+  const { status, data } = await api('/api/artists/release-types');
+  if (status === 200) releaseTypes.chosen = /** @type {ReleaseTypes} */ (data);
+  releaseTypes.loaded = true;
+}
+
+/** @param {ReleaseTypes} chosen */
+export async function keepReleaseTypes(chosen) {
+  const { status, data } = await api('/api/artists/release-types', chosen);
+  if (status === 200) releaseTypes.chosen = /** @type {ReleaseTypes} */ (data);
+  return status;
+}
+
+const KNOWN = new Set(SECONDARY.flatMap(([ids]) => ids));
+/** A release group shows when its type and each of its other kinds are chosen; one without a
+ * type counts as Other, and a kind MusicBrainz adds later hides nothing.
+ * @param {{ type: string, secondary: string[] }} g @param {ReleaseTypes} chosen */
+export const listed = (g, chosen) => chosen.types.includes(g.type || 'Other') && g.secondary.every((x) => !KNOWN.has(x) || chosen.extras.includes(x));
+
+/** How the chosen types read in Settings. @param {ReleaseTypes} chosen */
+export function typesLine(chosen) {
+  const words = [...PRIMARY.filter(([id]) => chosen.types.includes(id)).map(([, l]) => l), ...SECONDARY.filter(([ids]) => ids.every((x) => chosen.extras.includes(x))).map(([, l]) => l.toLocaleLowerCase())];
+  if (chosen.unofficial) words.push('unofficial too');
+  return words.length ? words.join(', ').replace(/^./, (c) => c.toLocaleUpperCase()) : 'None: only its albums in your library';
+}

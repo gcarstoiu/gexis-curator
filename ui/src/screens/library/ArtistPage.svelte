@@ -2,13 +2,16 @@
 <!-- An artist opened from the Library's Artists view (Filters.dc.html, canvas version 127;
      decision 0053): its picture, facts and biography, how far its albums have got, its
      albums here and the compilations it is on, then the rest of its discography from
-     MusicBrainz. Look up… covers the whole artist: its albums and the artist itself. -->
+     MusicBrainz, of the release types chosen (Findings8.dc.html, canvas version 133; decision
+     0055). Look up… covers the whole artist: its albums and the artist itself. -->
 <script>
+  import { onMount } from 'svelte';
   import ConfirmSheet from '../shared/ConfirmSheet.svelte';
+  import ReleaseTypesSheet from '../shared/ReleaseTypesSheet.svelte';
   import { go } from '../../lib/router.svelte.js';
   import { say } from '../../lib/toast.svelte.js';
   import { coverUrl } from '../../lib/albums.svelte.js';
-  import { artistPicture, credits, factsLine, putBackArtists, discography } from '../../lib/artists.svelte.js';
+  import { artistPicture, credits, factsLine, putBackArtists, discography, releaseTypes, loadReleaseTypes, listed } from '../../lib/artists.svelte.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
   /** @type {{ name: string, albums: Album[], who?: import('../../lib/artists.svelte.js').Artist, sel: string | null,
@@ -16,6 +19,10 @@
   let { name, albums, who, sel, back, openAlbum, lookUp, select } = $props();
   let asking = $state(false);
   let singles = $state(false);
+  let typesOpen = $state(false);
+  onMount(() => {
+    if (!releaseTypes.loaded) loadReleaseTypes();
+  });
   /** @type {Record<string, boolean>} */
   let broken = $state({});
   let picBroken = $state(false);
@@ -51,18 +58,22 @@
   // The rest of its discography, asked when the page opens (one request, kept an hour).
   /** @type {{ state: 'idle' | 'asking' | 'done' | 'failed', groups: { id: string, title: string, year: string, type: string, secondary: string[] }[], total: number, error: string }} */
   let disc = $state({ state: 'idle', groups: [], total: 0, error: '' });
+  // Asked again when unofficial releases are taken or left, which MusicBrainz filters.
   $effect(() => {
     const id = mbid;
-    if (!id) return;
+    if (!id || !releaseTypes.loaded) return;
+    void releaseTypes.chosen.unofficial;
     disc = { state: 'asking', groups: [], total: 0, error: '' };
     discography(id).then((found) => {
       if (id !== mbid) return;
       disc = found.groups ? { state: 'done', groups: found.groups, total: found.total ?? found.groups.length, error: '' } : { state: 'failed', groups: [], total: 0, error: found.error ?? '' };
     });
   });
+  const have = $derived(new Set(own.map((a) => a.releasegroup).filter(Boolean)));
+  const others = $derived(disc.groups.filter((g) => !have.has(g.id)));
+  const hidden = $derived(others.filter((g) => !listed(g, releaseTypes.chosen)).length);
   const kinds = $derived.by(() => {
-    const have = new Set(own.map((a) => a.releasegroup).filter(Boolean));
-    const rest = disc.groups.filter((g) => !have.has(g.id));
+    const rest = others.filter((g) => listed(g, releaseTypes.chosen));
     /** @param {{ type: string, secondary: string[] }} g */
     const kind = (g) => (g.secondary.includes('Live') ? 'Live' : g.secondary.includes('Compilation') ? 'Compilations' : g.secondary.length ? 'Other' : ({ Album: 'Albums', EP: 'EPs', Single: 'Singles' })[g.type] ?? 'Other');
     return ['Albums', 'EPs', 'Singles', 'Live', 'Compilations', 'Other']
@@ -157,13 +168,18 @@
 
   {#if mbid}
     <section class="cq-stack" style="gap: 12px;" aria-label="Not in your library">
-      <h3 class="cq-h2" style="margin: 0;">Not in your library · from MusicBrainz</h3>
-      {#if disc.state === 'asking'}
+      <div class="ap-dischead">
+        <h3 class="cq-h2" style="margin: 0;">Not in your library · from MusicBrainz</h3>
+        <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (typesOpen = true)}>Release types…</button>
+      </div>
+      {#if disc.state === 'asking' || disc.state === 'idle'}
         <p class="cq-hint" style="margin: 0;">Asking MusicBrainz…</p>
       {:else if disc.state === 'failed'}
         <p class="cq-hint" style="margin: 0;">{disc.error || 'MusicBrainz couldn’t be asked'}. Open the artist again to try once more.</p>
-      {:else if disc.state === 'done' && !kinds.length}
+      {:else if disc.state === 'done' && !others.length}
         <p class="cq-hint" style="margin: 0;">Everything MusicBrainz lists for {name} is in your library.</p>
+      {:else if disc.state === 'done' && !kinds.length}
+        <p class="cq-hint" style="margin: 0;">None of the {others.length} other releases MusicBrainz lists is of the release types you chose.</p>
       {:else}
         <div class="ap-disc">
           {#each kinds as k (k.head)}
@@ -179,12 +195,16 @@
             </div>
           {/each}
         </div>
-        {#if disc.total > disc.groups.length}<p class="cq-hint" style="margin: 0;">The first {disc.groups.length} of {disc.total} release groups MusicBrainz lists.</p>{/if}
+        {#if hidden}<p class="cq-hint" style="margin: 0;">{others.length - hidden} shown · {hidden} more hidden by the release types you chose.</p>{/if}
+        {#if disc.total > disc.groups.length}<p class="cq-hint" style="margin: 0;">From the first {disc.groups.length} of {disc.total} release groups MusicBrainz lists.</p>{/if}
       {/if}
-      <p class="cq-hint" style="margin: 0;">Asked from MusicBrainz when the page opens: the artist’s release groups, without bootlegs.</p>
     </section>
   {/if}
 </div>
+
+{#if typesOpen}
+  <ReleaseTypesSheet groups={others} close={() => (typesOpen = false)} />
+{/if}
 
 {#if asking && who}
   <ConfirmSheet
@@ -222,6 +242,7 @@
   .ap-m { font-size: 13px; color: var(--ink-quiet); }
   .ap-inline { padding: 0; border: 0; background: none; color: var(--accent-lms); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
   .ap-disc { display: flex; flex-direction: column; gap: 16px; }
+  .ap-dischead { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; }
   .ap-kind { display: flex; flex-direction: column; gap: 2px; }
   .ap-kind h4 { margin: 0 0 4px; display: flex; gap: 10px; align-items: baseline; font-size: 15px; color: var(--ink); }
   .ap-kind h4 small { font: 600 12px var(--font-mono); color: var(--ink-quiet); }

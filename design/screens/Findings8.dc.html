@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rc.8 findings</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* George's rc.8 findings of 17 December 2026: finer times for Added, the release types an artist's page lists, new names for chosen albums' files. Mock data only. */
+.r8-page { padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 34px; max-width: 1240px; }
+.r8-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.r8-sheet { padding: 24px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.r8-sheet p { margin: 0; }
+.r8-sheet h3, .r8-group h3 { margin: 0; font: 600 11px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); }
+.r8-group { display: flex; flex-direction: column; gap: 8px; }
+.r8-amount { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.r8-step { display: inline-flex; align-items: center; border-radius: var(--r-md); border: 1px solid var(--line-strong); overflow: hidden; }
+.r8-step button { width: 44px; height: 44px; border: 0; background: transparent; color: var(--ink); font: 700 18px var(--font-ui); cursor: pointer; }
+.r8-step output { min-width: 3.2em; text-align: center; font: 600 16px var(--font-mono); color: var(--ink); }
+.r8-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.r8-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: transparent; color: var(--ink-body); font: inherit; font-size: 15px; cursor: pointer; }
+.r8-chip small { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+.r8-chip.is-on { border-color: var(--accent-lms); background: var(--fill-press); color: var(--ink); font-weight: 700; }
+.r8-sum { font: 600 14px var(--font-mono); color: var(--ink-body); }
+.r8-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px; border-radius: 14px; background: var(--fill); box-shadow: var(--ring-ink); }
+.r8-menubtn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; }
+.r8-cond { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px 0 14px; border-radius: var(--r-pill); border: 1px solid rgba(126, 214, 188, .55); background: var(--fill-press); color: var(--ink); font-size: 14px; max-width: 100%; }
+.r8-cond span { color: var(--ink-body); }
+.r8-x { width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-muted); font: 700 18px var(--font-ui); }
+.r8-add { min-height: 44px; padding: 0 14px; border-radius: var(--r-pill); border: 1px dashed var(--line-strong); background: transparent; color: var(--accent-lms); font: inherit; font-size: 14px; font-weight: 700; }
+.r8-result { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between; }
+.r8-check { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.r8-check.is-on { border-color: var(--accent-lms); }
+.r8-check.is-off { opacity: .55; cursor: not-allowed; }
+.r8-box { width: 20px; height: 20px; flex: none; margin-top: 2px; border-radius: 6px; border: 2px solid var(--line-strong); box-sizing: border-box; }
+.r8-check.is-on .r8-box, .r8-type.is-on .r8-box { background: var(--accent-lms); border-color: var(--accent-lms); }
+.r8-types { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.r8-type { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--ink-body); font: inherit; font-size: 15px; text-align: left; cursor: pointer; min-width: 0; }
+.r8-type.is-on { border-color: var(--accent-lms); color: var(--ink); }
+.r8-type .r8-box { margin-top: 0; }
+.r8-type span { min-width: 0; overflow-wrap: anywhere; }
+.r8-type small { margin-left: auto; font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+.r8-disc { display: flex; flex-direction: column; gap: 16px; }
+.r8-kind { display: flex; flex-direction: column; gap: 2px; }
+.r8-kind h3 { margin: 0 0 4px; display: flex; gap: 10px; align-items: baseline; font-size: 15px; color: var(--ink); }
+.r8-kind h3 small { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+.r8-rel { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 40px; border-bottom: 1px solid var(--line); font-size: 15px; color: var(--ink-body); }
+.r8-rel:last-child { border-bottom: 0; }
+.r8-rel span:first-child { font: 600 13px var(--font-mono); color: var(--ink-quiet); }
+.r8-rel a { color: var(--ink-muted); font-size: 13px; }
+.r8-dischead { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; }
+.r8-names { display: flex; flex-direction: column; border-radius: 12px; border: 1px solid var(--line); }
+.r8-name { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 10px 14px; border-bottom: 1px solid var(--line); font: 13px var(--font-mono); }
+.r8-name:last-child { border-bottom: 0; }
+.r8-name s { color: var(--ink-quiet); text-decoration-color: rgba(255, 255, 255, .35); overflow-wrap: anywhere; }
+.r8-name span { color: var(--ink); overflow-wrap: anywhere; }
+.r8-name b { font: 600 11px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent-lms); }
+@media (max-width: 999px) { .r8-cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .r8-page { padding: 18px 16px 32px; }
+  .r8-types { grid-template-columns: minmax(0, 1fr); }
+  .r8-result .cq-btn { flex: 1 1 auto; }
+}
+</style>
+</helmet>
+<div class="cq-app">
+  <div class="cq-mockbar" aria-label="Mock-up">
+    <span class="cq-mockbar__label">Mock-up · rc.8 findings</span>
+    <span class="cq-hint">Finer times for Added; the release types an artist’s page lists, as a setting; new file and folder names from Look up. Made-up names and figures.</span>
+  </div>
+  <div class="r8-page">
+
+    <div class="r8-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="Added">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Add a condition · Added, in minutes to weeks</x-import>
+        <div class="r8-sheet" role="dialog" aria-label="Added">
+          <h2 class="cq-h2">Added</h2>
+          <p class="cq-sub">When the check first found the album.</p>
+          <div class="cq-seg" role="group" aria-label="When">
+            <sc-for list="{{ modes }}" as="m" hint-placeholder-count="2">
+              <button type="button" class="{{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.label }}</button>
+            </sc-for>
+          </div>
+          <div class="r8-amount">
+            <div class="r8-step" role="group" aria-label="How many">
+              <button type="button" aria-label="One fewer" onClick="{{ less }}">−</button>
+              <output aria-live="polite">{{ amount }}</output>
+              <button type="button" aria-label="One more" onClick="{{ more }}">+</button>
+            </div>
+            <div class="cq-seg" role="group" aria-label="Unit">
+              <sc-for list="{{ units }}" as="u" hint-placeholder-count="4">
+                <button type="button" class="{{ u.cls }}" aria-pressed="{{ u.on }}" onClick="{{ u.pick }}">{{ u.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+          <div class="r8-group">
+            <h3>Quick picks</h3>
+            <div class="r8-chips">
+              <sc-for list="{{ quick }}" as="q" hint-placeholder-count="6">
+                <button type="button" class="{{ q.cls }}" aria-pressed="{{ q.on }}" onClick="{{ q.pick }}">{{ q.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+          <p class="r8-sum">{{ addedSum }}</p>
+          <div class="cq-row" style="gap: 10px;"><button type="button" class="cq-btn cq-btn--primary">{{ addedGo }}</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+      <section class="cq-stack" style="gap: 12px;" aria-label="The filter">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Library · the condition in the filter</x-import>
+        <div class="cq-card" style="gap: 14px;">
+          <div class="r8-bar" role="group" aria-label="Filter">
+            <span class="r8-menubtn">Filters · Not saved <small style="font: 600 12px var(--font-mono); color: var(--ink-quiet);">▾</small></span>
+            <span class="r8-cond"><b>Added</b> <span>{{ addedChip }}</span><span class="r8-x" aria-hidden="true">×</span></span>
+            <span class="r8-add">+ Add a condition</span>
+          </div>
+          <div class="r8-result">
+            <span class="r8-sum">{{ addedOf }}</span>
+            <button type="button" class="cq-btn cq-btn--primary">{{ addedLook }}</button>
+          </div>
+          <p class="cq-hint" style="margin: 0;">Saved, the filter keeps the span, not a time of day: tomorrow it shows tomorrow’s last {{ spanWords }}. While the page is open, the albums it shows move on by themselves, once a minute.</p>
+        </div>
+      </section>
+    </div>
+
+    <div class="r8-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="Release types">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Settings · Libraries · for every library</x-import>
+        <div class="cq-card" style="gap: 8px;">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="group" label="Artist pages" accent="var(--group-enrich)"></x-import>
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SettingRow" type="choice" label="Release types" value="{{ typesValue }}" note="Which of an artist’s releases its page lists from MusicBrainz. Its albums in your library always show." marks="N" on-tap="{{ noop }}"></x-import>
+        </div>
+        <div class="r8-sheet" role="dialog" aria-label="Release types on artist pages">
+          <h2 class="cq-h2">Release types on artist pages</h2>
+          <p class="cq-sub">A release shows when its type and everything else it is are ticked: a live album needs Albums and Live.</p>
+          <div class="r8-group">
+            <h3>Type</h3>
+            <div class="r8-types">
+              <sc-for list="{{ primary }}" as="t" hint-placeholder-count="5">
+                <button type="button" role="checkbox" aria-checked="{{ t.on }}" class="{{ t.cls }}" onClick="{{ t.flip }}"><span class="r8-box"></span><span>{{ t.label }}</span><small>{{ t.n }}</small></button>
+              </sc-for>
+            </div>
+          </div>
+          <div class="r8-group">
+            <h3>And those that are also</h3>
+            <div class="r8-types">
+              <sc-for list="{{ secondary }}" as="t" hint-placeholder-count="9">
+                <button type="button" role="checkbox" aria-checked="{{ t.on }}" class="{{ t.cls }}" onClick="{{ t.flip }}"><span class="r8-box"></span><span>{{ t.label }}</span><small>{{ t.n }}</small></button>
+              </sc-for>
+            </div>
+          </div>
+          <button type="button" role="checkbox" aria-checked="{{ unofficialOn }}" class="{{ unofficialCls }}" onClick="{{ flipUnofficial }}"><span class="r8-box"></span><span class="cq-stack" style="gap: 2px;"><strong>Unofficial releases too</strong><span class="cq-hint">Those that came out only as bootlegs, promotions or pseudo-releases.</span></span></button>
+          <p class="cq-hint">The figures are for the artist whose page you came from. Ticked at first: Albums, EPs, Live and Compilations.</p>
+          <div class="cq-row" style="gap: 10px;"><button type="button" class="cq-btn cq-btn--primary">Save</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+      <section class="cq-stack" style="gap: 12px;" aria-label="An artist's page">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">An artist’s page · the rest of its discography</x-import>
+        <div class="cq-card" style="gap: 14px;">
+          <div class="r8-dischead">
+            <h3 class="cq-h2" style="margin: 0;">Not in your library · from MusicBrainz</h3>
+            <button type="button" class="cq-btn cq-btn--quiet">Release types…</button>
+          </div>
+          <div class="r8-disc">
+            <sc-for list="{{ disc }}" as="k" hint-placeholder-count="4">
+              <div class="r8-kind">
+                <h3>{{ k.head }} <small>{{ k.n }}</small></h3>
+                <sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="2">
+                  <div class="r8-rel"><span>{{ r.year }}</span><span>{{ r.title }}</span><a href="#">MusicBrainz ↗</a></div>
+                </sc-for>
+              </div>
+            </sc-for>
+          </div>
+          <p class="cq-hint" style="margin: 0;">{{ hiddenLine }}</p>
+        </div>
+      </section>
+    </div>
+
+    <div class="r8-cols">
+      <section class="cq-stack" style="gap: 12px;" aria-label="Look up">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Look up… · chosen albums, a filter’s or an artist’s</x-import>
+        <div class="r8-sheet" role="dialog" aria-label="Look up 6 albums">
+          <h2 class="cq-h2">Look up 6 albums</h2>
+          <p class="cq-sub">Done again for these albums, even where it was done before. Nothing is written: what is found waits in the preview.</p>
+          <sc-for list="{{ kinds }}" as="c" hint-placeholder-count="5">
+            <button type="button" role="checkbox" aria-checked="{{ c.on }}" aria-disabled="{{ c.off }}" class="{{ c.cls }}" onClick="{{ c.flip }}"><span class="r8-box"></span><span class="cq-stack" style="gap: 2px;"><strong>{{ c.title }}</strong><span class="cq-hint">{{ c.note }}</span></span></button>
+          </sc-for>
+          <div class="cq-row" style="gap: 10px;"><button type="button" class="cq-btn cq-btn--primary">{{ lookGo }}</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+        </div>
+      </section>
+      <section class="cq-stack" style="gap: 12px;" aria-label="In the preview">
+        <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Then in the preview · one of the albums</x-import>
+        <div class="cq-card" style="gap: 14px;">
+          <div class="cq-stack" style="gap: 4px;">
+            <h3 class="cq-h2" style="margin: 0;">Copper Road</h3>
+            <span class="cq-hint">Ruth Okafor Trio · 1993 · 3 files renamed and moved · tags unchanged</span>
+          </div>
+          <div class="r8-names">
+            <div class="r8-name"><b>Folder</b><s>Downloads/okafor copper road (1993)/</s><span>Ruth Okafor Trio/1993 - Copper Road/</span></div>
+            <div class="r8-name"><b>File</b><s>01-okafor-copper_road.flac</s><span>01 Copper Road.flac</span></div>
+            <div class="r8-name"><b>File</b><s>02-okafor-low_bridge.flac</s><span>02 Low Bridge.flac</span></div>
+            <div class="r8-name"><b>File</b><s>03-okafor-mile_marker.flac</s><span>03 Mile Marker.flac</span></div>
+          </div>
+          <p class="cq-hint" style="margin: 0;">Apply moves them; Undo puts the old names back. Of the 6, the 4 already named this way are left out, and the Jobs page says so.</p>
+        </div>
+      </section>
+    </div>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2600}}'>
+// Mock data only: made-up artists, albums, figures and file names.
+const UNITS = [['minutes', 'Minutes', 1], ['hours', 'Hours', 60], ['days', 'Days', 1440], ['weeks', 'Weeks', 10080]];
+const QUICK = [[5, 'minutes', '5 minutes'], [1, 'hours', '1 hour'], [2, 'hours', '2 hours'], [24, 'hours', '24 hours'], [7, 'days', '7 days'], [30, 'days', '30 days']];
+// Made-up: albums added in the last n minutes, out of 1,284.
+const SEEN = [[5, 3], [60, 9], [120, 14], [1440, 31], [10080, 58], [43200, 140], [129600, 266], [Infinity, 1284]];
+const within = (m) => SEEN.find(([upto]) => m <= upto)[1];
+const PRIMARY = [['Album', 'Albums'], ['EP', 'EPs'], ['Single', 'Singles'], ['Broadcast', 'Broadcasts'], ['Other', 'Other']];
+const SECONDARY = [['Live', 'Live'], ['Compilation', 'Compilations'], ['Soundtrack', 'Soundtracks'], ['Remix', 'Remixes'], ['DJ-mix', 'DJ-mixes'], ['Mixtape/Street', 'Mixtapes'], ['Demo', 'Demos'], ['Spoken', 'Spoken word, interviews, audiobooks, audio drama'], ['Field recording', 'Field recordings']];
+const GROUPS = [
+  ['2002', 'The Long Pier', 'Album', []], ['2012', 'Mooring', 'Album', []], ['2001', 'Pier Sessions', 'EP', []],
+  ['1995', 'Wet Pavement', 'Single', []], ['2004', 'Lantern', 'Single', []], ['2015', 'Quay Lights', 'Single', []],
+  ['2012', 'Live at the Corn Exchange', 'Album', ['Live']], ['2016', 'Best of the Quay', 'Album', ['Compilation']],
+  ['2010', 'Tidewater (film score)', 'Album', ['Soundtrack']], ['2013', 'Mooring Remixed', 'Album', ['Remix']],
+  ['2008', 'A Radio Session', 'Broadcast', []], ['1993', 'Early Tapes', 'Album', ['Demo']], ['2019', 'On the Air, Live', 'Broadcast', ['Live']]
+];
+const BOOTLEG = ['1998', 'Harbour Bootleg', 'Album', ['Live']];
+const KINDS = [
+  ['match', 'Match again', 'Against MusicBrainz and your other sources, as Match does. What these albums wait with now is replaced.'],
+  ['sound', 'Tempo, key, moods and styles', 'From the sound, on this server.'],
+  ['lyrics', 'Lyrics', 'From LRCLIB, synced where they exist.'],
+  ['artists', 'Artist pictures and biographies', 'For the albums’ artists with a folder of their own, from your sources in order.'],
+  ['names', 'File and folder names', 'By this library’s names, %albumartist%/%year% - %album%/%track% %title%, from the tags the files have, or will have once the preview is applied.']
+];
+const shown = (g, s) => s.types[g[2]] && g[3].every((x) => s.extras[x]);
+const kindOf = (g) => (g[3].includes('Live') ? 'Live' : g[3].includes('Compilation') ? 'Compilations' : g[3].length ? 'Other' : ({ Album: 'Albums', EP: 'EPs', Single: 'Singles' })[g[2]] ?? 'Other');
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      mode: 'last', amount: 2, unit: 'hours',
+      types: { Album: true, EP: true, Single: false, Broadcast: false, Other: false },
+      extras: { Live: true, Compilation: true, Soundtrack: false, Remix: false, 'DJ-mix': false, 'Mixtape/Street': false, Demo: false, Spoken: false, 'Field recording': false },
+      unofficial: false,
+      on: { match: false, sound: false, lyrics: false, artists: false, names: true }
+    };
+  }
+  renderVals() {
+    const s = this.state;
+    const per = UNITS.find((u) => u[0] === s.unit);
+    const unitWord = s.amount === 1 ? per[1].toLowerCase().replace(/s$/, '') : per[1].toLowerCase();
+    const span = `${s.amount} ${unitWord}`;
+    const inSpan = within(s.amount * per[2]);
+    const n = s.mode === 'last' ? inSpan : 1284 - inSpan;
+    const chip = s.mode === 'last' ? `in the last ${span}` : `more than ${span} ago`;
+    const groups = [...GROUPS, ...(s.unofficial ? [BOOTLEG] : [])];
+    const visible = groups.filter((g) => shown(g, s));
+    const heads = ['Albums', 'EPs', 'Singles', 'Live', 'Compilations', 'Other'];
+    const ticked = [...PRIMARY.filter(([id]) => s.types[id]).map(([, l]) => l), ...SECONDARY.filter(([id]) => s.extras[id]).map(([, l]) => l.toLowerCase())];
+    const hidden = GROUPS.length + 1 - visible.length;
+    const matchOn = s.on.match;
+    return {
+      modes: [['last', 'In the last'], ['before', 'More than … ago']].map(([id, label]) => ({ label, on: s.mode === id ? 'true' : 'false', cls: s.mode === id ? 'is-on' : '', pick: () => this.setState({ mode: id }) })),
+      amount: String(s.amount),
+      less: () => this.setState({ amount: Math.max(1, s.amount - 1) }),
+      more: () => this.setState({ amount: Math.min(999, s.amount + 1) }),
+      units: UNITS.map(([id, label]) => ({ label, on: s.unit === id ? 'true' : 'false', cls: s.unit === id ? 'is-on' : '', pick: () => this.setState({ unit: id }) })),
+      quick: QUICK.map(([a, u, label]) => {
+        const on = s.amount === a && s.unit === u;
+        return { label, on: on ? 'true' : 'false', cls: on ? 'r8-chip is-on' : 'r8-chip', pick: () => this.setState({ amount: a, unit: u }) };
+      }),
+      addedSum: `${n.toLocaleString('en-GB')} ${n === 1 ? 'album' : 'albums'} added ${chip}`,
+      addedGo: `Add · ${chip}`,
+      addedChip: chip,
+      addedOf: `${n.toLocaleString('en-GB')} of 1,284 albums`,
+      addedLook: `Look up these ${n.toLocaleString('en-GB')}…`,
+      spanWords: span,
+      typesValue: ticked.length ? ticked.join(', ').replace(/^./, (c) => c.toUpperCase()) : 'None: only its albums in your library',
+      noop: () => {},
+      primary: PRIMARY.map(([id, label]) => ({ label, n: String(groups.filter((g) => g[2] === id).length), on: s.types[id] ? 'true' : 'false', cls: s.types[id] ? 'r8-type is-on' : 'r8-type', flip: () => this.setState({ types: { ...s.types, [id]: !s.types[id] } }) })),
+      secondary: SECONDARY.map(([id, label]) => ({ label, n: String(groups.filter((g) => g[3].includes(id)).length), on: s.extras[id] ? 'true' : 'false', cls: s.extras[id] ? 'r8-type is-on' : 'r8-type', flip: () => this.setState({ extras: { ...s.extras, [id]: !s.extras[id] } }) })),
+      unofficialOn: s.unofficial ? 'true' : 'false',
+      unofficialCls: s.unofficial ? 'r8-check is-on' : 'r8-check',
+      flipUnofficial: () => this.setState({ unofficial: !s.unofficial }),
+      disc: heads.map((head) => ({ head, rows: visible.filter((g) => kindOf(g) === head).map(([year, title]) => ({ year, title })) })).filter((k) => k.rows.length).map((k) => ({ ...k, n: String(k.rows.length) })),
+      hiddenLine: hidden ? `${visible.length} shown · ${hidden} more hidden by the release types you chose.` : `All ${visible.length} shown.`,
+      kinds: KINDS.map(([id, title, note]) => {
+        const off = id === 'names' && matchOn;
+        const on = !off && s.on[id];
+        return { title, note: off ? 'Match again names them already, by the same names.' : note, on: on ? 'true' : 'false', off: off ? 'true' : 'false', cls: off ? 'r8-check is-off' : on ? 'r8-check is-on' : 'r8-check', flip: () => (off ? null : this.setState({ on: { ...s.on, [id]: !s.on[id] } })) };
+      }),
+      lookGo: (() => { const c = KINDS.filter(([id]) => s.on[id] && !(id === 'names' && matchOn)).length; return c ? `Look up · ${c} ${c === 1 ? 'kind' : 'kinds'}` : 'Choose what to look up'; })()
+    };
+  }
+}
+</script>
+</body>
+</html>

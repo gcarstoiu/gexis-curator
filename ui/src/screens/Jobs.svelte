@@ -34,16 +34,17 @@
   const DOING = /** @type {Record<string, string>} */ ({ match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was', sound: 'nothing is written until you apply the preview', models: 'from essentia.upf.edu', lyrics: 'nothing is written until you apply the preview' });
   const now = $derived(progress());
   const library = $derived(current());
-  const NAMES = /** @type {Record<string, string>} */ ({ scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up', edit: 'Edit', artists: 'Artist look-up', 'artist-files': 'Artist files', apply: 'Apply', undo: 'Undo', sound: 'Sound analysis', models: 'Mood and style models', lyrics: 'Lyrics look-up' });
+  const NAMES = /** @type {Record<string, string>} */ ({ names: 'New names', scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up', edit: 'Edit', artists: 'Artist look-up', 'artist-files': 'Artist files', apply: 'Apply', undo: 'Undo', sound: 'Sound analysis', models: 'Mood and style models', lyrics: 'Lyrics look-up' });
   // A library's sound analysis runs on its own queue ('<id>:sound'); the models' download
   // belongs to no library (Phase 16).
   const name = (/** @type {import('../lib/library.svelte.js').Job} */ j) =>
     j.kind === 'models'
       ? NAMES.models
-      : `${NAMES[j.kind] ?? j.kind} · ${library && [String(library.id), `${library.id}:sound`, `${library.id}:lyrics`].includes(j.library) ? library.name : 'library ' + j.library.split(':')[0]}`;
+      : `${NAMES[j.kind === 'edit' && j.params?.rename ? 'names' : j.kind] ?? j.kind} · ${library && [String(library.id), `${library.id}:sound`, `${library.id}:lyrics`, `${library.id}:you`].includes(j.library) ? library.name : 'library ' + j.library.split(':')[0]}`;
   // A check's report job is part of the check, a look-up part of the review, and an edit
   // part of the editor: they show on their own only if they failed.
-  const own = $derived(lib.jobs.filter((j) => !['report', 'pick', 'edit'].includes(j.kind) || j.units.failed > 0));
+  // New names from Look up (decision 0055) show too, saying which albums were left as they are.
+  const own = $derived(lib.jobs.filter((j) => !['report', 'pick', 'edit'].includes(j.kind) || j.units.failed > 0 || (j.kind === 'edit' && j.params?.rename)));
   // The open match report's albums that got no answer.
   const skipped = $derived.by(() => {
     const open = /** @type {import('../lib/library.svelte.js').Job | null} */ (report);
@@ -105,6 +106,7 @@
       const not = count(j.id, 'not applied');
       return `${plural(count(j.id, 'applied'))} written${not ? ` · ${not} not applied` : ''}${undo.jobs[j.id] ? ' · undo kept' : ''}${failed}`;
     }
+    if (j.kind === 'edit' && j.params?.rename) return change(j)?.meta ?? '';
     if (j.kind === 'edit') return `${plural(j.units.done)} edited · nothing written${failed}`;
     if (j.kind === 'undo') {
       const part = count(j.id, 'partly undone');

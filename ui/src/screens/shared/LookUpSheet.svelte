@@ -2,7 +2,9 @@
 <!-- Look up chosen albums (Progress.dc.html, canvas version 125; George's rc.6 findings):
      matching, the sound, lyrics and the albums' artists, each done again for these albums,
      even where it was done before. Nothing is written until the preview is applied. For an
-     artist's page, the whole artist: its albums and the artist itself (decision 0053). -->
+     artist's page, the whole artist: its albums and the artist itself (decision 0053). And new
+     file and folder names by the library's own (Findings8.dc.html, canvas version 133; decision
+     0055). -->
 <script>
   import { onMount } from 'svelte';
   import { say } from '../../lib/toast.svelte.js';
@@ -12,6 +14,7 @@
   import { lyrics, loadLyrics } from '../../lib/lyrics.svelte.js';
   import { sound, loadSound } from '../../lib/sound.svelte.js';
   import { count } from '../home/home.js';
+  import { TEMPLATE } from '../../lib/names.js';
 
   /** @type {{ folders: string[], artist?: string, close: () => void, started?: () => void }} */
   let { folders, artist, close, started } = $props();
@@ -19,7 +22,7 @@
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
   // svelte-ignore state_referenced_locally
-  let on = $state(/** @type {Record<string, boolean>} */ ({ match: false, sound: true, lyrics: false, artists: !!artist }));
+  let on = $state(/** @type {Record<string, boolean>} */ ({ match: false, sound: true, lyrics: false, artists: !!artist, names: false }));
   onMount(() => {
     dialog?.focus();
     loadLyrics().then(() => (on.lyrics = lyrics.on));
@@ -33,6 +36,9 @@
     artist
       ? { id: 'artists', title: 'Picture and biography', note: `For ${artist}, if its albums are in a folder of its own, from your sources in order.`, ready: true }
       : { id: 'artists', title: 'Artist pictures and biographies', note: 'For the albums’ artists with a folder of their own, from your sources in order.', ready: true },
+    on.match
+      ? { id: 'names', title: 'File and folder names', note: 'Match again names them already, by the same names.', ready: false }
+      : { id: 'names', title: 'File and folder names', note: `By this library’s names, ${current()?.template || TEMPLATE}, from the tags the files have, or will have once the preview is applied.`, ready: true },
   ]);
   const chosen = $derived(KINDS.filter((k) => k.ready && on[k.id]));
 
@@ -46,6 +52,7 @@
       let status = 0;
       if (k.id === 'match') status = await matchNew(folders);
       else if (k.id === 'artists') status = (await api(`/api/libraries/${library}/artists/look-up`, { folders })).status;
+      else if (k.id === 'names') status = (await api(`/api/libraries/${library}/edit`, { folders, album: {}, rename: true })).status;
       else status = (await api(`/api/libraries/${library}/${k.id}`, { folders })).status;
       (status === 202 ? done : refused).push(k.title.toLowerCase());
     }

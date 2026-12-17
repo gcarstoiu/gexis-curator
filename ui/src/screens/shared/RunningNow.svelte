@@ -64,7 +64,7 @@
           id: j.id,
           kind: j.kind,
           state: j.state,
-          title: [TITLES[j.kind] ?? j.kind, name].filter(Boolean).join(' · '),
+          title: [j.kind === 'edit' && j.params?.rename ? 'Working out new names' : TITLES[j.kind] ?? j.kind, name].filter(Boolean).join(' · '),
           num: `${done} of ${total} ${total === 1 ? one : many}`,
           pct: total ? Math.round((100 * done) / total) : 0,
           waiting: held || j.state === 'paused',

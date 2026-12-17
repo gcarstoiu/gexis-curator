@@ -529,3 +529,41 @@ async def test_a_month_without_a_year_is_refused(client: Client) -> None:
         "reason": "A release date needs its year as well.",
     }
     assert proposal(client, "Garage Tapes") is None
+
+
+async def test_new_names_by_the_librarys_names(client: Client) -> None:
+    # Look up's "File and folder names" (decision 0055): no field changes, every file named.
+    folders = ["Garage Tapes", "Other", "Band/2020 - Tidy"]
+    status, data = await edit(client, folders=folders, album={}, rename=True)
+    assert status == 202
+    states = {
+        u["subject"]: u["result"]["state"] for u in client.app[JOBS_KEY].results(data["job"]["id"])
+    }
+    assert states == {
+        "Garage Tapes": "edited",
+        "Other": "edited",
+        "Band/2020 - Tidy": "already named",
+    }
+    other = proposal(client, "Other")
+    assert other is not None and other["state"] == "edited"
+    paths = sorted(c["path"]["to"] for c in other["chosen"]["changes"])
+    assert paths == ["Someone/Garage Tapes/01.mp3", "Someone/Garage Tapes/02.flac"]
+    assert all(not c["tags"] for c in other["chosen"]["changes"])
+    # The album named already is left without a trace.
+    assert proposal(client, "Band/2020 - Tidy") is None
+
+
+def test_new_names_are_refused_where_a_name_would_be_empty(tmp_path: Path) -> None:
+    folder = tmp_path / "A"
+    folder.mkdir()
+    shutil.copyfile(AUDIO / "silence.mp3", folder / "x.mp3")
+    media = MediaFile(str(folder / "x.mp3"))
+    media.title, media.track = "Song", 1
+    media.save()
+    result = edit_album(
+        "A",
+        {"root": str(tmp_path), "album": {}, "tracks": {}, "rename": True},
+        None,  # type: ignore[arg-type]
+    )
+    assert result["state"] == "refused"
+    assert result["reason"].startswith("x.mp3 has no album artist, year or album,")

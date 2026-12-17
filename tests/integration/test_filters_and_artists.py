@@ -156,3 +156,38 @@ async def test_the_picture_in_an_artists_folder(client: Client) -> None:
     assert found.status == 200 and await found.read() == b"\xff\xd8 picture"
     for folder in ("Band/2001 - One", "..", "../music/Band", ""):
         assert (await client.get(url, params={"folder": folder})).status == 404
+
+
+async def test_release_types_on_artist_pages(client: Client, aiohttp_server: ServerMaker) -> None:
+    url = "/api/artists/release-types"
+    chosen = {"types": ["Album", "EP"], "extras": ["Live", "Compilation"], "unofficial": False}
+    assert await (await client.get(url)).json() == chosen
+    for bad in (
+        {"types": ["Album"], "extras": [], "unofficial": "yes"},
+        {"types": ["Albums"], "extras": [], "unofficial": False},
+        {"types": [], "extras": ["Bootleg"], "unofficial": False},
+    ):
+        assert (await client.post(url, json=bad)).status == 400
+    mine = {"types": ["Single", "Album"], "extras": ["Audio drama"], "unofficial": True}
+    answer = await client.post(url, json=mine)
+    kept = {"types": ["Album", "Single"], "extras": ["Audio drama"], "unofficial": True}
+    assert answer.status == 200 and await answer.json() == kept
+    assert await (await client.get(url)).json() == kept
+
+    # Unofficial releases too: MusicBrainz is asked for every release group.
+    asked: list[dict[str, str]] = []
+
+    async def release_groups(request: web.Request) -> web.Response:
+        asked.append(dict(request.query))
+        return web.json_response({"release-group-count": 0, "release-groups": []})
+
+    fake = web.Application()
+    fake.router.add_get("/ws/2/release-group", release_groups)
+    server = await aiohttp_server(fake)
+    client.app[ARTISTS_KEY].server = lambda: {"host": f"127.0.0.1:{server.port}", "https": False}
+    await client.get("/api/libraries/1/artists/discography", params={"mbid": BAND})
+    assert asked[-1]["release-group-status"] == "all"
+    # Turned off again: asked anew, not answered from what "all" gave.
+    await client.post(url, json={**kept, "unofficial": False})
+    await client.get("/api/libraries/1/artists/discography", params={"mbid": BAND})
+    assert len(asked) == 2 and asked[-1]["release-group-status"] == "website-default"

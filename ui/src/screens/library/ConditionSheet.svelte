@@ -3,7 +3,7 @@
      decision 0053): first what it is about, then its values. -->
 <script>
   import { onMount } from 'svelte';
-  import { FIELDS, GROUPS, healthFields, field as fieldOf, folderOptions } from '../../lib/filters.svelte.js';
+  import { FIELDS, GROUPS, UNITS, healthFields, field as fieldOf, folderOptions, spans, spanWords } from '../../lib/filters.svelte.js';
 
   /** @typedef {import('../../lib/filters.svelte.js').Cond} Cond */
   /** @type {{ albums: import('../../lib/albums.svelte.js').Album[], ctx: import('../../lib/filters.svelte.js').Context,
@@ -24,6 +24,15 @@
   let to = $state(initial?.to != null ? String(initial.to) : '');
   let inside = $state(initial?.inside ?? true);
   let seek = $state('');
+  // Added: in the last so many minutes to weeks, or longer ago (decision 0055).
+  const QUICK = /** @type {const} */ ([[5, 'minutes'], [1, 'hours'], [2, 'hours'], [24, 'hours'], [7, 'days'], [30, 'days']]);
+  const first = initial?.field === 'added' ? spans(initial)[0] : null;
+  let since = $state(/** @type {'last' | 'before'} */ (first?.how === 'before' ? 'before' : 'last'));
+  let amount = $state(String(first?.amount ?? 7));
+  let unit = $state(/** @type {'minutes' | 'hours' | 'days' | 'weeks'} */ (first?.unit ?? 'days'));
+  const count = $derived(Math.max(0, Math.min(9999, Math.round(Number(amount)) || 0)));
+  /** @param {number} by */
+  const step = (by) => (amount = String(Math.max(1, Math.min(9999, count + by))));
 
   const groups = $derived([
     ...GROUPS.map(([head, ids]) => ({ head: String(head), fields: /** @type {string[]} */ (ids).map((id) => FIELDS.find((f) => f.id === id)).filter((f) => !!f) })),
@@ -46,6 +55,9 @@
     how = 'contains';
     from = '';
     to = '';
+    since = 'last';
+    amount = '7';
+    unit = 'days';
   }
   /** @param {string} s */
   const num = (s) => (s.trim() && Number.isFinite(Number(s)) ? Math.round(Number(s)) : null);
@@ -58,9 +70,16 @@
       return c.from != null || c.to != null || c.values.length ? c : null;
     }
     if (f.kind === 'folders') return values.length ? { field: f.id, values, inside } : null;
+    if (f.kind === 'since') return count >= 1 ? { field: f.id, how: since, amount: count, unit } : null;
     return values.length ? { field: f.id, values } : null;
   });
-  const go = $derived(made ? (initial ? 'Change' : 'Add') : f?.kind === 'text' ? 'Type what to look for' : 'Choose at least one');
+  const go = $derived(made ? (initial ? 'Change' : 'Add') : f?.kind === 'text' ? 'Type what to look for' : f?.kind === 'since' ? 'Choose how long' : 'Choose at least one');
+  const sinceSum = $derived.by(() => {
+    if (!made || f?.kind !== 'since') return '';
+    const n = albums.filter((a) => f.test(a, /** @type {Cond} */ (made), ctx)).length;
+    const words = since === 'before' ? `more than ${spanWords(count, unit)} ago` : `in the last ${spanWords(count, unit)}`;
+    return `${n.toLocaleString('en-GB')} ${n === 1 ? 'album' : 'albums'} added ${words}`;
+  });
 </script>
 
 <svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
@@ -106,6 +125,34 @@
             <button type="button" class="cs-chip {values.includes('none') ? 'is-on' : ''}" aria-pressed={values.includes('none') ? 'true' : 'false'} onclick={() => flip('none')}>No year <small>{noYear}</small></button>
           {/if}
         </div>
+      {:else if f.kind === 'since'}
+        <div class="cq-seg" role="group" aria-label="When">
+          {#each [['last', 'In the last'], ['before', 'More than … ago']] as [id, label] (id)}
+            <button type="button" class={since === id ? 'is-on' : ''} aria-pressed={since === id ? 'true' : 'false'} onclick={() => (since = /** @type {any} */ (id))}>{label}</button>
+          {/each}
+        </div>
+        <div class="cs-amount">
+          <div class="cs-step" role="group" aria-label="How many">
+            <button type="button" aria-label="One fewer" onclick={() => step(-1)}>−</button>
+            <input class="cs-num" bind:value={amount} inputmode="numeric" aria-label="How many" />
+            <button type="button" aria-label="One more" onclick={() => step(1)}>+</button>
+          </div>
+          <div class="cq-seg" role="group" aria-label="Unit">
+            {#each UNITS as [id, label] (id)}
+              <button type="button" class={unit === id ? 'is-on' : ''} aria-pressed={unit === id ? 'true' : 'false'} onclick={() => (unit = id)}>{label}</button>
+            {/each}
+          </div>
+        </div>
+        <div class="cs-group">
+          <h3>Quick picks</h3>
+          <div class="cs-chips">
+            {#each QUICK as [n, u] (n + u)}
+              {@const on = count === n && unit === u}
+              <button type="button" class="cs-chip {on ? 'is-on' : ''}" aria-pressed={on ? 'true' : 'false'} onclick={() => ((amount = String(n)), (unit = u))}>{spanWords(n, u)}</button>
+            {/each}
+          </div>
+        </div>
+        {#if sinceSum}<p class="cs-sum">{sinceSum}</p>{/if}
       {:else if f.kind === 'folders'}
         <label class="cq-stack" style="gap: 6px;"><span class="cq-visually-hidden">Find a folder</span><input class="cq-input" type="search" bind:value={seek} placeholder="Find a folder" spellcheck="false" /></label>
         <div class="cs-tree" role="group" aria-label="Folders">
@@ -155,4 +202,9 @@
   .cs-folder.is-on :global(.cq-check__box) { background: var(--accent-lms); border-color: var(--accent-lms); }
   .cs-path { min-width: 0; overflow-wrap: anywhere; }
   .cs-folder small { margin-left: auto; }
+  .cs-amount { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .cs-step { display: inline-flex; align-items: center; border-radius: var(--r-md); border: 1px solid var(--line-strong); overflow: hidden; }
+  .cs-step button { width: 44px; height: 44px; border: 0; background: transparent; color: var(--ink); font: 700 18px var(--font-ui); cursor: pointer; }
+  .cs-num { width: 3.6em; min-height: 44px; border: 0; background: transparent; color: var(--ink); font: 600 16px var(--font-mono); text-align: center; }
+  .cs-sum { margin: 0; font: 600 14px var(--font-mono); color: var(--ink-body); }
 </style>

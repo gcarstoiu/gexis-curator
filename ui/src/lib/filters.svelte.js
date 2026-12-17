@@ -7,11 +7,12 @@ import { api } from './api.js';
 /** @typedef {import('./albums.svelte.js').Album} Album */
 /**
  * @typedef {{ field: string, values?: string[], from?: number | null, to?: number | null,
- *   how?: 'contains' | 'is' | 'not' | 'empty', text?: string, inside?: boolean }} Cond
+ *   how?: 'contains' | 'is' | 'not' | 'empty' | 'last' | 'before', text?: string, inside?: boolean,
+ *   amount?: number, unit?: 'minutes' | 'hours' | 'days' | 'weeks' }} Cond
  * @typedef {{ name: string, conds: Cond[] }} Saved
  * @typedef {{ sections: Map<string, Set<string>>, titles: Map<string, string>,
  *   picture: (name: string) => string, now: number }} Context
- * @typedef {{ id: string, label: string, kind: 'text' | 'chips' | 'range' | 'folders', note: string,
+ * @typedef {{ id: string, label: string, kind: 'text' | 'chips' | 'range' | 'folders' | 'since', note: string,
  *   options?: (albums: Album[], ctx: Context) => { value: string, label: string, n: number }[],
  *   test: (a: Album, c: Cond, ctx: Context) => boolean, files?: boolean }} Field
  */
@@ -40,6 +41,35 @@ export async function keepFilters(list) {
 }
 
 const DAY = 86400000;
+// Added, in the last so many minutes to weeks, or longer ago than that (George's rc.8
+// findings, decision 0055).
+export const UNITS = /** @type {const} */ ([
+  ['minutes', 'Minutes', 60000],
+  ['hours', 'Hours', 3600000],
+  ['days', 'Days', DAY],
+  ['weeks', 'Weeks', 7 * DAY],
+]);
+/** @param {number} amount @param {string} unit */
+export const spanWords = (amount, unit) => `${amount} ${amount === 1 ? unit.replace(/s$/, '') : unit}`;
+/** Filters saved before (decision 0053) chose among these. @type {Record<string, Cond>} */
+const OLD_ADDED = {
+  7: { field: 'added', how: 'last', amount: 7, unit: 'days' },
+  30: { field: 'added', how: 'last', amount: 30, unit: 'days' },
+  90: { field: 'added', how: 'last', amount: 90, unit: 'days' },
+  older: { field: 'added', how: 'before', amount: 90, unit: 'days' },
+};
+/** An Added condition's spans, a filter saved before included. @param {Cond} c @returns {Cond[]} */
+export const spans = (c) => (c.values?.length ? c.values.map((v) => OLD_ADDED[v]).filter(Boolean) : [c]);
+/** @param {Album} a @param {Cond} c @param {Context} ctx */
+function sinceTest(a, c, ctx) {
+  return spans(c).some((one) => {
+    const span = (one.amount ?? 0) * (UNITS.find(([id]) => id === one.unit)?.[2] ?? 0);
+    const age = a.added ? ctx.now - Date.parse(a.added) : Infinity;
+    return one.how === 'before' ? age > span : age <= span;
+  });
+}
+/** @param {Cond} c */
+const sinceWords = (c) => spans(c).map((one) => (one.how === 'before' ? `more than ${spanWords(one.amount ?? 0, one.unit ?? 'days')} ago` : `in the last ${spanWords(one.amount ?? 0, one.unit ?? 'days')}`)).join(' or ');
 const PREVIEW = ['sure', 'picked', 'edited'];
 /** @param {string} x */
 const low = (x) => (x ?? '').toLocaleLowerCase();
@@ -130,17 +160,7 @@ export const FIELDS = [
     ]),
   },
   { id: 'tracks', label: 'Number of tracks', kind: 'range', note: 'Files in the album’s folder.', test: (a, c) => inRange(a.files, c) },
-  {
-    id: 'added',
-    label: 'Added',
-    note: 'When the check first found the album.',
-    ...chips([
-      ['7', 'In the last 7 days', (a, ctx) => !!a.added && ctx.now - Date.parse(a.added) <= 7 * DAY],
-      ['30', 'In the last 30 days', (a, ctx) => !!a.added && ctx.now - Date.parse(a.added) <= 30 * DAY],
-      ['90', 'In the last 90 days', (a, ctx) => !!a.added && ctx.now - Date.parse(a.added) <= 90 * DAY],
-      ['older', 'Earlier', (a, ctx) => !a.added || ctx.now - Date.parse(a.added) > 90 * DAY],
-    ]),
-  },
+  { id: 'added', label: 'Added', kind: 'since', note: 'When the check first found the album.', test: sinceTest },
   {
     id: 'matched',
     label: 'Matched',
@@ -246,7 +266,7 @@ export function describe(c, ctx, albums) {
   const f = field(c.field, ctx);
   if (!f) return { label: c.field, value: 'no longer known' };
   if (f.kind === 'text') {
-    const how = { contains: 'contains', is: 'is', not: 'is not', empty: 'is empty' }[c.how ?? 'contains'];
+    const how = /** @type {Record<string, string>} */ ({ contains: 'contains', is: 'is', not: 'is not', empty: 'is empty' })[c.how ?? 'contains'] ?? 'contains';
     return { label: f.label, value: c.how === 'empty' ? how : `${how} “${c.text ?? ''}”` };
   }
   if (f.kind === 'range') {
@@ -255,6 +275,7 @@ export function describe(c, ctx, albums) {
     return { label: f.label, value: [span, none].filter(Boolean).join(' or ') || 'any' };
   }
   if (f.kind === 'folders') return { label: f.label, value: `in ${(c.values ?? []).map((p) => p + '/').join(' or ')}${c.inside ? ', and inside' : ''}` };
+  if (f.kind === 'since') return { label: f.label, value: sinceWords(c) };
   const labels = f.options?.(albums, ctx) ?? [];
   return { label: f.label, value: (c.values ?? []).map((v) => labels.find((o) => o.value === v)?.label ?? v).join(' or ').toLocaleLowerCase() };
 }

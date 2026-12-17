@@ -581,7 +581,9 @@ class ArtistService:
     # The order of sources for each topic (sources.py).
     settings: Settings | None = None
     # Discographies asked lately, by server and artist, with when (an artist's page).
-    discographies: dict[tuple[str, str], tuple[float, dict[str, Any]]] = field(default_factory=dict)
+    discographies: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = field(
+        default_factory=dict
+    )
 
     def listed(self, library: dict[str, Any]) -> list[dict[str, Any]]:
         """Every album artist of the library: its folder, which files it has there now, and
@@ -873,10 +875,79 @@ async def artist_picture(request: web.Request) -> web.StreamResponse:
 # what it got for an hour (decision 0053).
 PAGES, KEPT_FOR = 3, 3600.0
 
+# Which release groups an artist's page lists (decision 0055): MusicBrainz's primary and
+# secondary types (its Release Group/Type page), and whether those with only bootlegs,
+# promotions or pseudo-releases show too. A release group shows when its primary type and
+# each of its secondary types are chosen. George chose the default, 17 December 2026.
+RELEASE_TYPES = "artists.release_types"
+PRIMARY_TYPES = ("Album", "EP", "Single", "Broadcast", "Other")
+SECONDARY_TYPES = (
+    "Compilation",
+    "Soundtrack",
+    "Spokenword",
+    "Interview",
+    "Audiobook",
+    "Audio drama",
+    "Live",
+    "Remix",
+    "DJ-mix",
+    "Mixtape/Street",
+    "Demo",
+    "Field recording",
+)
+TYPES_DEFAULT: dict[str, Any] = {
+    "types": ["Album", "EP"],
+    "extras": ["Live", "Compilation"],
+    "unofficial": False,
+}
+
+
+def _types_fault(value: Any) -> str | None:
+    """Why release types can't be kept, or None."""
+    if not isinstance(value, dict) or set(value) != set(TYPES_DEFAULT):
+        return "types, extras and unofficial"
+    types, extras = value["types"], value["extras"]
+    if not isinstance(types, list) or not set(types) <= set(PRIMARY_TYPES):
+        return "types are MusicBrainz's primary types"
+    if not isinstance(extras, list) or not set(extras) <= set(SECONDARY_TYPES):
+        return "extras are MusicBrainz's secondary types"
+    if not isinstance(value["unofficial"], bool):
+        return "unofficial is true or false"
+    return None
+
+
+def release_types(settings: Settings | None) -> dict[str, Any]:
+    """The release types chosen, else the default."""
+    kept = settings.get(RELEASE_TYPES) if settings else None
+    return (
+        dict(kept) if isinstance(kept, dict) and _types_fault(kept) is None else dict(TYPES_DEFAULT)
+    )
+
+
+async def show_release_types(request: web.Request) -> web.Response:
+    return web.json_response(release_types(request.app[ARTISTS_KEY].settings))
+
+
+async def keep_release_types(request: web.Request) -> web.Response:
+    body = await read_json(request, {"types": list, "extras": list, "unofficial": bool})
+    fault = _types_fault(body)
+    settings = request.app[ARTISTS_KEY].settings
+    if fault or settings is None:
+        return web.json_response({"error": fault or "no settings"}, status=400)
+    kept = {
+        "types": [t for t in PRIMARY_TYPES if t in body["types"]],
+        "extras": [t for t in SECONDARY_TYPES if t in body["extras"]],
+        "unofficial": body["unofficial"],
+    }
+    settings.put(RELEASE_TYPES, kept)
+    return web.json_response(kept)
+
 
 async def discography(request: web.Request) -> web.Response:
-    """An artist's release groups in MusicBrainz, without bootlegs ("website-default", as
-    MusicBrainz's own pages show them): for its page in the Library."""
+    """An artist's release groups in MusicBrainz, for its page in the Library: without those
+    of only bootlegs, promotions or pseudo-releases ("website-default", as MusicBrainz's own
+    pages show them), unless the release types chosen take them too. The page picks the
+    types to show from what this gives."""
     import time
 
     service, library = _library(request)
@@ -884,7 +955,8 @@ async def discography(request: web.Request) -> web.Response:
     if library is None or not _UUID.match(mbid):
         return web.json_response({"error": "not found"}, status=404)
     base = _musicbrainz(service.server())
-    kept = service.discographies.get((base, mbid))
+    status = "all" if release_types(service.settings)["unofficial"] else "website-default"
+    kept = service.discographies.get((base, mbid, status))
     if kept and time.monotonic() - kept[0] < KEPT_FOR:
         return web.json_response(kept[1])
     groups: list[dict[str, Any]] = []
@@ -895,7 +967,7 @@ async def discography(request: web.Request) -> web.Response:
                 base + "release-group",
                 params={
                     "artist": mbid,
-                    "release-group-status": "website-default",
+                    "release-group-status": status,
                     "limit": "100",
                     "offset": str(100 * page),
                     "fmt": "json",
@@ -925,7 +997,7 @@ async def discography(request: web.Request) -> web.Response:
     except ClientError, TimeoutError, ValueError:
         return web.json_response({"error": "MusicBrainz couldn't be reached"}, status=502)
     answer = {"groups": groups, "total": total}
-    service.discographies[(base, mbid)] = (time.monotonic(), answer)
+    service.discographies[(base, mbid, status)] = (time.monotonic(), answer)
     return web.json_response(answer)
 
 
@@ -955,6 +1027,8 @@ async def folder_picture(request: web.Request) -> web.StreamResponse:
 def add_routes(app: web.Application) -> None:
     app.router.add_get(r"/api/libraries/{id:\d+}/artists", list_artists)
     app.router.add_get(r"/api/libraries/{id:\d+}/artists/discography", discography)
+    app.router.add_get("/api/artists/release-types", show_release_types)
+    app.router.add_post("/api/artists/release-types", keep_release_types)
     app.router.add_get(r"/api/libraries/{id:\d+}/artists/folder-picture", folder_picture)
     app.router.add_get(r"/api/libraries/{id:\d+}/artists/plan", artists_plan)
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/look-up", look_up_artists)
