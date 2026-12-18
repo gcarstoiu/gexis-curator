@@ -188,6 +188,42 @@ async def test_apply_then_undo_gives_every_file_back(
     assert await (await client.get("/api/undo")).json() == {"bytes": 0, "albums": 0, "jobs": {}}
 
 
+async def test_a_check_follows_what_wrote_into_the_library(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """George, decision 0065: Home and the health report stay current without a check
+    started by hand. An apply that wrote is followed by a check of its library, in its
+    group, and so is putting it back."""
+    client, _music = await setup(aiohttp_client, tmp_path)
+    jobs = client.app[JOBS_KEY]
+    job = (await (await client.post("/api/libraries/1/apply", json={})).json())["job"]["id"]
+
+    async def check_after(after: int) -> dict[str, Any]:
+        for _ in range(200):
+            found = [
+                j for j in jobs.all() if j["kind"] == "scan" and j["params"].get("group") == after
+            ]
+            if found and found[0]["state"] == "finished" and not jobs.runnable():
+                return found[0]
+            await asyncio.sleep(0.05)
+        raise TimeoutError
+
+    scan = await check_after(job)
+    report = [
+        j for j in jobs.all() if j["kind"] == "report" and j["params"].get("group") == scan["id"]
+    ]
+    assert report and report[0]["state"] == "finished"
+    undo = (await (await client.post(f"/api/jobs/{job}/undo", json={})).json())["job"]["id"]
+    assert (await check_after(undo))["library"] == "1"
+    # A job that wrote nothing is followed by nothing.
+    before = len(jobs.all())
+    nothing = client.app[JOBS_KEY].add("1", "apply", [], {"library": 1, "albums": 0})
+    await idle(client)
+    await asyncio.sleep(0.3)
+    assert [j["kind"] for j in jobs.all()[: len(jobs.all()) - before]] == ["apply"]
+    assert jobs.get(nothing) is not None
+
+
 async def test_undo_works_after_a_restart(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
     client, music = await setup(aiohttp_client, tmp_path)
     before = snapshot(music)
@@ -279,10 +315,19 @@ async def test_a_copy_in_another_library_follows_its_settings(
     conn = client.app[MATCH_KEY].libraries.conn
     conn.execute("UPDATE libraries SET id3 = '2.3' WHERE id = 2")
     conn.execute("UPDATE libraries SET id3 = '2.4' WHERE id = 1")
-    await client.post("/api/libraries/1/apply", json={})
+    job = (await (await client.post("/api/libraries/1/apply", json={})).json())["job"]["id"]
     await idle(client)
     written = mutagen.id3.ID3(str(copies / NEW / "01 Alpha.mp3"))  # type: ignore[no-untyped-call]
     assert written.version[:2] == (2, 3)
+    # The library the copy went into is checked by itself; the originals, unchanged, not.
+    jobs = client.app[JOBS_KEY]
+    for _ in range(200):
+        after = [j for j in jobs.all() if j["kind"] == "scan" and j["params"].get("group") == job]
+        if after and not jobs.runnable():
+            break
+        await asyncio.sleep(0.05)
+    assert [j["library"] for j in after] == ["2"]
+    assert NEW in client.app[MATCH_KEY].libraries.folders(2)
 
 
 def named(client: Client) -> None:

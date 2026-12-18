@@ -118,7 +118,8 @@ export function outcome(j) {
   const o = j.outcomes ?? {};
   const failed = j.units.failed ? ` · ${j.units.failed} failed` : '';
   if (j.state === 'cancelled') return `Cancelled after ${j.units.done} of ${units(j.units.total, j.kind)}`;
-  if (j.kind === 'scan') return `${units(j.units.done, 'scan')} read · nothing changed${failed}`;
+  // A check after an apply often finds every album already read: the apply reads what it wrote.
+  if (j.kind === 'scan') return j.units.done ? `${units(j.units.done, 'scan')} read · nothing changed${failed}` : `Nothing new or changed to read${failed}`;
   if (j.kind === 'match') return `${units(j.units.total, 'match')} · ${change(j)?.meta ?? ''}`;
   if (j.kind === 'apply') {
     const not = (o['not applied'] ?? 0) + j.units.failed;
@@ -201,7 +202,7 @@ export function watchLine() {
  */
 function starter(j, byId) {
   let at = j;
-  for (let hops = 0; hops < 4; hops++) {
+  for (let hops = 0; hops < 6; hops++) {
     const before = byId.get(at.id - 1);
     const named = at.params?.group ?? (at.kind === 'apply' ? at.params?.after : undefined);
     const up = named ?? (at.kind === 'report' && before?.kind === 'scan' && before.library === at.library ? before.id : undefined);
@@ -285,7 +286,7 @@ export function groupLine(g) {
   if (g.jobs.length === 1) return isLive(g.jobs[0]) ? liveLine(g.jobs[0]) : outcome(g.jobs[0]);
   if (g.state !== 'done' && g.now) return `${jobName(g.now, true)} · ${liveLine(g.now)}`;
   const c = chain(g);
-  if (c.match || c.apply) {
+  if (c.match) {
     const parts = g.watched ? [`${albumsN(c.came)} came in`, c.written ? `${c.written} moved into ${c.into}` : ''] : [`${albumsN(c.matched)} matched`, c.written ? `${c.written} written` : ''];
     parts.push(
       c.waiting ? `${c.waiting} sure, waiting in the preview` : '',
@@ -297,6 +298,12 @@ export function groupLine(g) {
     return parts.filter(Boolean).join(' · ');
   }
   const report = g.jobs.find((j) => j.kind === 'report');
+  // What wrote into a library, and the check that followed by itself (decision 0065).
+  if (c.scan && g.root !== c.scan) {
+    const checked = report?.state === 'finished' && !report.units.failed && !c.scan.units.failed;
+    const which = lib.libraries.filter((l) => !l.watched_for).length < 2 ? 'library' : libraryName(c.scan.library);
+    return `${outcome(g.root)} · ${checked ? `${which} checked` : `the ${which} check didn’t finish`}`;
+  }
   if (c.scan && report) {
     const wrote = report.state === 'finished' && !report.units.failed;
     return `${outcome(c.scan)} · ${wrote ? 'health report written' : 'the health report wasn’t written'}`;

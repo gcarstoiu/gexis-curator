@@ -59,10 +59,15 @@
       : { id: 'names', title: 'File and folder names', note: `By this library’s names, ${current()?.template || TEMPLATE}, from the tags the files have, or will have once the preview is applied.`, ready: true },
     on.match
       ? { id: 'clean', title: 'Old tags', note: 'Clear them once Match again has run: an album being matched can’t take another change.', ready: false }
-      : { id: 'clean', title: 'Old tags', note: 'Removes tags other programs left that no player uses: rip logs, old IDs, tagging dates.', ready: true },
+      : { id: 'clean', title: 'Old tags', note: 'Clears tags other programs left that the curator doesn’t read: rip logs, old IDs, tagging dates.', ready: true },
   ]);
   const cap = (/** @type {string} */ text) => text.charAt(0).toUpperCase() + text.slice(1);
   const chosen = $derived(KINDS.filter((k) => k.ready && on[k.id] && (k.id !== 'clean' || ticked.length)));
+  // The button says how many old tags it clears (George's rc.13 findings).
+  const clearing = $derived(chosen.some((k) => k.id === 'clean') ? `clear ${ticked.length} ${ticked.length === 1 ? 'tag' : 'tags'}` : '');
+  const goLabel = $derived(
+    !chosen.length ? 'Choose what to look up' : chosen.length === 1 && clearing ? `Look up · ${clearing}` : `Look up · ${chosen.length} ${chosen.length === 1 ? 'kind' : 'kinds'}${clearing ? ` · ${clearing}` : ''}`,
+  );
 
   async function go() {
     if (busy || !chosen.length) return;
@@ -127,9 +132,9 @@
     </div>
     {#if on.clean && !on.match}
       <div class="cq-stack" style="gap: 8px;">
-        <div class="cq-row" style="justify-content: space-between;">
-          <span class="gx-label">Old tags in {folders.length === 1 ? 'this album' : 'these albums'}</span>
-          {#if old?.length}<span class="cq-hint">{ticked.length} of {old.length} ticked</span>{/if}
+        <div class="cq-row" style="justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 12px;">
+          <strong class="lu-head">Tags to clear from {folders.length === 1 ? 'this album' : 'these albums'}</strong>
+          {#if old?.length}<span class="lu-count">{ticked.length} to clear · {old.length - ticked.length} kept</span>{/if}
         </div>
         {#if oldFault}
           <p class="cq-fielderr" role="alert" style="margin: 0;">{oldFault}</p>
@@ -138,20 +143,25 @@
         {:else if !old.length}
           <p class="cq-hint" style="margin: 0;">{folders.length === 1 ? 'This album has' : 'These albums have'} no old tags.</p>
         {:else}
+          <p class="lu-say">Ticked tags are cleared from the files when the preview is applied. Untick one to keep it; it stays unticked next time.</p>
+          <div class="cq-row lu-all">
+            <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (keep = {})}>Clear all</button>
+            <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (keep = Object.fromEntries((old ?? []).map((t) => [t.name, true])))}>Keep all</button>
+          </div>
           <div class="lu-tags">
             {#each old as t (t.name)}
               {@const on_ = !keep[t.name]}
-              <button type="button" role="checkbox" aria-checked={on_ ? 'true' : 'false'} class="lu-tag {on_ ? 'is-on' : ''}" onclick={() => (keep[t.name] = on_)}
-                ><span class="cq-check__box" aria-hidden="true"></span><code>{t.name}</code><b>{count(t.files, 'file')}</b>{#if t.example}<small>such as “{t.example}”</small>{/if}</button
+              <button type="button" role="checkbox" aria-checked={on_ ? 'true' : 'false'} class="lu-tag {on_ ? 'is-on' : 'is-kept'}" onclick={() => (keep[t.name] = on_)}
+                ><span class="cq-check__box" aria-hidden="true"></span><code>{t.name}</code><span class="lu-word">{on_ ? 'clear' : 'keep'}<b>{count(t.files, 'file')}</b></span>{#if t.example}<small>such as “{t.example}”</small>{/if}</button
               >
             {/each}
           </div>
-          <p class="cq-hint" style="margin: 0;">Only tags the curator doesn’t know are listed: titles, artists, lyrics, moods, loudness, MusicBrainz IDs and the rest are never removed here. Untick any to keep them; what you keep is remembered for the next time.</p>
+          <p class="cq-hint" style="margin: 0;">Only tags the curator doesn’t read are listed. Titles, artists, lyrics, moods, loudness, MusicBrainz IDs and the rest are never cleared here.</p>
         {/if}
       </div>
     {/if}
     <div class="cq-row">
-      <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !chosen.length} onclick={go}>{chosen.length ? `Look up · ${chosen.length} ${chosen.length === 1 ? 'kind' : 'kinds'}` : 'Choose what to look up'}</button>
+      <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !chosen.length} onclick={go}>{goLabel}</button>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
     </div>
   </div>
@@ -162,7 +172,15 @@
   .lu-tag { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; min-height: 48px; padding: 6px 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink-body); font: inherit; text-align: left; cursor: pointer; }
   .lu-tag:last-child { border-bottom: 0; }
   .lu-tag code { font: 600 13px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
-  .lu-tag b { font: 600 13px var(--font-mono); color: var(--ink-quiet); white-space: nowrap; }
+  .lu-head { font-size: 17px; }
+  .lu-count { font: 600 13px var(--font-mono); color: var(--ink-body); }
+  .lu-say { margin: 0; font-size: 15px; color: var(--ink-body); }
+  .lu-all { gap: 8px; }
+  .lu-all .cq-btn { min-height: 34px; padding: 0 12px; font-size: 14px; }
+  .lu-word { font: 700 12px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-lms); text-align: right; white-space: nowrap; }
+  .lu-word b { display: block; font: 600 12px var(--font-mono); letter-spacing: 0; text-transform: none; color: var(--ink-quiet); }
+  .lu-tag.is-kept code { color: var(--ink-muted); }
+  .lu-tag.is-kept .lu-word { color: var(--ink-quiet); }
   .lu-tag small { grid-column: 2 / -1; font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
   .lu-tag.is-on :global(.cq-check__box) { background: var(--accent-lms); border-color: var(--accent-lms); }
 </style>

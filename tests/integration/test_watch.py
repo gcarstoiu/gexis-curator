@@ -205,6 +205,15 @@ async def test_an_album_is_taken_once_settled_matched_moved_and_put_back(
     assert (status, body["error"]) == (409, "written")
 
     job = moved["detail"]["applied_by"]
+    # The library it moved into is checked by itself, in the apply's group; the watched
+    # folder is left to its own watch, which waits for albums still arriving (0065).
+    queue = client.app[JOBS_KEY]
+
+    def checks(after: int) -> list[dict[str, Any]]:
+        return [j for j in queue.all() if j["kind"] == "scan" and j["params"].get("group") == after]
+
+    await until(lambda: [j["state"] for j in checks(job)] == ["finished"] and not queue.runnable())
+    assert checks(job)[0]["library"] == "1"
     assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
     await idle(client)
     assert sums(share / "incoming" / "New Album") == before

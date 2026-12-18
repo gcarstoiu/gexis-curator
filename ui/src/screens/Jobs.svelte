@@ -180,7 +180,7 @@
   }
 
   /** The job whose own report is the group's: a check's, or the only job's; none for a match and its apply. @param {Group} g */
-  const reportOf = (g) => (g.jobs.length === 1 ? g.root : chain(g).match || chain(g).apply ? null : (g.jobs.find((j) => j.kind === 'scan') ?? g.root));
+  const reportOf = (g) => (g.jobs.length === 1 ? g.root : chain(g).match ? null : g.root.kind === 'report' ? (g.jobs.find((j) => j.kind === 'scan') ?? g.root) : g.root);
   /** Whether one of a group's jobs opens a report of its own under it. @param {Job} j @param {Group} g */
   const ownReport = (j, g) => j !== reportOf(g) && (['match', 'apply', 'undo'].includes(j.kind) || j.units.failed > 0);
   /** A name as Review knows it, else its folder's. @param {string} folder */

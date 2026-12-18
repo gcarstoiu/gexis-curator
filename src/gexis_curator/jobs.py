@@ -178,6 +178,15 @@ class Jobs:
         ).fetchall()
         return [(str(subject), str(error)) for subject, error in rows]
 
+    def pending(self, queue: str) -> list[tuple[str, str]]:
+        """The kind and state of each job that waits, runs or is paused on one queue."""
+        rows = self.conn.execute(
+            "SELECT kind, state FROM jobs WHERE library = ?"
+            " AND state IN ('queued', 'running', 'paused') ORDER BY id",
+            (queue,),
+        ).fetchall()
+        return [(str(kind), str(state)) for kind, state in rows]
+
     def live(self) -> list[tuple[str, str, int]]:
         """How many jobs run, wait or are paused, by queue."""
         rows = self.conn.execute(
