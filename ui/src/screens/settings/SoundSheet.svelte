@@ -4,7 +4,7 @@
      before writing; and MTG's models, with their licence shown before the download (0045). -->
 <script>
   import { onMount } from 'svelte';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, failed } from '../../lib/toast.svelte.js';
   import { sound, saveSound, getModels, removeModels } from '../../lib/sound.svelte.js';
   import { WHEN, PRIORITY, LEVELS } from './mock.js';
 
@@ -35,28 +35,31 @@
   async function save(changes, done) {
     if (busy) return;
     busy = true;
-    const status = await saveSound(changes);
+    const result = await saveSound(changes);
     busy = false;
     close();
-    say(status === 200 ? done : 'The choice couldn’t be saved · try again');
+    if (result.status === 200) say(done);
+    else failed(result, 'The choice wasn’t saved');
   }
 
   async function download() {
     if (busy) return;
     busy = true;
-    const status = await getModels();
+    const result = await getModels();
     busy = false;
     close();
-    say(status === 202 ? 'Downloading the models · 25.2 MB' : status === 409 ? 'The models are already downloading' : 'The download couldn’t start · try again');
+    if (result.status === 202) say('Downloading the models · 25.2 MB');
+    else failed(result, 'The download didn’t start');
   }
 
   async function remove() {
     if (busy) return;
     busy = true;
-    const status = await removeModels();
+    const result = await removeModels();
     busy = false;
     close();
-    say(status === 200 ? 'Models removed · moods and styles are no longer analysed' : 'The models couldn’t be removed · try again');
+    if (result.status === 200) say('Models removed · moods and styles are no longer analysed');
+    else failed(result, 'The models weren’t removed');
   }
 </script>
 

@@ -5,7 +5,7 @@
 <script>
   import { onMount } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, sentence } from '../../lib/toast.svelte.js';
   import { current, loadReport } from '../../lib/library.svelte.js';
   import { loadProposals } from '../../lib/matching.svelte.js';
   import { loadAlbums } from '../../lib/albums.svelte.js';
@@ -34,12 +34,12 @@
     if (busy || !library) return;
     busy = true;
     const aside = picked === 'aside';
-    const { status, data } = aside
+    const result = aside
       ? await api(`/api/libraries/${library.id}/aside`, { folder, name })
       : await api(`/api/libraries/${library.id}/leave`, { folder, name, ignore: true });
     busy = false;
-    if (status !== (aside ? 201 : 200)) {
-      fault = FAULTS[data.error] ?? 'That couldn’t be done. Try again.';
+    if (result.status !== (aside ? 201 : 200)) {
+      fault = sentence(result, FAULTS[result.data.error] ?? 'That couldn’t be done. Try again.');
       return;
     }
     await Promise.all([loadReport(), loadProposals(), loadAlbums()]);

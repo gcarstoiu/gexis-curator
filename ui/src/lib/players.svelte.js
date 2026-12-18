@@ -3,6 +3,7 @@
 // players, the one it favours and its ID3 version, and how the settings say what each
 // player shows for a track with several artists.
 import { api } from './api.js';
+import { failed, sentence } from './toast.svelte.js';
 import { lib } from './library.svelte.js';
 
 /** @typedef {import('./library.svelte.js').Library} Library */
@@ -27,22 +28,28 @@ function replace(library) {
 
 /**
  * Saves a library's players and the one it favours; null favours the first ticked.
- * @param {Library} library @param {string[]} ids @param {string | null} favour
+ * @param {Library} library @param {string[]} ids @param {string | null} favour @param {string} [what] what didn’t happen, said when refused
  * @returns {Promise<number | null>} how many albums in the preview changed, or null if refused
  */
-export async function setPlayers(library, ids, favour) {
-  const { status, data } = await api(`/api/libraries/${library.id}/players`, { players: ids, favour });
-  if (status !== 200) return null;
-  replace(data.library);
-  return data.reshaped;
+export async function setPlayers(library, ids, favour, what = 'The players weren’t saved') {
+  const result = await api(`/api/libraries/${library.id}/players`, { players: ids, favour });
+  if (result.status !== 200) {
+    failed(result, what);
+    return null;
+  }
+  replace(result.data.library);
+  return result.data.reshaped;
 }
 
 /** @param {Library} library @param {string} id3 @returns {Promise<number | null>} */
 export async function setId3(library, id3) {
-  const { status, data } = await api(`/api/libraries/${library.id}/id3`, { id3 });
-  if (status !== 200) return null;
-  replace(data.library);
-  return data.reshaped;
+  const result = await api(`/api/libraries/${library.id}/id3`, { id3 });
+  if (result.status !== 200) {
+    failed(result, 'The ID3 version wasn’t saved');
+    return null;
+  }
+  replace(result.data.library);
+  return result.data.reshaped;
 }
 
 /** @param {string[]} xs */
@@ -109,23 +116,23 @@ export function severalRow(library) {
 /**
  * What a library does with the files, and where copies go (ph-first-release).
  * @param {Library} library @param {string} mode @param {string | null} copyTo
- * @returns {Promise<{ reshaped: number } | { error: string }>}
+ * @returns {Promise<{ reshaped: number } | { error: string, said: string }>}
  */
 export async function setMode(library, mode, copyTo) {
-  const { status, data } = await api(`/api/libraries/${library.id}/mode`, { mode, copy_to: copyTo });
-  if (status !== 200) return { error: data?.error ?? 'unreachable' };
-  replace(data.library);
-  return { reshaped: data.reshaped };
+  const result = await api(`/api/libraries/${library.id}/mode`, { mode, copy_to: copyTo });
+  if (result.status !== 200) return { error: result.data?.error ?? 'unreachable', said: sentence(result, '') };
+  replace(result.data.library);
+  return { reshaped: result.data.reshaped };
 }
 
 /**
  * A library's folder and file names; null for the default (ph-first-release).
  * @param {Library} library @param {string | null} template
- * @returns {Promise<{ reshaped: number } | { error: string }>}
+ * @returns {Promise<{ reshaped: number } | { error: string, said: string }>}
  */
 export async function setTemplate(library, template) {
-  const { status, data } = await api(`/api/libraries/${library.id}/template`, { template });
-  if (status !== 200) return { error: data?.error ?? 'unreachable' };
-  replace(data.library);
-  return { reshaped: data.reshaped };
+  const result = await api(`/api/libraries/${library.id}/template`, { template });
+  if (result.status !== 200) return { error: result.data?.error ?? 'unreachable', said: sentence(result, '') };
+  replace(result.data.library);
+  return { reshaped: result.data.reshaped };
 }

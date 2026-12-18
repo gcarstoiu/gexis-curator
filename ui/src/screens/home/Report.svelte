@@ -14,7 +14,7 @@
   import { go } from '../../lib/router.svelte.js';
   import { match } from '../../lib/matching.svelte.js';
   import { albums, loadAlbums } from '../../lib/albums.svelte.js';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, failed } from '../../lib/toast.svelte.js';
   import { lib, current, loadReport } from '../../lib/library.svelte.js';
   import { AREA } from './home.js';
 
@@ -101,9 +101,10 @@
   /** @param {string} folder @param {string} name */
   async function flagAgain(folder, name) {
     if (!library) return;
-    await api(`/api/libraries/${library.id}/leave`, { folder, name, ignore: false });
+    const result = await api(`/api/libraries/${library.id}/leave`, { folder, name, ignore: false });
     await loadReport();
-    say(`${name} is flagged again`);
+    if (result.status === 200) say(`${name} is flagged again`);
+    else failed(result, `${name} wasn’t flagged again`);
   }
 </script>
 

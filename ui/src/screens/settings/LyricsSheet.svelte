@@ -3,7 +3,7 @@
      decision 0049): where they come from, that it states no licence, and where they go. -->
 <script>
   import { onMount } from 'svelte';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, failed } from '../../lib/toast.svelte.js';
   import { lyrics, turnLyrics } from '../../lib/lyrics.svelte.js';
 
   /** @type {{ close: () => void }} */
@@ -17,10 +17,11 @@
     if (busy) return;
     busy = true;
     const on = !lyrics.on;
-    const status = await turnLyrics(on);
+    const result = await turnLyrics(on);
     busy = false;
     close();
-    say(status !== 200 ? 'The choice couldn’t be saved · try again' : on ? 'Lyrics on · find them from Home' : 'Lyrics off · nothing more is looked up');
+    if (result.status !== 200) failed(result, on ? 'Lyrics weren’t turned on' : 'Lyrics weren’t turned off');
+    else say(on ? 'Lyrics on · find them from Home' : 'Lyrics off · nothing more is looked up');
   }
 </script>
 

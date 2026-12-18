@@ -6,7 +6,7 @@
 <script>
   import SettingRow from '../../lib/ds/SettingRow.svelte';
   import { onMount } from 'svelte';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, fail } from '../../lib/toast.svelte.js';
   import { lib, loadLibraries } from '../../lib/library.svelte.js';
   import { players, loadPlayers, setPlayers, severalRow } from '../../lib/players.svelte.js';
   import SeveralSheet from './SeveralSheet.svelte';
@@ -44,7 +44,7 @@
     if (saving) return;
     const on = library.players.includes(id);
     if (on && library.players.length === 1) {
-      say('At least one player reads a library');
+      fail([{ head: 'The players weren’t changed:', text: 'at least one player reads a library.' }]);
       return;
     }
     const order = players.offered.map((p) => p.id);
@@ -53,8 +53,7 @@
     saving = true;
     const reshaped = await setPlayers(library, next, favour);
     saving = false;
-    if (reshaped === null) say('The players couldn’t be saved · try again');
-    else if (reshaped) say(`${reshaped === 1 ? '1 album' : reshaped + ' albums'} in the preview updated for the players`);
+    if (reshaped) say(`${reshaped === 1 ? '1 album' : reshaped + ' albums'} in the preview updated for the players`);
   }
 
   /** @param {number | null} id */

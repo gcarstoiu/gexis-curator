@@ -71,23 +71,22 @@ export function lastMatch() {
  */
 export async function matchNew(folders = null) {
   const library = current();
-  if (!library) return 0;
-  const { status } = await api(`/api/libraries/${library.id}/match`, folders ? { folders } : {});
-  return status;
+  if (!library) return { status: 0, data: {} };
+  return api(`/api/libraries/${library.id}/match`, folders ? { folders } : {});
 }
 
 /** @param {number} id @param {string} release a release ID or a MusicBrainz link */
 export async function pickRelease(id, release) {
-  const { status } = await api(`/api/proposals/${id}/pick`, { release });
+  const result = await api(`/api/proposals/${id}/pick`, { release });
   await loadProposals();
-  return status;
+  return result;
 }
 
 /** @param {number} id */
 export async function skipAlbum(id) {
-  const { status } = await api(`/api/proposals/${id}/skip`, {});
+  const result = await api(`/api/proposals/${id}/skip`, {});
   await loadProposals();
-  return status;
+  return result;
 }
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -242,9 +241,9 @@ export async function loadSettings() {
 
 /** @param {{ threshold?: number, sure?: string }} change */
 export async function saveSettings(change) {
-  const { status, data } = await api('/api/matching', change);
-  if (status === 200) Object.assign(settings, data, { loaded: true });
-  return status;
+  const result = await api('/api/matching', change);
+  if (result.status === 200) Object.assign(settings, result.data, { loaded: true });
+  return result;
 }
 
 /** A distance as the settings show it: two decimals, three when it has them. @param {number} n */

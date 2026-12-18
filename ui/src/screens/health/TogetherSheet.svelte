@@ -5,7 +5,7 @@
 <script>
   import { onMount } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, sentence } from '../../lib/toast.svelte.js';
   import { current } from '../../lib/library.svelte.js';
   import { loadProposals } from '../../lib/matching.svelte.js';
   import { albums, loadAlbums } from '../../lib/albums.svelte.js';
@@ -37,10 +37,10 @@
   async function add() {
     if (busy || !library) return;
     busy = true;
-    const { status, data } = await api(`/api/libraries/${library.id}/together`, { folders, into: target });
+    const result = await api(`/api/libraries/${library.id}/together`, { folders, into: target });
     busy = false;
-    if (status !== 201) {
-      fault = FAULTS[data.error] ?? 'It couldn’t be put together. Try again.';
+    if (result.status !== 201) {
+      fault = sentence(result, FAULTS[result.data.error] ?? 'It couldn’t be put together. Try again.');
       return;
     }
     await Promise.all([loadProposals(), loadAlbums()]);

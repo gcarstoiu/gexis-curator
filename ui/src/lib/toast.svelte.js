@@ -68,6 +68,17 @@ export function why(result) {
 }
 
 /**
+ * A refusal as a sheet shows it inline, a sentence of its own: the service's words where it
+ * gives them, else the sheet's own.
+ * @param {{ status: number, data: Record<string, any> }} result @param {string} fallback
+ */
+export function sentence(result, fallback) {
+  const message = result.status === 0 ? why(result).text : result.data?.message;
+  if (typeof message !== 'string' || !message) return fallback;
+  return message.charAt(0).toUpperCase() + message.slice(1);
+}
+
+/**
  * Show a failed call as an error, after what didn't happen, such as "Match didn’t start".
  * @param {{ status: number, data: Record<string, any> }} result @param {string} what
  */

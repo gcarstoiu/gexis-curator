@@ -4,7 +4,7 @@
 <script>
   import { onMount } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, failed } from '../../lib/toast.svelte.js';
   import Toggle from '../../lib/ds/Toggle.svelte';
   import { SOURCE_NAMES, TOPICS } from './mock.js';
 
@@ -32,14 +32,14 @@
   async function save(next, said) {
     if (busy) return;
     busy = true;
-    const { status, data } = await api('/api/sources', { topic, sources: next });
+    const result = await api('/api/sources', { topic, sources: next });
     busy = false;
-    if (status !== 200) {
-      say('The order couldn’t be saved · try again');
+    if (result.status !== 200) {
+      failed(result, 'The order wasn’t saved');
       return;
     }
-    list = data.order[topic];
-    changed(data.order);
+    list = result.data.order[topic];
+    changed(result.data.order);
     say(said);
   }
   /** @param {number} i @param {number} by */

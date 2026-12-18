@@ -29,9 +29,9 @@ export async function loadSound() {
 
 /** @param {Record<string, unknown>} changes */
 export async function saveSound(changes) {
-  const { status, data } = await api('/api/sound', changes);
-  if (status === 200) sound.settings = data.settings;
-  return status;
+  const result = await api('/api/sound', changes);
+  if (result.status === 200) sound.settings = result.data.settings;
+  return result;
 }
 
 export async function loadLibrarySound() {
@@ -53,16 +53,16 @@ export async function analyse() {
 }
 
 export async function getModels() {
-  const { status } = await api('/api/sound/models', {});
+  const result = await api('/api/sound/models', {});
   await loadSound();
   await pokeJobs();
-  return status;
+  return result;
 }
 
 export async function removeModels() {
-  const { status } = await api('/api/sound/models/remove', {});
+  const result = await api('/api/sound/models/remove', {});
   await loadSound();
-  return status;
+  return result;
 }
 
 /** One album's analysis, for its Sound tab. @param {number} library @param {string} folder */

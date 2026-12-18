@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from typing import Any
 
 from gexis_curator import body
 from gexis_curator.artists import why_none
@@ -99,7 +100,9 @@ def test_why_chosen_albums_cant_be_looked_up() -> None:
     assert two.startswith("2 albums wait in Review")
 
 
-def _artist(mbid: str, albums: list[str], folder: str | None, state: str | None = None) -> dict:
+def _artist(
+    mbid: str, albums: list[str], folder: str | None, state: str | None = None
+) -> dict[str, Any]:
     return {"mbid": mbid, "name": "", "albums": albums, "folder": folder, "state": state}
 
 

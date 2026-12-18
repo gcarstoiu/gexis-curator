@@ -124,9 +124,9 @@ export async function loadReleaseTypes() {
 
 /** @param {ReleaseTypes} chosen */
 export async function keepReleaseTypes(chosen) {
-  const { status, data } = await api('/api/artists/release-types', chosen);
-  if (status === 200) releaseTypes.chosen = /** @type {ReleaseTypes} */ (data);
-  return status;
+  const result = await api('/api/artists/release-types', chosen);
+  if (result.status === 200) releaseTypes.chosen = /** @type {ReleaseTypes} */ (result.data);
+  return result;
 }
 
 const KNOWN = new Set(SECONDARY.flatMap(([ids]) => ids));

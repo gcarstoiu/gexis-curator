@@ -5,7 +5,7 @@
 <script>
   import { onMount } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, failed, sentence } from '../../lib/toast.svelte.js';
 
   /** @type {{ service: 'fanart' | 'theaudiodb', shown: { set: boolean, end: string | null }, changed: (next: { set: boolean, end: string | null }) => void, close: () => void }} */
   let { service, shown, changed, close } = $props();
@@ -43,10 +43,11 @@
       return;
     }
     checking = true;
-    const { status, data } = await api(`/api/keys/${service}`, { key });
+    const result = await api(`/api/keys/${service}`, { key });
+    const { status, data } = result;
     checking = false;
     if (status !== 200) {
-      error = data.error === 'unknown' ? t.unknown : data.error === 'unreachable' ? `${t.title} couldn’t be reached. Try again in a minute.` : 'The service couldn’t be reached.';
+      error = sentence(result, data.error === 'unknown' ? t.unknown : data.error === 'unreachable' ? `${t.title} couldn’t be reached. Try again in a minute.` : 'The service couldn’t be reached.');
       return;
     }
     changed(data[service]);
@@ -55,8 +56,12 @@
   }
 
   async function remove() {
-    const { status, data } = await api(`/api/keys/${service}/remove`, {});
-    if (status !== 200) return;
+    const result = await api(`/api/keys/${service}/remove`, {});
+    if (result.status !== 200) {
+      failed(result, `The ${t.title} key wasn’t removed`);
+      return;
+    }
+    const { data } = result;
     changed(data[service]);
     close();
     say(`${t.title} key removed · the next source in order is used instead`);

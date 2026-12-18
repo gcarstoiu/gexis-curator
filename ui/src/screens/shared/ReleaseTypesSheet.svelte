@@ -4,7 +4,7 @@
      releases. From Settings → Libraries, and from an artist's page with its figures. -->
 <script>
   import { onMount } from 'svelte';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, failed } from '../../lib/toast.svelte.js';
   import { PRIMARY, SECONDARY, releaseTypes, keepReleaseTypes, loadReleaseTypes } from '../../lib/artists.svelte.js';
 
   /** @type {{ groups?: { type: string, secondary: string[] }[] | null, close: () => void }} */
@@ -35,12 +35,12 @@
 
   async function save() {
     busy = true;
-    const status = await keepReleaseTypes({ types, extras, unofficial });
+    const result = await keepReleaseTypes({ types, extras, unofficial });
     busy = false;
-    if (status === 200) {
+    if (result.status === 200) {
       say('Saved · artist pages list these release types');
       close();
-    } else say('It couldn’t be saved. Try again.');
+    } else failed(result, 'The release types weren’t saved');
   }
 </script>
 

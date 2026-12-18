@@ -7,7 +7,7 @@
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import { onMount } from 'svelte';
   import Toggle from '../lib/ds/Toggle.svelte';
-  import { say } from '../lib/toast.svelte.js';
+  import { say, failed as showFailed, sentence } from '../lib/toast.svelte.js';
   import { api } from '../lib/api.js';
   import { when } from '../lib/library.svelte.js';
   import PluginSheet from './plugins/PluginSheet.svelte';
@@ -71,8 +71,12 @@
 
   /** @param {import('./plugins/types').Plugin} plugin @param {boolean} on */
   async function flip(plugin, on) {
-    const { status, data } = await api(`/api/plugins/${plugin.id}/switch`, { on });
-    if (status !== 200) return;
+    const result = await api(`/api/plugins/${plugin.id}/switch`, { on });
+    if (result.status !== 200) {
+      showFailed(result, `${plugin.name} wasn’t switched ${on ? 'on' : 'off'}`);
+      return;
+    }
+    const { data } = result;
     changed(data.plugin);
     say(plugin.name + (on ? ' switched on' : ' switched off'));
   }
@@ -106,10 +110,11 @@
     asking = '';
     const before = found.find((p) => p.id === id);
     busy = [...busy, id];
-    const { status, data } = await api('/api/catalogue/install', { id });
+    const result = await api('/api/catalogue/install', { id });
+    const { status, data } = result;
     busy = busy.filter((x) => x !== id);
     if (status !== 200) {
-      failed = { ...failed, [id]: data.reason ?? 'The service couldn’t be reached. Nothing was changed.' };
+      failed = { ...failed, [id]: sentence(result, data.reason ?? 'The service couldn’t be reached. Nothing was changed.') };
       return;
     }
     const { [id]: _, ...rest } = failed;
@@ -122,10 +127,10 @@
   /** @param {import('./plugins/types').Plugin} plugin */
   async function remove(plugin) {
     busy = [...busy, plugin.id];
-    const { status, data } = await api(`/api/plugins/${plugin.id}/remove`, {});
+    const result = await api(`/api/plugins/${plugin.id}/remove`, {});
     busy = busy.filter((x) => x !== plugin.id);
-    if (status !== 200) {
-      say(data.reason ?? 'The service couldn’t be reached.');
+    if (result.status !== 200) {
+      showFailed(result, `${plugin.name} wasn’t removed`);
       return;
     }
     await loadCatalogue();

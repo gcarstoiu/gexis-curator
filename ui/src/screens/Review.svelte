@@ -8,7 +8,7 @@
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import Artwork from '../lib/ds/Artwork.svelte';
   import { go as goPage } from '../lib/router.svelte.js';
-  import { say } from '../lib/toast.svelte.js';
+  import { say, failed } from '../lib/toast.svelte.js';
   import { when } from '../lib/library.svelte.js';
   import { match, loadDetail, loadProposals, pickRelease, skipAlbum, differs, lastMatch, region, settings, loadSettings, distance } from '../lib/matching.svelte.js';
   import { api } from '../lib/api.js';
@@ -170,16 +170,18 @@
   async function useRelease() {
     if (!album || !cand) return;
     const title = album.title;
-    await pickRelease(album.id, cand.release);
-    say(`Looking up ${title} · it moves to the preview once found`);
+    const result = await pickRelease(album.id, cand.release);
+    if (result.status === 200) say(`Looking up ${title} · it moves to the preview once found`);
+    else failed(result, `${title} wasn’t looked up`);
   }
 
   async function skip() {
     if (!album) return;
     const id = album.id;
     next();
-    await skipAlbum(id);
-    say('Skipped · asked again after the next scan');
+    const result = await skipAlbum(id);
+    if (result.status === 200) say('Skipped · asked again after the next scan');
+    else failed(result, 'It wasn’t skipped');
   }
 
   // Retrying is a match: it says first what it takes (George, 16 December 2026).
@@ -219,9 +221,13 @@
   let linkBad = $state(false);
   async function lookUp() {
     if (!album) return;
-    const status = await pickRelease(album.id, link);
-    if (status === 422) {
+    const result = await pickRelease(album.id, link);
+    if (result.status === 422) {
       linkBad = true;
+      return;
+    }
+    if (result.status !== 200) {
+      failed(result, 'The release wasn’t looked up');
       return;
     }
     modal = false;

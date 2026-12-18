@@ -5,7 +5,7 @@
 <script>
   import { onMount } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, sentence } from '../../lib/toast.svelte.js';
 
   /** @type {{ current: string | null, changed: (url: string | null) => void, close: () => void }} */
   let { current, changed, close } = $props();
@@ -24,10 +24,11 @@
     if (checking) return;
     error = '';
     if (choice === 'mirror') checking = true;
-    const { status, data } = await api('/api/musicbrainz', choice === 'mirror' ? { mirror: address } : {});
+    const result = await api('/api/musicbrainz', choice === 'mirror' ? { mirror: address } : {});
+    const { status, data } = result;
     checking = false;
     if (status !== 200) {
-      error = data.reason ?? 'The service couldn’t be reached.';
+      error = sentence(result, data.reason ?? 'The service couldn’t be reached.');
       return;
     }
     changed(data.mirror);

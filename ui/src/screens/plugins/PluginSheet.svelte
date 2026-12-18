@@ -7,7 +7,7 @@
   import { onMount } from 'svelte';
   import SettingRow from '../../lib/ds/SettingRow.svelte';
   import { api } from '../../lib/api.js';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, fail, failed } from '../../lib/toast.svelte.js';
   import { when } from '../../lib/library.svelte.js';
 
   /** @typedef {import('./types').Row} Row */
@@ -47,14 +47,16 @@
 
   async function test() {
     testing = true;
-    const { status, data } = await api(`/api/plugins/${plugin.id}/test`, {});
+    const result = await api(`/api/plugins/${plugin.id}/test`, {});
     testing = false;
-    if (status !== 200) {
-      say(status === 409 && data.reason ? data.reason : 'The message couldn’t be sent.');
+    if (result.status !== 200) {
+      failed(result, 'The test message wasn’t sent');
       return;
     }
+    const { data } = result;
     changed({ ...plugin, last: data.last });
-    say(data.result?.ok ? 'Test message sent' : 'The test message failed · see why in the sheet');
+    if (data.result?.ok) say('Test message sent');
+    else fail([{ head: 'The test message failed:', text: 'the sheet says why.' }]);
   }
 
   /** @param {number} perSecond */
@@ -89,20 +91,28 @@
 
   /** @param {boolean} on */
   async function flip(on) {
-    const { status, data } = await api(`/api/plugins/${plugin.id}/switch`, { on });
-    if (status !== 200) return;
+    const result = await api(`/api/plugins/${plugin.id}/switch`, { on });
+    if (result.status !== 200) {
+      failed(result, `${plugin.name} wasn’t switched ${on ? 'on' : 'off'}`);
+      return;
+    }
+    const { data } = result;
     changed(data.plugin);
     say(plugin.name + (on ? ' switched on' : ' switched off'));
   }
 
   /** @param {string} key @param {unknown} value @param {string} message */
   async function save(key, value, message) {
-    const { status, data } = await api(`/api/plugins/${plugin.id}/settings`, { key, value });
-    if (status === 422) {
+    const result = await api(`/api/plugins/${plugin.id}/settings`, { key, value });
+    if (result.status === 422) {
       bad = true;
       return;
     }
-    if (status !== 200) return;
+    if (result.status !== 200) {
+      failed(result, 'The setting wasn’t saved');
+      return;
+    }
+    const { data } = result;
     changed(data.plugin);
     editing = '';
     bad = false;

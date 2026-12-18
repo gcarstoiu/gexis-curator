@@ -26,9 +26,9 @@ export async function loadLyrics() {
 
 /** @param {boolean} on */
 export async function turnLyrics(on) {
-  const { status } = await api('/api/lyrics', { on });
+  const result = await api('/api/lyrics', { on });
   await loadLyrics();
-  return status;
+  return result;
 }
 
 export async function findLyrics() {

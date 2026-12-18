@@ -4,7 +4,7 @@
      settings, and that nothing is written until the preview is applied. -->
 <script>
   import ConfirmSheet from './ConfirmSheet.svelte';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, failed } from '../../lib/toast.svelte.js';
   import { current } from '../../lib/library.svelte.js';
   import { sound, analyse, duration } from '../../lib/sound.svelte.js';
   import { WHEN } from '../settings/mock.js';
@@ -29,8 +29,9 @@
     ];
   });
   async function go() {
-    const { status } = await analyse();
-    say(status === 202 ? 'Analysing · nothing is written until you apply the preview' : status === 409 ? 'An analysis is already running' : 'There is nothing to analyse');
+    const result = await analyse();
+    if (result.status === 202) say('Analysing · nothing is written until you apply the preview');
+    else failed(result, 'The analysis didn’t start');
   }
 </script>
 

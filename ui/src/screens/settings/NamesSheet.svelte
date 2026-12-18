@@ -35,7 +35,8 @@
     const result = await setTemplate(library, t === TEMPLATE ? null : t);
     busy = false;
     if ('error' in result) {
-      sent = result.error === 'busy' ? 'A job of this library is under way. Change this once it has finished.' : check(t) || 'The names couldn’t be saved. Try again.';
+      // The sheet's own check names the field at fault; else the service's words.
+      sent = check(t) || result.said || 'The names couldn’t be saved. Try again.';
       return;
     }
     close();

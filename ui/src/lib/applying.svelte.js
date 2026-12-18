@@ -27,30 +27,30 @@ async function polled() {
 /** Apply these albums from the preview. @param {number[]} ids */
 export async function applyAlbums(ids) {
   const library = current();
-  if (!library) return 0;
-  const { status } = await api(`/api/libraries/${library.id}/apply`, { proposals: ids });
+  if (!library) return { status: 0, data: {} };
+  const result = await api(`/api/libraries/${library.id}/apply`, { proposals: ids });
   await Promise.all([loadProposals(), polled()]);
-  return status;
+  return result;
 }
 
 /** @param {number} id */
 export async function applyAlbum(id) {
-  const { status } = await api(`/api/proposals/${id}/apply`, {});
+  const result = await api(`/api/proposals/${id}/apply`, {});
   await Promise.all([loadProposals(), polled()]);
-  return status;
+  return result;
 }
 
 /** Put back what an apply job wrote: every album, or one. @param {number} job @param {string} [folder] */
 export async function undoJob(job, folder) {
-  const { status } = await api(`/api/jobs/${job}/undo`, folder === undefined ? {} : { folder });
+  const result = await api(`/api/jobs/${job}/undo`, folder === undefined ? {} : { folder });
   await Promise.all([loadUndo(), polled()]);
-  return status;
+  return result;
 }
 
 export async function clearUndo() {
-  const { status } = await api('/api/undo/clear', {});
+  const result = await api('/api/undo/clear', {});
   await loadUndo();
-  return status;
+  return result;
 }
 
 /** @param {number} job @returns {Promise<Unit[]>} */

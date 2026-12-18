@@ -453,12 +453,21 @@ async def edit_albums(request: web.Request) -> web.Response:
     for name, values in (body.get("tracks") or {}).items():
         cleaned = _clean(values, TRACK)
         if cleaned is None or not isinstance(name, str):
-            return refuse("tracks", UNEXPECTED, 422)
+            return refuse(
+                "tracks", "a track’s number, disc or tempo must be a number in range.", 422
+            )
         if cleaned:
             tracks[name] = cleaned
     ok, cover = _cover(request, body.get("cover"))
-    if album is None or not ok:
-        return refuse("album" if album is None else "cover", UNEXPECTED, 422)
+    if album is None:
+        return refuse(
+            "album",
+            "a field holds something the files can’t take: a year, track or disc must be a "
+            "number, and a date a real one.",
+            422,
+        )
+    if not ok:
+        return refuse("cover", "that cover can’t be used. Choose another JPEG or PNG.", 422)
     if (
         not folders
         or not all(isinstance(f, str) for f in folders)
