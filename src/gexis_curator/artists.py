@@ -614,6 +614,11 @@ class Artists:
         }
 
 
+# MusicBrainz's special artist for compilations: not an artist, so no picture or biography
+# is looked up for it (Claude's call, rc.12 findings).
+VARIOUS_ARTISTS = "89ad4ac3-39f7-470e-963a-56509c546377"
+
+
 def album_artists(albums: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Each album artist with a MusicBrainz artist: its name, its albums, and its own folder,
     the one folder of the library holding its albums and no one else's (None without one)."""
@@ -626,7 +631,7 @@ def album_artists(albums: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         parent = "" if parent == "." else parent
         mbid = ids.pop() if len(ids) == 1 else ""
         by_parent[parent].add(mbid)
-        if not mbid:
+        if not mbid or mbid == VARIOUS_ARTISTS:
             continue
         names = [str(t.get("albumartist") or "") for t in tags if t.get("albumartist")]
         entry = by_artist.setdefault(

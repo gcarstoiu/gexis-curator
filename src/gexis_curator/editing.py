@@ -169,6 +169,10 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             if not _same(now[f], after[f])
         ]
         made = {f: after[f] for f in NAMING if _none(after.get(f)) is not None}
+        # An album credited to several artists is filed under the first (decision 0062).
+        credited = after.get("albumartists")
+        if isinstance(credited, list) and len([c for c in credited if c]) > 1:
+            made["albumartists"] = [c for c in credited if c]
         if "albumartist" not in made and fallback:
             made["albumartist"] = fallback
         lacking = _unnamed(template, made) if asked else []

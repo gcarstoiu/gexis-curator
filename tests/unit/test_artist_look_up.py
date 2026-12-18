@@ -301,6 +301,8 @@ def test_an_artist_s_folder_holds_its_albums_and_no_one_else_s() -> None:
             album("Loose Album", "d", "Solo"),
             album("Spread/A", "e", "Spread"),
             album("Elsewhere/B", "e", "Spread"),
+            # Compilations: MusicBrainz's Various Artists is no artist to look up.
+            album("Various Artists/2016 - Mix", artists.VARIOUS_ARTISTS, "Various Artists"),
         ]
     )
     assert {k: v["folder"] for k, v in found.items()} == {

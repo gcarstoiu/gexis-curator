@@ -570,6 +570,33 @@ def test_new_names_are_refused_where_a_name_would_be_empty(tmp_path: Path) -> No
     assert result["reason"].startswith("x.mp3 has no album artist, year or album,")
 
 
+def test_an_album_of_several_artists_is_named_into_the_first_ones_folder(
+    tmp_path: Path,
+) -> None:
+    """George, decision 0062: files whose album artist holds several names are filed under
+    the first, the file names and tags keeping them all."""
+    import mutagen.flac
+
+    folder = tmp_path / "Pier presents Lantern" / "2008 - Harbour"
+    folder.mkdir(parents=True)
+    shutil.copyfile(AUDIO / "silence.flac", folder / "01 x.flac")
+    media = MediaFile(str(folder / "01 x.flac"))
+    media.title, media.track, media.album, media.year = "Tide", 1, "Harbour", 2008
+    media.save()
+    tags = mutagen.flac.FLAC(str(folder / "01 x.flac"))  # type: ignore[no-untyped-call]
+    tags["ALBUMARTIST"] = ["Pier", "Lantern"]
+    tags.save()
+    result = edit_album(
+        "Pier presents Lantern/2008 - Harbour",
+        {"root": str(tmp_path), "album": {}, "tracks": {}, "rename": True},
+        None,  # type: ignore[arg-type]
+    )
+    assert result["state"] == "edited"
+    (change,) = result["changes"]
+    assert change["path"]["to"] == "Pier/2008 - Harbour/01 Tide.flac"
+    assert not change["tags"]
+
+
 async def test_moods_and_lyrics_typed_in_edit(client: Client, tmp_path: Path) -> None:
     # George's rc.9 findings (decision 0056): moods typed as Edit shows them are written as
     # values of their own; typed lyrics also get a file beside the track, where none is.
