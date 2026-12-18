@@ -118,51 +118,88 @@ def _int(value: Any) -> int:
         return 0
 
 
-def tracks(albums: Sequence[Album]) -> list[Finding]:
-    """Track numbers missing from the sequence, shared, or fewer files than the total says.
+def _listed(numbers: Sequence[int]) -> str:
+    """The first five numbers of a report line."""
+    return ", ".join(str(n) for n in numbers[:5]) + (" and more" if len(numbers) > 5 else "")
 
-    Each disc is numbered from 1, or the album straight through its discs, as beets does
-    by default and some programs do: disc 2 carrying on from disc 1 is not a gap (rc.9
-    findings)."""
+
+def _missing(word: str, numbers: Sequence[int]) -> str:
+    return f"{word if len(numbers) == 1 else word + 's'} {_listed(numbers)} missing"
+
+
+def tracks(albums: Sequence[Album]) -> list[Finding]:
+    """Track numbers missing from the sequence, shared, or fewer files than the total says,
+    and discs the files' own total names that none of them is on.
+
+    Each disc's tracks are reported from 1, also on an album numbered straight through its
+    discs, as beets does by default and some programs do, where disc 2 carries on from disc 1
+    (rc.9 findings)."""
     found = []
     for album in albums:
         files = _readable(album)
         numbered = [f for f in files if _int(f["tags"].get("track"))]
         if not numbered:
             continue
-        parts = []
         discs: dict[int, list[Mapping[str, Any]]] = {}
         for f in numbered:
             discs.setdefault(_int(f["tags"].get("disc")) or 1, []).append(f)
         order = sorted(discs)
         numbers = {d: [_int(f["tags"]["track"]) for f in discs[d]] for d in order}
+        here = len({(d, n) for d in order for n in numbers[d]})
+        said = _int(_common([f["tags"].get("tracktotal") for f in numbered]))
+        # Only files that carry disc numbers can say a disc is missing: without them every
+        # file counts as disc 1.
+        tagged = any(_int(f["tags"].get("disc")) for f in numbered)
+        disctotal = _int(_common([f["tags"].get("disctotal") for f in numbered])) if tagged else 0
+        absent = [d for d in range(1, disctotal + 1) if d not in discs]
+        several = len(order) > 1 or bool(absent)
+        parts = []
+        if absent:
+            # The files' track total may be the album's or each disc's: past the highest
+            # number of a disc here, nothing is listed, only the count.
+            why = f": the files say {said} tracks, {here} are here" if said > here else ""
+            parts.append(_missing("disc", absent) + why)
+        top = max(n for d in order for n in numbers[d])
         straight = len(order) > 1 and all(
-            min(numbers[later]) > max(numbers[earlier]) for earlier, later in pairwise(order)
+            min(numbers[b]) > max(numbers[a]) for a, b in pairwise(order)
         )
-        groups = [(0, numbered)] if straight else [(d, discs[d]) for d in order]
-        for disc, members in groups:
-            where = f" on disc {disc}" if disc and len(order) > 1 else ""
-            counts = Counter(_int(f["tags"]["track"]) for f in members)
-            for n in sorted(n for n, c in counts.items() if c > 1):
-                parts.append(f"{counts[n]} files share track {n}{where}")
-            said = _int(_common([f["tags"].get("tracktotal") for f in members]))
-            if straight and said < max(counts):
-                # The total may be each disc's: the files can't say how many the album has.
-                said = 0
-            total = said if said >= max(counts) else max(counts)
-            gaps = [n for n in range(1, total + 1) if n not in counts]
-            if gaps:
-                listed = ", ".join(str(n) for n in gaps[:5]) + (
-                    " and more" if len(gaps) > 5 else ""
-                )
+        # (disc, its numbers from 1, the number its tracks should reach, why)
+        groups: list[tuple[int, list[int], int, str]] = []
+        if straight and any(min(numbers[b]) > max(numbers[a]) + 1 for a, b in pairwise(order)):
+            # A gap where two discs meet: where the first ends is unknown, so the files' own
+            # numbers are reported, through the album.
+            end = said if said > top and not absent else top
+            why = f": the files say {said} tracks, {here} are here" if end > top else ""
+            groups.append((0, [n for d in order for n in numbers[d]], end, why))
+        elif straight:
+            # Each disc carries on from the one before; the files' total, when higher than
+            # the last number, is the album's.
+            for d in order:
+                offset = 0 if d == order[0] else min(numbers[d]) - 1
+                mine = [n - offset for n in numbers[d]]
+                end = max(mine)
+                if d == order[-1] and said > top and not absent:
+                    end = said - offset
+                why = f": the files say {said} tracks, {here} are here" if end > max(mine) else ""
+                groups.append((d, mine, end, why))
+        else:
+            for d in order:
+                own = _int(_common([f["tags"].get("tracktotal") for f in discs[d]]))
+                end = own if own > max(numbers[d]) and not absent else max(numbers[d])
                 why = (
-                    f": the files say {said} tracks, {len(counts)} are here"
-                    if said > max(counts)
+                    f": the files say {own} tracks, {len(set(numbers[d]))} are here"
+                    if end > max(numbers[d])
                     else ""
                 )
-                parts.append(
-                    f"{'track' if len(gaps) == 1 else 'tracks'} {listed} missing{where}{why}"
-                )
+                groups.append((d, numbers[d], end, why))
+        for disc, mine, end, why in groups:
+            where = f" on disc {disc}" if disc and several else ""
+            counts = Counter(mine)
+            for n in sorted(n for n, c in counts.items() if c > 1):
+                parts.append(f"{counts[n]} files share track {n}{where}")
+            gaps = [n for n in range(1, end + 1) if n not in counts]
+            if gaps:
+                parts.append(_missing("track", gaps) + where + why)
         unnumbered = len(files) - len(numbered)
         if unnumbered:
             parts.append(f"{unnumbered} of {len(files)} without a track number")
