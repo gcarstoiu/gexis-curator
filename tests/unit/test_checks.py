@@ -106,9 +106,59 @@ def test_tracks() -> None:
     ]
     assert messages(tracks(albums)) == {
         "gap": "tracks 3, 5 missing: the files say 5 tracks, 3 are here",
-        "straight-gap": "track 2 missing",
+        "straight-gap": "track 2 missing on disc 1",
         "shared": "2 files share track 2; track 1 missing; 1 of 3 without a track number",
         "discs": "track 2 missing on disc 2",
+    }
+
+
+def test_a_missing_disc_is_named_and_each_disc_numbered_from_one() -> None:
+    albums = [
+        # The first disc of two, numbered straight through as beets did before rc.10: the
+        # total is the album's (rc.9 findings).
+        album(
+            "first-of-two",
+            *(file(f"{n}.mp3", track=n, tracktotal=8, disc=1, disctotal=2) for n in (1, 2, 3)),
+        ),
+        # ... and matched again, each disc from 1: the total is the disc's.
+        album(
+            "first-of-two-per-disc",
+            *(file(f"{n}.mp3", track=n, tracktotal=3, disc=1, disctotal=2) for n in (1, 2, 3)),
+        ),
+        album(
+            "two-of-four",
+            *(file(f"a{n}.mp3", track=n, disc=1, disctotal=4) for n in (1, 2)),
+            *(file(f"c{n}.mp3", track=n, disc=3, disctotal=4) for n in (1, 3)),
+        ),
+        # A disc total without disc numbers names no disc.
+        album("no-disc-numbers", *(file(f"{n}.mp3", track=n, disctotal=2) for n in (1, 2))),
+        # Straight through, the last two tracks of disc 2 gone: numbered on disc 2.
+        album(
+            "straight-end",
+            *(file(f"a{n}.mp3", track=n, tracktotal=7, disc=1) for n in (1, 2, 3)),
+            *(file(f"b{n}.mp3", track=n, tracktotal=7, disc=2) for n in (4, 5)),
+        ),
+        # ... one gone inside disc 2, and two sharing a number there.
+        album(
+            "straight-inside",
+            *(file(f"a{n}.mp3", track=n, disc=1) for n in (1, 2)),
+            *(file(f"b{n}.mp3", track=n, disc=2) for n in (3, 5, 5)),
+        ),
+        # ... one gone where the discs meet: the end of disc 1 or the start of disc 2, so
+        # the files' own numbers.
+        album(
+            "straight-seam",
+            *(file(f"a{n}.mp3", track=n, disc=1) for n in (1, 2)),
+            *(file(f"b{n}.mp3", track=n, disc=2) for n in (4, 5)),
+        ),
+    ]
+    assert messages(tracks(albums)) == {
+        "first-of-two": "disc 2 missing: the files say 8 tracks, 3 are here",
+        "first-of-two-per-disc": "disc 2 missing",
+        "two-of-four": "discs 2, 4 missing; track 2 missing on disc 3",
+        "straight-end": "tracks 3, 4 missing on disc 2: the files say 7 tracks, 5 are here",
+        "straight-inside": "2 files share track 3 on disc 2; track 2 missing on disc 2",
+        "straight-seam": "track 3 missing",
     }
 
 
