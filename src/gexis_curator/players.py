@@ -8,6 +8,7 @@ George's review)."""
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,8 @@ from .library import MODES, SERVICE_KEY, Libraries, copy_fault, resolve
 from .matching import template_fault
 from .plugins import PluginService
 from .proposals import TEMPLATE, Proposals
+
+log = logging.getLogger(__name__)
 
 ID3 = ("2.4", "2.3")
 ID3_DEFAULT = "2.4"
@@ -216,7 +219,7 @@ async def set_players(request: web.Request) -> web.Response:
         return web.json_response({"error": "favour"}, status=422)
     reshaped = service.change(library, players, favour, None)
     return web.json_response(
-        {"library": service.shown(_get(service, library)), "reshaped": reshaped}
+        {"library": service.shown(_get(service, library, "players")), "reshaped": reshaped}
     )
 
 
@@ -232,7 +235,7 @@ async def set_id3(request: web.Request) -> web.Response:
         return web.json_response({"error": "id3"}, status=422)
     reshaped = service.change(library, None, None, body["id3"])
     return web.json_response(
-        {"library": service.shown(_get(service, library)), "reshaped": reshaped}
+        {"library": service.shown(_get(service, library, "ID3 version")), "reshaped": reshaped}
     )
 
 
@@ -266,7 +269,10 @@ async def set_template(request: web.Request) -> web.Response:
     service.libraries.set_template(library["id"], None if template == TEMPLATE else template)
     reshaped = service.rework(library)
     return web.json_response(
-        {"library": service.shown(_get(service, library)), "reshaped": reshaped}
+        {
+            "library": service.shown(_get(service, library, "folder and file names")),
+            "reshaped": reshaped,
+        }
     )
 
 
@@ -305,11 +311,17 @@ async def set_mode(request: web.Request) -> web.Response:
     service.libraries.set_mode(library["id"], mode, Path(copy_to) if copy_to else None)
     reshaped = service.rework(library)
     return web.json_response(
-        {"library": service.shown(_get(service, library)), "reshaped": reshaped}
+        {
+            "library": service.shown(_get(service, library, f"mode, now {mode}")),
+            "reshaped": reshaped,
+        }
     )
 
 
-def _get(service: PlayerService, library: dict[str, Any]) -> dict[str, Any]:
+def _get(service: PlayerService, library: dict[str, Any], changed: str = "") -> dict[str, Any]:
+    """The library as it is now; changed names the setting changed, for the log."""
+    if changed:
+        log.info("Library %d: %s changed", library["id"], changed, extra={"library": library["id"]})
     again = service.libraries.get(library["id"])
     assert again is not None
     return again

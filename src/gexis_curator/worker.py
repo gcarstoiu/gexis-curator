@@ -13,15 +13,34 @@ from __future__ import annotations
 
 import faulthandler
 import importlib
+import logging
 import os
 import signal
 from collections.abc import Callable, Mapping
 from multiprocessing.connection import Connection
 from typing import Any
 
+from . import logs
 from .slots import SlotClient
 
 Unit = Callable[[str, Mapping[str, Any], SlotClient], Any]
+
+
+class _Names(logging.Filter):
+    """Gives each record the names of the unit in progress, which the service's log
+    blanks (decision 0061): its folder's parts, as albums are named in them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.names: list[str] = []
+
+    def set(self, subject: str) -> None:
+        parts = [p for p in subject.split("/") if p]
+        self.names = [subject, *parts, *(q for p in parts for q in p.split(" - "))]
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.names = [*getattr(record, "names", []), *self.names]
+        return True
 
 
 def _load(path: str) -> Unit:
@@ -37,7 +56,14 @@ def main(
     authkey: bytes,
     urgent: bool = False,
     nice: int = 0,
+    log_queue: Any = None,
+    debug: bool = False,
 ) -> None:
+    # Its records go to the service's log, cleaned there; never to the output raw.
+    logs.in_worker(log_queue, debug)
+    names = _Names()
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(names)
     # `kill -USR1 <worker>` prints every thread's stack to the service's log, for diagnosis.
     faulthandler.register(signal.SIGUSR1, all_threads=True)
     if nice > 0:
@@ -53,6 +79,7 @@ def main(
         if message[0] == "stop":
             return
         _, kind, subject, params = message
+        names.set(str(subject))
         slots.take()
         try:
             if kind not in loaded:

@@ -18,6 +18,7 @@ import multiprocessing
 import os
 import re
 import sqlite3
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -149,6 +150,32 @@ class Jobs:
             " ORDER BY id DESC"
         ).fetchall()
         return [self._shown(row) for row in rows]
+
+    def latest(self, count: int) -> list[dict[str, Any]]:
+        """The newest jobs, for the diagnostics' zip (decision 0061)."""
+        rows = self.conn.execute(
+            "SELECT id, library, kind, state, params, created, started, finished FROM jobs"
+            " ORDER BY id DESC LIMIT ?",
+            (count,),
+        ).fetchall()
+        return [self._shown(row) for row in rows]
+
+    def failures(self, job: int, count: int = 200) -> list[tuple[str, str]]:
+        """A job's failed units: each subject and why."""
+        rows = self.conn.execute(
+            "SELECT subject, COALESCE(error, '') FROM units WHERE job_id = ? AND state = 'failed'"
+            " ORDER BY seq LIMIT ?",
+            (job, count),
+        ).fetchall()
+        return [(str(subject), str(error)) for subject, error in rows]
+
+    def live(self) -> list[tuple[str, str, int]]:
+        """How many jobs run, wait or are paused, by queue."""
+        rows = self.conn.execute(
+            "SELECT library, state, COUNT(*) FROM jobs"
+            " WHERE state IN ('queued', 'running', 'paused') GROUP BY library, state"
+        ).fetchall()
+        return [(str(queue), str(state), int(n)) for queue, state, n in rows]
 
     def _shown(self, row: tuple[Any, ...]) -> dict[str, Any]:
         job = dict(
@@ -287,14 +314,21 @@ class Worker:
     """One library's worker process."""
 
     def __init__(
-        self, kinds: Mapping[str, str], slots: SlotServer, urgent: bool = False, nice: int = 0
+        self,
+        kinds: Mapping[str, str],
+        slots: SlotServer,
+        urgent: bool = False,
+        nice: int = 0,
+        logs: Any = None,
+        debug: bool = False,
     ) -> None:
         context = multiprocessing.get_context("spawn")
         self.conn, child = context.Pipe()
         self.nice = nice
+        # Its log records go to the service's log through `logs` (decision 0061).
         self.process = context.Process(
             target=worker.main,
-            args=(dict(kinds), child, slots.address, slots.authkey, urgent, nice),
+            args=(dict(kinds), child, slots.address, slots.authkey, urgent, nice, logs, debug),
             daemon=True,
         )
         self.process.start()
@@ -370,6 +404,61 @@ class Scheduler:
         self.current: dict[int, list[str]] = {}
         self.describe: Callable[[dict[str, Any], list[str]], list[str]] = lambda _j, s: s
         self.repaced = asyncio.Event()
+        # How the log names a unit's subject ("album 12"), with the entry's fields and the
+        # names it must never carry (decision 0061); where workers' records go, and
+        # whether debugging is on as a worker starts.
+        self.about: Callable[[dict[str, Any], str], tuple[str, dict[str, int], list[str]]] = (
+            lambda _j, s: ("a unit", {}, [s])
+        )
+        self.logs: Any = None
+        self.debugging: Callable[[], bool] = lambda: False
+
+    def _worker(self, urgent: bool = False, nice: int = 0) -> Worker:
+        return Worker(
+            self.kinds, self.slots, urgent=urgent, nice=nice, logs=self.logs, debug=self.debugging()
+        )
+
+    def _said(self, level: int, job: dict[str, Any], subject: str, text: str, *args: Any) -> None:
+        """A unit's entry: its subject by number, never by name."""
+        if not log.isEnabledFor(level):
+            return
+        what, fields, names = self.about(job, subject)
+        log.log(
+            level,
+            "Job %d (%s), %s: " + text,
+            job["id"],
+            job["kind"],
+            what,
+            *args,
+            extra={"job": job["id"], **_library_of(job), **fields, "names": names},
+        )
+
+    def _started(self, number: int, job: dict[str, Any]) -> None:
+        units = (self.jobs.get(number) or job)["units"]
+        log.info(
+            "Job %d running: %s, %d units, %d left",
+            number,
+            job["kind"],
+            units["total"],
+            units["total"] - units["done"] - units["failed"],
+            extra={"job": number, **_library_of(job)},
+        )
+
+    def _finished(self, number: int, job: dict[str, Any]) -> None:
+        shown = self.jobs.get(number) or job
+        units = shown["units"]
+        came = ", ".join(
+            f"{state} {n}" for state, n in sorted((shown.get("outcomes") or {}).items())
+        )
+        log.info(
+            "Job %d finished: %s, %d done, %d failed%s",
+            number,
+            job["kind"],
+            units["done"],
+            units["failed"],
+            f" ({came})" if came else "",
+            extra={"job": number, **_library_of(job)},
+        )
 
     def poke(self) -> None:
         """Look for work now: a job was added or resumed."""
@@ -396,7 +485,7 @@ class Scheduler:
         except asyncio.CancelledError:
             raise
         except Exception:
-            log.exception("Job %d stopped", number)
+            log.exception("Job %d stopped", number, extra={"job": number, **_library_of(job)})
         finally:
             del self.running[library]
             self.current.pop(number, None)
@@ -412,10 +501,12 @@ class Scheduler:
             await self._paced(library, number, job)
             return
         self.jobs.set_state(number, "running")
+        self._started(number, job)
         while self.jobs.state(number) == "running":
             unit = self.jobs.next_unit(number)
             if unit is None:
                 self.jobs.set_state(number, "finished")
+                self._finished(number, job)
                 for told in self.finished:
                     try:
                         told(self, self.jobs.get(number) or job)
@@ -430,25 +521,33 @@ class Scheduler:
             self.current[number] = [subject]
             if library not in self.workers:
                 # A library's second worker ('<id>:you') does what the user waits for.
-                self.workers[library] = Worker(
-                    self.kinds, self.slots, urgent=library.endswith(":you")
-                )
+                self.workers[library] = self._worker(urgent=library.endswith(":you"))
+            self._said(logging.DEBUG, job, subject, "started")
+            began = time.monotonic()
             outcome, detail, asked = await self.workers[library].run(job["kind"], subject, params)
             self.jobs.count_requests(number, asked)
             if outcome == "failed":
-                log.warning("Job %d, unit %d failed: %s", number, seq, detail)
+                self._said(logging.WARNING, job, subject, "failed: %s", detail)
                 if detail == "The worker stopped.":
                     self.workers.pop(library).stop()
+            else:
+                self._said(logging.DEBUG, job, subject, "done in %.1f s", time.monotonic() - began)
             if hooks.record:
                 try:
                     detail = hooks.record(job, subject, outcome, detail)
                 except Exception as error:
-                    log.exception("Job %d, unit %d: its result couldn't be kept", number, seq)
+                    log.exception(
+                        "Job %d, unit %d: its result couldn't be kept",
+                        number,
+                        seq,
+                        extra={"job": number, "names": self.about(job, subject)[2]},
+                    )
                     outcome, detail = "failed", f"Its result couldn't be kept: {error}"
             self.jobs.unit_finished(number, seq, outcome, detail)
 
     def _ended(self, number: int, job: dict[str, Any]) -> None:
         self.jobs.set_state(number, "finished")
+        self._finished(number, job)
         for told in self.finished:
             try:
                 told(self, self.jobs.get(number) or job)
@@ -459,6 +558,7 @@ class Scheduler:
         """Several units at once, each lane on a worker of its own at the pace's niceness;
         lanes beyond the pace's number, or outside its schedule, wait (0047)."""
         self.jobs.set_state(number, "running")
+        self._started(number, job)
         hooks = self.hooks.get(job["kind"], Hooks())
         taken: set[int] = set()
         keys: dict[int, str] = {}
@@ -494,11 +594,16 @@ class Scheduler:
                     if current is None or current.nice != pace.nice:
                         if current is not None:
                             await asyncio.to_thread(current.stop)
-                        current = self.workers[key] = Worker(self.kinds, self.slots, nice=pace.nice)
+                        current = self.workers[key] = self._worker(nice=pace.nice)
+                    self._said(logging.DEBUG, job, subject, "started")
+                    began = time.monotonic()
                     outcome, detail, asked = await current.run(job["kind"], subject, params)
                     self.jobs.count_requests(number, asked)
+                    if outcome != "failed":
+                        took = time.monotonic() - began
+                        self._said(logging.DEBUG, job, subject, "done in %.1f s", took)
                     if outcome == "failed":
-                        log.warning("Job %d, unit %d failed: %s", number, seq, detail)
+                        self._said(logging.WARNING, job, subject, "failed: %s", detail)
                         if detail == "The worker stopped.":
                             stopped = self.workers.pop(key, None)
                             if stopped is not None:
@@ -508,7 +613,10 @@ class Scheduler:
                             detail = hooks.record(job, subject, outcome, detail)
                         except Exception as error:
                             log.exception(
-                                "Job %d, unit %d: its result couldn't be kept", number, seq
+                                "Job %d, unit %d: its result couldn't be kept",
+                                number,
+                                seq,
+                                extra={"job": number, "names": self.about(job, subject)[2]},
                             )
                             outcome, detail = "failed", f"Its result couldn't be kept: {error}"
                     self.jobs.unit_finished(number, seq, outcome, detail)
@@ -542,7 +650,7 @@ class Scheduler:
         """One unit outside any job, on a worker of its own (`key`), one at a time; the
         worker stops when it is done. Nothing of it shows on the Jobs page."""
         async with self.calls:
-            worker = Worker(self.kinds, self.slots)
+            worker = self._worker()
             self.workers[key] = worker
             try:
                 return await worker.run(kind, subject, params)
@@ -563,6 +671,12 @@ class Scheduler:
 
 
 SCHEDULER_KEY = web.AppKey("scheduler", Scheduler)
+
+
+def _library_of(job: dict[str, Any]) -> dict[str, int]:
+    """A job's library by number, for its entries: its queue's head ('3', '3:sound')."""
+    head = str(job.get("library", "")).split(":")[0]
+    return {"library": int(head)} if head.isdigit() else {}
 
 
 def progress(jobs: Jobs, limiter: Limiter, job: dict[str, Any]) -> dict[str, Any]:
@@ -635,6 +749,8 @@ async def change_job(request: web.Request) -> web.Response:
     scheduler.jobs.set_state(
         number, {"pause": "paused", "resume": "queued", "cancel": "cancelled"}[action]
     )
+    said = {"pause": "paused", "resume": "resumed", "cancel": "cancelled"}[action]
+    log.info("Job %d %s", number, said, extra={"job": number})
     scheduler.poke()
     return web.json_response({"job": scheduler.jobs.get(number)})
 

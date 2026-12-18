@@ -1,0 +1,243 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The log, the status and the zip (decision 0061): nothing of the music, no key."""
+
+import asyncio
+import io
+import json
+import zipfile
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient
+from audio_for_tests import make
+
+from gexis_curator.access import Scrypt
+from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.config import Config
+from gexis_curator.jobs import SCHEDULER_KEY
+from gexis_curator.keys import KEYS_KEY
+from gexis_curator.library import Libraries
+
+Client = TestClient[web.Request, web.Application]
+ClientMaker = Callable[[web.Application], Awaitable[Client]]
+
+# Unmistakable names: none may appear anywhere the log reaches.
+ARTIST = "Zqxartist"
+ALBUM = "Zqxalbum"
+TITLE = "Zqxtitle"
+SEARCH = "Zqxsearch"
+KEY = "zqxkey-5f1d2c9a7b"
+FOLDER = f"{ARTIST}/2020 - {ALBUM}"
+CANARIES = (ARTIST, ALBUM, TITLE, SEARCH, KEY, "pytest-of")
+
+
+async def never_breached(_password: str) -> bool:
+    return False
+
+
+@pytest.fixture
+def music(tmp_path: Path) -> Path:
+    root = tmp_path / "music"
+    make(root / FOLDER / f"01 {TITLE}.mp3", title=TITLE, artist=ARTIST, album=ALBUM, track=1)
+    make(root / FOLDER / "02 Other.mp3", title="Other", artist=ARTIST, album=ALBUM, track=2)
+    return root
+
+
+@pytest.fixture
+async def client(aiohttp_client: ClientMaker, tmp_path: Path, music: Path) -> Client:
+    (tmp_path / "config").mkdir()
+    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(music,))
+    app = create_app(
+        config,
+        cost=Scrypt(n=2**10),
+        breach_check=never_breached,
+        kinds={"leaky": "kinds_for_tests:leaky"},
+    )
+    client = await aiohttp_client(app)
+    password = "a fairly long test passphrase"
+    made = await client.post("/api/setup", json={"password": password, "again": password})
+    assert made.status == 200
+    return client
+
+
+async def until(check: Callable[[], bool]) -> None:
+    for _ in range(600):
+        if check():
+            return
+        await asyncio.sleep(0.05)
+    raise TimeoutError
+
+
+def leaks(text: str) -> list[str]:
+    folded = text.casefold()
+    return [c for c in CANARIES if c.casefold() in folded]
+
+
+async def test_nothing_of_the_music_or_a_key_reaches_the_log_or_the_zip(
+    client: Client,
+    music: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    on = await (await client.post("/api/diagnostics/debug", json={"on": True})).json()
+    assert on.get("debug_until") is not None, on
+    body = {"folder": str(music), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
+    library = (await (await client.post("/api/libraries", json=body)).json())["library"]["id"]
+    assert (await client.post(f"/api/libraries/{library}/scan", json={})).status == 202
+    jobs = client.app[JOBS_KEY]
+    await until(lambda: not jobs.runnable())
+    client.app[KEYS_KEY].keys.put("fanart", KEY)
+
+    # What the screens ask with names in the address.
+    asked = {"q": f"{SEARCH} {ARTIST}"}
+    assert (await client.get(f"/api/libraries/{library}/albums/search", params=asked)).status == 200
+    shown = await client.get(f"/api/libraries/{library}/album", params={"folder": FOLDER})
+    assert shown.status == 200
+
+    # A unit failing with a path, the names and a key; its worker logging some of them.
+    params = {
+        "library": library,
+        "root": str(music),
+        "title": TITLE,
+        "artist": ARTIST,
+        "secret": KEY,
+    }
+    job = jobs.add(str(library), "leaky", [FOLDER], params)
+    client.app[SCHEDULER_KEY].poke()
+    await until(lambda: jobs.state(job) == "finished")
+
+    # A request that fails unexpectedly, its error holding what it was asked for.
+    def broken(_self: Libraries, _library: int, folder: str) -> None:
+        raise RuntimeError(f"cannot read {folder} in {music}/{folder}")
+
+    monkeypatch.setattr(Libraries, "album", broken)
+    failed = await client.get(f"/api/libraries/{library}/album", params={"folder": FOLDER})
+    assert failed.status == 500
+    answer = await failed.json()
+    assert answer["error"] == "internal"
+    assert answer["ref"].startswith("E-") and answer["ref"] in answer["message"]
+    monkeypatch.undo()
+
+    entries = (await (await client.get("/api/diagnostics/log", params={"limit": "1000"})).json())[
+        "entries"
+    ]
+    status = await (await client.get("/api/diagnostics/status")).json()
+    zipped = await client.get("/api/diagnostics/zip")
+    assert zipped.status == 200
+    assert zipped.headers["Content-Type"] == "application/zip"
+    assert "gexis-curator-diagnostics-" in zipped.headers["Content-Disposition"]
+    made = zipfile.ZipFile(io.BytesIO(await zipped.read()))
+    names = made.namelist()
+    for name in ("README.txt", "about.json", "settings.json", "libraries.json", "jobs.json"):
+        assert name in names
+    assert {"plugins.json", "status.json"} <= set(names)
+    assert any(n.startswith("logs/curator-") for n in names)
+    out, err = capfd.readouterr()
+
+    # Nowhere: the log API, the files, the zip, the container's output.
+    files = sorted((tmp_path / "config" / "logs").glob("curator-*.jsonl"))
+    assert files
+    leaking = [e["message"] for e in entries if leaks(json.dumps(e, ensure_ascii=False))]
+    assert leaking == []
+    for path in files:
+        assert leaks(path.read_text(encoding="utf-8")) == [], path.name
+    for name in names:
+        assert leaks(made.read(name).decode("utf-8")) == [], name
+    assert leaks(out) == []
+    assert leaks(err) == []
+
+    # What is there instead: the album by number, the error by its reference, the
+    # request by its route, the worker's records, the service by name.
+    messages = [e["message"] for e in entries]
+    unit = next(e for e in entries if e["level"] == "warning" and "(leaky)" in e["message"])
+    assert "failed: " in unit["message"] and isinstance(unit["album"], int)
+    assert f"album {unit['album']}" in unit["message"] and unit["job"] == job
+    number = await client.get(f"/api/libraries/{library}/albums/by-number/{unit['album']}")
+    assert (await number.json()) == {"folder": FOLDER}
+    gone = await client.get(f"/api/libraries/{library}/albums/by-number/999999")
+    assert gone.status == 404 and (await gone.json()) == {"error": "gone"}
+    error = next(e for e in entries if e.get("ref") == answer["ref"])
+    assert error["level"] == "error" and "detail" in error
+    assert "gexis_curator/" in error["detail"]
+    wanted = {
+        "the request by its route": "GET /api/libraries/{id}/album · 200",
+        "the worker's record": "Worker read <name> by <name>",
+        "the worker's request": "LRCLIB answered 200",
+        "the job's start": f"Job {job} running: leaky",
+        "the key's saving": "Key saved for fanart",
+    }
+    missing = [what for what, text in wanted.items() if not any(text in m for m in messages)]
+    assert missing == [], messages
+    by_ref = await client.get("/api/diagnostics/log", params={"q": answer["ref"].lower()})
+    assert [e["ref"] for e in (await by_ref.json())["entries"]] == [answer["ref"]]
+
+    assert status["debug_until"] == on["debug_until"]
+    assert status["storage"][0]["what"] == "data" and status["storage"][0]["writable"]
+    assert status["database"]["schema"] > 0 and status["log"]["bytes"] > 0
+    assert any(s["name"] == "LRCLIB" and s["last"]["result"] == "ok" for s in status["services"])
+    in_zip = json.loads(made.read("status.json"))
+    assert "name" not in json.dumps(in_zip["storage"])
+
+
+async def test_the_log_reads_by_level_text_and_pages(client: Client) -> None:
+    async def read(**query: str) -> dict[str, Any]:
+        found: dict[str, Any] = await (
+            await client.get("/api/diagnostics/log", params=query)
+        ).json()
+        return found
+
+    # Debugging on: each request has an entry.
+    assert (await client.post("/api/diagnostics/debug", json={"on": True})).status == 200
+    for _ in range(3):
+        assert (await client.get("/api/libraries")).status == 200
+    every = (await read(limit="1000"))["entries"]
+    assert len(every) >= 5
+    assert [e["seq"] for e in every] == sorted((e["seq"] for e in every), reverse=True)
+    assert {e["level"] for e in (await read(level="warning"))["entries"]} <= {"warning", "error"}
+    first = await read(limit="2")
+    assert len(first["entries"]) == 2 and first["more"]
+    after = await read(limit="2", before=str(first["entries"][-1]["seq"]))
+    assert after["entries"][0]["seq"] < first["entries"][-1]["seq"]
+    started = (await read(q="STARTED"))["entries"]
+    assert started and all("started" in e["message"].casefold() for e in started)
+    assert (await client.get("/api/diagnostics/log", params={"level": "loud"})).status == 422
+
+
+async def test_debugging_switches_off_and_ends_by_itself(client: Client) -> None:
+    on = await (await client.post("/api/diagnostics/debug", json={"on": True})).json()
+    assert on["debug_until"]
+    off = await (await client.post("/api/diagnostics/debug", json={"on": False})).json()
+    assert off == {"debug_until": None}
+    found = client.app
+    from gexis_curator.diagnostics import DIAGNOSTICS_KEY
+    from gexis_curator.logs import DEBUG_KEY
+
+    found[DIAGNOSTICS_KEY].settings.put(DEBUG_KEY, "2020-01-01T00:00:00+00:00")
+    status = await (await client.get("/api/diagnostics/status")).json()
+    assert status["debug_until"] is None
+    said = (await (await client.get("/api/diagnostics/log", params={"q": "itself"})).json())[
+        "entries"
+    ]
+    assert said and said[0]["message"] == "Debugging switched itself off after 24 hours"
+
+
+async def test_an_unexpected_stop_is_noticed_at_the_next_start(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    config_dir = tmp_path / "config"
+    (config_dir / "logs").mkdir(parents=True)
+    (config_dir / "logs" / ".running").write_text("2026-12-18T09:00:00+00:00")
+    config = Config(8484, config_dir, tmp_path / "no-ui", folders=())
+    app = create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached)
+    client = await aiohttp_client(app)
+    password = "a fairly long test passphrase"
+    await client.post("/api/setup", json={"password": password, "again": password})
+    entries = (await (await client.get("/api/diagnostics/log")).json())["entries"]
+    assert any(
+        e["level"] == "warning" and e["message"].startswith("The service stopped unexpectedly")
+        for e in entries
+    )
