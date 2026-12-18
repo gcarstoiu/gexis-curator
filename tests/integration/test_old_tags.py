@@ -4,6 +4,7 @@ through the preview, and returned by Put back, with the real workers on generate
 
 import asyncio
 import hashlib
+import json
 import shutil
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -177,7 +178,7 @@ async def test_home_has_the_librarys_facts(client: Client) -> None:
     facts = await (await client.get("/api/libraries/1/facts")).json()
     assert (facts["albums"], facts["tracks"], facts["read"]) == (2, 3, 3)
     assert facts["formats"] == [{"format": "MP3", "n": 2}, {"format": "FLAC", "n": 1}]
-    assert (facts["lossless"], facts["lyrics"]["none"], facts["old"]) == (1, 3, 3)
+    assert (facts["lossless"], facts["lyrics"]["notlooked"], facts["old"]) == (1, 3, 3)
     assert facts["analysed"] == 0 and facts["median_bpm"] is None
     assert [b["band"] for b in facts["tempo"]] == [
         "Under 80",
@@ -188,3 +189,64 @@ async def test_home_has_the_librarys_facts(client: Client) -> None:
         "160 to 179",
         "180 and over",
     ]
+
+
+async def test_home_counts_every_key_moods_and_where_lyrics_stand(client: Client) -> None:
+    # rc.10 findings: keys in any notation under their key, Instrumental out of the moods,
+    # and tracks without lyrics told apart, from the files and the lyrics look-up.
+    conn = client.app[MATCH_KEY].libraries.conn
+    files = conn.execute(
+        "SELECT folder, name, extra FROM files WHERE library_id = 1 ORDER BY folder, name"
+    ).fetchall()
+    assert [f[0] for f in files] == ["Plain", "Tapes", "Tapes"]
+    given = [
+        # No voice, by the sound analysis.
+        {"key": "Am", "mood": ["Relaxed", "Instrumental"], "lyrics": ""},
+        {"key": "8A", "mood": ["Happy"], "lyrics": "synced"},
+        # Found by the look-up below, not in the file yet.
+        {"key": "Fmaj7", "mood": ["happy"], "lyrics": ""},
+    ]
+    for (folder, name, extra), more in zip(files, given, strict=True):
+        conn.execute(
+            "UPDATE files SET extra = ? WHERE library_id = 1 AND folder = ? AND name = ?",
+            (json.dumps({**json.loads(extra), **more}), folder, name),
+        )
+    conn.execute("UPDATE folders SET named = NULL")
+    conn.execute(
+        "INSERT INTO lyrics (library_id, folder, state, result, looked)"
+        " VALUES (1, 'Tapes', 'proposed', ?, '2026-12-18T10:00:00Z')",
+        (json.dumps({files[1][1]: {"state": "kept"}, files[2][1]: {"state": "synced"}}),),
+    )
+    facts = await (await client.get("/api/libraries/1/facts")).json()
+    assert facts["lyrics"] == {
+        "synced": 1,
+        "plain": 0,
+        "instrumental": 1,
+        "waiting": 1,
+        "notfound": 0,
+        "notlooked": 0,
+    }
+    assert facts["moods"] == [{"mood": "Happy", "n": 2}, {"mood": "Relaxed", "n": 1}]
+    grid = facts["keygrid"]
+    assert [c["name"] for c in grid] == [
+        "C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"
+    ]  # fmt: skip
+    assert (grid[9]["minor"], grid[9]["spelt"]["minor"], grid[9]["major"]) == (2, ["8A", "Am"], 0)
+    assert (facts["major"], facts["minor"], facts["keys_other"]) == (0, 2, 1)
+    # The Library's filters get each album's counts, not its files' names.
+    listed = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
+    albums = {a["folder"]: a for a in listed}
+    assert albums["Plain"]["words"] == {
+        "instrumental": 1,
+        "waiting": 0,
+        "notfound": 0,
+        "notlooked": 0,
+    }
+    assert albums["Tapes"]["words"] == {
+        "instrumental": 0,
+        "waiting": 1,
+        "notfound": 0,
+        "notlooked": 0,
+    }
+    assert albums["Tapes"]["looked"] == {"state": "proposed", "instrumental": 0}
+    assert "unlyriced" not in albums["Tapes"] and "voiceless" not in albums["Plain"]

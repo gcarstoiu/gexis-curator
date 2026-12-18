@@ -243,7 +243,11 @@ export const FIELDS = [
       ['plain', 'Plain', (a) => !!a.read && lyricsOn(a) === readable(a) && (a.lyrics?.plain ?? 0) > 0],
       ['synced', 'Synced', (a) => !!a.read && (a.lyrics?.synced ?? 0) === readable(a)],
       ['some', 'Some tracks', (a) => !!a.read && lyricsOn(a) > 0 && lyricsOn(a) < readable(a)],
-      ['instrumental', 'Instrumental', (a) => (a.looked?.instrumental ?? 0) > 0],
+      // Tracks without lyrics, by where they stand (rc.10 findings): no voice, by the lyrics
+      // look-up or the sound analysis; found but not written yet; looked up and not found.
+      ['instrumental', 'Instrumental', (a) => (a.words?.instrumental ?? a.looked?.instrumental ?? 0) > 0],
+      ['waiting', 'Found, not written yet', (a) => (a.words?.waiting ?? 0) > 0],
+      ['notfound', 'Not found', (a) => (a.words?.notfound ?? 0) > 0],
       ['notlooked', 'Not looked up yet', (a) => !a.looked],
     ]),
   },
