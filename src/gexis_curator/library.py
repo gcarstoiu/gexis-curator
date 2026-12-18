@@ -13,8 +13,10 @@ scans compare size and time with the index, so they read only what changed
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
+import logging
 import os
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -52,6 +54,12 @@ AUDIO = frozenset(
     }
 )
 IMAGES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif"})
+# Tags that name an album, its artists or its tracks: what the log blanks (decision 0061).
+_NAME_TAGS = frozenset(
+    {"title", "artist", "albumartist", "album", "artist_sort", "albumartist_sort", "composer"}
+)
+
+log = logging.getLogger(__name__)
 # A folder's cover file, by its name without extension, as players look for it.
 COVER_NAMES = ("cover", "folder", "front", "album", "albumart")
 MODES = ("inplace", "copy")
@@ -678,6 +686,36 @@ class Libraries:
         found = self.albums(library, only=folder)
         return found[0] if found else None
 
+    def number(self, library: int, folder: str) -> int | None:
+        """The album's number, as the log names it (decision 0061): its folder's row,
+        which a check keeps while the folder stays where it is."""
+        row = self.conn.execute(
+            "SELECT rowid FROM folders WHERE library_id = ? AND folder = ?", (library, folder)
+        ).fetchone()
+        return int(row[0]) if row else None
+
+    def by_number(self, library: int, number: int) -> str | None:
+        row = self.conn.execute(
+            "SELECT folder FROM folders WHERE library_id = ? AND rowid = ?", (library, number)
+        ).fetchone()
+        return str(row[0]) if row else None
+
+    def names(self, library: int, folder: str) -> list[str]:
+        """What an album is called anywhere, so the log can blank it: its folder and the
+        folder's parts, and its files' artists, album and titles."""
+        parts = [p for p in folder.split("/") if p]
+        found = [folder, *parts, *(q for p in parts for q in p.split(" - "))]
+        rows = self.conn.execute(
+            "SELECT name, tags FROM files WHERE library_id = ? AND folder = ?", (library, folder)
+        ).fetchall()
+        for name, tags in rows:
+            found.append(str(name))
+            with contextlib.suppress(ValueError, TypeError):
+                for key, value in json.loads(tags).items():
+                    if key in _NAME_TAGS and isinstance(value, str):
+                        found.append(value)
+        return found
+
     def keep_report(self, library: int, job: int, report: dict[str, Any]) -> None:
         """Keep the report, and the 20 before it for comparing."""
         self.conn.execute(
@@ -857,6 +895,7 @@ async def add_library(request: web.Request) -> web.Response:
         return web.json_response({"error": "players"}, status=422)
     library = service.libraries.add(folder, body["mode"], copy_to, players)
     added = service.libraries.get(library)
+    log.info("Library %d added: %s", library, body["mode"], extra={"library": library})
     return web.json_response({"library": service.shown(added) if added else None}, status=201)
 
 

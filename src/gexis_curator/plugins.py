@@ -13,6 +13,7 @@ comes with the phases whose kinds it has.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 from collections.abc import Callable
@@ -26,6 +27,8 @@ from . import profiles
 from .body import read_json
 from .keys import hide
 from .limits import Limiter
+
+log = logging.getLogger(__name__)
 
 # Contract version 1, frozen in Phase 10 (decision 0031); 0 was the draft.
 CONTRACTS = frozenset({1})
@@ -475,6 +478,7 @@ async def switch_plugin(request: web.Request) -> web.Response:
     if on and blocked:
         return web.json_response({"error": "blocked", "reason": blocked}, status=409)
     service.store.switch(plugin.id, on)
+    log.info("Plugin %s switched %s", plugin.id, "on" if on else "off")
     return web.json_response({"plugin": service.shown(plugin)})
 
 
@@ -492,6 +496,8 @@ async def set_setting(request: web.Request) -> web.Response:
     if value is not None and not _fits(setting.type, value, setting.options):
         return web.json_response({"error": "value"}, status=422)
     service.store.set(plugin.id, setting.key, value)
+    # Named, never its value: a plugin's settings hold addresses and tokens.
+    log.info("Plugin %s: setting %s changed", plugin.id, setting.key)
     return web.json_response({"plugin": service.shown(plugin)})
 
 

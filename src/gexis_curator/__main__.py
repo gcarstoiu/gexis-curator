@@ -9,21 +9,17 @@ import sys
 
 from aiohttp import web
 
-from . import __version__
+from . import __version__, logs
 from .app import create_app
 from .config import ConfigError, from_env
-from .keys import Redact
 
 log = logging.getLogger("gexis_curator")
 
 
 def main() -> int:
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
-    # No key reaches the log, whichever module writes the record (Phase 3, criterion 3).
-    for handler in logging.getLogger().handlers:
-        handler.addFilter(Redact())
+    # Clean lines from the first one (decision 0061); the service's own log takes over
+    # once the data folder is known, and keys never reach either (Phase 3, criterion 3).
+    logs.early()
     try:
         config = from_env(os.environ)
     except ConfigError as error:
@@ -55,8 +51,15 @@ def main() -> int:
         return 2
     log.info("gexis curator %s listening on port %d", __version__, config.port)
     # In the container the service answers on every address; the port mapping
-    # decides who reaches it.
-    web.run_app(create_app(config), host="0.0.0.0", port=config.port, print=None)  # noqa: S104
+    # decides who reaches it. aiohttp's own request log would carry what was asked
+    # for and who asked: the curator logs each request itself, by its route.
+    web.run_app(
+        create_app(config),
+        host="0.0.0.0",  # noqa: S104
+        port=config.port,
+        print=None,
+        access_log=None,
+    )
     return 0
 
 

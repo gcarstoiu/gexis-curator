@@ -1,0 +1,186 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The log's cleaning, entries, reading and keeping (decision 0061)."""
+
+import io
+import logging
+import sys
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from gexis_curator import logs
+from gexis_curator.keys import hide
+
+
+def cleaned(text: str, names: tuple[str, ...] = ()) -> str:
+    cleaner = logs.Cleaner()
+    cleaner.set_roots([("/mnt/user/Music", "<library 1>"), ("/config", "<data>")])
+    return cleaner.text(text, names)
+
+
+def test_folders_paths_and_addresses_are_blanked() -> None:
+    assert cleaned("[Errno 13] Permission denied: '/mnt/user/Music/A B/01.flac'") == (
+        "[Errno 13] Permission denied: '<library 1>/…'"
+    )
+    assert cleaned("read /config") == "read <data>"
+    # An unquoted path may hold spaces: it is blanked to the line's end.
+    assert cleaned("at /mnt/user/Music/A B/01.flac now\nnext") == "at <library 1>/…\nnext"
+    assert cleaned("no file /srv/other/x.mp3 here") == "no file <path> here"
+    assert cleaned("in ~/music/x") == "in <path>"
+    assert cleaned("sent to https://user:pw@gotify.lan:8080/message?token=abc") == (
+        "sent to https://gotify.lan:8080"
+    )
+    assert cleaned("from 192.168.1.20 and fe80::1c2:3d and 2001:db8:0:0:0:0:2:1") == (
+        "from <ip> and <ip> and <ip>"
+    )
+    assert cleaned("mail me@example.com") == "mail <email>"
+
+
+def test_quoted_text_and_keys_are_blanked_but_the_curators_words_stay() -> None:
+    hide("sekrit-key-1234")
+    assert (
+        cleaned("KeyError: 'Some Album' with \"Another\"") == "KeyError: '<text>' with \"<text>\""
+    )
+    assert cleaned("key sekrit-key-1234 refused") == "key [key] refused"
+    kept = "GET /api/libraries/{id}/album · 200 · 3 ms; MusicBrainz couldn't be reached at 12:30:05"
+    assert cleaned(kept) == kept
+    assert cleaned("version 0.1.0 of 1.2.3") == "version 0.1.0 of 1.2.3"
+
+
+def test_names_are_blanked_wherever_they_stand_but_never_inside_a_placeholder() -> None:
+    text = "Some Artist's album SOME ALBUM, at '/mnt/user/Music/x', in the library"
+    assert cleaned(text, ("Some Artist", "Some Album", "library", "x")) == (
+        "<name>'s album <name>, at '<library 1>/…', in the <name>"
+    )
+    assert logs.parts_of("Artist/2020 - Album") == [
+        "Artist/2020 - Album",
+        "Artist",
+        "2020 - Album",
+        "Artist",
+        "2020",
+        "Album",
+    ]
+
+
+def test_a_traceback_keeps_only_the_curators_own_frames() -> None:
+    text = (
+        "Traceback (most recent call last):\n"
+        '  File "/usr/lib/python3.14/site-packages/gexis_curator/jobs.py", line 12, in run\n'
+        "    await self.go()\n"
+        "    ^^^^^^^^^^^^^^^\n"
+        '  File "/usr/lib/python3.14/site-packages/beets/library.py", line 99, in read\n'
+        "    open(path)\n"
+        "FileNotFoundError: [Errno 2] No such file or directory: '/mnt/user/Music/A/01.flac'\n"
+    )
+    assert logs.reduce_traceback(text) == (
+        "Traceback:\n"
+        "  gexis_curator/jobs.py:12 run\n"
+        "FileNotFoundError: [Errno 2] No such file or directory: '/mnt/user/Music/A/01.flac'"
+    )
+
+
+def test_an_entry_carries_its_numbers_and_an_error_its_reference() -> None:
+    record = logging.LogRecord(
+        "gexis_curator.jobs", logging.ERROR, __file__, 1, "Job %d failed in %s", (3, "/x/y"), None
+    )
+    record.job, record.album, record.names = 3, 12, ["y"]
+    entry = logs.entry_of(record, logs.Cleaner(), 7)
+    assert entry["seq"] == 7 and entry["level"] == "error" and entry["area"] == "Jobs"
+    assert entry["message"] == "Job 3 failed in <path>"
+    assert (entry["job"], entry["album"]) == (3, 12) and "library" not in entry
+    assert entry["ref"].startswith("E-") and len(entry["ref"]) == 6
+    try:
+        raise ValueError("bad '/mnt/a'")
+    except ValueError:
+        failed = logging.LogRecord(
+            "aiohttp.web", logging.WARNING, __file__, 1, "x", (), sys.exc_info()
+        )
+    detail = logs.entry_of(failed, logs.Cleaner(), 8)
+    assert detail["area"] == "Web" and "ref" not in detail
+    assert detail["detail"].endswith("ValueError: bad '<text>'")
+    assert logs.area("beets.autotag") == "Matching" and logs.area("gexis_curator") == "Service"
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 12, 18, 9, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+@pytest.fixture
+def logger() -> Iterator[logging.Logger]:
+    found = logging.getLogger("gexis_curator.tests_logs")
+    found.propagate = False
+    found.setLevel(logging.DEBUG)
+    yield found
+    for handler in list(found.handlers):
+        found.removeHandler(handler)
+        handler.close()
+
+
+def test_entries_are_written_numbered_and_read_newest_first(
+    tmp_path: Path, logger: logging.Logger
+) -> None:
+    out = io.StringIO()
+    pipeline = logs.Pipeline(tmp_path, stream=lambda: out, clock=Clock())
+    logger.addHandler(pipeline)
+    logger.debug("one")
+    logger.info("two")
+    logger.warning("three")
+    logger.error("four")
+    assert [line.split(": ", 1)[1].split(" [")[0] for line in out.getvalue().splitlines()] == [
+        "one",
+        "two",
+        "three",
+        "four",
+    ]
+    files = pipeline.files()
+    assert [p.name for p in files] == ["curator-2026-12-18-01.jsonl"]
+    every, more = pipeline.entries()
+    assert [e["message"] for e in every] == ["four", "three", "two", "one"] and not more
+    assert [e["message"] for e in pipeline.entries(level="warning")[0]] == ["four", "three"]
+    page, more = pipeline.entries(limit=2)
+    assert [e["seq"] for e in page] == [4, 3] and more
+    assert [e["seq"] for e in pipeline.entries(before=3)[0]] == [2, 1]
+    ref = every[0]["ref"]
+    assert [e["message"] for e in pipeline.entries(text=ref.lower())[0]] == ["four"]
+    assert len(pipeline.entries(text="SERVICE")[0]) == 4  # the area
+    logger.removeHandler(pipeline)
+    pipeline.close()
+
+    # A new start goes on from the last number, and reads the old entries from the files.
+    again = logs.Pipeline(tmp_path, stream=lambda: out, clock=Clock())
+    assert again.seq == 4 and again.before is not None
+    logger.addHandler(again)
+    logger.info("five")
+    assert [e["seq"] for e in again.entries()[0]] == [5, 4, 3, 2, 1]
+    assert again.size()[1] == every[-1]["time"]
+
+
+def test_14_days_at_most_50_mb_in_parts(
+    tmp_path: Path, logger: logging.Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = Clock()
+    old = (clock.now - timedelta(days=15)).date().isoformat()
+    kept = (clock.now - timedelta(days=13)).date().isoformat()
+    (tmp_path / f"curator-{old}-01.jsonl").write_text('{"seq": 1}\n')
+    (tmp_path / f"curator-{kept}-01.jsonl").write_text('{"seq": 2}\n')
+    (tmp_path / "notes.txt").write_text("not the log's")
+    monkeypatch.setattr(logs, "PART_BYTES", 1000)
+    monkeypatch.setattr(logs, "KEEP_BYTES", 5000)
+    pipeline = logs.Pipeline(tmp_path, stream=io.StringIO, clock=clock)
+    names = [p.name for p in pipeline.files()]
+    assert names == [f"curator-{kept}-01.jsonl"] and (tmp_path / "notes.txt").exists()
+    logger.addHandler(pipeline)
+    for i in range(200):
+        logger.info("entry %d with some words to fill the parts", i)
+    files = pipeline.files()
+    assert len(files) > 1 and all(p.name.startswith("curator-2026-12-18-") for p in files)
+    assert sum(p.stat().st_size for p in files) <= 5000 + 1000
+    assert (
+        pipeline.entries(limit=1)[0][0]["message"] == "entry 199 with some words to fill the parts"
+    )

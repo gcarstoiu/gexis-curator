@@ -5,8 +5,13 @@ Plugins' settings have their own table (plugins.py); a library's are on its row.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from typing import Any
+
+log = logging.getLogger(__name__)
+# Settings whose change has an entry of its own (decision 0061).
+QUIET = frozenset({"diagnostics.debug_until"})
 
 
 class Settings:
@@ -23,3 +28,9 @@ class Settings:
             " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
             (key, json.dumps(value)),
         )
+        if key not in QUIET:
+            # Named, never its value: a value can hold a folder, an address or a name.
+            log.info("Setting changed: %s", key)
+
+    def names(self) -> list[str]:
+        return [str(k) for (k,) in self.conn.execute("SELECT key FROM settings ORDER BY key")]

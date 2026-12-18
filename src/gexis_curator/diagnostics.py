@@ -1,0 +1,625 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Settings → Diagnostics (decision 0061): the curator's status, its log, and a zip of both.
+
+The log is logs.py's. Here: debugging switched on for 24 hours and off again, the entries
+the service writes when it starts and stops (and notices it stopped unexpectedly), the
+request log (each request's kind, result and time, never its address or who sent it), a
+reference for every request that fails unexpectedly, and the API the screens read.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import io
+import json
+import logging
+import os
+import platform
+import shutil
+import time
+import zipfile
+from collections import Counter
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from importlib import metadata
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+
+from . import __version__, logs, sound, watch
+from .body import read_json
+from .config import Config
+from .jobs import SCHEDULER_KEY, Jobs, Scheduler
+from .keys import KEYS_KEY
+from .library import SERVICE_KEY, Libraries
+from .limits import Limiter, named, result_of
+from .plugins import PLUGINS_KEY
+from .settings import Settings
+
+log = logging.getLogger(__name__)
+web_log = logging.getLogger("gexis_curator.web")
+
+# Settings whose values the zip may hold: numbers, switches and the curator's own words.
+# Any other is said to be set or not: a value can hold a folder, an address or a name.
+SAFE_SETTINGS = frozenset(
+    {
+        "match.threshold",
+        "match.sure",
+        "lyrics.on",
+        "sound",
+        "sources.order",
+        "artists.release_types",
+        "access.ask_at_home",
+        logs.DEBUG_KEY,
+    }
+)
+# A job's parameters that the zip may hold.
+SAFE_PARAMS = ("threshold", "apply", "after", "group", "albums", "action", "rename")
+# Kinds of job whose units are albums, named by number in the log.
+ALBUM_KINDS = frozenset({"scan", "match", "pick", "apply", "undo", "edit", "sound", "lyrics"})
+JOBS_IN_ZIP = 200
+
+README = """gexis curator: diagnostics
+===========================
+
+Made by Settings → Diagnostics → Download diagnostics. It holds:
+
+  logs/            the curator's log, each day's entries as JSON lines (14 days at most)
+  about.json       the curator's version, and Python's, beets', Essentia's and aiohttp's
+  settings.json    the settings; keys and anything that could hold a folder, an address
+                   or a name are said to be set or not, without their values
+  libraries.json   each library by number: what it does, its players, its counts
+  jobs.json        the last 200 jobs: kind, state, counts and why units failed
+  plugins.json     each plugin: version, and whether it is on
+  status.json      the curator's status as Diagnostics shows it, without names
+
+What it doesn't hold: music, album, artist or track names, tags, folders and file names,
+keys, tokens or passwords, IP or email addresses, or what outside services answered.
+Albums and artists are named by their number in this curator ("album 12"), which only
+this curator can turn back into a name. Before an entry is written, anything that looks
+like a path, a web address past its host, an IP or email address, or quoted text in an
+error is blanked.
+"""
+
+
+@dataclass
+class Diagnostics:
+    pipeline: logs.Pipeline
+    settings: Settings
+    config: Config
+    jobs: Jobs
+    limiter: Limiter
+    libraries: Libraries
+    started: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    def until(self) -> datetime | None:
+        """Until when debugging is on, if it is: it ends by itself after 24 hours."""
+        raw = self.settings.get(logs.DEBUG_KEY)
+        until = None
+        if isinstance(raw, str):
+            with contextlib.suppress(ValueError):
+                until = datetime.fromisoformat(raw)
+        if until is not None and until <= datetime.now(UTC):
+            self.settings.put(logs.DEBUG_KEY, None)
+            logs.debugging_level(False)
+            log.info("Debugging switched itself off after %d hours", logs.DEBUG_HOURS)
+            return None
+        logs.debugging_level(until is not None)
+        return until
+
+    def debug(self, on: bool) -> datetime | None:
+        if not on:
+            self.settings.put(logs.DEBUG_KEY, None)
+            logs.debugging_level(False)
+            log.info("Debugging switched off")
+            return None
+        until = (datetime.now(UTC) + timedelta(hours=logs.DEBUG_HOURS)).replace(microsecond=0)
+        self.settings.put(logs.DEBUG_KEY, until.isoformat())
+        logs.debugging_level(True)
+        log.info("Debugging switched on until %s", until.isoformat())
+        return until
+
+    def roots(self) -> None:
+        """The folders the log names by what they are: each library's, and the data's."""
+        found: list[tuple[str, str]] = [
+            (str(self.config.config_dir), "<data>"),
+            (str(self.config.plugin_folder), "<plugins>"),
+        ]
+        for library in self.libraries.all(counts=False):
+            found.append((str(library["folder"]), f"<library {library['id']}>"))
+            if library.get("copy_to"):
+                found.append((str(library["copy_to"]), f"<library {library['id']} copies>"))
+        self.pipeline.cleaner.set_roots(found)
+
+
+DIAGNOSTICS_KEY = web.AppKey("diagnostics", Diagnostics)
+
+
+# ── Starting and stopping ──────────────────────────────────────────────────────
+
+
+def lifecycle() -> Callable[[web.Application], AsyncIterator[None]]:
+    """The pipeline takes every record from the start to the stop of the service."""
+
+    async def run(app: web.Application) -> AsyncIterator[None]:
+        found = app[DIAGNOSTICS_KEY]
+        pipeline = found.pipeline
+        pipeline.attach()
+        found.roots()
+        found.started = datetime.now(UTC)
+        marker = pipeline.folder / ".running"
+        if marker.exists():
+            log.warning(
+                "The service stopped unexpectedly; its last entry before this start was at %s",
+                pipeline.before or "an unknown time",
+            )
+        with contextlib.suppress(OSError):
+            marker.write_text(found.started.isoformat(), encoding="utf-8")
+        found.until()
+        log.info("gexis curator %s started", __version__)
+        task = asyncio.create_task(_every_minute(found))
+        try:
+            yield
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+            log.info("gexis curator %s stopped", __version__)
+            with contextlib.suppress(OSError):
+                marker.unlink()
+            pipeline.detach()
+
+    return run
+
+
+async def _every_minute(found: Diagnostics) -> None:
+    while True:
+        await asyncio.sleep(60)
+        try:
+            found.roots()
+            found.until()
+            await asyncio.to_thread(found.pipeline.prune)
+        except Exception:
+            log.exception("Looking after the log failed")
+
+
+# ── Requests ───────────────────────────────────────────────────────────────────
+
+
+def _route(request: web.Request) -> str:
+    """The route a request took, with its placeholders, never what filled them."""
+    with contextlib.suppress(AttributeError):
+        resource = request.match_info.route.resource
+        if resource is not None:
+            return str(resource.canonical)
+    return "?"
+
+
+def _asked(request: web.Request) -> list[str]:
+    """What a request's address held: blanked in its entries, whatever the code wrote."""
+    found: list[str] = []
+    for value in request.query.values():
+        found += logs.parts_of(value)
+    return found
+
+
+Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
+
+
+@web.middleware
+async def requests_logged(request: web.Request, handler: Handler) -> web.StreamResponse:
+    """Each request's kind, result and time: Debug, or a Warning when it failed or was slow."""
+    began = time.monotonic()
+    status = 500
+    try:
+        response = await handler(request)
+        status = response.status
+        return response
+    except web.HTTPException as error:
+        status = error.status
+        raise
+    except asyncio.CancelledError:
+        status = 499  # the browser stopped waiting
+        raise
+    finally:
+        took = time.monotonic() - began
+        route = _route(request)
+        failed = status >= 500 and status != 499
+        level = logging.WARNING if failed or took > logs.SLOW else logging.DEBUG
+        if web_log.isEnabledFor(level):
+            web_log.log(
+                level, "%s %s · %d · %d ms", request.method, route, status, round(took * 1000)
+            )
+        if request.method == "POST" and status < 400 and route.startswith("/api/libraries"):
+            # A library added or changed: the log names its folder by what it is.
+            with contextlib.suppress(Exception):
+                request.app[DIAGNOSTICS_KEY].roots()
+
+
+@web.middleware
+async def errors_explained(request: web.Request, handler: Handler) -> web.StreamResponse:
+    """A request that fails unexpectedly gets a reference, in its answer and its entry."""
+    try:
+        return await handler(request)
+    except web.HTTPException, asyncio.CancelledError:
+        raise
+    except Exception:
+        ref = logs.new_ref()
+        log.exception(
+            "%s %s failed",
+            request.method,
+            _route(request),
+            extra={"ref": ref, "names": _asked(request)},
+        )
+        return web.json_response(
+            {
+                "error": "internal",
+                "ref": ref,
+                "message": f"Something went wrong in the curator. Reference {ref}: "
+                "Settings → Diagnostics shows it in the log.",
+            },
+            status=500,
+        )
+
+
+# ── Jobs' units, by number ─────────────────────────────────────────────────────
+
+
+def about_units(
+    app: web.Application,
+) -> Callable[[dict[str, Any], str], tuple[str, dict[str, int], list[str]]]:
+    """How the log names a unit: an album or artist by number, with the names to blank."""
+    from .artists import ARTISTS_KEY
+
+    def about(job: dict[str, Any], subject: str) -> tuple[str, dict[str, int], list[str]]:
+        head = str(job.get("library", "")).split(":")[0]
+        kind = job.get("kind")
+        # Whatever it is, its subject and the subject's parts are blanked.
+        names = logs.parts_of(subject)
+        if not head.isdigit():
+            return ("a unit", {}, names)
+        library = int(head)
+        if kind in ("artists", "artist-files"):
+            names.append(str((job.get("params", {}).get("names") or {}).get(subject, "")))
+            kept = {}
+            with contextlib.suppress(Exception):
+                kept = app[ARTISTS_KEY].artists.all(library).get(subject) or {}
+            number = kept.get("id") if isinstance(kept, dict) else None
+            if isinstance(number, int):
+                return (f"artist {number}", {"artist": number}, names)
+            return ("an artist", {}, names)
+        if kind == "report":
+            return ("its report", {}, names)
+        # Any other unit whose subject is an album of the library: by its number.
+        libraries = app[SERVICE_KEY].libraries
+        number = libraries.number(library, subject)
+        if number is not None:
+            return (f"album {number}", {"album": number}, names + libraries.names(library, subject))
+        return ("an album" if kind in ALBUM_KINDS else "a unit", {}, names)
+
+    return about
+
+
+# ── The status ─────────────────────────────────────────────────────────────────
+
+
+def _iso(seconds: float | None) -> str | None:
+    if seconds is None:
+        return None
+    return datetime.fromtimestamp(seconds, UTC).isoformat(timespec="seconds")
+
+
+def _storage(folder: str) -> dict[str, Any]:
+    try:
+        usage = shutil.disk_usage(folder)
+        free, total = usage.free, usage.total
+    except OSError:
+        free, total = None, None
+    return {"free": free, "total": total, "writable": os.access(folder, os.W_OK)}
+
+
+def _database(config: Config, conn_version: int) -> dict[str, Any]:
+    base = config.config_dir / "curator.db"
+    size = 0
+    for suffix in ("", "-wal", "-shm"):
+        with contextlib.suppress(OSError):
+            size += (base.parent / (base.name + suffix)).stat().st_size
+    return {"bytes": size, "schema": conn_version}
+
+
+async def status_of(app: web.Application, named_too: bool = True) -> dict[str, Any]:
+    """How the curator is doing; named_too adds the libraries' names, which only the
+    screens get, never the zip."""
+    found = app[DIAGNOSTICS_KEY]
+    until = found.until()
+    now = datetime.now(UTC)
+    libraries = found.libraries.all(counts=False)
+    names = {library["id"]: library["name"] for library in libraries}
+
+    def with_name(entry: dict[str, Any], library: int | None) -> dict[str, Any]:
+        if named_too and library in names:
+            entry["name"] = names[library]
+        return entry
+
+    scheduler: Scheduler | None = app.get(SCHEDULER_KEY)
+    workers = [
+        {"queue": key, "alive": worker.process.is_alive()}
+        for key, worker in list((scheduler.workers if scheduler else {}).items())
+    ]
+    queues: dict[str, dict[str, Any]] = {}
+    for queue, state, count in found.jobs.live():
+        head = queue.split(":")[0]
+        number = int(head) if head.isdigit() else None
+        entry = queues.setdefault(
+            str(number) if number is not None else queue,
+            with_name({"library": number, "running": 0, "waiting": 0, "paused": 0}, number),
+        )
+        entry[{"running": "running", "queued": "waiting", "paused": "paused"}[state]] += count
+    services: dict[str, dict[str, Any]] = {}
+    for host, lane in list(found.limiter.lanes.items()):
+        name = named(host)
+        entry = services.setdefault(name, {"name": name, "last": None, "every": lane.interval})
+        entry["every"] = max(entry["every"], lane.interval)
+        if lane.last_at is not None and (
+            entry["last"] is None or lane.last_at > entry["last"]["_at"]
+        ):
+            status = lane.last_status or 0
+            entry["last"] = {
+                "_at": lane.last_at,
+                "at": _iso(lane.last_at),
+                "result": result_of(status),
+                "status": status,
+            }
+    for entry in services.values():
+        if entry["last"] is not None:
+            entry["last"].pop("_at", None)
+    folders = [("data", None, str(found.config.config_dir))] + [
+        ("library", library["id"], str(library["folder"])) for library in libraries
+    ]
+    measured = await asyncio.to_thread(lambda: [_storage(folder) for _, _, folder in folders])
+    storage = [
+        with_name(
+            {"what": what, **({"library": number} if number is not None else {}), **usage}, number
+        )
+        for (what, number, _), usage in zip(folders, measured, strict=True)
+    ]
+    version = int(found.jobs.conn.execute("PRAGMA user_version").fetchone()[0])
+    watching = app[watch.WATCH_KEY]
+    clock = time.monotonic()
+    watched = []
+    for library in libraries:
+        if not library.get("watched_for"):
+            continue
+        looked = watching.looked.get(library["id"])
+        due = watching.due.get(library["id"])
+        watched.append(
+            with_name(
+                {
+                    "library": library["id"],
+                    "for": library["watched_for"],
+                    "last_look": _iso(looked[0]) if looked else None,
+                    "found": looked[1] if looked else None,
+                    "next": _iso(time.time() + max(0.0, due - clock)) if due is not None else None,
+                },
+                library["id"],
+            )
+        )
+    size, oldest = await asyncio.to_thread(found.pipeline.size)
+    return {
+        "version": __version__,
+        "started": found.started.isoformat(timespec="seconds"),
+        "uptime": round((now - found.started).total_seconds()),
+        "debug_until": until.isoformat() if until else None,
+        "workers": workers,
+        "queues": list(queues.values()),
+        "services": sorted(services.values(), key=lambda s: s["name"].casefold()),
+        "storage": storage,
+        "database": await asyncio.to_thread(_database, found.config, version),
+        "models": app[sound.SOUND_KEY].models_state(),
+        "watched": watched,
+        "log": {"bytes": size, "oldest": oldest},
+    }
+
+
+# ── The zip ────────────────────────────────────────────────────────────────────
+
+
+def _version(package: str) -> str | None:
+    try:
+        return metadata.version(package)
+    except metadata.PackageNotFoundError:
+        return None
+
+
+def _set_only(value: Any) -> dict[str, Any]:
+    shown: dict[str, Any] = {"set": value not in (None, "", [], {})}
+    if isinstance(value, list | dict):
+        shown["items"] = len(value)
+    return shown
+
+
+def _contents(app: web.Application, status: dict[str, Any]) -> dict[str, str]:
+    """The zip's files but the log's, each as text; read in the service's own thread."""
+    found = app[DIAGNOSTICS_KEY]
+    cleaner = found.pipeline.cleaner
+    settings = {
+        key: (
+            found.settings.get(key) if key in SAFE_SETTINGS else _set_only(found.settings.get(key))
+        )
+        for key in found.settings.names()
+    }
+    plugins = app[PLUGINS_KEY]
+    discovered, refused = plugins.scan()
+    settings_of_plugins = {
+        p.id: {key: "set" for key in plugins.store.values(p.id)}
+        for p in discovered
+        if plugins.store.values(p.id)
+    }
+    keys = app[KEYS_KEY]
+    libraries = found.libraries.all(counts=True)
+    folders = {str(library["folder"]): library["id"] for library in libraries}
+    shown_libraries = []
+    for library in libraries:
+        copy_to = library.get("copy_to")
+        shown_libraries.append(
+            {
+                "library": library["id"],
+                "mode": library["mode"],
+                "players": library["players"],
+                "favour": library["favour"],
+                "id3": library["id3"],
+                "names": "custom" if library["template"] else "default",
+                "copies": (
+                    f"library {folders[str(copy_to)]}" if str(copy_to) in folders else "a folder"
+                )
+                if copy_to
+                else None,
+                "watched_for": library["watched_for"],
+                "every": library["every"],
+                "counts": library.get("counts"),
+            }
+        )
+    jobs = []
+    for job in found.jobs.latest(JOBS_IN_ZIP):
+        why: Counter[str] = Counter()
+        names_of_job = [str(n) for n in (job["params"].get("names") or {}).values()]
+        for subject, error in found.jobs.failures(job["id"]):
+            why[cleaner.text(error, [*logs.parts_of(subject), *names_of_job])] += 1
+        jobs.append(
+            {
+                "job": job["id"],
+                "queue": job["library"],
+                "kind": job["kind"],
+                "state": job["state"],
+                "created": job["created"],
+                "started": job["started"],
+                "finished": job["finished"],
+                "units": job["units"],
+                "outcomes": job["outcomes"],
+                "params": {k: job["params"][k] for k in SAFE_PARAMS if k in job["params"]},
+                "failures": [{"reason": r, "count": n} for r, n in why.most_common(20)],
+            }
+        )
+    about = {
+        "curator": __version__,
+        "python": platform.python_version(),
+        "beets": _version("beets"),
+        "essentia": _version("essentia") or _version("essentia-tensorflow"),
+        "aiohttp": _version("aiohttp"),
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "timezone": str(datetime.now().astimezone().tzinfo),
+        "uptime": status["uptime"],
+        "made": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+
+    def dumped(value: Any) -> str:
+        return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
+
+    return {
+        "README.txt": README,
+        "about.json": dumped(about),
+        "settings.json": dumped(
+            {
+                "settings": settings,
+                "keys": {service: "set" for service in keys.keys.services()},
+                "acoustid_application_key": "built in" if keys.app_key else "none",
+                "plugins": settings_of_plugins,
+            }
+        ),
+        "libraries.json": dumped(shown_libraries),
+        "jobs.json": dumped(jobs),
+        "plugins.json": dumped(
+            {
+                "plugins": [
+                    {
+                        "id": p.id,
+                        "version": p.version,
+                        "builtin": p.builtin,
+                        "on": plugins.on(p),
+                        "form": p.form,
+                        "kinds": list(p.kinds),
+                    }
+                    for p in discovered
+                ],
+                "refused": len(refused),
+            }
+        ),
+        "status.json": dumped(status),
+    }
+
+
+def _zipped(contents: dict[str, str], files: list[Path]) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as made:
+        for name, text in contents.items():
+            made.writestr(name, text)
+        for path in files:
+            with contextlib.suppress(OSError):
+                made.write(path, f"logs/{path.name}")
+    return out.getvalue()
+
+
+# ── The API ────────────────────────────────────────────────────────────────────
+
+
+async def show_log(request: web.Request) -> web.Response:
+    found = request.app[DIAGNOSTICS_KEY]
+    found.until()
+    level = request.query.get("level", "debug")
+    if level not in logs.LEVELS:
+        return web.json_response({"error": "level"}, status=422)
+    before_text = request.query.get("before", "")
+    limit_text = request.query.get("limit", "")
+    before = int(before_text) if before_text.isdigit() else None
+    limit = max(1, min(1000, int(limit_text))) if limit_text.isdigit() else 200
+    text = request.query.get("q", "")[:200]
+    entries, more = await asyncio.to_thread(found.pipeline.entries, level, text, before, limit)
+    return web.json_response({"entries": entries, "more": more})
+
+
+async def show_status(request: web.Request) -> web.Response:
+    return web.json_response(await status_of(request.app))
+
+
+async def set_debug(request: web.Request) -> web.Response:
+    body = await read_json(request, {"on": bool})
+    until = request.app[DIAGNOSTICS_KEY].debug(body["on"])
+    return web.json_response({"debug_until": until.isoformat() if until else None})
+
+
+async def download(request: web.Request) -> web.Response:
+    found = request.app[DIAGNOSTICS_KEY]
+    status = await status_of(request.app, named_too=False)
+    contents = _contents(request.app, status)
+    body = await asyncio.to_thread(_zipped, contents, found.pipeline.files())
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    log.info("Diagnostics downloaded")
+    return web.Response(
+        body=body,
+        content_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="gexis-curator-diagnostics-{stamp}.zip"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+async def album_by_number(request: web.Request) -> web.Response:
+    """The album a log entry is about, for its Open the album."""
+    libraries = request.app[DIAGNOSTICS_KEY].libraries
+    folder = libraries.by_number(int(request.match_info["id"]), int(request.match_info["n"]))
+    if folder is None:
+        return web.json_response({"error": "gone"}, status=404)
+    return web.json_response({"folder": folder})
+
+
+def add_routes(app: web.Application) -> None:
+    app.router.add_get("/api/diagnostics/log", show_log)
+    app.router.add_get("/api/diagnostics/status", show_status)
+    app.router.add_post("/api/diagnostics/debug", set_debug)
+    app.router.add_get("/api/diagnostics/zip", download)
+    app.router.add_get(r"/api/libraries/{id:\d+}/albums/by-number/{n:\d+}", album_by_number)

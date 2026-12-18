@@ -50,6 +50,9 @@ class WatchService:
     # Each album folder's listing as last seen, and since when it has looked that way.
     seen: dict[tuple[int, str], tuple[str, float]] = field(default_factory=dict)
     wake: asyncio.Event = field(default_factory=asyncio.Event)
+    # Each watched library's last look, for the diagnostics (decision 0061): when (seconds
+    # since the epoch), and how many album folders were there.
+    looked: dict[int, tuple[float, int]] = field(default_factory=dict)
 
     def shown(self, library: dict[str, Any]) -> dict[str, Any]:
         """A library's watched folder as the screens get it."""
@@ -176,11 +179,21 @@ async def _round(app: web.Application) -> None:
             continue
         found = await asyncio.to_thread(walk, Path(library["folder"]))
         job, changing = look(service, library, found)
+        service.looked[library["id"]] = (time.time(), len(found))
         every = 60.0 * int(library["every"] or DEFAULT_EVERY)
         # An album still arriving is looked at again once it may have settled.
         service.due[library["id"]] = now + (min(every, SETTLE + 1) if changing else every)
-        if job is not None and SCHEDULER_KEY in app:
-            app[SCHEDULER_KEY].poke()
+        if job is not None:
+            queued = service.jobs.get(job) or {}
+            log.info(
+                "Watched folder of library %d: %s queued for %d albums",
+                library["id"],
+                queued.get("kind", "a job"),
+                (queued.get("units") or {}).get("total", 0),
+                extra={"library": library["id"], "job": job},
+            )
+            if SCHEDULER_KEY in app:
+                app[SCHEDULER_KEY].poke()
 
 
 def poller() -> Callable[[web.Application], AsyncIterator[None]]:
@@ -253,6 +266,12 @@ async def set_watch(request: web.Request) -> web.Response:
         service.libraries.watch(linked["id"], library["id"], every)
         service.due.pop(linked["id"], None)
         service.wake.set()
+        log.info(
+            "Library %d's watched folder: looked at every %d minutes",
+            library["id"],
+            every,
+            extra={"library": library["id"]},
+        )
         return web.json_response(service.shown(library))
     if linked is not None:
         # Another folder, or none: the old one's albums and what was found for them go,
@@ -270,10 +289,21 @@ async def set_watch(request: web.Request) -> web.Response:
             )
         service.libraries.remove(linked["id"])
         service.due.pop(linked["id"], None)
+        service.looked.pop(linked["id"], None)
+        log.info(
+            "Library %d's watched folder stopped", library["id"], extra={"library": library["id"]}
+        )
     if folder is not None:
         made = service.libraries.add(folder, "move", Path(library["folder"]), library["players"])
         service.libraries.watch(made, library["id"], every)
         service.wake.set()
+        log.info(
+            "Library %d's watched folder set: library %d, looked at every %d minutes",
+            library["id"],
+            made,
+            every,
+            extra={"library": library["id"]},
+        )
     return web.json_response(service.shown(library))
 
 

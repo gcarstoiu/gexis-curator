@@ -28,6 +28,8 @@ _KEY_SHAPE = re.compile(r"[!-~]{1,128}")
 
 _hidden: set[str] = set()
 
+log = logging.getLogger(__name__)
+
 
 def hide(value: str) -> None:
     """Never let this value reach a log."""
@@ -78,9 +80,15 @@ class Keys:
             "INSERT OR REPLACE INTO keys (service, value, added) VALUES (?, ?, ?)",
             (service, value, datetime.now(UTC).isoformat(timespec="seconds")),
         )
+        log.info("Key saved for %s", service)
 
     def remove(self, service: str) -> None:
         self.conn.execute("DELETE FROM keys WHERE service = ?", (service,))
+        log.info("Key removed for %s", service)
+
+    def services(self) -> list[str]:
+        """The services with a key, never the keys: for the diagnostics' zip."""
+        return [str(s) for (s,) in self.conn.execute("SELECT service FROM keys ORDER BY service")]
 
     def shown(self, service: str) -> dict[str, object]:
         """What the screens may see of a key: whether there is one, and its end."""
