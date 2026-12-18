@@ -878,8 +878,9 @@ async def start_scan(request: web.Request) -> web.Response:
     folders = service.libraries.plan(library["id"], found)
     params = {"library": library["id"], "root": library["folder"]}
     job = service.jobs.add(str(library["id"]), "scan", folders, params)
-    # The report follows in the same library's turn, so it reads the index just made.
-    service.jobs.add(str(library["id"]), "report", ["report"], params)
+    # The report follows in the same library's turn, so it reads the index just made; Jobs
+    # shows it in the check's group (rc.11 findings).
+    service.jobs.add(str(library["id"]), "report", ["report"], {**params, "group": job})
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
     return web.json_response({"job": service.jobs.get(job)}, status=202)

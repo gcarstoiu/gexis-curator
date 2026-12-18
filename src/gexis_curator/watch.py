@@ -88,10 +88,12 @@ class WatchService:
 WATCH_KEY = web.AppKey("watch", WatchService)
 
 
-def queue_match(service: WatchService, library: dict[str, Any]) -> int | None:
+def queue_match(
+    service: WatchService, library: dict[str, Any], group: int | None = None
+) -> int | None:
     """Match the watched folder's new and changed albums, as Match new music does; albums
     that failed or were skipped wait for the user, rather than being asked again on every
-    look."""
+    look. group: the check it follows, which Jobs shows it with (rc.11 findings)."""
     matches = service.matches
     if not any(p.id == "musicbrainz" and matches.plugins.on(p) for p in matches.plugins.scan()[0]):
         return None
@@ -111,6 +113,7 @@ def queue_match(service: WatchService, library: dict[str, Any]) -> int | None:
             "root": library["folder"],
             "threshold": matches.threshold(),
             "apply": matches.applies(),
+            **({"group": group} if group is not None else {}),
         },
     )
 
@@ -156,7 +159,7 @@ def finished(service: WatchService) -> Callable[[Scheduler, dict[str, Any]], Non
         library = service.libraries.get(int(job["params"]["library"]))
         if library is None or not library.get("watched_for"):
             return
-        if queue_match(service, library) is not None:
+        if queue_match(service, library, group=int(job["id"])) is not None:
             scheduler.poke()
 
     return done

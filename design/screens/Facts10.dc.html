@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home facts · options (rc.10 findings)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* Home's facts, George's rc.10 findings (18 December 2026): moods as a pie or something like it, keys from low to high, lyrics with instrumental tracks apart, the logo instead of the word gexis. Mock data only. */
+.fx-brand { display: flex; align-items: center; gap: 10px; }
+.fx-brand img { width: 28px; height: 28px; border-radius: 7px; flex: none; }
+.fx-old { font-family: var(--logo-face); font-weight: var(--word-weight); font-size: 21px; letter-spacing: var(--track-tight); color: var(--ink); }
+.fx-old span { color: var(--ink-quiet); font-weight: 500; }
+.fx-section { display: flex; flex-direction: column; gap: 12px; }
+.fx-section > p { margin: 0; font-size: 15px; color: var(--ink-muted); max-width: 70ch; }
+.fx-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.fx-grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fx-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); min-width: 0; }
+.fx-card h3 { margin: 0; font-size: 16px; color: var(--ink); }
+.fx-opt { font: 600 12px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent-lms); }
+.fx-note { margin: -6px 0 0; font-size: 13px; color: var(--ink-quiet); }
+.fx-why { margin: 0; font-size: 13px; color: var(--ink-muted); border-top: 1px dashed var(--line-strong); padding-top: 10px; }
+.fx-split { display: flex; gap: 14px; flex-wrap: wrap; font-size: 14px; color: var(--ink-muted); }
+.fx-split b { font-family: var(--font-mono); color: var(--ink); }
+.fx-brandrow { display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 10px 16px; align-items: center; }
+.fx-brandrow .gx-label { margin: 0; }
+
+/* A · donut */
+.fx-donutwrap { display: flex; gap: 16px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.fx-donut { position: relative; width: 150px; height: 150px; flex: none; border-radius: 50%; -webkit-mask: radial-gradient(circle, transparent 57%, #000 58%); mask: radial-gradient(circle, transparent 57%, #000 58%); }
+.fx-donutbox { position: relative; width: 150px; height: 150px; flex: none; }
+.fx-donutmid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; }
+.fx-donutmid b { font: 700 20px var(--font-mono); color: var(--ink); }
+.fx-donutmid span { font-size: 12px; color: var(--ink-quiet); max-width: 80px; }
+.fx-legend { display: flex; flex-direction: column; gap: 2px; flex: 1 1 140px; min-width: 0; }
+.fx-legrow { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 28px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-body); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.fx-legrow:hover { background: var(--fill-raised); }
+.fx-legrow i { width: 12px; height: 12px; border-radius: 3px; }
+.fx-legrow b { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+
+/* B · radar */
+.fx-radar { position: relative; width: 280px; height: 280px; max-width: 100%; margin: 0 auto; }
+.fx-radar img { position: absolute; left: 50%; top: 50%; width: 160px; height: 160px; transform: translate(-50%, -50%); }
+.fx-radlab { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 2px 4px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-body); font: inherit; font-size: 12px; line-height: 1.15; cursor: pointer; white-space: nowrap; }
+.fx-radlab:hover { background: var(--fill-raised); }
+.fx-radlab b { font: 600 11px var(--font-mono); color: var(--ink-quiet); }
+
+/* C · bubbles */
+.fx-bubbles { display: flex; flex-wrap: wrap; gap: 10px 8px; align-items: flex-end; justify-content: center; }
+.fx-bub { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: var(--ink-body); font: inherit; cursor: pointer; }
+.fx-bub i { display: flex; align-items: center; justify-content: center; border-radius: 50%; background: rgba(0, 168, 136, 0.30); box-shadow: inset 0 0 0 2px rgba(0, 168, 136, 0.85); font: 700 12px var(--font-mono); font-style: normal; color: var(--ink); }
+.fx-bub:hover i { background: rgba(0, 168, 136, 0.45); }
+.fx-bub span { font-size: 13px; }
+
+/* Key A · columns C to B */
+.fx-keycols { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; }
+.fx-keycol { display: grid; grid-template-rows: 76px 2px 76px auto; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
+.fx-keycol:hover { background: var(--fill-raised); }
+.fx-keycol .up { align-self: end; justify-self: center; width: 70%; border-radius: 4px 4px 0 0; background: #00a888; }
+.fx-keycol .axis { background: var(--line-strong); }
+.fx-keycol .down { align-self: start; justify-self: center; width: 70%; border-radius: 0 0 4px 4px; background: #9887ef; }
+.fx-keycol span { font: 600 11px var(--font-mono); color: var(--ink-quiet); text-align: center; padding-top: 4px; }
+.fx-keylegend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--ink-muted); }
+.fx-keylegend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+/* Key B · piano */
+.fx-piano { position: relative; width: 266px; height: 156px; margin: 0 auto; max-width: 100%; }
+.fx-white { position: absolute; top: 0; width: 37px; height: 156px; display: grid; grid-template-rows: 1fr 1fr; padding: 0; border: 1px solid rgba(233, 238, 242, 0.25); border-radius: 0 0 6px 6px; overflow: hidden; background: #e9eef2; cursor: pointer; }
+.fx-black { position: absolute; top: 0; width: 24px; height: 94px; display: grid; grid-template-rows: 1fr 1fr; padding: 0; border: 1px solid #0b1216; border-radius: 0 0 4px 4px; overflow: hidden; background: #16232c; cursor: pointer; z-index: 2; }
+.fx-white i, .fx-black i { display: block; }
+.fx-white span { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font: 700 12px var(--font-mono); color: #101a21; }
+.fx-white:hover, .fx-black:hover { outline: 2px solid var(--accent-lms); outline-offset: -2px; }
+.fx-pianoaxis { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-quiet); width: 266px; max-width: 100%; margin: 0 auto; }
+.fx-top3 { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--ink-body); }
+.fx-top3 b { font-family: var(--font-mono); color: var(--ink); }
+
+/* Key C · circle of fifths */
+.fx-wheel { position: relative; width: 280px; height: 280px; max-width: 100%; margin: 0 auto; }
+.fx-wheel::before { content: ""; position: absolute; left: 50%; top: 50%; width: 244px; height: 244px; transform: translate(-50%, -50%); border-radius: 50%; border: 1px solid var(--line-strong); }
+.fx-wheel::after { content: ""; position: absolute; left: 50%; top: 50%; width: 160px; height: 160px; transform: translate(-50%, -50%); border-radius: 50%; border: 1px solid var(--line-strong); }
+.fx-wkey { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-radius: 50%; color: var(--ink); font: 700 12px var(--font-mono); line-height: 1; cursor: pointer; z-index: 1; }
+.fx-wkey small { font: 600 9px var(--font-mono); color: rgba(233, 238, 242, 0.75); margin-top: 2px; }
+.fx-wkey:hover { box-shadow: 0 0 0 2px var(--accent-lms); }
+.fx-wmid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; font-size: 12px; color: var(--ink-quiet); width: 80px; }
+
+/* Lyrics */
+.fx-bars { display: flex; flex-direction: column; gap: 2px; }
+.fx-barrow { display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr) 4.4em; gap: 10px; align-items: center; min-height: 32px; padding: 0 4px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-body); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.fx-barrow:hover { background: var(--fill-raised); }
+.fx-track { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.fx-track i { display: block; height: 100%; border-radius: 4px; background: var(--accent-lms); }
+.fx-track i.is-quiet { background: rgba(233, 238, 242, 0.45); }
+.fx-barrow b { font: 600 13px var(--font-mono); color: var(--ink-body); text-align: right; }
+.fx-stack { display: flex; height: 14px; border-radius: 7px; overflow: hidden; gap: 2px; }
+.fx-stack i { display: block; height: 100%; }
+
+.fx-picked { position: sticky; bottom: 12px; align-self: center; display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-radius: var(--r-pill); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); font-size: 14px; color: var(--ink); max-width: 100%; }
+.fx-picked span { color: var(--ink-muted); overflow-wrap: anywhere; }
+
+@media (max-width: 1100px) {
+  .fx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .fx-grid, .fx-grid--2 { grid-template-columns: minmax(0, 1fr); }
+  .fx-brandrow { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</helmet>
+
+<div class="cq-app" style="min-height: 100vh;">
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand fx-brand" style="padding: 0 12px;"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22 width=%22128%22 height=%22128%22 role=%22img%22 aria-label=%22gexis curator%22%3E%3Cdefs%3E%3ClinearGradient id=%22tile%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%238fe3c9%22/%3E%3Cstop offset=%221%22 stop-color=%22%233fae8f%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22url(%23tile)%22/%3E%3Ccircle cx=%2256%22 cy=%2262%22 r=%2234%22 fill=%22%23fff%22/%3E%3Ccircle cx=%2256%22 cy=%2262%22 r=%2211%22 fill=%22%23123038%22/%3E%3Ccircle cx=%2256%22 cy=%2262%22 r=%223.5%22 fill=%22%23fff%22/%3E%3Cpath d=%22M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z%22 fill=%22%23123038%22/%3E%3Ccircle cx=%2278%22 cy=%2288%22 r=%223.5%22 fill=%22%238fe3c9%22/%3E%3C/svg%3E" alt=""><span>curator</span></div>
+      <nav class="cq-navlist">
+        <sc-for list="{{ nav }}" as="n" hint-placeholder-count="7">
+          <button type="button" class="cq-navitem {{ n.cls }}">{{ n.label }}<sc-if value="{{ n.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ n.count }}</span></sc-if></button>
+        </sc-for>
+      </nav>
+      <div class="cq-sidefoot">
+        <span class="gx-label">Library</span>
+        <strong style="color: var(--ink); font-size: 16px;">Music</strong>
+        <span>1,284 albums · cleaned in place · Lyrion, Plex</span>
+      </div>
+    </aside>
+
+    <div style="min-width: 0; display: flex; flex-direction: column;">
+      <header class="cq-mtop">
+        <div class="cq-brand fx-brand"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22 width=%22128%22 height=%22128%22 role=%22img%22 aria-label=%22gexis curator%22%3E%3Cdefs%3E%3ClinearGradient id=%22tile%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%238fe3c9%22/%3E%3Cstop offset=%221%22 stop-color=%22%233fae8f%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22url(%23tile)%22/%3E%3Ccircle cx=%2256%22 cy=%2262%22 r=%2234%22 fill=%22%23fff%22/%3E%3Ccircle cx=%2256%22 cy=%2262%22 r=%2211%22 fill=%22%23123038%22/%3E%3Ccircle cx=%2256%22 cy=%2262%22 r=%223.5%22 fill=%22%23fff%22/%3E%3Cpath d=%22M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z%22 fill=%22%23123038%22/%3E%3Ccircle cx=%2278%22 cy=%2288%22 r=%223.5%22 fill=%22%238fe3c9%22/%3E%3C/svg%3E" alt=""><span>curator</span></div>
+        <span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">Home</span>
+        <button type="button" class="cq-btn cq-btn--quiet">Menu</button>
+      </header>
+
+      <div class="cq-page" style="flex: 1 1 auto; gap: 34px;">
+        <div class="cq-pagehead">
+          <div style="min-width: 0;">
+            <span class="gx-label">Mock-up · rc.10 findings</span>
+            <h1 class="cq-h1">Home’s facts</h1>
+            <p class="cq-hint" style="margin-top: 4px;">The cards as they would sit on Home, made-up figures. Tap a mark: it opens those albums in the Library, as the bars do now.</p>
+          </div>
+        </div>
+
+        <!-- Moods -->
+        <section class="fx-section" aria-label="Moods">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">1 · Moods · pick one</x-import>
+          <p>Moods aren’t parts of one whole: the sound analysis gives a track every mood it hears, so a relaxed acoustic track counts twice. Each option says what its shapes stand for. Instrumental leaves the moods and goes to Lyrics (below).</p>
+          <div class="fx-grid">
+            <div class="fx-card">
+              <span class="fx-opt">A · Donut</span>
+              <h3>Moods</h3>
+              <p class="fx-note">Each slice is a mood’s share of the moods found; a track with two moods counts in both.</p>
+              <div class="fx-donutwrap">
+                <div class="fx-donutbox">
+                  <div class="fx-donut" style="background: {{ conic }};"></div>
+                  <div class="fx-donutmid"><b>{{ analysed }}</b><span>tracks analysed</span></div>
+                </div>
+                <div class="fx-legend">
+                  <sc-for list="{{ moods }}" as="m" hint-placeholder-count="8">
+                    <button type="button" class="fx-legrow" title="{{ m.tip }}" onClick="{{ m.pick }}"><i style="background: {{ m.color }};"></i><span>{{ m.label }}</span><b>{{ m.share }}</b></button>
+                  </sc-for>
+                </div>
+              </div>
+              <p class="fx-why">The pie George asked for. Eight colours, the most a chart should carry. Its slices add up to the moods found, not to the tracks.</p>
+            </div>
+
+            <div class="fx-card">
+              <span class="fx-opt">B · Mood profile</span>
+              <h3>Moods</h3>
+              <p class="fx-note">How much of the library has each mood: the share of analysed tracks. Opposite moods face each other.</p>
+              <div class="fx-radar">
+                <img src="{{ radar }}" alt="">
+                <sc-for list="{{ radarLabels }}" as="r" hint-placeholder-count="8">
+                  <button type="button" class="fx-radlab" style="left: {{ r.x }}; top: {{ r.y }}; transform: {{ r.tx }};" title="{{ r.tip }}" onClick="{{ r.pick }}">{{ r.label }}<b>{{ r.pct }}</b></button>
+                </sc-for>
+              </div>
+              <p class="fx-why">One shape for the library’s character: here, more relaxed and acoustic than aggressive. Each point is a true share of tracks, so nothing has to add up.</p>
+            </div>
+
+            <div class="fx-card">
+              <span class="fx-opt">C · Bubbles</span>
+              <h3>Moods</h3>
+              <p class="fx-note">A bubble’s size is how many tracks have the mood; the figure, their share of analysed tracks.</p>
+              <div class="fx-bubbles">
+                <sc-for list="{{ bubbles }}" as="b" hint-placeholder-count="8">
+                  <button type="button" class="fx-bub" title="{{ b.tip }}" onClick="{{ b.pick }}"><i style="width: {{ b.d }}; height: {{ b.d }};">{{ b.pct }}</i><span>{{ b.label }}</span></button>
+                </sc-for>
+              </div>
+              <p class="fx-why">Round like a pie, without suggesting the bubbles make a whole. One colour: the size and the figure carry it.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Keys -->
+        <section class="fx-section" aria-label="Key">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">2 · Key · from low to high · pick one</x-import>
+          <p>Every key, not the eight most common, in order. Keys written by other programs in other notations (8A, 1m, A minor) count under their key.</p>
+          <div class="fx-grid">
+            <div class="fx-card">
+              <span class="fx-opt">A · C to B</span>
+              <h3>Key</h3>
+              <p class="fx-note">The twelve keys from C up to B; major above the line, minor below.</p>
+              <div class="fx-keylegend"><span><i style="background: #00a888;"></i>Major {{ majorPct }}</span><span><i style="background: #9887ef;"></i>Minor {{ minorPct }}</span></div>
+              <div class="fx-keycols">
+                <sc-for list="{{ keycols }}" as="k" hint-placeholder-count="12">
+                  <button type="button" class="fx-keycol" title="{{ k.tip }}" onClick="{{ k.pick }}"><i class="up" style="height: {{ k.up }};"></i><i class="axis"></i><i class="down" style="height: {{ k.down }};"></i><span>{{ k.label }}</span></button>
+                </sc-for>
+              </div>
+              <p class="fx-why">Reads like a scale, low to high. Most common here: A minor and C major.</p>
+            </div>
+
+            <div class="fx-card">
+              <span class="fx-opt">B · Piano</span>
+              <h3>Key</h3>
+              <p class="fx-note">One octave, C to B. Each key’s upper half is its major, the lower half its minor; the stronger the colour, the more tracks.</p>
+              <div class="fx-piano">
+                <sc-for list="{{ whites }}" as="w" hint-placeholder-count="7">
+                  <button type="button" class="fx-white" style="left: {{ w.x }};" title="{{ w.tip }}" onClick="{{ w.pick }}"><i style="background: {{ w.maj }};"></i><i style="background: {{ w.min }};"></i><span>{{ w.label }}</span></button>
+                </sc-for>
+                <sc-for list="{{ blacks }}" as="k" hint-placeholder-count="5">
+                  <button type="button" class="fx-black" style="left: {{ k.x }};" title="{{ k.tip }}" onClick="{{ k.pick }}"><i style="background: {{ k.maj }};"></i><i style="background: {{ k.min }};"></i></button>
+                </sc-for>
+              </div>
+              <div class="fx-keylegend"><span><i style="background: #00a888;"></i>Major, upper half</span><span><i style="background: #9887ef;"></i>Minor, lower half</span></div>
+              <div class="fx-top3"><sc-for list="{{ top3 }}" as="t" hint-placeholder-count="3"><span>{{ t.label }} · <b>{{ t.n }}</b></span></sc-for></div>
+              <p class="fx-why">The most literal low to high. Black keys are small to tap on a phone; the three most common are listed below it.</p>
+            </div>
+
+            <div class="fx-card">
+              <span class="fx-opt">C · Circle of fifths</span>
+              <h3>Key</h3>
+              <p class="fx-note">Major keys round the outside, each one’s relative minor inside it, with their Camelot numbers. Neighbours mix well.</p>
+              <div class="fx-wheel">
+                <sc-for list="{{ wheel }}" as="k" hint-placeholder-count="24">
+                  <button type="button" class="fx-wkey" style="left: {{ k.x }}; top: {{ k.y }}; width: {{ k.d }}; height: {{ k.d }}; background: {{ k.bg }};" title="{{ k.tip }}" onClick="{{ k.pick }}">{{ k.label }}<small>{{ k.code }}</small></button>
+                </sc-for>
+                <div class="fx-wmid">Major outside, minor inside</div>
+              </div>
+              <p class="fx-why">Not low to high, but the order DJs and harmonic mixing use. Offered as the alternative.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Lyrics -->
+        <section class="fx-section" aria-label="Lyrics">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">3 · Lyrics · instrumental counted apart</x-import>
+          <div class="fx-grid fx-grid--2">
+            <div class="fx-card">
+              <h3>Lyrics</h3>
+              <p class="fx-note">Tracks by the lyrics they carry, in their tags or beside them.</p>
+              <div class="fx-stack" aria-hidden="true">
+                <sc-for list="{{ lyricsStack }}" as="s" hint-placeholder-count="5"><i style="flex: {{ s.f }} 1 0; background: {{ s.color }};"></i></sc-for>
+              </div>
+              <div class="fx-bars">
+                <sc-for list="{{ lyrics }}" as="l" hint-placeholder-count="5">
+                  <button type="button" class="fx-barrow" title="{{ l.tip }}" onClick="{{ l.pick }}"><span>{{ l.label }}</span><span class="fx-track"><i class="{{ l.cls }}" style="width: {{ l.pct }}; background: {{ l.color }};"></i></span><b>{{ l.value }}</b></button>
+                </sc-for>
+              </div>
+              <div class="fx-split"><span><b>{{ wordsPct }}</b> of the tracks with words have lyrics</span></div>
+            </div>
+            <div class="fx-card">
+              <h3>What changes</h3>
+              <p class="fx-why" style="border-top: 0; padding-top: 0;">“None” splits in three. <b>Instrumental</b>: the lyrics look-up (LRCLIB) or the sound analysis found no voice; they never need lyrics. <b>Not found</b>: looked up, nothing there. <b>Not looked up yet</b>: the look-up hasn’t reached them. A track with lyrics counts by its lyrics, even if it was once marked instrumental.</p>
+              <p class="fx-why">The share at the bottom leaves instrumental tracks out, so it says how many of the tracks that can have lyrics do.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- The logo -->
+        <section class="fx-section" aria-label="The logo">
+          <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">4 · The logo</x-import>
+          <div class="fx-card">
+            <div class="fx-brandrow">
+              <span class="gx-label">Now</span><div class="fx-old">gexis <span>curator</span></div>
+              <span class="gx-label">New</span><div class="cq-brand fx-brand"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22 width=%22128%22 height=%22128%22 role=%22img%22 aria-label=%22gexis curator%22%3E%3Cdefs%3E%3ClinearGradient id=%22tile%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%238fe3c9%22/%3E%3Cstop offset=%221%22 stop-color=%22%233fae8f%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22url(%23tile)%22/%3E%3Ccircle cx=%2256%22 cy=%2262%22 r=%2234%22 fill=%22%23fff%22/%3E%3Ccircle cx=%2256%22 cy=%2262%22 r=%2211%22 fill=%22%23123038%22/%3E%3Ccircle cx=%2256%22 cy=%2262%22 r=%223.5%22 fill=%22%23fff%22/%3E%3Cpath d=%22M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z%22 fill=%22%23123038%22/%3E%3Ccircle cx=%2278%22 cy=%2288%22 r=%223.5%22 fill=%22%238fe3c9%22/%3E%3C/svg%3E" alt=""><span>curator</span></div>
+            </div>
+            <p class="fx-why">The curator’s icon takes the place of the word “gexis”, in the side bar and on a phone’s top bar, as on this page. The browser tab already shows the icon.</p>
+          </div>
+        </section>
+
+        <sc-if value="{{ hasPicked }}" hint-placeholder-val="{{ false }}">
+          <div class="fx-picked" role="status"><b>Library</b><span>{{ picked }}</span><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ unpick }}">Close</button></div>
+        </sc-if>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2200}}'>
+// Mock data only: made-up figures.
+const NAV = [['Home', 0], ['Library', 0], ['Review', 7], ['Preview', 56], ['Jobs', 2], ['Settings', 0], ['Plugins', 0]];
+const ANALYSED = 9860;
+// Mood, tracks; in the order of the palette's fixed slots (validated for adjacent slices, dark, on the card).
+const MOODS = [['Relaxed', 3410], ['Acoustic', 2950], ['Electronic', 2600], ['Happy', 2180], ['Danceable', 1980], ['Sad', 1940], ['Party', 1120], ['Aggressive', 860]];
+const COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
+// Round the profile: opposite moods face each other.
+const AXES = ['Happy', 'Relaxed', 'Acoustic', 'Danceable', 'Sad', 'Aggressive', 'Electronic', 'Party'];
+// Pitch classes, low to high; tracks in each major and minor key.
+const PITCH = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+const MAJOR = [820, 180, 700, 300, 420, 610, 150, 790, 260, 560, 470, 210];
+const MINOR = [330, 260, 540, 120, 760, 280, 350, 400, 170, 880, 140, 460];
+const MINOR_NAME = ['Cm', 'C♯m', 'Dm', 'E♭m', 'Em', 'Fm', 'F♯m', 'Gm', 'G♯m', 'Am', 'B♭m', 'Bm'];
+const MAJOR_NAME = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+// Circle of fifths from the top, clockwise: pitch class of each major, its relative minor, Camelot number.
+const FIFTHS = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5];
+const CAMELOT = [8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7];
+const LYRICS = [['Synced', 6540, '#00a888'], ['Plain only', 1910, '#7ed6bc'], ['Instrumental', 1120, '#9887ef'], ['Not found', 2860, 'rgba(233, 238, 242, 0.55)'], ['Not looked up yet', 3472, 'rgba(233, 238, 242, 0.25)']];
+const fmt = (n) => n.toLocaleString('en-GB');
+const pct = (n, of) => `${Math.round((100 * n) / of)}%`;
+// A sequential step of one hue: more tracks, stronger colour.
+const shade = (rgb, n, top) => `rgba(${rgb}, ${(0.12 + 0.88 * (n / top)).toFixed(2)})`;
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { picked: '' };
+  }
+  pick(what) {
+    return () => this.setState({ picked: `Filtered by ${what} · the albums with these tracks` });
+  }
+  renderVals() {
+    const s = this.state;
+    const found = MOODS.reduce((a, [, n]) => a + n, 0);
+    // The donut: each mood's share of the moods found, 1° gaps between slices.
+    let at = 0;
+    const stops = [];
+    MOODS.forEach(([, n], i) => {
+      const deg = (n / found) * 360;
+      stops.push(`${COLORS[i]} ${at.toFixed(2)}deg ${(at + deg - 1).toFixed(2)}deg`, `transparent ${(at + deg - 1).toFixed(2)}deg ${(at + deg).toFixed(2)}deg`);
+      at += deg;
+    });
+    // The profile: share of analysed tracks on each axis, scaled to 40%.
+    const byMood = Object.fromEntries(MOODS);
+    const R = 92, C = 100, TOP = 0.4;
+    const pt = (i, v) => {
+      const a = (Math.PI * 2 * i) / AXES.length;
+      return [C + R * v * Math.sin(a), C - R * v * Math.cos(a)];
+    };
+    const ring = (v) => AXES.map((_, i) => pt(i, v).map((x) => x.toFixed(1)).join(',')).join(' ');
+    const shape = AXES.map((m, i) => pt(i, byMood[m] / ANALYSED / TOP).map((x) => x.toFixed(1)).join(',')).join(' ');
+    const spokes = AXES.map((_, i) => { const [x, y] = pt(i, 1); return `<line x1="${C}" y1="${C}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="rgba(233,238,242,0.13)" stroke-width="1"/>`; }).join('');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">` +
+      [0.25, 0.5, 0.75, 1].map((v) => `<polygon points="${ring(v)}" fill="none" stroke="rgba(233,238,242,0.13)" stroke-width="1"/>`).join('') + spokes +
+      `<polygon points="${shape}" fill="rgba(0,168,136,0.28)" stroke="#00a888" stroke-width="2" stroke-linejoin="round"/>` +
+      AXES.map((m, i) => { const [x, y] = pt(i, byMood[m] / ANALYSED / TOP); return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#00a888" stroke="#16232c" stroke-width="2"/>`; }).join('') + `</svg>`;
+    // Labels just outside the 160 px chart, anchored away from it so none leaves the 280 px box.
+    const LR = 80;
+    const radarLabels = AXES.map((m, i) => {
+      const a = (Math.PI * 2 * i) / AXES.length;
+      const sx = Math.sin(a), cy = Math.cos(a);
+      const tx = sx > 0.3 ? 'translate(0, -50%)' : sx < -0.3 ? 'translate(-100%, -50%)' : cy > 0 ? 'translate(-50%, -100%)' : 'translate(-50%, 0)';
+      return { label: m, pct: pct(byMood[m], ANALYSED), x: `${(140 + LR * sx).toFixed(0)}px`, y: `${(140 - LR * cy).toFixed(0)}px`, tx, tip: `${m} · ${fmt(byMood[m])} tracks`, pick: this.pick(`mood: ${m}`) };
+    });
+    const topMood = MOODS[0][1];
+    const majTop = Math.max(...MAJOR), minTop = Math.max(...MINOR), keyTop = Math.max(majTop, minTop);
+    const major = MAJOR.reduce((a, b) => a + b, 0), minor = MINOR.reduce((a, b) => a + b, 0);
+    const whiteIdx = [0, 2, 4, 5, 7, 9, 11];
+    const blackAt = { 1: 0, 3: 1, 6: 3, 8: 4, 10: 5 }; // black key → the white key it follows
+    const keyTip = (p) => `${MAJOR_NAME[p]} major ${fmt(MAJOR[p])} · ${MINOR_NAME[p].replace('m', '')} minor ${fmt(MINOR[p])}`;
+    const all = [...MAJOR.map((n, p) => [`${MAJOR_NAME[p]} major`, n]), ...MINOR.map((n, p) => [`${MINOR_NAME[p].replace('m', '')} minor`, n])].sort((a, b) => b[1] - a[1]);
+    const wheel = [];
+    FIFTHS.forEach((p, i) => {
+      const a = (Math.PI * 2 * i) / 12;
+      const rel = (p + 9) % 12;
+      wheel.push({ label: MAJOR_NAME[p], code: `${CAMELOT[i]}B`, x: `${(140 + 122 * Math.sin(a)).toFixed(0)}px`, y: `${(140 - 122 * Math.cos(a)).toFixed(0)}px`, d: '36px', bg: shade('0, 168, 136', MAJOR[p], keyTop), tip: `${MAJOR_NAME[p]} major · ${fmt(MAJOR[p])} tracks`, pick: this.pick(`key: ${MAJOR_NAME[p]} major`) });
+      wheel.push({ label: MINOR_NAME[rel], code: `${CAMELOT[i]}A`, x: `${(140 + 80 * Math.sin(a)).toFixed(0)}px`, y: `${(140 - 80 * Math.cos(a)).toFixed(0)}px`, d: '30px', bg: shade('152, 135, 239', MINOR[rel], keyTop), tip: `${MINOR_NAME[rel].replace('m', '')} minor · ${fmt(MINOR[rel])} tracks`, pick: this.pick(`key: ${MINOR_NAME[rel].replace('m', '')} minor`) });
+    });
+    const sumLyrics = LYRICS.reduce((a, [, n]) => a + n, 0);
+    const lyrTop = Math.max(...LYRICS.map(([, n]) => n));
+    const withWords = sumLyrics - LYRICS[2][1];
+    return {
+      nav: NAV.map(([label, count]) => ({ label, count, hasCount: count > 0, cls: label === 'Home' ? 'is-on' : '' })),
+      analysed: fmt(ANALYSED),
+      conic: `conic-gradient(${stops.join(', ')})`,
+      moods: MOODS.map(([m, n], i) => ({ label: m, color: COLORS[i], share: pct(n, found), tip: `${m} · ${fmt(n)} tracks · ${pct(n, found)} of the moods found`, pick: this.pick(`mood: ${m}`) })),
+      radar: `data:image/svg+xml,${encodeURIComponent(svg)}`,
+      radarLabels,
+      bubbles: MOODS.map(([m, n]) => ({ label: m, pct: pct(n, ANALYSED), d: `${Math.round(104 * Math.sqrt(n / topMood))}px`, tip: `${m} · ${fmt(n)} tracks`, pick: this.pick(`mood: ${m}`) })),
+      majorPct: pct(major, major + minor), minorPct: pct(minor, major + minor),
+      keycols: PITCH.map((label, p) => ({ label, up: `${Math.max(2, Math.round((76 * MAJOR[p]) / keyTop))}px`, down: `${Math.max(2, Math.round((76 * MINOR[p]) / keyTop))}px`, tip: keyTip(p), pick: this.pick(`key: ${label}`) })),
+      whites: whiteIdx.map((p, i) => ({ label: PITCH[p], x: `${i * 38}px`, maj: shade('0, 168, 136', MAJOR[p], keyTop), min: shade('152, 135, 239', MINOR[p], keyTop), tip: keyTip(p), pick: this.pick(`key: ${PITCH[p]}`) })),
+      blacks: Object.entries(blackAt).map(([p, w]) => ({ x: `${w * 38 + 26}px`, maj: shade('0, 168, 136', MAJOR[p], keyTop), min: shade('152, 135, 239', MINOR[p], keyTop), tip: keyTip(Number(p)), pick: this.pick(`key: ${PITCH[p]}`) })),
+      top3: all.slice(0, 3).map(([label, n]) => ({ label, n: fmt(n) })),
+      wheel,
+      lyrics: LYRICS.map(([label, n, color]) => ({ label, value: fmt(n), color, cls: '', pct: `${Math.max(2, Math.round((100 * n) / lyrTop))}%`, tip: `${label} · ${fmt(n)} tracks`, pick: this.pick(`lyrics: ${label.toLowerCase()}`) })),
+      lyricsStack: LYRICS.map(([, n, color]) => ({ f: String(n), color })),
+      wordsPct: pct(LYRICS[0][1] + LYRICS[1][1], withWords),
+      hasPicked: !!s.picked,
+      picked: s.picked,
+      unpick: () => this.setState({ picked: '' })
+    };
+  }
+}
+</script>
+</body>
+</html>

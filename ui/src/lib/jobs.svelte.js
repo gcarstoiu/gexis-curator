@@ -1,13 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The jobs as the Jobs page's timeline and the header's drop-down show them (rc.10 findings,
 // options A and D on the canvas page "rc.10 findings", version 147): what each is called,
-// what it is doing or did in one line, and the pause, resume and cancel each offers.
+// what it is doing or did in one line, and the pause, resume and cancel each offers. Since
+// rc.11's findings (option A on the canvas page "rc.11 findings", version 151) they come in
+// groups, one for each thing started: a check with its health report, a match with the
+// apply of its sure matches, each look at a watched folder with its check, match and apply.
 import { lib, current, pokeJobs } from './library.svelte.js';
 import { api } from './api.js';
 import { say } from './toast.svelte.js';
 import { change } from '../screens/home/home.js';
 
 /** @typedef {import('./library.svelte.js').Job} Job */
+/** @typedef {import('./library.svelte.js').Library} Library */
+/**
+ * @typedef {{ id: number, jobs: Job[], root: Job, end: Job, watched: Library | null,
+ *   now: Job | null, state: 'live' | 'waiting' | 'done' }} Group
+ */
 
 /** The job whose report the Jobs page opens on, as the drop-down's Report sets it. */
 export const jobsView = $state({ focus: /** @type {number | null} */ (null) });
@@ -33,6 +41,9 @@ const units = (n, kind) => {
 /** A library's name by a job's queue ('3', '3:sound', '3:lyrics'); none for the models. @param {string} key */
 export const libraryName = (key) => lib.libraries.find((l) => String(l.id) === String(key).split(':')[0])?.name ?? '';
 
+/** The watched folder a job's queue belongs to, if it is one's. @param {string} key */
+export const watchedOf = (key) => lib.libraries.find((l) => String(l.id) === String(key).split(':')[0] && l.watched_for) ?? null;
+
 /**
  * The jobs a person sees: a check's report job is part of the check, a look-up part of the
  * review, and an edit part of the editor, so they show on their own only if they failed;
@@ -55,12 +66,15 @@ export function jobLists() {
   };
 }
 
-/** @param {Job} j */
-export function jobName(j) {
+/** A job's name; bare, without whose it is, as a group's own jobs are named. @param {Job} j @param {boolean} [bare] */
+export function jobName(j, bare = false) {
   const kind = j.kind === 'edit' && j.params?.rename ? 'names' : j.kind === 'edit' && j.params?.clean ? 'clean' : j.kind;
   const label = j.kind === 'apply' && j.params?.after ? 'Apply sure matches' : NAMES[kind] ?? j.kind;
-  // With several libraries (a watched folder is one), each job says whose it is.
-  const name = j.kind === 'models' || lib.libraries.length < 2 ? '' : libraryName(j.library);
+  if (bare || j.kind === 'models') return label;
+  // A watched folder's jobs say which folder; with several libraries, each job says whose it is.
+  const watched = watchedOf(j.library);
+  if (watched) return `${label} · ${watched.folder}`;
+  const name = lib.libraries.filter((l) => !l.watched_for).length < 2 ? '' : libraryName(j.library);
   return name ? `${label} · ${name}` : label;
 }
 
@@ -172,4 +186,133 @@ export function watchLine() {
   const w = current()?.watch;
   if (!w?.folder) return null;
   return { folder: w.folder, every: w.every === 60 ? 'every hour' : w.every === 1 ? 'every minute' : `every ${w.every} minutes` };
+}
+
+/**
+ * The job that started a job's group: the one its params name (a health report's check, a
+ * watched folder's match's check), or the match an apply of sure matches follows. A health
+ * report queued before rc.12 names none: it follows the check queued just before it.
+ * @param {Job} j @param {Map<number, Job>} byId
+ */
+function starter(j, byId) {
+  let at = j;
+  for (let hops = 0; hops < 4; hops++) {
+    const before = byId.get(at.id - 1);
+    const named = at.params?.group ?? (at.kind === 'apply' ? at.params?.after : undefined);
+    const up = named ?? (at.kind === 'report' && before?.kind === 'scan' && before.library === at.library ? before.id : undefined);
+    const next = up === undefined ? undefined : byId.get(Number(up));
+    if (!next) break;
+    at = next;
+  }
+  return at;
+}
+
+/** When a job last did something: when it ended, else started, else was queued. @param {Job} j */
+const endOf = (j) => Date.parse(j.finished ?? j.started ?? j.created);
+
+/** The jobs in groups, one for each thing started: what runs, what waits, and what finished, newest first. */
+export function jobGroups() {
+  const byId = new Map(lib.jobs.map((j) => [j.id, j]));
+  /** @type {Map<number, Job[]>} */
+  const by = new Map();
+  // A health report shows in its check's group; on its own, only if it failed (shown()).
+  for (const j of lib.jobs) {
+    if (j.kind !== 'report' && !shown([j]).length) continue;
+    const root = starter(j, byId);
+    const list = by.get(root.id);
+    if (list) list.push(j);
+    else by.set(root.id, [j]);
+  }
+  /** @type {Group[]} */
+  const groups = [];
+  for (const [id, jobs] of by) {
+    if (!jobs.some((j) => shown([j]).length)) continue;
+    jobs.sort((a, b) => a.id - b.id);
+    const end = jobs.reduce((a, b) => (endOf(b) >= endOf(a) ? b : a));
+    const now = jobs.find((j) => j.state === 'running' || j.state === 'paused') ?? jobs.find((j) => j.state === 'queued') ?? null;
+    const state = jobs.every((j) => !isLive(j)) ? 'done' : jobs.every((j) => j.state === 'queued') ? 'waiting' : 'live';
+    groups.push({ id, jobs, root: byId.get(id) ?? jobs[0], end, watched: watchedOf(jobs[0].library), now, state });
+  }
+  // Running and waiting oldest first, as they run; finished newest first.
+  const oldest = (/** @type {Group} */ a, /** @type {Group} */ b) => a.id - b.id;
+  return {
+    live: groups.filter((g) => g.state === 'live').sort(oldest),
+    waiting: groups.filter((g) => g.state === 'waiting').sort(oldest),
+    done: groups.filter((g) => g.state === 'done').sort((a, b) => endOf(b.end) - endOf(a.end)),
+  };
+}
+
+/** What a group is: a watched folder's new music, else what its first job is called. @param {Group} g */
+export const groupTitle = (g) => (g.watched ? `New music in ${g.watched.folder}` : jobName(g.root));
+
+/** @param {number} n */
+const albumsN = (n) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'album' : 'albums'}`;
+
+/**
+ * What a match and the apply of its sure matches came to together, with the check before
+ * them when a watched folder looked: the figures its group's line and report give.
+ * @param {Group} g
+ */
+export function chain(g) {
+  const scan = g.jobs.find((j) => j.kind === 'scan');
+  const match = g.jobs.find((j) => j.kind === 'match');
+  const apply = g.jobs.find((j) => j.kind === 'apply');
+  const mo = match?.outcomes ?? {};
+  const ao = apply?.outcomes ?? {};
+  const sure = (mo.sure ?? 0) + (mo.picked ?? 0);
+  return {
+    scan, match, apply,
+    came: scan ? scan.units.total : (match?.units.total ?? 0),
+    matched: match?.units.total ?? 0,
+    written: ao.applied ?? 0,
+    // Sure matches no apply followed: they wait in the preview, as Settings → Matching says.
+    waiting: apply ? 0 : sure,
+    review: mo.review ?? 0,
+    current: mo['up to date'] ?? 0,
+    retry: match?.units.failed ?? 0,
+    notApplied: (ao['not applied'] ?? 0) + (apply?.units.failed ?? 0),
+    into: g.watched ? (lib.libraries.find((l) => l.id === g.watched?.watched_for)?.name ?? 'the library') : '',
+  };
+}
+
+/** A group in one line: what runs now, or what it all came to. @param {Group} g */
+export function groupLine(g) {
+  if (g.jobs.length === 1) return isLive(g.jobs[0]) ? liveLine(g.jobs[0]) : outcome(g.jobs[0]);
+  if (g.state !== 'done' && g.now) return `${jobName(g.now, true)} · ${liveLine(g.now)}`;
+  const c = chain(g);
+  if (c.match || c.apply) {
+    const parts = g.watched ? [`${albumsN(c.came)} came in`, c.written ? `${c.written} moved into ${c.into}` : ''] : [`${albumsN(c.matched)} matched`, c.written ? `${c.written} written` : ''];
+    parts.push(
+      c.waiting ? `${c.waiting} sure, waiting in the preview` : '',
+      c.review ? `${c.review} ${c.review === 1 ? 'waits' : 'wait'} in Review` : '',
+      !g.watched && c.current ? `${c.current} up to date` : '',
+      c.retry ? `${c.retry} to try again` : '',
+      c.notApplied ? `${c.notApplied} not applied` : '',
+    );
+    return parts.filter(Boolean).join(' · ');
+  }
+  const report = g.jobs.find((j) => j.kind === 'report');
+  if (c.scan && report) {
+    const wrote = report.state === 'finished' && !report.units.failed;
+    return `${outcome(c.scan)} · ${wrote ? 'health report written' : 'the health report wasn’t written'}`;
+  }
+  return outcome(g.end);
+}
+
+/** Whether any of a group's jobs left something for a person. @param {Group} g */
+export const groupTroubled = (g) => g.jobs.some(troubled);
+
+/** A group's time: since its first job started, waits, or when its last ended. @param {Group} g */
+export function groupStamp(g) {
+  if (g.state === 'waiting') return 'waits';
+  if (g.state === 'live') {
+    const at = g.root.started ?? g.now?.started;
+    return at ? `since ${new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : stamp(g.now ?? g.root);
+  }
+  return stamp(g.end);
+}
+
+/** Cancel what of a waiting group can be. @param {Group} g */
+export async function cancelGroup(g) {
+  for (const j of g.jobs) if (j.state === 'queued' && canCancel(j)) await act(j, 'cancel');
 }

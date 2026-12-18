@@ -175,6 +175,9 @@ async def test_an_album_is_taken_once_settled_matched_moved_and_put_back(
     await until(lambda: (proposals.find(2, "New Album") or {}).get("state") == "sure")
     kinds = [j["kind"] for j in client.app[JOBS_KEY].all() if j["library"] == "2"]
     assert sorted(kinds) == ["match", "scan"]
+    # Jobs shows the match in the check's group (rc.11 findings).
+    jobs = {j["kind"]: j for j in client.app[JOBS_KEY].all() if j["library"] == "2"}
+    assert jobs["match"]["params"]["group"] == jobs["scan"]["id"]
     found = proposals.find(2, "New Album")
     assert found is not None
     # Nothing written yet: it waits in the preview, in the watched folder.
