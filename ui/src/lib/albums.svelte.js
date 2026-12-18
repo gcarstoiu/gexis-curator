@@ -28,6 +28,8 @@ export const albums = $state({
   list: [],
   /** @type {Record<string, Detail>} */
   details: {},
+  /** An album another screen asked the Library to open, such as the log's Open the album. @type {string | null} */
+  open: null,
 });
 
 export async function loadAlbums() {

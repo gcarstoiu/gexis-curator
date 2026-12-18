@@ -8,7 +8,8 @@
 <script>
   import { onMount, untrack } from 'svelte';
   import { PAGES, route, go } from './lib/router.svelte.js';
-  import { toast, say } from './lib/toast.svelte.js';
+  import { toast, say, failure, dismiss } from './lib/toast.svelte.js';
+  import { diagView } from './lib/diagnostics.svelte.js';
   import { lib, current, loadLibraries, loadReport, activity, watch, unwatch, describeLibrary } from './lib/library.svelte.js';
   import { match, follow, unfollow, loadProposals } from './lib/matching.svelte.js';
   import { api } from './lib/api.js';
@@ -83,6 +84,13 @@
   const waiting = $derived((match.counts.review ?? 0) + (match.counts.working ?? 0) + (match.counts.failed ?? 0));
   const ready = $derived((match.counts.sure ?? 0) + (match.counts.picked ?? 0) + (match.counts.edited ?? 0));
   const pageName = $derived((PAGES.find(([id]) => id === route.page) ?? PAGES[0])[1]);
+
+  /** An error's Show in log: Settings → Diagnostics at its entry (decision 0061). */
+  function showInLog() {
+    diagView.ref = failure.ref;
+    dismiss();
+    go('settings');
+  }
 
   /** @param {import('./lib/router.svelte.js').Page} page */
   function open(page) {
@@ -180,9 +188,24 @@
     </div>
   {/if}
 
-  {#if toast.text}
-    <div class="cq-toast" role="status">{toast.text}</div>
-  {/if}
+  <div class="cq-toasts">
+    {#if toast.text}
+      <div class="cq-toast" role="status">{toast.text}</div>
+    {/if}
+    {#if failure.lines.length}
+      <div class="cq-errtoast" role="alert">
+        <span class="cq-errtoast__mark" aria-hidden="true">!</span>
+        <div class="cq-errtoast__text">
+          {#each failure.lines as line, i (i)}<span>{#if line.head}<strong>{line.head}</strong> {/if}{line.text}</span>{/each}
+          {#if failure.ref}<span class="cq-errtoast__ref">Reference {failure.ref}</span>{/if}
+        </div>
+        <div class="cq-errtoast__acts">
+          {#if failure.ref}<button type="button" class="cq-btn cq-btn--quiet" onclick={showInLog}>Show in log</button>{/if}
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={dismiss}>Close</button>
+        </div>
+      </div>
+    {/if}
+  </div>
   {#if picking}
     <LibraryPicker close={() => (picking = false)} />
   {/if}

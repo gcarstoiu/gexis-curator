@@ -111,10 +111,22 @@
 .cq-modal { position: fixed; z-index: 30; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; padding: 24px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 14px; }
 .cq-input { min-height: 44px; width: 100%; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.45); color: var(--ink); font-family: var(--font-mono); font-size: 15px; }
 .cq-label { font-size: 15px; font-weight: 600; }
-/* As wide as its text, centred, with the whole width less 16px a side to grow into (left: 50%
-   gave it half, so a phone wrapped it into a tall bubble); rounded by half a line's height, so
-   one line is a pill and more lines a box with room inside (rc.11 findings). */
-.cq-toast { position: fixed; z-index: 40; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(28px + env(safe-area-inset-bottom, 0px)); width: fit-content; max-width: 760px; margin-inline: auto; box-sizing: border-box; padding: 12px 18px; border-radius: 24px; background: var(--scrim-strong); box-shadow: var(--lift-sm), var(--ring); color: var(--ink); font-weight: 600; line-height: 1.4; text-wrap: pretty; }
+/* The messages at the bottom: an ordinary one above an error's (decision 0061), each as wide as
+   its text, centred, with the whole width less 16px a side to grow into (left: 50% gave it half,
+   so a phone wrapped it into a tall bubble); rounded by half a line's height, so one line is a
+   pill and more lines a box with room inside (rc.11 findings). */
+.cq-toasts { position: fixed; z-index: 40; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(28px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; }
+.cq-toasts > * { pointer-events: auto; }
+.cq-toast { width: fit-content; max-width: 760px; box-sizing: border-box; padding: 12px 18px; border-radius: 24px; background: var(--scrim-strong); box-shadow: var(--lift-sm), var(--ring); color: var(--ink); font-weight: 600; line-height: 1.4; text-wrap: pretty; }
+/* An error's: the same ground, an amber mark and edge; it stays until Close (ErrorToasts.dc.html). */
+.cq-errtoast { width: fit-content; max-width: 560px; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; padding: 14px 16px 12px; border-radius: 20px; background: var(--scrim-strong); box-shadow: var(--lift-sm), inset 0 0 0 1px rgba(224, 167, 88, 0.5); color: var(--ink); line-height: 1.4; }
+.cq-errtoast__mark { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-warn); color: #1a1206; font-weight: 800; font-size: 14px; margin-top: 1px; }
+.cq-errtoast__text { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 15px; text-wrap: pretty; overflow-wrap: anywhere; }
+.cq-errtoast__text span { color: var(--ink-body); }
+.cq-errtoast__text strong { color: var(--ink); font-weight: 700; }
+.cq-errtoast__ref { font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--ink-quiet) !important; }
+.cq-errtoast__acts { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
+.cq-errtoast__acts .cq-btn { min-height: 36px; padding: 0 14px; font-size: 14px; }
 
 .cq-empty { max-width: 560px; margin: 48px auto; text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center; }
 
