@@ -579,7 +579,14 @@ class Scheduler:
             while self.jobs.state(number) == "running":
                 pace = self.paces[job["kind"]]()
                 if self.jobs.next_unit(number, taken) is None:
-                    return  # nothing left that another lane hasn't taken
+                    if not taken:
+                        return  # nothing left, and no lane is on a unit
+                    # Another lane is still on one: albums may yet join the run (Jobs.append),
+                    # and are shared out, not left to that lane alone (rc.13 findings).
+                    self.repaced.clear()
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(self.repaced.wait(), timeout=2)
+                    continue
                 if i >= pace.at or not pace.now:
                     if not pace.now:
                         self.waiting[number] = pace.until or ""
