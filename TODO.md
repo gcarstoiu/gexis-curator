@@ -49,7 +49,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 
 - [ ] Find a cover…: try it against the real services with George's keys on rc.13 (the Cover Art Archive's thumbnails' sizes, fanart.tv's and TheAudioDB's album covers by release group); only stand-ins have answered so far.
 - [x] Each refusal the service gives says what happened, why and what to do (`message`), and every screen shows its failures in the error toast (decision 0061, third part): 18 December 2026.
-- [ ] Find a second address for zlib 1.2.12 for `tools/essentia_sources.py`, checked against the same checksum: zlib.net served the rc.11 publish a file that failed it once, and GitHub's zlib releases have no copy of that version.
+- [ ] Find a second address for zlib 1.2.12 for `tools/essentia_sources.py`, checked against the same checksum: zlib.net served the rc.11 and rc.13 publishes a file that failed it once; the tool now asks three times. Not at that path on 18 December 2026: GitHub's zlib releases, SourceForge (libpng), sources.buildroot.net, Alpine's distfiles, OSUOSL's BLFS.
 - [ ] Settings → Libraries hides Watched folder, without saying why, for a library that builds a copy. If that is why George couldn't find it (rc.11 findings), say why where the row would be, drawn on the canvas first.
 - [ ] A worker started before debugging is switched on keeps writing at Info until it stops (0061): hand it the level as it changes, if a long job's Debug entries are wanted at once.
 - [x] Create the public `gexis-curator` repository and open the setup pull request (approved by George on 13 December 2026; pull request #1).
