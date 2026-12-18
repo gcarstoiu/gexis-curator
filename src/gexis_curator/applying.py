@@ -141,6 +141,10 @@ def fetch_cover(
     return None, "The Cover Art Archive has no front cover for this release."
 
 
+# The cover files the curator writes; any of them may be in an album's folder already.
+COVER_NAMES = frozenset({"cover.jpg", "cover.jpeg", "cover.png"})
+
+
 def cover_name(data: bytes) -> str:
     return "cover.png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "cover.jpg"
 
@@ -625,6 +629,17 @@ def _cover_file(album: Album, path: Path, data: bytes) -> str | None:
     writing.like_its_neighbours(temp, path if old else _first_audio(path.parent))
     os.replace(temp, path)
     album.written(record, path, {"sha_after": digest})
+    # One cover file: an older one in the other format (cover.png beside a new cover.jpg)
+    # would show instead in some players. Kept in the undo record, so Undo puts it back.
+    for other in sorted(path.parent.iterdir()):
+        if other.name != path.name and other.name.lower() in COVER_NAMES and other.is_file():
+            data_old = other.read_bytes()
+            sha_old = hashlib.sha256(data_old).hexdigest()
+            gone = album.keep(
+                "cover", other, other, {"replaced": sha_old}, pieces={sha_old: data_old}
+            )
+            other.unlink()
+            album.written(gone, other, {"sha_after": None})
     return path.name
 
 

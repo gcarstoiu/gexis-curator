@@ -122,7 +122,7 @@
         : `${files} ${files === 1 ? 'file goes' : 'files go'} into the artists’ own folders: pictures, backgrounds and biographies, as the preview shows them.`,
       'A file already there is kept, unless the curator wrote it and it is unchanged. Put back, on the artist’s page, removes what was written.',
     ]}
-    confirm="Write them"
+    confirm={one ? `Write the ${WORDS[one][1]}` : 'Write them'}
     go={one ? () => writeOne(one) : writeAll}
     close={() => (asking = null)}
   />

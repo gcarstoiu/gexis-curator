@@ -274,7 +274,7 @@ async def test_covers_from_every_service_largest_first(
     status, adb = await candidates(client, f"/api/libraries/1/album/art?{q}&source=theaudiodb")
     assert (status, adb) == (502, {"error": "unanswered"})
     refused = await (await client.get(f"/api/libraries/1/album/art?{q}&source=theaudiodb")).json()
-    assert refused["message"] == "TheAudioDB answered with an error (HTTP 503). Try again later."
+    assert refused["message"] == "answered with an error (HTTP 503). Try again later."
     status, here = await candidates(client, f"/api/libraries/1/album/art?{q}&source=here")
     assert [(c["name"], c["width"]) for c in here["candidates"]] == [("folder.jpg", 300)]
     # The page sees each picture from the curator only.
@@ -364,6 +364,10 @@ async def test_a_cover_chosen_from_the_panel_is_written_at_once(
     fan = (await (await client.get(f"/api/libraries/1/album/art?{q}&source=fanart")).json())[
         "candidates"
     ]
+    # An older cover file in the other format, as another program left it (rc.13 walk).
+    old_cover = b"\xff\xd8 an older cover"
+    (music / FOLDER / "Cover.JPG").write_bytes(old_cover)
+    had_png = (music / FOLDER / "cover.png").exists()
     wrote = await client.post(
         "/api/libraries/1/album/art/write", json={"folder": FOLDER, "id": fan[0]["id"]}
     )
@@ -377,6 +381,7 @@ async def test_a_cover_chosen_from_the_panel_is_written_at_once(
         ]
         assert MediaFile(str(music / FOLDER / name)).title == "t"  # the match's title waits
     assert (music / FOLDER / "cover.png").read_bytes() == PICTURES["fan2.png"]
+    assert not (music / FOLDER / "Cover.JPG").exists()  # one cover file, not two
     waiting = proposals.find(1, FOLDER)
     assert waiting is not None and waiting["state"] == "sure" and waiting["chosen"] == chosen
     assert waiting["detail"]["seen"] == client.app[MATCH_KEY].libraries.signature(1, FOLDER)
@@ -387,6 +392,8 @@ async def test_a_cover_chosen_from_the_panel_is_written_at_once(
     assert (await client.post(f"/api/jobs/{job['id']}/undo", json={})).status == 202
     await idle(client)
     assert not MediaFile(str(music / FOLDER / "01.mp3")).images
+    assert (music / FOLDER / "Cover.JPG").read_bytes() == old_cover
+    assert (music / FOLDER / "cover.png").exists() == had_png
     after = proposals.find(1, FOLDER)
     assert after is not None and after["state"] == "sure"
     assert not apply.hand_cover(1, FOLDER)

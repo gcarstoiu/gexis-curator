@@ -101,6 +101,7 @@
   function written(u) {
     const r = u.result ?? {};
     const files = `${r.written || r.renamed || 0} ${(r.written || r.renamed) === 1 ? 'file' : 'files'}`;
+    if (r.cover_only) return [files, 'the new cover embedded', r.cover ? `${r.cover} saved` : ''].filter(Boolean).join(' · ');
     const where = r.to && r.to !== r.from ? `now in /${r.to}/` : 'tags only';
     const cover = r.cover ? 'cover saved' : r.cover_note ? r.cover_note.replace(/\.$/, '') : '';
     return [files, where, cover].filter(Boolean).join(' · ');
@@ -328,7 +329,7 @@
         <div class="jb-line">
           <strong>{albumName(u.result?.to || u.subject)}</strong>
           <span>{written(u)}</span>
-          {#if undo.jobs[j.id]}<button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => askBack(j, u.subject, albumName(u.result?.to || u.subject))}>Undo</button>{/if}
+          {#if undo.jobs[j.id] && count(j.id, 'applied') > 1}<button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => askBack(j, u.subject, albumName(u.result?.to || u.subject))}>Undo</button>{/if}
         </div>
       {:else}
         <p class="cq-hint" style="margin: 0;">{units[j.id] ? 'No album was written.' : 'Reading the report…'}</p>

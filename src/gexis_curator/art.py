@@ -434,7 +434,7 @@ async def cover_art(request: web.Request) -> web.Response:
         else:
             got = await _audiodb_covers(service, client, str(group), str(keys.get("theaudiodb")))
     except Unanswered as why:
-        return refuse("unanswered", f"{NAMES[source]} {why}", 502)
+        return refuse("unanswered", str(why), 502)
     return web.json_response({"candidates": _largest(got)})
 
 
@@ -732,7 +732,7 @@ async def artist_art(request: web.Request) -> web.Response:
     try:
         got = await _artist_art(request, source, topic, mbid)
     except Unanswered as why:
-        return refuse("unanswered", f"{NAMES[source]} {why}", 502)
+        return refuse("unanswered", str(why), 502)
     return web.json_response({"candidates": _largest([c for c in got if not c["png"]])})
 
 
