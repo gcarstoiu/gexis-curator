@@ -21,7 +21,7 @@ from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
 from gexis_curator.proposals import MATCH_KEY
-from gexis_curator.tags import read_file
+from gexis_curator.tags import read_by, read_file
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -48,6 +48,7 @@ def album(folder: Path) -> None:
     flac: Any = FLAC(str(folder / "02.flac"))  # type: ignore[no-untyped-call]
     flac["RIPPING TOOL"] = "EAC"
     flac["DISCOGS_RELEASE_ID"] = "4417630"
+    flac["ORIGINALYEAR"] = "1977"
     flac.save()
 
 
@@ -94,6 +95,7 @@ def test_only_tags_the_curator_doesnt_know_are_old(tmp_path: Path) -> None:
     ]
     assert sorted(read_file(tmp_path / "A" / "02.flac")["other"]) == [
         "DISCOGS_RELEASE_ID",
+        "ORIGINALYEAR",
         "RIPPING TOOL",
     ]
 
@@ -117,6 +119,14 @@ def test_tags_mediafile_writes_are_not_old(tmp_path: Path) -> None:
     assert sorted(read_file(tmp_path / "a.mp3")["other"]) == ["TSSE"]
 
 
+def test_what_players_do_with_a_tag_goes_by_its_name() -> None:
+    # Vorbis names and ID3 descriptions in any case; an ID3 comment in any language.
+    assert read_by("originalyear") == read_by("ORIGINALYEAR") != []
+    assert read_by("txxx:year") == read_by("TXXX:YEAR") != []
+    assert read_by("COMM:iTunNORM:XXX") == read_by("COMM:iTunNORM:eng") != []
+    assert read_by("RIPPING TOOL") == read_by("TXXX:Tagging time") == []
+
+
 async def test_old_tags_are_listed_cleared_and_put_back(client: Client, tmp_path: Path) -> None:
     here = tmp_path / "music" / "Tapes"
     before = sums(here)
@@ -127,16 +137,23 @@ async def test_old_tags_are_listed_cleared_and_put_back(client: Client, tmp_path
     assert {t["name"]: (t["files"], t["albums"]) for t in listed["tags"]} == {
         "COMM:iTunNORM:eng": (1, 1),
         "DISCOGS_RELEASE_ID": (1, 1),
+        "ORIGINALYEAR": (1, 1),
         "RIPPING TOOL": (1, 1),
         "TSSE": (2, 2),
         "TXXX:Tagging time": (1, 1),
     }
     assert {t["name"]: t["example"] for t in listed["tags"]}["RIPPING TOOL"] == "EAC"
+    # What players were seen doing with each (Finding 014): none read a rip log's tool.
+    seen = {t["name"]: t["read_by"] for t in listed["tags"]}
+    assert seen["ORIGINALYEAR"] == read_by("ORIGINALYEAR")
+    assert seen["ORIGINALYEAR"][0].startswith("Lyrion shows it as the year")
+    assert seen["RIPPING TOOL"] == seen["TXXX:Tagging time"] == []
 
     clear = ["COMM:iTunNORM:eng", "RIPPING TOOL", "TXXX:Tagging time"]
+    keep = ["DISCOGS_RELEASE_ID", "ORIGINALYEAR"]
     response = await client.post(
         "/api/libraries/1/edit",
-        json={"folders": ["Tapes"], "album": {}, "clean": clear, "keep": ["DISCOGS_RELEASE_ID"]},
+        json={"folders": ["Tapes"], "album": {}, "clean": clear, "keep": keep},
     )
     assert response.status == 202
     await idle(client)
@@ -151,12 +168,15 @@ async def test_old_tags_are_listed_cleared_and_put_back(client: Client, tmp_path
     again = await (
         await client.post("/api/libraries/1/old-tags", json={"folders": ["Tapes"]})
     ).json()
-    assert again["keep"] == ["DISCOGS_RELEASE_ID"]
+    assert again["keep"] == keep
 
     assert (await client.post(f"/api/proposals/{found['id']}/apply", json={})).status == 202
     await idle(client)
     assert list(read_file(here / "01.mp3")["other"]) == ["TSSE"]
-    assert read_file(here / "02.flac")["other"] == {"DISCOGS_RELEASE_ID": "4417630"}
+    assert read_file(here / "02.flac")["other"] == {
+        "DISCOGS_RELEASE_ID": "4417630",
+        "ORIGINALYEAR": "1977",
+    }
     kept: dict[str, Any] = {
         n: (MediaFile(str(here / n)).title, MediaFile(str(here / n)).comments)
         for n in ("01.mp3", "02.flac")

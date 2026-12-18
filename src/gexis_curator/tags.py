@@ -189,6 +189,55 @@ def _other(media: MediaFile) -> dict[str, str]:
 # The old tags the user unticked, offered unticked the next time (decision 0056).
 KEEP_OLD = "tags.keep_old"
 
+# Old tags players were seen using (Finding 014), by the name clearing them lists, upper case:
+# a Vorbis comment's name, or an ID3 frame (TXXX by its description, COMM by its own). Each
+# with the player and what it does with the tag, the rest of a sentence after its name.
+_YEAR_OVER = "shows it as the year, even where the album has a date"
+_YEAR_ELSE = "shows it as the year, only where the album has no other date"
+READ_BY: dict[str, tuple[tuple[str, str], ...]] = {
+    "ORIGINALYEAR": (("Lyrion", _YEAR_OVER),),
+    "TXXX:YEAR": (("Lyrion", _YEAR_OVER), ("Plex", _YEAR_ELSE)),
+    "RETAIL DATE": (("Jellyfin", _YEAR_ELSE),),
+    "RELEASETIME": (("Plex", _YEAR_ELSE),),
+    "TXXX:RETAIL DATE": (("Jellyfin", _YEAR_ELSE),),
+    "TXXX:ORIGINALDATE": (("Jellyfin", _YEAR_ELSE), ("Plex", _YEAR_ELSE)),
+    "TXXX:DATE": (("Jellyfin", _YEAR_ELSE), ("Plex", _YEAR_ELSE)),
+    "TDRL": (("Jellyfin", _YEAR_ELSE), ("Plex", _YEAR_ELSE)),
+    "TDEN": (("Jellyfin", _YEAR_ELSE),),
+    "TXXX:RELEASETYPE": (
+        ("Lyrion", "shows it as the release type, only where the album has no other"),
+        ("Plex", "shows it as the release type, only where the album has no other"),
+    ),
+    "ALBUMSORT": (("Lyrion", "sorts albums by it"), ("Plex", "sorts albums by it")),
+    "TSOA": (("Lyrion", "sorts albums by it"), ("Plex", "sorts albums by it")),
+    "TITLESORT": (("Lyrion", "sorts tracks by it"),),
+    "TSOT": (("Lyrion", "sorts tracks by it"),),
+    "CONDUCTOR": (("Lyrion", "shows it as the conductor"),),
+    "TPE3": (("Lyrion", "shows it as the conductor"),),
+    "UNSYNCEDLYRICS": (("Lyrion", "shows it as the lyrics, even where the track has lyrics"),),
+    "SETSUBTITLE": (("Lyrion", "shows it as the disc's subtitle, even where it has one"),),
+    "GRP1": (("Lyrion", "shows it as the grouping, even where the track has one"),),
+    "COMM:ITUNNORM": (("Lyrion", "sets the volume by it, only where the track has no ReplayGain"),),
+}
+
+
+def _frame_name(name: str) -> str:
+    """The name READ_BY knows a tag by: an ID3 comment without its language, a rating or a
+    link frame without its address."""
+    upper = name.upper()
+    head, _, rest = upper.partition(":")
+    if head == "COMM":
+        return f"COMM:{rest.split(':', 1)[0]}"
+    if head == "POPM" or (len(head) == 4 and head.startswith("W") and head != "WXXX"):
+        return head
+    return upper
+
+
+def read_by(name: str) -> list[str]:
+    """What players were seen doing with this old tag, such as "Jellyfin shows it as the
+    year"; empty for one no player was seen using (Finding 014)."""
+    return [f"{player} {does}" for player, does in READ_BY.get(_frame_name(name), ())]
+
 
 def old_tags(media: MediaFile) -> list[str]:
     """The names of the tags other programs wrote, as clearing them names them."""
