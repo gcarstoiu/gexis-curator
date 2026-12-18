@@ -268,6 +268,14 @@ class LyricsService:
             if f not in held and kept.get(f) in (None, "waiting")
         ]
 
+    def waiting(self, library: int) -> list[str]:
+        """Albums whose lyrics wait to be proposed, and that are free now."""
+        kept = self.lyrics.states(library)
+        held = {p["folder"] for p in self.matches.proposals.all(library) if p["state"] in HELD}
+        return [
+            f for f in self.libraries.folders(library) if f not in held and kept.get(f) == "waiting"
+        ]
+
     def running(self, library: int) -> dict[str, Any] | None:
         for job in self.jobs.runnable():
             if job["library"] == f"{library}:lyrics":

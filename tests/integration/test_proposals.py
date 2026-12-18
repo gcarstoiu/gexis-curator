@@ -17,7 +17,7 @@ from mediafile import MediaFile
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
-from gexis_curator.proposals import MATCH_KEY, match_hooks
+from gexis_curator.proposals import MATCH_KEY, match_hooks, pick_hooks
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -282,3 +282,29 @@ async def test_sure_matches_wait_in_the_preview_unless_set_to_be_applied(
     found = client.app[MATCH_KEY].proposals.find(1, "Sure")
     assert found is not None and found["state"] == "applied"
     assert MediaFile(str(tmp_path / "music" / "Sure" / "01.mp3")).title == "Star"
+
+
+async def test_a_pick_is_given_what_acoustid_told_its_match(client: Client) -> None:
+    """George's diagnostics, 18 December 2026: a pick asked AcoustID again of every file.
+    It is given what the match heard, while the album's files are as the match read them."""
+    service = client.app[MATCH_KEY]
+    service.keys.keys.put("acoustid", "USERKEY")
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    found = service.proposals.find(1, "Hard")
+    assert found is not None
+    heard = {"01.mp3": ["made-up-recording"]}
+    seen = service.libraries.signature(1, "Hard")
+    service.proposals.set_state(
+        found["id"], "review", {**found["detail"], "heard": heard, "seen": seen}
+    )
+    job = {"params": {"library": 1}}
+    prepare = pick_hooks(service).prepare
+    assert prepare is not None
+    params = prepare(job, "Hard")
+    assert params["acoustid"] and params["heard"] == heard
+    # Its files changed since: asked again.
+    service.proposals.set_state(
+        found["id"], "review", {**found["detail"], "heard": heard, "seen": "other"}
+    )
+    assert "heard" not in prepare(job, "Hard")

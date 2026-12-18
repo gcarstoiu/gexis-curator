@@ -601,11 +601,17 @@ def _items(root: Path, folder: str, skip: Sequence[str] = ()) -> list[Any]:
 
 
 def _recordings(items: Sequence[Any], params: Mapping[str, Any]) -> dict[str, list[str] | None]:
+    """What AcoustID knows of each file. A pick is given what the album's match heard
+    (params["heard"]) while its files are unchanged, and asks only of the files it lacks:
+    a pick asked again of every file before (George's diagnostics, 18 December 2026)."""
     keys = params.get("acoustid")
     if not keys:
         return {}
+    heard = params.get("heard") or {}
     return {
-        _name(item): identify(
+        _name(item): heard[_name(item)]
+        if _name(item) in heard
+        else identify(
             Path(item.path.decode() if isinstance(item.path, bytes) else item.path),
             keys["app"],
             keys["user"],
@@ -657,6 +663,7 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         "acoustid": bool(params.get("acoustid")),
         "files": len(items),
         "recordings": sum(1 for r in recordings.values() if r),
+        "heard": recordings,
     }
     if candidates and sure(candidates[0], threshold):
         result["state"] = "sure"
@@ -687,4 +694,5 @@ def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
         "state": "picked",
         "candidate": describe(matches[0], recordings),
         "chosen": _proposal(matches[0], recordings, params, subject),
+        "heard": recordings,
     }

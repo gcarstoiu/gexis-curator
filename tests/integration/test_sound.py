@@ -18,6 +18,7 @@ from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.proposals import MATCH_KEY
+from gexis_curator.sound import SOUND_KEY
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -107,6 +108,39 @@ async def test_albums_are_analysed_side_by_side_and_wait_in_the_preview(
         "mood": ["Happy"],
     }
     assert MediaFile(str(music / "One" / "01 a.flac")).bpm == 98
+
+
+async def test_an_analysis_kept_while_its_album_was_busy_is_proposed_by_itself(
+    client: Client,
+) -> None:
+    """George's diagnostics, 18 December 2026: an analysis that ended while its album was
+    being written waited for another run started by hand, so the albums were analysed and
+    applied twice. Now a run of its own proposes it once nothing else works on the library,
+    from what was kept, in the group of the analysis."""
+    assert (await client.post("/api/libraries/1/sound", json={"folders": ["One"]})).status == 202
+    await idle(client)
+    proposals = client.app[MATCH_KEY].proposals
+    found = proposals.find(1, "One")
+    assert found is not None
+    # As an analysis that ended while the album was being written leaves it.
+    proposals.forget(found["id"])
+    store = client.app[SOUND_KEY].sound
+    kept = store.get(1, "One")
+    assert kept is not None
+    store.keep(1, "One", "waiting", kept["sound"])
+    queue = client.app[JOBS_KEY]
+    first = queue.newest("1:sound")
+    await client.post("/api/libraries/1/scan", json={})
+    for _ in range(200):
+        held = [j for j in queue.all() if j["params"].get("held")]
+        if held and held[0]["state"] == "finished" and not queue.runnable():
+            break
+        await asyncio.sleep(0.05)
+    assert [(j["kind"], j["params"].get("group"), j["outcomes"]) for j in held] == [
+        ("sound", first, {"proposed": 1})
+    ]
+    again = proposals.find(1, "One")
+    assert again is not None and again["state"] == "edited" and again["chosen"]["sound"]
 
 
 async def test_outside_its_hours_the_analysis_waits(client: Client) -> None:

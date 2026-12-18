@@ -452,3 +452,30 @@ def test_several_artists_take_the_library_s_form(
 def test_what_a_naming_template_may_use(template: str, fault: str | None) -> None:
     """ph-first-release: folders take album fields only; the file name needs %track% or %title%."""
     assert matching.template_fault(template) == fault
+
+
+def test_a_pick_asks_acoustid_only_of_files_its_match_didnt_hear(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """George's diagnostics, 18 December 2026: a pick asked AcoustID again of every file
+    its match had just asked about. Given what the match heard, it asks only of the rest."""
+    asked: list[str] = []
+
+    def identify(path: Path, app_key: str, user_key: str) -> list[str] | None:
+        asked.append(path.name)
+        return ["rec-" + path.stem]
+
+    class Item:
+        def __init__(self, name: str) -> None:
+            self.path = str(tmp_path / name).encode()
+
+    monkeypatch.setattr(matching, "identify", identify)
+    items = [Item("01 a.flac"), Item("02 b.flac"), Item("03 c.flac")]
+    keys = {"acoustid": {"app": "APP", "user": "USER"}}
+    heard = {"01 a.flac": ["rec-heard"], "02 b.flac": None}
+    found = matching._recordings(items, {**keys, "heard": heard})
+    assert found == {"01 a.flac": ["rec-heard"], "02 b.flac": None, "03 c.flac": ["rec-03 c"]}
+    assert asked == ["03 c.flac"]
+    # Without what was heard, or without AcoustID, as before.
+    assert matching._recordings(items, keys)["01 a.flac"] == ["rec-01 a"]
+    assert matching._recordings(items, {"heard": heard}) == {}

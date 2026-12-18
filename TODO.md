@@ -50,7 +50,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Change the cover… in the preview's album (George's rc.13 findings): built.
 - [x] A check by itself after changes are applied, and Look up's old tags said plainly (George's rc.13 findings, 0065): built.
 - [ ] Tags a player reads start unticked among the old tags, saying which player shows them (0065): Finding 014 under way.
-- [ ] From George's diagnostics, 18 December 2026: sound results held while lyrics or an apply touched the album are proposed by themselves once the album is free; a pick reuses its match's AcoustID answers.
+- [x] From George's diagnostics, 18 December 2026: sound results held while lyrics or an apply touched the album are proposed by themselves once the album is free; a pick reuses its match's AcoustID answers.
+- [ ] With the scale library (Phase 8's fixture): measure how often the screens read the albums and proposals lists while a match runs. George's diagnostics showed about 1,600 album-list and 1,500 proposal-list reads in an afternoon on 15 albums.
 - [ ] Find a cover…: try it against the real services with George's keys on rc.13 (the Cover Art Archive's thumbnails' sizes, fanart.tv's and TheAudioDB's album covers by release group); only stand-ins have answered so far.
 - [x] Each refusal the service gives says what happened, why and what to do (`message`), and every screen shows its failures in the error toast (decision 0061, third part): 18 December 2026.
 - [ ] Find a second address for zlib 1.2.12 for `tools/essentia_sources.py`, checked against the same checksum: zlib.net served the rc.11 and rc.13 publishes a file that failed it once; the tool now asks three times. Not at that path on 18 December 2026: GitHub's zlib releases, SourceForge (libpng), sources.buildroot.net, Alpine's distfiles, OSUOSL's BLFS.

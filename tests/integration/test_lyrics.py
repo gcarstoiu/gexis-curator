@@ -15,6 +15,7 @@ from mediafile import MediaFile
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
+from gexis_curator.lyrics import LYRICS_KEY
 from gexis_curator.proposals import MATCH_KEY
 
 Client = TestClient[web.Request, web.Application]
@@ -144,6 +145,48 @@ async def test_found_lyrics_wait_in_the_preview_then_are_written(
     assert (album / "02 Spoken.txt").read_text() == "words\n"
     assert not (album / "03 Hummed.lrc").exists()
     assert (await (await client.get("/api/libraries/1/lyrics")).json())["albums"] == 0
+
+
+async def test_lyrics_kept_while_the_album_was_busy_are_proposed_by_themselves(
+    setup: tuple[Client, Lrclib],
+) -> None:
+    """George's diagnostics, 18 December 2026: lyrics found while their album was busy
+    waited for a look-up started by hand. Now, once nothing else works on the library, a
+    run of their own looks them up again (the album may have changed under the first) and
+    proposes them."""
+    client, lrclib = setup
+    await client.post("/api/lyrics", json={"on": True})
+    assert (await client.post("/api/libraries/1/lyrics", json={})).status == 202
+    await idle(client)
+    proposals = client.app[MATCH_KEY].proposals
+    found = proposals.find(1, "Album")
+    assert found is not None
+    # As a look-up that ended while the album was being written leaves it.
+    proposals.forget(found["id"])
+    store = client.app[LYRICS_KEY].lyrics
+    kept = store.get(1, "Album")
+    assert kept is not None
+    store.keep(1, "Album", "waiting", kept["tracks"])
+    asked = len(lrclib.asked)
+    jobs = client.app[JOBS_KEY]
+    first = jobs.newest("1:lyrics")
+    await client.post("/api/libraries/1/scan", json={})
+    for _ in range(200):
+        held = [j for j in jobs.all() if j["params"].get("held")]
+        if held and held[0]["state"] == "finished" and not jobs.runnable():
+            break
+        await asyncio.sleep(0.05)
+    assert [(j["kind"], j["params"].get("group"), j["outcomes"]) for j in held] == [
+        ("lyrics", first, {"proposed": 1})
+    ]
+    again = proposals.find(1, "Album")
+    assert again is not None and again["state"] == "edited" and again["chosen"]["lyrics"]
+    assert len(lrclib.asked) > asked
+    # Nothing waits now: the next job's end starts no other.
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await asyncio.sleep(0.2)
+    assert len([j for j in jobs.all() if j["params"].get("held")]) == 1
 
 
 async def test_chosen_albums_are_looked_up_again(setup: tuple[Client, Lrclib]) -> None:
