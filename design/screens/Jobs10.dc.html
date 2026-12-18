@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jobs and reports · four options (rc.10 findings)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* Jobs and their reports, four options for George's rc.10 findings (18 December 2026): three pages and a drop-down from the header. Mock data only. */
+.jb-brand { display: inline-flex; align-items: center; gap: 10px; }
+.jb-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+.jb-optbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 32px; border-bottom: 1px dashed var(--line-strong); background: rgba(8, 12, 16, 0.55); }
+.jb-optbar strong { font-size: 15px; }
+.jb-optbar .cq-hint { flex: 1 1 320px; min-width: 0; }
+.jb-pagewrap { position: relative; flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.jb-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--ink-quiet); }
+.jb-dot.is-ok { background: var(--accent-lms); }
+.jb-dot.is-warn { background: var(--accent-warn); }
+.jb-dot.is-run { background: var(--accent-lms); box-shadow: 0 0 0 4px rgba(126, 214, 188, .18); }
+.jb-dot.is-wait { background: transparent; box-shadow: inset 0 0 0 2px var(--ink-quiet); }
+.jb-watch { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--fill); font-size: 14px; color: var(--ink-body); min-width: 0; }
+.jb-watch > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.jb-watch .cq-path { color: var(--ink); }
+.jb-label { margin: 0; display: flex; align-items: center; gap: 10px; font: 600 12px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); }
+
+/* What runs: progress, what it does now, its controls */
+.jb-live { display: flex; flex-direction: column; gap: 8px; padding: 0 0 14px 24px; }
+.jb-live__line { font: 600 13px var(--font-mono); color: var(--ink-body); }
+.jb-live__now { font-size: 14px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.jb-live .cq-row, .jb-acts { gap: 8px; }
+
+/* A job's report */
+.jb-report { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 18px 24px; min-width: 0; }
+.jb-lead { margin: 0; font-size: 15px; color: var(--ink-body); }
+.jb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.jb-tile { padding: 12px 14px; gap: 2px; }
+.jb-tile .cq-tile__num { font-size: 22px; }
+.jb-tile .cq-tile__label { font-size: 14px; }
+.jb-tile .cq-hint { font-size: 13px; }
+.jb-tile.is-warn .cq-tile__num { color: var(--accent-warn); }
+.jb-lines { display: flex; flex-direction: column; gap: 6px; }
+.jb-line { display: flex; flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; padding: 8px 12px; border-radius: 10px; background: var(--fill); font-size: 14px; }
+.jb-line strong { min-width: 0; overflow-wrap: anywhere; }
+.jb-line span { color: var(--ink-quiet); overflow-wrap: anywhere; }
+
+/* A · one timeline */
+.jb-tl { display: flex; flex-direction: column; gap: 22px; }
+.jb-group { display: flex; flex-direction: column; gap: 10px; }
+.jb-gcard { padding: 4px 20px; gap: 0; }
+.jb-item { border-bottom: 1px solid var(--line); }
+.jb-item:last-child { border-bottom: 0; }
+.jb-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 2px 14px; align-items: center; width: 100%; min-height: 60px; padding: 10px 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.jb-row__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.jb-row__title { font-weight: 700; overflow-wrap: anywhere; }
+.jb-row__meta { font-size: 14px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.jb-row__time { font: 600 13px var(--font-mono); color: var(--ink-quiet); white-space: nowrap; }
+.jb-chev { width: 8px; height: 8px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); margin: 0 6px 4px; }
+.jb-item.is-open .jb-chev { transform: rotate(225deg); margin-bottom: -4px; }
+
+/* B · list and report */
+.jb-split { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 16px; align-items: start; }
+.jb-list { padding: 8px 10px; gap: 0; }
+.jb-lgroup { padding: 12px 10px 4px; }
+.jb-lrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; width: 100%; min-height: 56px; padding: 8px 10px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.jb-lrow.is-on { background: var(--fill-raised); box-shadow: var(--ring-ink); }
+.jb-lrow .cq-bar { grid-column: 2 / -1; height: 6px; }
+.jb-pane { position: sticky; top: 16px; min-width: 0; }
+.jb-panehead { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; justify-content: space-between; }
+.jb-pane .jb-report, .jb-pane .jb-live, .jb-sheet .jb-report, .jb-sheet .jb-live { padding-left: 0; }
+.jb-back { display: none; }
+
+/* C · what got done first */
+.jb-digest { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.jb-dtile { display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.jb-dtile__num { font: 600 28px var(--font-mono); letter-spacing: var(--track-tight); color: var(--ink); }
+.jb-dtile__sub { font-size: 14px; color: var(--ink-body); overflow-wrap: anywhere; }
+.jb-dtile__go { margin-top: auto; padding-top: 6px; font-weight: 700; font-size: 14px; color: var(--accent-lms); }
+.jb-dtile.is-warn { border-color: rgba(224, 167, 88, .45); }
+.jb-dtile.is-warn .jb-dtile__num, .jb-dtile.is-warn .jb-dtile__go { color: var(--accent-warn); }
+.jb-dtile.is-quiet { cursor: default; }
+.jb-dtile.is-quiet .jb-dtile__num { color: var(--ink-quiet); }
+.jb-logrow { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.jb-logrow:last-child { border-bottom: 0; }
+.jb-logrow > span:first-child { font: 600 13px var(--font-mono); color: var(--ink-quiet); }
+.jb-logrow__main { min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
+.jb-logrow__main span { color: var(--ink-muted); }
+.jb-scrim { position: absolute; inset: 0; z-index: 14; background: rgba(8, 12, 16, .62); border: 0; cursor: pointer; }
+.jb-sheet { position: absolute; top: 0; right: 0; z-index: 15; width: min(560px, 100%); min-height: 100%; padding: 20px 24px; background: var(--bg-panel); box-shadow: var(--lift-sheet); display: flex; flex-direction: column; gap: 16px; }
+
+/* D · drop-down from the header */
+.jb-headwrap { position: relative; }
+.jb-jobsbtn { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px 0 7px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.jb-jobsbtn.is-open { position: relative; z-index: 13; background: var(--fill-raised); box-shadow: var(--ring-ink); }
+.jb-jobsbtn--top { width: 44px; padding: 0; justify-content: center; border-radius: 50%; }
+.jb-ring { position: relative; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+.jb-ring::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--bg-panel); }
+.jb-ring b { position: relative; font: 700 12px var(--font-mono); color: var(--ink); }
+.jb-dim { position: absolute; inset: 0; z-index: 5; background: rgba(8, 12, 16, .6); }
+.jb-drop { position: absolute; z-index: 12; top: calc(100% + 10px); right: 0; width: 440px; padding: 16px 18px; border-radius: var(--r-xl); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.jb-anchor { position: relative; height: 0; z-index: 12; }
+.jb-drop--phone { top: 0; left: 0; right: 0; width: auto; border-radius: 0 0 var(--r-xl) var(--r-xl); padding: 14px 16px 16px; }
+.jb-dhead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.jb-dhead strong { font-size: 18px; }
+.jb-drow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.jb-drow:last-child { border-bottom: 0; }
+.jb-drow__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.jb-drow__main strong { font-size: 15px; overflow-wrap: anywhere; }
+.jb-drow__main span { color: var(--ink-muted); overflow-wrap: anywhere; }
+.jb-drow .cq-bar { grid-column: 1 / -1; height: 6px; }
+.jb-link { border: 0; background: transparent; padding: 6px 0; min-height: 32px; color: var(--accent-lms); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.jb-small { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.jb-hero { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.jb-hero .cq-tile__num { font-size: 24px; }
+.jb-homecards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.jb-homecard { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); min-width: 0; }
+.jb-homecard h3 { margin: 0; font-size: 16px; }
+.jb-hbar { display: grid; grid-template-columns: 5em minmax(0, 1fr) 4em; gap: 10px; align-items: center; font-size: 14px; color: var(--ink-body); }
+.jb-hbar b { font: 600 13px var(--font-mono); text-align: right; }
+.jb-hbar .cq-bar { height: 8px; }
+.jb-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; color: var(--ink-muted); font-size: 15px; }
+.jb-facts span + span::before { content: "·"; margin-right: 14px; color: var(--ink-quiet); }
+
+@media (max-width: 1100px) {
+  .jb-digest { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jb-hero { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .jb-homecards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 999px) {
+  .jb-desk { display: none; }
+}
+@media (min-width: 1000px) {
+  .jb-anchor { display: none; }
+}
+@media (max-width: 760px) {
+  .jb-optbar { padding: 10px 16px; }
+  .jb-split { grid-template-columns: minmax(0, 1fr); }
+  .jb-pane { display: none; position: static; }
+  .jb-split.is-sheet .jb-list { display: none; }
+  .jb-split.is-sheet .jb-pane { display: block; }
+  .jb-split.is-sheet .jb-panecard { border-radius: 20px 20px 0 0; background: var(--bg-panel); box-shadow: var(--lift-sheet); }
+  .jb-back { display: inline-flex; }
+  .jb-digest, .jb-homecards { grid-template-columns: minmax(0, 1fr); }
+  .jb-hero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jb-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jb-report, .jb-live { padding-left: 0; }
+  .jb-gcard { padding: 4px 16px; }
+  .jb-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .jb-row .jb-dot { grid-row: 1; }
+  .jb-row__main { grid-column: 2; grid-row: 1; }
+  .jb-row__time { grid-column: 2; grid-row: 2; }
+  .jb-row .jb-chev { grid-column: 3; grid-row: 1; }
+  .jb-sheet { width: 100%; padding: 18px 16px; }
+  .jb-pagehead-acts { width: 100%; }
+}
+</style>
+</helmet>
+
+<div class="cq-app" style="min-height: 100vh;">
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand jb-brand" style="padding: 0 12px;"><img class="jb-logo" src="{{ logo }}" alt="" width="28" height="28"><span>curator</span></div>
+      <nav class="cq-navlist">
+        <sc-for list="{{ nav }}" as="n" hint-placeholder-count="7">
+          <button type="button" class="cq-navitem {{ n.cls }}">{{ n.label }}<sc-if value="{{ n.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ n.count }}</span></sc-if></button>
+        </sc-for>
+      </nav>
+      <div class="cq-sidefoot">
+        <span class="gx-label">Library</span>
+        <strong style="color: var(--ink); font-size: 16px;">Music</strong>
+        <span>1,284 albums · cleaned in place · Lyrion, Plex</span>
+      </div>
+    </aside>
+
+    <div style="min-width: 0; display: flex; flex-direction: column;">
+      <header class="cq-mtop">
+        <div class="cq-brand jb-brand"><img class="jb-logo" src="{{ logo }}" alt="" width="28" height="28"><span>curator</span></div>
+        <span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">{{ pageName }}</span>
+        <sc-if value="{{ isD }}" hint-placeholder-val="{{ false }}">
+          <button type="button" class="jb-jobsbtn jb-jobsbtn--top {{ dropCls }}" aria-expanded="{{ dropAria }}" aria-label="2 jobs running" onClick="{{ toggleDrop }}"><span class="jb-ring" style="background: {{ ring }};"><b>2</b></span></button>
+        </sc-if>
+        <button type="button" class="cq-btn cq-btn--quiet">Menu</button>
+      </header>
+      <sc-if value="{{ dropPhone }}" hint-placeholder-val="{{ false }}">
+        <div class="jb-anchor">
+          <div class="jb-drop jb-drop--phone" role="dialog" aria-label="Jobs">
+            <div class="jb-dhead"><strong>Jobs</strong><span class="cq-hint">2 running · 1 waiting</span></div>
+            <sc-for list="{{ dRunning }}" as="j" hint-placeholder-count="2">
+              <div class="jb-drow"><div class="jb-drow__main"><strong>{{ j.name }}</strong><span>{{ j.line }}</span></div><button type="button" class="cq-btn cq-btn--ghost jb-small">Pause</button><div class="cq-bar" aria-hidden="true"><span style="width: {{ j.pct }};"></span></div></div>
+            </sc-for>
+            <sc-for list="{{ dQueued }}" as="j" hint-placeholder-count="1">
+              <div class="jb-drow"><div class="jb-drow__main"><strong>{{ j.name }}</strong><span>{{ j.why }}</span></div><button type="button" class="cq-btn cq-btn--ghost jb-small">Cancel</button></div>
+            </sc-for>
+            <div class="jb-watch"><span class="jb-dot is-run"></span><span>{{ watch }}</span></div>
+            <p class="jb-label" style="margin-top: 4px;">Finished</p>
+            <div>
+              <sc-for list="{{ dDone }}" as="j" hint-placeholder-count="5">
+                <div class="jb-drow"><div class="jb-drow__main"><strong>{{ j.name }} <span style="font: 600 12px var(--font-mono); color: var(--ink-quiet);">{{ j.time }}</span></strong><span>{{ j.outcome }}</span></div><button type="button" class="jb-link">Report</button></div>
+              </sc-for>
+            </div>
+            <button type="button" class="cq-btn cq-btn--quiet">All jobs</button>
+          </div>
+        </div>
+      </sc-if>
+
+      <div class="jb-optbar" aria-label="Mock-up">
+        <span class="cq-mockbar__label">Mock-up · Jobs {{ letter }}</span>
+        <strong>{{ optName }}</strong>
+        <span class="cq-hint">{{ optWhat }}</span>
+        <div class="cq-seg" role="group" aria-label="Option">
+          <sc-for list="{{ opts }}" as="o" hint-placeholder-count="4">
+            <button type="button" class="{{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+          </sc-for>
+        </div>
+        <sc-if value="{{ isD }}" hint-placeholder-val="{{ false }}">
+          <div class="cq-seg" role="group" aria-label="Drop-down">
+            <sc-for list="{{ dSeg }}" as="o" hint-placeholder-count="2">
+              <button type="button" class="{{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+            </sc-for>
+          </div>
+        </sc-if>
+      </div>
+
+      <div class="jb-pagewrap">
+        <div class="cq-page">
+
+          <!-- ───────── A · one timeline ───────── -->
+          <sc-if value="{{ isA }}" hint-placeholder-val="{{ true }}">
+            <div class="cq-pagehead">
+              <div style="min-width: 0;">
+                <span class="gx-label">Jobs</span>
+                <h1 class="cq-h1">What runs and what it did</h1>
+                <p class="cq-hint" style="margin-top: 4px;">Newest first. A job opens its report under it.</p>
+              </div>
+              <div class="jb-watch"><span class="jb-dot is-run"></span><span>{{ watch }}</span></div>
+            </div>
+            <section class="jb-tl" aria-label="Jobs">
+              <sc-for list="{{ tl }}" as="g" hint-placeholder-count="5">
+                <div class="jb-group">
+                  <p class="jb-label">{{ g.label }} <span class="cq-count cq-count--quiet">{{ g.n }}</span></p>
+                  <div class="cq-card jb-gcard">
+                    <sc-for list="{{ g.items }}" as="j" hint-placeholder-count="2">
+                      <div class="jb-item {{ j.cls }}">
+                        <button type="button" class="jb-row" aria-expanded="{{ j.aria }}" onClick="{{ j.toggle }}">
+                          <span class="jb-dot {{ j.dot }}"></span>
+                          <span class="jb-row__main"><span class="jb-row__title">{{ j.name }}</span><span class="jb-row__meta">{{ j.outcome }}</span></span>
+                          <span class="jb-row__time">{{ j.time }}</span>
+                          <span class="jb-chev" aria-hidden="true"></span>
+                        </button>
+                        <sc-if value="{{ j.running }}" hint-placeholder-val="{{ false }}">
+                          <div class="jb-live">
+                            <div class="cq-bar" aria-hidden="true"><span style="width: {{ j.pct }};"></span></div>
+                            <span class="jb-live__now">{{ j.now }}</span>
+                            <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet jb-small">Pause</button><button type="button" class="cq-btn cq-btn--ghost jb-small">Cancel</button></div>
+                          </div>
+                        </sc-if>
+                        <sc-if value="{{ j.queued }}" hint-placeholder-val="{{ false }}">
+                          <div class="jb-live">
+                            <div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost jb-small">Cancel</button></div>
+                          </div>
+                        </sc-if>
+                        <sc-if value="{{ j.open }}" hint-placeholder-val="{{ false }}">
+                          <div class="jb-report">
+                            <p class="jb-lead">{{ j.report.lead }}</p>
+                            <div class="jb-tiles">
+                              <sc-for list="{{ j.report.tiles }}" as="t" hint-placeholder-count="3">
+                                <div class="cq-tile jb-tile {{ t.cls }}"><span class="cq-tile__num">{{ t.num }}</span><span class="cq-tile__label">{{ t.label }}</span><sc-if value="{{ t.hasHint }}" hint-placeholder-val="{{ false }}"><span class="cq-hint">{{ t.hint }}</span></sc-if></div>
+                              </sc-for>
+                            </div>
+                            <sc-if value="{{ j.report.hasLines }}" hint-placeholder-val="{{ false }}">
+                              <div class="jb-lines">
+                                <p class="jb-label">{{ j.report.linesLabel }}</p>
+                                <sc-for list="{{ j.report.lines }}" as="l" hint-placeholder-count="2">
+                                  <div class="jb-line"><strong>{{ l.name }}</strong><span>{{ l.why }}</span></div>
+                                </sc-for>
+                              </div>
+                            </sc-if>
+                            <sc-if value="{{ j.report.hasActions }}" hint-placeholder-val="{{ true }}">
+                              <div class="cq-row jb-acts">
+                                <sc-for list="{{ j.report.actions }}" as="a" hint-placeholder-count="2">
+                                  <button type="button" class="cq-btn {{ a.cls }}">{{ a.label }}</button>
+                                </sc-for>
+                              </div>
+                            </sc-if>
+                            <sc-if value="{{ j.report.hasSays }}" hint-placeholder-val="{{ false }}"><p class="cq-hint">{{ j.report.says }}</p></sc-if>
+                          </div>
+                        </sc-if>
+                      </div>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-for>
+            </section>
+          </sc-if>
+
+          <!-- ───────── B · list and report ───────── -->
+          <sc-if value="{{ isB }}" hint-placeholder-val="{{ false }}">
+            <div class="cq-pagehead">
+              <div style="min-width: 0;">
+                <span class="gx-label">Jobs</span>
+                <h1 class="cq-h1">Jobs</h1>
+                <p class="cq-hint" style="margin-top: 4px;">Choose a job to see its report.</p>
+              </div>
+              <div class="jb-watch"><span class="jb-dot is-run"></span><span>{{ watch }}</span></div>
+            </div>
+            <div class="jb-split {{ splitCls }}">
+              <div class="cq-card jb-list" aria-label="Jobs">
+                <sc-for list="{{ lgroups }}" as="g" hint-placeholder-count="5">
+                  <div>
+                    <p class="jb-label jb-lgroup">{{ g.label }}</p>
+                    <sc-for list="{{ g.items }}" as="j" hint-placeholder-count="2">
+                      <button type="button" class="jb-lrow {{ j.cls }}" aria-current="{{ j.current }}" onClick="{{ j.pick }}">
+                        <span class="jb-dot {{ j.dot }}"></span>
+                        <span class="jb-row__main"><span class="jb-row__title">{{ j.name }}</span><span class="jb-row__meta">{{ j.outcome }}</span></span>
+                        <span class="jb-row__time">{{ j.time }}</span>
+                        <sc-if value="{{ j.running }}" hint-placeholder-val="{{ false }}"><span class="cq-bar" aria-hidden="true"><span style="width: {{ j.pct }};"></span></span></sc-if>
+                      </button>
+                    </sc-for>
+                  </div>
+                </sc-for>
+              </div>
+              <div class="jb-pane">
+                <section class="cq-card jb-panecard" aria-label="Job report">
+                  <div class="jb-panehead">
+                    <div style="min-width: 0;">
+                      <span class="gx-label">Job report</span>
+                      <h2 class="cq-h2">{{ sel.name }}</h2>
+                      <p class="cq-hint">{{ sel.when }}</p>
+                    </div>
+                    <button type="button" class="cq-btn cq-btn--quiet jb-back" onClick="{{ closeSheet }}">Close</button>
+                  </div>
+                  <sc-if value="{{ sel.running }}" hint-placeholder-val="{{ true }}">
+                    <div class="jb-live">
+                      <span class="jb-live__line">{{ sel.outcome }}</span>
+                      <div class="cq-bar" aria-hidden="true"><span style="width: {{ sel.pct }};"></span></div>
+                      <span class="jb-live__now">{{ sel.now }}</span>
+                    </div>
+                  </sc-if>
+                  <div class="jb-report">
+                    <p class="jb-lead">{{ sel.report.lead }}</p>
+                    <div class="jb-tiles">
+                      <sc-for list="{{ sel.report.tiles }}" as="t" hint-placeholder-count="4">
+                        <div class="cq-tile jb-tile {{ t.cls }}"><span class="cq-tile__num">{{ t.num }}</span><span class="cq-tile__label">{{ t.label }}</span><sc-if value="{{ t.hasHint }}" hint-placeholder-val="{{ false }}"><span class="cq-hint">{{ t.hint }}</span></sc-if></div>
+                      </sc-for>
+                    </div>
+                    <sc-if value="{{ sel.report.hasLines }}" hint-placeholder-val="{{ true }}">
+                      <div class="jb-lines">
+                        <p class="jb-label">{{ sel.report.linesLabel }}</p>
+                        <sc-for list="{{ sel.report.lines }}" as="l" hint-placeholder-count="2">
+                          <div class="jb-line"><strong>{{ l.name }}</strong><span>{{ l.why }}</span></div>
+                        </sc-for>
+                      </div>
+                    </sc-if>
+                    <sc-if value="{{ sel.report.hasActions }}" hint-placeholder-val="{{ true }}">
+                      <div class="cq-row jb-acts">
+                        <sc-for list="{{ sel.report.actions }}" as="a" hint-placeholder-count="2">
+                          <button type="button" class="cq-btn {{ a.cls }}">{{ a.label }}</button>
+                        </sc-for>
+                      </div>
+                    </sc-if>
+                    <sc-if value="{{ sel.report.hasSays }}" hint-placeholder-val="{{ true }}"><p class="cq-hint">{{ sel.report.says }}</p></sc-if>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </sc-if>
+
+          <!-- ───────── C · what got done first ───────── -->
+          <sc-if value="{{ isC }}" hint-placeholder-val="{{ false }}">
+            <div class="cq-pagehead">
+              <div style="min-width: 0;">
+                <span class="gx-label">Jobs</span>
+                <h1 class="cq-h1">What got done</h1>
+                <p class="cq-hint" style="margin-top: 4px;">What the jobs achieved; each opens where it waits.</p>
+              </div>
+              <div class="cq-seg" role="group" aria-label="Period">
+                <sc-for list="{{ periods }}" as="o" hint-placeholder-count="2">
+                  <button type="button" class="{{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+            <div class="jb-digest">
+              <sc-for list="{{ digest }}" as="d" hint-placeholder-count="6">
+                <button type="button" class="jb-dtile {{ d.cls }}" onClick="{{ d.pick }}">
+                  <span class="gx-label">{{ d.label }}</span>
+                  <span class="jb-dtile__num">{{ d.num }}</span>
+                  <sc-for list="{{ d.subs }}" as="s" hint-placeholder-count="3"><span class="jb-dtile__sub">{{ s.text }}</span></sc-for>
+                  <sc-if value="{{ d.hasGo }}" hint-placeholder-val="{{ true }}"><span class="jb-dtile__go">{{ d.go }}</span></sc-if>
+                </button>
+              </sc-for>
+            </div>
+            <section class="cq-card" aria-label="Running now" style="gap: 6px;">
+              <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="2">Running now</x-import>
+              <sc-for list="{{ running }}" as="j" hint-placeholder-count="2">
+                <div class="jb-drow"><div class="jb-drow__main"><strong>{{ j.name }}</strong><span>{{ j.line }}</span><span style="color: var(--ink-quiet);">{{ j.now }}</span></div><div class="cq-row" style="gap: 8px;"><button type="button" class="cq-btn cq-btn--quiet jb-small">Pause</button><button type="button" class="jb-link" onClick="{{ j.report }}">Report</button></div><div class="cq-bar" aria-hidden="true"><span style="width: {{ j.pct }};"></span></div></div>
+              </sc-for>
+              <sc-for list="{{ queued }}" as="j" hint-placeholder-count="1">
+                <div class="jb-drow"><div class="jb-drow__main"><strong>{{ j.name }}</strong><span>{{ j.why }}</span></div><button type="button" class="cq-btn cq-btn--ghost jb-small">Cancel</button></div>
+              </sc-for>
+              <div class="jb-watch" style="margin-top: 6px;"><span class="jb-dot is-run"></span><span>{{ watch }}</span></div>
+            </section>
+            <section class="cq-card" aria-label="Every job" style="gap: 6px;">
+              <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">Every job</x-import>
+              <sc-for list="{{ log }}" as="j" hint-placeholder-count="7">
+                <div class="jb-logrow"><span>{{ j.time }}</span><span class="jb-logrow__main"><strong>{{ j.name }}</strong> <span>· {{ j.outcome }}</span></span><button type="button" class="jb-link" onClick="{{ j.report }}">Report</button></div>
+              </sc-for>
+            </section>
+          </sc-if>
+
+          <!-- ───────── D · Home, the drop-down open over it ───────── -->
+          <sc-if value="{{ isD }}" hint-placeholder-val="{{ false }}">
+            <div class="jb-headwrap">
+              <div class="cq-pagehead">
+                <div style="min-width: 0;">
+                  <span class="gx-label">Library</span>
+                  <h1 class="cq-h1">Music</h1>
+                  <p class="jb-facts"><span>1,284 albums</span><span>15,902 tracks</span><span>1,064 hours</span><span>612 GB</span></p>
+                  <p class="cq-hint" style="margin-top: 4px;">Checked today at 09:12 · the check writes nothing</p>
+                </div>
+                <div class="cq-row jb-pagehead-acts">
+                  <button type="button" class="jb-jobsbtn jb-desk {{ dropCls }}" aria-expanded="{{ dropAria }}" onClick="{{ toggleDrop }}"><span class="jb-ring" style="background: {{ ring }};"><b>2</b></span>2 jobs</button>
+                  <button type="button" class="cq-btn cq-btn--quiet">Check again</button>
+                  <button type="button" class="cq-btn cq-btn--primary">Match 3 new albums</button>
+                </div>
+              </div>
+              <sc-if value="{{ dropDesk }}" hint-placeholder-val="{{ true }}">
+                <div class="jb-drop jb-desk" role="dialog" aria-label="Jobs">
+                  <div class="jb-dhead"><strong>Jobs</strong><span class="cq-hint">2 running · 1 waiting</span></div>
+                  <sc-for list="{{ dRunning }}" as="j" hint-placeholder-count="2">
+                    <div class="jb-drow"><div class="jb-drow__main"><strong>{{ j.name }}</strong><span>{{ j.line }}</span></div><button type="button" class="cq-btn cq-btn--ghost jb-small">Pause</button><div class="cq-bar" aria-hidden="true"><span style="width: {{ j.pct }};"></span></div></div>
+                  </sc-for>
+                  <sc-for list="{{ dQueued }}" as="j" hint-placeholder-count="1">
+                    <div class="jb-drow"><div class="jb-drow__main"><strong>{{ j.name }}</strong><span>{{ j.why }}</span></div><button type="button" class="cq-btn cq-btn--ghost jb-small">Cancel</button></div>
+                  </sc-for>
+                  <div class="jb-watch"><span class="jb-dot is-run"></span><span>{{ watch }}</span></div>
+                  <p class="jb-label" style="margin-top: 4px;">Finished</p>
+                  <div>
+                    <sc-for list="{{ dDone }}" as="j" hint-placeholder-count="5">
+                      <div class="jb-drow"><div class="jb-drow__main"><strong>{{ j.name }} <span style="font: 600 12px var(--font-mono); color: var(--ink-quiet);">{{ j.time }}</span></strong><span>{{ j.outcome }}</span></div><button type="button" class="jb-link">Report</button></div>
+                    </sc-for>
+                  </div>
+                  <button type="button" class="cq-btn cq-btn--quiet">All jobs</button>
+                </div>
+              </sc-if>
+            </div>
+            <div class="jb-hero">
+              <sc-for list="{{ hero }}" as="h" hint-placeholder-count="6">
+                <div class="cq-tile"><span class="cq-tile__num">{{ h.num }}</span><span class="cq-tile__label">{{ h.label }}</span></div>
+              </sc-for>
+            </div>
+            <div class="jb-homecards">
+              <sc-for list="{{ homecards }}" as="k" hint-placeholder-count="3">
+                <div class="jb-homecard">
+                  <h3>{{ k.title }}</h3>
+                  <sc-for list="{{ k.rows }}" as="r" hint-placeholder-count="4">
+                    <div class="jb-hbar"><span>{{ r.label }}</span><span class="cq-bar"><span style="width: {{ r.pct }};"></span></span><b>{{ r.value }}</b></div>
+                  </sc-for>
+                </div>
+              </sc-for>
+            </div>
+          </sc-if>
+        </div>
+
+        <sc-if value="{{ dimmed }}" hint-placeholder-val="{{ false }}"><div class="jb-dim" aria-hidden="true"></div></sc-if>
+
+        <sc-if value="{{ cSheetOpen }}" hint-placeholder-val="{{ false }}">
+          <button type="button" class="jb-scrim" aria-label="Close" onClick="{{ closeC }}"></button>
+          <section class="jb-sheet" role="dialog" aria-label="Job report">
+            <div class="jb-panehead">
+              <div style="min-width: 0;">
+                <span class="gx-label">Job report</span>
+                <h2 class="cq-h2">{{ sheet.name }}</h2>
+                <p class="cq-hint">{{ sheet.when }}</p>
+              </div>
+              <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ closeC }}">Close</button>
+            </div>
+            <sc-if value="{{ sheet.running }}" hint-placeholder-val="{{ false }}">
+              <div class="jb-live">
+                <span class="jb-live__line">{{ sheet.outcome }}</span>
+                <div class="cq-bar" aria-hidden="true"><span style="width: {{ sheet.pct }};"></span></div>
+                <span class="jb-live__now">{{ sheet.now }}</span>
+              </div>
+            </sc-if>
+            <div class="jb-report">
+              <p class="jb-lead">{{ sheet.report.lead }}</p>
+              <div class="jb-tiles">
+                <sc-for list="{{ sheet.report.tiles }}" as="t" hint-placeholder-count="3">
+                  <div class="cq-tile jb-tile {{ t.cls }}"><span class="cq-tile__num">{{ t.num }}</span><span class="cq-tile__label">{{ t.label }}</span><sc-if value="{{ t.hasHint }}" hint-placeholder-val="{{ false }}"><span class="cq-hint">{{ t.hint }}</span></sc-if></div>
+                </sc-for>
+              </div>
+              <sc-if value="{{ sheet.report.hasLines }}" hint-placeholder-val="{{ true }}">
+                <div class="jb-lines">
+                  <p class="jb-label">{{ sheet.report.linesLabel }}</p>
+                  <sc-for list="{{ sheet.report.lines }}" as="l" hint-placeholder-count="2">
+                    <div class="jb-line"><strong>{{ l.name }}</strong><span>{{ l.why }}</span></div>
+                  </sc-for>
+                </div>
+              </sc-if>
+              <sc-if value="{{ sheet.report.hasActions }}" hint-placeholder-val="{{ true }}">
+                <div class="cq-row jb-acts">
+                  <sc-for list="{{ sheet.report.actions }}" as="a" hint-placeholder-count="2">
+                    <button type="button" class="cq-btn {{ a.cls }}">{{ a.label }}</button>
+                  </sc-for>
+                </div>
+              </sc-if>
+              <sc-if value="{{ sheet.report.hasSays }}" hint-placeholder-val="{{ false }}"><p class="cq-hint">{{ sheet.report.says }}</p></sc-if>
+            </div>
+          </section>
+        </sc-if>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2000}}'>
+// Mock data only: made-up names, albums and figures.
+const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe3c9"/><stop offset="1" stop-color="#3fae8f"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#t)"/><circle cx="56" cy="62" r="34" fill="#fff"/><circle cx="56" cy="62" r="11" fill="#123038"/><circle cx="56" cy="62" r="3.5" fill="#fff"/><path d="M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z" fill="#123038"/><circle cx="78" cy="88" r="3.5" fill="#8fe3c9"/></svg>';
+const LOGO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(ICON);
+const NAV = [['Home', 0], ['Library', 0], ['Review', 18], ['Preview', 96], ['Jobs', 2], ['Settings', 0], ['Plugins', 0]];
+const OPTS = {
+  a: ['One timeline', 'What runs, what waits and what finished, in one list by time. A job opens its report right under it.'],
+  b: ['List and report', 'The jobs on the left, the chosen job’s report on the right, opening on what runs now. On a phone the report opens over the list.'],
+  c: ['What got done first', 'What the jobs achieved today or this week, each opening where it waits; then what runs, and every job, whose report opens as a sheet.'],
+  d: ['A drop-down from the header', 'A jobs button with a progress ring in the header of every page. It opens what runs, what waits and the last five reports; All jobs opens the page.']
+};
+const WATCH = 'Watching /incoming · 3 albums came in today · looked 2 minutes ago';
+// Each job: [id, group, name, time, state, outcome, report]; running: done, of, unit, left, now; queued: why.
+// report: lead, tiles [num, label, hint, warn], linesLabel, lines [name, why], actions [label, kind], says
+const JOBS = [
+  { id: 'sound', group: 'now', name: 'Sound analysis', time: 'since 08:40', state: 'running', done: 312, of: 1284, unit: 'albums', left: 'about 2 h 10 min left', now: 'Tempo, key and moods · 4 albums at a time · now: Quay Lights, Mooring, The Long Pier, Harbour Songs',
+    report: { lead: 'So far. Tempo, key and moods wait in the preview, and are written to the files when it is applied.', tiles: [['3,890', 'tracks with a tempo'], ['3,610', 'with a key'], ['3,750', 'with moods'], ['4', 'too long to analyse', '', true]], linesLabel: 'Too long to analyse', lines: [['The Long Pier · track 7', '52 minutes; the analysis stops at 40'], ['Harbour Songs · track 1', '44 minutes']], actions: [['Pause', 'quiet'], ['Cancel', 'ghost']], says: 'Cancel stops once the 4 albums under way are done; what was found so far stays in the preview.' } },
+  { id: 'lyrics', group: 'now', name: 'Lyrics look-up', time: 'since 10:20', state: 'running', done: 81, of: 140, unit: 'albums', left: 'about 6 min left', now: 'From LRCLIB · now: Lantern',
+    report: { lead: 'So far, of 81 albums. Lyrics wait in the preview until it is applied.', tiles: [['520', 'synced'], ['84', 'plain'], ['36', 'instrumental', 'nothing to add'], ['48', 'not found', '', true]], actions: [['Pause', 'quiet'], ['Cancel', 'ghost']] } },
+  { id: 'artists', group: 'next', name: 'Artist look-up', time: 'waits', state: 'queued', why: '12 artists · starts when the lyrics look-up ends',
+    report: { lead: 'Pictures, backgrounds and biographies for 12 album artists. Nothing is written until the preview is applied.', tiles: [['12', 'artists']], actions: [['Cancel', 'ghost']] } },
+  { id: 'apply', group: 'today', name: 'Apply', time: '10:05', state: 'warn', outcome: '54 albums written · 2 failed',
+    report: { lead: 'The preview written to the files: tags, covers and names.', tiles: [['54', 'albums written', 'tags, covers and names'], ['2', 'failed', '', true]], linesLabel: 'Failed', lines: [['Wet Pavement', 'A file is in use by another program.'], ['Early Tapes', 'No permission to write in its folder.']], actions: [['Try the failed again', 'primary'], ['Undo', 'quiet']], says: 'Try the failed again writes those 2 albums. Undo puts the 54 albums’ files back as they were: tags, covers and names.' } },
+  { id: 'check', group: 'today', name: 'Check', time: '09:12', state: 'done', outcome: '1,284 albums read · health report written',
+    report: { lead: 'Every file read; nothing written.', tiles: [['1,284', 'albums read'], ['15,902', 'tracks']], linesLabel: 'The health report found', lines: [['Albums with tags missing', '3'], ['Albums with track numbers missing or shared', '2'], ['Albums without a front cover', '9']], actions: [['Open the health report', 'quiet']] } },
+  { id: 'match', group: 'today', name: 'Match', time: '08:30', state: 'warn', outcome: '120 albums · 96 sure, 18 to Review, 6 no release found',
+    report: { lead: 'New albums matched on MusicBrainz. Nothing is written until the preview is applied.', tiles: [['96', 'sure', 'waiting in the preview'], ['18', 'to Review', 'none sure enough'], ['6', 'no release found', '', true]], linesLabel: 'No release found', lines: [['Pier Sessions', 'no candidate close enough'], ['A Radio Session', 'no candidate at all']], actions: [['Open the preview', 'primary'], ['Open Review', 'quiet']] } },
+  { id: 'lyrics-y', group: 'yesterday', name: 'Lyrics look-up', time: '22:40', state: 'done', outcome: '220 albums · 1,720 of 1,940 tracks with lyrics',
+    report: { lead: 'From LRCLIB. Lyrics wait in the preview until it is applied.', tiles: [['1,410', 'synced'], ['310', 'plain'], ['96', 'instrumental', 'nothing to add'], ['124', 'not found', '', true]], actions: [['Open the preview', 'quiet']] } },
+  { id: 'artists-y', group: 'yesterday', name: 'Artist look-up', time: '21:15', state: 'done', outcome: '40 artists · 31 pictures, 28 biographies',
+    report: { lead: 'Pictures and biographies wait in the preview with their credits.', tiles: [['31', 'pictures'], ['28', 'biographies'], ['9', 'with neither']], actions: [['Open the preview', 'quiet']] } },
+  { id: 'apply-e', group: 'earlier', name: 'Apply', time: '15 Dec', state: 'done', outcome: '120 albums written',
+    report: { lead: 'The preview written to the files: tags, covers and names.', tiles: [['120', 'albums written']], actions: [['Undo', 'quiet']], says: 'Undo puts the 120 albums’ files back as they were before this job.' } },
+  { id: 'check-e', group: 'earlier', name: 'Check', time: '14 Dec', state: 'done', outcome: '1,270 albums read · health report written',
+    report: { lead: 'Every file read; nothing written.', tiles: [['1,270', 'albums read']], actions: [] } }
+];
+const GROUPS = [['now', 'Now'], ['next', 'Up next'], ['today', 'Today'], ['yesterday', 'Yesterday'], ['earlier', 'Earlier']];
+const DOT = { running: 'is-run', queued: 'is-wait', done: 'is-ok', warn: 'is-warn' };
+// C: what got done, today and this week: [id, label, num, subs, go, kind, opens]
+const DIGEST = {
+  today: [
+    ['matched', 'Matched', '120 albums', ['96 sure, waiting in the preview', '18 wait in Review', '6 with no release found'], 'Open the preview', '', ''],
+    ['written', 'Written', '54 albums', ['Tags, covers and names', '2 failed'], 'Report', '', 'apply'],
+    ['lyrics', 'Lyrics found', '604 tracks', ['520 synced · 84 plain', '36 instrumental, nothing to add', '48 not found'], 'Open the preview', '', ''],
+    ['sound', 'Tempo, key and moods', '3,890 tracks', ['Tempo 3,890 · key 3,610 · moods 3,750', '4 too long to analyse'], 'Report', '', 'sound'],
+    ['artists', 'Artists', 'None yet', ['12 artists wait for the look-up'], '', 'quiet', ''],
+    ['needs', 'Needs you', '12', ['2 albums failed to write', '6 albums with no release found', '4 tracks too long to analyse'], 'Show them', 'warn', '']
+  ],
+  week: [
+    ['matched', 'Matched', '412 albums', ['330 sure, waiting in the preview', '64 wait in Review', '18 with no release found'], 'Open the preview', '', ''],
+    ['written', 'Written', '294 albums', ['Tags, covers and names', '3 failed'], 'Report', '', 'apply'],
+    ['lyrics', 'Lyrics found', '2,324 tracks', ['1,930 synced · 394 plain', '132 instrumental, nothing to add', '172 not found'], 'Open the preview', '', ''],
+    ['sound', 'Tempo, key and moods', '6,240 tracks', ['Tempo 6,240 · key 5,910 · moods 6,020', '4 too long to analyse'], 'Report', '', 'sound'],
+    ['artists', 'Artists', '31 pictures', ['28 biographies · of 40 artists'], 'Open the preview', '', ''],
+    ['needs', 'Needs you', '25', ['3 albums failed to write', '18 albums with no release found', '4 tracks too long to analyse'], 'Show them', 'warn', '']
+  ]
+};
+const HERO = [['1,284', 'albums'], ['15,902', 'tracks'], ['1,064', 'hours of music'], ['612 GB', 'on disk'], ['78%', 'lossless'], ['22%', 'hi-res']];
+const HOMECARDS = [
+  ['Formats', [['FLAC', 12402], ['MP3', 2860], ['AAC', 480], ['Opus', 160]]],
+  ['Sample rate', [['44.1 kHz', 11450], ['48 kHz', 1750], ['96 kHz', 1910], ['192 kHz', 472]]],
+  ['Lyrics', [['Synced', 6540], ['Plain only', 1910], ['None', 7452]]]
+];
+const fmt = (n) => n.toLocaleString('en-GB');
+const pctOf = (j) => `${Math.round((j.done / j.of) * 100)}%`;
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { opt: props.option || 'a', openA: 'apply', selB: 'sound', sheetB: props.sheet === 'open', period: 'today', sheetC: '', drop: true };
+  }
+  report(r) {
+    return {
+      lead: r.lead,
+      tiles: r.tiles.map(([num, label, hint, warn]) => ({ num, label, hint: hint || '', hasHint: !!hint, cls: warn ? 'is-warn' : '' })),
+      hasLines: !!(r.lines && r.lines.length),
+      linesLabel: r.linesLabel || '',
+      lines: (r.lines || []).map(([name, why]) => ({ name, why })),
+      hasActions: !!(r.actions && r.actions.length),
+      actions: (r.actions || []).map(([label, kind]) => ({ label, cls: `cq-btn--${kind}` })),
+      hasSays: !!r.says,
+      says: r.says || ''
+    };
+  }
+  view(j) {
+    const running = j.state === 'running';
+    const queued = j.state === 'queued';
+    const outcome = running ? `${fmt(j.done)} of ${fmt(j.of)} ${j.unit} · ${j.left}` : queued ? j.why : j.outcome;
+    return {
+      id: j.id, name: j.name, time: j.time, outcome, running, queued, now: j.now || '', why: j.why || '',
+      pct: running ? pctOf(j) : '0%', dot: DOT[j.state],
+      when: running ? `Running ${j.time}` : queued ? 'Waits for the job before it' : (j.group === 'today' ? `Today at ${j.time}` : j.group === 'yesterday' ? `Yesterday at ${j.time}` : j.time),
+      report: this.report(j.report)
+    };
+  }
+  renderVals() {
+    const s = this.state;
+    const views = JOBS.map((j) => this.view(j));
+    const byId = Object.fromEntries(views.map((v) => [v.id, v]));
+    const groups = GROUPS.map(([id, label]) => ({ id, label, items: views.filter((v) => JOBS.find((j) => j.id === v.id).group === id) }));
+    const tl = groups.map((g) => ({
+      label: g.label, n: String(g.items.length),
+      items: g.items.map((v) => {
+        const open = s.openA === v.id;
+        return { ...v, open, cls: open ? 'is-open' : '', aria: open ? 'true' : 'false', toggle: () => this.setState({ openA: open ? '' : v.id }) };
+      })
+    }));
+    const lgroups = groups.map((g) => ({
+      label: g.label,
+      items: g.items.map((v) => ({ ...v, cls: s.selB === v.id ? 'is-on' : '', current: s.selB === v.id ? 'true' : 'false', pick: () => this.setState({ selB: v.id, sheetB: true }) }))
+    }));
+    const sel = byId[s.selB] || byId.sound;
+    const running = views.filter((v) => v.running);
+    const queued = views.filter((v) => v.queued);
+    const done = views.filter((v) => !v.running && !v.queued);
+    const overall = running.reduce((n, v) => n + parseInt(v.pct, 10), 0) / Math.max(1, running.length);
+    const sheet = byId[s.sheetC] || byId.apply;
+    const isD = s.opt === 'd';
+    return {
+      logo: LOGO,
+      nav: NAV.map(([label, count]) => ({ label, count: String(count), hasCount: count > 0, cls: label === (isD ? 'Home' : 'Jobs') ? 'is-on' : '' })),
+      pageName: isD ? 'Home' : 'Jobs',
+      letter: s.opt.toUpperCase(),
+      optName: OPTS[s.opt][0],
+      optWhat: OPTS[s.opt][1],
+      opts: ['a', 'b', 'c', 'd'].map((o) => ({ label: `${o.toUpperCase()} · ${OPTS[o][0]}`, on: s.opt === o ? 'true' : 'false', cls: s.opt === o ? 'is-on' : '', pick: () => this.setState({ opt: o }) })),
+      isA: s.opt === 'a', isB: s.opt === 'b', isC: s.opt === 'c', isD,
+      watch: WATCH,
+      tl,
+      lgroups,
+      sel,
+      splitCls: s.sheetB ? 'is-sheet' : '',
+      closeSheet: () => this.setState({ sheetB: false }),
+      periods: [['today', 'Today'], ['week', 'This week']].map(([id, label]) => ({ label, on: s.period === id ? 'true' : 'false', cls: s.period === id ? 'is-on' : '', pick: () => this.setState({ period: id }) })),
+      digest: DIGEST[s.period].map(([id, label, num, subs, go, kind, opens]) => ({
+        label, num, subs: subs.map((text) => ({ text })), go, hasGo: !!go, cls: kind ? `is-${kind}` : '',
+        pick: () => (opens ? this.setState({ sheetC: opens }) : null)
+      })),
+      running: running.map((v) => ({ ...v, line: v.outcome, report: () => this.setState({ sheetC: v.id }) })),
+      queued,
+      log: done.map((v) => ({ ...v, time: JOBS.find((j) => j.id === v.id).group === 'today' ? v.time : JOBS.find((j) => j.id === v.id).group === 'yesterday' ? `Yest. ${v.time}` : v.time, report: () => this.setState({ sheetC: v.id }) })),
+      cSheetOpen: s.opt === 'c' && !!s.sheetC,
+      sheet,
+      closeC: () => this.setState({ sheetC: '' }),
+      dSeg: [[true, 'Drop-down open'], [false, 'Closed']].map(([v, label]) => ({ label, on: s.drop === v ? 'true' : 'false', cls: s.drop === v ? 'is-on' : '', pick: () => this.setState({ drop: v }) })),
+      toggleDrop: () => this.setState({ drop: !s.drop }),
+      dropCls: s.drop ? 'is-open' : '',
+      dropAria: s.drop ? 'true' : 'false',
+      dropDesk: isD && s.drop,
+      dropPhone: isD && s.drop,
+      dimmed: isD && s.drop,
+      ring: `conic-gradient(var(--accent-lms) 0 ${Math.round(overall)}%, var(--track) ${Math.round(overall)}% 100%)`,
+      dRunning: running.map((v) => ({ ...v, line: v.outcome })),
+      dQueued: queued,
+      dDone: done.slice(0, 5).map((v) => ({ ...v, time: JOBS.find((j) => j.id === v.id).group === 'yesterday' ? `yesterday ${v.time}` : v.time })),
+      hero: HERO.map(([num, label]) => ({ num, label })),
+      homecards: HOMECARDS.map(([title, rows]) => {
+        const top = Math.max(...rows.map((r) => r[1]));
+        return { title, rows: rows.map(([label, n]) => ({ label, value: fmt(n), pct: `${Math.max(2, Math.round((n / top) * 100))}%` })) };
+      })
+    };
+  }
+}
+</script>
+</body>
+</html>

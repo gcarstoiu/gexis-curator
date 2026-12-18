@@ -6,11 +6,18 @@ export const toast = $state({ text: '' });
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
 
-/** Show a short message for 2.8 seconds, as the design does. @param {string} text */
+/**
+ * Show a message for 2.8 seconds, as the design does, and a longer one for longer: a second
+ * more for every 20 characters past 50, at most 8 seconds (rc.11 findings).
+ * @param {string} text
+ */
 export function say(text) {
   toast.text = text;
   clearTimeout(timer);
-  timer = setTimeout(() => {
-    toast.text = '';
-  }, 2800);
+  timer = setTimeout(
+    () => {
+      toast.text = '';
+    },
+    Math.min(8000, 2800 + Math.max(0, text.length - 50) * 50),
+  );
 }

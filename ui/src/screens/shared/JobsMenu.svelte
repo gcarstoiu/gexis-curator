@@ -3,10 +3,10 @@
      page "rc.10 findings", version 147): a ring of how far the running jobs have got and how
      many run or wait; open, what runs with Pause, what waits with Cancel, the watched folder,
      the last five finished with their reports, and All jobs. On a phone it drops from the top
-     bar at full width. -->
+     bar at full width. What finished comes in the Jobs page's groups (rc.11 findings). -->
 <script>
   import { go, route } from '../../lib/router.svelte.js';
-  import { jobsView, jobLists, jobName, liveLine, outcome, canCancel, act, day, stamp, pct, watchLine } from '../../lib/jobs.svelte.js';
+  import { jobsView, jobLists, jobGroups, groupTitle, groupLine, groupStamp, jobName, liveLine, canCancel, act, day, pct, watchLine } from '../../lib/jobs.svelte.js';
 
   /** @type {{ place: 'top' | 'desk' }} */
   let { place } = $props();
@@ -17,7 +17,7 @@
   const running = $derived(lists.live.filter((j) => j.state === 'running'));
   // How far the running jobs have got together, for the ring.
   const ring = $derived(running.length ? Math.round(running.reduce((n, j) => n + pct(j), 0) / running.length) : 0);
-  const finished = $derived(lists.done.slice(0, 5));
+  const finished = $derived(jobGroups().done.slice(0, 5));
   const watching = $derived(watchLine());
   const said = $derived(
     [lists.live.length ? `${lists.live.length} running` : '', lists.waiting.length ? `${lists.waiting.length} waiting` : ''].filter(Boolean).join(' · ') || 'Nothing runs or waits',
@@ -28,7 +28,7 @@
     open = false;
   });
 
-  /** Open the Jobs page at a job's report. @param {number} id */
+  /** Open the Jobs page at a group's report. @param {number} id */
   function report(id) {
     jobsView.focus = id;
     open = false;
@@ -85,10 +85,10 @@
       {#if finished.length}
         <p class="jm-label">Finished</p>
         <div>
-          {#each finished as j (j.id)}
+          {#each finished as g (g.id)}
             <div class="jm-row">
-              <div class="jm-main"><strong>{jobName(j)} <small>{day(j) === 'yesterday' ? `yesterday ${stamp(j)}` : stamp(j)}</small></strong><span>{outcome(j)}</span></div>
-              <button type="button" class="jm-link" onclick={() => report(j.id)}>Report</button>
+              <div class="jm-main"><strong>{groupTitle(g)} <small>{day(g.end) === 'yesterday' ? `yesterday ${groupStamp(g)}` : groupStamp(g)}</small></strong><span>{groupLine(g)}</span></div>
+              <button type="button" class="jm-link" onclick={() => report(g.id)}>Report</button>
             </div>
           {/each}
         </div>

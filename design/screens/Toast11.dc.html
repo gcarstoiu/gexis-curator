@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The toast on a phone · as built and fixed (rc.11 findings)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* The toast, as rc.11 has it and as fixed, for George's rc.11 findings (18 December 2026). Mock data only. */
+.ts-wrap { padding: 28px 32px 36px; display: flex; flex-direction: column; gap: 14px; background: var(--bg-base); color: var(--ink); font-family: var(--font-ui); }
+.ts-rowhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-top: 10px; }
+.ts-rowhead h2 { margin: 0; font-size: 20px; }
+.ts-rowhead p { margin: 0; color: var(--ink-muted); font-size: 15px; flex: 1 1 400px; }
+.ts-phones { display: grid; grid-template-columns: repeat(3, 390px); gap: 20px; }
+.ts-cell { display: flex; flex-direction: column; gap: 8px; }
+.ts-phone { position: relative; width: 390px; height: 330px; overflow: hidden; border-radius: 22px; background: var(--bg-base); box-shadow: var(--ring-strong); }
+.ts-desk { position: relative; width: 1210px; height: 170px; overflow: hidden; border-radius: 18px; background: var(--bg-base); box-shadow: var(--ring-strong); }
+.ts-page { padding: 16px; display: flex; flex-direction: column; gap: 10px; opacity: .55; }
+.ts-bar { height: 44px; border-radius: 12px; background: var(--fill); }
+.ts-card { height: 96px; border-radius: 18px; background: var(--fill-card); box-shadow: var(--ring); }
+.ts-cap { margin: 0; font: 600 13px var(--font-mono); color: var(--ink-quiet); }
+.ts-cap b { color: var(--ink-body); }
+/* As built: left 50% halves the room the text has before it wraps, and the pill's
+   rounding curves into the lines' ends. */
+.ts-now { position: absolute; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 12px 20px; border-radius: var(--r-pill); background: var(--scrim-strong); box-shadow: var(--lift-sm), var(--ring); color: var(--ink); font-weight: 600; }
+/* Fixed: the whole width to grow into, as wide as its text, centred; a rounding of half
+   a line's height, so one line stays a pill and more lines a rounded box. */
+.ts-fixed { position: absolute; z-index: 40; left: 16px; right: 16px; bottom: 16px; width: fit-content; max-width: 760px; margin-inline: auto; box-sizing: border-box; padding: 12px 18px; border-radius: 24px; background: var(--scrim-strong); box-shadow: var(--lift-sm), var(--ring); color: var(--ink); font-weight: 600; line-height: 1.4; text-wrap: pretty; }
+</style>
+</helmet>
+
+<div class="ts-wrap">
+  <span class="cq-mockbar__label" style="align-self: flex-start;">Mock-up · the toast</span>
+  <div class="ts-rowhead"><h2>As built (rc.11)</h2><p>The text wraps at half the screen’s width, about 195 of 390 pixels, and the pill’s rounding curves into the ends of its lines.</p></div>
+  <div class="ts-phones">
+    <sc-for list="{{ msgs }}" as="m" hint-placeholder-count="3">
+      <div class="ts-cell">
+        <div class="ts-phone"><div class="ts-page"><div class="ts-bar"></div><div class="ts-card"></div><div class="ts-card"></div></div><div class="ts-now" role="status">{{ m.text }}</div></div>
+        <p class="ts-cap">{{ m.label }} · <b>2.8 s</b></p>
+      </div>
+    </sc-for>
+  </div>
+  <div class="ts-rowhead"><h2>Fixed</h2><p>As wide as its text needs, up to 16 pixels from each edge; one line stays a pill, more lines a rounded box with room inside. A longer message stays longer.</p></div>
+  <div class="ts-phones">
+    <sc-for list="{{ msgs }}" as="m" hint-placeholder-count="3">
+      <div class="ts-cell">
+        <div class="ts-phone"><div class="ts-page"><div class="ts-bar"></div><div class="ts-card"></div><div class="ts-card"></div></div><div class="ts-fixed" role="status">{{ m.text }}</div></div>
+        <p class="ts-cap">{{ m.label }} · <b>{{ m.secs }}</b></p>
+      </div>
+    </sc-for>
+  </div>
+  <div class="ts-rowhead"><h2>Fixed, on a computer</h2><p>The same shape; up to 760 pixels wide.</p></div>
+  <div class="ts-desk"><div class="ts-page" style="flex-direction: row;"><div class="ts-card" style="flex: 1;"></div><div class="ts-card" style="flex: 1;"></div><div class="ts-card" style="flex: 1;"></div></div><div class="ts-fixed" role="status">{{ long }}</div></div>
+  <p class="ts-cap">On screen: 2.8 s, and 1 s more for every 20 characters past 50, at most 8 s.</p>
+</div>
+</x-dc>
+
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1100}}'>
+// Mock data only: the messages are the app's own, with a made-up album.
+const MSGS = [
+  ['Short', 'Resumed'],
+  ['Medium', 'Paused · the current album finishes first'],
+  ['Long', 'Harbour Songs is in the preview with 3 changes · nothing is written until the preview is applied']
+];
+// 2.8 s, and 1 s more for every 20 characters past 50, at most 8 s.
+const secs = (text) => Math.min(8, 2.8 + Math.max(0, text.length - 50) / 20);
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      msgs: MSGS.map(([label, text]) => ({ label: `${label}, ${text.length} characters`, text, secs: `${secs(text).toFixed(1)} s` })),
+      long: MSGS[2][1]
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -243,7 +243,13 @@ async def test_the_report_follows_the_scan_with_a_plugins_check(
     assert (await client.post("/api/plugins/short-tracks/settings", json=setting)).status == 200
     library = (await (await add_library(client, music)).json())["library"]["id"]
     assert (await (await client.get(f"/api/libraries/{library}/report")).json())["report"] is None
-    await scan(client, library)
+    checked = await scan(client, library)
+    # Jobs shows the report in its check's group (rc.11 findings).
+    jobs = [j for j in client.app[JOBS_KEY].all() if j["library"] == str(library)]
+    assert [(j["kind"], j["params"].get("group")) for j in jobs] == [
+        ("report", checked["id"]),
+        ("scan", None),
+    ]
     shown = await (await client.get(f"/api/libraries/{library}/report")).json()
     report = shown["report"]
     assert shown["previous"] is None

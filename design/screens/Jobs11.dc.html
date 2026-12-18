@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jobs in groups · three options (rc.11 findings)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* Jobs in groups, each group with a report of everything in it: three options for George's rc.11 findings (18 December 2026). Mock data only. */
+.jb-brand { display: inline-flex; align-items: center; gap: 10px; }
+.jb-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+.jb-optbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 32px; border-bottom: 1px dashed var(--line-strong); background: rgba(8, 12, 16, 0.55); }
+.jb-optbar strong { font-size: 15px; }
+.jb-optbar .cq-hint { flex: 1 1 320px; min-width: 0; }
+.jb-pagewrap { position: relative; flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.jb-deskbar { position: relative; z-index: 10; display: flex; justify-content: flex-end; padding: 16px 32px 0; margin-bottom: -28px; max-width: 1240px; }
+.jb-jobsbtn { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px 0 7px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.jb-jobsbtn--top { width: 44px; padding: 0; justify-content: center; border-radius: 50%; }
+.jb-ring { position: relative; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+.jb-ring::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--bg-panel); }
+.jb-ring b { position: relative; font: 700 12px var(--font-mono); color: var(--ink); }
+.jb-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--ink-quiet); }
+.jb-dot.is-ok { background: var(--accent-lms); }
+.jb-dot.is-warn { background: var(--accent-warn); }
+.jb-dot.is-run { background: var(--accent-lms); box-shadow: 0 0 0 4px rgba(126, 214, 188, .18); }
+.jb-dot.is-wait { background: transparent; box-shadow: inset 0 0 0 2px var(--ink-quiet); }
+.jb-watch { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--fill); font-size: 14px; color: var(--ink-body); min-width: 0; }
+.jb-watch > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.jb-label { margin: 0; display: flex; align-items: center; gap: 10px; font: 600 12px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); }
+.jb-small { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.jb-acts { gap: 8px; }
+
+/* A job's or a group's report, as rc.10 drew it */
+.jb-live { display: flex; flex-direction: column; gap: 8px; padding: 0 0 14px 24px; }
+.jb-live__line { font: 600 13px var(--font-mono); color: var(--ink-body); }
+.jb-live__now { font-size: 14px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.jb-report { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 18px 24px; min-width: 0; }
+.jb-lead { margin: 0; font-size: 15px; color: var(--ink-body); }
+.jb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.jb-tile { padding: 12px 14px; gap: 2px; }
+.jb-tile .cq-tile__num { font-size: 22px; }
+.jb-tile .cq-tile__label { font-size: 14px; }
+.jb-tile .cq-hint { font-size: 13px; }
+.jb-tile.is-warn .cq-tile__num { color: var(--accent-warn); }
+.jb-lines { display: flex; flex-direction: column; gap: 6px; }
+.jb-line { display: flex; flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; padding: 8px 12px; border-radius: 10px; background: var(--fill); font-size: 14px; }
+.jb-line strong { min-width: 0; overflow-wrap: anywhere; }
+.jb-line span { color: var(--ink-quiet); overflow-wrap: anywhere; }
+
+/* A · by what started them: rc.10's timeline, a row per group */
+.jb-tl { display: flex; flex-direction: column; gap: 22px; }
+.jb-group { display: flex; flex-direction: column; gap: 10px; }
+.jb-gcard { padding: 4px 20px; gap: 0; }
+.jb-item { border-bottom: 1px solid var(--line); }
+.jb-item:last-child { border-bottom: 0; }
+.jb-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 2px 14px; align-items: center; width: 100%; min-height: 60px; padding: 10px 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.jb-row__main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.jb-row__title { font-weight: 700; overflow-wrap: anywhere; }
+.jb-row__meta { font-size: 14px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.jb-row__time { font: 600 13px var(--font-mono); color: var(--ink-quiet); white-space: nowrap; }
+.jb-chev { width: 8px; height: 8px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); margin: 0 6px 4px; }
+.is-open > .jb-row .jb-chev, .is-open > .jb-khead .jb-chev { transform: rotate(225deg); margin-bottom: -4px; }
+.jb-who { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: var(--r-pill); background: var(--fill-raised); font: 600 12px var(--font-mono); letter-spacing: .04em; color: var(--ink-muted); vertical-align: 2px; }
+.jb-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; }
+.jb-step { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-muted); white-space: nowrap; }
+.jb-step + .jb-step::before { content: "›"; margin-right: 2px; color: var(--ink-quiet); font-size: 15px; }
+.jb-step .jb-dot { width: 8px; height: 8px; }
+.jb-step.is-run { color: var(--ink); font-weight: 700; }
+.jb-stepline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 8px 12px; border-radius: 10px; background: var(--fill); font-size: 14px; }
+.jb-stepline__main { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
+.jb-stepline__main span { color: var(--ink-quiet); overflow-wrap: anywhere; }
+
+/* B · by kind of work: a card per kind, its report at the top */
+.jb-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.jb-kind { gap: 14px; }
+.jb-kind.is-open { grid-column: 1 / -1; }
+.jb-khead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; align-items: start; }
+.jb-khead .cq-h2 { margin: 0; }
+.jb-khead .cq-hint { margin: 4px 0 0; }
+.jb-state { display: inline-flex; align-items: center; gap: 8px; font: 600 13px var(--font-mono); color: var(--ink-body); white-space: nowrap; padding-top: 4px; }
+.jb-kind .jb-report { padding: 0; }
+.jb-klive { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; background: var(--fill); }
+.jb-klive__top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 14px; }
+.jb-klive__top span { color: var(--ink-muted); }
+.jb-klist { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.jb-klist .jb-item .jb-report, .jb-klist .jb-item .jb-live { padding-left: 24px; }
+
+/* C · by where they run: a lane per queue */
+.jb-lanetabs { display: none; align-self: flex-start; }
+.jb-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.jb-lane { gap: 12px; padding: 18px 16px; }
+.jb-lane .cq-h2 { margin: 2px 0 0; font-size: 19px; }
+.jb-lane .cq-hint { margin: 4px 0 0; font-size: 14px; }
+.jb-lstate { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--fill); font-size: 14px; color: var(--ink-body); }
+.jb-ltiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.jb-ltiles .jb-tile { padding: 10px 12px; }
+.jb-ltiles .cq-tile__num { font-size: 20px; }
+.jb-ltiles .cq-tile__label { font-size: 13px; }
+.jb-lrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; width: 100%; min-height: 52px; padding: 8px 6px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.jb-lrow .jb-row__title { font-size: 15px; }
+.jb-lrow .jb-row__meta { font-size: 13px; }
+.jb-lrow .jb-row__time { font-size: 12px; }
+.jb-lrow .cq-bar { grid-column: 2 / -1; height: 6px; }
+.jb-lrow.is-on { background: var(--fill-raised); border-radius: 10px; }
+.jb-ldays { display: flex; flex-direction: column; gap: 6px; }
+.jb-scrim { position: absolute; inset: 0; z-index: 14; background: rgba(8, 12, 16, .62); border: 0; cursor: pointer; }
+.jb-sheet { position: absolute; top: 0; right: 0; z-index: 15; width: min(560px, 100%); min-height: 100%; padding: 20px 24px; background: var(--bg-panel); box-shadow: var(--lift-sheet); display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; }
+.jb-sheet .jb-report, .jb-sheet .jb-live { padding-left: 0; }
+.jb-panehead { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; justify-content: space-between; }
+
+@media (max-width: 1100px) {
+  .jb-kinds { grid-template-columns: minmax(0, 1fr); }
+  .jb-lanes { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 999px) {
+  .jb-deskbar { display: none; }
+}
+@media (max-width: 760px) {
+  .jb-optbar { padding: 10px 16px; }
+  .jb-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jb-report, .jb-live, .jb-klist .jb-item .jb-report, .jb-klist .jb-item .jb-live { padding-left: 0; }
+  .jb-gcard { padding: 4px 16px; }
+  .jb-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .jb-row .jb-dot { grid-row: 1; align-self: start; margin-top: 6px; }
+  .jb-row__main { grid-column: 2; grid-row: 1; }
+  .jb-row__time { grid-column: 2; grid-row: 2; }
+  .jb-row .jb-chev { grid-column: 3; grid-row: 1; }
+  .jb-khead { grid-template-columns: minmax(0, 1fr); }
+  .jb-lanetabs { display: inline-flex; }
+  .jb-lane:not(.is-shown) { display: none; }
+  .jb-lane .jb-lhead .cq-h2 { font-size: 21px; }
+  .jb-sheet { width: 100%; padding: 18px 16px; }
+}
+</style>
+</helmet>
+
+<div class="cq-app" style="min-height: 100vh;">
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand jb-brand" style="padding: 0 12px;"><img class="jb-logo" src="{{ logo }}" alt="" width="28" height="28"><span>curator</span></div>
+      <nav class="cq-navlist">
+        <sc-for list="{{ nav }}" as="n" hint-placeholder-count="7">
+          <button type="button" class="cq-navitem {{ n.cls }}">{{ n.label }}<sc-if value="{{ n.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ n.count }}</span></sc-if><sc-if value="{{ n.live }}" hint-placeholder-val="{{ false }}"><span class="cq-livedot" aria-hidden="true"></span></sc-if></button>
+        </sc-for>
+      </nav>
+      <div class="cq-sidefoot">
+        <span class="gx-label">Library</span>
+        <strong style="color: var(--ink); font-size: 16px;">Music</strong>
+        <span>1,284 albums · cleaned in place · Lyrion, Plex</span>
+      </div>
+    </aside>
+
+    <div style="min-width: 0; display: flex; flex-direction: column;">
+      <header class="cq-mtop">
+        <div class="cq-brand jb-brand"><img class="jb-logo" src="{{ logo }}" alt="" width="28" height="28"><span>curator</span></div>
+        <span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">Jobs</span>
+        <button type="button" class="jb-jobsbtn jb-jobsbtn--top" aria-label="5 jobs run or wait"><span class="jb-ring" style="background: {{ ring }};"><b>5</b></span></button>
+        <button type="button" class="cq-btn cq-btn--quiet">Menu</button>
+      </header>
+
+      <div class="jb-optbar" aria-label="Mock-up">
+        <span class="cq-mockbar__label">Mock-up · Jobs {{ letter }}</span>
+        <strong>{{ optName }}</strong>
+        <span class="cq-hint">{{ optWhat }}</span>
+        <div class="cq-seg" role="group" aria-label="Option">
+          <sc-for list="{{ opts }}" as="o" hint-placeholder-count="3">
+            <button type="button" class="{{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+          </sc-for>
+        </div>
+      </div>
+
+      <div class="jb-deskbar"><button type="button" class="jb-jobsbtn"><span class="jb-ring" style="background: {{ ring }};"><b>5</b></span>5 jobs</button></div>
+
+      <div class="jb-pagewrap">
+        <div class="cq-page">
+
+          <!-- ───────── A · by what started them ───────── -->
+          <sc-if value="{{ isA }}" hint-placeholder-val="{{ true }}">
+            <div class="cq-pagehead">
+              <div style="min-width: 0;">
+                <span class="gx-label">Jobs</span>
+                <h1 class="cq-h1">What runs and what it did</h1>
+                <p class="cq-hint" style="margin-top: 4px;">Each group is one thing started, by you or by the watched folder, with every job it took. A group opens one report for all of them.</p>
+              </div>
+              <div class="jb-watch"><span class="jb-dot is-run"></span><span>{{ watch }}</span></div>
+            </div>
+            <section class="jb-tl" aria-label="Jobs">
+              <sc-for list="{{ tl }}" as="g" hint-placeholder-count="5">
+                <div class="jb-group">
+                  <p class="jb-label">{{ g.label }} <span class="cq-count cq-count--quiet">{{ g.n }}</span></p>
+                  <div class="cq-card jb-gcard">
+                    <sc-for list="{{ g.items }}" as="r" hint-placeholder-count="2">
+                      <div class="jb-item {{ r.cls }}">
+                        <button type="button" class="jb-row" aria-expanded="{{ r.aria }}" onClick="{{ r.toggle }}">
+                          <span class="jb-dot {{ r.dot }}"></span>
+                          <span class="jb-row__main">
+                            <span class="jb-row__title">{{ r.title }}<sc-if value="{{ r.hasWho }}" hint-placeholder-val="{{ false }}"><span class="jb-who">{{ r.who }}</span></sc-if></span>
+                            <span class="jb-row__meta">{{ r.sub }}</span>
+                            <sc-if value="{{ r.multi }}" hint-placeholder-val="{{ false }}">
+                              <span class="jb-steps">
+                                <sc-for list="{{ r.steps }}" as="s" hint-placeholder-count="3"><span class="jb-step {{ s.chip }}"><span class="jb-dot {{ s.dot }}"></span>{{ s.name }}</span></sc-for>
+                              </span>
+                            </sc-if>
+                          </span>
+                          <span class="jb-row__time">{{ r.time }}</span>
+                          <span class="jb-chev" aria-hidden="true"></span>
+                        </button>
+                        <sc-if value="{{ r.running }}" hint-placeholder-val="{{ false }}">
+                          <div class="jb-live">
+                            <div class="cq-bar" aria-hidden="true"><span style="width: {{ r.pct }};"></span></div>
+                            <span class="jb-live__now">{{ r.now }}</span>
+                            <div class="cq-row jb-acts"><button type="button" class="cq-btn cq-btn--quiet jb-small">Pause</button><sc-if value="{{ r.canCancel }}" hint-placeholder-val="{{ true }}"><button type="button" class="cq-btn cq-btn--ghost jb-small">Cancel</button></sc-if></div>
+                          </div>
+                        </sc-if>
+                        <sc-if value="{{ r.queued }}" hint-placeholder-val="{{ false }}">
+                          <div class="jb-live"><div class="cq-row jb-acts"><button type="button" class="cq-btn cq-btn--ghost jb-small">Cancel</button></div></div>
+                        </sc-if>
+                        <sc-if value="{{ r.open }}" hint-placeholder-val="{{ false }}">
+                          <div class="jb-report">
+                            <p class="jb-lead">{{ r.report.lead }}</p>
+                            <div class="jb-tiles">
+                              <sc-for list="{{ r.report.tiles }}" as="t" hint-placeholder-count="3">
+                                <div class="cq-tile jb-tile {{ t.cls }}"><span class="cq-tile__num">{{ t.num }}</span><span class="cq-tile__label">{{ t.label }}</span><sc-if value="{{ t.hasHint }}" hint-placeholder-val="{{ false }}"><span class="cq-hint">{{ t.hint }}</span></sc-if></div>
+                              </sc-for>
+                            </div>
+                            <sc-if value="{{ r.report.hasLines }}" hint-placeholder-val="{{ false }}">
+                              <div class="jb-lines">
+                                <p class="jb-label">{{ r.report.linesLabel }}</p>
+                                <sc-for list="{{ r.report.lines }}" as="l" hint-placeholder-count="2">
+                                  <div class="jb-line"><strong>{{ l.name }}</strong><span>{{ l.why }}</span></div>
+                                </sc-for>
+                              </div>
+                            </sc-if>
+                            <sc-if value="{{ r.multi }}" hint-placeholder-val="{{ false }}">
+                              <div class="jb-lines">
+                                <p class="jb-label">Its jobs</p>
+                                <sc-for list="{{ r.steps }}" as="s" hint-placeholder-count="3">
+                                  <div class="jb-stepline"><span class="jb-dot {{ s.dot }}"></span><span class="jb-stepline__main"><strong>{{ s.name }}</strong><span>{{ s.line }}</span></span><span class="jb-row__time">{{ s.time }}</span></div>
+                                </sc-for>
+                              </div>
+                            </sc-if>
+                            <sc-if value="{{ r.report.hasActions }}" hint-placeholder-val="{{ true }}">
+                              <div class="cq-row jb-acts">
+                                <sc-for list="{{ r.report.actions }}" as="a" hint-placeholder-count="2">
+                                  <button type="button" class="cq-btn {{ a.cls }}">{{ a.label }}</button>
+                                </sc-for>
+                              </div>
+                            </sc-if>
+                            <sc-if value="{{ r.report.hasSays }}" hint-placeholder-val="{{ false }}"><p class="cq-hint" style="margin: 0;">{{ r.report.says }}</p></sc-if>
+                          </div>
+                        </sc-if>
+                      </div>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-for>
+            </section>
+          </sc-if>
+
+          <!-- ───────── B · by kind of work ───────── -->
+          <sc-if value="{{ isB }}" hint-placeholder-val="{{ false }}">
+            <div class="cq-pagehead">
+              <div style="min-width: 0;">
+                <span class="gx-label">Jobs</span>
+                <h1 class="cq-h1">Jobs by what they do</h1>
+                <p class="cq-hint" style="margin-top: 4px;">Each kind of job in a group of its own, with a report of what the group did. A group opens its jobs; a job opens its own report.</p>
+              </div>
+              <div class="cq-seg" role="group" aria-label="Period">
+                <sc-for list="{{ periods }}" as="o" hint-placeholder-count="2">
+                  <button type="button" class="{{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+            <div class="jb-kinds">
+              <sc-for list="{{ kinds }}" as="k" hint-placeholder-count="5">
+                <section class="cq-card jb-kind {{ k.cls }}" aria-label="{{ k.name }}">
+                  <div class="jb-khead">
+                    <div style="min-width: 0;">
+                      <h2 class="cq-h2">{{ k.name }}</h2>
+                      <p class="cq-hint">{{ k.about }}</p>
+                    </div>
+                    <span class="jb-state"><span class="jb-dot {{ k.dot }}"></span>{{ k.state }}</span>
+                  </div>
+                  <sc-for list="{{ k.live }}" as="j" hint-placeholder-count="1">
+                    <div class="jb-klive">
+                      <div class="jb-klive__top"><strong>{{ j.name }}</strong><span>{{ j.line }}</span></div>
+                      <div class="cq-bar" aria-hidden="true"><span style="width: {{ j.pct }};"></span></div>
+                    </div>
+                  </sc-for>
+                  <div class="jb-report">
+                    <p class="jb-label">{{ k.periodLabel }}</p>
+                    <div class="jb-tiles">
+                      <sc-for list="{{ k.tiles }}" as="t" hint-placeholder-count="3">
+                        <div class="cq-tile jb-tile {{ t.cls }}"><span class="cq-tile__num">{{ t.num }}</span><span class="cq-tile__label">{{ t.label }}</span><sc-if value="{{ t.hasHint }}" hint-placeholder-val="{{ false }}"><span class="cq-hint">{{ t.hint }}</span></sc-if></div>
+                      </sc-for>
+                    </div>
+                    <sc-if value="{{ k.hasLines }}" hint-placeholder-val="{{ false }}">
+                      <div class="jb-lines">
+                        <p class="jb-label">{{ k.linesLabel }}</p>
+                        <sc-for list="{{ k.lines }}" as="l" hint-placeholder-count="2">
+                          <div class="jb-line"><strong>{{ l.name }}</strong><span>{{ l.why }}</span></div>
+                        </sc-for>
+                      </div>
+                    </sc-if>
+                    <div class="cq-row jb-acts">
+                      <button type="button" class="cq-btn cq-btn--quiet" aria-expanded="{{ k.aria }}" onClick="{{ k.toggle }}">{{ k.toggleLabel }}</button>
+                      <sc-for list="{{ k.actions }}" as="a" hint-placeholder-count="1">
+                        <button type="button" class="cq-btn {{ a.cls }}">{{ a.label }}</button>
+                      </sc-for>
+                    </div>
+                  </div>
+                  <sc-if value="{{ k.open }}" hint-placeholder-val="{{ false }}">
+                    <div class="jb-klist">
+                      <sc-for list="{{ k.jobs }}" as="j" hint-placeholder-count="4">
+                        <div class="jb-item {{ j.cls }}">
+                          <button type="button" class="jb-row" aria-expanded="{{ j.aria }}" onClick="{{ j.toggle }}">
+                            <span class="jb-dot {{ j.dot }}"></span>
+                            <span class="jb-row__main"><span class="jb-row__title">{{ j.name }}</span><span class="jb-row__meta">{{ j.line }}</span></span>
+                            <span class="jb-row__time">{{ j.when }}</span>
+                            <span class="jb-chev" aria-hidden="true"></span>
+                          </button>
+                          <sc-if value="{{ j.open }}" hint-placeholder-val="{{ false }}">
+                            <div class="jb-report">
+                              <p class="jb-lead">{{ j.report.lead }}</p>
+                              <div class="jb-tiles">
+                                <sc-for list="{{ j.report.tiles }}" as="t" hint-placeholder-count="3">
+                                  <div class="cq-tile jb-tile {{ t.cls }}"><span class="cq-tile__num">{{ t.num }}</span><span class="cq-tile__label">{{ t.label }}</span><sc-if value="{{ t.hasHint }}" hint-placeholder-val="{{ false }}"><span class="cq-hint">{{ t.hint }}</span></sc-if></div>
+                                </sc-for>
+                              </div>
+                              <sc-if value="{{ j.report.hasLines }}" hint-placeholder-val="{{ false }}">
+                                <div class="jb-lines">
+                                  <p class="jb-label">{{ j.report.linesLabel }}</p>
+                                  <sc-for list="{{ j.report.lines }}" as="l" hint-placeholder-count="2">
+                                    <div class="jb-line"><strong>{{ l.name }}</strong><span>{{ l.why }}</span></div>
+                                  </sc-for>
+                                </div>
+                              </sc-if>
+                              <sc-if value="{{ j.report.hasActions }}" hint-placeholder-val="{{ false }}">
+                                <div class="cq-row jb-acts">
+                                  <sc-for list="{{ j.report.actions }}" as="a" hint-placeholder-count="2">
+                                    <button type="button" class="cq-btn {{ a.cls }}">{{ a.label }}</button>
+                                  </sc-for>
+                                </div>
+                              </sc-if>
+                            </div>
+                          </sc-if>
+                        </div>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                </section>
+              </sc-for>
+            </div>
+          </sc-if>
+
+          <!-- ───────── C · by where they run ───────── -->
+          <sc-if value="{{ isC }}" hint-placeholder-val="{{ false }}">
+            <div class="cq-pagehead">
+              <div style="min-width: 0;">
+                <span class="gx-label">Jobs</span>
+                <h1 class="cq-h1">Jobs by where they run</h1>
+                <p class="cq-hint" style="margin-top: 4px;">The library’s own jobs run one after another; the watched folder’s, and the look-ups beside them, run on their own. Each lane opens with its report for today; a job opens its own.</p>
+              </div>
+            </div>
+            <div class="cq-seg jb-lanetabs" role="tablist" aria-label="Lanes">
+              <sc-for list="{{ laneTabs }}" as="o" hint-placeholder-count="3">
+                <button type="button" role="tab" class="{{ o.cls }}" aria-selected="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+              </sc-for>
+            </div>
+            <div class="jb-lanes">
+              <sc-for list="{{ lanes }}" as="l" hint-placeholder-count="3">
+                <section class="cq-card jb-lane {{ l.cls }}" aria-label="{{ l.name }}">
+                  <div class="jb-lhead">
+                    <span class="gx-label">{{ l.kicker }}</span>
+                    <h2 class="cq-h2">{{ l.name }}</h2>
+                    <p class="cq-hint">{{ l.about }}</p>
+                  </div>
+                  <div class="jb-lstate"><span class="jb-dot {{ l.dot }}"></span><span>{{ l.state }}</span></div>
+                  <p class="jb-label">Today</p>
+                  <div class="jb-ltiles">
+                    <sc-for list="{{ l.tiles }}" as="t" hint-placeholder-count="4">
+                      <div class="cq-tile jb-tile {{ t.cls }}"><span class="cq-tile__num">{{ t.num }}</span><span class="cq-tile__label">{{ t.label }}</span></div>
+                    </sc-for>
+                  </div>
+                  <div class="jb-ldays">
+                    <sc-for list="{{ l.days }}" as="d" hint-placeholder-count="2">
+                      <p class="jb-label" style="margin-top: 8px;">{{ d.label }}</p>
+                      <div>
+                        <sc-for list="{{ d.items }}" as="j" hint-placeholder-count="3">
+                          <button type="button" class="jb-lrow {{ j.cls }}" onClick="{{ j.pick }}">
+                            <span class="jb-dot {{ j.dot }}"></span>
+                            <span class="jb-row__main"><span class="jb-row__title">{{ j.name }}</span><span class="jb-row__meta">{{ j.line }}</span></span>
+                            <span class="jb-row__time">{{ j.time }}</span>
+                            <sc-if value="{{ j.running }}" hint-placeholder-val="{{ false }}"><span class="cq-bar" aria-hidden="true"><span style="width: {{ j.pct }};"></span></span></sc-if>
+                          </button>
+                        </sc-for>
+                      </div>
+                    </sc-for>
+                  </div>
+                </section>
+              </sc-for>
+            </div>
+          </sc-if>
+        </div>
+
+        <sc-if value="{{ cSheetOpen }}" hint-placeholder-val="{{ false }}">
+          <button type="button" class="jb-scrim" aria-label="Close" onClick="{{ closeC }}"></button>
+          <section class="jb-sheet" role="dialog" aria-label="Job report">
+            <div class="jb-panehead">
+              <div style="min-width: 0;">
+                <span class="gx-label">{{ sheet.lane }}</span>
+                <h2 class="cq-h2">{{ sheet.name }}</h2>
+                <p class="cq-hint">{{ sheet.when }}</p>
+              </div>
+              <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ closeC }}">Close</button>
+            </div>
+            <sc-if value="{{ sheet.running }}" hint-placeholder-val="{{ false }}">
+              <div class="jb-live">
+                <span class="jb-live__line">{{ sheet.line }}</span>
+                <div class="cq-bar" aria-hidden="true"><span style="width: {{ sheet.pct }};"></span></div>
+                <span class="jb-live__now">{{ sheet.now }}</span>
+              </div>
+            </sc-if>
+            <div class="jb-report">
+              <p class="jb-lead">{{ sheet.report.lead }}</p>
+              <div class="jb-tiles">
+                <sc-for list="{{ sheet.report.tiles }}" as="t" hint-placeholder-count="3">
+                  <div class="cq-tile jb-tile {{ t.cls }}"><span class="cq-tile__num">{{ t.num }}</span><span class="cq-tile__label">{{ t.label }}</span><sc-if value="{{ t.hasHint }}" hint-placeholder-val="{{ false }}"><span class="cq-hint">{{ t.hint }}</span></sc-if></div>
+                </sc-for>
+              </div>
+              <sc-if value="{{ sheet.report.hasLines }}" hint-placeholder-val="{{ true }}">
+                <div class="jb-lines">
+                  <p class="jb-label">{{ sheet.report.linesLabel }}</p>
+                  <sc-for list="{{ sheet.report.lines }}" as="l" hint-placeholder-count="2">
+                    <div class="jb-line"><strong>{{ l.name }}</strong><span>{{ l.why }}</span></div>
+                  </sc-for>
+                </div>
+              </sc-if>
+              <sc-if value="{{ sheet.report.hasActions }}" hint-placeholder-val="{{ true }}">
+                <div class="cq-row jb-acts">
+                  <sc-for list="{{ sheet.report.actions }}" as="a" hint-placeholder-count="2">
+                    <button type="button" class="cq-btn {{ a.cls }}">{{ a.label }}</button>
+                  </sc-for>
+                </div>
+              </sc-if>
+              <sc-if value="{{ sheet.report.hasSays }}" hint-placeholder-val="{{ false }}"><p class="cq-hint" style="margin: 0;">{{ sheet.report.says }}</p></sc-if>
+            </div>
+          </section>
+        </sc-if>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2000}}'>
+// Mock data only: made-up names, albums and figures.
+const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe3c9"/><stop offset="1" stop-color="#3fae8f"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#t)"/><circle cx="56" cy="62" r="34" fill="#fff"/><circle cx="56" cy="62" r="11" fill="#123038"/><circle cx="56" cy="62" r="3.5" fill="#fff"/><path d="M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z" fill="#123038"/><circle cx="78" cy="88" r="3.5" fill="#8fe3c9"/></svg>';
+const LOGO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(ICON);
+const NAV = [['Home', 0], ['Library', 0], ['Review', 20], ['Preview', 96], ['Jobs', -1], ['Settings', 0], ['Plugins', 0]];
+const OPTS = {
+  a: ['By what started them', 'One group for each thing started: a check with its health report, a match with the sure matches it applied, each look at the watched folder with what it brought in. Still one timeline; a group opens one report for all its jobs.'],
+  b: ['By kind of work', 'A group for each kind: new music, checks, matching and writing, sound and lyrics, artists. Each shows what its jobs did today or this week; it opens its jobs, and each job its own report.'],
+  c: ['By where they run', 'A lane for the library, one for the watched folder, one for the look-ups that run beside them, side by side. Each opens with what it did today; a job opens its report in a sheet. On a phone, one lane at a time.']
+};
+const WATCH = 'Watching /incoming every 5 minutes';
+const R = (lead, tiles, linesLabel, lines, actions, says) => ({ lead, tiles: tiles || [], linesLabel: linesLabel || '', lines: lines || [], actions: actions || [], says: says || '' });
+
+// Each group (A): what was started, by whom, and its jobs in the order they ran. A job:
+// name, kind (B), lane (C), state, time, line, and its own report; running: pct, now.
+const RUNS = [
+  { id: 'sound', title: 'Sound analysis', day: 'now', time: 'since 08:40', sub: '312 of 1,284 albums · about 2 h 10 min left',
+    report: R('So far. Tempo, key and moods wait in the preview, and are written to the files when it is applied.', [['3,890', 'tracks with a tempo'], ['3,610', 'with a key'], ['3,750', 'with moods'], ['4', 'too long to analyse', '', true]], 'Too long to analyse', [['The Long Pier · track 7', '52 minutes long'], ['Harbour Songs · track 1', '44 minutes long']]),
+    jobs: [{ name: 'Sound analysis', kind: 'sound', lane: 'beside', state: 'running', time: 'since 08:40', line: '312 of 1,284 albums · about 2 h 10 min left', pct: 24, now: 'Now: Quay Lights, Mooring, The Long Pier, Harbour Songs' }] },
+  { id: 'in3', title: 'New music in /incoming', who: 'Watched folder', day: 'now', time: 'since 14:05', sub: '3 albums came in · matching 1 of 3',
+    report: R('So far. Albums matched with confidence are tagged and moved into Music when the match ends; the others wait in Review, still in /incoming.', [['3', 'came in'], ['1', 'sure so far', 'moved into Music when applied'], ['2', 'still to match']], 'The albums', [['Low Tide Radio · Salt Roads', 'sure · moved in when applied'], ['Night Ferry · Crossing', 'being matched'], ['Mara Venn · Winter Rooms', 'waits for the match']]),
+    jobs: [
+      { name: 'Check', kind: 'new', lane: 'new', state: 'done', time: '14:05', line: '3 albums read · nothing changed', report: R('Every file read; nothing written.', [['3', 'albums read']]) },
+      { name: 'Match', kind: 'new', lane: 'new', state: 'running', time: 'since 14:06', line: '1 of 3 albums · less than a minute left', pct: 33, now: 'Now: Night Ferry · Crossing', canCancel: false, report: R('So far. Matched on MusicBrainz; sure matches are applied when it ends, as Settings → Matching says.', [['1', 'sure'], ['0', 'to Review']]) },
+      { name: 'Apply sure matches', kind: 'new', lane: 'new', state: 'queued', time: 'waits', line: 'Starts when the match ends', report: R('Sure matches are tagged and moved into Music.', [['1', 'album so far']]) }
+    ] },
+  { id: 'lyrics', title: 'Lyrics look-up', day: 'now', time: 'since 10:20', sub: '81 of 140 albums · about 6 min left',
+    report: R('So far, of 81 albums. Lyrics wait in the preview until it is applied.', [['520', 'synced'], ['84', 'plain'], ['36', 'instrumental', 'nothing to add'], ['48', 'not found']]),
+    jobs: [{ name: 'Lyrics look-up', kind: 'sound', lane: 'beside', state: 'running', time: 'since 10:20', line: '81 of 140 albums · about 6 min left', pct: 58, now: 'Now: Lantern' }] },
+  { id: 'art', title: 'Artist look-up', day: 'next', time: 'waits', sub: '12 artists · starts when the lyrics look-up ends',
+    report: R('Pictures, backgrounds and biographies for 12 album artists. Nothing is written until the preview is applied.', [['12', 'artists']]),
+    jobs: [{ name: 'Artist look-up', kind: 'artists', lane: 'beside', state: 'queued', time: 'waits', line: '12 artists · starts when the lyrics look-up ends' }] },
+  { id: 'in2', title: 'New music in /incoming', who: 'Watched folder', day: 'today', time: '11:42', sub: '2 albums came in · both moved into Music',
+    report: R('Both albums matched with confidence, were tagged, and moved into Music. Nothing waits.', [['2', 'came in'], ['2', 'moved into Music', 'tags, covers and names'], ['0', 'wait in Review']], 'Moved into Music', [['Harbour Lights · Quay Songs', 'now in /Harbour Lights/Quay Songs (2019)/'], ['Mara Venn · Lantern', 'now in /Mara Venn/Lantern (2021)/']], [['Undo', 'quiet']], 'Undo puts both albums back as they came in. It asks first.'),
+    jobs: [
+      { name: 'Check', kind: 'new', lane: 'new', state: 'done', time: '11:40', line: '2 albums read · nothing changed', report: R('Every file read; nothing written.', [['2', 'albums read']]) },
+      { name: 'Match', kind: 'new', lane: 'new', state: 'done', time: '11:41', line: '2 albums · 2 sure', report: R('Matched on MusicBrainz; sure matches were applied, as Settings → Matching says.', [['2', 'sure'], ['0', 'to Review']]) },
+      { name: 'Apply sure matches', kind: 'new', lane: 'new', state: 'done', time: '11:42', line: '2 albums written · moved into Music', report: R('Tagged and moved into Music.', [['2', 'albums written', 'moved into Music']], '', [], [['Undo', 'quiet']]) }
+    ] },
+  { id: 'apply', title: 'Apply the preview', day: 'today', time: '10:05', warn: true, sub: '56 albums · 54 written · 2 not applied',
+    report: R('The preview written to the files: tags, covers and names. The undo record keeps what each file had.', [['54', 'albums written', 'tags, covers and names'], ['2', 'not applied', 'they stay in the preview', true]], 'Not applied, and why', [['Wet Pavement', 'A file is in use by another program.'], ['Early Tapes', 'No permission to write in its folder.']], [['Undo', 'quiet'], ['Open the preview', 'ghost']]),
+    jobs: [{ name: 'Apply', kind: 'match', lane: 'music', state: 'warn', time: '10:05', line: '54 albums written · 2 not applied' }] },
+  { id: 'check', title: 'Check', day: 'today', time: '09:19', sub: '1,284 albums read · 14 albums to look at',
+    report: R('Every file read; nothing written. The health report lists what to look at.', [['1,284', 'albums read'], ['15,902', 'tracks'], ['14', 'albums to look at', 'in the health report']], 'The health report found', [['Albums with tags missing', '3'], ['Albums with track numbers missing or shared', '2'], ['Albums without a front cover', '9']], [['Open the health report', 'quiet']]),
+    jobs: [
+      { name: 'Check', kind: 'checks', lane: 'music', state: 'done', time: '09:12', line: '1,284 albums read · nothing changed' },
+      { name: 'Health report', kind: 'checks', lane: 'music', state: 'done', time: '09:19', line: 'Written · 14 albums to look at', part: true }
+    ] },
+  { id: 'match', title: 'Match new music', day: 'today', time: '08:52', warn: true, sub: '120 albums · 96 written · 18 wait in Review · 6 with no release found',
+    report: R('New albums matched on MusicBrainz; the sure ones were applied, as Settings → Matching says.', [['120', 'matched'], ['96', 'written', 'tags, covers and names'], ['18', 'wait in Review', 'none sure enough'], ['6', 'no release found', '', true]], 'No release found', [['Pier Sessions', 'no candidate close enough'], ['A Radio Session', 'no candidate at all']], [['Open Review', 'quiet'], ['Undo', 'ghost']], 'Undo puts the 96 written albums back as they were. It asks first.'),
+    jobs: [
+      { name: 'Match', kind: 'match', lane: 'music', state: 'warn', time: '08:30', line: '120 albums · 96 sure, 18 to Review, 6 no release found', report: R('New albums matched on MusicBrainz. The sure ones went to the next job.', [['96', 'sure', 'applied by the next job'], ['18', 'to Review'], ['6', 'no release found', '', true]], 'No release found', [['Pier Sessions', 'no candidate close enough'], ['A Radio Session', 'no candidate at all']], [['Open Review', 'quiet']]) },
+      { name: 'Apply sure matches', kind: 'match', lane: 'music', state: 'done', time: '08:52', line: '96 albums written', report: R('The sure matches written: tags, covers and names.', [['96', 'albums written']], '', [], [['Undo', 'quiet']]) }
+    ] },
+  { id: 'ly0', title: 'Lyrics look-up', day: 'yesterday', time: '22:40', sub: '220 albums · 1,720 of 1,940 tracks with lyrics',
+    report: R('From LRCLIB. Lyrics wait in the preview until it is applied.', [['1,410', 'synced'], ['310', 'plain'], ['96', 'instrumental', 'nothing to add'], ['124', 'not found']], '', [], [['Open the preview', 'quiet']]),
+    jobs: [{ name: 'Lyrics look-up', kind: 'sound', lane: 'beside', state: 'done', time: '22:40', line: '220 albums · 1,720 of 1,940 tracks with lyrics' }] },
+  { id: 'art0', title: 'Artist look-up', day: 'yesterday', time: '21:15', sub: '40 artists · 31 pictures, 28 biographies',
+    report: R('Pictures and biographies wait in the preview with their credits.', [['31', 'pictures'], ['28', 'biographies'], ['9', 'with neither']], '', [], [['Open the preview', 'quiet']]),
+    jobs: [{ name: 'Artist look-up', kind: 'artists', lane: 'beside', state: 'done', time: '21:15', line: '40 artists · 31 pictures, 28 biographies' }] },
+  { id: 'in0', title: 'New music in /incoming', who: 'Watched folder', day: 'yesterday', time: '18:05', sub: '5 albums came in · 3 moved into Music · 2 wait in Review',
+    report: R('3 albums matched with confidence and were moved into Music; 2 wait in Review, still in /incoming.', [['5', 'came in'], ['3', 'moved into Music'], ['2', 'wait in Review', 'still in /incoming']], 'Wait in Review', [['Night Ferry · Crossing', 'two releases close'], ['Salt Roads · Live', 'no candidate sure enough']], [['Open Review', 'quiet'], ['Undo', 'ghost']]),
+    jobs: [
+      { name: 'Check', kind: 'new', lane: 'new', state: 'done', time: '18:02', line: '5 albums read · nothing changed', report: R('Every file read; nothing written.', [['5', 'albums read']]) },
+      { name: 'Match', kind: 'new', lane: 'new', state: 'done', time: '18:03', line: '5 albums · 3 sure, 2 to Review', report: R('Matched on MusicBrainz; sure matches were applied.', [['3', 'sure'], ['2', 'to Review']], 'To Review', [['Night Ferry · Crossing', 'two releases close'], ['Salt Roads · Live', 'no candidate sure enough']], [['Open Review', 'quiet']]) },
+      { name: 'Apply sure matches', kind: 'new', lane: 'new', state: 'done', time: '18:05', line: '3 albums written · moved into Music', report: R('Tagged and moved into Music.', [['3', 'albums written', 'moved into Music']], '', [], [['Undo', 'quiet']]) }
+    ] },
+  { id: 'names', title: 'New names', day: 'yesterday', time: '16:30', sub: '12 albums with new names wait in the preview',
+    report: R('New folder and file names for 12 albums. Nothing moves until the preview is applied.', [['12', 'albums in the preview']], '', [], [['Open the preview', 'quiet']]),
+    jobs: [{ name: 'New names', kind: 'match', lane: 'music', state: 'done', time: '16:30', line: '12 albums in the preview' }] },
+  { id: 'p0', title: 'Apply the preview', day: 'earlier', time: '15 Dec', sub: '120 albums written',
+    report: R('The preview written to the files: tags, covers and names.', [['120', 'albums written']], '', [], [['Undo', 'quiet']], 'Undo puts the 120 albums’ files back as they were before this job. It asks first.'),
+    jobs: [{ name: 'Apply', kind: 'match', lane: 'music', state: 'done', time: '15 Dec', line: '120 albums written' }] },
+  { id: 'c0', title: 'Check', day: 'earlier', time: '14 Dec', sub: '1,270 albums read · 9 albums to look at',
+    report: R('Every file read; nothing written. Only the latest check opens the health report.', [['1,270', 'albums read'], ['9', 'albums to look at']]),
+    jobs: [
+      { name: 'Check', kind: 'checks', lane: 'music', state: 'done', time: '14 Dec', line: '1,270 albums read · nothing changed' },
+      { name: 'Health report', kind: 'checks', lane: 'music', state: 'done', time: '14 Dec', line: 'Written · 9 albums to look at', part: true }
+    ] },
+  { id: 'u0', title: 'Undo', day: 'earlier', time: '14 Dec', sub: '3 albums put back as they were',
+    report: R('Albums put back as they were before they were applied.', [['3', 'put back']]),
+    jobs: [{ name: 'Undo', kind: 'match', lane: 'music', state: 'done', time: '14 Dec', line: '3 albums put back' }] }
+];
+const DAYS = [['now', 'Now'], ['next', 'Up next'], ['today', 'Today'], ['yesterday', 'Yesterday'], ['earlier', 'Earlier']];
+const DOT = { running: 'is-run', queued: 'is-wait', done: 'is-ok', warn: 'is-warn' };
+
+// B: each kind, what it covers, and its report for today and this week.
+const KINDS = [
+  { id: 'new', name: 'New music', about: 'The watched folder, /incoming. What comes in is checked, matched, and moved into Music when applied.', actions: [['Open Review', 'ghost']],
+    today: { tiles: [['5', 'albums came in'], ['2', 'moved into Music'], ['3', 'being matched']] },
+    week: { tiles: [['18', 'albums came in'], ['13', 'moved into Music'], ['2', 'wait in Review'], ['3', 'being matched']], linesLabel: 'Wait in Review', lines: [['Night Ferry · Crossing', 'two releases close'], ['Salt Roads · Live', 'no candidate sure enough']] } },
+  { id: 'checks', name: 'Checks', about: 'Read every file and write the health report. They change nothing.', actions: [['Open the health report', 'ghost']],
+    today: { tiles: [['1', 'check'], ['1,284', 'albums read'], ['14', 'albums to look at', 'in the health report']] },
+    week: { tiles: [['2', 'checks'], ['2,554', 'albums read'], ['14', 'albums to look at', 'in the latest report']] } },
+  { id: 'match', name: 'Matching and writing', about: 'Matches, applying the preview, undo, and new names.', actions: [['Open the preview', 'ghost'], ['Open Review', 'ghost']],
+    today: { tiles: [['120', 'albums matched'], ['150', 'albums written'], ['18', 'wait in Review'], ['2', 'not applied', '', true], ['6', 'no release found', '', true]], linesLabel: 'Not applied, and why', lines: [['Wet Pavement', 'A file is in use by another program.'], ['Early Tapes', 'No permission to write in its folder.']] },
+    week: { tiles: [['412', 'albums matched'], ['270', 'albums written'], ['64', 'wait in Review'], ['3', 'put back'], ['2', 'not applied', '', true], ['18', 'no release found', '', true]], linesLabel: 'Not applied, and why', lines: [['Wet Pavement', 'A file is in use by another program.'], ['Early Tapes', 'No permission to write in its folder.']] } },
+  { id: 'sound', name: 'Sound and lyrics', about: 'Tempo, key and moods, and lyrics. They run beside the other jobs; what they find waits in the preview.', actions: [['Open the preview', 'ghost']],
+    today: { tiles: [['312', 'albums analysed', 'of 1,284, running'], ['81', 'albums looked up for lyrics', 'of 140, running'], ['604', 'tracks with lyrics found'], ['4', 'too long to analyse', '', true]] },
+    week: { tiles: [['312', 'albums analysed', 'of 1,284, running'], ['301', 'albums looked up for lyrics'], ['2,324', 'tracks with lyrics found'], ['4', 'too long to analyse', '', true]] } },
+  { id: 'artists', name: 'Artists', about: 'Pictures, backgrounds and biographies for album artists.', actions: [],
+    today: { tiles: [['12', 'artists wait', 'starts after the lyrics look-up']] },
+    week: { tiles: [['40', 'artists looked up'], ['31', 'pictures'], ['28', 'biographies'], ['12', 'wait']] } }
+];
+
+// C: the lanes and their report for today.
+const LANES = [
+  { id: 'music', kicker: 'Library', name: 'Music', about: 'Its own jobs, one after another.', tiles: [['1,284', 'albums checked'], ['120', 'matched'], ['150', 'written'], ['2', 'not applied', true]] },
+  { id: 'new', kicker: 'Watched folder', name: '/incoming', about: 'Looked at every 5 minutes. New albums are checked, matched and moved into Music.', tiles: [['5', 'came in'], ['2', 'moved into Music'], ['3', 'being matched'], ['0', 'wait in Review']] },
+  { id: 'beside', kicker: 'Beside them', name: 'Look-ups', about: 'Sound analysis, lyrics and artists, beside the library’s jobs.', tiles: [['312', 'of 1,284 albums analysed'], ['81', 'of 140 looked up for lyrics'], ['604', 'tracks with lyrics found'], ['12', 'artists wait']] }
+];
+
+const tile = ([num, label, hint, warn]) => ({ num, label, hint: hint || '', hasHint: !!hint, cls: warn ? 'is-warn' : '' });
+const report = (r) => ({
+  lead: r.lead,
+  tiles: r.tiles.map(tile),
+  hasLines: r.lines.length > 0, linesLabel: r.linesLabel, lines: r.lines.map(([name, why]) => ({ name, why })),
+  hasActions: r.actions.length > 0, actions: r.actions.map(([label, kind]) => ({ label, cls: `cq-btn--${kind}` })),
+  hasSays: !!r.says, says: r.says
+});
+// Every job, newest first, with its group's day; a health report is part of its check.
+const ALL = [];
+RUNS.forEach((run) => run.jobs.slice().reverse().forEach((j, i) => {
+  const day = j.state === 'running' ? 'now' : j.state === 'queued' ? 'next' : run.day === 'now' || run.day === 'next' ? 'today' : run.day;
+  ALL.push({ ...j, id: `${run.id}-${run.jobs.length - 1 - i}`, day, report: j.report || run.report });
+}));
+const shownJobs = ALL.filter((j) => !j.part);
+const whenOf = (j) => (j.day === 'yesterday' ? `yest. ${j.time}` : j.time);
+const pc = (n) => `${n}%`;
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const opt = props.option || 'a';
+    this.state = { opt, openA: 'in2', period: 'today', openK: 'new', openJ: '', lane: 'new', sheetC: props.sheet || '' };
+  }
+  renderVals() {
+    const s = this.state;
+    const running = shownJobs.filter((j) => j.state === 'running');
+    const overall = running.reduce((n, j) => n + j.pct, 0) / Math.max(1, running.length);
+    // A
+    const tl = DAYS.map(([id, label]) => {
+      const items = RUNS.filter((r) => r.day === id).map((r) => {
+        const open = s.openA === r.id;
+        const live = r.jobs.find((j) => j.state === 'running');
+        const queued = r.jobs.every((j) => j.state === 'queued');
+        const state = live ? 'running' : queued ? 'queued' : r.warn ? 'warn' : 'done';
+        return {
+          title: r.title, who: r.who || '', hasWho: !!r.who, sub: r.sub, time: r.time,
+          dot: DOT[state], running: !!live, queued, pct: live ? pc(live.pct) : '0%',
+          now: live ? `${live.name} · ${live.now}` : '', canCancel: live ? live.canCancel !== false : false,
+          multi: r.jobs.length > 1,
+          steps: r.jobs.map((j) => ({ name: j.name, dot: DOT[j.state], chip: j.state === 'running' ? 'is-run' : '', line: j.line, time: j.time })),
+          open, cls: open ? 'is-open' : '', aria: open ? 'true' : 'false',
+          toggle: () => this.setState({ openA: open ? '' : r.id }),
+          report: report(r.report)
+        };
+      });
+      return { label, n: String(items.length), items };
+    }).filter((g) => g.items.length);
+    // B
+    const inPeriod = (j) => s.period === 'week' || ['now', 'next', 'today'].includes(j.day);
+    const kinds = KINDS.map((k) => {
+      const mine = shownJobs.filter((j) => j.kind === k.id);
+      const live = mine.filter((j) => j.state === 'running');
+      const waits = mine.filter((j) => j.state === 'queued');
+      const last = mine.find((j) => j.state === 'done' || j.state === 'warn');
+      const state = live.length ? 'Running' : waits.length ? 'Waits' : last ? `Last ${last.day === 'today' ? 'at ' + last.time : last.day === 'yesterday' ? 'yesterday' : 'on ' + last.time}` : 'None yet';
+      const p = k[s.period];
+      const jobs = mine.filter(inPeriod);
+      const open = s.openK === k.id;
+      return {
+        name: k.name, about: k.about, state, dot: live.length ? 'is-run' : waits.length ? 'is-wait' : last && last.state === 'warn' ? 'is-warn' : 'is-ok',
+        live: live.map((j) => ({ name: j.name, line: j.line, pct: pc(j.pct) })),
+        periodLabel: s.period === 'week' ? 'This week' : 'Today',
+        tiles: p.tiles.map(tile),
+        hasLines: !!(p.lines && p.lines.length), linesLabel: p.linesLabel || '', lines: (p.lines || []).map(([name, why]) => ({ name, why })),
+        actions: k.actions.map(([label, kind]) => ({ label, cls: `cq-btn--${kind}` })),
+        open, cls: open ? 'is-open' : '', aria: open ? 'true' : 'false',
+        toggleLabel: open ? 'Hide its jobs' : `Show its ${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'}`,
+        toggle: () => this.setState({ openK: open ? '' : k.id, openJ: '' }),
+        jobs: jobs.map((j) => {
+          const jo = s.openJ === j.id;
+          return { name: j.name, line: j.line, when: whenOf(j), dot: DOT[j.state], open: jo, cls: jo ? 'is-open' : '', aria: jo ? 'true' : 'false', toggle: () => this.setState({ openJ: jo ? '' : j.id }), report: report(j.report) };
+        })
+      };
+    });
+    // C
+    const byId = Object.fromEntries(shownJobs.map((j) => [j.id, j]));
+    const lanes = LANES.map((l) => {
+      const mine = shownJobs.filter((j) => j.lane === l.id);
+      const live = mine.filter((j) => j.state === 'running');
+      const waits = mine.filter((j) => j.state === 'queued');
+      const last = mine.find((j) => j.state === 'done' || j.state === 'warn');
+      const runs = live.length === 1 ? `${live[0].name}: ${live[0].line.split(' · ')[0]}` : `${live.length} running`;
+      const state = live.length ? runs + (waits.length ? ` · ${waits.length} waiting` : '') : waits.length ? `${waits.length} waiting` : `Nothing running · last job at ${last ? last.time : '–'}`;
+      const days = [['now', 'Now'], ['next', 'Up next'], ['today', 'Today'], ['yesterday', 'Yesterday'], ['earlier', 'Earlier']].map(([id, label]) => ({
+        label,
+        items: mine.filter((j) => j.day === id).map((j) => ({
+          name: j.name, line: j.line, time: whenOf(j), dot: DOT[j.state], running: j.state === 'running', pct: j.pct ? pc(j.pct) : '0%',
+          cls: s.sheetC === j.id ? 'is-on' : '', pick: () => this.setState({ sheetC: j.id })
+        }))
+      })).filter((d) => d.items.length);
+      return {
+        kicker: l.kicker, name: l.name, about: l.about, state, dot: live.length ? 'is-run' : waits.length ? 'is-wait' : 'is-ok',
+        tiles: l.tiles.map(([num, label, warn]) => ({ num, label, cls: warn === true ? 'is-warn' : '' })),
+        days, cls: s.lane === l.id ? 'is-shown' : ''
+      };
+    });
+    const pick = byId[s.sheetC] || byId['apply-0'];
+    const laneName = { music: 'Music', new: 'Watched folder · /incoming', beside: 'Beside them' };
+    return {
+      logo: LOGO,
+      nav: NAV.map(([label, count]) => ({ label, count: String(count), hasCount: count > 0, live: count === -1, cls: label === 'Jobs' ? 'is-on' : '' })),
+      ring: `conic-gradient(var(--accent-lms) 0 ${Math.round(overall)}%, var(--track) ${Math.round(overall)}% 100%)`,
+      letter: s.opt.toUpperCase(), optName: OPTS[s.opt][0], optWhat: OPTS[s.opt][1],
+      opts: ['a', 'b', 'c'].map((o) => ({ label: `${o.toUpperCase()} · ${OPTS[o][0]}`, on: s.opt === o ? 'true' : 'false', cls: s.opt === o ? 'is-on' : '', pick: () => this.setState({ opt: o }) })),
+      isA: s.opt === 'a', isB: s.opt === 'b', isC: s.opt === 'c',
+      watch: WATCH,
+      tl,
+      periods: [['today', 'Today'], ['week', 'This week']].map(([id, label]) => ({ label, on: s.period === id ? 'true' : 'false', cls: s.period === id ? 'is-on' : '', pick: () => this.setState({ period: id }) })),
+      kinds,
+      laneTabs: LANES.map((l) => ({ label: l.id === 'new' ? 'Watched folder' : l.id === 'beside' ? 'Look-ups' : l.name, on: s.lane === l.id ? 'true' : 'false', cls: s.lane === l.id ? 'is-on' : '', pick: () => this.setState({ lane: l.id }) })),
+      lanes,
+      cSheetOpen: s.opt === 'c' && !!s.sheetC,
+      sheet: {
+        lane: laneName[pick.lane], name: pick.name,
+        when: pick.state === 'running' ? `Running ${pick.time}` : pick.state === 'queued' ? 'Waits' : pick.day === 'today' ? `Today at ${pick.time}` : pick.day === 'yesterday' ? `Yesterday at ${pick.time}` : pick.time,
+        running: pick.state === 'running', line: pick.line, pct: pick.pct ? pc(pick.pct) : '0%', now: pick.now || '',
+        report: report(pick.report)
+      },
+      closeC: () => this.setState({ sheetC: '' })
+    };
+  }
+}
+</script>
+</body>
+</html>
