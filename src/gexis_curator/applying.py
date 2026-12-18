@@ -615,6 +615,7 @@ def _cover_file(album: Album, path: Path, data: bytes) -> str | None:
     if path.exists():
         current = path.read_bytes()
         if current == data:
+            _one_cover_file(album, path)
             return path.name
         old = hashlib.sha256(current).hexdigest()
         record = album.keep("cover", path, path, {"replaced": old}, pieces={old: current})
@@ -629,8 +630,13 @@ def _cover_file(album: Album, path: Path, data: bytes) -> str | None:
     writing.like_its_neighbours(temp, path if old else _first_audio(path.parent))
     os.replace(temp, path)
     album.written(record, path, {"sha_after": digest})
-    # One cover file: an older one in the other format (cover.png beside a new cover.jpg)
-    # would show instead in some players. Kept in the undo record, so Undo puts it back.
+    _one_cover_file(album, path)
+    return path.name
+
+
+def _one_cover_file(album: Album, path: Path) -> None:
+    """One cover file: an older one in the other format (cover.png beside cover.jpg) would
+    show instead in some players (rc.13 walk). Kept in the undo record; Undo puts it back."""
     for other in sorted(path.parent.iterdir()):
         if other.name != path.name and other.name.lower() in COVER_NAMES and other.is_file():
             data_old = other.read_bytes()
@@ -640,7 +646,6 @@ def _cover_file(album: Album, path: Path, data: bytes) -> str | None:
             )
             other.unlink()
             album.written(gone, other, {"sha_after": None})
-    return path.name
 
 
 def _first_audio(folder: Path) -> Path | None:

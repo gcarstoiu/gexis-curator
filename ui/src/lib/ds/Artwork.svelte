@@ -2,9 +2,14 @@
 <!-- The design system's Artwork: album art at any size, keeping its size
      whether or not an image loads, with its own empty state. -->
 <script>
-  /** @type {{ src?: string | null, size?: string, radius?: string, note?: string | null, lift?: boolean, style?: string }} */
-  let { src = null, size = 'var(--art)', radius = 'var(--r-card)', note = 'artwork pending', lift = true, style = '' } = $props();
+  /** @type {{ src?: string | null, size?: string, radius?: string, note?: string | null, lift?: boolean, style?: string, onfail?: () => void }} */
+  let { src = null, size = 'var(--art)', radius = 'var(--r-card)', note = 'artwork pending', lift = true, style = '', onfail } = $props();
   let failed = $state(false);
+  // Another image (another album, or asked again) gets its own chance to load.
+  $effect(() => {
+    void src;
+    failed = false;
+  });
   const empty = $derived(!src || failed);
 </script>
 
@@ -14,7 +19,7 @@
     : 'none'}; {style}"
 >
   {#if !empty}
-    <img {src} alt="" onerror={() => (failed = true)} style="width: 100%; height: 100%; object-fit: cover; display: block;" />
+    <img {src} alt="" onerror={() => ((failed = true), onfail?.())} style="width: 100%; height: 100%; object-fit: cover; display: block;" />
   {:else}
     <div
       style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; background: linear-gradient(160deg, rgba(126,214,188,0.07), rgba(242,164,143,0.06));"

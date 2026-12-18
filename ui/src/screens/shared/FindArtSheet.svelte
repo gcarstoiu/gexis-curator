@@ -19,8 +19,8 @@
    */
 
   /** @type {{ kind: 'cover' | 'artist', name: string, sub?: string, folder?: string, mbid?: string, files?: number,
-   *   now?: string | null, pick?: (cover: Picked) => void, close: () => void, done?: () => void }} */
-  let { kind, name, sub = '', folder = '', mbid = '', files = 0, now = null, pick, close, done } = $props();
+   *   now?: string | null, pick?: (cover: Picked) => void, pickNote?: string, heading?: string, close: () => void, done?: () => void }} */
+  let { kind, name, sub = '', folder = '', mbid = '', files = 0, now = null, pick, pickNote = '', heading = '', close, done } = $props();
 
   const library = current()?.id;
   let topic = $state(/** @type {'picture' | 'background'} */ ('picture'));
@@ -100,13 +100,13 @@
     return '';
   }
   const selected = $derived(found.find((c) => c.id === chosen) ?? null);
-  const title = $derived(cover ? `Find a cover for ${name}` : topic === 'picture' ? `Find a picture of ${name}` : `Find a background for ${name}`);
+  const title = $derived(heading ? heading : cover ? `Find a cover for ${name}` : topic === 'picture' ? `Find a picture of ${name}` : `Find a background for ${name}`);
   // From Edit the cover goes back to Edit; elsewhere what is chosen is written at once (0064).
   const useLabel = $derived(cover ? (pick ? 'Use this cover' : 'Write this cover') : topic === 'picture' ? 'Write this picture' : 'Write this background');
   const footNote = $derived(
     cover
       ? pick
-        ? 'It goes into Edit with your other changes; nothing is written until the preview is applied.'
+        ? pickNote || 'It goes into Edit with your other changes; nothing is written until the preview is applied.'
         : `Written now into the album’s ${files ? `${files} ${files === 1 ? 'file' : 'files'}` : 'files'} and its cover file. Jobs can put it back.`
       : `Written now into ${name}’s folder as ${topic === 'picture' ? 'folder.jpg and artist.jpg' : 'fanart.jpg'}. Jobs can put it back.`,
   );

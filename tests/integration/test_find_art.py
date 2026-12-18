@@ -239,7 +239,7 @@ async def setup(
     return client, seen, music
 
 
-async def candidates(client: Client, path: str) -> tuple[int, Any]:
+async def candidates_of(client: Client, path: str) -> tuple[int, Any]:
     response = await client.get(path)
     return response.status, await answered(response)
 
@@ -260,7 +260,7 @@ async def test_covers_from_every_service_largest_first(
         ("theaudiodb", "ready"),
         ("here", "ready"),
     ]
-    status, caa = await candidates(client, f"/api/libraries/1/album/art?{q}&source=caa")
+    status, caa = await candidates_of(client, f"/api/libraries/1/album/art?{q}&source=caa")
     assert status == 200
     # This release's front and back, then its release group's; the booklet elsewhere left out.
     assert [(c["kind"], c["width"], c["height"], c["note"]) for c in caa["candidates"]] == [
@@ -268,19 +268,47 @@ async def test_covers_from_every_service_largest_first(
         ("back", 1200, 1180, "this release"),
         ("front", 500, 500, "another release of the album"),
     ]
-    status, fan = await candidates(client, f"/api/libraries/1/album/art?{q}&source=fanart")
+    status, fan = await candidates_of(client, f"/api/libraries/1/album/art?{q}&source=fanart")
     assert [(c["width"], c["png"]) for c in fan["candidates"]] == [(1400, True), (1000, False)]
     assert seen == ["fanart:FANARTKEY"]
-    status, adb = await candidates(client, f"/api/libraries/1/album/art?{q}&source=theaudiodb")
+    status, adb = await candidates_of(client, f"/api/libraries/1/album/art?{q}&source=theaudiodb")
     assert (status, adb) == (502, {"error": "unanswered"})
     refused = await (await client.get(f"/api/libraries/1/album/art?{q}&source=theaudiodb")).json()
     assert refused["message"] == "answered with an error (HTTP 503). Try again later."
-    status, here = await candidates(client, f"/api/libraries/1/album/art?{q}&source=here")
+    status, here = await candidates_of(client, f"/api/libraries/1/album/art?{q}&source=here")
     assert [(c["name"], c["width"]) for c in here["candidates"]] == [("folder.jpg", 300)]
     # The page sees each picture from the curator only.
     shown = await client.get(caa["candidates"][0]["url"])
     assert shown.status == 200 and await shown.read() == PICTURES["front.jpg"]
     assert (await client.get(here["candidates"][0]["url"])).status == 200
+
+
+async def test_an_album_waiting_in_the_preview_is_looked_up_by_its_release(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    """George's rc.13 findings: an album matched but not yet applied has no IDs in its files;
+    Change the cover… in the preview looks covers up by the release waiting for it."""
+    client, _seen, music = setup
+    client.app[KEYS_KEY].keys.put("fanart", "FANARTKEY")
+    for name in ("01.mp3", "02.mp3"):
+        media = MediaFile(str(music / FOLDER / name))
+        media.mb_albumid = media.mb_releasegroupid = None
+        media.save()
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    q = f"folder={FOLDER}"
+
+    async def states() -> dict[str, str]:
+        got = await (await client.get(f"/api/libraries/1/album/art/sources?{q}")).json()
+        return {s["id"]: s["state"] for s in got["sources"]}
+
+    assert (await states())["caa"] == "no id"
+    chosen: dict[str, Any] = {"release": RELEASE, "changes": [], "cover": None}
+    candidates = [{"release": RELEASE, "release_group": GROUP}]
+    client.app[MATCH_KEY].proposals.keep(1, FOLDER, "sure", candidates, chosen, {}, None)
+    assert (await states())["caa"] == "ready" and (await states())["fanart"] == "ready"
+    status, caa = await candidates_of(client, f"/api/libraries/1/album/art?{q}&source=caa")
+    assert status == 200 and caa["candidates"]
 
 
 async def test_no_key_or_switched_off_is_said_and_not_asked(
@@ -405,6 +433,32 @@ async def test_a_cover_chosen_from_the_panel_is_written_at_once(
     )
     assert busy.status == 409
     assert (await busy.json())["message"] == "that album is being applied now: see Jobs."
+
+
+async def test_one_cover_file_even_when_the_cover_is_the_same(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    """The rc.13 walk: the cover written again, as an apply of the same cover does, still
+    leaves one cover file: an older one in the other format goes, kept for Undo."""
+    client, _seen, music = setup
+    client.app[KEYS_KEY].keys.put("fanart", "FANARTKEY")
+    q = f"folder={FOLDER}"
+    fan = (await (await client.get(f"/api/libraries/1/album/art?{q}&source=fanart")).json())[
+        "candidates"
+    ]
+    body = {"folder": FOLDER, "id": fan[0]["id"]}
+    assert (await client.post("/api/libraries/1/album/art/write", json=body)).status == 202
+    await idle(client)
+    assert (music / FOLDER / "cover.png").read_bytes() == PICTURES["fan2.png"]
+    (music / FOLDER / "cover.jpg").write_bytes(b"\xff\xd8 left by another program")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    assert (music / FOLDER / "cover.png").read_bytes() == PICTURES["fan2.png"]  # the same
+    again = await client.post("/api/libraries/1/album/art/write", json=body)
+    assert again.status == 202
+    await idle(client)
+    assert (music / FOLDER / "cover.png").read_bytes() == PICTURES["fan2.png"]
+    assert not (music / FOLDER / "cover.jpg").exists()
 
 
 async def test_an_artist_picture_uploaded_is_written_at_once(
@@ -558,7 +612,7 @@ async def test_an_artist_picture_from_commons_keeps_its_credit(
         ("theaudiodb", "no key"),
         ("commons", "ready"),
     ]
-    status, found = await candidates(client, f"/api/libraries/1/artists/art?{q}&source=commons")
+    status, found = await candidates_of(client, f"/api/libraries/1/artists/art?{q}&source=commons")
     assert status == 200
     (one,) = found["candidates"]
     assert one["credit"] == {
@@ -582,7 +636,7 @@ async def test_an_artist_picture_from_commons_keeps_its_credit(
     shown = await client.get(f"/api/artists/{artist['id']}/picture")
     assert shown.status == 200 and await shown.read() == PICTURES["commons.jpg"]
     # A background from fanart.tv, beside the picture.
-    status, wide = await candidates(
+    status, wide = await candidates_of(
         client, f"/api/libraries/1/artists/art?mbid={BAND}&topic=background&source=fanart"
     )
     assert [(c["width"], c["height"]) for c in wide["candidates"]] == [(1920, 1080)]
