@@ -30,8 +30,7 @@
     const reshaped = await setId3(library, id);
     busy = false;
     close();
-    if (reshaped === null) say('The choice couldn’t be saved · try again');
-    else say('MP3s written as ' + title + (reshaped ? ` · ${reshaped === 1 ? '1 album' : reshaped + ' albums'} in the preview updated` : ''));
+    if (reshaped !== null) say('MP3s written as ' + title + (reshaped ? ` · ${reshaped === 1 ? '1 album' : reshaped + ' albums'} in the preview updated` : ''));
   }
 </script>
 

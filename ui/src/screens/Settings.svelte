@@ -3,7 +3,7 @@
 <script>
   import SettingRow from '../lib/ds/SettingRow.svelte';
   import { onMount } from 'svelte';
-  import { say } from '../lib/toast.svelte.js';
+  import { say, failed } from '../lib/toast.svelte.js';
   import { go } from '../lib/router.svelte.js';
   import { api } from '../lib/api.js';
   import { session } from '../lib/session.svelte.js';
@@ -99,8 +99,11 @@
       homeSheet = true;
       return;
     }
-    const { status } = await api('/api/access/home', { ask: true });
-    if (status !== 200) return;
+    const result = await api('/api/access/home', { ask: true });
+    if (result.status !== 200) {
+      failed(result, 'The setting wasn’t saved');
+      return;
+    }
     session.askAtHome = true;
     say('The password is asked at home again');
   }

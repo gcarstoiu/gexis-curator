@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
+from answers_for_tests import answer as answered
 from audio_for_tests import make
 
 from gexis_curator.access import Scrypt
@@ -100,7 +101,40 @@ async def test_artists_their_folders_and_what_is_looked_up(client: Client) -> No
     assert (await client.get(f"/api/artists/{band['id']}/background")).status == 404
     # Found once, it isn't looked up again until it is written or removed.
     again = await client.post("/api/libraries/1/artists/look-up", json={})
-    assert (again.status, await again.json()) == (409, {"error": "nothing"})
+    assert (again.status, await again.json()) == (
+        409,
+        {
+            "error": "nothing",
+            "message": "every artist with a folder of its own has its picture and biography "
+            "already, or waits in the preview.",
+        },
+    )
+
+
+async def test_an_artist_look_up_refused_says_why(client: Client) -> None:
+    """Look up on chosen albums whose artists can't be looked up says which condition
+    failed, counted (decision 0061): never "the albums may be busy"."""
+    spread = await client.post("/api/libraries/1/artists/look-up", json={"folders": ["Spread/A"]})
+    assert (spread.status, (await spread.json())["message"]) == (
+        409,
+        "1 artist has its albums in more than one folder, and pictures are written into the "
+        "one folder of the artist’s own.",
+    )
+    # A folder whose album has no MusicBrainz artist, beside one of an artist being written.
+    band = (await listed(client))[BAND]
+    assert band["folder"] == "Band"
+    from gexis_curator.artists import ARTISTS_KEY
+
+    store = client.app[ARTISTS_KEY].artists
+    store.keep(1, BAND, "writing", {"name": "Band"})
+    both = await client.post(
+        "/api/libraries/1/artists/look-up", json={"folders": ["Band/2001 - One", "Loose/Album"]}
+    )
+    assert (both.status, (await both.json())["message"]) == (
+        409,
+        "1 album has no MusicBrainz artist yet: match and apply it first; "
+        "1 artist is being written now: see Jobs.",
+    )
 
 
 async def test_the_order_of_sources_and_the_keys_reach_the_look_up(client: Client) -> None:
@@ -113,7 +147,7 @@ async def test_the_order_of_sources_and_the_keys_reach_the_look_up(client: Clien
         {"id": "fanart", "on": False},
     ]
     changed = await client.post("/api/sources", json={"topic": "picture", "sources": order})
-    assert (await changed.json())["order"]["picture"] == order
+    assert (await answered(changed))["order"]["picture"] == order
     for bad in (
         {"topic": "lyrics", "sources": order},
         {"topic": "picture", "sources": order[:2]},
@@ -187,4 +221,4 @@ async def test_an_artist_is_removed_from_the_preview_or_looked_up_again(client: 
     plan = await (await client.get("/api/libraries/1/artists/plan")).json()
     assert plan["artists"] == 1
     nothing = await client.post("/api/libraries/1/artists/apply", json={})
-    assert (nothing.status, await nothing.json()) == (409, {"error": "nothing"})
+    assert (nothing.status, await answered(nothing)) == (409, {"error": "nothing"})

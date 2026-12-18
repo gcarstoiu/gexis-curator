@@ -25,11 +25,10 @@
       return;
     }
     busy = true;
-    const reshaped = await setPlayers(library, library.players, option.id);
+    const reshaped = await setPlayers(library, library.players, option.id, 'The choice wasn’t saved');
     busy = false;
     close();
-    if (reshaped === null) say('The choice couldn’t be saved · try again');
-    else say('Favouring ' + andList(option.names) + (reshaped ? ` · ${reshaped === 1 ? '1 album' : reshaped + ' albums'} in the preview updated` : ''));
+    if (reshaped !== null) say('Favouring ' + andList(option.names) + (reshaped ? ` · ${reshaped === 1 ? '1 album' : reshaped + ' albums'} in the preview updated` : ''));
   }
 </script>
 

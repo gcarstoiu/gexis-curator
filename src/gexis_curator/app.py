@@ -39,6 +39,7 @@ from . import (
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .albums import add_routes as add_album_routes
 from .apply import APPLY_KEY, ApplyService, apply_hooks, apply_sure, undo_hooks
+from .body import refuse
 from .breach import seen_in_breach
 from .catalogue import CATALOGUE_KEY, Catalogue, Installs
 from .config import Config
@@ -95,7 +96,12 @@ async def health(_request: web.Request) -> web.Response:
 
 
 async def api_not_found(_request: web.Request) -> web.Response:
-    return web.json_response({"error": "not found"}, status=404)
+    return refuse(
+        "not found",
+        "the screen asked for something this curator doesn’t have. Reload the page: it may be "
+        "older than the curator.",
+        404,
+    )
 
 
 async def screens(request: web.Request) -> web.StreamResponse:

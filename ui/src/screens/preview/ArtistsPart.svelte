@@ -7,7 +7,7 @@
   import { current } from '../../lib/library.svelte.js';
   import SectionLabel from '../../lib/ds/SectionLabel.svelte';
   import ConfirmSheet from '../shared/ConfirmSheet.svelte';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, failed } from '../../lib/toast.svelte.js';
   import { artists, loadArtists, writeArtists, dismiss, pictureUrl, plannedFiles, credits } from '../../lib/artists.svelte.js';
 
   // Once the library is known: a page opened directly mounts before it.
@@ -28,18 +28,25 @@
   const files = $derived(waiting.reduce((n, a) => n + plannedFiles(a).length, 0));
 
   async function writeAll() {
-    const { status } = await writeArtists();
-    say(status === 202 ? `Writing ${waiting.length} ${waiting.length === 1 ? 'artist' : 'artists'} · nothing already there is replaced` : 'Nothing to write');
+    const result = await writeArtists();
+    if (result.status === 202) say(`Writing ${waiting.length} ${waiting.length === 1 ? 'artist' : 'artists'} · nothing already there is replaced`);
+    else failed(result, 'Nothing was written');
   }
   async function writeOne() {
     if (!cur?.id) return;
-    const { status } = await writeArtists([cur.id]);
-    say(status === 202 ? `Writing ${cur.name} · nothing already there is replaced` : 'Nothing to write');
+    const name = cur.name;
+    const result = await writeArtists([cur.id]);
+    if (result.status === 202) say(`Writing ${name} · nothing already there is replaced`);
+    else failed(result, `${name} wasn’t written`);
   }
   async function removeOne() {
     if (!cur?.id) return;
     const name = cur.name;
-    await dismiss(cur.id);
+    const result = await dismiss(cur.id);
+    if (result.status !== 200) {
+      failed(result, `${name} wasn’t removed from the preview`);
+      return;
+    }
     sel = null;
     say(`${name} removed from the preview · not looked up again until you ask`);
   }

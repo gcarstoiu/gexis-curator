@@ -4,7 +4,7 @@
      review at the end of Phase 6. -->
 <script>
   import { onMount } from 'svelte';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, failed } from '../../lib/toast.svelte.js';
   import { undo, clearUndo, size } from '../../lib/applying.svelte.js';
 
   /** @type {{ close: () => void }} */
@@ -17,10 +17,11 @@
   async function clear() {
     busy = true;
     const freed = size(undo.bytes);
-    const status = await clearUndo();
+    const result = await clearUndo();
     busy = false;
     close();
-    say(status === 200 ? `Undo records cleared · ${freed} freed` : 'The undo records couldn’t be cleared · try again');
+    if (result.status === 200) say(`Undo records cleared · ${freed} freed`);
+    else failed(result, 'The undo records weren’t cleared');
   }
 </script>
 

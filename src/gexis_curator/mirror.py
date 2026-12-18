@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from .body import read_json
+from .body import read_json, refuse
 from .limits import Limiter
 from .outside import CLIENT_KEY
 from .settings import Settings
@@ -37,6 +37,12 @@ FAULTS = {
     ),
     "nosearch": "It answers lookups, but a search finds nothing: build its search indexes first.",
 }
+
+
+def _said(fault: str) -> str:
+    """A fault as the rest of a sentence (decision 0061): the reason, starting lower case."""
+    reason = FAULTS[fault]
+    return reason[0].lower() + reason[1:]
 
 
 @dataclass(frozen=True)
@@ -134,10 +140,10 @@ async def choose(request: web.Request) -> web.Response:
         return web.json_response({"mirror": None})
     mirror = address(text)
     if mirror is None:
-        return web.json_response({"error": "address", "reason": FAULTS["address"]}, status=422)
+        return refuse("address", _said("address"), 422, reason=FAULTS["address"])
     fault = await check(request.app[CLIENT_KEY], mirror)
     if fault is not None:
-        return web.json_response({"error": fault, "reason": FAULTS[fault]}, status=422)
+        return refuse(fault, _said(fault), 422, reason=FAULTS[fault])
     service.settings.put(SETTING, mirror.url)
     service.free(mirror)
     return web.json_response({"mirror": mirror.url})

@@ -35,9 +35,9 @@ export async function loadFilters() {
 
 /** @param {Saved[]} list */
 export async function keepFilters(list) {
-  const { status, data } = await api('/api/filters', { filters: list });
-  if (status === 200) filter.saved = data.filters;
-  return { status, error: data?.error };
+  const result = await api('/api/filters', { filters: list });
+  if (result.status === 200) filter.saved = result.data.filters;
+  return { ...result, error: result.data?.error };
 }
 
 const DAY = 86400000;

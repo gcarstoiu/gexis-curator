@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
+from answers_for_tests import answer as answered
 
 from gexis_curator.access import Scrypt
 from gexis_curator.app import LIMITER_KEY, create_app
@@ -139,7 +140,7 @@ async def test_switch_and_settings_are_kept(
 )
 async def test_values_must_fit(client: Client, key: str, value: object) -> None:
     response = await client.post("/api/plugins/example/settings", json={"key": key, "value": value})
-    assert (response.status, await response.json()) == (422, {"error": "value"})
+    assert (response.status, await answered(response)) == (422, {"error": "value"})
 
 
 async def test_null_or_empty_puts_a_setting_back(client: Client) -> None:
@@ -163,7 +164,7 @@ async def test_built_in_plugins_switch_off_and_on_and_keep_their_place(
     client: Client, config_dir: Path
 ) -> None:
     off = await client.post("/api/plugins/acoustid/switch", json={"on": False})
-    assert (await off.json())["plugin"]["enabled"] is False
+    assert (await answered(off))["plugin"]["enabled"] is False
     shutil.copytree(FIXTURES / "example", config_dir / "plugins" / "imposter")
     data = (config_dir / "plugins" / "imposter" / "plugin.json").read_text()
     (config_dir / "plugins" / "imposter" / "plugin.json").write_text(

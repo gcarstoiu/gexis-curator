@@ -182,3 +182,18 @@ async def test_the_models_download_shows_files_and_bytes(client: Client) -> None
     assert shown["models"] == "downloading"
     assert shown["download"] == {"files": 2, "of": 22, "bytes": 1500, "total": analysis.MODEL_BYTES}
     jobs.set_state(number, "cancelled")
+
+
+async def test_albums_that_cant_be_analysed_again_say_why(client: Client) -> None:
+    """Analysing chosen albums again refuses those waiting in Review or gone from the index,
+    and says so, counted (decision 0061)."""
+    client.app[MATCH_KEY].proposals.keep(1, "One", "review", [], None, {}, None)
+    refused = await client.post("/api/libraries/1/sound", json={"folders": ["One", "Gone"]})
+    assert (refused.status, await refused.json()) == (
+        422,
+        {
+            "error": "nothing",
+            "message": "1 album waits in Review: choose a release there, or skip, first; "
+            "1 album isn’t in the library as the last check read it: run Check again.",
+        },
+    )

@@ -14,7 +14,7 @@ from typing import Any
 
 from aiohttp import web
 
-from .body import read_json
+from .body import NO_JOB, NO_LIBRARY, NO_PROPOSAL, album_is, read_json, refuse
 from .editing import UPLOADS_KEY, prune_uploads
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .library import Libraries, cover_file
@@ -264,10 +264,22 @@ def _queue_apply(
     chosen: list[dict[str, Any]],
 ) -> web.Response:
     if not chosen:
-        return web.json_response({"error": "nothing"}, status=409)
+        return refuse("nothing", _nothing(service, library), 409)
     job = queue_apply(service, library, chosen)
     service.poke(request)
     return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+def _nothing(service: ApplyService, library: dict[str, Any]) -> str:
+    """Why there is nothing to apply: nothing chosen waits in the preview, or what did is
+    being applied already."""
+    applying = sum(1 for p in service.proposals.all(library["id"]) if p["state"] == "applying")
+    if applying:
+        return (
+            f"{applying} {'album is' if applying == 1 else 'albums are'} being applied already: "
+            "see Jobs. Nothing else chosen waits in the preview."
+        )
+    return "nothing chosen waits in the preview. Reload the page: it may have changed."
 
 
 def apply_sure(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], None]:
@@ -300,7 +312,7 @@ async def apply_preview(request: web.Request) -> web.Response:
     body = await read_json(request, {"proposals": list}, optional=("proposals",))
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     wanted = body.get("proposals")
     chosen = [
         p
@@ -315,12 +327,12 @@ async def apply_one(request: web.Request) -> web.Response:
     await read_json(request, {})
     found = service.proposals.get(int(request.match_info["pid"]))
     if found is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_PROPOSAL, 404)
     if found["state"] not in IN_PREVIEW or not found["chosen"]:
-        return web.json_response({"error": "state", "state": found["state"]}, status=409)
+        return refuse("state", album_is(found["state"]), 409, state=found["state"])
     library = service.libraries.get(found["library"])
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     return _queue_apply(request, service, library, [found])
 
 
@@ -330,14 +342,27 @@ async def undo_job(request: web.Request) -> web.Response:
     body = await read_json(request, {"folder": str}, optional=("folder",))
     of = service.jobs.get(int(request.match_info["job"]))
     if of is None or of["kind"] != "apply":
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_JOB, 404)
     if of["state"] in ("queued", "running", "paused"):
-        return web.json_response({"error": "running"}, status=409)
+        return refuse(
+            "running", "that apply hasn’t finished yet. Put it back once it has finished.", 409
+        )
     folders = service.undo.folders(of["id"])
     if body.get("folder") is not None:
         folders = [f for f in folders if f == body["folder"]]
     if not folders:
-        return web.json_response({"error": "nothing"}, status=409)
+        one = body.get("folder") is not None
+        return refuse(
+            "nothing",
+            (
+                "that album was put back already, or its undo record was cleared in "
+                "Settings → Undo."
+                if one
+                else "nothing from that apply can be put back: it was put back already, or "
+                "its undo records were cleared in Settings → Undo."
+            ),
+            409,
+        )
     params = {"library": of["params"]["library"], "of": of["id"], "albums": len(folders)}
     job = service.jobs.add(of["library"], "undo", folders, params)
     service.poke(request)

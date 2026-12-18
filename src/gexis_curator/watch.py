@@ -22,9 +22,17 @@ from typing import Any
 
 from aiohttp import web
 
-from .body import read_json
+from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .jobs import SCHEDULER_KEY, Jobs, Scheduler
-from .library import SERVICE_KEY, Libraries, Listing, library_fault, resolve, walk
+from .library import (
+    FOLDER_TAKEN,
+    SERVICE_KEY,
+    Libraries,
+    Listing,
+    library_fault,
+    resolve,
+    walk,
+)
 from .proposals import MatchService
 from .undo import UndoStore
 
@@ -224,7 +232,7 @@ async def show_watch(request: web.Request) -> web.Response:
     service = request.app[WATCH_KEY]
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     return web.json_response(service.shown(library))
 
 
@@ -234,23 +242,32 @@ async def set_watch(request: web.Request) -> web.Response:
     body = await read_json(request, {"folder": object, "every": int})
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     if library.get("watched_for"):
-        return web.json_response({"error": "watched"}, status=422)
+        return refuse("watched", UNEXPECTED, 422)
     if library["mode"] == "copy" and body["folder"] is not None:
         # Its folder holds the originals a clean copy is made from: nothing is moved there.
-        return web.json_response({"error": "copy"}, status=422)
+        return refuse(
+            "copy",
+            "a library that builds a clean copy keeps its originals as they are, so nothing is "
+            "moved into its folder.",
+            422,
+        )
     asked, every = body["folder"], body["every"]
     if isinstance(every, bool) or every not in EVERY:
-        return web.json_response({"error": "every"}, status=422)
+        return refuse("every", "choose how often to look.", 422)
     if asked is not None and not isinstance(asked, str):
-        return web.json_response({"error": "folder"}, status=422)
+        return refuse("folder", UNEXPECTED, 422)
     linked = service.libraries.watcher(library["id"])
     folder = None
     if asked is not None:
         found = resolve(asked, request.app[SERVICE_KEY].folders)
         if found is None or not found[0].is_dir():
-            return web.json_response({"error": "folder"}, status=422)
+            return refuse(
+                "folder",
+                "that folder can’t be watched: it must be inside a mounted folder, and not hidden.",
+                422,
+            )
         folder = found[0]
         others = [
             lib
@@ -259,9 +276,13 @@ async def set_watch(request: web.Request) -> web.Response:
         ]
         fault, name = library_fault(folder, others)
         if fault:
-            return web.json_response({"error": fault, "library": name}, status=422)
+            return refuse(fault, FOLDER_TAKEN[fault](name), 422, library=name)
         if not os.access(folder, os.W_OK):
-            return web.json_response({"error": "readonly"}, status=422)
+            return refuse(
+                "readonly",
+                "that folder is mounted read-only, so albums can’t be moved out of it.",
+                422,
+            )
     if linked is not None and folder is not None and Path(linked["folder"]) == folder:
         service.libraries.watch(linked["id"], library["id"], every)
         service.due.pop(linked["id"], None)
@@ -277,15 +298,20 @@ async def set_watch(request: web.Request) -> web.Response:
         # Another folder, or none: the old one's albums and what was found for them go,
         # unless some were written into the library and can still be put back.
         if service.busy(linked["id"]):
-            return web.json_response({"error": "busy"}, status=409)
+            return refuse(
+                "busy",
+                "a job of the watched folder is under way. Change this once it has finished: "
+                "see Jobs.",
+                409,
+            )
         if service.written(linked["id"]):
-            return web.json_response(
-                {
-                    "error": "written",
-                    "reason": "Albums from it were written into the library and can still be "
-                    "put back. Put them back or clear the undo records first.",
-                },
-                status=409,
+            return refuse(
+                "written",
+                "albums from it were written into the library and can still be put back. Put "
+                "them back, or clear the undo records in Settings → Undo, first.",
+                409,
+                reason="Albums from it were written into the library and can still be put back. "
+                "Put them back or clear the undo records first.",
             )
         service.libraries.remove(linked["id"])
         service.due.pop(linked["id"], None)

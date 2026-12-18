@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from aiohttp import web
 
 from . import acoustid, fanart, theaudiodb
-from .body import read_json
+from .body import read_json, refuse
 from .outside import CLIENT_KEY
 
 # Printable ASCII without spaces. AcoustID publishes no format for its keys,
@@ -118,6 +118,10 @@ class KeyService:
 KEYS_KEY = web.AppKey("keys", KeyService)
 
 
+# Without the curator's own AcoustID key, nothing can be asked of AcoustID.
+NO_APP_KEY = "this copy of the curator has no AcoustID application key, so AcoustID can’t be asked."
+
+
 def _answer(body: dict[str, object], status: int = 200) -> web.Response:
     return web.json_response(body, status=status)
 
@@ -144,14 +148,26 @@ async def set_acoustid(request: web.Request) -> web.Response:
     service = request.app[KEYS_KEY]
     key = (await read_json(request, {"key": str}))["key"].strip()
     if not _KEY_SHAPE.fullmatch(key):
-        return _answer({"error": "unknown"}, 422)
+        return refuse(
+            "unknown",
+            "AcoustID doesn’t know that key. Use your user key from acoustid.org, copied whole.",
+            422,
+        )
     if not service.app_key:
-        return _answer({"error": "unavailable"}, 503)
+        return refuse("unavailable", NO_APP_KEY, 503)
     state = await acoustid.key_state(request.app[CLIENT_KEY], service.app_key, key, service.api)
     if state is None:
-        return _answer({"error": "unreachable"}, 503)
+        return refuse(
+            "unreachable",
+            "AcoustID couldn’t be reached. Check the server’s internet connection, then try again.",
+            503,
+        )
     if state != "approved":
-        return _answer({"error": "unknown"}, 422)
+        return refuse(
+            "unknown",
+            "AcoustID doesn’t know that key. Use your user key from acoustid.org, copied whole.",
+            422,
+        )
     service.keys.put("acoustid", key)
     service.linking = None
     return _answer({"acoustid": service.keys.shown("acoustid")})
@@ -169,12 +185,27 @@ async def set_fanart(request: web.Request) -> web.Response:
     service = request.app[KEYS_KEY]
     key = (await read_json(request, {"key": str}))["key"].strip()
     if not _KEY_SHAPE.fullmatch(key):
-        return _answer({"error": "unknown"}, 422)
+        return refuse(
+            "unknown",
+            "fanart.tv doesn’t take that key. Use your personal API key from fanart.tv, "
+            "copied whole.",
+            422,
+        )
     state = await fanart.key_state(request.app[CLIENT_KEY], key, service.fanart_api)
     if state is None:
-        return _answer({"error": "unreachable"}, 503)
+        return refuse(
+            "unreachable",
+            "fanart.tv couldn’t be reached. Check the server’s internet connection, then try "
+            "again.",
+            503,
+        )
     if state != "approved":
-        return _answer({"error": "unknown"}, 422)
+        return refuse(
+            "unknown",
+            "fanart.tv doesn’t take that key. Use your personal API key from fanart.tv, "
+            "copied whole.",
+            422,
+        )
     service.keys.put("fanart", key)
     return _answer({"fanart": service.keys.shown("fanart")})
 
@@ -191,12 +222,25 @@ async def set_theaudiodb(request: web.Request) -> web.Response:
     service = request.app[KEYS_KEY]
     key = (await read_json(request, {"key": str}))["key"].strip()
     if not _KEY_SHAPE.fullmatch(key):
-        return _answer({"error": "unknown"}, 422)
+        return refuse(
+            "unknown",
+            "TheAudioDB doesn’t take that key. Its API needs a paid key, copied whole.",
+            422,
+        )
     state = await theaudiodb.key_state(request.app[CLIENT_KEY], key, service.theaudiodb_api)
     if state is None:
-        return _answer({"error": "unreachable"}, 503)
+        return refuse(
+            "unreachable",
+            "TheAudioDB couldn’t be reached. Check the server’s internet connection, then try "
+            "again.",
+            503,
+        )
     if state != "approved":
-        return _answer({"error": "unknown"}, 422)
+        return refuse(
+            "unknown",
+            "TheAudioDB doesn’t take that key. Its API needs a paid key, copied whole.",
+            422,
+        )
     service.keys.put("theaudiodb", key)
     return _answer({"theaudiodb": service.keys.shown("theaudiodb")})
 
@@ -213,10 +257,14 @@ async def start_link(request: web.Request) -> web.Response:
     service = request.app[KEYS_KEY]
     await read_json(request, {})
     if not service.app_key:
-        return _answer({"error": "unavailable"}, 503)
+        return refuse("unavailable", NO_APP_KEY, 503)
     link = await acoustid.request_link(request.app[CLIENT_KEY], service.app_key, service.api)
     if link is None:
-        return _answer({"error": "unreachable"}, 503)
+        return refuse(
+            "unreachable",
+            "AcoustID couldn’t be reached. Check the server’s internet connection, then try again.",
+            503,
+        )
     hide(link.key)
     service.linking = link
     return _answer(dict(_waiting(link)))

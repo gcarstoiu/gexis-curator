@@ -8,7 +8,7 @@
 <script>
   import { onMount, tick } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, sentence } from '../../lib/toast.svelte.js';
   import { current } from '../../lib/library.svelte.js';
   import { loadProposals, region } from '../../lib/matching.svelte.js';
   import { loadAlbums, loadAlbum, loadTags, coverUrl, sendEdit } from '../../lib/albums.svelte.js';
@@ -242,7 +242,8 @@
     fault = '';
     const response = await fetch('/api/uploads', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type }, body: file });
     if (response.status !== 201) {
-      fault = response.status === 413 ? 'That image is larger than 32 MB.' : 'That image can’t be used. Choose a JPEG or PNG.';
+      const data = await response.json().catch(() => ({}));
+      fault = sentence({ status: response.status, data }, response.status === 413 ? 'That image is larger than 32 MB.' : 'That image can’t be used. Choose a JPEG or PNG.');
       return;
     }
     const sent = await response.json();

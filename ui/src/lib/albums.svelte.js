@@ -3,6 +3,7 @@
 // the last check read it, and one album's tracks. A search through track titles and file
 // names asks the service; album and artist names, genres and folders are searched here.
 import { api } from './api.js';
+import { sentence } from './toast.svelte.js';
 import { current } from './library.svelte.js';
 
 /**
@@ -91,8 +92,9 @@ const EDIT_FAULTS = /** @type {Record<string, string>} */ ({
 export async function sendEdit(body) {
   const library = current();
   if (!library) return { ok: false, reason: 'No library is shown.', edited: 0, refused: [] };
-  const { status, data } = await api(`/api/libraries/${library.id}/edit`, body);
-  if (status !== 202) return { ok: false, reason: EDIT_FAULTS[data.error] ?? 'The edit couldn’t be sent. Try again.', edited: 0, refused: [] };
+  const result = await api(`/api/libraries/${library.id}/edit`, body);
+  const { status, data } = result;
+  if (status !== 202) return { ok: false, reason: sentence(result, EDIT_FAULTS[data.error] ?? 'The edit couldn’t be sent. Try again.'), edited: 0, refused: [] };
   for (let i = 0; i < 600; i++) {
     await new Promise((r) => setTimeout(r, i < 10 ? 300 : 1000));
     const got = await api(`/api/jobs/${data.job.id}/units`);

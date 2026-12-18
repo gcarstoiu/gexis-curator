@@ -24,7 +24,7 @@ from typing import Any
 from aiohttp import web
 
 from . import profiles
-from .body import read_json
+from .body import NO_PLUGIN, read_json, refuse
 from .keys import hide
 from .limits import Limiter
 
@@ -470,13 +470,18 @@ async def switch_plugin(request: web.Request) -> web.Response:
     on = (await read_json(request, {"on": bool}))["on"]
     plugin = _find(service, request.match_info["id"])
     if plugin is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_PLUGIN, 404)
     if plugin.builtin and plugin.profile is not None:
         # Libraries name their players; the built-in profiles stay on (Phase 7).
-        return web.json_response({"error": "always on"}, status=409)
+        return refuse("always on", "this plugin is built in and always on.", 409)
     blocked = service.about(plugin)["blocked"]
     if on and blocked:
-        return web.json_response({"error": "blocked", "reason": blocked}, status=409)
+        return refuse(
+            "blocked",
+            "the catalogue has blocked this plugin, so it can’t be switched on. Its page says why.",
+            409,
+            reason=blocked,
+        )
     service.store.switch(plugin.id, on)
     log.info("Plugin %s switched %s", plugin.id, "on" if on else "off")
     return web.json_response({"plugin": service.shown(plugin)})
@@ -489,12 +494,14 @@ async def set_setting(request: web.Request) -> web.Response:
     plugin = _find(service, request.match_info["id"])
     setting = next((s for s in plugin.settings if s.key == body["key"]), None) if plugin else None
     if plugin is None or setting is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse(
+            "not found", "that plugin or setting isn’t there any more. Reload the page.", 404
+        )
     value = body["value"]
     if isinstance(value, str) and setting.type == "text":
         value = value.strip() or None
     if value is not None and not _fits(setting.type, value, setting.options):
-        return web.json_response({"error": "value"}, status=422)
+        return refuse("value", "that value doesn’t suit this setting. Check it and try again.", 422)
     service.store.set(plugin.id, setting.key, value)
     # Named, never its value: a plugin's settings hold addresses and tokens.
     log.info("Plugin %s: setting %s changed", plugin.id, setting.key)

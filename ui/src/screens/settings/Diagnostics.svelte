@@ -5,7 +5,7 @@
      artists by number only. -->
 <script>
   import { onMount, untrack } from 'svelte';
-  import { say, failed } from '../../lib/toast.svelte.js';
+  import { say, fail, failed } from '../../lib/toast.svelte.js';
   import { go } from '../../lib/router.svelte.js';
   import { lib } from '../../lib/library.svelte.js';
   import { jobsView } from '../../lib/jobs.svelte.js';
@@ -198,7 +198,7 @@
   /** @param {Entry} e */
   async function showAlbum(e) {
     if (e.library == null || e.album == null) return;
-    if (!(await openAlbum(e.library, e.album))) say('That album has moved or gone since; it isn’t in the library now.');
+    if (!(await openAlbum(e.library, e.album))) fail([{ head: 'The album didn’t open:', text: 'it has moved or gone since; it isn’t in the library now.' }]);
   }
   /** @param {number} job */
   function showJob(job) {

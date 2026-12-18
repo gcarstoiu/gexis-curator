@@ -30,7 +30,7 @@ from typing import Any
 from aiohttp import web
 
 from . import __version__, logs, sound, watch
-from .body import read_json
+from .body import UNEXPECTED, read_json, refuse
 from .config import Config
 from .jobs import SCHEDULER_KEY, Jobs, Scheduler
 from .keys import KEYS_KEY
@@ -263,8 +263,10 @@ async def errors_explained(request: web.Request, handler: Handler) -> web.Stream
             {
                 "error": "internal",
                 "ref": ref,
-                "message": f"Something went wrong in the curator. Reference {ref}: "
-                "Settings → Diagnostics shows it in the log.",
+                # The rest of a sentence, as every refusal's (decision 0061); the screens show
+                # the reference beside it, with Show in log.
+                "message": "something went wrong in the curator. Settings → Diagnostics "
+                f"shows what happened, under reference {ref}.",
             },
             status=500,
         )
@@ -576,7 +578,7 @@ async def show_log(request: web.Request) -> web.Response:
     found.until()
     level = request.query.get("level", "debug")
     if level not in logs.LEVELS:
-        return web.json_response({"error": "level"}, status=422)
+        return refuse("level", UNEXPECTED, 422)
     before_text = request.query.get("before", "")
     limit_text = request.query.get("limit", "")
     before = int(before_text) if before_text.isdigit() else None
@@ -618,7 +620,9 @@ async def album_by_number(request: web.Request) -> web.Response:
     libraries = request.app[DIAGNOSTICS_KEY].libraries
     folder = libraries.by_number(int(request.match_info["id"]), int(request.match_info["n"]))
     if folder is None:
-        return web.json_response({"error": "gone"}, status=404)
+        return refuse(
+            "gone", "that album has moved or gone since; it isn’t in the library now.", 404
+        )
     return web.json_response({"folder": folder})
 
 

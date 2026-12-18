@@ -4,7 +4,7 @@
      its value; one they differ in shows Mixed and changes only once something is typed. -->
 <script>
   import { onMount } from 'svelte';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, fail } from '../../lib/toast.svelte.js';
   import { loadProposals } from '../../lib/matching.svelte.js';
   import { albums, loadAlbums, sendEdit } from '../../lib/albums.svelte.js';
 
@@ -43,11 +43,13 @@
       fault = result.reason;
       return;
     }
-    say(
-      result.refused.length
-        ? `${count(result.edited, 'album is', 'albums are')} in the preview · ${result.refused.length} couldn’t be edited: ${result.refused[0]}`
-        : `${count(result.edited, 'album is', 'albums are')} in the preview · nothing is written until the preview is applied`,
-    );
+    if (result.refused.length) {
+      // Some albums couldn't take the edit: said until closed, with why (decision 0061).
+      fail([
+        { head: 'In the preview:', text: `${count(result.edited, 'album', 'albums')}. Nothing is written until the preview is applied.` },
+        { head: `${count(result.refused.length, 'album wasn’t', 'albums weren’t')} edited:`, text: result.refused[0] },
+      ]);
+    } else say(`${count(result.edited, 'album is', 'albums are')} in the preview · nothing is written until the preview is applied`);
     done?.();
     close();
   }

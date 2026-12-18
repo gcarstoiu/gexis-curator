@@ -7,7 +7,7 @@
 // apply of its sure matches, each look at a watched folder with its check, match and apply.
 import { lib, current, pokeJobs } from './library.svelte.js';
 import { api } from './api.js';
-import { say } from './toast.svelte.js';
+import { say, failed } from './toast.svelte.js';
 import { change } from '../screens/home/home.js';
 
 /** @typedef {import('./library.svelte.js').Job} Job */
@@ -149,8 +149,12 @@ export const canCancel = (j) => j.state === 'queued' || !PAUSE_ONLY.includes(j.k
 
 /** Pause, resume or cancel a job; what is in progress always finishes. @param {Job} j @param {'pause' | 'resume' | 'cancel'} action */
 export async function act(j, action) {
-  const { status } = await api(`/api/jobs/${j.id}/${action}`, {});
-  if (status !== 200) return;
+  const result = await api(`/api/jobs/${j.id}/${action}`, {});
+  if (result.status !== 200) {
+    failed(result, `${jobName(j)} wasn’t ${action === 'cancel' ? 'cancelled' : action === 'pause' ? 'paused' : 'resumed'}`);
+    await pokeJobs();
+    return;
+  }
   const album = PAUSE_ONLY.includes(j.kind);
   say(
     action === 'cancel'

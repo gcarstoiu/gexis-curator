@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
+from answers_for_tests import answer as answered
 from audio_for_tests import make
 
 from gexis_curator.access import Scrypt
@@ -74,7 +75,7 @@ async def add_library(client: Client, folder: Path, change: dict[str, object] | 
 async def scan(client: Client, library: int) -> dict[str, Any]:
     response = await client.post(f"/api/libraries/{library}/scan", json={})
     assert response.status == 202
-    job = (await response.json())["job"]
+    job = (await answered(response))["job"]
     # The report job queued behind the scan finishes too.
     for _ in range(400):
         if not client.app[JOBS_KEY].runnable():
@@ -117,7 +118,7 @@ async def test_folders_and_a_new_library(client: Client, music: Path, tmp_path: 
     assert [f["path"] for f in folders["folders"]] == [str(music), str(tmp_path / "copies")]
     response = await add_library(client, music, {"players": ["lyrion", "plex"]})
     assert response.status == 201
-    library = (await response.json())["library"]
+    library = (await answered(response))["library"]
     assert (library["name"], library["mode"], library["players"]) == (
         "Music",
         "inplace",
@@ -151,7 +152,7 @@ async def test_libraries_refused(
     if change.get("copy_to") == "MUSIC":
         change["copy_to"] = str(music)
     response = await add_library(client, music, change)
-    assert (response.status, await response.json()) == (422, {"error": error})
+    assert (response.status, await answered(response)) == (422, {"error": error})
 
 
 async def test_a_copy_library_names_its_destination(
@@ -160,7 +161,7 @@ async def test_a_copy_library_names_its_destination(
     response = await add_library(
         client, music, {"mode": "copy", "copy_to": str(tmp_path / "copies")}
     )
-    assert (await response.json())["library"]["copy_to"] == str(tmp_path / "copies")
+    assert (await answered(response))["library"]["copy_to"] == str(tmp_path / "copies")
 
 
 async def test_a_scan_reads_every_file_and_changes_none(client: Client, music: Path) -> None:
@@ -221,7 +222,7 @@ async def test_one_scan_at_a_time_and_a_login(client: Client, music: Path) -> No
     second = await client.post(f"/api/libraries/{library}/scan", json={})
     assert second.status in (202, 409)  # 202 only if the first had already finished
     if second.status == 409:
-        assert (await second.json())["job"] == (await first.json())["job"]["id"]
+        assert (await answered(second))["job"] == (await answered(first))["job"]["id"]
     assert (await client.post("/api/libraries/99/scan", json={})).status == 404
     client.session.cookie_jar.clear()
     assert (await client.get("/api/libraries")).status == 401

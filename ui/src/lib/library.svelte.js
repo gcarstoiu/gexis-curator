@@ -2,6 +2,7 @@
 // The library, its checks and its health report, from the service (Phase 4).
 // Jobs are asked for every 2 seconds while a job runs, and every 20 otherwise.
 import { api } from './api.js';
+import { failed, sentence } from './toast.svelte.js';
 
 /**
  * @typedef {{ names: string[], shows: Record<string, string[]>, album: Record<string, string[]> | null }} Outcome
@@ -91,12 +92,13 @@ const WATCH_FAULTS = /** @type {Record<string, (data: any) => string>} */ ({
 
 /** Watch a folder, change how often, or stop (folder null). @param {number} id @param {string | null} folder @param {number} every */
 export async function setWatch(id, folder, every) {
-  const { status, data } = await api(`/api/libraries/${id}/watch`, { folder, every });
-  if (status === 200) {
+  const result = await api(`/api/libraries/${id}/watch`, { folder, every });
+  if (result.status === 200) {
     await loadLibraries();
-    return { ok: true, watch: /** @type {Watch} */ (data) };
+    return { ok: true, watch: /** @type {Watch} */ (result.data) };
   }
-  return { ok: false, fault: WATCH_FAULTS[data?.error]?.(data) ?? 'The watched folder couldn’t be saved. Try again.' };
+  // The service's own words (decision 0061); the sheet's where it gives none.
+  return { ok: false, fault: sentence(result, WATCH_FAULTS[result.data?.error]?.(result.data) ?? 'The watched folder couldn’t be saved. Try again.') };
 }
 
 export async function loadReport() {
@@ -205,10 +207,13 @@ export function unwatch() {
 export async function checkLibrary() {
   const library = current();
   if (!library) return false;
-  const { status } = await api(`/api/libraries/${library.id}/scan`, {});
+  const result = await api(`/api/libraries/${library.id}/scan`, {});
   clearTimeout(timer);
   if (watching) await poll();
-  return status === 202 || status === 409;
+  // One already under way is the check asked for.
+  if (result.status === 202 || result.status === 409) return true;
+  failed(result, 'The check didn’t start');
+  return false;
 }
 
 /** @param {'pause' | 'resume'} action */
@@ -238,5 +243,5 @@ const ADD_FAULTS = /** @type {Record<string, (name: string) => string>} */ ({
 
 /** Why the service refused a library, in words (decision 0040). @param {Record<string, any>} data */
 export function addFault(data) {
-  return ADD_FAULTS[data.error]?.(data.library ?? '') ?? 'The library couldn’t be added. Check the folder and try again.';
+  return sentence({ status: 400, data }, ADD_FAULTS[data.error]?.(data.library ?? '') ?? 'The library couldn’t be added. Check the folder and try again.');
 }

@@ -19,6 +19,7 @@ from typing import Any
 from aiohttp import web
 
 from .applying import dimensions
+from .body import NO_FOLDER, UNEXPECTED, refuse
 from .library import AUDIO, SERVICE_KEY, copy_fault, library_fault, resolve
 
 # The images a cover can be: JPEG and PNG, which every player reads embedded.
@@ -180,7 +181,7 @@ async def browse(request: web.Request) -> web.Response:
     service = request.app[SERVICE_KEY]
     purpose = request.query.get("purpose", "library")
     if purpose not in PURPOSES:
-        return web.json_response({"error": "purpose"}, status=422)
+        return refuse("purpose", UNEXPECTED, 422)
     exclude = None
     if request.query.get("exclude"):
         excluded = resolve(request.query["exclude"], service.folders)
@@ -190,7 +191,7 @@ async def browse(request: web.Request) -> web.Response:
         listing, request.query.get("path", ""), purpose, service.folders, rules
     )
     if shown is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_FOLDER, 404)
     return web.json_response(shown)
 
 
@@ -203,7 +204,7 @@ async def image(request: web.Request) -> web.StreamResponse:
         or not found[0].is_file()
         or found[0].stat().st_size > LARGEST
     ):
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", "that picture isn’t there any more.", 404)
     response = web.FileResponse(found[0])
     response.headers["Cache-Control"] = "private, max-age=300"
     return response

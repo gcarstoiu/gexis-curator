@@ -29,7 +29,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from .body import read_json
+from .body import UNEXPECTED, read_json, refuse
 from .settings import Settings
 
 COOKIE = "curator_session"
@@ -238,8 +238,28 @@ def set_cookie(response: web.StreamResponse, token: str) -> None:
     )
 
 
+def _said(error: str, extra: dict[str, int]) -> str:
+    """What a refusal of the password means, in words (decision 0061)."""
+    if error == "short":
+        return (
+            f"a password needs at least {MIN_LENGTH} characters; this one has "
+            f"{extra.get('length', 0)}."
+        )
+    if error == "wait":
+        seconds = extra.get("seconds", 0)
+        unit = "second" if seconds == 1 else "seconds"
+        return f"too many wrong passwords. Try again in {seconds} {unit}."
+    return {
+        "differ": "the two passwords aren’t the same. Type the same one twice.",
+        "breached": "this password is in a list of passwords leaked in data breaches, so it is "
+        "easy to guess. Choose another.",
+        "wrong": "that isn’t the password.",
+        "unavailable": "the setting can’t be saved just now. Try again.",
+    }.get(error, UNEXPECTED)
+
+
 def _refused(error: str, status: int = 422, **extra: int) -> web.Response:
-    return web.json_response({"error": error, **extra}, status=status)
+    return refuse(error, _said(error, extra), status, **extra)
 
 
 async def session_state(request: web.Request) -> web.Response:
@@ -379,7 +399,7 @@ async def require_login(
     token = request.cookies.get(COOKIE)
     access = request.app[ACCESS_KEY]
     if not access.logged_in(token) and not access.home_lets_in(request):
-        return web.json_response({"error": "login"}, status=401)
+        return refuse("login", "you’re no longer logged in. Log in again.", 401)
     response = await handler(request)
     # Renewed on every visit, unless the handler set the cookie itself (log out, a new password).
     if token and COOKIE not in response.cookies:

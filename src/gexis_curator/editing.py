@@ -31,7 +31,7 @@ from mediafile import FileTypeError, MediaFile, UnreadableFileError
 
 from . import several
 from .applying import dimensions
-from .body import read_json
+from .body import NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, read_json, refuse
 from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
 from .library import AUDIO, SERVICE_KEY, resolve
@@ -446,44 +446,70 @@ async def edit_albums(request: web.Request) -> web.Response:
     )
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     folders = body["folders"]
     album = _clean(body["album"], ALBUM)
     tracks: dict[str, Any] = {}
     for name, values in (body.get("tracks") or {}).items():
         cleaned = _clean(values, TRACK)
         if cleaned is None or not isinstance(name, str):
-            return web.json_response({"error": "tracks"}, status=422)
+            return refuse(
+                "tracks", "a track’s number, disc or tempo must be a number in range.", 422
+            )
         if cleaned:
             tracks[name] = cleaned
     ok, cover = _cover(request, body.get("cover"))
-    if album is None or not ok:
-        return web.json_response({"error": "album" if album is None else "cover"}, status=422)
+    if album is None:
+        return refuse(
+            "album",
+            "a field holds something the files can’t take: a year, track or disc must be a "
+            "number, and a date a real one.",
+            422,
+        )
+    if not ok:
+        return refuse("cover", "that cover can’t be used. Choose another JPEG or PNG.", 422)
     if (
         not folders
         or not all(isinstance(f, str) for f in folders)
         or len(set(folders)) != len(folders)
     ):
-        return web.json_response({"error": "folders"}, status=422)
+        return refuse("folders", UNEXPECTED, 422)
     if len(folders) > 1 and (tracks or cover):
         # Several albums together share only their album fields (canvas version 82).
-        return web.json_response({"error": "together"}, status=422)
+        return refuse(
+            "together",
+            "albums edited together share only their album fields: tracks and covers are "
+            "edited one album at a time.",
+            422,
+        )
     rename = bool(body.get("rename"))
     clean = body.get("clean") or []
     keep = body.get("keep")
     if not all(isinstance(n, str) and 0 < len(n) <= 200 for n in [*clean, *(keep or [])]):
-        return web.json_response({"error": "clean"}, status=422)
+        return refuse("clean", UNEXPECTED, 422)
     if len(clean) > 500 or len(keep or []) > 500:
-        return web.json_response({"error": "clean"}, status=422)
+        return refuse("clean", UNEXPECTED, 422)
     if not (album or tracks or cover or rename or clean):
-        return web.json_response({"error": "nothing"}, status=422)
+        return refuse("nothing", "nothing was changed, so there is nothing to save.", 422)
     known = set(service.libraries.folders(library["id"]))
     found = {f: service.proposals.find(library["id"], f) for f in folders}
-    if any(f not in known for f in folders):
-        return web.json_response({"error": "folders"}, status=422)
+    unknown = sum(1 for f in folders if f not in known)
+    if unknown:
+        return refuse(
+            "folders",
+            f"{_albums(unknown)} {'isn’t' if unknown == 1 else 'aren’t'} in the library as the "
+            "last check read it: moved or removed since. Run Check again, then edit.",
+            422,
+        )
     busy = [f for f, p in found.items() if p and p["state"] in ("working", "editing", "applying")]
     if busy:
-        return web.json_response({"error": "busy", "folder": busy[0]}, status=409)
+        return refuse(
+            "busy",
+            f"{_albums(len(busy))} {'is' if len(busy) == 1 else 'are'} being looked up, edited "
+            "or applied now. Wait for that to finish, then edit again.",
+            409,
+            folder=busy[0],
+        )
     for folder, proposal in found.items():
         before = {"state": proposal["state"], "chosen": proposal["chosen"]} if proposal else None
         if proposal:
@@ -527,6 +553,18 @@ def _wait(
     service.proposals.keep(library["id"], folder, "edited", candidates, chosen, detail, None)
 
 
+# What _free's answers mean, in words (decision 0061).
+FREE_SAID = {
+    "busy": "an album here is being looked up, edited or applied now. Wait for it to finish.",
+    "preview": "an album here waits in the preview with other changes. Apply them, or remove "
+    "them from the preview, first.",
+}
+
+
+def _albums(n: int) -> str:
+    return "1 album" if n == 1 else f"{n} albums"
+
+
 def _free(service: MatchService, library: int, folders: list[str]) -> str | None:
     """Why the albums can't take a change now: one is being looked up, edited or written,
     or waits in the preview with changes this one would cross."""
@@ -545,11 +583,11 @@ async def leave_file(request: web.Request) -> web.Response:
     body = await read_json(request, {"folder": str, "name": str, "ignore": bool})
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     album = service.libraries.album(library["id"], body["folder"])
     known = {f["name"] for f in (album or {}).get("files", [])}
     if body["ignore"] and body["name"] not in known:
-        return web.json_response({"error": "file"}, status=422)
+        return refuse("file", "that file isn’t in the album any more. Run Check again.", 422)
     service.libraries.ignore(library["id"], body["folder"], body["name"], body["ignore"])
     return web.json_response({"ignored": body["ignore"]})
 
@@ -564,18 +602,27 @@ async def set_aside(request: web.Request) -> web.Response:
     body = await read_json(request, {"folder": str, "name": str})
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     if library["mode"] == "copy":
         # A clean copy never moves its originals (0004); the file can only be left.
-        return web.json_response({"error": "copy"}, status=409)
+        return refuse(
+            "copy",
+            "a library that builds a clean copy leaves its own files as they are, so nothing "
+            "is set aside there.",
+            409,
+        )
     folder, name = body["folder"], body["name"]
     album = service.libraries.album(library["id"], folder)
     files = {f["name"]: f for f in (album or {}).get("files", [])}
     if name not in files or not files[name].get("error"):
-        return web.json_response({"error": "file"}, status=422)
+        return refuse(
+            "file",
+            "that file can be read now, or isn’t in the album any more. Run Check again.",
+            422,
+        )
     why = _free(service, library["id"], [folder])
     if why:
-        return web.json_response({"error": why}, status=409)
+        return refuse(why, FREE_SAID[why], 409)
     old = f"{folder}/{name}" if folder else name
     new = f"{ASIDE}/{folder}/{name}" if folder else f"{ASIDE}/{name}"
     change = {"file": name, "tags": [], "path": {"from": old, "to": new}}
@@ -608,11 +655,16 @@ async def put_together(request: web.Request) -> web.Response:
     body = await read_json(request, {"folders": list, "into": str})
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     if library["mode"] == "copy":
         # A clean copy never moves its originals (0004): matched to one release, the two
         # parts already land in one folder of the copy.
-        return web.json_response({"error": "copy"}, status=409)
+        return refuse(
+            "copy",
+            "a library that builds a clean copy leaves its own files as they are, so its "
+            "folders aren’t put together there.",
+            409,
+        )
     folders, into = body["folders"], body["into"]
     names = [f for f in folders if isinstance(f, str)]
     known = set(service.libraries.folders(library["id"]))
@@ -622,10 +674,10 @@ async def put_together(request: web.Request) -> web.Response:
         or into not in names
         or any(f not in known for f in names)
     ):
-        return web.json_response({"error": "folders"}, status=422)
+        return refuse("folders", UNEXPECTED, 422)
     why = _free(service, library["id"], names)
     if why:
-        return web.json_response({"error": why}, status=409)
+        return refuse(why, FREE_SAID[why], 409)
     root = Path(library["folder"])
     taken = set(os.listdir(root / into)) if (root / into).is_dir() else set()
     for folder in dict.fromkeys(names):
@@ -654,9 +706,14 @@ async def take_back(request: web.Request) -> web.Response:
     await read_json(request, {})
     found = service.proposals.get(int(request.match_info["pid"]))
     if found is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_PROPOSAL, 404)
     if found["state"] != "edited":
-        return web.json_response({"error": "state", "state": found["state"]}, status=409)
+        return refuse(
+            "state",
+            "that album has no edit waiting in the preview any more. Reload the page.",
+            409,
+            state=found["state"],
+        )
     _restore(service, found, None)
     return web.json_response({"proposal": service.proposals.get(found["id"])})
 
@@ -664,15 +721,19 @@ async def take_back(request: web.Request) -> web.Response:
 async def upload_cover(request: web.Request) -> web.Response:
     """A cover from this device: a JPEG or PNG, kept in /config until the undo records go."""
     if request.content_type not in ("image/jpeg", "image/png"):
-        return web.json_response({"error": "kind"}, status=415)
+        return refuse("kind", "that file isn’t a JPEG or PNG picture. Choose one that is.", 415)
     data = bytearray()
     async for chunk in request.content.iter_chunked(65536):
         data += chunk
         if len(data) > LARGEST:
-            return web.json_response({"error": "size"}, status=413)
+            return refuse(
+                "size",
+                f"that picture is larger than {LARGEST // (1024 * 1024)} MB. Choose a smaller one.",
+                413,
+            )
     found = dimensions(bytes(data))
     if found is None:
-        return web.json_response({"error": "kind"}, status=415)
+        return refuse("kind", "that file isn’t a JPEG or PNG picture. Choose one that is.", 415)
     kind = "png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "jpg"
     name = f"{hashlib.sha256(data).hexdigest()}.{kind}"
     folder: Path = request.app[UPLOADS_KEY]
@@ -692,7 +753,9 @@ async def show_upload(request: web.Request) -> web.StreamResponse:
     name = request.match_info["name"]
     path: Path = request.app[UPLOADS_KEY] / name
     if not _UPLOAD.match(name) or not path.is_file():
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse(
+            "not found", "that uploaded picture isn’t there any more. Choose it again.", 404
+        )
     return web.FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
 
 

@@ -5,7 +5,7 @@
   import { onMount, untrack } from 'svelte';
   import Artwork from '../lib/ds/Artwork.svelte';
   import { go } from '../lib/router.svelte.js';
-  import { say } from '../lib/toast.svelte.js';
+  import { say, failed } from '../lib/toast.svelte.js';
   import { api } from '../lib/api.js';
   import { match, loadDetail, loadProposals, tagRows, region, settings, loadSettings, distance } from '../lib/matching.svelte.js';
   import { applyAlbums, applyAlbum } from '../lib/applying.svelte.js';
@@ -210,34 +210,41 @@
     if (sending || n === 0) return;
     sending = true;
     const count = n;
-    const status = await applyAlbums(ticked.map((a) => a.id));
+    const result = await applyAlbums(ticked.map((a) => a.id));
     sending = false;
     off = [];
-    say(status === 202 ? `Applying ${count} ${count === 1 ? 'album' : 'albums'} · undo kept for every file` : 'Nothing was applied · the preview changed meanwhile');
+    if (result.status === 202) say(`Applying ${count} ${count === 1 ? 'album' : 'albums'} · undo kept for every file`);
+    else failed(result, 'Nothing was applied');
   }
   async function applyOne() {
     if (sending || !curA) return;
     sending = true;
     const title = curA.title;
-    const status = await applyAlbum(curA.id);
+    const result = await applyAlbum(curA.id);
     sending = false;
     view = 'list';
-    say(status === 202 ? `Applying ${title} · undo kept` : 'Nothing was applied · the album left the preview meanwhile');
+    if (result.status === 202) say(`Applying ${title} · undo kept`);
+    else failed(result, `${title} wasn’t applied`);
   }
   /** @type {string | null} */
   let editing = $state(null);
   async function takeBack() {
     if (!curA) return;
     const title = curA.title;
-    await api(`/api/proposals/${curA.id}/unedit`, {});
+    const result = await api(`/api/proposals/${curA.id}/unedit`, {});
     await Promise.all([loadProposals(), loadAlbums()]);
     view = 'list';
-    say(`${title} is out of the preview · it waits as it did before`);
+    if (result.status === 200) say(`${title} is out of the preview · it waits as it did before`);
+    else failed(result, `${title} wasn’t taken out of the preview`);
   }
   async function backToReview() {
     if (!curA) return;
-    await api(`/api/proposals/${curA.id}/review`, {});
+    const result = await api(`/api/proposals/${curA.id}/review`, {});
     await loadProposals();
+    if (result.status !== 200) {
+      failed(result, 'It didn’t go back to Review');
+      return;
+    }
     view = 'list';
     go('review');
     say('Opened in review · pick another release there');

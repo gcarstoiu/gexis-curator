@@ -10,7 +10,7 @@
   import { tick, untrack } from 'svelte';
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import { go } from '../lib/router.svelte.js';
-  import { say } from '../lib/toast.svelte.js';
+  import { say, failed } from '../lib/toast.svelte.js';
   import { lib, current, showLibrary } from '../lib/library.svelte.js';
   import { match } from '../lib/matching.svelte.js';
   import { undo, loadUndo, undoJob, jobUnits, albumName } from '../lib/applying.svelte.js';
@@ -202,9 +202,9 @@
   /** @param {Job} j @param {string} [folder] @param {string} [label] */
   async function undoApply(j, folder, label) {
     const at = backAt(j);
-    const status = await undoJob(j.id, folder);
-    if (status !== 202) {
-      say(folder ? 'Already put back' : 'Nothing left to put back');
+    const result = await undoJob(j.id, folder);
+    if (result.status !== 202) {
+      failed(result, folder ? `${label ?? albumName(folder)} wasn’t put back` : 'Nothing was put back');
       return;
     }
     const what = folder ? `${label ?? albumName(folder)} goes back to its tags, cover and names` : `${plural(undo.jobs[j.id]?.albums ?? count(j.id, 'applied'))} go back to their tags, covers and names`;

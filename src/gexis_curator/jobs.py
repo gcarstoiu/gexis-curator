@@ -27,7 +27,7 @@ from typing import Any
 from aiohttp import web
 
 from . import worker
-from .body import read_json
+from .body import NO_JOB, read_json, refuse
 from .limits import Limiter
 from .slots import SlotServer
 
@@ -738,14 +738,24 @@ async def change_job(request: web.Request) -> web.Response:
     number, action = int(request.match_info["id"]), request.match_info["action"]
     state = scheduler.jobs.state(number)
     if state is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_JOB, 404)
     allowed = {
         "pause": ("queued", "running"),
         "resume": ("paused",),
         "cancel": ("queued", "running", "paused"),
     }
     if state not in allowed[action]:
-        return web.json_response({"error": "state", "state": state}, status=409)
+        now = {
+            "finished": "has finished",
+            "cancelled": "was cancelled",
+            "paused": "is paused already",
+            "running": "is running",
+            "queued": "waits to run",
+        }.get(state, "has changed")
+        verb = {"pause": "paused", "resume": "resumed", "cancel": "cancelled"}[action]
+        return refuse(
+            "state", f"that job {now}, so it can’t be {verb}. Reload the page.", 409, state=state
+        )
     scheduler.jobs.set_state(
         number, {"pause": "paused", "resume": "queued", "cancel": "cancelled"}[action]
     )
@@ -760,7 +770,7 @@ async def job_units(request: web.Request) -> web.Response:
     jobs = request.app[SCHEDULER_KEY].jobs
     number = int(request.match_info["id"])
     if jobs.get(number) is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_JOB, 404)
     return web.json_response({"units": jobs.results(number)})
 
 

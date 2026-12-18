@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
+from answers_for_tests import answer as answered
 from audio_for_tests import make
 from mediafile import MediaFile
 
@@ -92,7 +93,7 @@ async def test_pick_a_candidate_or_a_link_or_skip(client: Client) -> None:
         f"/api/proposals/{hard}/pick",
         json={"release": f"https://musicbrainz.org/release/{RELEASE}"},
     )
-    assert (await picking.json())["proposal"]["state"] == "working"
+    assert (await answered(picking))["proposal"]["state"] == "working"
     await idle(client)
     detail = (await (await client.get(f"/api/proposals/{hard}")).json())["proposal"]
     assert detail["state"] == "picked"
@@ -106,14 +107,14 @@ async def test_pick_a_candidate_or_a_link_or_skip(client: Client) -> None:
     detail = (await (await client.get(f"/api/proposals/{hard}")).json())["proposal"]
     assert (detail["state"], detail["detail"]["pick_error"]) == ("review", "not found")
     bad = await client.post(f"/api/proposals/{hard}/pick", json={"release": "not a link"})
-    assert (bad.status, await bad.json()) == (422, {"error": "link"})
+    assert (bad.status, await answered(bad)) == (422, {"error": "link"})
     # A candidate from any source, and another source's link, are looked up (Phase 10).
     for accepted in ("hard-b", "https://www.discogs.com/release/123"):
         response = await client.post(f"/api/proposals/{hard}/pick", json={"release": accepted})
         assert response.status == 202, accepted
         await idle(client)
     skipped = await client.post(f"/api/proposals/{hard}/skip", json={})
-    assert (await skipped.json())["proposal"]["state"] == "skipped"
+    assert (await answered(skipped))["proposal"]["state"] == "skipped"
 
 
 async def test_picks_run_beside_the_match_on_a_worker_of_their_own(client: Client) -> None:
@@ -135,10 +136,25 @@ async def test_acoustid_only_with_the_users_key_and_keys_never_kept(client: Clie
     assert not any("APPKEY" in (d or "") for d in details)
 
 
+async def test_a_second_match_while_one_runs_says_why(client: Client) -> None:
+    """A match started while the library's match runs or waits is refused in words
+    (decision 0061), naming where it carries on."""
+    assert (await client.post("/api/libraries/1/match", json={})).status == 202
+    again = await client.post("/api/libraries/1/match", json={})
+    data = await again.json()
+    assert (again.status, data["error"], data["message"]) == (
+        409,
+        "running",
+        "a match of this library is already under way. It carries on in Jobs; start again "
+        "once it ends.",
+    )
+    await idle(client)
+
+
 async def test_matching_needs_musicbrainz_and_a_login(client: Client) -> None:
     await client.post("/api/plugins/musicbrainz/switch", json={"on": False})
     refused = await client.post("/api/libraries/1/match", json={})
-    assert (refused.status, await refused.json()) == (409, {"error": "no source"})
+    assert (refused.status, await answered(refused)) == (409, {"error": "no source"})
     client.session.cookie_jar.clear()
     assert (await client.get("/api/libraries/1/proposals")).status == 401
 
@@ -197,7 +213,7 @@ async def test_albums_chosen_are_matched_again(client: Client) -> None:
     assert sorted(u["subject"] for u in client.app[JOBS_KEY].results(job["id"])) == ["Hard", "Sure"]
     await idle(client)
     nothing = await client.post("/api/libraries/1/match", json={"folders": ["Nowhere"]})
-    assert (nothing.status, await nothing.json()) == (409, {"error": "nothing"})
+    assert (nothing.status, await answered(nothing)) == (409, {"error": "nothing"})
     wrong = await client.post("/api/libraries/1/match/plan", json={"folders": [1]})
     assert wrong.status == 422
 
@@ -209,9 +225,9 @@ async def test_matching_settings_change_and_refuse_what_they_can_t_hold(client: 
         "sure": "preview",
     }
     changed = await client.post("/api/matching", json={"threshold": 0.08})
-    assert await changed.json() == {"threshold": 0.08, "sure": "preview"}
+    assert await answered(changed) == {"threshold": 0.08, "sure": "preview"}
     changed = await client.post("/api/matching", json={"sure": "apply", "threshold": 0})
-    assert await changed.json() == {"threshold": 0.0, "sure": "apply"}
+    assert await answered(changed) == {"threshold": 0.0, "sure": "apply"}
     for body in (
         {"threshold": 0.26},
         {"threshold": -0.01},
@@ -255,7 +271,7 @@ async def test_sure_matches_wait_in_the_preview_unless_set_to_be_applied(
     plan = await (await client.get("/api/libraries/1/match/plan")).json()
     assert plan["applies"] is True
     response = await client.post("/api/libraries/1/match", json={"folders": ["Sure", "Hard"]})
-    match = (await response.json())["job"]
+    match = (await answered(response))["job"]
     assert match["params"]["apply"] is True
     await idle(client)
     [applied] = [j for j in jobs.all() if j["kind"] == "apply"]

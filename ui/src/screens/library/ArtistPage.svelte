@@ -9,7 +9,7 @@
   import ConfirmSheet from '../shared/ConfirmSheet.svelte';
   import ReleaseTypesSheet from '../shared/ReleaseTypesSheet.svelte';
   import { go } from '../../lib/router.svelte.js';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, failed } from '../../lib/toast.svelte.js';
   import { coverUrl } from '../../lib/albums.svelte.js';
   import { artistPicture, credits, factsLine, putBackArtists, discography, releaseTypes, loadReleaseTypes, listed } from '../../lib/artists.svelte.js';
 
@@ -93,8 +93,9 @@
   });
   async function putBack() {
     if (!who?.id) return;
-    const { status } = await putBackArtists([who.id]);
-    say(status === 202 ? `Putting ${name}’s files back · a file changed since is kept` : 'Nothing to put back');
+    const result = await putBackArtists([who.id]);
+    if (result.status === 202) say(`Putting ${name}’s files back · a file changed since is kept`);
+    else failed(result, `${name}’s files weren’t put back`);
   }
   /** @param {string} title */
   const code = (title) =>

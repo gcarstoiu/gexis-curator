@@ -27,7 +27,7 @@ from typing import Any
 
 from aiohttp import web
 
-from .body import read_json
+from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import BUILT_IN, describe
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .plugins import PluginService
@@ -165,6 +165,14 @@ def library_fault(folder: Path, libraries: Iterable[Mapping[str, Any]]) -> tuple
         if folder in home.parents:
             return "holds", str(library["name"])
     return "", ""
+
+
+# Why a folder can't be a library, or watched, in words, with the library it clashes with.
+FOLDER_TAKEN = {
+    "taken": lambda name: f"that folder is the {name} library already.",
+    "inside": lambda name: f"that folder is inside the {name} library. Choose one outside it.",
+    "holds": lambda name: f"that folder holds the {name} library. Choose one beside it.",
+}
 
 
 def copy_fault(copy_to: Path, folder: Path | None) -> str:
@@ -871,28 +879,41 @@ async def add_library(request: web.Request) -> web.Response:
     )
     found = resolve(body["folder"], service.folders)
     if found is None or not found[0].is_dir():
-        return web.json_response({"error": "folder"}, status=422)
+        return refuse(
+            "folder",
+            "that folder can’t be used: it must be inside a mounted folder, and not hidden.",
+            422,
+        )
     folder = found[0]
     fault, name = library_fault(folder, service.libraries.all(counts=False))
     if fault:
-        return web.json_response({"error": fault, "library": name}, status=409)
+        return refuse(fault, FOLDER_TAKEN[fault](name), 409, library=name)
     if body["mode"] not in MODES:
-        return web.json_response({"error": "mode"}, status=422)
+        return refuse("mode", UNEXPECTED, 422)
     # A folder mounted read-only can only build a clean copy.
     if body["mode"] == "inplace" and not os.access(folder, os.W_OK):
-        return web.json_response({"error": "readonly"}, status=422)
+        return refuse(
+            "readonly",
+            "that folder is mounted read-only, so the library can only build a clean copy.",
+            422,
+        )
     copy_to = None
     if body["mode"] == "copy":
         # 0004: the copy goes to a folder the service may write, outside the library's own.
         asked = body["copy_to"]
         target = resolve(asked, service.folders) if isinstance(asked, str) else None
         if target is None or not target[0].is_dir() or copy_fault(target[0], folder):
-            return web.json_response({"error": "copy_to"}, status=422)
+            return refuse(
+                "copy_to",
+                "copies can’t go to that folder: it must be one the curator can write, outside "
+                "the library’s own. Choose another.",
+                422,
+            )
         copy_to = target[0]
     players = body["players"]
     known = service.players()
     if not players or any(p not in known for p in players) or len(set(players)) != len(players):
-        return web.json_response({"error": "players"}, status=422)
+        return refuse("players", "choose at least one player that reads the library.", 422)
     library = service.libraries.add(folder, body["mode"], copy_to, players)
     added = service.libraries.get(library)
     log.info("Library %d added: %s", library, body["mode"], extra={"library": library})
@@ -905,14 +926,19 @@ async def start_scan(request: web.Request) -> web.Response:
     await read_json(request, {})
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     busy = [
         j
         for j in service.jobs.runnable()
         if j["library"] == str(library["id"]) and j["kind"] in ("scan", "report")
     ]
     if busy:
-        return web.json_response({"error": "running", "job": busy[0]["id"]}, status=409)
+        return refuse(
+            "running",
+            "a check of this library is already under way. It carries on in Jobs.",
+            409,
+            job=busy[0]["id"],
+        )
     found = await asyncio.to_thread(walk, Path(library["folder"]))
     folders = service.libraries.plan(library["id"], found)
     params = {"library": library["id"], "root": library["folder"]}
@@ -930,7 +956,7 @@ async def show_report(request: web.Request) -> web.Response:
     service = request.app[SERVICE_KEY]
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     reports = service.libraries.reports(library["id"])
     ignored = service.libraries.ignored(library["id"])
     return web.json_response(

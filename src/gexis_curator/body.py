@@ -9,11 +9,67 @@ from typing import Any
 
 from aiohttp import web
 
+# A refusal's message is the rest of a sentence the screens begin with what didn't happen,
+# such as "Match didn’t start: " (decision 0061): lower case, what happened or why, then what
+# to do. Never a name from the music; counts are fine.
+
+UNEXPECTED = "the screen sent something the curator didn’t expect. Reload the page and try again."
+NO_LIBRARY = "that library isn’t there any more. Reload the page."
+NO_ALBUM = (
+    "that album isn’t in the library any more: it may have moved or gone since the page was "
+    "read. Reload the page."
+)
+NO_PROPOSAL = (
+    "that album no longer waits in Review or the preview: something else changed it. "
+    "Reload the page."
+)
+NO_JOB = "that job isn’t there any more. Reload the page."
+NO_ARTIST = "that artist isn’t in the library any more. Reload the page."
+NO_PLUGIN = "that plugin isn’t installed any more. Reload the page."
+NO_FOLDER = "that folder can’t be found. It may have been moved, removed or unmounted."
+
+
+# Where an album stands, as the rest of a sentence about "that album".
+_WHERE = {
+    "sure": "waits in the preview",
+    "picked": "waits in the preview",
+    "edited": "waits in the preview",
+    "review": "waits in Review: choose its release there first",
+    "working": "is being looked up in Review: wait for it to finish",
+    "failed": "waits in Review: matching got no answer for it",
+    "skipped": "was skipped in Review",
+    "applying": "is being applied now: see Jobs",
+    "applied": "has been applied already",
+    "editing": "is being edited now: wait for it to finish",
+    "up to date": "is up to date already: nothing would change",
+    "empty": "has no tracks the curator can read",
+}
+
+
+def album_is(state: str) -> str:
+    """Why an album can’t take a change, from where it stands."""
+    return f"that album {_WHERE.get(state, 'changed since the page was read. Reload the page')}."
+
+
+def rest_of(sentence: str) -> str:
+    """A whole sentence as the rest of one: its first letter lower case, with a full stop."""
+    text = sentence.strip()
+    if not text:
+        return "something went wrong."
+    text = text[0].lower() + text[1:]
+    return text if text.endswith((".", "!", "?")) else text + "."
+
+
+def refuse(error: str, message: str, status: int = 409, **extra: Any) -> web.Response:
+    """A refusal: its code, which the screens read, and its message, which a person reads."""
+    return web.json_response({"error": error, "message": message, **extra}, status=status)
+
 
 def _bad(detail: str, status: int = 400) -> web.HTTPException:
     kind = web.HTTPUnsupportedMediaType if status == 415 else web.HTTPBadRequest
     return kind(
-        text=json.dumps({"error": "body", "detail": detail}), content_type="application/json"
+        text=json.dumps({"error": "body", "message": UNEXPECTED, "detail": detail}),
+        content_type="application/json",
     )
 
 
@@ -33,3 +89,44 @@ async def read_json(
         if key in data and not isinstance(data[key], kind):
             raise _bad(f"{key} must be a {kind.__name__}")
     return data
+
+
+def why_held(
+    proposals: list[dict[str, Any]],
+    known: set[str],
+    chosen: list[str],
+    review_held: bool = True,
+) -> str:
+    """Why none of the chosen albums can be looked up, analysed or matched again: they wait
+    in Review (not for a match), something else is changing them, or the index doesn't hold
+    them, counted."""
+    state = {p["folder"]: p["state"] for p in proposals}
+    picked = list(dict.fromkeys(f for f in chosen if isinstance(f, str)))
+    gone = sum(1 for f in picked if f not in known)
+    review = sum(1 for f in picked if f in known and state.get(f) == "review") if review_held else 0
+    busy = sum(
+        1 for f in picked if f in known and state.get(f) in ("working", "applying", "editing")
+    )
+
+    def one(n: int, a: str, b: str) -> str:
+        return f"{n} {a if n == 1 else b}"
+
+    parts = []
+    if review:
+        parts.append(
+            f"{one(review, 'album waits', 'albums wait')} in Review: choose a release there, "
+            "or skip, first"
+        )
+    if busy:
+        parts.append(
+            f"{one(busy, 'album is', 'albums are')} being looked up, applied or edited now: "
+            "wait for that to finish"
+        )
+    if gone:
+        parts.append(
+            f"{one(gone, 'album isn’t', 'albums aren’t')} in the library as the last check "
+            "read it: run Check again"
+        )
+    if not parts:
+        return "these albums have nothing to look up."
+    return "; ".join(parts) + "."

@@ -9,7 +9,7 @@ from typing import Any
 
 from aiohttp import web
 
-from .body import read_json
+from .body import read_json, refuse
 from .settings import Settings
 
 SETTING = "library.filters"
@@ -37,7 +37,7 @@ def _valid(filters: list[Any]) -> str | None:
         if not all(isinstance(c, dict) and isinstance(c.get("field"), str) for c in conds):
             return "each condition names its field"
     if len(json.dumps(filters)) > LARGEST:
-        return "too large to keep"
+        return "the filters are too large to keep"
     return None
 
 
@@ -49,7 +49,8 @@ async def keep_filters(request: web.Request) -> web.Response:
     body = await read_json(request, {"filters": list})
     fault = _valid(body["filters"])
     if fault:
-        return web.json_response({"error": fault}, status=400)
+        # The code stays the reason, as the screens read it; the message says it in a sentence.
+        return refuse(fault, f"{fault}. Change the filters and save again.", 400)
     kept = [{"name": f["name"].strip(), "conds": f["conds"]} for f in body["filters"]]
     request.app[FILTERS_KEY].put(SETTING, kept)
     return web.json_response({"filters": kept})

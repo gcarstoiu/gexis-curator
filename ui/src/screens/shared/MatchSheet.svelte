@@ -5,7 +5,7 @@
 <script>
   import { onMount } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, failed } from '../../lib/toast.svelte.js';
   import { matchNew } from '../../lib/matching.svelte.js';
   import { checkLibrary } from '../../lib/library.svelte.js';
   import ConfirmSheet from './ConfirmSheet.svelte';
@@ -86,9 +86,10 @@
   }
 
   async function start() {
-    const status = await matchNew(folders);
-    say(status === 202 ? (plan?.applies ? 'Matching started · sure matches are written when it ends' : 'Matching started · nothing is written until you apply') : 'A match is already running');
-    if (status === 202) started?.();
+    const result = await matchNew(folders);
+    if (result.status === 202) say(plan?.applies ? 'Matching started · sure matches are written when it ends' : 'Matching started · nothing is written until you apply');
+    else failed(result, 'Matching didn’t start');
+    if (result.status === 202) started?.();
   }
 </script>
 

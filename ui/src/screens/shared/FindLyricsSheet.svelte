@@ -3,7 +3,7 @@
      how many tracks, from where, about how long, and that nothing is written yet. -->
 <script>
   import ConfirmSheet from './ConfirmSheet.svelte';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, failed } from '../../lib/toast.svelte.js';
   import { lyrics, findLyrics } from '../../lib/lyrics.svelte.js';
 
   /** @type {{ close: () => void }} */
@@ -15,8 +15,9 @@
     `About ${minutes < 60 ? `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}` : `${Math.round(minutes / 60)} hours`}: LRCLIB is asked about 90 times a minute. Nothing is written: what is found waits in the preview.`,
   ]);
   async function go() {
-    const { status } = await findLyrics();
-    say(status === 202 ? 'Looking up lyrics · nothing is written until you apply the preview' : status === 409 ? 'A look-up is already running' : 'There is nothing to look up');
+    const result = await findLyrics();
+    if (result.status === 202) say('Looking up lyrics · nothing is written until you apply the preview');
+    else failed(result, 'The lyrics look-up didn’t start');
   }
 </script>
 

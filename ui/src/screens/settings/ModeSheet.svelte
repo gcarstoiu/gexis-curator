@@ -49,7 +49,7 @@
     const result = await setMode(library, picked, picked === 'copy' ? destPath : null);
     busy = false;
     if ('error' in result) {
-      fault = FAULTS[result.error] ?? 'The change couldn’t be saved. Try again.';
+      fault = result.said || (FAULTS[result.error] ?? 'The change couldn’t be saved. Try again.');
       return;
     }
     say(how + (result.reshaped ? ` · ${result.reshaped === 1 ? '1 album' : result.reshaped + ' albums'} in the preview updated` : ''));
