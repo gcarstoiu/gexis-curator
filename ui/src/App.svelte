@@ -12,6 +12,7 @@
   import { diagView } from './lib/diagnostics.svelte.js';
   import { lib, current, loadLibraries, loadReport, activity, watch, unwatch, describeLibrary } from './lib/library.svelte.js';
   import { match, follow, unfollow, loadProposals } from './lib/matching.svelte.js';
+  import { listen, unlisten } from './lib/events.svelte.js';
   import { api } from './lib/api.js';
   import { session } from './lib/session.svelte.js';
   import Home from './screens/Home.svelte';
@@ -45,8 +46,11 @@
     if (session.state !== 'in') {
       unwatch();
       unfollow();
+      unlisten();
       return;
     }
+    // What changes, heard at once while logged in (rc.13 findings).
+    listen();
     untrack(async () => {
       await loadLibraries();
       if (!current()) {
