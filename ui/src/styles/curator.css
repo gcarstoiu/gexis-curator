@@ -502,6 +502,7 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .ho-facts { margin: 6px 0 0; color: var(--ink-muted); font-size: 15px; word-spacing: 2px; }
 .ho-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--ink-quiet); }
 .ho-dot.is-match { background: var(--accent-lms); }
+.ho-dot.is-warn { background: var(--accent-warn); }
 .ho-dot.is-tags { background: var(--group-display); }
 .ho-dot.is-covers { background: var(--group-enrich); }
 .ho-dot.is-files { background: var(--group-device); }

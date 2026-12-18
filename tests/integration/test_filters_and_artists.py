@@ -89,14 +89,23 @@ async def test_the_album_list_carries_what_the_filters_read(client: Client) -> N
     assert one["looked"] is None and one["analysed"] is None and one["written"] is None
 
 
+async def stale(client: Client) -> int:
+    listed = await (await client.get("/api/libraries")).json()
+    return int(listed["libraries"][0]["counts"]["stale"])
+
+
 async def test_files_read_before_are_read_once_more(client: Client) -> None:
     conn = client.app[MATCH_KEY].libraries.conn
     conn.execute("UPDATE files SET extra = NULL, read_v = 1")
     conn.execute("UPDATE folders SET named = NULL")
     assert not (await albums(client))["Band/2001 - One"]["read"]
+    # The check's sheet says how many files it reads once more.
+    readable = conn.execute("SELECT COUNT(*) FROM files WHERE error IS NULL").fetchone()[0]
+    assert await stale(client) == readable > 0
     await client.post("/api/libraries/1/scan", json={})
     await idle(client)
     assert all(a["read"] for a in (await albums(client)).values())
+    assert await stale(client) == 0
     # Read once: the next check reads nothing.
     await client.post("/api/libraries/1/scan", json={})
     await idle(client)

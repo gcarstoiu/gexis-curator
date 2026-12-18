@@ -10,7 +10,7 @@ import { api } from './api.js';
  * @typedef {{ id: number, name: string, folder: string, mode: 'inplace' | 'copy' | 'move', copy_to: string | null,
  *   players: string[], player_names: string[], favour: string | null, id3: string, template: string | null,
  *   set_by: number | null, several: Several,
- *   counts: { albums: number, files: number, bytes: number },
+ *   counts: { albums: number, files: number, bytes: number, stale?: number },
  *   watched_for?: number | null, every?: number | null, watch?: Watch | null }} Library
  * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null }} Watch
  * @typedef {{ id: number, library: string, kind: string, state: string, created: string,

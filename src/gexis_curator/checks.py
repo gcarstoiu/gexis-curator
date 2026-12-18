@@ -314,10 +314,10 @@ class Check:
 
 
 BUILT_IN = (
-    Check("untagged", "No tags at all", "", untagged),
+    Check("untagged", "Albums with no tags", "", untagged),
     Check(
         "missing",
-        "Some tags missing",
+        "Albums with tags missing",
         "Title, artist, album and track number, on every file.",
         missing,
     ),
@@ -327,26 +327,26 @@ BUILT_IN = (
         "Files of one album that name a different album, album artist, year or release.",
         inconsistent,
     ),
-    Check("tracks", "Missing or shared track numbers", "", tracks),
+    Check("tracks", "Albums with track numbers missing or shared", "", tracks),
     Check(
         "split",
-        "Split across folders",
+        "Albums split across folders",
         "One album in more than one folder, by its release or its artist and title.",
         split,
     ),
     Check(
         "unmatched",
-        "Without MusicBrainz IDs",
+        "Albums without MusicBrainz IDs",
         "Albums whose files don't all name a MusicBrainz release.",
         unmatched,
     ),
     Check(
         "artwork",
-        "Without a front cover",
+        "Albums without a front cover",
         "A cover counts when it is embedded in every file and saved in the folder.",
         artwork,
     ),
-    Check("unreadable", "Files that can't be read", "", unreadable),
+    Check("unreadable", "Albums with files that can't be read", "", unreadable),
 )
 
 
