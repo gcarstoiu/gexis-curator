@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Matching's proposals for the review queue and the preview (Phase 5).
 import { api } from './api.js';
-import { lib, current } from './library.svelte.js';
+import { lib, current, whenJobsEnd } from './library.svelte.js';
+import { idleWait } from './live.svelte.js';
 import { route } from './router.svelte.js';
 import { LABELS } from './tags.js';
 
@@ -98,7 +99,7 @@ const LISTS = ['preview', 'review', 'jobs'];
  * Keep the proposals current: while a match, pick, apply or undo runs, the counts every
  * 2 seconds, and the list when it has changed and a page that shows it is open, at most
  * every 10 seconds once it is long (Phase 8: a run of 10,000 albums); every 20 seconds
- * otherwise.
+ * otherwise, every 60 while the service's events arrive (refresh, below, follows them).
  */
 export function follow() {
   clearTimeout(timer);
@@ -118,12 +119,38 @@ export function follow() {
     if (LISTS.includes(route.page) && data.changed !== changed && Date.now() - loadedAt >= wait) await loadProposals();
   };
   step().finally(() => {
-    timer = setTimeout(follow, busy ? 2000 : 20000);
+    clearTimeout(timer);
+    timer = setTimeout(follow, busy ? 2000 : idleWait());
   });
 }
 
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let later;
+
+/**
+ * The counts now, and the list when it changed and a page that shows it is open, as
+ * follow does: when the service says the library's proposals changed (events.svelte.js),
+ * and when a job ends. A long list waits out its 10 seconds, then is read.
+ */
+export async function refresh() {
+  const library = current();
+  if (!library) return;
+  if (!match.loaded) return loadProposals();
+  const { status, data } = await api(`/api/libraries/${library.id}/proposals?counts=1`);
+  if (status !== 200 || current()?.id !== library.id) return;
+  match.counts = data.counts;
+  if (!LISTS.includes(route.page) || data.changed === changed) return;
+  const wait = (match.proposals.length > 1000 ? 10000 : 0) - (Date.now() - loadedAt);
+  clearTimeout(later);
+  if (wait <= 0) await loadProposals();
+  else later = setTimeout(refresh, wait);
+}
+
+whenJobsEnd(refresh);
+
 export function unfollow() {
   clearTimeout(timer);
+  clearTimeout(later);
 }
 
 const REGIONS = new Intl.DisplayNames(undefined, { type: 'region' });

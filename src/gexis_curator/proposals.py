@@ -100,9 +100,22 @@ def release_id(text: str, candidates: Sequence[Mapping[str, Any]] = ()) -> str |
     return text if _LINK.fullmatch(text) else None
 
 
+def _quiet(_library: int | None = None) -> None:
+    """A store's change, told to no one: until the service wires it (events.py)."""
+
+
 class Proposals:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
+        # Told of each library whose proposals change (events.py).
+        self.changed: Callable[[int | None], None] = _quiet
+
+    def _of(self, proposal: int) -> int | None:
+        """The library a proposal belongs to."""
+        row = self.conn.execute(
+            "SELECT library_id FROM proposals WHERE id = ?", (proposal,)
+        ).fetchone()
+        return int(row[0]) if row else None
 
     def keep(
         self,
@@ -134,6 +147,7 @@ class Proposals:
                 json.dumps(_brief(candidates, chosen)),
             ),
         )
+        self.changed(library)
 
     def counts(self, library: int) -> tuple[dict[str, int], str]:
         """How many proposals are in each state, and a mark that changes whenever one
@@ -216,6 +230,7 @@ class Proposals:
                 "UPDATE proposals SET state = ?, detail = ?, updated = ? WHERE id = ?",
                 (state, json.dumps(detail), _now(), proposal),
             )
+        self.changed(self._of(proposal))
 
     def reshape(
         self,
@@ -253,6 +268,8 @@ class Proposals:
                 ),
             )
             changed += 1
+        if changed:
+            self.changed(library)
         return changed
 
     def restore(self, proposal: int, state: str, chosen: Any, detail: Any) -> None:
@@ -271,22 +288,23 @@ class Proposals:
                 proposal,
             ),
         )
+        self.changed(self._of(proposal))
 
     def forget(self, proposal: int) -> None:
         """An album that had no proposal before an edit goes back to having none."""
+        library = self._of(proposal)
         self.conn.execute("DELETE FROM proposals WHERE id = ?", (proposal,))
+        self.changed(library)
 
     def move(
         self, proposal: int, folder: str, state: str, detail: Any, library: int | None = None
     ) -> None:
         """The album's folder changed (applied in place, or put back): its proposal follows;
         into another library, for an album moved there from a watched folder."""
+        was = self._of(proposal)
         self.conn.execute("BEGIN")
         if library is None:
-            row = self.conn.execute(
-                "SELECT library_id FROM proposals WHERE id = ?", (proposal,)
-            ).fetchone()
-            library = int(row[0]) if row else None
+            library = was
         self.conn.execute(
             "DELETE FROM proposals WHERE folder = ? AND id != ? AND library_id = ?",
             (folder, proposal, library),
@@ -297,6 +315,9 @@ class Proposals:
             (library, folder, state, json.dumps(detail), _now(), proposal),
         )
         self.conn.execute("COMMIT")
+        self.changed(library)
+        if was != library:
+            self.changed(was)
 
     @staticmethod
     def _shown(row: tuple[Any, ...]) -> dict[str, Any]:

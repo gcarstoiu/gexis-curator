@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The library, its checks and its health report, from the service (Phase 4).
-// Jobs are asked for every 2 seconds while a job runs, and every 20 otherwise.
+// Jobs are asked for every 2 seconds while a job runs, and every 20 otherwise; every 60
+// while the service's events arrive, which say when to ask sooner (events.svelte.js).
 import { api } from './api.js';
 import { failed, sentence } from './toast.svelte.js';
+import { idleWait } from './live.svelte.js';
 
 /**
  * @typedef {{ names: string[], shows: Record<string, string[]>, album: Record<string, string[]> | null }} Outcome
@@ -168,8 +170,39 @@ export function progress() {
   return { state: 'running', running: true, pct, bar: '', chip: 'cq-chip--ok', line: `Checking · ${doing}`, sub: `${doing[0].toUpperCase()}${doing.slice(1)} · nothing is changed` };
 }
 
+/** @type {(() => unknown)[]} */
+const ended = [];
+/** Told when a job has ended since the jobs were last read: what it changed is read again. @param {() => unknown} then */
+export function whenJobsEnd(then) {
+  ended.push(then);
+}
+
+/** @type {Promise<void> | null} */
+let polling = null;
+let again = false;
+
+/** Read the jobs; asked again while reading, read once more after. One timer at a time. */
 async function poll() {
+  if (polling) {
+    again = true;
+    return polling;
+  }
+  clearTimeout(timer);
+  polling = read();
+  try {
+    await polling;
+  } finally {
+    polling = null;
+  }
+  if (again) {
+    again = false;
+    await poll();
+  }
+}
+
+async function read() {
   const was = latestCheck()?.active;
+  const before = new Set(lib.jobs.filter((j) => ['running', 'queued', 'paused'].includes(j.state)).map((j) => j.id));
   const { status, data } = await api('/api/jobs');
   if (status === 200) {
     lib.jobs = data.jobs;
@@ -180,9 +213,13 @@ async function poll() {
     await loadLibraries();
     await loadReport();
   }
+  if (lib.jobs.some((j) => before.has(j.id) && (j.state === 'finished' || j.state === 'cancelled'))) {
+    for (const then of ended) then();
+  }
   // Every 2 seconds while any job runs, so its progress per service stays current.
   const busy = !!now || lib.jobs.some((j) => j.state === 'running' || j.state === 'queued');
-  if (watching) timer = setTimeout(poll, busy ? 2000 : 20000);
+  clearTimeout(timer);
+  if (watching) timer = setTimeout(poll, busy ? 2000 : idleWait());
 }
 
 /** Keep the jobs current while logged in. */
