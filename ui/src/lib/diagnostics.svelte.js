@@ -57,9 +57,9 @@ export async function loadLog(older = false) {
 
 /** @param {boolean} on */
 export async function setDebug(on) {
-  const { status, data } = await api('/api/diagnostics/debug', { on });
-  if (status === 200 && diag.status) diag.status.debug_until = data.debug_until ?? null;
-  return status === 200;
+  const result = await api('/api/diagnostics/debug', { on });
+  if (result.status === 200 && diag.status) diag.status.debug_until = result.data.debug_until ?? null;
+  return result;
 }
 
 /** Open the album a log entry names by number, in the Library; false when it has gone. @param {number} library @param {number} album */

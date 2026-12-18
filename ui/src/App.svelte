@@ -196,7 +196,7 @@
       <div class="cq-errtoast" role="alert">
         <span class="cq-errtoast__mark" aria-hidden="true">!</span>
         <div class="cq-errtoast__text">
-          {#each failure.lines as line, i (i)}<span>{#if line.head}<strong>{line.head}</strong> {/if}{line.text}</span>{/each}
+          {#each failure.lines as line, i (i)}<span>{#if line.head}<strong>{line.head}</strong>{' '}{/if}{line.text}</span>{/each}
           {#if failure.ref}<span class="cq-errtoast__ref">Reference {failure.ref}</span>{/if}
         </div>
         <div class="cq-errtoast__acts">

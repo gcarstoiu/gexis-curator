@@ -225,6 +225,26 @@ async def test_debugging_switches_off_and_ends_by_itself(client: Client) -> None
     assert said and said[0]["message"] == "Debugging switched itself off after 24 hours"
 
 
+async def test_reading_the_log_doesnt_fill_it(client: Client) -> None:
+    """Settings → Diagnostics reads the log and the status every few seconds: at Debug,
+    those reads are left out of the request entries, which every other request makes."""
+    assert (await client.post("/api/diagnostics/debug", json={"on": True})).status == 200
+    for _ in range(3):
+        assert (await client.get("/api/diagnostics/log")).status == 200
+        assert (await client.get("/api/diagnostics/status")).status == 200
+    assert (await client.get("/api/libraries")).status == 200
+    messages = [
+        e["message"]
+        for e in (
+            await (await client.get("/api/diagnostics/log", params={"limit": "1000"})).json()
+        )["entries"]
+    ]
+    assert any(m.startswith("GET /api/libraries ·") for m in messages)
+    assert not any(
+        m.startswith(("GET /api/diagnostics/log", "GET /api/diagnostics/status")) for m in messages
+    )
+
+
 async def test_an_unexpected_stop_is_noticed_at_the_next_start(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:

@@ -5,7 +5,7 @@
      artists by number only. -->
 <script>
   import { onMount, untrack } from 'svelte';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, failed } from '../../lib/toast.svelte.js';
   import { go } from '../../lib/router.svelte.js';
   import { lib } from '../../lib/library.svelte.js';
   import { jobsView } from '../../lib/jobs.svelte.js';
@@ -93,7 +93,13 @@
     /** @type {Row[]} */
     const curator = [
       { label: 'Version', value: String(s.version ?? ''), note: `Running for ${lasted(Number(s.uptime ?? 0))}` },
-      { label: 'Workers', value: `${workers.length - dead} running`, note: dead ? `${dead} stopped; it starts again with the next job` : 'They do the jobs, one for each queue', warn: dead > 0, says: dead ? 'a worker stopped' : '' },
+      {
+        label: 'Workers',
+        value: workers.length ? `${workers.length - dead} running` : 'none needed now',
+        note: dead ? `${dead} stopped; it starts again with the next job` : workers.length ? 'They do the jobs, one for each queue' : 'One starts with a library’s next job',
+        warn: dead > 0,
+        says: dead ? 'a worker stopped' : '',
+      },
       {
         label: 'Queues',
         value: running || waiting ? `${running} running · ${waiting} waiting` : 'idle',
@@ -140,7 +146,7 @@
     ];
     return [
       { title: 'The curator', rows: curator },
-      { title: 'Outside services', rows: services },
+      { title: 'Outside services', rows: services.length ? services : [{ label: 'None asked yet', value: '', note: 'Since the curator started, no job has asked an outside service.', off: true }] },
       { title: 'Space and access', rows: storage },
       { title: 'Background', rows: background },
     ];
@@ -160,10 +166,10 @@
     if (switching) return;
     switching = true;
     const on = !debugOn;
-    const done = await setDebug(on);
+    const result = await setDebug(on);
     switching = false;
-    if (done) say(on ? 'Debugging on · it switches itself off in 24 hours' : 'Debugging off');
-    else say('Debugging couldn’t be switched. Try again.');
+    if (result.status === 200) say(on ? 'Debugging on · it switches itself off in 24 hours' : 'Debugging off');
+    else failed(result, on ? 'Debugging wasn’t switched on' : 'Debugging wasn’t switched off');
   }
   const untilText = $derived.by(() => {
     if (!debugUntil) return '';
@@ -258,14 +264,23 @@
     <div class="dg-entries">
       {#each diag.entries as e (e.seq)}
         {@const isOpen = open === e.seq}
+        {@const more = fields(e).length > 0 || !!e.detail}
         <div class="dg-entry {isOpen ? 'is-open' : ''}">
-          <button type="button" class="dg-erow" aria-expanded={isOpen ? 'true' : 'false'} onclick={() => (open = isOpen ? null : e.seq)}>
-            <span class="dg-time">{when(e.time)}</span>
-            <span class="dg-lvl is-{e.level}"><i></i>{LEVEL_NAMES[e.level] ?? e.level}</span>
-            <span class="dg-msg">{e.message}<span>{e.area}</span></span>
-            <span class="dg-chev" aria-hidden="true"></span>
-          </button>
-          {#if isOpen}
+          {#if more}
+            <button type="button" class="dg-erow" aria-expanded={isOpen ? 'true' : 'false'} onclick={() => (open = isOpen ? null : e.seq)}>
+              <span class="dg-time">{when(e.time)}</span>
+              <span class="dg-lvl is-{e.level}"><i></i>{LEVEL_NAMES[e.level] ?? e.level}</span>
+              <span class="dg-msg">{e.message}<span>{e.area}</span></span>
+              <span class="dg-chev" aria-hidden="true"></span>
+            </button>
+          {:else}
+            <div class="dg-erow is-plain">
+              <span class="dg-time">{when(e.time)}</span>
+              <span class="dg-lvl is-{e.level}"><i></i>{LEVEL_NAMES[e.level] ?? e.level}</span>
+              <span class="dg-msg">{e.message}<span>{e.area}</span></span>
+            </div>
+          {/if}
+          {#if isOpen && more}
             <div class="dg-detail">
               {#if fields(e).length}
                 <div class="dg-fields">
@@ -348,6 +363,7 @@
   .dg-live { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-muted); }
   .dg-entries { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
   .dg-entry { border-bottom: 1px solid var(--line); }
+  .dg-erow.is-plain { cursor: default; }
   .dg-erow { display: grid; grid-template-columns: 6.6em 5.6em minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; width: 100%; padding: 10px 4px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
   .dg-time { font: 600 13px var(--font-mono); color: var(--ink-quiet); }
   .dg-lvl { justify-self: start; display: inline-flex; align-items: center; gap: 6px; font: 700 11px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
@@ -367,7 +383,7 @@
   .dg-small { min-height: 36px; padding: 0 12px; font-size: 14px; }
   .dg-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; color: var(--ink-body); font-size: 15px; }
   @media (hover: hover) {
-    .dg-erow:hover { background: var(--fill); }
+    button.dg-erow:hover { background: var(--fill); }
   }
   @media (max-width: 1100px) {
     .dg-status { grid-template-columns: minmax(0, 1fr); }

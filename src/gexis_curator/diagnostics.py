@@ -208,6 +208,10 @@ def _asked(request: web.Request) -> list[str]:
 
 Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 
+# The log's own reads, which Settings → Diagnostics repeats every few seconds: at Debug they
+# would fill the log they show. Logged only when they fail or are slow.
+QUIET = ("/api/diagnostics/log", "/api/diagnostics/status")
+
 
 @web.middleware
 async def requests_logged(request: web.Request, handler: Handler) -> web.StreamResponse:
@@ -229,7 +233,8 @@ async def requests_logged(request: web.Request, handler: Handler) -> web.StreamR
         route = _route(request)
         failed = status >= 500 and status != 499
         level = logging.WARNING if failed or took > logs.SLOW else logging.DEBUG
-        if web_log.isEnabledFor(level):
+        quiet = level == logging.DEBUG and request.method == "GET" and route in QUIET
+        if not quiet and web_log.isEnabledFor(level):
             web_log.log(
                 level, "%s %s · %d · %d ms", request.method, route, status, round(took * 1000)
             )
