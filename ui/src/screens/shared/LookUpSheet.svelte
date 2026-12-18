@@ -7,10 +7,9 @@
      0055). And old tags cleared (Findings9.dc.html, canvas version 136; decision 0056). -->
 <script>
   import { onMount } from 'svelte';
-  import { say } from '../../lib/toast.svelte.js';
+  import { say, fail, why } from '../../lib/toast.svelte.js';
   import { api } from '../../lib/api.js';
   import { current, pokeJobs } from '../../lib/library.svelte.js';
-  import { matchNew } from '../../lib/matching.svelte.js';
   import { lyrics, loadLyrics } from '../../lib/lyrics.svelte.js';
   import { sound, loadSound } from '../../lib/sound.svelte.js';
   import { count } from '../home/home.js';
@@ -62,6 +61,7 @@
       ? { id: 'clean', title: 'Old tags', note: 'Clear them once Match again has run: an album being matched can’t take another change.', ready: false }
       : { id: 'clean', title: 'Old tags', note: 'Removes tags other programs left that no player uses: rip logs, old IDs, tagging dates.', ready: true },
   ]);
+  const cap = (/** @type {string} */ text) => text.charAt(0).toUpperCase() + text.slice(1);
   const chosen = $derived(KINDS.filter((k) => k.ready && on[k.id] && (k.id !== 'clean' || ticked.length)));
 
   async function go() {
@@ -69,31 +69,41 @@
     busy = true;
     const library = current()?.id;
     const done = /** @type {string[]} */ ([]);
-    const refused = /** @type {string[]} */ ([]);
+    // What didn't start, with the service's answer, to say why (decision 0061).
+    const refused = /** @type {{ title: string, result: { status: number, data: Record<string, any> } }[]} */ ([]);
     // New names and old tags are one edit of these albums: two at once would cross.
     const names = chosen.some((k) => k.id === 'names');
     const clean = chosen.some((k) => k.id === 'clean') ? ticked.map((t) => t.name) : [];
     for (const k of chosen) {
-      let status = 0;
-      if (k.id === 'match') status = await matchNew(folders);
-      else if (k.id === 'artists') status = (await api(`/api/libraries/${library}/artists/look-up`, { folders })).status;
+      /** @type {{ status: number, data: Record<string, any> }} */
+      let result;
+      if (k.id === 'match') result = await api(`/api/libraries/${library}/match`, { folders });
+      else if (k.id === 'artists') result = await api(`/api/libraries/${library}/artists/look-up`, { folders });
       else if (k.id === 'names' || k.id === 'clean') {
         if (k.id === 'clean' && names) continue;
         const body = { folders, album: {}, ...(names ? { rename: true } : {}), ...(clean.length ? { clean, keep: (old ?? []).filter((t) => keep[t.name]).map((t) => t.name) } : {}) };
-        status = (await api(`/api/libraries/${library}/edit`, body)).status;
+        result = await api(`/api/libraries/${library}/edit`, body);
         if (names && clean.length) {
-          (status === 202 ? done : refused).push('file and folder names', 'old tags');
+          if (result.status === 202) done.push('file and folder names', 'old tags');
+          else refused.push({ title: 'file and folder names, and old tags', result });
           continue;
         }
-      } else status = (await api(`/api/libraries/${library}/${k.id}`, { folders })).status;
-      (status === 202 ? done : refused).push(k.title.toLowerCase());
+      } else result = await api(`/api/libraries/${library}/${k.id}`, { folders });
+      if (result.status === 202) done.push(k.title.toLowerCase());
+      else refused.push({ title: k.title.toLowerCase(), result });
     }
     busy = false;
     await pokeJobs();
     close();
     started?.();
-    say(done.length ? `Started: ${done.join(', ')} · progress under Running now` : 'Nothing could start · the albums may be busy');
-    if (refused.length && done.length) setTimeout(() => say(`Not started: ${refused.join(', ')}`), 2500);
+    if (!refused.length) {
+      say(`Started: ${done.join(', ')} · progress under Running now`);
+      return;
+    }
+    // Each that didn't start, and why; what did start, first. It stays until closed.
+    const lines = refused.map((r) => ({ head: `Didn’t start: ${r.title}.`, text: cap(why(r.result).text) }));
+    if (done.length) lines.unshift({ head: 'Started:', text: `${done.join('; ')}. Progress under Running now.` });
+    fail(lines, refused.map((r) => why(r.result).ref).find(Boolean) ?? null);
   }
 </script>
 

@@ -8,6 +8,7 @@ export const TABS = [
   ['keys', 'Services and keys'],
   ['undo', 'Undo'],
   ['account', 'Access'],
+  ['diagnostics', 'Diagnostics'],
 ];
 
 // What a match that is sure enough does (K-Sure.dc.html): id, title, what it means, and

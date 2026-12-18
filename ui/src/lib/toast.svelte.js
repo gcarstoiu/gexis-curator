@@ -1,7 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The one-line message at the bottom of the screen, as in the design's shell.
+// The one-line message at the bottom of the screen, as in the design's shell; and an error's,
+// which stays until it is closed (decision 0061; ErrorToasts.dc.html, canvas version 158).
 
 export const toast = $state({ text: '' });
+
+/** @typedef {{ head: string, text: string }} Line */
+
+/** An error on screen: its lines, and the log's reference for an unexpected one. */
+export const failure = $state({
+  /** @type {Line[]} */
+  lines: [],
+  /** @type {string | null} */
+  ref: null,
+});
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
@@ -20,4 +31,47 @@ export function say(text) {
     },
     Math.min(8000, 2800 + Math.max(0, text.length - 50) * 50),
   );
+}
+
+/** Show an error until it is closed. @param {Line[] | string} lines @param {string | null} [ref] */
+export function fail(lines, ref = null) {
+  failure.lines = typeof lines === 'string' ? [{ head: '', text: lines }] : lines;
+  failure.ref = ref;
+}
+
+export function dismiss() {
+  failure.lines = [];
+  failure.ref = null;
+}
+
+// What a refusal means, where the service doesn't say it in its own words.
+const MEANS = /** @type {Record<string, string>} */ ({
+  running: 'one is already under way. It carries on in Jobs; start again once it ends.',
+  busy: 'the albums are busy with another job. Try again once it ends.',
+  nothing: 'there was nothing to do for these albums.',
+  off: 'it is turned off in Settings.',
+  'not found': 'it isn’t there any more.',
+});
+
+/**
+ * Why a call failed, in words: the service's own where it gives them (decision 0061), else
+ * what its answer means; and the log's reference for an unexpected failure.
+ * @param {{ status: number, data: Record<string, any> }} result
+ * @returns {{ text: string, ref: string | null }}
+ */
+export function why(result) {
+  const { status, data } = result;
+  if (status === 0) return { text: 'the curator can’t be reached. Check that its container is running, then try again.', ref: null };
+  if (typeof data?.message === 'string' && data.message) return { text: data.message, ref: data.ref ?? null };
+  if (status >= 500) return { text: 'something went wrong in the curator.', ref: data?.ref ?? null };
+  return { text: MEANS[data?.error] ?? 'it was refused. Try again; if it keeps happening, Settings → Diagnostics shows what the curator logged.', ref: null };
+}
+
+/**
+ * Show a failed call as an error, after what didn't happen, such as "Match didn’t start".
+ * @param {{ status: number, data: Record<string, any> }} result @param {string} what
+ */
+export function failed(result, what) {
+  const { text, ref } = why(result);
+  fail([{ head: `${what}:`, text }], ref);
 }

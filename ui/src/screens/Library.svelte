@@ -73,6 +73,15 @@
   $effect(() => {
     if (library && albums.library !== library.id) untrack(() => ((sel = null), (picked = []), (picking = false), (artistOpen = null)));
   });
+  // An album another screen asked for (the log's Open the album, decision 0061), once its library's albums are read.
+  $effect(() => {
+    const want = albums.open;
+    if (!want || !library || !albums.loaded || albums.library !== library.id) return;
+    untrack(() => {
+      sel = want;
+      albums.open = null;
+    });
+  });
   // Track titles and file names are searched by the service, a moment after typing stops.
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;

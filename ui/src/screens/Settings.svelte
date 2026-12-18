@@ -19,13 +19,19 @@
   import SureSheet from './settings/SureSheet.svelte';
   import SoundSheet from './settings/SoundSheet.svelte';
   import LyricsSheet from './settings/LyricsSheet.svelte';
+  import Diagnostics from './settings/Diagnostics.svelte';
+  import { diagView } from '../lib/diagnostics.svelte.js';
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import { sound, loadSound } from '../lib/sound.svelte.js';
   import { settings as matching, loadSettings, distance, DEFAULT_THRESHOLD } from '../lib/matching.svelte.js';
   import { undo, loadUndo, size } from '../lib/applying.svelte.js';
   import { TABS, SURE, TOPICS, SOURCE_NAMES, WHEN, PRIORITY, LEVELS } from './settings/mock.js';
 
-  let tab = $state('libraries');
+  // An error's Show in log opens Diagnostics at its entry (decision 0061).
+  let tab = $state(diagView.ref ? 'diagnostics' : 'libraries');
+  $effect(() => {
+    if (diagView.ref) tab = 'diagnostics';
+  });
   let clearSheet = $state(false);
   $effect(() => {
     if (tab === 'undo') loadUndo();
@@ -139,6 +145,10 @@
 
   {#if tab === 'libraries'}
     <Libraries />
+  {/if}
+
+  {#if tab === 'diagnostics'}
+    <Diagnostics />
   {/if}
 
   {#if tab === 'matching'}
