@@ -16,6 +16,7 @@ from . import (
     access,
     acoustid,
     apply,
+    art,
     artists,
     catalogue,
     diagnostics,
@@ -251,6 +252,8 @@ def create_app(
         server=app[MIRROR_KEY].params,
         settings=settings,
     )
+    # Find a cover or a picture (decision 0063): what each service offers, kept a day.
+    app[art.ART_KEY] = art.ArtService(config.config_dir / "find-art")
     app[PLAYERS_KEY] = PlayerService(app[PLUGINS_KEY], libraries, app[MATCH_KEY].proposals)
     app[SERVICE_KEY].players = app[PLAYERS_KEY].ids
     app[SERVICE_KEY].shown = app[PLAYERS_KEY].shown
@@ -342,6 +345,7 @@ def create_app(
     add_album_routes(app)
     add_edit_routes(app)
     artists.add_routes(app)
+    art.add_routes(app)
     sources.add_routes(app)
     sound.add_routes(app)
     lyrics.add_routes(app)

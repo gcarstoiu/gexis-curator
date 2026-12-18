@@ -1,0 +1,450 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Find a cover or an artist's picture from every service (decision 0063): what each service
+offers, largest first; a service without its key, switched off or refusing; a cover chosen
+waiting in the preview as an uploaded one does; an artist's picture with its credit; the log
+naming albums and artists by number. Every service is a stand-in on this machine."""
+
+import asyncio
+import hashlib
+import struct
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+from answers_for_tests import answer as answered
+from audio_for_tests import make
+
+from gexis_curator import artists
+from gexis_curator.access import Scrypt
+from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.art import ART_KEY
+from gexis_curator.artists import ARTISTS_KEY
+from gexis_curator.config import Config
+from gexis_curator.keys import KEYS_KEY
+from gexis_curator.proposals import MATCH_KEY
+
+Client = TestClient[web.Request, web.Application]
+ClientMaker = Callable[[web.Application], Awaitable[Client]]
+ServerMaker = Callable[[web.Application], Awaitable[TestServer]]
+BAND = "a" + "1" * 7 + "-0000-0000-0000-000000000000"
+RELEASE = "d" + "4" * 7 + "-0000-0000-0000-000000000000"
+GROUP = "e" + "5" * 7 + "-0000-0000-0000-000000000000"
+FOLDER = "Band/2001 - One"
+
+
+def jpeg(width: int, height: int) -> bytes:
+    """A JPEG's header as far as its size: enough for the curator to measure it."""
+    frame = struct.pack(">HBHHB", 17, 8, height, width, 3) + b"\x01\x11\x00" * 3
+    return b"\xff\xd8\xff\xc0" + frame + b"\xff\xd9"
+
+
+def png(width: int, height: int) -> bytes:
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + b"\x00\x00\x00\rIHDR"
+        + struct.pack(">II", width, height)
+        + b"\x08\x02\x00\x00\x00"
+    )
+
+
+PICTURES = {
+    "front.jpg": jpeg(1200, 1200),
+    "back.jpg": jpeg(1200, 1180),
+    "group.jpg": jpeg(500, 500),
+    "fan1.jpg": jpeg(1000, 1000),
+    "fan2.png": png(1400, 1400),
+    "thumb.jpg": jpeg(1000, 1000),
+    "wide.jpg": jpeg(1920, 1080),
+    "adb.jpg": jpeg(700, 700),
+    "commons.jpg": jpeg(1000, 667),
+}
+
+
+async def never_breached(_password: str) -> bool:
+    return False
+
+
+async def idle(client: Client) -> None:
+    for _ in range(400):
+        if not client.app[JOBS_KEY].runnable():
+            return
+        await asyncio.sleep(0.05)
+    raise TimeoutError
+
+
+def services(seen: list[str]) -> web.Application:
+    """The Cover Art Archive, fanart.tv, TheAudioDB, MusicBrainz, Wikidata and Commons."""
+    app = web.Application()
+
+    def base(request: web.Request) -> str:
+        return f"http://{request.host}"
+
+    async def picture(request: web.Request) -> web.Response:
+        name = request.match_info["name"]
+        kind = "image/png" if name.endswith(".png") else "image/jpeg"
+        return web.Response(body=PICTURES[name], content_type=kind)
+
+    async def caa_release(request: web.Request) -> web.Response:
+        b = base(request)
+        return web.json_response(
+            {
+                "images": [
+                    {
+                        "types": ["Front"],
+                        "front": True,
+                        "image": f"{b}/img/front.jpg",
+                        "thumbnails": {"1200": f"{b}/img/front.jpg"},
+                    },
+                    {
+                        "types": ["Back"],
+                        "back": True,
+                        "image": f"{b}/img/back.jpg",
+                        "thumbnails": {},
+                    },
+                    # Not on the service's own hosts: never fetched.
+                    {
+                        "types": ["Booklet"],
+                        "image": "https://elsewhere.example/x.jpg",
+                        "thumbnails": {},
+                    },
+                ]
+            }
+        )
+
+    async def caa_group(request: web.Request) -> web.Response:
+        return web.json_response(
+            {"images": [{"front": True, "thumbnails": {"1200": f"{base(request)}/img/group.jpg"}}]}
+        )
+
+    async def fanart_album(request: web.Request) -> web.Response:
+        seen.append("fanart:" + request.headers.get("api-key", ""))
+        if request.headers.get("api-key") != "FANARTKEY":
+            return web.json_response({"error": "key"}, status=401)
+        b = base(request)
+        covers = [
+            {"url": f"{b}/img/fan1.jpg", "likes": 3},
+            {"url": f"{b}/img/fan2.png", "likes": 5},
+        ]
+        return web.json_response({"albums": {GROUP: {"albumcover": covers}}})
+
+    async def fanart_artist(request: web.Request) -> web.Response:
+        b = base(request)
+        return web.json_response(
+            {
+                "artistthumb": [{"url": f"{b}/img/thumb.jpg", "likes": 1}],
+                "artistbackground": [{"url": f"{b}/img/wide.jpg", "likes": 1}],
+            }
+        )
+
+    async def audiodb_album(_request: web.Request) -> web.Response:
+        return web.json_response({"error": "busy"}, status=503)
+
+    async def audiodb_artist(request: web.Request) -> web.Response:
+        return web.json_response(
+            {"lookup": [{"idArtist": "9", "strArtistThumb": f"{base(request)}/img/adb.jpg"}]}
+        )
+
+    async def musicbrainz_artist(_request: web.Request) -> web.Response:
+        return web.json_response(
+            {
+                "relations": [
+                    {
+                        "type": "image",
+                        "url": {
+                            "resource": "https://commons.wikimedia.org/wiki/File:Band_live.jpg"
+                        },
+                    }
+                ]
+            }
+        )
+
+    async def commons(request: web.Request) -> web.Response:
+        assert request.query["titles"] == "File:Band live.jpg"
+        return web.json_response(
+            {
+                "query": {
+                    "pages": {
+                        "1": {
+                            "imageinfo": [
+                                {
+                                    "mime": "image/jpeg",
+                                    "url": f"{base(request)}/img/commons.jpg",
+                                    "thumburl": f"{base(request)}/img/commons.jpg",
+                                    "descriptionurl": "https://commons.wikimedia.org/wiki/File:Band_live.jpg",
+                                    "extmetadata": {
+                                        "Artist": {"value": "<a href='x'>A. Photographer</a>"},
+                                        "LicenseShortName": {"value": "CC BY-SA 4.0"},
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        )
+
+    app.router.add_get("/img/{name}", picture)
+    app.router.add_get(f"/caa/release/{RELEASE}", caa_release)
+    app.router.add_get(f"/caa/release-group/{GROUP}", caa_group)
+    app.router.add_get(f"/fanart/music/albums/{GROUP}", fanart_album)
+    app.router.add_get(f"/fanart/music/{BAND}", fanart_artist)
+    app.router.add_get(f"/audiodb/lookup/album_mb/{GROUP}", audiodb_album)
+    app.router.add_get(f"/audiodb/lookup/artist_mb/{BAND}", audiodb_artist)
+    app.router.add_get(f"/ws/2/artist/{BAND}", musicbrainz_artist)
+    app.router.add_get("/commons", commons)
+    return app
+
+
+@pytest.fixture
+async def setup(
+    aiohttp_client: ClientMaker, aiohttp_server: ServerMaker, tmp_path: Path
+) -> tuple[Client, list[str], Path]:
+    music = tmp_path / "music"
+    for name in ("01.mp3", "02.mp3"):
+        make(
+            music / FOLDER / name,
+            title="t",
+            album="One",
+            albumartist="Band",
+            mb_albumartistid=BAND,
+            mb_albumid=RELEASE,
+            mb_releasegroupid=GROUP,
+        )
+    (music / FOLDER / "folder.jpg").write_bytes(jpeg(300, 300))
+    (tmp_path / "config").mkdir()
+    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(music,))
+    client = await aiohttp_client(
+        create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached)
+    )
+    password = "a fairly long test passphrase"
+    await client.post("/api/setup", json={"password": password, "again": password})
+    body = {"folder": str(music), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
+    await client.post("/api/libraries", json=body)
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    seen: list[str] = []
+    server = await aiohttp_server(services(seen))
+    b = f"http://127.0.0.1:{server.port}"
+    art = client.app[ART_KEY]
+    art.caa, art.fanart, art.audiodb = f"{b}/caa/", f"{b}/fanart/", f"{b}/audiodb/"
+    art.commons, art.hosts = f"{b}/commons", ("127.0.0.1",)
+    client.app[ARTISTS_KEY].server = lambda: {"host": f"127.0.0.1:{server.port}", "https": False}
+    return client, seen, music
+
+
+async def candidates(client: Client, path: str) -> tuple[int, Any]:
+    response = await client.get(path)
+    return response.status, await answered(response)
+
+
+async def test_covers_from_every_service_largest_first(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    client, seen, _music = setup
+    client.app[KEYS_KEY].keys.put("fanart", "FANARTKEY")
+    client.app[KEYS_KEY].keys.put("theaudiodb", "ADBKEY")
+    q = f"folder={FOLDER}"
+    sources = (await (await client.get(f"/api/libraries/1/album/art/sources?{q}")).json())[
+        "sources"
+    ]
+    assert [(s["id"], s["state"]) for s in sources] == [
+        ("caa", "ready"),
+        ("fanart", "ready"),
+        ("theaudiodb", "ready"),
+        ("here", "ready"),
+    ]
+    status, caa = await candidates(client, f"/api/libraries/1/album/art?{q}&source=caa")
+    assert status == 200
+    # This release's front and back, then its release group's; the booklet elsewhere left out.
+    assert [(c["kind"], c["width"], c["height"], c["note"]) for c in caa["candidates"]] == [
+        ("front", 1200, 1200, "this release"),
+        ("back", 1200, 1180, "this release"),
+        ("front", 500, 500, "another release of the album"),
+    ]
+    status, fan = await candidates(client, f"/api/libraries/1/album/art?{q}&source=fanart")
+    assert [(c["width"], c["png"]) for c in fan["candidates"]] == [(1400, True), (1000, False)]
+    assert seen == ["fanart:FANARTKEY"]
+    status, adb = await candidates(client, f"/api/libraries/1/album/art?{q}&source=theaudiodb")
+    assert (status, adb) == (502, {"error": "unanswered"})
+    refused = await (await client.get(f"/api/libraries/1/album/art?{q}&source=theaudiodb")).json()
+    assert refused["message"] == "TheAudioDB answered with an error (HTTP 503). Try again later."
+    status, here = await candidates(client, f"/api/libraries/1/album/art?{q}&source=here")
+    assert [(c["name"], c["width"]) for c in here["candidates"]] == [("folder.jpg", 300)]
+    # The page sees each picture from the curator only.
+    shown = await client.get(caa["candidates"][0]["url"])
+    assert shown.status == 200 and await shown.read() == PICTURES["front.jpg"]
+    assert (await client.get(here["candidates"][0]["url"])).status == 200
+
+
+async def test_no_key_or_switched_off_is_said_and_not_asked(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    client, seen, _music = setup
+    order = [
+        {"id": "caa", "on": False},
+        {"id": "fanart", "on": True},
+        {"id": "theaudiodb", "on": True},
+    ]
+    assert (
+        await client.post("/api/sources", json={"topic": "cover", "sources": order})
+    ).status == 200
+    q = f"folder={FOLDER}"
+    sources = (await (await client.get(f"/api/libraries/1/album/art/sources?{q}")).json())[
+        "sources"
+    ]
+    said = {s["id"]: (s["state"], s["note"]) for s in sources}
+    assert said["caa"] == ("off", "switched off in Settings → Services and keys → Sources")
+    assert said["fanart"] == ("no key", "no key: add one in Settings → Services and keys")
+    response = await client.get(f"/api/libraries/1/album/art?{q}&source=fanart")
+    assert response.status == 409
+    assert (await response.json())["message"] == "no key: add one in Settings → Services and keys."
+    assert seen == []
+
+
+async def test_a_cover_chosen_waits_in_the_preview_as_an_upload_does(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    client, _seen, _music = setup
+    client.app[KEYS_KEY].keys.put("fanart", "FANARTKEY")
+    q = f"folder={FOLDER}"
+    fan = (await (await client.get(f"/api/libraries/1/album/art?{q}&source=fanart")).json())[
+        "candidates"
+    ]
+    chose = await client.post(
+        "/api/libraries/1/album/art/choose", json={"folder": FOLDER, "id": fan[0]["id"]}
+    )
+    assert chose.status == 200
+    chosen = await chose.json()
+    name = hashlib.sha256(PICTURES["fan2.png"]).hexdigest() + ".png"
+    assert chosen["cover"] == {"upload": name} and (chosen["width"], chosen["height"]) == (
+        1400,
+        1400,
+    )
+    edited = await client.post(
+        "/api/libraries/1/edit", json={"folders": [FOLDER], "album": {}, "cover": chosen["cover"]}
+    )
+    assert edited.status == 202
+    await idle(client)
+    found = client.app[MATCH_KEY].proposals.find(1, FOLDER)
+    assert found is not None and found["state"] == "edited"
+    assert str(found["chosen"]["cover_path"]).endswith(name)
+    # The log names the album by its number, never by its folder.
+    log = await (await client.get("/api/diagnostics/log", params={"q": "cover from"})).json()
+    said = [e for e in log["entries"] if e["message"].startswith("A cover from fanart.tv")]
+    assert said and said[0]["album"] == 1 and "Band" not in said[0]["message"]
+    gone = await client.post(
+        "/api/libraries/1/album/art/choose", json={"folder": FOLDER, "id": "0" * 32}
+    )
+    assert gone.status == 409
+
+
+async def test_an_artist_picture_uploaded_waits_in_the_preview(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    client, _seen, _music = setup
+    q = f"mbid={BAND}&topic=picture"
+    refused = await client.post(
+        f"/api/libraries/1/artists/art/upload?{q}",
+        data=png(800, 800),
+        headers={"Content-Type": "image/png"},
+    )
+    assert refused.status == 415
+    assert (await refused.json())[
+        "message"
+    ] == "an artist’s pictures are written as JPEG. Choose a JPEG."
+    sent = await client.post(
+        f"/api/libraries/1/artists/art/upload?{q}",
+        data=jpeg(800, 800),
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert sent.status == 200
+    artist = (await sent.json())["artist"]
+    assert artist["state"] == "found" and artist["detail"]["picture"]["source"] == "Uploaded"
+    assert (artist["detail"]["picture"]["width"], artist["detail"]["name"]) == (800, "Band")
+
+
+async def test_an_artist_picture_from_commons_keeps_its_credit(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    client, _seen, _music = setup
+    client.app[KEYS_KEY].keys.put("fanart", "FANARTKEY")
+    q = f"mbid={BAND}&topic=picture"
+    sources = (await (await client.get(f"/api/libraries/1/artists/art/sources?{q}")).json())[
+        "sources"
+    ]
+    assert [(s["id"], s["state"]) for s in sources] == [
+        ("fanart", "ready"),
+        ("theaudiodb", "no key"),
+        ("commons", "ready"),
+    ]
+    status, found = await candidates(client, f"/api/libraries/1/artists/art?{q}&source=commons")
+    assert status == 200
+    (one,) = found["candidates"]
+    assert one["credit"] == {
+        "source": "Wikimedia Commons",
+        "page": "https://commons.wikimedia.org/wiki/File:Band_live.jpg",
+        "author": "A. Photographer",
+        "licence": "CC BY-SA 4.0",
+    }
+    chose = await client.post(
+        "/api/libraries/1/artists/art/choose",
+        json={"mbid": BAND, "topic": "picture", "id": one["id"]},
+    )
+    assert chose.status == 200
+    artist = (await chose.json())["artist"]
+    assert artist["state"] == "found"
+    assert artist["detail"]["picture"]["author"] == "A. Photographer"
+    assert artist["detail"]["picture"]["licence"] == "CC BY-SA 4.0"
+    shown = await client.get(f"/api/artists/{artist['id']}/picture")
+    assert shown.status == 200 and await shown.read() == PICTURES["commons.jpg"]
+    # A background from fanart.tv, beside the picture.
+    status, wide = await candidates(
+        client, f"/api/libraries/1/artists/art?mbid={BAND}&topic=background&source=fanart"
+    )
+    assert [(c["width"], c["height"]) for c in wide["candidates"]] == [(1920, 1080)]
+    chose = await client.post(
+        "/api/libraries/1/artists/art/choose",
+        json={"mbid": BAND, "topic": "background", "id": wide["candidates"][0]["id"]},
+    )
+    detail = (await chose.json())["artist"]["detail"]
+    assert detail["picture"]["source"] == "Wikimedia Commons"
+    assert detail["background"]["source"] == "fanart.tv"
+    log = await (
+        await client.get("/api/diagnostics/log", params={"q": "was chosen for artist"})
+    ).json()
+    assert log["entries"] and all("Band" not in e["message"] for e in log["entries"])
+
+
+def test_only_the_curators_own_file_gives_way(tmp_path: Path) -> None:
+    """A picture written before, still as written, is replaced by the new one; the user's
+    own file never is."""
+    here = tmp_path / "music" / "Band"
+    here.mkdir(parents=True)
+    old = jpeg(500, 500)
+    (here / "folder.jpg").write_bytes(old)
+    (here / "artist.jpg").write_bytes(b"the user's own")
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    new = jpeg(1000, 1000)
+    (staging / "new.jpg").write_bytes(new)
+    written = [
+        {"name": "folder.jpg", "sha256": hashlib.sha256(old).hexdigest()},
+        {"name": "artist.jpg", "sha256": hashlib.sha256(b"something else").hexdigest()},
+    ]
+    params = {
+        "root": str(tmp_path / "music"),
+        "folder": "Band",
+        "action": "write",
+        "staging": str(staging),
+        "picture": "new.jpg",
+        "written": written,
+    }
+    result = artists.artist_files("1", params, None)  # type: ignore[arg-type]
+    assert result["state"] == "written"
+    assert [w["name"] for w in result["written"]] == ["folder.jpg"]
+    assert result["skipped"] == ["artist.jpg"]
+    assert (here / "folder.jpg").read_bytes() == new
+    assert (here / "artist.jpg").read_bytes() == b"the user's own"

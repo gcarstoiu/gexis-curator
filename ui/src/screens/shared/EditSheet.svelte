@@ -15,6 +15,7 @@
   import { TEMPLATE, pathFor } from '../../lib/names.js';
   import { TOP, RELEASE, MORE, ALBUM, ROW, TRACK_MORE, TRACK, NUMBERS, LABELS, WIDE, parseDate, showDate, usedBy, audioLine, loudnessLine, shared } from '../../lib/tags.js';
   import Explorer from './Explorer.svelte';
+  import FindArtSheet from './FindArtSheet.svelte';
 
   /** @type {{ folder: string, close: () => void, browse?: boolean, track?: string }} */
   let { folder, close, browse = false, track = undefined } = $props();
@@ -68,6 +69,7 @@
   let cover = $state(null);
   // svelte-ignore state_referenced_locally
   let browsing = $state(browse);
+  let finding = $state(false);
   let busy = $state(false);
   let fault = $state('');
   /** @type {HTMLInputElement | undefined} */
@@ -469,6 +471,7 @@
         <div class="cq-stack" style="gap: 10px; flex: 1 1 260px; min-width: 0;">
           <p class="cq-hint" style="margin: 0;">{coverLine}</p>
           <div class="cq-row" style="gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (finding = true)}>Find a cover…</button>
             <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (browsing = true)}>{hasCover || cover ? 'Choose another from the folders' : 'Choose from the library’s folders'}</button>
             <button type="button" class="cq-btn cq-btn--ghost" onclick={() => picker?.click()}>Upload from this device</button>
             <input bind:this={picker} type="file" accept="image/jpeg,image/png" hidden onchange={upload} />
@@ -477,6 +480,10 @@
       </div>
       {#if browsing}
         <Explorer purpose="cover" start={detail.path} pick={pickCover} cancel={() => (browsing = false)} />
+      {/if}
+      {#if finding}
+        <!-- Every service's covers (decision 0063): the one chosen joins this edit. -->
+        <FindArtSheet kind="cover" folder={detail.folder} name={detail.title || detail.folder} now={nowCover} pick={(c) => (cover = c)} close={() => (finding = false)} />
       {/if}
 
       <p class="cq-sub" style="margin: 0;">

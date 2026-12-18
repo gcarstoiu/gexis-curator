@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Find a cover or a picture · three options</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* Choosing an album's cover or an artist's picture from every service at once: three options for George (18 December 2026). Made-up pictures and figures. */
+.fa-optbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 24px; border-bottom: 1px dashed var(--line-strong); background: rgba(8, 12, 16, .7); position: relative; z-index: 20; }
+.fa-optbar strong { font-size: 15px; }
+.fa-optbar .cq-hint { flex: 1 1 320px; min-width: 0; }
+.fa-stage { position: relative; min-height: calc(100vh - 60px); background: var(--bg-base); }
+.fa-under { padding: 24px 32px; opacity: .35; display: flex; gap: 20px; }
+.fa-under div { border-radius: 18px; background: var(--fill-card); box-shadow: var(--ring); }
+.fa-dim { position: absolute; inset: 0; background: rgba(8, 12, 16, .62); }
+.fa-sheet { position: absolute; z-index: 10; top: 24px; left: 50%; transform: translateX(-50%); width: min(980px, calc(100% - 32px)); box-sizing: border-box; padding: 22px 24px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 16px; }
+.fa-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; }
+.fa-now { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; display: block; background: var(--fill); }
+.fa-now.is-round { border-radius: 50%; }
+.fa-head h2 { margin: 0; font-size: 22px; }
+.fa-head .cq-hint { margin: 2px 0 0; }
+.fa-label { margin: 0; font: 600 12px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); }
+.fa-tools { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; }
+.fa-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fa-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; cursor: pointer; }
+.fa-chip.is-on { background: var(--fill-raised); color: var(--ink); box-shadow: var(--ring-ink); }
+.fa-chip b { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+.fa-ask { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-quiet); }
+.fa-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--accent-lms); }
+
+/* A candidate */
+.fa-card { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 14px; border: 1px solid var(--line); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.fa-card.is-on { border-color: var(--accent-lms); box-shadow: 0 0 0 2px var(--accent-lms); }
+.fa-card img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; background: var(--fill); }
+.fa-card.is-wide img { aspect-ratio: 16 / 9; }
+.fa-card__size { font: 600 13px var(--font-mono); color: var(--ink); }
+.fa-card__meta { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.fa-warn { font: 600 12px var(--font-mono); color: var(--accent-warn); }
+.fa-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.fa-foot .cq-hint { margin: 0; flex: 1 1 280px; min-width: 0; }
+
+/* A · one grid */
+.fa-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.fa-grid.is-wide { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+
+/* B · by service */
+.fa-src { display: flex; flex-direction: column; gap: 8px; }
+.fa-srchead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.fa-srchead strong { font-size: 16px; }
+.fa-srchead span { font-size: 14px; color: var(--ink-quiet); }
+.fa-row { display: grid; grid-auto-flow: column; grid-auto-columns: 150px; gap: 10px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.fa-row.is-wide { grid-auto-columns: 240px; }
+.fa-none { font-size: 14px; color: var(--ink-quiet); padding: 10px 12px; border-radius: 10px; background: var(--fill); }
+.fa-swap { display: flex; align-items: center; gap: 10px; }
+.fa-swap img { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; }
+.fa-swap.is-wide img { width: 78px; }
+.fa-swap span { font-size: 18px; color: var(--ink-quiet); }
+
+/* C · side by side */
+.fa-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.fa-pane { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fa-pane img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; display: block; background: var(--fill); }
+.fa-pane.is-wide img { aspect-ratio: 16 / 9; }
+.fa-pane.is-empty .fa-blank { width: 100%; aspect-ratio: 1; border-radius: 12px; display: grid; place-items: center; background: var(--fill); color: var(--ink-quiet); font-size: 15px; }
+.fa-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--ink-body); }
+.fa-facts b { font: 600 13px var(--font-mono); color: var(--ink); }
+.fa-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 76px; gap: 8px; overflow-x: auto; padding: 4px 2px 6px; scrollbar-width: thin; }
+.fa-strip.is-wide { grid-auto-columns: 120px; }
+.fa-thumb { padding: 0; border: 2px solid transparent; border-radius: 10px; background: none; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+.fa-thumb.is-on { border-color: var(--accent-lms); }
+.fa-thumb img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
+.fa-strip.is-wide .fa-thumb img { aspect-ratio: 16 / 9; }
+.fa-thumb small { font: 600 11px var(--font-mono); color: var(--ink-quiet); text-align: center; }
+.fa-steps { display: flex; gap: 8px; align-items: center; }
+
+@media (max-width: 760px) {
+  .fa-optbar { padding: 10px 16px; }
+  .fa-under { display: none; }
+  .fa-dim { display: none; }
+  .fa-sheet { position: static; transform: none; width: 100%; border-radius: 0; padding: 18px 16px; box-shadow: none; }
+  .fa-head { grid-template-columns: auto minmax(0, 1fr); }
+  .fa-head > .cq-btn { grid-column: 1 / -1; justify-self: start; }
+  .fa-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fa-grid.is-wide { grid-template-columns: minmax(0, 1fr); }
+  .fa-row { grid-auto-columns: 132px; }
+  .fa-compare { grid-template-columns: minmax(0, 1fr); }
+  .fa-foot { position: sticky; bottom: 0; background: var(--bg-panel); padding-bottom: 12px; }
+}
+</style>
+</helmet>
+
+<div class="cq-app" style="min-height: 100vh;">
+  <div class="fa-optbar" aria-label="Mock-up">
+    <span class="cq-mockbar__label">Mock-up · {{ letter }}</span>
+    <strong>{{ optName }}</strong>
+    <span class="cq-hint">{{ optWhat }}</span>
+    <div class="cq-seg" role="group" aria-label="Option">
+      <sc-for list="{{ opts }}" as="o" hint-placeholder-count="3">
+        <button type="button" class="{{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+      </sc-for>
+    </div>
+    <div class="cq-seg" role="group" aria-label="For">
+      <sc-for list="{{ fors }}" as="o" hint-placeholder-count="2">
+        <button type="button" class="{{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+      </sc-for>
+    </div>
+  </div>
+
+  <div class="fa-stage">
+    <div class="fa-under" aria-hidden="true"><div style="width: 260px; height: 600px;"></div><div style="flex: 1; height: 600px;"></div></div>
+    <div class="fa-dim" aria-hidden="true"></div>
+
+    <section class="fa-sheet" role="dialog" aria-label="{{ title }}">
+      <div class="fa-head">
+        <sc-if value="{{ hasNow }}" hint-placeholder-val="{{ true }}"><img class="fa-now {{ nowCls }}" src="{{ nowImg }}" alt="Now"></sc-if>
+        <sc-if value="{{ noNow }}" hint-placeholder-val="{{ false }}"><span class="fa-now {{ nowCls }}" aria-hidden="true"></span></sc-if>
+        <div style="min-width: 0;">
+          <h2>{{ title }}</h2>
+          <p class="cq-hint">{{ sub }}</p>
+        </div>
+        <button type="button" class="cq-btn cq-btn--ghost">Close</button>
+      </div>
+
+      <sc-if value="{{ hasTabs }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-seg" role="tablist" aria-label="Kind" style="align-self: flex-start;">
+          <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="2">
+            <button type="button" role="tab" class="{{ t.cls }}" aria-selected="{{ t.on }}" onClick="{{ t.pick }}">{{ t.label }}</button>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <!-- ───── A · one grid, largest first ───── -->
+      <sc-if value="{{ isA }}" hint-placeholder-val="{{ true }}">
+        <div class="fa-tools">
+          <div class="fa-chips" role="group" aria-label="Services">
+            <sc-for list="{{ srcChips }}" as="c" hint-placeholder-count="5">
+              <button type="button" class="fa-chip {{ c.cls }}" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}">{{ c.name }} <b>{{ c.n }}</b></button>
+            </sc-for>
+          </div>
+          <sc-for list="{{ asking }}" as="s" hint-placeholder-count="1"><span class="fa-ask"><span class="fa-spin"></span>{{ s.text }}</span></sc-for>
+        </div>
+        <div class="fa-grid {{ wideCls }}">
+          <sc-for list="{{ flat }}" as="c" hint-placeholder-count="8">
+            <button type="button" class="fa-card {{ c.cls }}" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}">
+              <img src="{{ c.img }}" alt="">
+              <span class="fa-card__size">{{ c.size }}</span>
+              <span class="fa-card__meta">{{ c.meta }}</span>
+              <sc-if value="{{ c.hasWarn }}" hint-placeholder-val="{{ false }}"><span class="fa-warn">{{ c.warn }}</span></sc-if>
+            </button>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <!-- ───── B · by service ───── -->
+      <sc-if value="{{ isB }}" hint-placeholder-val="{{ false }}">
+        <sc-for list="{{ groups }}" as="g" hint-placeholder-count="5">
+          <div class="fa-src">
+            <div class="fa-srchead"><strong>{{ g.name }}</strong><span>{{ g.note }}</span></div>
+            <sc-if value="{{ g.hasItems }}" hint-placeholder-val="{{ true }}">
+              <div class="fa-row {{ wideCls }}">
+                <sc-for list="{{ g.items }}" as="c" hint-placeholder-count="3">
+                  <button type="button" class="fa-card {{ c.cls }}" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}">
+                    <img src="{{ c.img }}" alt="">
+                    <span class="fa-card__size">{{ c.size }}</span>
+                    <span class="fa-card__meta">{{ c.kindNote }}</span>
+                    <sc-if value="{{ c.hasWarn }}" hint-placeholder-val="{{ false }}"><span class="fa-warn">{{ c.warn }}</span></sc-if>
+                  </button>
+                </sc-for>
+              </div>
+            </sc-if>
+            <sc-if value="{{ g.empty }}" hint-placeholder-val="{{ false }}"><p class="fa-none">{{ g.why }}</p></sc-if>
+          </div>
+        </sc-for>
+      </sc-if>
+
+      <!-- ───── C · side by side ───── -->
+      <sc-if value="{{ isC }}" hint-placeholder-val="{{ false }}">
+        <div class="fa-compare">
+          <div class="fa-pane {{ nowPaneCls }}">
+            <p class="fa-label">Now</p>
+            <sc-if value="{{ hasNow }}" hint-placeholder-val="{{ true }}"><img src="{{ nowImg }}" alt="Now"></sc-if>
+            <sc-if value="{{ noNow }}" hint-placeholder-val="{{ false }}"><div class="fa-blank">No picture yet</div></sc-if>
+            <div class="fa-facts"><span>{{ nowFacts }}</span></div>
+          </div>
+          <div class="fa-pane {{ widePaneCls }}">
+            <p class="fa-label">Chosen · {{ selNo }}</p>
+            <img src="{{ sel.img }}" alt="Chosen">
+            <div class="fa-facts"><span><b>{{ sel.size }}</b></span><span>{{ sel.bytes }}</span><span>{{ sel.source }}</span><sc-if value="{{ sel.hasKind }}" hint-placeholder-val="{{ true }}"><span>{{ sel.kindNote }}</span></sc-if></div>
+            <sc-if value="{{ sel.hasWarn }}" hint-placeholder-val="{{ false }}"><span class="fa-warn">{{ sel.warn }}</span></sc-if>
+            <sc-if value="{{ sel.hasCredit }}" hint-placeholder-val="{{ false }}"><span class="cq-hint">{{ sel.credit }}</span></sc-if>
+          </div>
+        </div>
+        <div class="fa-tools" style="justify-content: space-between;">
+          <p class="fa-label">{{ countLine }}</p>
+          <div class="fa-steps"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ prev }}">‹ Previous</button><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ next }}">Next ›</button></div>
+        </div>
+        <div class="fa-strip {{ wideCls }}">
+          <sc-for list="{{ flat }}" as="c" hint-placeholder-count="10">
+            <button type="button" class="fa-thumb {{ c.cls }}" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}" aria-label="{{ c.meta }}"><img src="{{ c.img }}" alt=""><small>{{ c.short }}</small></button>
+          </sc-for>
+        </div>
+        <sc-for list="{{ asking }}" as="s" hint-placeholder-count="1"><span class="fa-ask"><span class="fa-spin"></span>{{ s.text }}</span></sc-for>
+      </sc-if>
+
+      <div class="fa-foot">
+        <sc-if value="{{ isB }}" hint-placeholder-val="{{ false }}">
+          <div class="fa-swap {{ wideCls }}"><sc-if value="{{ hasNow }}" hint-placeholder-val="{{ true }}"><img src="{{ nowImg }}" alt="Now"></sc-if><span>→</span><img src="{{ sel.img }}" alt="Chosen"></div>
+        </sc-if>
+        <p class="cq-hint">{{ footNote }}</p>
+        <div class="cq-row" style="gap: 8px;">
+          <button type="button" class="cq-btn cq-btn--ghost">Upload one</button>
+          <button type="button" class="cq-btn cq-btn--primary">{{ useLabel }}</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1400}}'>
+// Made-up pictures (drawn shapes) and figures only.
+const PAL = [['#1f6f8b', '#99c1b9'], ['#7a3b69', '#e0a458'], ['#2d4059', '#ea5455'], ['#3c6e47', '#d9ed92'], ['#5b3a29', '#f2cc8f'], ['#283149', '#9bdeac'], ['#4a2040', '#f67280'], ['#1b3c59', '#f4d35e']];
+function art(seed, w, h, kind) {
+  const [a, b] = PAL[seed % PAL.length];
+  const r = 18 + (seed * 7) % 22;
+  const shape = kind === 'Back' ? `<rect x="${w * .12}" y="${h * .18}" width="${w * .76}" height="${h * .1}" fill="${b}" opacity=".55"/><rect x="${w * .12}" y="${h * .34}" width="${w * .6}" height="${h * .06}" fill="${b}" opacity=".4"/><rect x="${w * .12}" y="${h * .46}" width="${w * .68}" height="${h * .06}" fill="${b}" opacity=".4"/>`
+    : kind === 'Booklet' ? `<rect x="${w * .5 - 2}" y="0" width="4" height="${h}" fill="#000" opacity=".25"/><circle cx="${w * .28}" cy="${h * .5}" r="${w * .14}" fill="${b}" opacity=".7"/>`
+    : kind === 'Person' ? `<circle cx="${w * .5}" cy="${h * .4}" r="${Math.min(w, h) * .16}" fill="${b}" opacity=".85"/><ellipse cx="${w * .5}" cy="${h * .95}" rx="${Math.min(w, h) * .34}" ry="${Math.min(w, h) * .3}" fill="${b}" opacity=".7"/>`
+    : kind === 'Stage' ? `<circle cx="${w * .3}" cy="${h * .2}" r="${h * .5}" fill="${b}" opacity=".25"/><rect x="0" y="${h * .72}" width="${w}" height="${h * .28}" fill="#000" opacity=".35"/><circle cx="${w * .62}" cy="${h * .62}" r="${h * .08}" fill="${b}" opacity=".8"/>`
+    : `<circle cx="${w * .5}" cy="${h * .5}" r="${w * r / 100}" fill="${b}" opacity=".85"/><circle cx="${w * .5}" cy="${h * .5}" r="${w * r / 300}" fill="${a}"/><rect x="${w * .08}" y="${h * .84}" width="${w * .5}" height="${h * .05}" fill="${b}" opacity=".6"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="#0c1418"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#g)"/>${shape}</svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+const OPTS = {
+  a: ['One grid, largest first', 'Every service asked at once; all they offer in one grid, largest first, each with its size and service. Chips narrow it to one service.'],
+  b: ['By service', 'A row for each service, in your order from Settings → Services and keys, saying what it has or why it has nothing. The choice shows beside the one now.'],
+  c: ['Side by side', 'The one now and the one chosen side by side, large, with size, file size, service and credit; a strip of all of them below to step through.']
+};
+// Each candidate: [seed, kind, w, h, kB, note, credit]
+const COVER = {
+  title: 'Find a cover for Harbour Songs', sub: 'Harbour Lights · 2019 · every service asked at once', now: [0, 'Front', 500, 500, 64], nowFacts: '500 × 500 · in its files and cover.jpg',
+  use: 'Use this cover', foot: 'It waits in the preview with the album’s other changes; nothing is written until the preview is applied.',
+  sources: [
+    ['caa', 'Cover Art Archive', 'this release, then the album’s other releases', [[0, 'Front', 1200, 1200, 1100, 'this release'], [0, 'Front', 3000, 3000, 4200, 'this release, full size'], [2, 'Back', 1200, 1200, 950, 'this release'], [3, 'Booklet', 1200, 1180, 880, 'this release'], [4, 'Front', 1200, 1200, 1000, 'another release of the album']]],
+    ['fanart', 'fanart.tv', 'the album, any release', [[5, 'Front', 1000, 1000, 620, ''], [6, 'Front', 1000, 1000, 540, '']]],
+    ['tadb', 'TheAudioDB', 'the album', 'asking'],
+    ['discogs', 'Discogs', 'this release · plugin', [[0, 'Front', 600, 600, 90, 'primary'], [2, 'Back', 600, 598, 85, '']]],
+    ['here', 'In the album', 'its files and folder', [[0, 'Front', 500, 500, 64, 'now'], [7, 'Front', 300, 300, 22, 'folder.jpg']]]
+  ]
+};
+const ARTIST = {
+  picture: {
+    title: 'Find a picture of Harbour Lights', sub: 'Every service asked at once · it is written into the artist’s folder', now: null, nowFacts: 'No picture yet',
+    use: 'Use this picture', foot: 'It waits in the preview; written into Harbour Lights’ folder as folder.jpg when the preview is applied.',
+    sources: [
+      ['fanart', 'fanart.tv', 'artist pictures', [[1, 'Person', 1000, 1000, 410, ''], [6, 'Person', 1000, 1000, 380, ''], [3, 'Person', 1000, 1000, 350, '']]],
+      ['tadb', 'TheAudioDB', 'artist picture', [[5, 'Person', 700, 700, 160, '']]],
+      ['commons', 'Wikimedia Commons', 'photos from Wikidata', [[2, 'Person', 2400, 1600, 1900, 'landscape', 'CC BY-SA 4.0 · photo: A. Example · kept with the picture'], [4, 'Person', 1600, 2133, 1400, '', 'CC BY 4.0 · photo: B. Example · kept with the picture']]]
+    ]
+  },
+  background: {
+    title: 'Find a background for Harbour Lights', sub: 'Every service asked at once · it is written into the artist’s folder', now: null, nowFacts: 'No background yet',
+    use: 'Use this background', foot: 'It waits in the preview; written into Harbour Lights’ folder as backdrop.jpg when the preview is applied.',
+    sources: [
+      ['fanart', 'fanart.tv', 'artist backgrounds', [[1, 'Stage', 1920, 1080, 820, ''], [7, 'Stage', 1920, 1080, 760, '']]],
+      ['tadb', 'TheAudioDB', 'artist backgrounds', [[3, 'Stage', 1280, 720, 300, ''], [5, 'Stage', 1280, 720, 280, '']]],
+      ['commons', 'Wikimedia Commons', '', 'none']
+    ]
+  }
+};
+const kb = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)} MB` : `${n} KB`);
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { opt: props.option || 'a', what: props.what || 'cover', tab: 'picture', src: 'all', sel: 0 };
+  }
+  data() {
+    const s = this.state;
+    return s.what === 'cover' ? COVER : ARTIST[s.tab];
+  }
+  renderVals() {
+    const s = this.state;
+    const d = this.data();
+    const wide = s.what !== 'cover' && s.tab === 'background';
+    const cover = s.what === 'cover';
+    let i = 0;
+    const all = [];
+    const groups = d.sources.map(([id, name, note, items]) => {
+      const list = Array.isArray(items) ? items.map(([seed, kind, w, h, k, n, credit]) => {
+        const at = i++;
+        const small = Math.min(w, h) < 500;
+        const square = Math.abs(w - h) / Math.max(w, h) <= 0.05;
+        const warn = small ? 'smaller than 500 px' : cover && !square ? 'not square' : '';
+        const c = {
+          at, id, img: art(seed, wide ? 480 : 300, wide ? 270 : (w > h && !cover ? 200 : 300), kind), size: `${w} × ${h}`, bytes: kb(k), source: name,
+          kindNote: [cover ? kind : '', n, credit ? credit.split(' · ')[0] : ''].filter(Boolean).join(' · '), short: `${Math.max(w, h)}`,
+          meta: `${name}${cover ? ' · ' + kind : ''}${n ? ' · ' + n : ''}${credit ? ' · ' + credit.split(' · ')[0] : ''}`, warn, hasWarn: !!warn, credit: credit || '', hasCredit: !!credit, w, h, hasKind: !!(cover || n || credit)
+        };
+        all.push(c);
+        return c;
+      }) : [];
+      return { id, name, note, items: list, hasItems: list.length > 0, empty: !list.length, why: items === 'asking' ? 'Asking…' : 'Nothing for this artist.', state: Array.isArray(items) ? 'ok' : items };
+    });
+    const pickAt = (at) => () => this.setState({ sel: at });
+    const mark = (c) => ({ ...c, on: s.sel === c.at ? 'true' : 'false', cls: s.sel === c.at ? 'is-on' : '', pick: pickAt(c.at) });
+    // A: largest first, narrowed by a chip
+    const shown = all.filter((c) => s.src === 'all' || c.id === s.src).sort((x, y) => y.w * y.h - x.w * x.h);
+    const sel = all.find((c) => c.at === s.sel) || all[0];
+    const order = all.map((c) => c.at);
+    const pos = Math.max(0, order.indexOf(sel.at));
+    const now = d.now;
+    return {
+      letter: s.opt.toUpperCase(), optName: OPTS[s.opt][0], optWhat: OPTS[s.opt][1],
+      opts: ['a', 'b', 'c'].map((o) => ({ label: `${o.toUpperCase()} · ${OPTS[o][0]}`, on: s.opt === o ? 'true' : 'false', cls: s.opt === o ? 'is-on' : '', pick: () => this.setState({ opt: o }) })),
+      fors: [['cover', 'Album cover'], ['artist', 'Artist picture']].map(([id, label]) => ({ label, on: s.what === id ? 'true' : 'false', cls: s.what === id ? 'is-on' : '', pick: () => this.setState({ what: id, sel: 0, src: 'all' }) })),
+      isA: s.opt === 'a', isB: s.opt === 'b', isC: s.opt === 'c',
+      title: d.title, sub: d.sub,
+      hasNow: !!now, noNow: !now, nowImg: now ? art(now[0], 300, 300, now[1]) : '', nowCls: cover ? '' : 'is-round', nowFacts: d.nowFacts,
+      nowPaneCls: now ? '' : 'is-empty', widePaneCls: wide ? 'is-wide' : '',
+      hasTabs: !cover,
+      tabs: [['picture', 'Picture'], ['background', 'Background']].map(([id, label]) => ({ label, on: s.tab === id ? 'true' : 'false', cls: s.tab === id ? 'is-on' : '', pick: () => this.setState({ tab: id, sel: 0, src: 'all' }) })),
+      srcChips: [{ id: 'all', name: 'All', n: String(all.length) }, ...groups.filter((g) => g.state === 'ok').map((g) => ({ id: g.id, name: g.name, n: String(g.items.length) }))].map((c) => ({ ...c, on: s.src === c.id ? 'true' : 'false', cls: s.src === c.id ? 'is-on' : '', pick: () => this.setState({ src: c.id }) })),
+      asking: groups.filter((g) => g.state === 'asking').map((g) => ({ text: `Asking ${g.name}…` })),
+      wideCls: wide ? 'is-wide' : '',
+      flat: (s.opt === 'a' ? shown : all).map(mark),
+      groups: groups.map((g) => ({ ...g, items: g.items.map(mark) })),
+      sel, selNo: `${pos + 1} of ${all.length}`,
+      countLine: `${all.length} from ${groups.filter((g) => g.state === 'ok' && g.items.length).length} services`,
+      prev: () => this.setState({ sel: order[(pos - 1 + order.length) % order.length] }),
+      next: () => this.setState({ sel: order[(pos + 1) % order.length] }),
+      footNote: d.foot, useLabel: d.use
+    };
+  }
+}
+</script>
+</body>
+</html>
