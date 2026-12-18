@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -83,6 +84,33 @@ SOURCES = (
 )
 
 
+# zlib.net twice served the release's build machine a file that wasn't zlib's (rc.11,
+# rc.13); asked again, it served the right one. A file with the wrong checksum is asked
+# for again, after a pause, and what came instead is described for the log.
+TRIES = 3
+PAUSE = 20.0
+
+
+def fetched(name: str, url: str, sha: str, pause: float = PAUSE) -> bytes | None:
+    """The file at the address, once its checksum is the one recorded; None after TRIES."""
+    for attempt in range(1, TRIES + 1):
+        # Fixed https and http addresses above, each checked against its checksum.
+        request = urllib.request.Request(url, headers={"User-Agent": "gexis-curator-release"})  # noqa: S310
+        with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310
+            data = response.read()
+            kind = response.headers.get("Content-Type", "?")
+        if hashlib.sha256(data).hexdigest() == sha:
+            return data
+        print(
+            f"{name}: try {attempt} of {TRIES} came as {len(data)} bytes of {kind}, "
+            f"starting {data[:16]!r}: not the checksum recorded",
+            file=sys.stderr,
+        )
+        if attempt < TRIES:
+            time.sleep(pause)
+    return None
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print("usage: python tools/essentia_sources.py FOLDER", file=sys.stderr)
@@ -91,11 +119,8 @@ def main(argv: list[str]) -> int:
     folder.mkdir(parents=True, exist_ok=True)
     wrong = []
     for name, url, sha in SOURCES:
-        # Fixed https and http addresses above, each checked against its checksum.
-        request = urllib.request.Request(url, headers={"User-Agent": "gexis-curator-release"})  # noqa: S310
-        with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310
-            data = response.read()
-        if hashlib.sha256(data).hexdigest() != sha:
+        data = fetched(name, url, sha)
+        if data is None:
             wrong.append(name)
             continue
         (folder / name).write_bytes(data)
