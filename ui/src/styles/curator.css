@@ -117,9 +117,11 @@
    pill and more lines a box with room inside (rc.11 findings). */
 .cq-toasts { position: fixed; z-index: 40; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(28px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; }
 .cq-toasts > * { pointer-events: auto; }
-.cq-toast { width: fit-content; max-width: 760px; box-sizing: border-box; padding: 12px 18px; border-radius: 24px; background: var(--scrim-strong); box-shadow: var(--lift-sm), var(--ring); color: var(--ink); font-weight: 600; line-height: 1.4; text-wrap: pretty; }
-/* An error's: the same ground, an amber mark and edge; it stays until Close (ErrorToasts.dc.html). */
-.cq-errtoast { width: fit-content; max-width: 560px; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; padding: 14px 16px 12px; border-radius: 20px; background: var(--scrim-strong); box-shadow: var(--lift-sm), inset 0 0 0 1px rgba(224, 167, 88, 0.5); color: var(--ink); line-height: 1.4; }
+.cq-toast { width: fit-content; max-width: 760px; box-sizing: border-box; padding: 12px 18px; border-radius: 24px; background: linear-gradient(var(--scrim-strong), var(--scrim-strong)), var(--bg-base); box-shadow: var(--lift-sm), var(--ring); color: var(--ink); font-weight: 600; line-height: 1.4; text-wrap: pretty; }
+/* An error's: the same ground, an amber mark and edge; it stays until Close (ErrorToasts.dc.html).
+   Both grounds are the toast's colour laid over the screen's, so nothing behind shows through
+   (rc.12 findings: the page's text read through the error's). */
+.cq-errtoast { width: fit-content; max-width: 560px; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; padding: 14px 16px 12px; border-radius: 20px; background: linear-gradient(var(--scrim-strong), var(--scrim-strong)), var(--bg-base); box-shadow: var(--lift-sm), inset 0 0 0 1px rgba(224, 167, 88, 0.5); color: var(--ink); line-height: 1.4; }
 .cq-errtoast__mark { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-warn); color: #1a1206; font-weight: 800; font-size: 14px; margin-top: 1px; }
 .cq-errtoast__text { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 15px; text-wrap: pretty; overflow-wrap: anywhere; }
 .cq-errtoast__text span { color: var(--ink-body); }
