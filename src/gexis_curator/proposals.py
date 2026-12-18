@@ -585,7 +585,7 @@ def match_hooks(service: MatchService) -> Hooks:
                 library, folder, "failed", [], None, {"error": plain(str(detail))}, job["id"]
             )
             return detail
-        extra = {k: detail.get(k) for k in ("acoustid", "files", "recordings")}
+        extra = {k: detail.get(k) for k in ("acoustid", "files", "recordings", "heard")}
         extra["seen"] = service.libraries.signature(library, folder)
         chosen, hand = detail.get("chosen"), _hand(service, library, folder)
         if hand:
@@ -609,7 +609,16 @@ def match_hooks(service: MatchService) -> Hooks:
 def pick_hooks(service: MatchService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.get(job["params"]["library"])
-        return service.params(library, folder) if library else {}
+        if library is None:
+            return {}
+        params = service.params(library, folder)
+        # What AcoustID told the match, while the album's files are as the match read them.
+        found = service.proposals.find(library["id"], folder)
+        detail = (found or {}).get("detail") or {}
+        seen = service.libraries.signature(library["id"], folder)
+        if params.get("acoustid") and detail.get("heard") and seen and detail.get("seen") == seen:
+            params["heard"] = detail["heard"]
+        return params
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
         library = job["params"]["library"]
@@ -629,6 +638,7 @@ def pick_hooks(service: MatchService) -> Hooks:
             **found["detail"],
             "pick_error": None,
             "seen": service.libraries.signature(library, folder),
+            **({"heard": detail["heard"]} if detail.get("heard") is not None else {}),
         }
         chosen = service.kept(library, folder, detail["chosen"], extra.get("hand") or [])
         service.proposals.keep(library, folder, "picked", candidates, chosen, extra, job["id"])

@@ -160,6 +160,15 @@ class Jobs:
         ).fetchall()
         return [self._shown(row) for row in rows]
 
+    def newest(self, queue: str) -> int | None:
+        """The newest job on a queue that was started, not one proposing held results."""
+        row = self.conn.execute(
+            "SELECT id FROM jobs WHERE library = ? AND json_extract(params, '$.held') IS NULL"
+            " ORDER BY id DESC LIMIT 1",
+            (queue,),
+        ).fetchone()
+        return int(row[0]) if row else None
+
     def latest(self, count: int) -> list[dict[str, Any]]:
         """The newest jobs, for the diagnostics' zip (decision 0061)."""
         rows = self.conn.execute(
@@ -395,6 +404,43 @@ class Hooks:
 
     prepare: Callable[[dict[str, Any], str], Mapping[str, Any]] | None = None
     record: Callable[[dict[str, Any], str, str, Any], Any] | None = None
+
+
+def held_results(
+    kind: str, jobs: Jobs, waiting: Callable[[int], list[str]], ready: Callable[[], bool]
+) -> Callable[[Scheduler, dict[str, Any]], None]:
+    """Told of each finished job: results a kind kept while their album was busy or changed
+    under it (state "waiting") are proposed by a run of their own once nothing else works on
+    the library. Before, only another run started by hand did, so the albums were done and
+    applied twice (George's diagnostics, 18 December 2026). The run goes in the group of
+    the kind's last run (the sound analysis reuses what it kept; lyrics are asked again, as
+    the album's tags may have changed); one that proposed nothing isn't followed again."""
+
+    def done(scheduler: Scheduler, job: dict[str, Any]) -> None:
+        head = str(job["library"]).split(":")[0]
+        if not head.isdigit() or not ready():
+            return
+        if (
+            job["kind"] == kind
+            and job["params"].get("held")
+            and not (job.get("outcomes") or {}).get("proposed")
+        ):
+            return
+        if any(str(j["library"]).split(":")[0] == head for j in jobs.runnable()):
+            return
+        library = int(head)
+        folders = waiting(library)
+        if not folders:
+            return
+        queue = f"{library}:{kind}"
+        last = jobs.newest(queue)
+        params: dict[str, Any] = {"library": library, "held": True}
+        if last is not None:
+            params["group"] = last
+        jobs.add(queue, kind, folders, params)
+        scheduler.poke()
+
+    return done
 
 
 class Scheduler:

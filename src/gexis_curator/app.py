@@ -49,7 +49,7 @@ from .db import open_database
 from .editing import UPLOADS_KEY, edit_hooks
 from .editing import add_routes as add_edit_routes
 from .folders import add_routes as add_browse_routes
-from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
+from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler, held_results
 from .keys import KEYS_KEY, Keys, KeyService
 from .library import (
     SERVICE_KEY,
@@ -336,6 +336,13 @@ def create_app(
                 sound.models_finished(app[sound.SOUND_KEY]),
                 watch.finished(app[watch.WATCH_KEY]),
                 check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon),
+                held_results("sound", app[JOBS_KEY], app[sound.SOUND_KEY].waiting, lambda: True),
+                held_results(
+                    "lyrics",
+                    app[JOBS_KEY],
+                    app[lyrics.LYRICS_KEY].waiting,
+                    app[lyrics.LYRICS_KEY].on,
+                ),
             ],  # type: ignore[arg-type]
             {"sound": sound.make_pace(app[sound.SOUND_KEY])},
         )

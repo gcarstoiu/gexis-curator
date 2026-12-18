@@ -70,7 +70,9 @@ export function jobLists() {
 export function jobName(j, bare = false) {
   const kind = j.kind === 'edit' && j.params?.rename ? 'names' : j.kind === 'edit' && j.params?.clean ? 'clean' : j.kind;
   // A cover chosen by hand is written by an apply of its own (decision 0064).
-  const label = j.kind === 'apply' && j.params?.cover_only ? 'Write a cover' : j.kind === 'apply' && j.params?.after ? 'Apply sure matches' : NAMES[kind] ?? j.kind;
+  // Results kept while their album was busy, proposed by a run of their own once it was free.
+  const held = j.params?.held ? (j.kind === 'lyrics' ? 'Lyrics that waited' : j.kind === 'sound' ? 'Sound results that waited' : null) : null;
+  const label = held ?? (j.kind === 'apply' && j.params?.cover_only ? 'Write a cover' : j.kind === 'apply' && j.params?.after ? 'Apply sure matches' : NAMES[kind] ?? j.kind);
   if (bare || j.kind === 'models') return label;
   // A watched folder's jobs say which folder; with several libraries, each job says whose it is.
   const watched = watchedOf(j.library);
