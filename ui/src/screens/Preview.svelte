@@ -5,13 +5,14 @@
   import { onMount, untrack } from 'svelte';
   import Artwork from '../lib/ds/Artwork.svelte';
   import { go } from '../lib/router.svelte.js';
-  import { say, failed } from '../lib/toast.svelte.js';
+  import { say, failed, fail } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import { match, loadDetail, loadProposals, tagRows, region, settings, loadSettings, distance } from '../lib/matching.svelte.js';
   import { applyAlbums, applyAlbum } from '../lib/applying.svelte.js';
   import { current } from '../lib/library.svelte.js';
-  import { loadAlbums } from '../lib/albums.svelte.js';
+  import { loadAlbums, sendEdit } from '../lib/albums.svelte.js';
   import EditSheet from './shared/EditSheet.svelte';
+  import FindArtSheet from './shared/FindArtSheet.svelte';
   import ArtistsPart from './preview/ArtistsPart.svelte';
   import { albumSound } from '../lib/sound.svelte.js';
   import { albumLyrics, LOOKED, shownLyrics } from '../lib/lyrics.svelte.js';
@@ -109,6 +110,39 @@
     if (a && library && view === 'album') untrack(() => albumSound(library.id, a.folder).then((found) => a === curA && (soundOf = found)));
   });
   const detail = $derived(curA ? match.details[curA.id] : null);
+
+  // Change the cover… (George's rc.13 findings; PreviewCover.dc.html, canvas version 166): every
+  // source and the cover the album has, the choice replacing the preview's cover until applied.
+  let findingCover = $state(false);
+  let changingCover = $state(false);
+  // The cover after can't always be loaded (the Cover Art Archive slow or away): said, with Try again.
+  let afterFailed = $state(false);
+  let afterTry = $state(0);
+  $effect(() => {
+    void curA?.id;
+    afterFailed = false;
+    afterTry = 0;
+  });
+  /** @param {{ upload?: string, path?: string }} picked */
+  async function changeCover(picked) {
+    if (!curA || !detail || changingCover) return;
+    const id = curA.id;
+    const title = curA.title || detail.proposal?.folder;
+    changingCover = true;
+    const result = await sendEdit({
+      folders: [detail.proposal.folder],
+      album: {},
+      tracks: {},
+      cover: picked.upload ? { upload: picked.upload } : { path: picked.path },
+    });
+    changingCover = false;
+    if (!result.ok) {
+      fail([{ head: 'The cover wasn’t changed:', text: result.reason.replace(/^./, (c) => c.toLowerCase()) }]);
+      return;
+    }
+    await Promise.all([loadProposals(), loadDetail(id)]);
+    say(`${title}’s cover is changed in the preview · written when the preview is applied`);
+  }
   const curOn = $derived(curA ? !off.includes(curA.id) : false);
   const isList = $derived(view === 'list' || left.length === 0);
 
@@ -403,8 +437,19 @@
               </div>
               <div class="cq-card">
                 <span class="gx-label">After</span>
-                <Artwork src={dr.artSrc} note="front cover" size="220px" radius="var(--r-xl)" lift={false} />
-                <p class="cq-hint">{dr.artAfter}</p>
+                {#if afterFailed}
+                  <div class="pv-nocover" role="status">The cover couldn’t be loaded just now.</div>
+                  <p class="cq-hint">Applying fetches it again. Try again, or change the cover.</p>
+                {:else}
+                  <Artwork src={afterTry ? `${dr.artSrc}${dr.artSrc?.includes('?') ? '&' : '?'}try=${afterTry}` : dr.artSrc} note="front cover" size="220px" radius="var(--r-xl)" lift={false} onfail={() => dr.artSrc?.startsWith('/api/proposals/') && (afterFailed = true)} />
+                  <p class="cq-hint">{dr.artAfter}</p>
+                {/if}
+                {#if !dr.moves}
+                  <div class="cq-row" style="gap: 8px;">
+                    <button type="button" class="cq-btn cq-btn--quiet" disabled={changingCover} onclick={() => (findingCover = true)}>{changingCover ? 'Changing the cover…' : 'Change the cover…'}</button>
+                    {#if afterFailed}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => ((afterTry += 1), (afterFailed = false))}>Try again</button>{/if}
+                  </div>
+                {/if}
               </div>
             </div>
           {/if}
@@ -517,6 +562,19 @@
 {#if editing}
   <EditSheet folder={editing} close={() => ((editing = null), curA && loadDetail(curA.id))} />
 {/if}
+{#if findingCover && curA && detail?.proposal}
+  <FindArtSheet
+    kind="cover"
+    folder={detail.proposal.folder}
+    name={curA.title || detail.proposal.folder}
+    files={(detail.files ?? []).length}
+    now={dr?.nowSrc ?? null}
+    pick={changeCover}
+    pickNote="Replaces the cover in this album’s preview; written with its other changes when the preview is applied."
+    heading={`Change the cover of ${curA.title || detail.proposal.folder}`}
+    close={() => (findingCover = false)}
+  />
+{/if}
 
 <style>
   .pv-doubt { color: var(--ink-quiet); font-style: italic; }
@@ -540,4 +598,5 @@
     .pv-lrow { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
     .pv-lrow.is-head { display: none; }
   }
+  .pv-nocover { width: 220px; height: 220px; box-sizing: border-box; padding: 16px; border-radius: var(--r-xl); display: grid; place-items: center; text-align: center; font-size: 14px; color: var(--accent-warn); background: var(--fill); border: 1px dashed rgba(224, 167, 88, 0.5); }
 </style>

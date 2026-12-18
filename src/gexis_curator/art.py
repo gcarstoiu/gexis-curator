@@ -63,6 +63,7 @@ from .jobs import SCHEDULER_KEY
 from .library import SERVICE_KEY
 from .outside import CLIENT_KEY
 from .plugins import PLUGINS_KEY
+from .proposals import MATCH_KEY
 from .sources import SOURCES_KEY, order
 
 log = logging.getLogger(__name__)
@@ -252,11 +253,38 @@ def _ids(album: dict[str, Any]) -> tuple[str | None, str | None]:
     return most("mb_albumid"), most("mb_releasegroupid")
 
 
-def _cover_sources(request: web.Request, album: dict[str, Any]) -> list[dict[str, Any]]:
+def _release(
+    request: web.Request, library: int, album: dict[str, Any]
+) -> tuple[str | None, str | None]:
+    """The release and release group covers are looked for by: the ones waiting in the
+    preview for the album, which applying writes, else the ones its files carry. An album
+    matched but not yet applied has no IDs in its files (George's rc.13 findings)."""
+    waiting = request.app[MATCH_KEY].proposals.find(library, album["folder"])
+    chosen = (waiting or {}).get("chosen") or {}
+    release = str(chosen.get("release") or "")
+    if not _UUID.match(release):
+        return _ids(album)
+    group = next(
+        (
+            str(c.get("release_group") or "")
+            for c in (waiting or {}).get("candidates") or []
+            if str(c.get("release")) == release
+        ),
+        "",
+    )
+    in_files, files_group = _ids(album)
+    if not _UUID.match(group):
+        group = (files_group or "") if in_files == release else ""
+    return release, group or None
+
+
+def _cover_sources(
+    request: web.Request, library: int, album: dict[str, Any]
+) -> list[dict[str, Any]]:
     """Each service for covers, in the user's order, with whether it can be asked."""
     keys = request.app[ARTISTS_KEY].keys.keys
     caa_on = request.app[PLUGINS_KEY].is_on("caa")
-    release, group = _ids(album)
+    release, group = _release(request, library, album)
     out = []
     for source in order(request.app[SOURCES_KEY])["cover"]:
         sid = source["id"]
@@ -400,7 +428,9 @@ async def cover_sources(request: web.Request) -> web.Response:
     if isinstance(found, web.Response):
         return found
     request.app[ART_KEY].prune()
-    return web.json_response({"sources": _cover_sources(request, found["album"])})
+    return web.json_response(
+        {"sources": _cover_sources(request, found["library"]["id"], found["album"])}
+    )
 
 
 async def cover_art(request: web.Request) -> web.Response:
@@ -418,14 +448,14 @@ async def cover_art(request: web.Request) -> web.Response:
                 f"folder={quote(album['folder'])}&name={quote(c['name'])}"
             )
         return web.json_response({"candidates": _largest(here)})
-    ready = {s["id"]: s for s in _cover_sources(request, album)}
+    ready = {s["id"]: s for s in _cover_sources(request, library["id"], album)}
     if source not in ready:
         return refuse("source", UNEXPECTED, 422)
     if ready[source]["state"] != "ready":
         return refuse(ready[source]["state"], ready[source]["note"] + ".", 409)
     service, client = request.app[ART_KEY], request.app[CLIENT_KEY]
     keys = request.app[ARTISTS_KEY].keys.keys
-    release, group = _ids(album)
+    release, group = _release(request, library["id"], album)
     try:
         if source == "caa":
             got = await _caa(service, client, release, group)

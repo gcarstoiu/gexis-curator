@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The preview's cover: change it before applying (rc.13 findings)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* An album in the preview: its cover after applying can be changed there, from every source and the one it has; a cover that can't be loaded says so (George's rc.13 findings, 18 December 2026). Made-up albums and pictures. */
+.pc-page { padding: 20px 28px; display: flex; flex-direction: column; gap: 14px; background: var(--bg-base); min-height: 100vh; box-sizing: border-box; color: var(--ink); position: relative; }
+.pc-optbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding-bottom: 10px; border-bottom: 1px dashed var(--line-strong); }
+.pc-optbar .cq-hint { flex: 1 1 300px; min-width: 0; }
+.pc-head h2 { margin: 0; font-size: 24px; }
+.pc-head p { margin: 2px 0 0; color: var(--ink-muted); }
+.pc-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.pc-card { gap: 10px; }
+.pc-art { width: 220px; height: 220px; border-radius: var(--r-xl); display: block; object-fit: cover; background: var(--fill); }
+.pc-none { width: 220px; height: 220px; border-radius: var(--r-xl); display: grid; place-items: center; padding: 16px; box-sizing: border-box; text-align: center; background: var(--fill); color: var(--ink-quiet); font-size: 14px; border: 1px dashed var(--line-strong); }
+.pc-none.is-warn { color: var(--accent-warn); border-color: rgba(224, 167, 88, .5); }
+.pc-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.pc-acts .cq-btn { min-height: 38px; font-size: 14px; }
+.pc-scrim { position: absolute; inset: 0; background: rgba(8, 12, 16, .62); }
+.pc-sheet { position: absolute; z-index: 5; top: 60px; left: 50%; transform: translateX(-50%); width: min(760px, calc(100% - 32px)); box-sizing: border-box; padding: 20px 22px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 14px; }
+.pc-sheet h3 { margin: 0; font-size: 20px; }
+.pc-src { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 18px; font-size: 14px; color: var(--ink-quiet); }
+.pc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.pc-c { display: flex; flex-direction: column; gap: 5px; padding: 8px; border-radius: 14px; border: 1px solid var(--line); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pc-c.is-on { border-color: var(--accent-lms); box-shadow: 0 0 0 2px var(--accent-lms); }
+.pc-c img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
+.pc-c b { font: 600 13px var(--font-mono); }
+.pc-c span { font-size: 13px; color: var(--ink-quiet); }
+.pc-c em { font: 600 12px var(--font-mono); color: var(--accent-warn); font-style: normal; }
+.pc-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pc-foot .cq-hint { margin: 0; flex: 1 1 260px; }
+@media (max-width: 760px) {
+  .pc-page { padding: 16px; }
+  .pc-cards { grid-template-columns: minmax(0, 1fr); }
+  .pc-art, .pc-none { width: 100%; height: auto; aspect-ratio: 1; }
+  .pc-sheet { position: static; transform: none; width: 100%; border-radius: 0; box-shadow: none; padding: 16px 0; }
+  .pc-scrim { display: none; }
+  .pc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+</style>
+</helmet>
+
+<div class="pc-page">
+  <div class="pc-optbar">
+    <span class="cq-mockbar__label">Mock-up · the preview’s cover</span>
+    <span class="cq-hint">The After card as found, as it can’t be loaded, and with none found; Change the cover… opens every source. Made-up album.</span>
+    <div class="cq-seg" role="group" aria-label="After">
+      <sc-for list="{{ states }}" as="o" hint-placeholder-count="3">
+        <button type="button" class="{{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+      </sc-for>
+    </div>
+  </div>
+  <div class="pc-head"><h2>Harbour Songs</h2><p>Harbour Lights · in the preview · Changes · <strong style="color: var(--ink);">Artwork</strong> · Files</p></div>
+  <div class="pc-cards">
+    <div class="cq-card pc-card">
+      <span class="gx-label">Now</span>
+      <img class="pc-art" src="{{ nowImg }}" alt="Now">
+      <p class="cq-hint" style="margin: 0;">Every file carries a cover, and the folder has cover.png.</p>
+    </div>
+    <div class="cq-card pc-card">
+      <span class="gx-label">After</span>
+      <sc-if value="{{ hasAfter }}" hint-placeholder-val="{{ true }}"><img class="pc-art" src="{{ afterImg }}" alt="After"></sc-if>
+      <sc-if value="{{ failed }}" hint-placeholder-val="{{ false }}"><div class="pc-none is-warn">The Cover Art Archive’s cover couldn’t be loaded just now.</div></sc-if>
+      <sc-if value="{{ none }}" hint-placeholder-val="{{ false }}"><div class="pc-none">No source has a cover for this release: the album keeps the one it has.</div></sc-if>
+      <p class="cq-hint" style="margin: 0;">{{ afterText }}</p>
+      <div class="pc-acts">
+        <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ openSheet }}">Change the cover…</button>
+        <sc-if value="{{ failed }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--ghost">Try again</button></sc-if>
+      </div>
+    </div>
+  </div>
+
+  <sc-if value="{{ sheet }}" hint-placeholder-val="{{ false }}">
+    <div class="pc-scrim" onClick="{{ closeSheet }}"></div>
+    <div class="pc-sheet" role="dialog" aria-label="Change the cover">
+      <div style="display: flex; justify-content: space-between; gap: 10px; align-items: flex-start;">
+        <div><h3>Change the cover of Harbour Songs</h3><p class="cq-hint" style="margin: 2px 0 0;">Every source asked at once, and the cover the album has now</p></div>
+        <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeSheet }}">Close</button>
+      </div>
+      <ul class="pc-src"><li>fanart.tv: no key: add one in Settings → Services and keys</li></ul>
+      <div class="pc-grid">
+        <sc-for list="{{ cands }}" as="c" hint-placeholder-count="5">
+          <button type="button" class="pc-c {{ c.cls }}" onClick="{{ c.pick }}"><img src="{{ c.img }}" alt=""><b>{{ c.size }}</b><span>{{ c.meta }}</span><sc-if value="{{ c.hasWarn }}" hint-placeholder-val="{{ false }}"><em>{{ c.warn }}</em></sc-if></button>
+        </sc-for>
+      </div>
+      <div class="pc-foot">
+        <p class="cq-hint">{{ footNote }}</p>
+        <div class="cq-row" style="gap: 8px;"><button type="button" class="cq-btn cq-btn--ghost">Upload one</button><button type="button" class="cq-btn cq-btn--primary">Use this cover</button></div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1000}}'>
+// Made-up album and pictures.
+const PAL = [['#1f6f8b', '#99c1b9'], ['#7a3b69', '#e0a458'], ['#3c6e47', '#d9ed92'], ['#5b3a29', '#f2cc8f'], ['#283149', '#9bdeac']];
+function art(i) {
+  const [a, b] = PAL[i % PAL.length];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="#0c1418"/></linearGradient></defs><rect width="300" height="300" fill="url(#g)"/><circle cx="150" cy="150" r="${60 + i * 8}" fill="${b}" opacity=".85"/><circle cx="150" cy="150" r="20" fill="${a}"/></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+// [seed, size, meta, warn]
+const CANDS = [[1, '1200 × 1200', 'Cover Art Archive · Front · this release', ''], [1, '3000 × 3000', 'Cover Art Archive · Front · full size', ''], [2, '1200 × 1200', 'Cover Art Archive · Back', ''], [3, '700 × 700', 'TheAudioDB · Front', ''], [0, '400 × 400', 'In the album · now (keep it)', 'smaller than 500 px']];
+const STATES = { found: 'Cover found', failed: 'Couldn’t load', none: 'None found' };
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { st: props.state || 'found', sheet: props.sheet === 'open', sel: 0 };
+  }
+  renderVals() {
+    const s = this.state;
+    return {
+      states: Object.entries(STATES).map(([id, label]) => ({ label, on: s.st === id ? 'true' : 'false', cls: s.st === id ? 'is-on' : '', pick: () => this.setState({ st: id }) })),
+      nowImg: art(0), afterImg: art(1),
+      hasAfter: s.st === 'found', failed: s.st === 'failed', none: s.st === 'none',
+      afterText: s.st === 'found' ? 'Front cover from the Cover Art Archive, embedded in all 12 files and saved as cover.jpg; the old cover.png goes, kept for Undo.'
+        : s.st === 'failed' ? 'Applying fetches it again. Try again, or change the cover.'
+        : 'Nothing is added. Change the cover… to choose one.',
+      sheet: s.sheet, openSheet: () => this.setState({ sheet: true }), closeSheet: () => this.setState({ sheet: false }),
+      cands: CANDS.map(([seed, size, meta, warn], i) => ({ img: art(seed), size, meta, warn, hasWarn: !!warn, cls: s.sel === i ? 'is-on' : '', pick: () => this.setState({ sel: i }) })),
+      footNote: 'Replaces the cover in this album’s preview; written with its other changes when the preview is applied.'
+    };
+  }
+}
+</script>
+</body>
+</html>

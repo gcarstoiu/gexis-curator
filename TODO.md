@@ -47,7 +47,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 
 ## Claude
 
-- [ ] Change the cover… in the preview's album: every source and the cover the album has, the choice replacing the preview's cover until applied; an after cover that can't be loaded says so (George's rc.13 findings). Draw it first.
+- [x] Change the cover… in the preview's album (George's rc.13 findings): built.
 - [ ] Find a cover…: try it against the real services with George's keys on rc.13 (the Cover Art Archive's thumbnails' sizes, fanart.tv's and TheAudioDB's album covers by release group); only stand-ins have answered so far.
 - [x] Each refusal the service gives says what happened, why and what to do (`message`), and every screen shows its failures in the error toast (decision 0061, third part): 18 December 2026.
 - [ ] Find a second address for zlib 1.2.12 for `tools/essentia_sources.py`, checked against the same checksum: zlib.net served the rc.11 and rc.13 publishes a file that failed it once; the tool now asks three times. Not at that path on 18 December 2026: GitHub's zlib releases, SourceForge (libpng), sources.buildroot.net, Alpine's distfiles, OSUOSL's BLFS.
