@@ -5,7 +5,7 @@
   import { onMount } from 'svelte';
   import { say, failed } from '../lib/toast.svelte.js';
   import { go } from '../lib/router.svelte.js';
-  import { api } from '../lib/api.js';
+  import { api, isOk } from '../lib/api.js';
   import { session } from '../lib/session.svelte.js';
   import Libraries from './settings/Libraries.svelte';
   import KeySheet from './settings/KeySheet.svelte';
@@ -100,7 +100,7 @@
       return;
     }
     const result = await api('/api/access/home', { ask: true });
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       failed(result, 'The setting wasn’t saved');
       return;
     }
@@ -111,18 +111,18 @@
   onMount(() => {
     api('/api/health').then(({ data }) => (version = data.version ?? ''));
     api('/api/keys').then(({ status, data }) => {
-      if (status === 200) {
+      if (isOk(status)) {
         acoustid = data.acoustid;
         fanart = data.fanart ?? fanart;
         theaudiodb = data.theaudiodb ?? theaudiodb;
       }
     });
     api('/api/musicbrainz').then(({ status, data }) => {
-      if (status === 200) mirror = data.mirror;
+      if (isOk(status)) mirror = data.mirror;
     });
     loadSettings();
     api('/api/sources').then(({ status, data }) => {
-      if (status === 200) order = data.order;
+      if (isOk(status)) order = data.order;
     });
   });
 

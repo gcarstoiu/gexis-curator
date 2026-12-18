@@ -7,7 +7,7 @@
      once applied. -->
 <script>
   import { onMount, tick } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
   import { current } from '../../lib/library.svelte.js';
   import { loadProposals, region } from '../../lib/matching.svelte.js';
@@ -90,7 +90,7 @@
     // An album waiting in the preview is edited as it will be once applied.
     if (data.proposal && ['sure', 'picked', 'edited'].includes(data.proposal.state)) {
       const { status, data: full } = await api(`/api/proposals/${data.proposal.id}`);
-      if (status === 200 && full.proposal.chosen) {
+      if (isOk(status) && full.proposal.chosen) {
         /** @type {Record<string, Record<string, any>>} */
         const out = {};
         for (const c of full.proposal.chosen.changes) out[c.file] = Object.fromEntries(c.tags.map((/** @type {any} */ t) => [t.field, t.to]));
@@ -243,7 +243,7 @@
     }
     fault = '';
     const response = await fetch('/api/uploads', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type }, body: file });
-    if (response.status !== 201) {
+    if (!isOk(response.status)) {
       const data = await response.json().catch(() => ({}));
       fault = sentence({ status: response.status, data }, response.status === 413 ? 'That image is larger than 32 MB.' : 'That image can’t be used. Choose a JPEG or PNG.');
       return;

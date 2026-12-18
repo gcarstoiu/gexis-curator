@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Applying the preview and undoing it (Phase 6), as the canvas draws them (version 53).
-import { api } from './api.js';
+import { api, isOk } from './api.js';
 import { lib, current } from './library.svelte.js';
 import { loadProposals } from './matching.svelte.js';
 
@@ -16,12 +16,12 @@ export const undo = $state({
 
 export async function loadUndo() {
   const { status, data } = await api('/api/undo');
-  if (status === 200) Object.assign(undo, data, { loaded: true });
+  if (isOk(status)) Object.assign(undo, data, { loaded: true });
 }
 
 async function polled() {
   const { status, data } = await api('/api/jobs');
-  if (status === 200) lib.jobs = data.jobs;
+  if (isOk(status)) lib.jobs = data.jobs;
 }
 
 /** Apply these albums from the preview. @param {number[]} ids */
@@ -56,7 +56,7 @@ export async function clearUndo() {
 /** @param {number} job @returns {Promise<Unit[]>} */
 export async function jobUnits(job) {
   const { status, data } = await api(`/api/jobs/${job}/units`);
-  return status === 200 ? data.units : [];
+  return isOk(status) ? data.units : [];
 }
 
 /** The library's apply or undo job, while it runs. */

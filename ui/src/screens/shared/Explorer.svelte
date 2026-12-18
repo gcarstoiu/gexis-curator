@@ -5,7 +5,7 @@
      be chosen and why not (src/gexis_curator/folders.py). -->
 <script>
   import { onMount } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
 
   /**
    * @typedef {{ name: string, path: string, folders?: number, music?: number, images?: number, why: string,
@@ -30,7 +30,7 @@
     const query = new URLSearchParams({ path, purpose, ...(exclude ? { exclude } : {}) });
     const { status, data } = await api(`/api/browse?${query}`);
     busy = false;
-    if (status === 200) {
+    if (isOk(status)) {
       shown = /** @type {Shown} */ (data);
       lost = false;
       image = null;

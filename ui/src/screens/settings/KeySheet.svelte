@@ -5,7 +5,7 @@
      start's AcoustID step does (K-AcoustID.dc.html, canvas version 75). -->
 <script>
   import { onDestroy, onMount } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { DECLINED, EXPIRED, UNKNOWN, linker, saveKey } from '../../lib/acoustid.svelte.js';
 
@@ -56,7 +56,7 @@
 
   async function remove() {
     const result = await api('/api/keys/acoustid/remove', {});
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       failed(result, 'The AcoustID key wasn’t removed');
       return;
     }

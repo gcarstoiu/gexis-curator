@@ -2,7 +2,7 @@
 // The Library page's data (Phase 12, decision 0040): every album of the library shown, as
 // the last check read it, and one album's tracks. A search through track titles and file
 // names asks the service; album and artist names, genres and folders are searched here.
-import { api } from './api.js';
+import { api, isOk } from './api.js';
 import { sentence } from './toast.svelte.js';
 import { current } from './library.svelte.js';
 
@@ -37,7 +37,7 @@ export async function loadAlbums() {
   const library = current();
   if (!library) return;
   const { status, data } = await api(`/api/libraries/${library.id}/albums`);
-  if (status === 200) {
+  if (isOk(status)) {
     if (albums.library !== library.id) albums.details = {};
     albums.list = data.albums;
     albums.library = library.id;
@@ -50,7 +50,7 @@ export async function loadAlbum(folder) {
   const library = current();
   if (!library) return null;
   const { status, data } = await api(`/api/libraries/${library.id}/album?${new URLSearchParams({ folder })}`);
-  if (status !== 200) return null;
+  if (!isOk(status)) return null;
   albums.details = { ...albums.details, [folder]: /** @type {Detail} */ (data) };
   return data;
 }
@@ -60,7 +60,7 @@ export async function searchTracks(text) {
   const library = current();
   if (!library || text.trim().length < 2) return {};
   const { status, data } = await api(`/api/libraries/${library.id}/albums/search?${new URLSearchParams({ q: text.trim() })}`);
-  return status === 200 ? /** @type {Record<string, string>} */ (data.found) : {};
+  return isOk(status) ? /** @type {Record<string, string>} */ (data.found) : {};
 }
 
 /** The album's cover as the page shows it, or null when it has none. @param {Album} album */
@@ -94,11 +94,11 @@ export async function sendEdit(body) {
   if (!library) return { ok: false, reason: 'No library is shown.', edited: 0, refused: [] };
   const result = await api(`/api/libraries/${library.id}/edit`, body);
   const { status, data } = result;
-  if (status !== 202) return { ok: false, reason: sentence(result, EDIT_FAULTS[data.error] ?? 'The edit couldn’t be sent. Try again.'), edited: 0, refused: [] };
+  if (!isOk(status)) return { ok: false, reason: sentence(result, EDIT_FAULTS[data.error] ?? 'The edit couldn’t be sent. Try again.'), edited: 0, refused: [] };
   for (let i = 0; i < 600; i++) {
     await new Promise((r) => setTimeout(r, i < 10 ? 300 : 1000));
     const got = await api(`/api/jobs/${data.job.id}/units`);
-    if (got.status !== 200) continue;
+    if (!isOk(got.status)) continue;
     const units = /** @type {{ state: string, result: any, error: string | null }[]} */ (got.data.units);
     if (units.some((u) => u.state !== 'done' && u.state !== 'failed')) continue;
     const refused = units.filter((u) => u.state === 'failed' || u.result?.state !== 'edited').map((u) => u.result?.reason ?? u.error ?? 'It couldn’t be edited.');
@@ -139,5 +139,5 @@ export async function loadTags(folder) {
   const library = current();
   if (!library) return null;
   const { status, data } = await api(`/api/libraries/${library.id}/album/tags?${new URLSearchParams({ folder })}`);
-  return status === 200 ? data.files : null;
+  return isOk(status) ? data.files : null;
 }

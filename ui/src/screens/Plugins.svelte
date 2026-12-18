@@ -8,7 +8,7 @@
   import { onMount } from 'svelte';
   import Toggle from '../lib/ds/Toggle.svelte';
   import { say, failed as showFailed, sentence } from '../lib/toast.svelte.js';
-  import { api } from '../lib/api.js';
+  import { api, isOk } from '../lib/api.js';
   import { when } from '../lib/library.svelte.js';
   import PluginSheet from './plugins/PluginSheet.svelte';
   import { andList } from '../lib/players.svelte.js';
@@ -43,7 +43,7 @@
 
   async function loadPlugins() {
     const { status, data } = await api('/api/plugins');
-    if (status !== 200) return;
+    if (!isOk(status)) return;
     found = data.plugins;
     refused = data.refused;
   }
@@ -54,7 +54,7 @@
     reading = true;
     const { status, data } = await api('/api/catalogue' + (again ? '?refresh=1' : ''));
     reading = false;
-    if (status !== 200) return;
+    if (!isOk(status)) return;
     catalogue = /** @type {import('./plugins/types').Catalogue} */ (data);
     await loadPlugins();
   }
@@ -72,7 +72,7 @@
   /** @param {import('./plugins/types').Plugin} plugin @param {boolean} on */
   async function flip(plugin, on) {
     const result = await api(`/api/plugins/${plugin.id}/switch`, { on });
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       showFailed(result, `${plugin.name} wasn’t switched ${on ? 'on' : 'off'}`);
       return;
     }
@@ -113,7 +113,7 @@
     const result = await api('/api/catalogue/install', { id });
     const { status, data } = result;
     busy = busy.filter((x) => x !== id);
-    if (status !== 200) {
+    if (!isOk(status)) {
       failed = { ...failed, [id]: sentence(result, data.reason ?? 'The service couldn’t be reached. Nothing was changed.') };
       return;
     }
@@ -129,7 +129,7 @@
     busy = [...busy, plugin.id];
     const result = await api(`/api/plugins/${plugin.id}/remove`, {});
     busy = busy.filter((x) => x !== plugin.id);
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       showFailed(result, `${plugin.name} wasn’t removed`);
       return;
     }

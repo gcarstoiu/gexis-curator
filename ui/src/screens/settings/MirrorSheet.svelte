@@ -4,7 +4,7 @@
      lookup and a search. Claude's call for George's review. -->
 <script>
   import { onMount } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
 
   /** @type {{ current: string | null, changed: (url: string | null) => void, close: () => void }} */
@@ -27,7 +27,7 @@
     const result = await api('/api/musicbrainz', choice === 'mirror' ? { mirror: address } : {});
     const { status, data } = result;
     checking = false;
-    if (status !== 200) {
+    if (!isOk(status)) {
       error = sentence(result, data.reason ?? 'The service couldn’t be reached.');
       return;
     }

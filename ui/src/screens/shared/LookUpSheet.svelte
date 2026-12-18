@@ -8,7 +8,7 @@
 <script>
   import { onMount } from 'svelte';
   import { say, fail, why } from '../../lib/toast.svelte.js';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { current, pokeJobs } from '../../lib/library.svelte.js';
   import { lyrics, loadLyrics } from '../../lib/lyrics.svelte.js';
   import { sound, loadSound } from '../../lib/sound.svelte.js';
@@ -30,7 +30,7 @@
   async function loadOld() {
     if (old) return;
     const { status, data } = await api(`/api/libraries/${current()?.id}/old-tags`, { folders });
-    if (status !== 200) {
+    if (!isOk(status)) {
       oldFault = 'The old tags couldn’t be read. Try again.';
       return;
     }
@@ -84,12 +84,12 @@
         const body = { folders, album: {}, ...(names ? { rename: true } : {}), ...(clean.length ? { clean, keep: (old ?? []).filter((t) => keep[t.name]).map((t) => t.name) } : {}) };
         result = await api(`/api/libraries/${library}/edit`, body);
         if (names && clean.length) {
-          if (result.status === 202) done.push('file and folder names', 'old tags');
+          if (isOk(result.status)) done.push('file and folder names', 'old tags');
           else refused.push({ title: 'file and folder names, and old tags', result });
           continue;
         }
       } else result = await api(`/api/libraries/${library}/${k.id}`, { folders });
-      if (result.status === 202) done.push(k.title.toLowerCase());
+      if (isOk(result.status)) done.push(k.title.toLowerCase());
       else refused.push({ title: k.title.toLowerCase(), result });
     }
     busy = false;

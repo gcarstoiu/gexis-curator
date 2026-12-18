@@ -5,7 +5,7 @@
      for George's review at the end of Phase 3. -->
 <script>
   import { onDestroy, onMount } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
 
   /** @type {{ close: () => void }} */
@@ -56,7 +56,7 @@
     busy = true;
     const { status, data } = await api('/api/password', { current, password, again });
     busy = false;
-    if (status === 200) {
+    if (isOk(status)) {
       close();
       say('Password changed · other browsers are logged out');
       return;

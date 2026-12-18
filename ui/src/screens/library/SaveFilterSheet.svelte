@@ -3,6 +3,7 @@
      version 127; decision 0053). Saved filters are in the Filters menu of every library. -->
 <script>
   import { onMount } from 'svelte';
+  import { isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
   import { filter, keepFilters } from '../../lib/filters.svelte.js';
 
@@ -30,7 +31,7 @@
     const list = was ? filter.saved.map((f) => (f.name === was ? { ...f, name: wanted } : f)) : [...filter.saved, { name: wanted, conds: $state.snapshot(filter.conds) }];
     const result = await keepFilters(list);
     busy = false;
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       fault = sentence(result, result.error ? `It couldn’t be saved: ${result.error}.` : 'It couldn’t be saved. Try again.');
       return;
     }

@@ -36,3 +36,10 @@ export async function api(path, body) {
   }
   return { status: response.status, data };
 }
+
+/**
+ * Whether the service did what was asked: any 2xx answer. A started job answers 202, a new
+ * thing 201; checking for one code showed a queued look-up as refused (rc.13 findings).
+ * @param {number} status
+ */
+export const isOk = (status) => status >= 200 && status < 300;

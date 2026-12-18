@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The AcoustID user key, for first start and the Settings sheet, as drawn in
 // design/screens/Start.dc.html and Settings.dc.html (approved 15 December 2026).
-import { api } from './api.js';
+import { api, isOk } from './api.js';
 
 export const DECLINED = 'You declined on acoustid.org, so no key was added.';
 export const EXPIRED = 'The link ran out before it was approved. Connect again for a new one.';
@@ -42,7 +42,7 @@ export function linker(approved) {
     const { status, data } = await api('/api/keys/acoustid/link');
     // Stopped meanwhile, or logged out (api() has gone to log in).
     if (!asking || link.state !== 'waiting' || status === 401) return;
-    if (status !== 200 || data.state === 'pending' || data.state === 'unreachable') {
+    if (!isOk(status) || data.state === 'pending' || data.state === 'unreachable') {
       // A busy moment at AcoustID or on the way to the service: the link still holds.
       later(3000);
     } else if (data.state === 'approved') {
@@ -61,7 +61,7 @@ export function linker(approved) {
       link.state = 'waiting';
       link.url = '';
       const { status, data } = await api('/api/keys/acoustid/link', {});
-      if (status !== 200) {
+      if (!isOk(status)) {
         link.state = 'unreachable';
         return;
       }
@@ -93,6 +93,6 @@ export function linker(approved) {
  */
 export async function saveKey(key) {
   const { status, data } = await api('/api/keys/acoustid', { key });
-  if (status === 200) return { fault: '', shown: data.acoustid };
+  if (isOk(status)) return { fault: '', shown: data.acoustid };
   return { fault: status === 422 ? 'unknown' : 'unreachable' };
 }

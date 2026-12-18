@@ -3,6 +3,7 @@
      how many tracks, from where, about how long, and that nothing is written yet. -->
 <script>
   import ConfirmSheet from './ConfirmSheet.svelte';
+  import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { lyrics, findLyrics } from '../../lib/lyrics.svelte.js';
 
@@ -16,7 +17,7 @@
   ]);
   async function go() {
     const result = await findLyrics();
-    if (result.status === 202) say('Looking up lyrics · nothing is written until you apply the preview');
+    if (isOk(result.status)) say('Looking up lyrics · nothing is written until you apply the preview');
     else failed(result, 'The lyrics look-up didn’t start');
   }
 </script>

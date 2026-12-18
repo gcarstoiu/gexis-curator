@@ -2,7 +2,7 @@
 // The curator's status and its log, for Settings → Diagnostics (decision 0061; Diagnostics.dc.html,
 // canvas version 158). The log names albums and artists by number only; Open the album asks
 // the service which folder a number is, when it is pressed.
-import { api } from './api.js';
+import { api, isOk } from './api.js';
 import { lib, showLibrary } from './library.svelte.js';
 import { albums } from './albums.svelte.js';
 import { go } from './router.svelte.js';
@@ -31,7 +31,7 @@ export const diagView = $state({ ref: /** @type {string | null} */ (null) });
 
 export async function loadStatus() {
   const { status, data } = await api('/api/diagnostics/status');
-  if (status === 200) diag.status = data;
+  if (isOk(status)) diag.status = data;
 }
 
 /** The newest entries, or with older, the next ones after those shown. @param {boolean} [older] */
@@ -41,7 +41,7 @@ export async function loadLog(older = false) {
   const last = diag.entries[diag.entries.length - 1];
   if (older && last) query.set('before', String(last.seq));
   const { status, data } = await api(`/api/diagnostics/log?${query}`);
-  if (status !== 200) return false;
+  if (!isOk(status)) return false;
   const found = /** @type {Entry[]} */ (data.entries ?? []);
   if (older) diag.entries = [...diag.entries, ...found];
   else {
@@ -58,14 +58,14 @@ export async function loadLog(older = false) {
 /** @param {boolean} on */
 export async function setDebug(on) {
   const result = await api('/api/diagnostics/debug', { on });
-  if (result.status === 200 && diag.status) diag.status.debug_until = result.data.debug_until ?? null;
+  if (isOk(result.status) && diag.status) diag.status.debug_until = result.data.debug_until ?? null;
   return result;
 }
 
 /** Open the album a log entry names by number, in the Library; false when it has gone. @param {number} library @param {number} album */
 export async function openAlbum(library, album) {
   const { status, data } = await api(`/api/libraries/${library}/albums/by-number/${album}`);
-  if (status !== 200 || !data.folder) return false;
+  if (!isOk(status) || !data.folder) return false;
   if (lib.libraries.some((l) => l.id === library)) showLibrary(library);
   albums.open = data.folder;
   go('library');

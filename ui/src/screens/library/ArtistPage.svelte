@@ -6,6 +6,7 @@
      0055). Look up… covers the whole artist: its albums and the artist itself. -->
 <script>
   import { onMount, untrack } from 'svelte';
+  import { isOk } from '../../lib/api.js';
   import { lib } from '../../lib/library.svelte.js';
   import ConfirmSheet from '../shared/ConfirmSheet.svelte';
   import ReleaseTypesSheet from '../shared/ReleaseTypesSheet.svelte';
@@ -105,7 +106,7 @@
   async function putBack() {
     if (!who?.id) return;
     const result = await putBackArtists([who.id]);
-    if (result.status === 202) say(`Putting ${name}’s files back · a file changed since is kept`);
+    if (isOk(result.status)) say(`Putting ${name}’s files back · a file changed since is kept`);
     else failed(result, `${name}’s files weren’t put back`);
   }
   /** @param {string} title */

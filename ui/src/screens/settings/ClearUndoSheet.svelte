@@ -4,6 +4,7 @@
      review at the end of Phase 6. -->
 <script>
   import { onMount } from 'svelte';
+  import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { undo, clearUndo, size } from '../../lib/applying.svelte.js';
 
@@ -20,7 +21,7 @@
     const result = await clearUndo();
     busy = false;
     close();
-    if (result.status === 200) say(`Undo records cleared · ${freed} freed`);
+    if (isOk(result.status)) say(`Undo records cleared · ${freed} freed`);
     else failed(result, 'The undo records weren’t cleared');
   }
 </script>

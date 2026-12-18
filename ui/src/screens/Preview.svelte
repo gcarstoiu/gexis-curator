@@ -6,7 +6,7 @@
   import Artwork from '../lib/ds/Artwork.svelte';
   import { go } from '../lib/router.svelte.js';
   import { say, failed } from '../lib/toast.svelte.js';
-  import { api } from '../lib/api.js';
+  import { api, isOk } from '../lib/api.js';
   import { match, loadDetail, loadProposals, tagRows, region, settings, loadSettings, distance } from '../lib/matching.svelte.js';
   import { applyAlbums, applyAlbum } from '../lib/applying.svelte.js';
   import { current } from '../lib/library.svelte.js';
@@ -213,7 +213,7 @@
     const result = await applyAlbums(ticked.map((a) => a.id));
     sending = false;
     off = [];
-    if (result.status === 202) say(`Applying ${count} ${count === 1 ? 'album' : 'albums'} · undo kept for every file`);
+    if (isOk(result.status)) say(`Applying ${count} ${count === 1 ? 'album' : 'albums'} · undo kept for every file`);
     else failed(result, 'Nothing was applied');
   }
   async function applyOne() {
@@ -223,7 +223,7 @@
     const result = await applyAlbum(curA.id);
     sending = false;
     view = 'list';
-    if (result.status === 202) say(`Applying ${title} · undo kept`);
+    if (isOk(result.status)) say(`Applying ${title} · undo kept`);
     else failed(result, `${title} wasn’t applied`);
   }
   /** @type {string | null} */
@@ -234,14 +234,14 @@
     const result = await api(`/api/proposals/${curA.id}/unedit`, {});
     await Promise.all([loadProposals(), loadAlbums()]);
     view = 'list';
-    if (result.status === 200) say(`${title} is out of the preview · it waits as it did before`);
+    if (isOk(result.status)) say(`${title} is out of the preview · it waits as it did before`);
     else failed(result, `${title} wasn’t taken out of the preview`);
   }
   async function backToReview() {
     if (!curA) return;
     const result = await api(`/api/proposals/${curA.id}/review`, {});
     await loadProposals();
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       failed(result, 'It didn’t go back to Review');
       return;
     }

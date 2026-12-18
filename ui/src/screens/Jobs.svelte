@@ -8,6 +8,7 @@
      units came to. -->
 <script>
   import { tick, untrack } from 'svelte';
+  import { isOk } from '../lib/api.js';
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import { go } from '../lib/router.svelte.js';
   import { say, failed } from '../lib/toast.svelte.js';
@@ -204,7 +205,7 @@
   async function undoApply(j, folder, label) {
     const at = backAt(j);
     const result = await undoJob(j.id, folder);
-    if (result.status !== 202) {
+    if (!isOk(result.status)) {
       failed(result, folder ? `${label ?? albumName(folder)} wasn’t put back` : 'Nothing was put back');
       return;
     }

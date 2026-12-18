@@ -4,7 +4,7 @@
      preview to move into the one chosen, and Put back returns them. -->
 <script>
   import { onMount } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
   import { current } from '../../lib/library.svelte.js';
   import { loadProposals } from '../../lib/matching.svelte.js';
@@ -39,7 +39,7 @@
     busy = true;
     const result = await api(`/api/libraries/${library.id}/together`, { folders, into: target });
     busy = false;
-    if (result.status !== 201) {
+    if (!isOk(result.status)) {
       fault = sentence(result, FAULTS[result.data.error] ?? 'It couldn’t be put together. Try again.');
       return;
     }

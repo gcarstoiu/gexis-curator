@@ -3,6 +3,7 @@
      decision 0044): how many, which sources in which order, and that nothing is written. -->
 <script>
   import ConfirmSheet from './ConfirmSheet.svelte';
+  import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { artists, lookUp } from '../../lib/artists.svelte.js';
   import { SOURCE_NAMES } from '../settings/mock.js';
@@ -23,7 +24,7 @@
   });
   async function go() {
     const result = await lookUp();
-    if (result.status === 202) say('Looking artists up · nothing is written');
+    if (isOk(result.status)) say('Looking artists up · nothing is written');
     else failed(result, 'The artist look-up didn’t start');
   }
 </script>

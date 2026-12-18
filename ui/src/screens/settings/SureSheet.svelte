@@ -4,6 +4,7 @@
      as the match ends. -->
 <script>
   import { onMount } from 'svelte';
+  import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { settings, saveSettings } from '../../lib/matching.svelte.js';
   import { SURE } from './mock.js';
@@ -26,7 +27,7 @@
     const result = await saveSettings({ sure: id });
     busy = false;
     close();
-    if (result.status !== 200) failed(result, 'The choice wasn’t saved');
+    if (!isOk(result.status)) failed(result, 'The choice wasn’t saved');
     else say(id === 'apply' ? 'Sure matches are applied when a match ends · from the next match' : 'Sure matches wait in the preview');
   }
 </script>

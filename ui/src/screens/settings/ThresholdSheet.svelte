@@ -4,6 +4,7 @@
      used from the next match. -->
 <script>
   import { onMount } from 'svelte';
+  import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { settings, saveSettings, distance, DEFAULT_THRESHOLD, HIGHEST } from '../../lib/matching.svelte.js';
 
@@ -37,7 +38,7 @@
     busy = true;
     const result = await saveSettings({ threshold: value });
     busy = false;
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       failed(result, 'The distance wasn’t saved');
       return;
     }

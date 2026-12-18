@@ -4,7 +4,7 @@
      the service before it is saved, and only its last four characters shown. -->
 <script>
   import { onMount } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { say, failed, sentence } from '../../lib/toast.svelte.js';
 
   /** @type {{ service: 'fanart' | 'theaudiodb', shown: { set: boolean, end: string | null }, changed: (next: { set: boolean, end: string | null }) => void, close: () => void }} */
@@ -46,7 +46,7 @@
     const result = await api(`/api/keys/${service}`, { key });
     const { status, data } = result;
     checking = false;
-    if (status !== 200) {
+    if (!isOk(status)) {
       error = sentence(result, data.error === 'unknown' ? t.unknown : data.error === 'unreachable' ? `${t.title} couldn’t be reached. Try again in a minute.` : 'The service couldn’t be reached.');
       return;
     }
@@ -57,7 +57,7 @@
 
   async function remove() {
     const result = await api(`/api/keys/${service}/remove`, {});
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       failed(result, `The ${t.title} key wasn’t removed`);
       return;
     }

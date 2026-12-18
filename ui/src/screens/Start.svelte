@@ -5,7 +5,7 @@
   import { STEPS, KEYS } from './start/mock.js';
   import { players as offer } from '../lib/players.svelte.js';
   import LibraryForm from './shared/LibraryForm.svelte';
-  import { api } from '../lib/api.js';
+  import { api, isOk } from '../lib/api.js';
   import { addFault } from '../lib/library.svelte.js';
   import { go } from '../lib/router.svelte.js';
   import { session } from '../lib/session.svelte.js';
@@ -81,7 +81,7 @@
     busy = true;
     const { status, data } = await api('/api/login', { password: loginPw });
     busy = false;
-    if (status === 200) {
+    if (isOk(status)) {
       loginPw = '';
       loginFault = '';
       session.state = 'in';
@@ -102,7 +102,7 @@
     busy = true;
     const { status, data } = await api('/api/setup', { password: pw, again: pw2 });
     busy = false;
-    if (status === 200) {
+    if (isOk(status)) {
       pw = '';
       pw2 = '';
       pwFault = '';
@@ -144,7 +144,7 @@
     if (busy) return;
     busy = true;
     const { status, data } = await api('/api/libraries', chosen);
-    if (status !== 201) {
+    if (!isOk(status)) {
       busy = false;
       libraryFault = `${addFault(data)} Go back to the library step to change it.`;
       return;
