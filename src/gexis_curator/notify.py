@@ -24,6 +24,7 @@ from typing import Any
 
 from aiohttp import web
 
+from .body import NO_PLUGIN, refuse
 from .jobs import SCHEDULER_KEY, Jobs, Scheduler, plain
 from .library import Libraries
 from .outside import USER_AGENT
@@ -165,10 +166,15 @@ async def send_test(request: web.Request) -> web.Response:
     plugin_id = request.match_info["id"]
     plugin = next((p for p in plugins.scan()[0] if p.id == plugin_id), None)
     if plugin is None or "notifier" not in plugin.kinds or plugin.form != "python":
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_PLUGIN, 404)
     blocked = plugins.about(plugin)["blocked"]
     if blocked:
-        return web.json_response({"error": "blocked", "reason": blocked}, status=409)
+        return refuse(
+            "blocked",
+            "the catalogue has blocked this plugin, so it can’t be used. Its page says why.",
+            409,
+            reason=blocked,
+        )
     result = await service.send(request.app[SCHEDULER_KEY], TEST, only=plugin)
     return web.json_response({"result": result.get(plugin_id), "last": service.last(plugin)})
 

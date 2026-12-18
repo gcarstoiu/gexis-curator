@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
+from answers_for_tests import answer as answered
 
 from gexis_curator import __version__
 from gexis_curator.access import Scrypt
@@ -46,7 +47,7 @@ async def client(
 async def test_health(client: TestClient[web.Request, web.Application]) -> None:
     response = await client.get("/api/health")
     assert response.status == 200
-    assert await response.json() == {"status": "ok", "version": __version__}
+    assert await answered(response) == {"status": "ok", "version": __version__}
 
 
 @pytest.mark.parametrize("path", ["/", "/review", "/settings/libraries", "/index.html"])
@@ -79,7 +80,7 @@ async def test_api_needs_a_login_before_anything_else(
 ) -> None:
     response = await client.post("/api/nothing-here")
     assert response.status == 401
-    assert await response.json() == {"error": "login"}
+    assert await answered(response) == {"error": "login"}
 
 
 @pytest.mark.parametrize("path", ["/", "/api/health", "/api/nothing-here", "/assets/missing.js"])

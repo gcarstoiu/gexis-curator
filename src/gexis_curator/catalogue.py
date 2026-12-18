@@ -43,7 +43,7 @@ from typing import Any
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from . import __version__, packages
-from .body import read_json
+from .body import read_json, refuse, rest_of
 from .outside import CLIENT_KEY
 from .plugins import CONTRACTS, PLUGINS_KEY, Plugin, PluginService, Refused
 
@@ -526,7 +526,7 @@ async def install_plugin(request: web.Request) -> web.Response:
     try:
         plugin = await catalogue.install(request.app[CLIENT_KEY], plugin_id)
     except NotInstalled as reason:
-        return web.json_response({"error": "not installed", "reason": str(reason)}, status=409)
+        return refuse("not installed", rest_of(str(reason)), 409, reason=str(reason))
     return web.json_response({"plugin": request.app[PLUGINS_KEY].shown(plugin)})
 
 
@@ -535,7 +535,7 @@ async def remove_plugin(request: web.Request) -> web.Response:
     try:
         await catalogue.remove(request.match_info["id"])
     except NotInstalled as reason:
-        return web.json_response({"error": "not removed", "reason": str(reason)}, status=409)
+        return refuse("not removed", rest_of(str(reason)), 409, reason=str(reason))
     return web.json_response({"removed": request.match_info["id"]})
 
 

@@ -24,7 +24,7 @@ from typing import Any
 from aiohttp import web
 
 from . import analysis
-from .body import read_json
+from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse, why_held
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Pace
 from .library import Libraries
 from .outside import USER_AGENT
@@ -341,7 +341,7 @@ async def change_sound(request: web.Request) -> web.Response:
     body = await read_json(request, shape, optional=tuple(shape))
     changed = clean(body, service.chosen())
     if changed is None:
-        return web.json_response({"error": "settings"}, status=422)
+        return refuse("settings", UNEXPECTED, 422)
     service.settings.put(SETTING, changed)
     _scheduler_poke(request, repace=True)
     return web.json_response({"settings": service.chosen()})
@@ -352,7 +352,9 @@ async def get_models(request: web.Request) -> web.Response:
     service = request.app[SOUND_KEY]
     await read_json(request, {})
     if service.models_state() == "downloading":
-        return web.json_response({"error": "running"}, status=409)
+        return refuse(
+            "running", "the mood and style models are downloading now. Wait for it to end.", 409
+        )
     params = {"library": None, "folder": str(service.models), "user_agent": USER_AGENT}
     files = [path for path, _ in analysis.MODEL_FILES]
     job = service.jobs.add(MODELS_JOB, "models", files, params)
@@ -364,7 +366,9 @@ async def remove_models(request: web.Request) -> web.Response:
     service = request.app[SOUND_KEY]
     await read_json(request, {})
     if service.models_state() == "downloading":
-        return web.json_response({"error": "running"}, status=409)
+        return refuse(
+            "running", "the mood and style models are downloading now. Wait for it to end.", 409
+        )
     shutil.rmtree(service.models, ignore_errors=True)
     return web.json_response({"models": service.models_state()})
 
@@ -374,7 +378,7 @@ async def library_sound(request: web.Request) -> web.Response:
     service = request.app[SOUND_KEY]
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     return web.json_response(
         {
             "albums": len(service.wanted(library["id"])),
@@ -391,16 +395,30 @@ async def analyse(request: web.Request) -> web.Response:
     body = await read_json(request, {"folders": list}, optional=("folders",))
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     running = service.running(library["id"])
     if "folders" in body:
         folders = service.picked(library["id"], body["folders"])
     else:
         if running:
-            return web.json_response({"error": "running"}, status=409)
+            return refuse(
+                "running",
+                "a sound analysis of this library is already under way. It carries on in Jobs.",
+                409,
+            )
         folders = service.wanted(library["id"])
     if not folders:
-        return web.json_response({"error": "nothing"}, status=422)
+        return refuse(
+            "nothing",
+            why_held(
+                service.matches.proposals.all(library["id"]),
+                set(service.libraries.folders(library["id"])),
+                body["folders"],
+            )
+            if "folders" in body
+            else "every album has been analysed already. Choose albums to analyse them again.",
+            422,
+        )
     if running:
         service.jobs.append(running["id"], folders)
         job = running["id"]
@@ -461,7 +479,7 @@ async def album_sound(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     folder = request.query.get("folder")
     if library is None or folder is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_ALBUM, 404)
     found = service.sound.get(library["id"], folder)
     if found is None:
         return web.json_response({"sound": None})

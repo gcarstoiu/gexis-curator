@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+from answers_for_tests import answer as answered
 
 from gexis_curator.access import Scrypt
 from gexis_curator.app import create_app
@@ -116,7 +117,7 @@ async def test_a_pasted_key_is_checked_then_kept(
     }
     response = await client.post("/api/keys/acoustid", json={"key": f"  {PASTED}\n"})
     assert response.status == 200
-    assert await response.json() == {"acoustid": {"set": True, "end": "4567"}}
+    assert await answered(response) == {"acoustid": {"set": True, "end": "4567"}}
     assert await shown(client) == {
         "acoustid": {"set": True, "end": "4567"},
         "fanart": {"set": False, "end": None},
@@ -131,22 +132,22 @@ async def test_what_cant_be_a_key_isnt_sent(
     client: Client, fake: tuple[AcoustID, str], key: str
 ) -> None:
     response = await client.post("/api/keys/acoustid", json={"key": key})
-    assert (response.status, await response.json()) == (422, {"error": "unknown"})
+    assert (response.status, await answered(response)) == (422, {"error": "unknown"})
     assert fake[0].calls == []
 
 
 async def test_a_key_acoustid_doesnt_know_is_refused(client: Client) -> None:
     response = await client.post("/api/keys/acoustid", json={"key": "NOTAKEY0000"})
-    assert (response.status, await response.json()) == (422, {"error": "unknown"})
+    assert (response.status, await answered(response)) == (422, {"error": "unknown"})
     assert (await shown(client))["acoustid"] == {"set": False, "end": None}
 
 
 async def test_acoustid_unreachable(client: Client, fake: tuple[AcoustID, str]) -> None:
     fake[0].down = True
     response = await client.post("/api/keys/acoustid", json={"key": PASTED})
-    assert (response.status, await response.json()) == (503, {"error": "unreachable"})
+    assert (response.status, await answered(response)) == (503, {"error": "unreachable"})
     response = await client.post("/api/keys/acoustid/link", json={})
-    assert (response.status, await response.json()) == (503, {"error": "unreachable"})
+    assert (response.status, await answered(response)) == (503, {"error": "unreachable"})
 
 
 async def test_a_build_without_the_app_key_says_so(
@@ -156,14 +157,14 @@ async def test_a_build_without_the_app_key_says_so(
     for path in ("/api/keys/acoustid", "/api/keys/acoustid/link"):
         body = {"key": PASTED} if path.endswith("acoustid") else {}
         response = await client.post(path, json=body)
-        assert (response.status, await response.json()) == (503, {"error": "unavailable"})
+        assert (response.status, await answered(response)) == (503, {"error": "unavailable"})
     assert fake[0].calls == []
 
 
 async def test_remove(client: Client) -> None:
     await client.post("/api/keys/acoustid", json={"key": PASTED})
     response = await client.post("/api/keys/acoustid/remove", json={})
-    assert await response.json() == {"acoustid": {"set": False, "end": None}}
+    assert await answered(response) == {"acoustid": {"set": False, "end": None}}
 
 
 async def test_connect_waits_for_approval(client: Client, fake: tuple[AcoustID, str]) -> None:
@@ -288,18 +289,18 @@ async def test_a_fanart_key_is_checked_then_kept_and_removed(
     )
     client = await logged_in(aiohttp_client, app)
     wrong = await client.post("/api/keys/fanart", json={"key": "not-a-key"})
-    assert (wrong.status, await wrong.json()) == (422, {"error": "unknown"})
+    assert (wrong.status, await answered(wrong)) == (422, {"error": "unknown"})
     assert (await shown(client))["fanart"] == {"set": False, "end": None}
     fanart.down = True
     busy = await client.post("/api/keys/fanart", json={"key": FANART})
-    assert (busy.status, await busy.json()) == (503, {"error": "unreachable"})
+    assert (busy.status, await answered(busy)) == (503, {"error": "unreachable"})
     fanart.down = False
     right = await client.post("/api/keys/fanart", json={"key": f" {FANART} "})
-    assert (right.status, await right.json()) == (200, {"fanart": {"set": True, "end": "2468"}})
+    assert (right.status, await answered(right)) == (200, {"fanart": {"set": True, "end": "2468"}})
     assert (await shown(client))["fanart"] == {"set": True, "end": "2468"}
     assert app[KEYS_KEY].keys.get("fanart") == FANART
     removed = await client.post("/api/keys/fanart/remove", json={})
-    assert await removed.json() == {"fanart": {"set": False, "end": None}}
+    assert await answered(removed) == {"fanart": {"set": False, "end": None}}
     assert fanart.keys == ["not-a-key", FANART, FANART]
 
 
@@ -329,10 +330,10 @@ async def test_a_paid_theaudiodb_key_is_checked_then_kept(
     app[KEYS_KEY].theaudiodb_api = str(server.make_url("/api/v2/json/"))
     client = await logged_in(aiohttp_client, app)
     free = await client.post("/api/keys/theaudiodb", json={"key": "123"})
-    assert (free.status, await free.json()) == (422, {"error": "unknown"})
+    assert (free.status, await answered(free)) == (422, {"error": "unknown"})
     paid = await client.post("/api/keys/theaudiodb", json={"key": ADB})
-    assert await paid.json() == {"theaudiodb": {"set": True, "end": "1357"}}
+    assert await answered(paid) == {"theaudiodb": {"set": True, "end": "1357"}}
     assert (await shown(client))["theaudiodb"] == {"set": True, "end": "1357"}
     assert sent == ["123", ADB]
     removed = await client.post("/api/keys/theaudiodb/remove", json={})
-    assert await removed.json() == {"theaudiodb": {"set": False, "end": None}}
+    assert await answered(removed) == {"theaudiodb": {"set": False, "end": None}}

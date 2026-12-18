@@ -157,3 +157,21 @@ async def test_chosen_albums_are_looked_up_again(setup: tuple[Client, Lrclib]) -
     assert again.status == 202 and (await again.json())["albums"] == 1
     await idle(client)
     assert len(lrclib.asked) > asked
+
+
+async def test_albums_that_cant_be_looked_up_again_say_why(setup: tuple[Client, Lrclib]) -> None:
+    """Looking up chosen albums' lyrics again refuses an album waiting in Review, and says so
+    (decision 0061); with lyrics off, it says where to turn them on."""
+    client, _ = setup
+    off = await client.post("/api/libraries/1/lyrics", json={"folders": ["Album"]})
+    assert (off.status, (await off.json())["message"]) == (
+        409,
+        "lyrics from LRCLIB are turned off. Turn them on in Settings → Services and keys.",
+    )
+    await client.post("/api/lyrics", json={"on": True})
+    client.app[MATCH_KEY].proposals.keep(1, "Album", "review", [], None, {}, None)
+    refused = await client.post("/api/libraries/1/lyrics", json={"folders": ["Album"]})
+    assert (refused.status, (await refused.json())["message"]) == (
+        422,
+        "1 album waits in Review: choose a release there, or skip, first.",
+    )

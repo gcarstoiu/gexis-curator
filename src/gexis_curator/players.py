@@ -17,7 +17,7 @@ from typing import Any
 from aiohttp import web
 
 from . import profiles, several
-from .body import read_json
+from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .library import MODES, SERVICE_KEY, Libraries, copy_fault, resolve
 from .matching import template_fault
 from .plugins import PluginService
@@ -208,15 +208,15 @@ async def set_players(request: web.Request) -> web.Response:
     body = await read_json(request, {"players": list, "favour": object})
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     if service.libraries.landing(library)["id"] != library["id"]:
-        return web.json_response({"error": "set by another library"}, status=409)
+        return refuse("set by another library", SET_BY, 409)
     players, favour = body["players"], body["favour"]
     known = service.ids()
     if not players or any(p not in known for p in players) or len(set(players)) != len(players):
-        return web.json_response({"error": "players"}, status=422)
+        return refuse("players", "choose at least one player that reads the library.", 422)
     if favour is not None and favour not in players:
-        return web.json_response({"error": "favour"}, status=422)
+        return refuse("favour", UNEXPECTED, 422)
     reshaped = service.change(library, players, favour, None)
     return web.json_response(
         {"library": service.shown(_get(service, library, "players")), "reshaped": reshaped}
@@ -228,15 +228,33 @@ async def set_id3(request: web.Request) -> web.Response:
     body = await read_json(request, {"id3": str})
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     if service.libraries.landing(library)["id"] != library["id"]:
-        return web.json_response({"error": "set by another library"}, status=409)
+        return refuse("set by another library", SET_BY, 409)
     if body["id3"] not in ID3:
-        return web.json_response({"error": "id3"}, status=422)
+        return refuse("id3", UNEXPECTED, 422)
     reshaped = service.change(library, None, None, body["id3"])
     return web.json_response(
         {"library": service.shown(_get(service, library, "ID3 version")), "reshaped": reshaped}
     )
+
+
+# Why a library's settings can't change now, in words (decision 0061).
+SET_BY = (
+    "this library’s copies land in another library’s folder, so they are written as that "
+    "library says. Change it there."
+)
+BUSY = (
+    "a match, look-up, apply or undo of this library is under way, and it reads these settings "
+    "as it runs. Change them once it has finished: see Jobs."
+)
+NAMES_SAID = {
+    "empty": "the names can’t be empty, start with / or hold //.",
+    "unknown": "the names use a field the curator doesn’t fill in.",
+    "split": "a folder’s name uses a field that differs between an album’s tracks, so the "
+    "album would be split. Use it in the file’s name only.",
+    "clash": "the file’s name needs %track% or %title%, so two tracks never share a name.",
+}
 
 
 def _busy(request: web.Request, library: dict[str, Any]) -> bool:
@@ -253,19 +271,19 @@ async def set_template(request: web.Request) -> web.Response:
     body = await read_json(request, {"template": object})
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     if service.libraries.landing(library)["id"] != library["id"]:
-        return web.json_response({"error": "set by another library"}, status=409)
+        return refuse("set by another library", SET_BY, 409)
     template = body["template"]
     if template is not None:
         if not isinstance(template, str):
-            return web.json_response({"error": "empty"}, status=422)
+            return refuse("empty", NAMES_SAID["empty"], 422)
         template = template.strip()
         fault = template_fault(template)
         if fault is not None:
-            return web.json_response({"error": fault}, status=422)
+            return refuse(fault, NAMES_SAID[fault], 422)
     if _busy(request, library):
-        return web.json_response({"error": "busy"}, status=409)
+        return refuse("busy", BUSY, 409)
     service.libraries.set_template(library["id"], None if template == TEMPLATE else template)
     reshaped = service.rework(library)
     return web.json_response(
@@ -283,13 +301,17 @@ async def set_mode(request: web.Request) -> web.Response:
     body = await read_json(request, {"mode": str, "copy_to": object})
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     if library.get("watched_for"):
         # A watched folder's albums always move into the library it is watched for.
-        return web.json_response({"error": "watched"}, status=409)
+        return refuse(
+            "watched",
+            "a watched folder’s albums always move into the library it is watched for.",
+            409,
+        )
     mode, copy_to = body["mode"], body["copy_to"]
     if mode not in MODES:
-        return web.json_response({"error": "mode"}, status=422)
+        return refuse("mode", UNEXPECTED, 422)
     if mode == "copy":
         mounts = request.app[SERVICE_KEY].folders
         target = resolve(copy_to, mounts) if isinstance(copy_to, str) else None
@@ -299,15 +321,24 @@ async def set_mode(request: web.Request) -> web.Response:
             or not target[0].is_dir()
             or copy_fault(target[0], own[0] if own else None)
         ):
-            return web.json_response({"error": "copy_to"}, status=422)
+            return refuse(
+                "copy_to",
+                "copies can’t go to that folder: it must be one the curator can write, outside "
+                "the library’s own. Choose another.",
+                422,
+            )
         copy_to = str(target[0])
     else:
         # A folder mounted read-only can only build a clean copy.
         if not os.access(library["folder"], os.W_OK):
-            return web.json_response({"error": "readonly"}, status=422)
+            return refuse(
+                "readonly",
+                "the library’s folder is mounted read-only, so it can only build a clean copy.",
+                422,
+            )
         copy_to = None
     if _busy(request, library):
-        return web.json_response({"error": "busy"}, status=409)
+        return refuse("busy", BUSY, 409)
     service.libraries.set_mode(library["id"], mode, Path(copy_to) if copy_to else None)
     reshaped = service.rework(library)
     return web.json_response(

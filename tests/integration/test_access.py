@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from aiohttp import ClientResponse, web
 from aiohttp.test_utils import TestClient
+from answers_for_tests import answer as answered
 
 from gexis_curator.access import ACCESS_KEY, COOKIE, COOKIE_MAX_AGE, Scrypt
 from gexis_curator.app import SECURITY_HEADERS, create_app
@@ -68,7 +69,7 @@ async def test_refused_passwords(
 ) -> None:
     response = await set_password(client, password, again)
     assert response.status == 422
-    assert await response.json() == answer
+    assert await answered(response) == answer
     assert await state(client) == "setup"
 
 
@@ -79,7 +80,7 @@ async def test_fifteen_characters_are_enough_and_long_ones_work(client: Client) 
 async def test_setting_the_password_logs_in(client: Client, config_dir: Path) -> None:
     response = await set_password(client)
     assert response.status == 200
-    assert await response.json() == {"state": "in"}
+    assert await answered(response) == {"state": "in"}
     cookie = response.cookies[COOKIE]
     assert cookie["httponly"]
     assert cookie["samesite"] == "Strict"
@@ -104,7 +105,7 @@ async def test_log_out_and_in(client: Client) -> None:
     assert (await client.post("/api/logout")).status == 401
     wrong = await client.post("/api/login", json={"password": "not the password at all"})
     assert wrong.status == 401
-    assert await wrong.json() == {"error": "wrong"}
+    assert await answered(wrong) == {"error": "wrong"}
     right = await client.post("/api/login", json={"password": GOOD})
     assert right.status == 200
     assert await state(client) == "in"
@@ -121,7 +122,7 @@ async def test_fifth_wrong_password_starts_the_wait(client: Client) -> None:
         ).status == 401
     fifth = await client.post("/api/login", json={"password": "wrong but long enough"})
     assert fifth.status == 429
-    assert await fifth.json() == {"error": "wait", "seconds": 30}
+    assert await answered(fifth) == {"error": "wait", "seconds": 30}
     assert (await (await client.get("/api/session")).json()) == {"state": "login", "wait": 30}
     # Even the right password waits.
     early = await client.post("/api/login", json={"password": GOOD})
@@ -162,7 +163,7 @@ async def test_a_new_password_ends_every_login(client: Client, config_dir: Path)
 async def test_bodies_are_checked(client: Client, kwargs: dict[str, object], status: int) -> None:
     response = await client.post("/api/setup", **kwargs)  # type: ignore[arg-type]
     assert response.status == status
-    assert (await response.json())["error"] == "body"
+    assert (await answered(response))["error"] == "body"
     for name, value in SECURITY_HEADERS.items():
         assert response.headers[name] == value
     assert await state(client) == "setup"
@@ -182,7 +183,7 @@ async def test_changing_the_password(
     other = await aiohttp_client(make_app(config_dir))
     assert (await other.post("/api/login", json={"password": GOOD})).status == 200
     response = await change(client, GOOD, "a brand new long passphrase")
-    assert (response.status, await response.json()) == (200, {"state": "in"})
+    assert (response.status, await answered(response)) == (200, {"state": "in"})
     assert response.cookies[COOKIE]["max-age"] == str(COOKIE_MAX_AGE)
     assert await state(client) == "in"
     assert await state(other) == "login"
@@ -212,7 +213,7 @@ async def test_changes_refused(
 ) -> None:
     await set_password(client)
     response = await change(client, current, password, again)
-    assert (response.status, await response.json()) == (status, answer)
+    assert (response.status, await answered(response)) == (status, answer)
     assert await state(client) == "in"
     client.session.cookie_jar.clear()
     assert (await client.post("/api/login", json={"password": GOOD})).status == 200
@@ -225,7 +226,7 @@ async def test_wrong_current_passwords_share_the_wait_with_log_in(client: Client
     for _ in range(4):
         assert (await change(client, "wrong but long enough", GOOD)).status == 403
     fifth = await change(client, "wrong but long enough", GOOD)
-    assert (fifth.status, await fifth.json()) == (429, {"error": "wait", "seconds": 30})
+    assert (fifth.status, await answered(fifth)) == (429, {"error": "wait", "seconds": 30})
     assert (await change(client, GOOD, "a brand new long passphrase")).status == 429
 
 
@@ -253,11 +254,11 @@ async def test_stopping_asking_needs_the_password_and_asking_again_doesn_t(
 ) -> None:
     await set_password(client)
     wrong = await client.post("/api/access/home", json={"ask": False, "password": "not it at all"})
-    assert (wrong.status, await wrong.json()) == (403, {"error": "wrong"})
+    assert (wrong.status, await answered(wrong)) == (403, {"error": "wrong"})
     missing = await client.post("/api/access/home", json={"ask": False})
     assert missing.status == 403
     right = await client.post("/api/access/home", json={"ask": False, "password": GOOD})
-    assert (right.status, await right.json()) == (200, {"askAtHome": False})
+    assert (right.status, await answered(right)) == (200, {"askAtHome": False})
     await client.post("/api/logout")
     # Logged out, but at home: let in, with nothing to log out of.
     shown = await (await client.get("/api/session")).json()

@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 from aiohttp import ClientError, ClientSession, web
 from mediafile import ImageType, MediaFile, UnreadableFileError
 
-from .body import read_json
+from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, band, shown
 from .library import AUDIO
 from .outside import CLIENT_KEY
@@ -89,7 +89,7 @@ def listed(
 async def list_albums(request: web.Request) -> web.Response:
     service, library = _service(request)
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     # Imported here: both modules build on this one's neighbours.
     from .lyrics import LYRICS_KEY
     from .sound import SOUND_KEY
@@ -133,7 +133,7 @@ def searched(service: MatchService, library: int, text: str) -> dict[str, str]:
 async def search_albums(request: web.Request) -> web.Response:
     service, library = _service(request)
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     text = request.query.get("q", "").strip()
     if len(text) < 2:
         return web.json_response({"found": {}})
@@ -154,11 +154,11 @@ async def show_album(request: web.Request) -> web.Response:
     """One album: its tracks as the index has them, its cover, and its proposal."""
     service, library = _service(request)
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     folder = request.query.get("folder", "")
     album = service.libraries.album(library["id"], folder)
     if album is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_ALBUM, 404)
     named = shown(service.libraries.named(library["id"]).get(folder, {}))
     cover, added = service.libraries.covers(library["id"]).get(folder, (None, None))
     found = service.proposals.find(library["id"], folder)
@@ -201,11 +201,11 @@ async def album_tags(request: web.Request) -> web.Response:
     which fields can be edited for the album and for each track."""
     service, library = _service(request)
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     folder = request.query.get("folder", "")
     album = service.libraries.album(library["id"], folder)
     if album is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_ALBUM, 404)
     names = [f["name"] for f in album["files"]]
     files = await asyncio.to_thread(read_album, Path(library["folder"]) / folder, names)
     return web.json_response(
@@ -456,7 +456,7 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
 async def library_facts(request: web.Request) -> web.Response:
     service, library = _service(request)
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     found = await asyncio.to_thread(facts, service.libraries.conn, library["id"])
     return web.json_response(found)
 
@@ -509,10 +509,10 @@ async def old_tags(request: web.Request) -> web.Response:
     service, library = _service(request)
     body = await read_json(request, {"folders": list})
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     chosen = body["folders"]
     if not chosen or len(chosen) > OLD_ALBUMS or not all(isinstance(f, str) for f in chosen):
-        return web.json_response({"error": "folders"}, status=422)
+        return refuse("folders", UNEXPECTED, 422)
     wanted = set(chosen)
 
     def gather() -> list[dict[str, Any]]:
@@ -546,18 +546,18 @@ async def album_cover(request: web.Request) -> web.StreamResponse:
     """The album's cover: the folder's cover file, else the one embedded in its files."""
     service, library = _service(request)
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     folder = request.query.get("folder", "")
     path = _folder(service, library, folder)
     if path is None or not path.is_dir():
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_ALBUM, 404)
     cover, _added = service.libraries.covers(library["id"])[folder]
     headers = {"Cache-Control": "private, max-age=300"}
     if cover and (path / cover).is_file():
         return web.FileResponse(path / cover, headers=headers)
     embedded = await asyncio.to_thread(_embedded, path)
     if embedded is None:
-        return web.json_response({"error": "no cover"}, status=404)
+        return refuse("no cover", "this album has no cover yet.", 404)
     data, kind = embedded
     return web.Response(body=data, content_type=kind, headers=headers)
 
@@ -609,14 +609,18 @@ async def proposal_cover(request: web.Request) -> web.StreamResponse:
         if url not in _thumbnails:
             fetched = await fetch_thumbnail(request.app[CLIENT_KEY], url)
             if fetched is None:
-                return web.json_response({"error": "unavailable"}, status=502)
+                return refuse(
+                    "unavailable",
+                    "the Cover Art Archive couldn’t be reached for this cover. Try again later.",
+                    502,
+                )
             _thumbnails[url] = fetched
             while len(_thumbnails) > KEPT:
                 _thumbnails.popitem(last=False)
         _thumbnails.move_to_end(url)
         data, kind = _thumbnails[url]
         return web.Response(body=data, content_type=kind, headers=headers)
-    return web.json_response({"error": "no cover"}, status=404)
+    return refuse("no cover", "this album has no cover yet.", 404)
 
 
 def add_routes(app: web.Application) -> None:

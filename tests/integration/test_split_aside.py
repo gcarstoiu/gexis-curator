@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
+from answers_for_tests import answer as answered
 from mediafile import MediaFile
 
 from gexis_curator.access import Scrypt
@@ -86,7 +87,7 @@ async def idle(client: Client) -> None:
 
 async def post(client: Client, path: str, body: dict[str, Any]) -> tuple[int, Any]:
     response = await client.post(path, json=body)
-    return response.status, await response.json()
+    return response.status, await answered(response)
 
 
 def files(client: Client, folder: str) -> list[str]:

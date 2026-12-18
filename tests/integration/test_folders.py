@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
+from answers_for_tests import answer as answered
 from audio_for_tests import make
 
 from gexis_curator.access import Scrypt
@@ -65,13 +66,13 @@ async def client(aiohttp_client: ClientMaker, tmp_path: Path, mounts: dict[str, 
 
 async def browse(client: Client, path: str = "", **query: str) -> tuple[int, Any]:
     response = await client.get("/api/browse", params={"path": path, **query})
-    return response.status, await response.json()
+    return response.status, await answered(response)
 
 
 async def add(client: Client, folder: Path, **change: Any) -> tuple[int, Any]:
     body = {"folder": str(folder), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
     response = await client.post("/api/libraries", json={**body, **change})
-    return response.status, await response.json()
+    return response.status, await answered(response)
 
 
 async def test_the_mounted_folders_first(client: Client, mounts: dict[str, Path]) -> None:
@@ -192,12 +193,12 @@ async def test_changing_where_copies_go(client: Client, mounts: dict[str, Path])
         f"/api/libraries/{library}/mode", json={"mode": "copy", "copy_to": str(target)}
     )
     assert change.status == 200
-    assert (await change.json())["library"]["copy_to"] == str(target)
+    assert (await answered(change))["library"]["copy_to"] == str(target)
     own = await client.post(
         f"/api/libraries/{library}/mode",
         json={"mode": "copy", "copy_to": str(mounts["music"] / "Band")},
     )
-    assert (own.status, await own.json()) == (422, {"error": "copy_to"})
+    assert (own.status, await answered(own)) == (422, {"error": "copy_to"})
 
 
 async def test_a_read_only_folder_only_builds_a_copy(
@@ -213,6 +214,6 @@ async def test_a_read_only_folder_only_builds_a_copy(
             f"/api/libraries/{made['library']['id']}/mode",
             json={"mode": "inplace", "copy_to": None},
         )
-        assert (back.status, await back.json()) == (422, {"error": "readonly"})
+        assert (back.status, await answered(back)) == (422, {"error": "readonly"})
     finally:
         os.chmod(mounts["archive"], 0o755)

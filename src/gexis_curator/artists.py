@@ -39,7 +39,7 @@ from urllib.parse import quote
 from aiohttp import ClientError, ClientTimeout, web
 
 from . import fanart, theaudiodb
-from .body import read_json
+from .body import NO_ARTIST, NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
 from .library import Libraries
@@ -78,6 +78,58 @@ def wanted_of(listed: list[dict[str, Any]]) -> list[dict[str, Any]]:
         and not (set(PICTURES) <= set(a["has"]) and NFO in a["has"])
         and a["state"] not in ("found", "written", "writing", "dismissed")
     ]
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def why_none(every: list[dict[str, Any]], chosen: list[str]) -> str:
+    """Why none of the chosen albums' artists can be looked up, counted by reason
+    (decision 0061): album_artists' rule, said the other way round. An artist needs a
+    MusicBrainz album artist on its albums, and one folder holding its albums and no one
+    else’s, where its picture and biography are written."""
+    picked = set(chosen)
+    of = [
+        a
+        for a in every
+        if picked & set(a.get("albums") or [])
+        or (a["folder"] and any(f.startswith(a["folder"] + "/") for f in picked))
+    ]
+    known = {f for a in of for f in a.get("albums") or []}
+    no_id = sum(
+        1 for f in picked if f not in known and not any(f == a["folder"] for a in of if a["folder"])
+    )
+    homeless = [a for a in of if a["folder"] is None]
+    spread = sum(
+        1
+        for a in homeless
+        if len({str(PurePosixPath(f).parent) for f in a.get("albums") or []}) > 1
+    )
+    shared = len(homeless) - spread
+    writing = sum(1 for a in of if a["folder"] is not None and a["state"] == "writing")
+    parts = []
+    if no_id:
+        parts.append(
+            f"{_count(no_id, 'album has', 'albums have')} no MusicBrainz artist yet: match and "
+            f"apply {'it' if no_id == 1 else 'them'} first"
+        )
+    if shared:
+        parts.append(
+            f"{_count(shared, 'artist shares its folder', 'artists share their folders')} with "
+            "other artists’ albums or albums not matched yet, and pictures are written into a "
+            "folder of the artist’s own"
+        )
+    if spread:
+        parts.append(
+            f"{_count(spread, 'artist has its', 'artists have their')} albums in more than one "
+            "folder, and pictures are written into the one folder of the artist’s own"
+        )
+    if writing:
+        parts.append(f"{_count(writing, 'artist is', 'artists are')} being written now: see Jobs")
+    if not parts:
+        return "these albums’ artists have nothing to look up."
+    return "; ".join(parts) + "."
 
 
 # A picture larger than this isn't taken; fanart.tv's portraits are 1000 × 1000.
@@ -785,12 +837,17 @@ async def apply_artists(request: web.Request) -> web.Response:
     service, library = _library(request)
     body = await read_json(request, {"artists": list}, optional=("artists",))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     ids = _chosen(service, library, body, "found")
     if ids is None:
-        return web.json_response({"error": "artists"}, status=422)
+        return refuse("artists", UNEXPECTED, 422)
     if not ids:
-        return web.json_response({"error": "nothing"}, status=409)
+        return refuse(
+            "nothing",
+            "no artist chosen waits in the preview: it was written or removed since the page "
+            "was read. Reload the page.",
+            409,
+        )
     for i in ids:
         found = service.artists.get(i)
         assert found is not None
@@ -803,12 +860,16 @@ async def put_back_artists(request: web.Request) -> web.Response:
     service, library = _library(request)
     body = await read_json(request, {"artists": list}, optional=("artists",))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     ids = _chosen(service, library, body, "written")
     if ids is None:
-        return web.json_response({"error": "artists"}, status=422)
+        return refuse("artists", UNEXPECTED, 422)
     if not ids:
-        return web.json_response({"error": "nothing"}, status=409)
+        return refuse(
+            "nothing",
+            "nothing the curator wrote for those artists is left to put back.",
+            409,
+        )
     return _queue_files(request, library, ids, "remove")
 
 
@@ -818,9 +879,18 @@ async def change_artist(request: web.Request) -> web.Response:
     await read_json(request, {})
     found = service.artists.get(int(request.match_info["artist"]))
     if found is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_ARTIST, 404)
     if found["state"] in ("writing", "written"):
-        return web.json_response({"error": "state", "state": found["state"]}, status=409)
+        return refuse(
+            "state",
+            (
+                "that artist’s files are being written now: wait for it to finish."
+                if found["state"] == "writing"
+                else "that artist’s files are written already: put them back first."
+            ),
+            409,
+            state=found["state"],
+        )
     if request.match_info["action"] == "dismiss":
         service.artists.set(found["id"], "dismissed", found["detail"])
     else:
@@ -836,7 +906,7 @@ def _library(request: web.Request) -> tuple[ArtistService, dict[str, Any] | None
 async def list_artists(request: web.Request) -> web.Response:
     service, library = _library(request)
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     return web.json_response({"artists": await service.listed_now(library)})
 
 
@@ -844,7 +914,7 @@ async def artists_plan(request: web.Request) -> web.Response:
     """What a look-up would do, said before it starts: how many artists, which services."""
     service, library = _library(request)
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     every = await service.listed_now(library)
     params = service.params()
     return web.json_response(
@@ -862,12 +932,17 @@ async def look_up_artists(request: web.Request) -> web.Response:
     service, library = _library(request)
     body = await read_json(request, {"folders": list}, optional=("folders",))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     if any(
         j["library"] == str(library["id"]) and j["kind"] == "artists"
         for j in service.jobs.runnable()
     ):
-        return web.json_response({"error": "running"}, status=409)
+        return refuse(
+            "running",
+            "an artist look-up of this library is already under way. It carries on in Jobs; "
+            "start again once it ends.",
+            409,
+        )
     every = await service.listed_now(library)
     if "folders" in body:
         # The artists of the albums the user chose, looked up again (rc.6 findings).
@@ -882,7 +957,13 @@ async def look_up_artists(request: web.Request) -> web.Response:
     else:
         wanted = wanted_of(every)
     if not wanted:
-        return web.json_response({"error": "nothing"}, status=409)
+        said = (
+            why_none(every, [f for f in body["folders"] if isinstance(f, str)])
+            if "folders" in body
+            else "every artist with a folder of its own has its picture and biography already, "
+            "or waits in the preview."
+        )
+        return refuse("nothing", said, 409)
     job = service.jobs.add(
         str(library["id"]),
         "artists",
@@ -901,11 +982,11 @@ async def artist_picture(request: web.Request) -> web.StreamResponse:
     found = service.artists.get(int(request.match_info["artist"]))
     kind = request.match_info["kind"]
     if found is None or kind not in ("picture", "background"):
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", "that picture isn’t there any more.", 404)
     staged = str((found["detail"].get(kind) or {}).get("staged") or "")
     path = service.staging / staged
     if not re.fullmatch(r"[0-9a-f]{64}\.jpg", staged) or not path.is_file():
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", "that picture isn’t there any more.", 404)
     return web.FileResponse(
         path, headers={"Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400"}
     )
@@ -973,7 +1054,11 @@ async def keep_release_types(request: web.Request) -> web.Response:
     fault = _types_fault(body)
     settings = request.app[ARTISTS_KEY].settings
     if fault or settings is None:
-        return web.json_response({"error": fault or "no settings"}, status=400)
+        return refuse(
+            fault or "no settings",
+            UNEXPECTED if fault else "the release types can’t be saved just now. Try again.",
+            400,
+        )
     kept = {
         "types": [t for t in PRIMARY_TYPES if t in body["types"]],
         "extras": [t for t in SECONDARY_TYPES if t in body["extras"]],
@@ -993,7 +1078,7 @@ async def discography(request: web.Request) -> web.Response:
     service, library = _library(request)
     mbid = request.query.get("mbid", "")
     if library is None or not _UUID.match(mbid):
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_ARTIST, 404)
     base = _musicbrainz(service.server())
     status = "all" if release_types(service.settings)["unofficial"] else "website-default"
     kept = service.discographies.get((base, mbid, status))
@@ -1017,8 +1102,11 @@ async def discography(request: web.Request) -> web.Response:
                 if response.status == 404:
                     break
                 if response.status != 200:
-                    return web.json_response(
-                        {"error": f"MusicBrainz answered HTTP {response.status}"}, status=502
+                    return refuse(
+                        f"MusicBrainz answered HTTP {response.status}",
+                        f"MusicBrainz answered with an error (HTTP {response.status}), so the "
+                        "rest of this artist’s discography can’t be shown now. Try again later.",
+                        502,
                     )
                 found = await response.json()
             total = int(found.get("release-group-count") or 0)
@@ -1035,7 +1123,12 @@ async def discography(request: web.Request) -> web.Response:
             if len(groups) >= total:
                 break
     except ClientError, TimeoutError, ValueError:
-        return web.json_response({"error": "MusicBrainz couldn't be reached"}, status=502)
+        return refuse(
+            "MusicBrainz couldn’t be reached",
+            "MusicBrainz couldn’t be reached, so the rest of this artist’s discography can’t be "
+            "shown now. Try again later.",
+            502,
+        )
     answer = {"groups": groups, "total": total}
     service.discographies[(base, mbid, status)] = (time.monotonic(), answer)
     return web.json_response(answer)
@@ -1047,21 +1140,21 @@ async def folder_picture(request: web.Request) -> web.StreamResponse:
     service, library = _library(request)
     folder = request.query.get("folder", "").strip("/")
     if library is None or not folder:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", "that picture isn’t there any more.", 404)
     albums = service.libraries.covers(library["id"])
     if not any(f.startswith(folder + "/") for f in albums):
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", "that picture isn’t there any more.", 404)
     root = Path(os.path.realpath(library["folder"]))
     path = Path(os.path.realpath(root / folder))
     if root not in path.parents:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", "that picture isn’t there any more.", 404)
     for name in PICTURES:
         if (path / name).is_file():
             return web.FileResponse(
                 path / name,
                 headers={"Content-Type": "image/jpeg", "Cache-Control": "private, max-age=300"},
             )
-    return web.json_response({"error": "no picture"}, status=404)
+    return refuse("no picture", "this artist’s folder has no picture.", 404)
 
 
 def add_routes(app: web.Application) -> None:

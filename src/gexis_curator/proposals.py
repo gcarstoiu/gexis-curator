@@ -33,7 +33,7 @@ from typing import Any
 from aiohttp import web
 
 from . import profiles
-from .body import read_json
+from .body import NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, album_is, read_json, refuse, why_held
 from .checks import describe
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
@@ -674,24 +674,44 @@ async def start_match(request: web.Request) -> web.Response:
     body = await read_json(request, {"folders": list}, optional=("folders",))
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     if not any(p.id == "musicbrainz" and service.plugins.on(p) for p in service.plugins.scan()[0]):
-        return web.json_response({"error": "no source"}, status=409)
+        return refuse(
+            "no source",
+            "the MusicBrainz plugin is switched off, so nothing can be matched. Switch it on "
+            "in Plugins.",
+            409,
+        )
     busy = [
         j
         for j in service.jobs.runnable()
         if j["library"] == str(library["id"]) and j["kind"] == "match"
     ]
     if busy:
-        return web.json_response({"error": "running", "job": busy[0]["id"]}, status=409)
+        return refuse(
+            "running",
+            "a match of this library is already under way. It carries on in Jobs; start "
+            "again once it ends.",
+            409,
+            job=busy[0]["id"],
+        )
     chosen = body.get("folders")
     if chosen is not None and not all(isinstance(f, str) for f in chosen):
-        return web.json_response({"error": "folders"}, status=422)
+        return refuse("folders", UNEXPECTED, 422)
     folders = (
         service.matchable(library) if chosen is None else list(service.chosen(library, chosen))
     )
     if chosen is not None and not folders:
-        return web.json_response({"error": "nothing"}, status=409)
+        return refuse(
+            "nothing",
+            why_held(
+                service.proposals.all(library["id"]),
+                set(service.libraries.folders(library["id"])),
+                chosen,
+                review_held=False,
+            ),
+            409,
+        )
     # The settings it starts with hold for the whole match (decision 0041): the threshold,
     # and whether its sure matches are applied when it ends (apply.apply_sure).
     job = service.jobs.add(
@@ -717,11 +737,11 @@ async def match_plan(request: web.Request) -> web.Response:
     if request.method == "POST":
         body = await read_json(request, {"folders": list})
         if not all(isinstance(f, str) for f in body["folders"]):
-            return web.json_response({"error": "folders"}, status=422)
+            return refuse("folders", UNEXPECTED, 422)
         folders = body["folders"]
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     return web.json_response(service.plan(library, folders))
 
 
@@ -740,7 +760,9 @@ async def change_matching(request: web.Request) -> web.Response:
         request, {"threshold": object, "sure": str}, optional=("threshold", "sure")
     )
     if service.settings is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse(
+            "not found", "the matching settings can’t be changed just now. Try again.", 404
+        )
     if "threshold" in body:
         value = body["threshold"]
         if (
@@ -749,9 +771,11 @@ async def change_matching(request: web.Request) -> web.Response:
             or not math.isfinite(value)
             or not 0 <= value <= HIGHEST
         ):
-            return web.json_response({"error": "threshold", "highest": HIGHEST}, status=422)
+            return refuse(
+                "threshold", f"the threshold goes from 0 to {HIGHEST}.", 422, highest=HIGHEST
+            )
     if "sure" in body and body["sure"] not in SURE:
-        return web.json_response({"error": "sure"}, status=422)
+        return refuse("sure", UNEXPECTED, 422)
     if "threshold" in body:
         service.settings.put(THRESHOLD_KEY, round(float(body["threshold"]), 3))
     if "sure" in body:
@@ -763,7 +787,7 @@ async def list_proposals(request: web.Request) -> web.Response:
     service = request.app[MATCH_KEY]
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     counts, changed = service.proposals.counts(library["id"])
     if request.query.get("counts"):
         return web.json_response({"counts": counts, "changed": changed})
@@ -776,7 +800,7 @@ async def show_proposal(request: web.Request) -> web.Response:
     service = request.app[MATCH_KEY]
     found = service.proposals.get(int(request.match_info["pid"]))
     if found is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_PROPOSAL, 404)
     album = service.libraries.album(found["library"], found["folder"])
     return web.json_response(
         {
@@ -796,7 +820,7 @@ def _queue_pick(
 ) -> web.Response:
     library = service.libraries.get(found["library"])
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     service.proposals.set_state(found["id"], "working")
     params = {"library": library["id"], "root": library["folder"], "release": release}
     service.jobs.add(f"{library['id']}:you", "pick", [found["folder"]], params)
@@ -810,13 +834,18 @@ async def pick_candidate(request: web.Request) -> web.Response:
     service = request.app[MATCH_KEY]
     found = service.proposals.get(int(request.match_info["pid"]))
     if found is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_PROPOSAL, 404)
     body = await read_json(request, {"release": str})
     release = release_id(body["release"], found["candidates"])
     if release is None:
-        return web.json_response({"error": "link"}, status=422)
+        return refuse(
+            "link",
+            "that isn’t a MusicBrainz release, or a link to one such as "
+            "https://musicbrainz.org/release/….",
+            422,
+        )
     if found["state"] == "working":
-        return web.json_response({"error": "working"}, status=409)
+        return refuse("working", album_is("working"), 409)
     return _queue_pick(request, service, found, release)
 
 
@@ -825,9 +854,20 @@ async def skip_album(request: web.Request) -> web.Response:
     await read_json(request, {})
     found = service.proposals.get(int(request.match_info["pid"]))
     if found is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_PROPOSAL, 404)
     service.proposals.set_state(found["id"], "skipped")
     return web.json_response({"proposal": service.proposals.get(found["id"])})
+
+
+def _not_back(state: str) -> str:
+    """Why an album can’t go back to Review, from where it stands."""
+    if state in ("review", "failed", "working"):
+        return "that album is in Review already."
+    if state == "applied":
+        return "that album has been applied: put it back from Jobs first."
+    if state in ("edited", "editing"):
+        return "that album has an edit in the preview: remove the edit first."
+    return album_is(state)
 
 
 async def back_to_review(request: web.Request) -> web.Response:
@@ -836,9 +876,9 @@ async def back_to_review(request: web.Request) -> web.Response:
     await read_json(request, {})
     found = service.proposals.get(int(request.match_info["pid"]))
     if found is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_PROPOSAL, 404)
     if found["state"] not in ("sure", "picked", "up to date", "skipped"):
-        return web.json_response({"error": "state", "state": found["state"]}, status=409)
+        return refuse("state", _not_back(found["state"]), 409, state=found["state"])
     service.proposals.set_state(found["id"], "review")
     return web.json_response({"proposal": service.proposals.get(found["id"])})
 

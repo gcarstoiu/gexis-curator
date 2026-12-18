@@ -26,7 +26,7 @@ from aiohttp import web
 from mediafile import MediaFile
 
 from . import lrc
-from .body import read_json
+from .body import NO_ALBUM, NO_LIBRARY, read_json, refuse, why_held
 from .editing import _audio, edit_album
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
@@ -369,7 +369,7 @@ async def library_lyrics(request: web.Request) -> web.Response:
     service = request.app[LYRICS_KEY]
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     folders = service.wanted(library["id"]) if service.on() else []
     named = service.libraries.named(library["id"])
     tracks = sum(int((named.get(f) or {}).get("files") or 0) for f in folders)
@@ -388,19 +388,37 @@ async def find_lyrics(request: web.Request) -> web.Response:
     body = await read_json(request, {"folders": list}, optional=("folders",))
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_LIBRARY, 404)
     if not service.on():
-        return web.json_response({"error": "off"}, status=409)
+        return refuse(
+            "off",
+            "lyrics from LRCLIB are turned off. Turn them on in Settings → Services and keys.",
+            409,
+        )
     running = service.running(library["id"])
     if "folders" in body:
         # Chosen albums are looked up again, joining a look-up in progress (rc.6 findings).
         folders = service.picked(library["id"], body["folders"])
     else:
         if running:
-            return web.json_response({"error": "running"}, status=409)
+            return refuse(
+                "running",
+                "a lyrics look-up of this library is already under way. It carries on in Jobs.",
+                409,
+            )
         folders = service.wanted(library["id"])
     if not folders:
-        return web.json_response({"error": "nothing"}, status=422)
+        return refuse(
+            "nothing",
+            why_held(
+                service.matches.proposals.all(library["id"]),
+                set(service.libraries.folders(library["id"])),
+                body["folders"],
+            )
+            if "folders" in body
+            else "every album has been looked up already. Choose albums to look them up again.",
+            422,
+        )
     if running:
         service.jobs.append(running["id"], folders)
         job = running["id"]
@@ -419,7 +437,7 @@ async def album_lyrics(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     folder = request.query.get("folder")
     if library is None or folder is None:
-        return web.json_response({"error": "not found"}, status=404)
+        return refuse("not found", NO_ALBUM, 404)
     return web.json_response({"lyrics": service.lyrics.get(library["id"], folder)})
 
 

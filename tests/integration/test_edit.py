@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
+from answers_for_tests import answer as answered
 from mediafile import ImageType, MediaFile
 
 from gexis_curator.access import Scrypt
@@ -104,7 +105,7 @@ async def idle(client: Client) -> None:
 
 async def edit(client: Client, **body: Any) -> tuple[int, Any]:
     response = await client.post("/api/libraries/1/edit", json=body)
-    data = await response.json()
+    data = await answered(response)
     await idle(client)
     return response.status, data
 
@@ -328,7 +329,7 @@ async def test_a_cover_from_the_folders_or_uploaded(client: Client, tmp_path: Pa
     image = png(800, 800)
     upload = await client.post("/api/uploads", data=image, headers={"Content-Type": "image/png"})
     assert upload.status == 201
-    sent = await upload.json()
+    sent = await answered(upload)
     assert (sent["width"], sent["height"]) == (800, 800)
     shown = await client.get(f"/api/uploads/{sent['upload']}")
     assert (shown.status, await shown.read()) == (200, image)
@@ -447,7 +448,7 @@ async def test_every_tag_is_read_from_the_files(client: Client, tmp_path: Path) 
     flac.mgfile.save()
     response = await client.get("/api/libraries/1/album/tags", params={"folder": "Garage Tapes"})
     assert response.status == 200
-    data = await response.json()
+    data = await answered(response)
     assert "label" in data["editable"]["album"] and "lyrics" in data["editable"]["track"]
     assert "mb_albumid" not in data["editable"]["album"] + data["editable"]["track"]
     shown = {f["name"]: f for f in data["files"]}

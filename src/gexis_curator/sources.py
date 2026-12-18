@@ -14,7 +14,7 @@ from typing import Any
 
 from aiohttp import web
 
-from .body import read_json
+from .body import UNEXPECTED, read_json, refuse
 from .settings import Settings
 
 TOPICS: dict[str, tuple[str, ...]] = {
@@ -68,7 +68,7 @@ async def change_order(request: web.Request) -> web.Response:
     topic, sources = body["topic"], body["sources"]
     known = TOPICS.get(topic)
     if known is None:
-        return web.json_response({"error": "topic"}, status=422)
+        return refuse("topic", UNEXPECTED, 422)
     valid = all(
         isinstance(s, dict)
         and set(s) == {"id", "on"}
@@ -77,7 +77,7 @@ async def change_order(request: web.Request) -> web.Response:
         for s in sources
     )
     if not valid or sorted(s["id"] for s in sources) != sorted(known):
-        return web.json_response({"error": "sources"}, status=422)
+        return refuse("sources", UNEXPECTED, 422)
     kept = dict(settings.get(SETTING) or {})
     kept[topic] = sources
     settings.put(SETTING, kept)

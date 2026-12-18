@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
+from answers_for_tests import answer as answered
 from audio_for_tests import make
 
 from gexis_curator.access import Scrypt
@@ -159,7 +160,7 @@ async def test_nothing_of_the_music_or_a_key_reaches_the_log_or_the_zip(
     number = await client.get(f"/api/libraries/{library}/albums/by-number/{unit['album']}")
     assert (await number.json()) == {"folder": FOLDER}
     gone = await client.get(f"/api/libraries/{library}/albums/by-number/999999")
-    assert gone.status == 404 and (await gone.json()) == {"error": "gone"}
+    assert gone.status == 404 and (await answered(gone)) == {"error": "gone"}
     error = next(e for e in entries if e.get("ref") == answer["ref"])
     assert error["level"] == "error" and "detail" in error
     assert "gexis_curator/" in error["detail"]
