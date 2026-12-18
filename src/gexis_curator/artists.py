@@ -493,9 +493,20 @@ def artist_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) ->
         plan += [(f, data) for f in PICTURES] if name == "picture" else [(BACKGROUND, data)]
     if params.get("nfo"):
         plan.append((NFO, str(params["nfo"]).encode()))
+    # A file the curator wrote before, still as it wrote it, gives way to a new choice (decision
+    # 0063); any other file there, the user's own, is never replaced.
+    ours = {str(w["name"]): str(w["sha256"]) for w in params.get("written") or []}
     written, skipped = [], []
     for name, data in plan:
-        digest = _new_file(here / name, data)
+        target = here / name
+        if name in ours and target.is_file():
+            try:
+                unchanged = hashlib.sha256(target.read_bytes()).hexdigest() == ours[name]
+            except OSError:
+                unchanged = False
+            if unchanged and hashlib.sha256(data).hexdigest() != ours[name]:
+                target.unlink()
+        digest = _new_file(target, data)
         if digest:
             written.append({"name": name, "sha256": digest})
         else:
@@ -790,8 +801,11 @@ def file_hooks(service: ArtistService) -> Hooks:
             )
             return {"state": "not done", "reason": why}
         if writing:
+            # What it wrote before and didn't write again stays the curator's, to put back.
+            earlier = {str(w["name"]): w for w in kept.get("written") or []}
+            earlier.update({str(w["name"]): w for w in detail["written"]})
             kept.update(
-                written=detail["written"],
+                written=list(earlier.values()),
                 skipped=detail["skipped"],
                 written_by=job["id"],
                 write_error=None,
