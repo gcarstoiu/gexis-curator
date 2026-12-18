@@ -185,6 +185,36 @@ def test_the_naming_template() -> None:
     assert matching.path_for("%albumartist%/%title%", {}, ".ogg") == "Unknown/Unknown.ogg"
 
 
+def test_an_album_of_several_artists_is_filed_under_the_first() -> None:
+    """George, decision 0062: "X presents Y" goes in X's folder; its file name and tags
+    keep the whole credit. One artist, or a list of one, is named as before."""
+    template = "%albumartist%/%year% - %album%/%albumartist% - %track% %title%"
+    fields = {
+        "albumartist": "Pier presents Lantern",
+        "albumartists": ["Pier", "Lantern"],
+        "year": 2008,
+        "album": "Harbour",
+        "track": 1,
+        "title": "Tide",
+    }
+    assert (
+        matching.path_for(template, fields, ".flac")
+        == "Pier/2008 - Harbour/Pier presents Lantern - 01 Tide.flac"
+    )
+    alone = {**fields, "albumartist": "Pier", "albumartists": ["Pier"]}
+    assert matching.path_for(template, alone, ".flac") == "Pier/2008 - Harbour/Pier - 01 Tide.flac"
+    # A match keeps the credited artists with what the names are made from.
+    assert matching._names_of(fields)["albumartists"] == ["Pier", "Lantern"]
+    assert "albumartists" not in matching._names_of(alone)
+    # Several values read from a file's own tags: the first names the folder, all the file.
+    read = {**fields, "albumartist": ["Pier", "Lantern"]}
+    read.pop("albumartists")
+    assert (
+        matching.path_for(template, read, ".flac")
+        == "Pier/2008 - Harbour/Pier, Lantern - 01 Tide.flac"
+    )
+
+
 def _match(tmp_path: Path) -> Any:
     import os
 

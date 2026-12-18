@@ -447,9 +447,18 @@ def _number(raw: Any) -> int:
         return 0
 
 
+def _named(values: Any) -> list[str]:
+    """The names a field holds, as a list: several, one, or none."""
+    if isinstance(values, (list, tuple)):
+        return [str(v) for v in values if v not in (None, "")]
+    return [str(values)] if values not in (None, "", 0) else []
+
+
 def path_for(template: str, fields: Mapping[str, Any], extension: str) -> str:
     """A file's place in the library by the naming template, %field% replaced, each
-    folder name made safe."""
+    folder name made safe. In a folder's name, an album credited to several artists takes
+    the first of them, so it is filed under that artist (George, decision 0062); the file's
+    name and its tags keep the whole credit."""
 
     # On an album of several discs, each numbered from 1, a file name without the disc
     # number would clash with another disc's: 1-01, 2-01 (rc.9 findings).
@@ -457,16 +466,27 @@ def path_for(template: str, fields: Mapping[str, Any], extension: str) -> str:
         _number(fields.get("disctotal")) > 1 or _number(fields.get("disc")) > 1
     )
 
-    def value(match: re.Match[str]) -> str:
+    def value(match: re.Match[str], folder: bool) -> str:
         name = match.group(1)
         raw = fields.get(name)
+        if name == "albumartist" and folder:
+            credited = _named(fields.get("albumartists")) or _named(raw)
+            if len(credited) > 1:
+                return credited[0]
+        if isinstance(raw, (list, tuple)):
+            # Several values read from a file's tags: named together, as players print them.
+            return ", ".join(_named(raw))
         if name == "track" and raw and several:
             return f"{_number(fields.get('disc')) or 1}-{int(raw):02d}"
         if name in ("track", "disc") and raw:
             return f"{int(raw):02d}"
         return str(raw) if raw not in (None, "", 0) else ""
 
-    parts = [_part(re.sub(r"%(\w+)%", value, piece), "Unknown") for piece in template.split("/")]
+    def filled(piece: str, folder: bool) -> str:
+        return _part(re.sub(r"%(\w+)%", lambda m: value(m, folder), piece), "Unknown")
+
+    *folders, file = template.split("/")
+    parts = [filled(piece, True) for piece in folders] + [filled(file, False)]
     return "/".join(parts) + extension
 
 
@@ -510,11 +530,21 @@ def changes(
                 "tags": tags,
                 "path": {"from": old_path, "to": new_path} if new_path != old_path else None,
                 # What its name is made from, so a new template renames it without asking.
-                "names": {f: after[f] for f in NAMING if after.get(f) not in (None, "", 0)},
+                "names": _names_of(after),
                 **({"credit": credit} if credit is not None else {}),
             }
         )
     return out
+
+
+def _names_of(fields: Mapping[str, Any]) -> dict[str, Any]:
+    """What a file's names are made from: the naming fields, and an album's credited
+    artists when there are several, which file it under the first (decision 0062)."""
+    names = {f: fields[f] for f in NAMING if fields.get(f) not in (None, "", 0)}
+    credited = _named(fields.get("albumartists"))
+    if len(credited) > 1:
+        names["albumartists"] = credited
+    return names
 
 
 def _credit(item: Any, after: Mapping[str, Any]) -> dict[str, Any] | None:
