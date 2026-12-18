@@ -341,6 +341,31 @@ async def test_a_cover_chosen_waits_in_the_preview_as_an_upload_does(
     assert gone.status == 409
 
 
+async def test_an_artist_picture_uploaded_waits_in_the_preview(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    client, _seen, _music = setup
+    q = f"mbid={BAND}&topic=picture"
+    refused = await client.post(
+        f"/api/libraries/1/artists/art/upload?{q}",
+        data=png(800, 800),
+        headers={"Content-Type": "image/png"},
+    )
+    assert refused.status == 415
+    assert (await refused.json())[
+        "message"
+    ] == "an artist’s pictures are written as JPEG. Choose a JPEG."
+    sent = await client.post(
+        f"/api/libraries/1/artists/art/upload?{q}",
+        data=jpeg(800, 800),
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert sent.status == 200
+    artist = (await sent.json())["artist"]
+    assert artist["state"] == "found" and artist["detail"]["picture"]["source"] == "Uploaded"
+    assert (artist["detail"]["picture"]["width"], artist["detail"]["name"]) == (800, "Band")
+
+
 async def test_an_artist_picture_from_commons_keeps_its_credit(
     setup: tuple[Client, list[str], Path],
 ) -> None:

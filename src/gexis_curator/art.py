@@ -368,8 +368,8 @@ def _here(root: Path, album: dict[str, Any]) -> list[dict[str, Any]]:
                 "bytes": length,
                 "png": path.suffix.lower() == ".png",
                 "source": "here",
-                "kind": "front",
-                "note": "now" if name == album.get("cover") else name,
+                "kind": "",
+                "note": f"{name} · now" if name == album.get("cover") else name,
                 "credit": None,
             }
         )
