@@ -98,6 +98,25 @@ def test_only_tags_the_curator_doesnt_know_are_old(tmp_path: Path) -> None:
     ]
 
 
+def test_tags_mediafile_writes_are_not_old(tmp_path: Path) -> None:
+    """mediafile writes YEAR beside every Vorbis date, and reads it when DATE is missing; its
+    link is ID3's WXXX frame with no description. Neither is another program's tag."""
+    shutil.copyfile(AUDIO / "silence.flac", tmp_path / "a.flac")
+    shutil.copyfile(AUDIO / "silence.mp3", tmp_path / "a.mp3")
+    for name in ("a.flac", "a.mp3"):
+        media = MediaFile(str(tmp_path / name))
+        media.year, media.month, media.day = 1999, 3, 4
+        media.url = "https://example.invalid/album"
+        media.save()
+    flac: Any = FLAC(str(tmp_path / "a.flac"))  # type: ignore[no-untyped-call]
+    assert flac["YEAR"] == ["1999"]
+    assert read_file(tmp_path / "a.flac")["other"] == {}
+    id3: Any = ID3(str(tmp_path / "a.mp3"))  # type: ignore[no-untyped-call]
+    assert "WXXX:" in id3
+    # TSSE, the encoder's settings, is in the test file from the start.
+    assert sorted(read_file(tmp_path / "a.mp3")["other"]) == ["TSSE"]
+
+
 async def test_old_tags_are_listed_cleared_and_put_back(client: Client, tmp_path: Path) -> None:
     here = tmp_path / "music" / "Tapes"
     before = sums(here)

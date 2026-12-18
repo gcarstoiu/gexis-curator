@@ -119,17 +119,19 @@ _BINARY = ("apic", "priv", "geob", "covr", "metadata_block_picture", "wm/picture
 
 def _known() -> set[str]:
     """Every raw key mediafile reads, lower case: ID3 frames, Vorbis comments, MP4 atoms and
-    ASF attributes, and ID3's user text frames by their description."""
+    ASF attributes, ID3's user text and link frames by their description, and the YEAR it
+    writes beside every date in Vorbis and APEv2 tags and reads when DATE is missing."""
     keys: set[str] = set()
     for klass in MediaFile.__mro__:
         for field in vars(klass).values():
-            for style in getattr(field, "_styles", ()):
+            year = getattr(field, "_year_field", None)
+            for style in (*getattr(field, "_styles", ()), *getattr(year, "_styles", ())):
                 key = str(getattr(style, "key", "") or "").lower()
                 description = getattr(style, "description", None)
                 if key:
                     keys.add(key)
-                if key == "txxx" and description:
-                    keys.add(f"txxx:{description.lower()}")
+                if key in ("txxx", "wxxx") and description is not None:
+                    keys.add(f"{key}:{description.lower()}")
     return keys
 
 
