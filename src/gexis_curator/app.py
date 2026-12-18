@@ -20,6 +20,7 @@ from . import (
     artists,
     catalogue,
     diagnostics,
+    events,
     fanart,
     filters,
     jobs,
@@ -201,6 +202,8 @@ def create_app(
     )
     app[CONFIG_KEY] = config
     conn = open_database(config.config_dir / "curator.db")
+    # What changed, told to the screens at once (rc.13 findings).
+    app[events.EVENTS_KEY] = live = events.Events()
 
     async def ask_pwned_passwords(password: str) -> bool | None:
         return await seen_in_breach(password, app[CLIENT_KEY])
@@ -219,6 +222,7 @@ def create_app(
     app[LIMITER_KEY] = Limiter(intervals)
     app[MIRROR_KEY] = MirrorService(settings, app[LIMITER_KEY])
     app[JOBS_KEY] = Jobs(conn)
+    app[JOBS_KEY].changed = live.store("jobs")
     app[PLUGINS_KEY] = PluginService(config.plugin_folder, PluginStore(conn), app[LIMITER_KEY])
     app[CATALOGUE_KEY] = Catalogue(
         config.config_dir / "catalogue",
@@ -228,6 +232,8 @@ def create_app(
         key=config.catalogue_key or catalogue.KEY,
     )
     libraries = Libraries(conn)
+    libraries.changed = live.store("libraries")
+    libraries.reported = live.store("report")
     folders = (
         list(config.folders)
         if config.folders is not None
@@ -240,6 +246,7 @@ def create_app(
         Proposals(conn), libraries, app[JOBS_KEY], app[KEYS_KEY], app[PLUGINS_KEY]
     )
     app[MATCH_KEY].server = app[MIRROR_KEY].params
+    app[MATCH_KEY].proposals.changed = live.store("proposals")
     app[MATCH_KEY].settings = settings
     app[sources.SOURCES_KEY] = settings
     # Artist pictures and biographies (Phase 15): found pictures wait in /config/artists.
@@ -252,6 +259,7 @@ def create_app(
         server=app[MIRROR_KEY].params,
         settings=settings,
     )
+    app[artists.ARTISTS_KEY].artists.changed = live.store("artists")
     # Find a cover or a picture (decision 0063): what each service offers, kept a day.
     app[art.ART_KEY] = art.ArtService(config.config_dir / "find-art")
     app[PLAYERS_KEY] = PlayerService(app[PLUGINS_KEY], libraries, app[MATCH_KEY].proposals)
@@ -313,6 +321,7 @@ def create_app(
         conn.close()
 
     app.cleanup_ctx.append(diagnostics.lifecycle())
+    app.cleanup_ctx.append(events.lifecycle())
     app.cleanup_ctx.append(_client)
     app.cleanup_ctx.append(catalogue.daily())
     app.cleanup_ctx.append(
@@ -334,6 +343,7 @@ def create_app(
     app.on_response_prepare.append(_add_security_headers)
     app.router.add_get("/api/health", health)
     access.add_routes(app)
+    events.add_routes(app)
     keys.add_routes(app)
     jobs.add_routes(app)
     plugins.add_routes(app)

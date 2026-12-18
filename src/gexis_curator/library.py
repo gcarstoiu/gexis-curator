@@ -240,11 +240,19 @@ def walk(root: Path) -> dict[str, Listing]:
     return found
 
 
+def _quiet(_library: int | None = None) -> None:
+    """A store's change, told to no one: until the service wires it (events.py)."""
+
+
 class Libraries:
     """The libraries and the index of their files, in the database."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
+        # Told when a library is added, changed or removed, and when a report is kept
+        # (events.py).
+        self.changed: Callable[[int | None], None] = _quiet
+        self.reported: Callable[[int | None], None] = _quiet
 
     def add(self, folder: Path, mode: str, copy_to: Path | None, players: list[str]) -> int:
         taken = [str(r[0]) for r in self.conn.execute("SELECT name FROM libraries")]
@@ -260,6 +268,7 @@ class Libraries:
                 _now(),
             ),
         )
+        self.changed(int(cursor.lastrowid or 0))
         return int(cursor.lastrowid or 0)
 
     def all(self, counts: bool = True) -> list[dict[str, Any]]:
@@ -320,19 +329,23 @@ class Libraries:
             "UPDATE libraries SET players = ?, favour = ? WHERE id = ?",
             (json.dumps(players), favour, library),
         )
+        self.changed(library)
 
     def set_id3(self, library: int, id3: str) -> None:
         self.conn.execute("UPDATE libraries SET id3 = ? WHERE id = ?", (id3, library))
+        self.changed(library)
 
     def set_template(self, library: int, template: str | None) -> None:
         """The naming template; None for the default."""
         self.conn.execute("UPDATE libraries SET template = ? WHERE id = ?", (template, library))
+        self.changed(library)
 
     def set_mode(self, library: int, mode: str, copy_to: Path | None) -> None:
         self.conn.execute(
             "UPDATE libraries SET mode = ?, copy_to = ? WHERE id = ?",
             (mode, str(copy_to) if copy_to else None, library),
         )
+        self.changed(library)
 
     def formats(self, library: int) -> list[str]:
         """The formats its files are in, as mediafile names them."""
@@ -528,10 +541,12 @@ class Libraries:
         self.conn.execute(
             "UPDATE libraries SET watched_for = ?, every = ? WHERE id = ?", (target, every, library)
         )
+        self.changed(library)
 
     def remove(self, library: int) -> None:
         """A library and everything kept for it: only a watched folder's is ever removed."""
         self.conn.execute("DELETE FROM libraries WHERE id = ?", (library,))
+        self.changed(library)
 
     def carry(
         self,
@@ -735,6 +750,7 @@ class Libraries:
             " (SELECT id FROM reports WHERE library_id = ? ORDER BY id DESC LIMIT 21)",
             (library, library),
         )
+        self.reported(library)
 
     def reports(self, library: int, count: int = 2) -> list[dict[str, Any]]:
         rows = self.conn.execute(

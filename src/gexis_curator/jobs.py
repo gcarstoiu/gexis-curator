@@ -94,11 +94,17 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def _quiet(_library: int | None = None) -> None:
+    """A store's change, told to no one: until the service wires it (events.py)."""
+
+
 class Jobs:
     """The jobs and their units, in the database."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
+        # Told of every job queued, changing state or finishing a unit (events.py).
+        self.changed: Callable[[int | None], None] = _quiet
 
     def add(
         self, library: str, kind: str, subjects: list[str], params: Mapping[str, Any] | None = None
@@ -115,6 +121,7 @@ class Jobs:
             [(job, seq, subject) for seq, subject in enumerate(subjects)],
         )
         self.conn.execute("COMMIT")
+        self.changed(None)
         return job
 
     def append(self, job: int, subjects: list[str]) -> int:
@@ -134,6 +141,8 @@ class Jobs:
             "INSERT INTO units (job_id, seq, subject, state) VALUES (?, ?, ?, 'pending')",
             [(job, last + 1 + i, s) for i, s in enumerate(new)],
         )
+        if new:
+            self.changed(None)
         return len(new)
 
     def get(self, job: int) -> dict[str, Any] | None:
@@ -241,6 +250,7 @@ class Jobs:
             " WHERE job_id = ? AND seq = ?",
             (outcome, result, error, _now(), job, seq),
         )
+        self.changed(None)
 
     def count_requests(self, job: int, asked: Mapping[str, int]) -> None:
         """Add a unit's requests to its job's, per host."""
@@ -304,6 +314,7 @@ class Jobs:
             " WHERE id = ?",
             (state, state, now, state, now, job),
         )
+        self.changed(None)
 
     def state(self, job: int) -> str | None:
         row = self.conn.execute("SELECT state FROM jobs WHERE id = ?", (job,)).fetchone()
