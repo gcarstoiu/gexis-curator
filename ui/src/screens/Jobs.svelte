@@ -1,138 +1,138 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Ports design/screens/Jobs.dc.html. -->
+<!-- The Jobs page as one timeline (rc.10 findings, option A on the canvas page "rc.10
+     findings", version 147): what runs now, what waits, then what finished today, yesterday
+     and earlier, newest first. A job opens its report right under it. The reports are the
+     ones this page had: an apply's (Phase 6), a match's (Phase 8, M11), and for the other
+     jobs what their units came to. -->
 <script>
-  import { tick } from 'svelte';
-  import RunningNow from './shared/RunningNow.svelte';
+  import { tick, untrack } from 'svelte';
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
-  import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { lib, current, progress, changeCheck, when } from '../lib/library.svelte.js';
-  import { api } from '../lib/api.js';
-  import { match, matching } from '../lib/matching.svelte.js';
-  import { undo, loadUndo, undoJob, jobUnits, writingJob, albumName } from '../lib/applying.svelte.js';
+  import { lib, current } from '../lib/library.svelte.js';
+  import { match } from '../lib/matching.svelte.js';
+  import { undo, loadUndo, undoJob, jobUnits, albumName } from '../lib/applying.svelte.js';
+  import { jobsView, jobLists, jobName, liveLine, nowLine, outcome, troubled, canCancel, act, day, stamp, pct, watchLine } from '../lib/jobs.svelte.js';
   import { change } from './home/home.js';
 
-  // The library's checks (Phase 4), matches (Phase 5), applying and undo (Phase 6, as
-  // drawn on the canvas, version 53), and each service's progress and time left (Phase 8,
-  // as the approved design draws it).
-  /** @type {import('../lib/library.svelte.js').Job | null} */
-  let report = $state(null);
-  /** A job's report opens below the lists: brought into view, or it seems not to open. @param {import('../lib/library.svelte.js').Job} j */
-  async function openReport(j) {
-    report = j;
-    await tick();
-    document.getElementById('job-report')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-  /** @type {Record<number, import('../lib/applying.svelte.js').Unit[]>} */
+  /** @typedef {import('../lib/library.svelte.js').Job} Job */
+  /** @typedef {import('../lib/applying.svelte.js').Unit} Unit */
+
+  const lists = $derived(jobLists());
+  // Finished jobs shown, 20 at a time.
+  let shownDone = $state(20);
+  const groups = $derived.by(() => {
+    const done = lists.done.slice(0, shownDone);
+    return [
+      { id: 'now', label: 'Now', items: lists.live },
+      { id: 'next', label: 'Up next', items: lists.waiting },
+      { id: 'today', label: 'Today', items: done.filter((j) => day(j) === 'today') },
+      { id: 'yesterday', label: 'Yesterday', items: done.filter((j) => day(j) === 'yesterday') },
+      { id: 'earlier', label: 'Earlier', items: done.filter((j) => day(j) === 'earlier') },
+    ].filter((g) => g.items.length);
+  });
+  const watching = $derived(watchLine());
+
+  // One report open at a time.
+  let open = $state(/** @type {number | null} */ (null));
+  /** @param {number} id */
+  const toggle = (id) => (open = open === id ? null : id);
+  // The drop-down's Report opens the page at that job's report.
+  $effect(() => {
+    const focus = jobsView.focus;
+    if (focus === null) return;
+    untrack(async () => {
+      jobsView.focus = null;
+      const at = lists.done.findIndex((j) => j.id === focus);
+      if (at >= shownDone) shownDone = at + 1;
+      open = focus;
+      await tick();
+      document.getElementById(`job-${focus}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+
+  // What each unit of the open job returned: its report's lists.
+  /** @type {Record<number, Unit[]>} */
   let units = $state({});
-  const running = $derived(matching() ?? writingJob());
-  const TITLES = /** @type {Record<string, string>} */ ({ match: 'Matching new music', apply: 'Applying the preview', undo: 'Putting albums back', sound: 'Analysing the sound', models: 'Downloading the mood and style models', lyrics: 'Looking up lyrics' });
-  // An apply started by a match whose sure matches are applied when it ends (decision 0041).
-  /** @param {{ kind: string, params?: Record<string, any> }} j */
-  const title = (j) => (j.kind === 'apply' && j.params?.after ? 'Applying sure matches' : TITLES[j.kind]);
-  const DOING = /** @type {Record<string, string>} */ ({ match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was', sound: 'nothing is written until you apply the preview', models: 'from essentia.upf.edu', lyrics: 'nothing is written until you apply the preview' });
-  const now = $derived(progress());
-  const library = $derived(current());
-  const NAMES = /** @type {Record<string, string>} */ ({ names: 'New names', clean: 'Old tags', scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up', edit: 'Edit', artists: 'Artist look-up', 'artist-files': 'Artist files', apply: 'Apply', undo: 'Undo', sound: 'Sound analysis', models: 'Mood and style models', lyrics: 'Lyrics look-up' });
-  // A library's sound analysis runs on its own queue ('<id>:sound'); the models' download
-  // belongs to no library (Phase 16).
-  const name = (/** @type {import('../lib/library.svelte.js').Job} */ j) =>
-    j.kind === 'models'
-      ? NAMES.models
-      : `${NAMES[j.kind === 'edit' && j.params?.rename ? 'names' : j.kind === 'edit' && j.params?.clean ? 'clean' : j.kind] ?? j.kind} · ${library && [String(library.id), `${library.id}:sound`, `${library.id}:lyrics`, `${library.id}:you`].includes(j.library) ? library.name : 'library ' + j.library.split(':')[0]}`;
-  // A check's report job is part of the check, a look-up part of the review, and an edit
-  // part of the editor: they show on their own only if they failed.
-  // New names from Look up (decision 0055) show too, saying which albums were left as they are.
-  const own = $derived(lib.jobs.filter((j) => !['report', 'pick', 'edit'].includes(j.kind) || j.units.failed > 0 || (j.kind === 'edit' && (j.params?.rename || j.params?.clean))));
-  // The open match report's albums that got no answer.
-  const skipped = $derived.by(() => {
-    const open = /** @type {import('../lib/library.svelte.js').Job | null} */ (report);
-    return open ? (units[open.id] ?? []).filter((u) => u.state === 'failed') : [];
-  });
-
-  /** @param {'pause' | 'resume'} action */
-  async function changeMatch(action) {
-    if (!running) return;
-    await api(`/api/jobs/${running.id}/${action}`, {});
-    say(action === 'pause' ? 'Paused · the current album finishes first' : 'Resumed from the next album');
-  }
-  // The sound analysis and the models' download run beside the library's other jobs (Phase 16).
-  const BESIDE = ['sound', 'models', 'lyrics'];
-  // Jobs that run beside the library's others show in Running now, above.
-  const waiting = $derived(own.filter((j) => !BESIDE.includes(j.kind) && (j.state === 'queued' || j.state === 'paused')).reverse());
-  /** @param {import('../lib/library.svelte.js').Job} j */
-  const besideMeta = (j) => {
-    const { done, total } = j.units;
-    const state = j.state === 'paused' ? 'Paused' : j.waiting !== undefined ? (j.waiting ? `Waits until ${j.waiting}, as set in Settings → Sound` : 'Paused in Settings → Sound') : j.state === 'running' ? 'Running beside other jobs' : 'Starting';
-    return j.kind === 'models' ? state : `${state} · ${done} of ${total} albums · ${DOING[j.kind]}`;
-  };
-  /** @param {number} id @param {'pause' | 'resume'} action */
-  async function pauseBeside(id, action) {
-    await api(`/api/jobs/${id}/${action}`, {});
-    say(action === 'pause' ? 'Paused · the albums in progress finish first' : 'Resumed');
-  }
-  const earlier = $derived(own.filter((j) => j.state === 'finished' || j.state === 'cancelled').slice(0, 6));
-
-  // What apply and undo jobs did, from their units, for the list and the report.
+  const opened = $derived(open === null ? null : (lib.jobs.find((j) => j.id === open) ?? null));
   $effect(() => {
-    for (const j of earlier) {
-      if (['apply', 'undo'].includes(j.kind) && !units[j.id]) {
-        jobUnits(j.id).then((found) => (units = { ...units, [j.id]: found }));
-      }
+    const j = opened;
+    if (!j || units[j.id]) return;
+    if (['apply', 'undo', 'match'].includes(j.kind) || j.units.failed > 0) {
+      const id = j.id;
+      jobUnits(id).then((found) => (units = { ...units, [id]: found }));
     }
   });
   $effect(() => {
-    if (earlier.some((j) => j.kind === 'apply')) loadUndo();
+    if (lists.done.some((j) => j.kind === 'apply')) untrack(loadUndo);
   });
-  // A match's report says what that run did (Phase 8, M11): its units, loaded when it opens.
-  $effect(() => {
-    const open = /** @type {import('../lib/library.svelte.js').Job | null} */ (report);
-    if (open && open.kind === 'match' && !units[open.id]) {
-      jobUnits(open.id).then((found) => (units = { ...units, [open.id]: found }));
-    }
-  });
+
+  const plural = (/** @type {number} */ x) => `${x.toLocaleString('en-GB')} ${x === 1 ? 'album' : 'albums'}`;
   /** @param {number} id @param {string} state */
   const count = (id, state) => (units[id] ?? []).filter((u) => u.result?.state === state).length;
-  const plural = (/** @type {number} */ x) => `${x} ${x === 1 ? 'album' : 'albums'}`;
+  /** @param {number} id */
+  const failedUnits = (id) => (units[id] ?? []).filter((u) => u.state === 'failed');
 
-  /** @param {import('../lib/library.svelte.js').Job} j */
-  function meta(j) {
-    if (j.state === 'cancelled') return 'Cancelled';
-    const failed = j.units.failed ? ` · ${j.units.failed} failed` : '';
-    if (j.kind === 'scan') return `${plural(j.units.done)} read · nothing changed${failed}`;
-    if (j.kind === 'match') return `${plural(j.units.done)} matched · nothing written${failed}`;
-    if (j.kind === 'apply') {
-      const not = count(j.id, 'not applied');
-      return `${plural(count(j.id, 'applied'))} written${not ? ` · ${not} not applied` : ''}${undo.jobs[j.id] ? ' · undo kept' : ''}${failed}`;
-    }
-    if (j.kind === 'edit' && (j.params?.rename || j.params?.clean)) return change(j)?.meta ?? '';
-    if (j.kind === 'edit') return `${plural(j.units.done)} edited · nothing written${failed}`;
-    if (j.kind === 'undo') {
-      const part = count(j.id, 'partly undone');
-      return `${plural(count(j.id, 'undone'))} put back${part ? ` · ${part} in part` : ''}${failed}`;
-    }
-    if (j.kind === 'report') return 'Report written';
-    if (j.kind === 'sound') return `${plural(j.units.done)} analysed · nothing written until you apply${failed}`;
-    if (j.kind === 'lyrics') return `${plural(j.units.done)} looked up · nothing written until you apply${failed}`;
-    if (j.kind === 'models') return `Downloaded${failed}`;
-    // The artist look-ups' own words, as Home's latest changes give them.
-    const said = change(j)?.meta;
-    return said ? `${said}${failed}` : `Finished${failed}`;
+  /** @param {Unit} u */
+  function written(u) {
+    const r = u.result ?? {};
+    const files = `${r.written || r.renamed || 0} ${(r.written || r.renamed) === 1 ? 'file' : 'files'}`;
+    const where = r.to && r.to !== r.from ? `now in /${r.to}/` : 'tags only';
+    const cover = r.cover ? 'cover saved' : r.cover_note ? r.cover_note.replace(/\.$/, '') : '';
+    return [files, where, cover].filter(Boolean).join(' · ');
   }
 
-  // Putting back asks first, saying what changes (George, 16 December 2026).
-  /** @typedef {{ job: import('../lib/library.svelte.js').Job, folder?: string, label?: string }} Back */
-  let back = $state(/** @type {Back | null} */ (null));
-  /** @param {import('../lib/library.svelte.js').Job} job @param {string} [folder] @param {string} [label] */
-  const askBack = (job, folder, label) => (back = { job, folder, label });
-  const backAt = (/** @type {import('../lib/library.svelte.js').Job} */ j) =>
-    new Date(j.started ?? j.created).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  const backHow = $derived(back ? (back.folder ? back.label ?? albumName(back.folder) : plural(undo.jobs[back.job.id]?.albums ?? count(back.job.id, 'applied'))) : '');
+  /**
+   * A job's report, from what its units came to: a lead, its figures, and the jobs that
+   * wrote nothing or more say so first.
+   * @param {Job} j
+   * @returns {{ lead: string, tiles: { num: number, label: string, hint?: string, warn?: boolean }[] }}
+   */
+  function summary(j) {
+    const o = j.outcomes ?? {};
+    const sofar = j.state === 'running' || j.state === 'paused' ? 'So far. ' : '';
+    const failed = j.units.failed ? [{ num: j.units.failed, label: 'failed', hint: 'listed below, with why', warn: true }] : [];
+    if (j.kind === 'scan') return { lead: `${sofar}Every file read; nothing written.`, tiles: [{ num: j.units.done, label: j.units.done === 1 ? 'album read' : 'albums read' }, ...failed] };
+    if (j.kind === 'sound' || j.kind === 'lyrics') {
+      const what = j.kind === 'sound' ? 'Tempo, key and moods' : 'Lyrics';
+      return {
+        lead: `${sofar}${what} wait in the preview, and are written to the files when it is applied.`,
+        tiles: [
+          { num: o.proposed ?? 0, label: 'waiting in the preview', hint: j.kind === 'sound' ? 'albums with tempo, key or moods to add' : 'albums with lyrics to add' },
+          { num: o.nothing ?? 0, label: 'with nothing to add' },
+          ...(o.waiting ? [{ num: o.waiting, label: 'busy', hint: 'changed or in use: taken up by the next run' }] : []),
+          ...failed,
+        ],
+      };
+    }
+    if (j.kind === 'undo') {
+      return {
+        lead: 'Albums put back as they were before they were applied.',
+        tiles: [{ num: o.undone ?? 0, label: 'put back' }, ...(o['partly undone'] ? [{ num: o['partly undone'], label: 'put back in part', hint: 'a file changed since was left as it is', warn: true }] : []), ...failed],
+      };
+    }
+    if (j.kind === 'artists') return { lead: `${sofar}${change(j)?.meta ?? ''}`, tiles: [{ num: o.found ?? 0, label: 'with a picture or biography' }, { num: o.nothing ?? 0, label: 'with nothing found' }, ...failed] };
+    if (j.kind === 'artist-files') return { lead: change(j)?.title ?? '', tiles: [{ num: (o.written ?? 0) + (o.removed ?? 0), label: j.params?.action === 'remove' ? 'artists put back' : 'artists written' }, ...(o.refused ? [{ num: o.refused, label: 'refused', warn: true }] : []), ...failed] };
+    if (j.kind === 'edit') return { lead: `${sofar}${change(j)?.meta ?? ''}`, tiles: [{ num: o.edited ?? 0, label: 'waiting in the preview' }, ...failed] };
+    if (j.kind === 'models') return { lead: j.units.failed ? 'Some files couldn’t be downloaded.' : 'The mood and style models are downloaded.', tiles: failed };
+    return { lead: outcome(j), tiles: failed };
+  }
 
-  /** @param {import('../lib/library.svelte.js').Job} j @param {string} [folder] @param {string} [label] */
+  /** The latest check's report, which only the latest check can open. @param {Job} j */
+  const latestScan = (j) => j.kind === 'scan' && j.library === String(current()?.id) && lib.jobs.find((x) => x.kind === 'scan' && x.library === j.library)?.id === j.id;
+  const found = $derived((lib.report?.sections ?? []).filter((s) => s.findings.length).map((s) => ({ title: s.title, n: new Set(s.findings.map((f) => f.album)).size })));
+
+  // Putting back asks first, saying what changes (George, 16 December 2026).
+  /** @typedef {{ job: Job, folder?: string, label?: string }} Back */
+  let back = $state(/** @type {Back | null} */ (null));
+  /** @param {Job} job @param {string} [folder] @param {string} [label] */
+  const askBack = (job, folder, label) => (back = { job, folder, label });
+  const backAt = (/** @type {Job} */ j) => new Date(j.started ?? j.created).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const backHow = $derived(back ? (back.folder ? (back.label ?? albumName(back.folder)) : plural(undo.jobs[back.job.id]?.albums ?? count(back.job.id, 'applied'))) : '');
+
+  /** @param {Job} j @param {string} [folder] @param {string} [label] */
   async function undoApply(j, folder, label) {
-    const at = new Date(j.started ?? j.created).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const at = backAt(j);
     const status = await undoJob(j.id, folder);
     if (status !== 202) {
       say(folder ? 'Already put back' : 'Nothing left to put back');
@@ -141,31 +141,8 @@
     const what = folder ? `${label ?? albumName(folder)} goes back to its tags, cover and names` : `${plural(undo.jobs[j.id]?.albums ?? count(j.id, 'applied'))} go back to their tags, covers and names`;
     say(`Undo queued · ${what} from before ${at}`);
   }
-  /** @param {import('../lib/applying.svelte.js').Unit} u */
-  function written(u) {
-    const r = u.result ?? {};
-    const files = `${r.written || r.renamed || 0} ${(r.written || r.renamed) === 1 ? 'file' : 'files'}`;
-    const where = r.to && r.to !== r.from ? `now in /${r.to}/` : 'tags only';
-    const cover = r.cover ? 'cover saved' : r.cover_note ? r.cover_note.replace(/\.$/, '') : '';
-    return [files, where, cover].filter(Boolean).join(' · ');
-  }
-  // An apply or undo that finished after the last check shows in the current card, as drawn.
-  const lastWrite = $derived.by(() => {
-    const newest = own.find((j) => j.library === String(library?.id));
-    return newest && ['apply', 'undo'].includes(newest.kind) && newest.state === 'finished' ? newest : null;
-  });
-  const applied = $derived.by(() => {
-    const open = /** @type {import('../lib/library.svelte.js').Job | null} */ (report);
-    return open && open.kind === 'apply' ? (units[open.id] ?? []) : [];
-  });
 
-  async function toggle() {
-    const paused = now?.state === 'paused';
-    await changeCheck(paused ? 'resume' : 'pause');
-    say(paused ? 'Resumed from the next album' : 'Paused · the current album finishes first');
-  }
-
-  /** A length of time as the job card says it. @param {number} seconds */
+  /** A length of time as the job's services say it. @param {number} seconds */
   function span(seconds) {
     if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
     if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
@@ -173,7 +150,6 @@
     const minutes = Math.round((seconds % 3600) / 60);
     return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
   }
-
   /** How often the limiter lets a request go to a service. @param {number} every */
   function pace(every) {
     if (every <= 0) return 'no limit';
@@ -181,252 +157,209 @@
     if (every === 1) return '1 a second';
     return `1 every ${Number.isInteger(every) ? every : every.toFixed(1)} s`;
   }
-
-  const paused = $derived(running?.state === 'paused');
-  const slowed = $derived((running?.services ?? []).filter((s) => s.busy));
-  const services = $derived(
-    (running?.services ?? []).map((s) => ({
+  /** Each outside service a running match or apply asks, with its pace (Phase 8). @param {Job} j */
+  const services = (j) =>
+    (j.services ?? []).map((s) => ({
       name: s.name,
       done: s.done,
       left: s.left ?? '–',
-      pace: paused ? 'paused' : s.busy ? (s.every >= 1 ? `busy · retry every ${Math.round(s.every)} s` : 'busy') : pace(s.every),
-      paceCls: !paused && s.busy ? 'cq-warn' : '',
-      time: paused ? '–' : s.left === 0 ? 'done' : s.busy ? 'unknown' : s.seconds_left == null ? '–' : span(s.seconds_left),
-    }))
-  );
-  const sub = $derived.by(() => {
-    if (!running) return '';
-    const name = library?.name ?? '';
-    const { done, total } = running.units;
-    if (paused) return `${name} · paused at ${done} of ${total} albums · carries on from album ${done + 1}`;
-    // Held by its schedule, set in Settings → Sound (decision 0047).
-    if (running.waiting !== undefined) return `${name} · ${done} of ${total} albums · ${running.waiting ? `waits until ${running.waiting}, as set in Settings → Sound` : 'paused in Settings → Sound'}`;
-    if (slowed.length) return `${name} · ${done} of ${total} albums · waiting for ${slowed.map((s) => s.name).join(' and ')}`;
-    const started = running.started ? ` · started ${new Date(running.started).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : '';
-    const left = running.kind === 'match' && running.seconds_left ? ` · about ${span(running.seconds_left)} left` : '';
-    return running.kind === 'match' ? `${name} · ${done} of ${total} albums${started}${left}` : `${name} · ${done} of ${total} albums · ${DOING[running.kind]}`;
-  });
-
-  /** @param {number} id */
-  async function cancel(id) {
-    await api(`/api/jobs/${id}/cancel`, {});
-    say('Cancelled · the current album finishes first');
-  }
+      pace: j.state === 'paused' ? 'paused' : s.busy ? (s.every >= 1 ? `busy · retry every ${Math.round(s.every)} s` : 'busy') : pace(s.every),
+      paceCls: j.state !== 'paused' && s.busy ? 'cq-warn' : '',
+      time: j.state === 'paused' ? '–' : s.left === 0 ? 'done' : s.busy ? 'unknown' : s.seconds_left == null ? '–' : span(s.seconds_left),
+    }));
+  /** @param {Job} j */
+  const slowed = (j) => (j.state === 'paused' ? [] : (j.services ?? []).filter((s) => s.busy).map((s) => s.name));
+  /** @param {Job} j */
+  const dot = (j) => (j.state === 'running' ? 'is-run' : j.state === 'queued' || j.state === 'paused' ? 'is-wait' : troubled(j) ? 'is-warn' : 'is-ok');
 </script>
 
 <div class="cq-page">
   <div class="cq-pagehead">
-    <div>
-      <h1 class="cq-h1">Jobs</h1>
-      <p class="cq-sub">A library's jobs run one after another; the sound analysis and lyrics run beside them. Each outside service keeps its own limit, shared by every library.</p>
+    <div style="min-width: 0;">
+      <span class="gx-label">Jobs</span>
+      <h1 class="cq-h1">What runs and what it did</h1>
+      <p class="cq-hint" style="margin: 4px 0 0;">Newest first. A job opens its report under it. A library’s jobs run one after another; the sound analysis and lyrics run beside them.</p>
     </div>
-  </div>
-
-  <RunningNow actions={true} />
-
-  <section class="cq-card" aria-label="Current job">
-    {#if running}
-      <div class="cq-row" style="justify-content: space-between;">
-        <div>
-          <h2 class="cq-h2">{title(running)}</h2>
-          <p class="cq-sub" style="margin: 2px 0 0;">{sub}</p>
-        </div>
-        <span class="cq-chip {paused ? '' : slowed.length ? 'cq-chip--warn' : 'cq-chip--ok'}">{paused ? 'paused' : slowed.length ? 'slowed down' : running.state}</span>
-      </div>
-      <div class="cq-bar {paused ? 'cq-bar--idle' : slowed.length ? 'cq-bar--warn' : ''}" aria-hidden="true"><span style="width: {running.units.total ? Math.round((100 * running.units.done) / running.units.total) : 0}%;"></span></div>
-      {#if slowed.length && !paused}
-        <div class="cq-banner" style="margin: 0;">
-          <span class="cq-dot" aria-hidden="true"></span>
-          <span>{slowed.map((s) => s.name).join(' and ')} {slowed.length > 1 ? 'are' : 'is'} refusing requests as busy. The job sends nothing faster, waits, and tries again every 30 seconds at most. Albums it can’t finish are retried in the next pass, never marked as unmatched.</span>
-        </div>
-      {/if}
-      {#if services.length}
-        <div class="cq-tablebox">
-          <table class="cq-t" style="min-width: 600px;">
-            <thead>
-              <tr>
-                <th scope="col" style="width: 24%;">Service</th>
-                <th scope="col" style="width: 16%;">Done</th>
-                <th scope="col" style="width: 16%;">Left</th>
-                <th scope="col" style="width: 22%;">Pace</th>
-                <th scope="col" style="width: 22%;">Time left</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each services as s (s.name)}
-                <tr>
-                  <td>{s.name}</td>
-                  <td><span class="cq-mono">{s.done}</span></td>
-                  <td><span class="cq-mono">{s.left}</span></td>
-                  <td><span class={s.paceCls}>{s.pace}</span></td>
-                  <td><span class="cq-mono">{s.time}</span></td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      {/if}
-      <div class="cq-actions">
-        <button type="button" class="cq-btn cq-btn--primary" onclick={() => changeMatch(running.state === 'paused' ? 'resume' : 'pause')}>{running.state === 'paused' ? 'Resume' : 'Pause'}</button>
-      </div>
-    {:else if lastWrite}
-      <div class="cq-row" style="justify-content: space-between;">
-        <div>
-          <h2 class="cq-h2">{title(lastWrite)}</h2>
-          <p class="cq-sub" style="margin: 2px 0 0;">{library?.name ?? ''} · {meta(lastWrite)} · finished {when(lastWrite.finished)}</p>
-        </div>
-        <span class="cq-chip cq-chip--ok">finished</span>
-      </div>
-      <div class="cq-bar" aria-hidden="true"><span style="width: 100%;"></span></div>
-      {#if lastWrite.kind === 'apply'}
-        <div class="cq-actions">
-          <button type="button" class="cq-btn cq-btn--quiet" onclick={() => lastWrite && openReport(lastWrite)}>Open the report</button>
-        </div>
-      {/if}
-    {:else if now}
-      <div class="cq-row" style="justify-content: space-between;">
-        <div>
-          <h2 class="cq-h2">{now.state === 'finished' ? 'Library checked' : 'Checking the library'}</h2>
-          <p class="cq-sub" style="margin: 2px 0 0;">{library?.name ?? ''} · {now.sub}</p>
-        </div>
-        <span class="cq-chip {now.chip}">{now.state}</span>
-      </div>
-      <div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>
-      <p class="cq-hint">A check asks no outside service, so it has no requests to pace.</p>
-      <div class="cq-actions">
-        {#if now.state === 'finished'}
-          <button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('health')}>Open the report</button>
-        {:else}
-          <button type="button" class="cq-btn cq-btn--primary" onclick={toggle}>{now.state === 'paused' ? 'Resume' : 'Pause'}</button>
-        {/if}
-      </div>
-    {:else if lib.jobsLoaded}
-      <h2 class="cq-h2">No job yet</h2>
-      <p class="cq-sub" style="margin: 0;">Checks of the library show here while they run.</p>
+    {#if watching}
+      <p class="jb-watch"><span class="jb-dot is-run"></span><span>Watching <span class="cq-path">{watching.folder}</span> {watching.every}</span></p>
     {/if}
-  </section>
-
-  <div class="cq-grid2">
-    <section class="cq-card" aria-label="Up next">
-      <SectionLabel count={waiting.length}>Up next</SectionLabel>
-      <div class="cq-list">
-        {#each waiting as j (j.id)}
-          <div class="cq-li">
-            <div class="cq-li__main"><span class="cq-li__title">{name(j)}</span><span class="cq-li__meta">{BESIDE.includes(j.kind) ? besideMeta(j) : j.state === 'paused' ? 'Paused' : 'Waits for the current job'}</span></div>
-            {#if j.kind === 'sound'}
-              <button type="button" class="cq-btn cq-btn--ghost" onclick={() => pauseBeside(j.id, j.state === 'paused' ? 'resume' : 'pause')}>{j.state === 'paused' ? 'Resume' : 'Pause'}</button>
-            {/if}
-            <button type="button" class="cq-btn cq-btn--ghost" onclick={() => cancel(j.id)}>Cancel</button>
-          </div>
-        {:else}
-          <p class="cq-hint">Nothing is waiting.</p>
-        {/each}
-      </div>
-    </section>
-
-    <section class="cq-card" aria-label="Earlier jobs">
-      <SectionLabel count={earlier.length}>Earlier</SectionLabel>
-      <div class="cq-list">
-        {#each earlier as j (j.id)}
-          <div class="cq-li">
-            <div class="cq-li__main">
-              <span class="cq-li__title">{name(j)} · {when(j.finished ?? j.created)}</span>
-              <span class="cq-li__meta">{meta(j)}</span>
-            </div>
-            <div class="cq-row" style="gap: 4px; flex-wrap: nowrap;">
-              {#if j.kind === 'apply' && undo.jobs[j.id]}
-                <button type="button" class="cq-btn cq-btn--ghost" onclick={() => askBack(j)}>Undo</button>
-              {/if}
-              {#if ['match', 'apply'].includes(j.kind)}
-                <button type="button" class="cq-btn cq-btn--quiet" onclick={() => openReport(j)}>Report</button>
-              {:else if ['scan', 'report'].includes(j.kind)}
-                <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('health')}>Report</button>
-              {/if}
-            </div>
-          </div>
-        {:else}
-          <p class="cq-hint">Nothing has run yet.</p>
-        {/each}
-      </div>
-    </section>
   </div>
 
-  {#if report && report.kind === 'apply'}
-    <section class="cq-card" aria-label="Job report" id="job-report" style="scroll-margin-top: 16px;">
-      <div class="cq-row" style="justify-content: space-between;">
-        <div>
-          <span class="gx-label">Job report</span>
-          <h2 class="cq-h2">{name(report)} · {when(report.finished ?? report.created)}</h2>
-        </div>
-        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (report = null)}>Close</button>
-      </div>
-      <div class="cq-grid">
-        <div class="cq-tile"><span class="cq-tile__num">{count(report.id, 'applied')}</span><span class="cq-tile__label">{count(report.id, 'applied') === 1 ? 'album' : 'albums'} written</span><span class="cq-hint">Tags, covers and names. The undo record keeps what each file had.</span></div>
-        <div class="cq-tile"><span class="cq-tile__num">{count(report.id, 'not applied')}</span><span class="cq-tile__label">not applied</span><span class="cq-hint">Nothing was written to them. They stay in the preview.</span></div>
-        <div class="cq-tile"><span class="cq-tile__num">{applied.filter((u) => u.result?.cover).length}</span><span class="cq-tile__label">covers saved</span><span class="cq-hint">Embedded in each file and saved in the album’s folder.</span></div>
-      </div>
-      {#if count(report.id, 'not applied')}
-        <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('preview')}>Open the preview</button></div>
-      {/if}
-      <SectionLabel count={count(report.id, 'applied')}>Written</SectionLabel>
-      <div class="cq-list">
-        {#each applied.filter((u) => u.result?.state === 'applied') as u (u.seq)}
-          <div class="cq-li">
-            <div class="cq-li__main"><span class="cq-li__title">{albumName(u.result?.to || u.subject)}</span><span class="cq-li__meta">{written(u)}</span></div>
-            {#if undo.jobs[report.id]}
-              <button type="button" class="cq-btn cq-btn--ghost" onclick={() => report && askBack(report, u.subject, albumName(u.result?.to || u.subject))}>Undo</button>
-            {/if}
-          </div>
-        {:else}
-          <p class="cq-hint">No album was written.</p>
-        {/each}
-      </div>
-      <SectionLabel>Not applied, and why</SectionLabel>
-      <div class="cq-list">
-        {#each applied.filter((u) => u.result?.state !== 'applied') as u (u.seq)}
-          <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">{albumName(u.subject)}</span><span class="cq-li__meta">{u.result?.reason ?? u.error ?? 'The worker stopped.'}</span></div><span class="cq-chip">in the preview</span></div>
-        {:else}
-          <p class="cq-hint">None: every album was written.</p>
-        {/each}
-      </div>
-      {#if undo.jobs[report.id]}
-        <div class="cq-actions">
-          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => report && askBack(report)}>Undo every album</button>
-        </div>
-      {/if}
-    </section>
-  {:else if report}
-    <section class="cq-card" aria-label="Job report" id="job-report" style="scroll-margin-top: 16px;">
-      <div class="cq-row" style="justify-content: space-between;">
-        <div>
-          <span class="gx-label">Job report</span>
-          <h2 class="cq-h2">{name(report)} · {when(report.finished)}</h2>
-        </div>
-        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (report = null)}>Close</button>
-      </div>
-      <div class="cq-grid">
-        <div class="cq-tile"><span class="cq-tile__num">{count(report.id, 'sure') + count(report.id, 'picked')}</span><span class="cq-tile__label">ready in the preview</span><span class="cq-hint">Matched with confidence, or chosen by you.</span></div>
-        <div class="cq-tile"><span class="cq-tile__num">{count(report.id, 'review')}</span><span class="cq-tile__label">wait for review</span><span class="cq-hint">No candidate was sure enough to apply without asking.</span></div>
-        <div class="cq-tile"><span class="cq-tile__num">{count(report.id, 'up to date')}</span><span class="cq-tile__label">already up to date</span><span class="cq-hint">Their tags already match the release.</span></div>
-      </div>
-      <div class="cq-row">
-        <button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('preview')}>Open the preview</button>
-        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('review')}>Open the review</button>
-      </div>
-      <SectionLabel count={skipped.length}>Skipped, and why</SectionLabel>
-      <div class="cq-list">
-        {#each skipped.slice(0, 50) as u (u.seq)}
-          {@const p = match.proposals.find((x) => x.folder === u.subject)}
-          <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">{p ? (p.artist ? p.artist + ' · ' : '') + p.title : albumName(u.subject)}</span><span class="cq-li__meta">{u.error ?? 'An outside service didn’t answer'}. Retried in the next match.</span></div></div>
-        {:else}
-          <p class="cq-hint">{units[report.id] ? 'None: every album got an answer.' : 'Reading the report…'}</p>
-        {/each}
-        {#if skipped.length > 50}
-          <p class="cq-hint">And {skipped.length - 50} more, retried in the next match too.</p>
-        {/if}
-      </div>
+  {#if lib.jobsLoaded && !groups.length}
+    <section class="cq-card">
+      <h2 class="cq-h2">No job yet</h2>
+      <p class="cq-hint" style="margin: 0;">Checks, matches and look-ups show here while they run, then with their reports.</p>
     </section>
   {/if}
+
+  <section class="jb-tl" aria-label="Jobs">
+    {#each groups as g (g.id)}
+      <div class="jb-group">
+        <p class="jb-label">{g.label} <span class="cq-count cq-count--quiet">{g.items.length}</span></p>
+        <div class="cq-card jb-gcard">
+          {#each g.items as j (j.id)}
+            {@const live = j.state === 'running' || j.state === 'paused'}
+            {@const isOpen = open === j.id}
+            <div class="jb-item {isOpen ? 'is-open' : ''}" id="job-{j.id}">
+              <button type="button" class="jb-row" aria-expanded={isOpen ? 'true' : 'false'} onclick={() => toggle(j.id)}>
+                <span class="jb-dot {dot(j)}"></span>
+                <span class="jb-row__main"><span class="jb-row__title">{jobName(j)}</span><span class="jb-row__meta">{live || j.state === 'queued' ? liveLine(j) : outcome(j)}</span></span>
+                <span class="jb-row__time">{stamp(j)}</span>
+                <span class="jb-chev" aria-hidden="true"></span>
+              </button>
+
+              {#if live}
+                <div class="jb-live">
+                  <div class="cq-bar {j.state === 'paused' ? 'cq-bar--idle' : slowed(j).length ? 'cq-bar--warn' : ''}" aria-hidden="true"><span style="width: {pct(j)}%;"></span></div>
+                  {#if j.state === 'running' && nowLine(j)}<span class="jb-live__now">{nowLine(j)}</span>{/if}
+                  {#if slowed(j).length}
+                    <div class="cq-banner" style="margin: 0;">
+                      <span class="cq-dot" aria-hidden="true"></span>
+                      <span>{slowed(j).join(' and ')} {slowed(j).length > 1 ? 'are' : 'is'} refusing requests as busy. The job sends nothing faster, waits, and tries again every 30 seconds at most. Albums it can’t finish are retried in the next pass, never marked as unmatched.</span>
+                    </div>
+                  {/if}
+                  {#if isOpen && services(j).length}
+                    <div class="cq-tablebox">
+                      <table class="cq-t" style="min-width: 600px;">
+                        <thead>
+                          <tr>
+                            <th scope="col" style="width: 24%;">Service</th>
+                            <th scope="col" style="width: 16%;">Done</th>
+                            <th scope="col" style="width: 16%;">Left</th>
+                            <th scope="col" style="width: 22%;">Pace</th>
+                            <th scope="col" style="width: 22%;">Time left</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {#each services(j) as s (s.name)}
+                            <tr>
+                              <td>{s.name}</td>
+                              <td><span class="cq-mono">{s.done}</span></td>
+                              <td><span class="cq-mono">{s.left}</span></td>
+                              <td><span class={s.paceCls}>{s.pace}</span></td>
+                              <td><span class="cq-mono">{s.time}</span></td>
+                            </tr>
+                          {/each}
+                        </tbody>
+                      </table>
+                    </div>
+                  {/if}
+                  <div class="cq-row jb-acts">
+                    <button type="button" class="cq-btn cq-btn--quiet jb-small" onclick={() => act(j, j.state === 'paused' ? 'resume' : 'pause')}>{j.state === 'paused' ? 'Resume' : 'Pause'}</button>
+                    {#if canCancel(j)}<button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => act(j, 'cancel')}>Cancel</button>{/if}
+                  </div>
+                </div>
+              {:else if j.state === 'queued'}
+                <div class="jb-live">
+                  <div class="cq-row jb-acts">
+                    {#if j.kind === 'sound'}<button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => act(j, 'pause')}>Pause</button>{/if}
+                    <button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => act(j, 'cancel')}>Cancel</button>
+                  </div>
+                </div>
+              {/if}
+
+              {#if isOpen}
+                <div class="jb-report">
+                  {#if j.kind === 'apply'}
+                    {@const not = count(j.id, 'not applied') + failedUnits(j.id).length}
+                    <p class="jb-lead">The preview written to the files: tags, covers and names. The undo record keeps what each file had.</p>
+                    <div class="jb-tiles">
+                      <div class="cq-tile jb-tile"><span class="cq-tile__num">{count(j.id, 'applied')}</span><span class="cq-tile__label">{count(j.id, 'applied') === 1 ? 'album' : 'albums'} written</span><span class="cq-hint">tags, covers and names</span></div>
+                      <div class="cq-tile jb-tile {not ? 'is-warn' : ''}"><span class="cq-tile__num">{not}</span><span class="cq-tile__label">not applied</span><span class="cq-hint">nothing written to them; they stay in the preview</span></div>
+                      <div class="cq-tile jb-tile"><span class="cq-tile__num">{(units[j.id] ?? []).filter((u) => u.result?.cover).length}</span><span class="cq-tile__label">covers saved</span></div>
+                    </div>
+                    {#if not}
+                      <div class="jb-lines">
+                        <p class="jb-label">Not applied, and why</p>
+                        {#each (units[j.id] ?? []).filter((u) => u.result?.state !== 'applied') as u (u.seq)}
+                          <div class="jb-line"><strong>{albumName(u.subject)}</strong><span>{u.result?.reason ?? u.error ?? 'The worker stopped.'}</span></div>
+                        {/each}
+                      </div>
+                    {/if}
+                    <div class="jb-lines">
+                      <p class="jb-label">Written</p>
+                      {#each (units[j.id] ?? []).filter((u) => u.result?.state === 'applied') as u (u.seq)}
+                        <div class="jb-line">
+                          <strong>{albumName(u.result?.to || u.subject)}</strong>
+                          <span>{written(u)}</span>
+                          {#if undo.jobs[j.id]}<button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => askBack(j, u.subject, albumName(u.result?.to || u.subject))}>Undo</button>{/if}
+                        </div>
+                      {:else}
+                        <p class="cq-hint" style="margin: 0;">{units[j.id] ? 'No album was written.' : 'Reading the report…'}</p>
+                      {/each}
+                    </div>
+                    <div class="cq-row jb-acts">
+                      {#if undo.jobs[j.id]}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => askBack(j)}>Undo</button>{/if}
+                      {#if not}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('preview')}>Open the preview</button>{/if}
+                    </div>
+                    {#if undo.jobs[j.id]}{@const n = undo.jobs[j.id]?.albums ?? count(j.id, 'applied')}<p class="cq-hint" style="margin: 0;">Undo puts {n === 1 ? 'the album’s files' : `the ${plural(n)}’ files`} back as they were before this job: tags, covers and names. It asks first.</p>{/if}
+                  {:else if j.kind === 'match'}
+                    {@const skipped = failedUnits(j.id)}
+                    <p class="jb-lead">New albums matched on MusicBrainz. Nothing is written until the preview is applied.</p>
+                    <div class="jb-tiles">
+                      <div class="cq-tile jb-tile"><span class="cq-tile__num">{count(j.id, 'sure') + count(j.id, 'picked')}</span><span class="cq-tile__label">ready in the preview</span><span class="cq-hint">matched with confidence, or chosen by you</span></div>
+                      <div class="cq-tile jb-tile"><span class="cq-tile__num">{count(j.id, 'review')}</span><span class="cq-tile__label">wait in Review</span><span class="cq-hint">no candidate sure enough</span></div>
+                      <div class="cq-tile jb-tile"><span class="cq-tile__num">{count(j.id, 'up to date')}</span><span class="cq-tile__label">already up to date</span></div>
+                      {#if skipped.length}<div class="cq-tile jb-tile is-warn"><span class="cq-tile__num">{skipped.length}</span><span class="cq-tile__label">no answer</span><span class="cq-hint">tried again in the next match</span></div>{/if}
+                    </div>
+                    {#if skipped.length}
+                      <div class="jb-lines">
+                        <p class="jb-label">No answer, and why</p>
+                        {#each skipped.slice(0, 50) as u (u.seq)}
+                          {@const p = match.proposals.find((x) => x.folder === u.subject)}
+                          <div class="jb-line"><strong>{p ? (p.artist ? p.artist + ' · ' : '') + p.title : albumName(u.subject)}</strong><span>{u.error ?? 'An outside service didn’t answer'}. Tried again in the next match.</span></div>
+                        {/each}
+                        {#if skipped.length > 50}<p class="cq-hint" style="margin: 0;">And {skipped.length - 50} more, tried again in the next match too.</p>{/if}
+                      </div>
+                    {/if}
+                    <div class="cq-row jb-acts">
+                      <button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('preview')}>Open the preview</button>
+                      <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('review')}>Open Review</button>
+                    </div>
+                  {:else}
+                    {@const r = summary(j)}
+                    {@const fails = failedUnits(j.id)}
+                    <p class="jb-lead">{r.lead}</p>
+                    {#if r.tiles.length}
+                      <div class="jb-tiles">
+                        {#each r.tiles as t (t.label)}
+                          <div class="cq-tile jb-tile {t.warn ? 'is-warn' : ''}"><span class="cq-tile__num">{t.num.toLocaleString('en-GB')}</span><span class="cq-tile__label">{t.label}</span>{#if t.hint}<span class="cq-hint">{t.hint}</span>{/if}</div>
+                        {/each}
+                      </div>
+                    {/if}
+                    {#if latestScan(j) && found.length}
+                      <div class="jb-lines">
+                        <p class="jb-label">The health report found</p>
+                        {#each found as s (s.title)}
+                          <div class="jb-line"><strong>{s.title}</strong><span>{s.n}</span></div>
+                        {/each}
+                      </div>
+                    {/if}
+                    {#if fails.length}
+                      <div class="jb-lines">
+                        <p class="jb-label">Failed, and why</p>
+                        {#each fails.slice(0, 50) as u (u.seq)}
+                          <div class="jb-line"><strong>{j.kind === 'artists' || j.kind === 'artist-files' || j.kind === 'models' ? u.subject : albumName(u.subject)}</strong><span>{u.error ?? 'The worker stopped.'}</span></div>
+                        {/each}
+                        {#if fails.length > 50}<p class="cq-hint" style="margin: 0;">And {fails.length - 50} more.</p>{/if}
+                      </div>
+                    {/if}
+                    <div class="cq-row jb-acts">
+                      {#if latestScan(j) && j.state === 'finished'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('health')}>Open the health report</button>{/if}
+                      {#if ['sound', 'lyrics', 'artists', 'edit'].includes(j.kind) && (j.outcomes?.proposed || j.outcomes?.found || j.outcomes?.edited)}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('preview')}>Open the preview</button>{/if}
+                    </div>
+                  {/if}
+                </div>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/each}
+    {#if lists.done.length > shownDone}
+      <button type="button" class="cq-btn cq-btn--ghost" style="align-self: flex-start;" onclick={() => (shownDone += 20)}>Show {Math.min(20, lists.done.length - shownDone)} more</button>
+    {/if}
+  </section>
 </div>
 
 {#if back}
@@ -435,7 +368,56 @@
     lines={[`${back.folder ? 'Its files get' : 'Their files get'} back the tags, covers and names they had before ${backAt(back.job)}.`]}
     note="A file changed since then is left as it is, and the report says which."
     confirm={`Put back ${backHow}`}
-    go={async () => { if (back) await undoApply(back.job, back.folder, back.label); }}
+    go={async () => {
+      if (back) await undoApply(back.job, back.folder, back.label);
+    }}
     close={() => (back = null)}
   />
 {/if}
+
+<style>
+  .jb-watch { display: flex; gap: 10px; align-items: center; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--fill); font-size: 14px; color: var(--ink-body); min-width: 0; overflow-wrap: anywhere; }
+  .jb-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--ink-quiet); }
+  .jb-dot.is-ok { background: var(--accent-lms); }
+  .jb-dot.is-warn { background: var(--accent-warn); }
+  .jb-dot.is-run { background: var(--accent-lms); box-shadow: 0 0 0 4px rgba(126, 214, 188, 0.18); }
+  .jb-dot.is-wait { background: transparent; box-shadow: inset 0 0 0 2px var(--ink-quiet); }
+  .jb-label { margin: 0; display: flex; align-items: center; gap: 10px; font: 600 12px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-quiet); }
+  .jb-tl { display: flex; flex-direction: column; gap: 22px; }
+  .jb-group { display: flex; flex-direction: column; gap: 10px; }
+  .jb-gcard { padding: 4px 20px; gap: 0; }
+  .jb-item { border-bottom: 1px solid var(--line); scroll-margin-top: 72px; }
+  .jb-item:last-child { border-bottom: 0; }
+  .jb-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 2px 14px; align-items: center; width: 100%; min-height: 60px; padding: 10px 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .jb-row__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .jb-row__title { font-weight: 700; overflow-wrap: anywhere; }
+  .jb-row__meta { font-size: 14px; color: var(--ink-muted); overflow-wrap: anywhere; }
+  .jb-row__time { font: 600 13px var(--font-mono); color: var(--ink-quiet); white-space: nowrap; }
+  .jb-chev { width: 8px; height: 8px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); margin: 0 6px 4px; }
+  .jb-item.is-open .jb-chev { transform: rotate(225deg); margin-bottom: -4px; }
+  .jb-live { display: flex; flex-direction: column; gap: 8px; padding: 0 0 14px 24px; min-width: 0; }
+  .jb-live__now { font-size: 14px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+  .jb-acts { gap: 8px; }
+  .jb-small { min-height: 36px; padding: 0 12px; font-size: 14px; }
+  .jb-report { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 18px 24px; min-width: 0; }
+  .jb-lead { margin: 0; font-size: 15px; color: var(--ink-body); }
+  .jb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .jb-tile { padding: 12px 14px; gap: 2px; }
+  .jb-tile .cq-tile__num { font-size: 22px; }
+  .jb-tile .cq-tile__label { font-size: 14px; }
+  .jb-tile .cq-hint { font-size: 13px; }
+  .jb-tile.is-warn .cq-tile__num { color: var(--accent-warn); }
+  .jb-lines { display: flex; flex-direction: column; gap: 6px; }
+  .jb-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; justify-content: space-between; padding: 8px 12px; border-radius: 10px; background: var(--fill); font-size: 14px; }
+  .jb-line strong { min-width: 0; overflow-wrap: anywhere; }
+  .jb-line span { color: var(--ink-quiet); overflow-wrap: anywhere; }
+  @media (max-width: 760px) {
+    .jb-gcard { padding: 4px 16px; }
+    .jb-live, .jb-report { padding-left: 0; }
+    .jb-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .jb-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .jb-row__main { grid-column: 2; grid-row: 1; }
+    .jb-row__time { grid-column: 2; grid-row: 2; }
+    .jb-chev { grid-column: 3; grid-row: 1; }
+  }
+</style>
