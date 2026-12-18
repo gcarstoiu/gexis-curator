@@ -1,54 +1,66 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Artists in the preview (ArtistInfo.dc.html, canvas version 101; decision 0044): what was
      found for each, with its credits and the files it gets in its own folder, written only
-     when applied, never over a file already there. -->
+     when applied. Its picture, background and biography wait apart, each applied or removed on
+     its own (decision 0064; Artists64.dc.html, canvas version 165). -->
 <script>
   import { untrack } from 'svelte';
   import { current } from '../../lib/library.svelte.js';
   import SectionLabel from '../../lib/ds/SectionLabel.svelte';
   import ConfirmSheet from '../shared/ConfirmSheet.svelte';
   import { say, failed } from '../../lib/toast.svelte.js';
-  import { artists, loadArtists, writeArtists, dismiss, pictureUrl, plannedFiles, credits } from '../../lib/artists.svelte.js';
+  import { artists, loadArtists, writeArtists, dismiss, pictureUrl, plannedFiles, waitingOf, TOPIC_FILES } from '../../lib/artists.svelte.js';
+
+  /** @typedef {import('../../lib/artists.svelte.js').Artist} Artist */
+  /** @typedef {import('../../lib/artists.svelte.js').Topic} Topic */
 
   // Once the library is known: a page opened directly mounts before it.
   $effect(() => {
     if (current()?.id) untrack(loadArtists);
   });
-  const waiting = $derived(artists.list.filter((a) => a.state === 'found' && a.folder));
+  const waiting = $derived(artists.list.filter((a) => a.state === 'found' && a.folder && waitingOf(a).length));
   let sel = $state(/** @type {number | null} */ (null));
   const cur = $derived(waiting.find((a) => a.id === sel) ?? waiting[0] ?? null);
-  let asking = $state(/** @type {'' | 'all' | 'one'} */ (''));
-
-  /** What was found, in a few words. @param {import('../../lib/artists.svelte.js').Artist} a */
-  function what(a) {
-    const d = a.detail ?? {};
-    const parts = [d.picture ? 'picture' : '', d.background ? 'background' : '', d.bio ? 'biography' : ''].filter(Boolean);
-    return parts.length ? parts.join(', ').replace(/^./, (c) => c.toUpperCase()) : 'Nothing found';
-  }
+  const items = $derived(waiting.reduce((n, a) => n + waitingOf(a).length, 0));
   const files = $derived(waiting.reduce((n, a) => n + plannedFiles(a).length, 0));
+  /** What Apply asks about: every item, or one of the artist shown. @type {{ all: true } | { topic: Topic } | null} */
+  let asking = $state(null);
+
+  const WORDS = /** @type {Record<Topic, [string, string]>} */ ({ picture: ['Picture', 'picture'], background: ['Background', 'background'], bio: ['Biography', 'biography'] });
+  /** What of an artist still waits, in a few words. @param {Artist} a */
+  const what = (a) => waitingOf(a).map((t) => WORDS[t][1]).join(', ').replace(/^./, (c) => c.toUpperCase());
+  /** Where a topic came from: its source, size and credit. @param {Artist} a @param {Topic} t */
+  function meta(a, t) {
+    const d = a.detail ?? {};
+    if (t === 'bio') return [d.bio?.source ? `From ${d.bio.source}` : '', d.bio?.licence ?? ''].filter(Boolean).join(' · ');
+    const f = t === 'picture' ? d.picture : d.background;
+    const size = f?.width && f?.height ? `${f.width} × ${f.height}` : '';
+    return [f?.source ? `From ${f.source}` : '', size, f?.licence ?? '', f?.author ? `by ${f.author}` : ''].filter(Boolean).join(' · ');
+  }
 
   async function writeAll() {
     const result = await writeArtists();
-    if (result.status === 202) say(`Writing ${waiting.length} ${waiting.length === 1 ? 'artist' : 'artists'} · nothing already there is replaced`);
+    if (result.status === 202) say(`Writing ${items} ${items === 1 ? 'item' : 'items'} · Put back removes them`);
     else failed(result, 'Nothing was written');
   }
-  async function writeOne() {
+  /** @param {Topic} t */
+  async function writeOne(t) {
     if (!cur?.id) return;
     const name = cur.name;
-    const result = await writeArtists([cur.id]);
-    if (result.status === 202) say(`Writing ${name} · nothing already there is replaced`);
-    else failed(result, `${name} wasn’t written`);
+    const result = await writeArtists([cur.id], [t]);
+    if (result.status === 202) say(`Writing ${name}’s ${WORDS[t][1]} · Put back removes it`);
+    else failed(result, `${name}’s ${WORDS[t][1]} wasn’t written`);
   }
-  async function removeOne() {
+  /** @param {Topic} t */
+  async function removeOne(t) {
     if (!cur?.id) return;
     const name = cur.name;
-    const result = await dismiss(cur.id);
+    const result = await dismiss(cur.id, [t]);
     if (result.status !== 200) {
-      failed(result, `${name} wasn’t removed from the preview`);
+      failed(result, `${name}’s ${WORDS[t][1]} wasn’t removed from the preview`);
       return;
     }
-    sel = null;
-    say(`${name} removed from the preview · not looked up again until you ask`);
+    say(`${name}’s ${WORDS[t][1]} removed from the preview · not looked up again until you ask`);
   }
 </script>
 
@@ -56,7 +68,7 @@
   <section class="cq-stack" style="gap: 12px;" aria-label="Artists in the preview" id="artists">
     <div class="cq-row" style="justify-content: space-between;">
       <SectionLabel count={waiting.length}>Artists</SectionLabel>
-      <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = 'all')}>Apply {waiting.length} {waiting.length === 1 ? 'artist' : 'artists'}</button>
+      <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = { all: true })}>Apply {items} {items === 1 ? 'item' : 'items'}</button>
     </div>
     <div class="ai-cols">
       <div class="cq-card ai-list">
@@ -70,24 +82,30 @@
         {/each}
       </div>
       {#if cur}
-        {@const url = pictureUrl(cur)}
         <div class="cq-card" style="gap: 12px;">
-          <div class="cq-row" style="justify-content: space-between;"><h2 class="cq-h2">{cur.name}</h2><span class="cq-chip">{plannedFiles(cur).length} files</span></div>
-          <div class="ai-ba">
-            <div><span class="gx-label">Now</span><div class="ai-big is-none">{cur.has.some((f) => ['folder.jpg', 'artist.jpg'].includes(f)) ? 'Has a picture' : 'No picture'}</div></div>
-            <div><span class="gx-label">After</span>{#if url}<img class="ai-big" src={url} alt={'Picture of ' + cur.name} />{:else}<div class="ai-big is-none">No picture found</div>{/if}</div>
-          </div>
-          {#if cur.detail?.bio}<p class="ai-bio">{cur.detail.bio.text.length > 700 ? cur.detail.bio.text.slice(0, 700) + '…' : cur.detail.bio.text}</p>{/if}
-          <p class="cq-hint" style="margin: 0;">{credits(cur)}</p>
-          <span class="gx-label">Written into {cur.folder}/</span>
-          <div class="ai-files">{#each plannedFiles(cur) as f (f)}<span>{f}</span>{/each}</div>
-          {#if cur.has.length}<p class="cq-hint" style="margin: 0;">Already there, and kept as it is: {cur.has.join(', ')}.</p>{/if}
+          <h2 class="cq-h2" style="margin: 0;">{cur.name}</h2>
+          <p class="cq-hint" style="margin: 0;">Written into {cur.folder}/ when applied. A file already there is kept, unless the curator wrote it and it is unchanged.</p>
+          {#each waitingOf(cur) as t (t)}
+            {@const url = t === 'bio' ? null : pictureUrl(cur, t)}
+            <div class="ap-part {t === 'bio' ? 'is-text' : ''}">
+              {#if t !== 'bio'}
+                {#if url}<img class="ap-thumb {t === 'background' ? 'is-wide' : ''}" src={url} alt={`${WORDS[t][0]} of ${cur.name}`} />{:else}<span class="ap-thumb is-none">none</span>{/if}
+              {/if}
+              <div class="ap-body">
+                <strong>{WORDS[t][0]}</strong>
+                <span class="ap-meta">{meta(cur, t)}</span>
+                {#if t === 'bio' && cur.detail?.bio}<p class="ai-bio" style="margin: 0;">{cur.detail.bio.text.length > 700 ? cur.detail.bio.text.slice(0, 700) + '…' : cur.detail.bio.text}</p>{/if}
+                <span class="ap-files">{TOPIC_FILES[t].join(', ')}</span>
+                <div class="cq-row ap-acts">
+                  <button type="button" class="cq-btn cq-btn--primary" onclick={() => (asking = { topic: t })}>Apply {WORDS[t][1]}</button>
+                  <button type="button" class="cq-btn cq-btn--ghost" onclick={() => removeOne(t)}>Remove</button>
+                </div>
+              </div>
+            </div>
+          {/each}
+          {#if cur.has.length}<p class="cq-hint" style="margin: 0;">Already in its folder: {cur.has.join(', ')}.</p>{/if}
           {#if cur.detail?.write_error}<p class="cq-hint cq-warn" style="margin: 0;">Not written last time: {cur.detail.write_error}</p>{/if}
-          <p class="cq-hint" style="margin: 0;">folder.jpg is what Jellyfin and Plex look for, artist.jpg what Lyrion and Gexis Player look for; artist.nfo holds the biography and its credits. Put back removes them.</p>
-          <div class="cq-row">
-            <button type="button" class="cq-btn cq-btn--primary" onclick={() => (asking = 'one')}>Apply this artist</button>
-            <button type="button" class="cq-btn cq-btn--ghost" onclick={removeOne}>Remove from the preview</button>
-          </div>
+          <p class="cq-hint" style="margin: 0;">folder.jpg is what Jellyfin and Plex look for, artist.jpg what Lyrion and Gexis Player look for; artist.nfo holds the biography and its credits. Put back, on the artist’s page, removes them.</p>
         </div>
       {/if}
     </div>
@@ -95,16 +113,35 @@
 {/if}
 
 {#if asking}
+  {@const one = 'topic' in asking ? asking.topic : null}
   <ConfirmSheet
-    title={asking === 'all' ? `Write ${waiting.length} ${waiting.length === 1 ? 'artist' : 'artists'}?` : `Write ${cur?.name ?? 'this artist'}?`}
+    title={one ? `Write ${cur?.name ?? 'this artist'}’s ${WORDS[one][1]}?` : `Write ${items} ${items === 1 ? 'item' : 'items'}?`}
     lines={[
-      asking === 'all'
-        ? `${files} ${files === 1 ? 'file goes' : 'files go'} into the artists’ own folders: pictures, backgrounds and biographies, as the preview shows them.`
-        : `${plannedFiles(cur ?? /** @type {any} */ ({ detail: {}, has: [] })).join(', ')} into ${cur?.folder}/.`,
-      'A file already there is never replaced. Put back, from the artist on the Library page’s By artist view, removes what was written.',
+      one
+        ? `${plannedFiles(cur ?? /** @type {any} */ ({ detail: {}, has: [] }), [one]).join(', ') || TOPIC_FILES[one].join(', ')} into ${cur?.folder}/.`
+        : `${files} ${files === 1 ? 'file goes' : 'files go'} into the artists’ own folders: pictures, backgrounds and biographies, as the preview shows them.`,
+      'A file already there is kept, unless the curator wrote it and it is unchanged. Put back, on the artist’s page, removes what was written.',
     ]}
-    confirm="Write them"
-    go={asking === 'all' ? writeAll : writeOne}
-    close={() => (asking = '')}
+    confirm={one ? `Write the ${WORDS[one][1]}` : 'Write them'}
+    go={one ? () => writeOne(one) : writeAll}
+    close={() => (asking = null)}
   />
 {/if}
+
+<style>
+  .ap-part { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 14px; padding: 14px; border-radius: 14px; background: var(--fill); }
+  .ap-part.is-text { grid-template-columns: minmax(0, 1fr); }
+  .ap-thumb { width: 120px; height: 120px; border-radius: 12px; object-fit: cover; display: grid; place-items: center; background: var(--fill-card); color: var(--ink-quiet); font-size: 13px; }
+  .ap-thumb.is-wide { height: 68px; }
+  .ap-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .ap-body strong { font-size: 16px; }
+  .ap-meta { font-size: 14px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+  .ap-files { font: 600 13px var(--font-mono); color: var(--ink-muted); }
+  .ap-acts { gap: 8px; margin-top: 4px; }
+  .ap-acts .cq-btn { min-height: 36px; padding: 0 12px; font-size: 14px; }
+  @media (max-width: 760px) {
+    .ap-part { grid-template-columns: 88px minmax(0, 1fr); }
+    .ap-thumb { width: 88px; height: 88px; }
+    .ap-thumb.is-wide { height: 50px; }
+  }
+</style>

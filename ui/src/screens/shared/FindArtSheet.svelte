@@ -2,14 +2,14 @@
 <!-- Find a cover… / Find a picture… (decision 0063; FindArt.dc.html, option A, canvas version
      161): every service asked at once, what they offer in one grid, largest first, each with
      its size, service and kind; chips narrow it to one service; a service still answering says
-     so, and one without its key, switched off or refusing says why. The choice waits in the
-     preview, as every other change. In Edit, the cover chosen goes back to Edit instead. -->
+     so, and one without its key, switched off or refusing says why. The choice is written at
+     once, as the button says (decision 0064; canvas version 165), and Jobs can put it back. In
+     Edit, the cover chosen goes back to Edit instead, saved with its other changes. -->
 <script>
   import { onMount } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { current } from '../../lib/library.svelte.js';
-  import { sendEdit } from '../../lib/albums.svelte.js';
-  import { say, fail, failed, why } from '../../lib/toast.svelte.js';
+  import { current, pokeJobs } from '../../lib/library.svelte.js';
+  import { say, failed, why } from '../../lib/toast.svelte.js';
 
   /**
    * @typedef {{ id: string, url: string, width: number, height: number, bytes: number, png?: boolean,
@@ -18,9 +18,9 @@
    * @typedef {{ upload?: string, path?: string, name: string, width: number, height: number, url: string }} Picked
    */
 
-  /** @type {{ kind: 'cover' | 'artist', name: string, sub?: string, folder?: string, mbid?: string,
+  /** @type {{ kind: 'cover' | 'artist', name: string, sub?: string, folder?: string, mbid?: string, files?: number,
    *   now?: string | null, pick?: (cover: Picked) => void, close: () => void, done?: () => void }} */
-  let { kind, name, sub = '', folder = '', mbid = '', now = null, pick, close, done } = $props();
+  let { kind, name, sub = '', folder = '', mbid = '', files = 0, now = null, pick, close, done } = $props();
 
   const library = current()?.id;
   let topic = $state(/** @type {'picture' | 'background'} */ ('picture'));
@@ -101,47 +101,47 @@
   }
   const selected = $derived(found.find((c) => c.id === chosen) ?? null);
   const title = $derived(cover ? `Find a cover for ${name}` : topic === 'picture' ? `Find a picture of ${name}` : `Find a background for ${name}`);
-  const useLabel = $derived(cover ? 'Use this cover' : topic === 'picture' ? 'Use this picture' : 'Use this background');
+  // From Edit the cover goes back to Edit; elsewhere what is chosen is written at once (0064).
+  const useLabel = $derived(cover ? (pick ? 'Use this cover' : 'Write this cover') : topic === 'picture' ? 'Write this picture' : 'Write this background');
   const footNote = $derived(
     cover
       ? pick
         ? 'It goes into Edit with your other changes; nothing is written until the preview is applied.'
-        : 'It waits in the preview with the album’s other changes; nothing is written until the preview is applied.'
-      : `It waits in the preview; written into ${name}’s folder as ${topic === 'picture' ? 'folder.jpg and artist.jpg' : 'fanart.jpg'} when the preview is applied.`,
+        : `Written now into the album’s ${files ? `${files} ${files === 1 ? 'file' : 'files'}` : 'files'} and its cover file. Jobs can put it back.`
+      : `Written now into ${name}’s folder as ${topic === 'picture' ? 'folder.jpg and artist.jpg' : 'fanart.jpg'}. Jobs can put it back.`,
   );
 
-  /** A cover chosen or uploaded: back to Edit, or sent as Edit sends it. @param {{ cover: { upload?: string, path?: string }, name: string, width: number, height: number }} got @param {string} url */
-  async function useCover(got, url) {
-    if (pick) {
-      pick({ ...got.cover, name: got.name, width: got.width, height: got.height, url });
-      close();
-      return;
-    }
-    const sent = await sendEdit({ folders: [folder], album: {}, cover: got.cover });
-    if (sent.ok) {
-      say(`Cover chosen for ${name} · it waits in the preview`);
-      done?.();
-      close();
-    } else fail([{ head: 'The cover wasn’t chosen:', text: sent.reason }]);
+  /** A job started to write what was chosen: said, and Jobs shows it at once. */
+  async function writing() {
+    say(`Writing the ${what} · Jobs can put it back`);
+    await pokeJobs();
+    done?.();
+    close();
   }
 
   async function use() {
     if (!selected || busy) return;
     busy = true;
-    const body = cover ? { folder, id: selected.id } : { mbid, topic, id: selected.id };
-    const result = await api(`${base}/choose`, body);
-    if (result.status !== 200) {
+    if (cover && pick) {
+      // From Edit: back to Edit, saved with its other changes.
+      const result = await api(`${base}/choose`, { folder, id: selected.id });
       busy = false;
-      failed(result, `The ${what} wasn’t chosen`);
+      if (result.status !== 200) {
+        failed(result, 'The cover wasn’t chosen');
+        return;
+      }
+      const got = result.data;
+      pick({ ...got.cover, name: got.name, width: got.width, height: got.height, url: selected.url });
+      close();
       return;
     }
-    if (cover) await useCover(/** @type {any} */ (result.data), selected.url);
-    else {
-      say(`${topic === 'picture' ? 'Picture' : 'Background'} chosen for ${name} · it waits in the preview`);
-      done?.();
-      close();
-    }
+    const result = cover ? await api(`${base}/write`, { folder, id: selected.id }) : await api(`${base}/choose`, { mbid, topic, id: selected.id });
     busy = false;
+    if (result.status !== 202) {
+      failed(result, `The ${what} wasn’t written`);
+      return;
+    }
+    await writing();
   }
 
   async function upload() {
@@ -158,18 +158,28 @@
     const data = response ? await response.json().catch(() => ({})) : {};
     const result = { status: response?.status ?? 0, data };
     if (picker) picker.value = '';
-    if (!(result.status === 200 || result.status === 201)) {
+    if (!(result.status === 200 || result.status === 201 || result.status === 202)) {
       busy = false;
       failed(result, `The ${what} wasn’t uploaded`);
       return;
     }
-    if (cover) await useCover({ cover: { upload: data.upload }, name: file.name, width: data.width, height: data.height }, `/api/uploads/${data.upload}`);
-    else {
-      say(`${topic === 'picture' ? 'Picture' : 'Background'} uploaded for ${name} · it waits in the preview`);
-      done?.();
+    if (cover && pick) {
+      busy = false;
+      pick({ upload: data.upload, name: file.name, width: data.width, height: data.height, url: `/api/uploads/${data.upload}` });
       close();
+      return;
+    }
+    if (cover) {
+      // Uploaded, then written at once into the album, as one chosen is.
+      const wrote = await api(`${base}/write`, { folder, upload: data.upload });
+      busy = false;
+      if (wrote.status !== 202) {
+        failed(wrote, 'The cover wasn’t written');
+        return;
+      }
     }
     busy = false;
+    await writing();
   }
 </script>
 

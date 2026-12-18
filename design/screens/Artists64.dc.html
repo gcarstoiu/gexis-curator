@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Artists in the preview · picture, background and biography apart (0064)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* The preview's Artists: what the automatic look-up found for each artist, its picture, background and biography each applied or removed on its own (decision 0064, 18 December 2026). Made-up artists and pictures. */
+.a6-page { padding: 24px 32px; display: flex; flex-direction: column; gap: 14px; background: var(--bg-base); min-height: 100vh; box-sizing: border-box; color: var(--ink); }
+.a6-optbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.a6-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.a6-cols { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
+.a6-list { padding: 8px; gap: 2px; }
+.a6-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; width: 100%; padding: 8px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.a6-row.is-on { background: var(--fill-raised); box-shadow: var(--ring-ink); }
+.a6-pic { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; display: block; background: var(--fill); }
+.a6-row span { min-width: 0; }
+.a6-row small { display: block; font-size: 13px; color: var(--ink-quiet); }
+.a6-card { gap: 14px; }
+.a6-card .cq-h2 { margin: 0; }
+.a6-part { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 14px; padding: 14px; border-radius: 14px; background: var(--fill); }
+.a6-part.is-text { grid-template-columns: minmax(0, 1fr); }
+.a6-thumb { width: 120px; height: 120px; border-radius: 12px; object-fit: cover; display: block; }
+.a6-thumb.is-wide { height: 68px; }
+.a6-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.a6-body strong { font-size: 16px; }
+.a6-meta { font-size: 14px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.a6-files { font: 600 13px var(--font-mono); color: var(--ink-muted); }
+.a6-bio { margin: 0; font-size: 15px; color: var(--ink-body); line-height: 1.5; }
+.a6-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.a6-acts .cq-btn { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.a6-gone { font-size: 14px; color: var(--ink-quiet); padding: 12px 14px; border-radius: 14px; border: 1px dashed var(--line-strong); }
+@media (max-width: 760px) {
+  .a6-page { padding: 16px; }
+  .a6-cols { grid-template-columns: minmax(0, 1fr); }
+  .a6-part { grid-template-columns: 88px minmax(0, 1fr); }
+  .a6-thumb { width: 88px; height: 88px; }
+  .a6-thumb.is-wide { height: 50px; }
+}
+</style>
+</helmet>
+
+<div class="a6-page">
+  <div class="a6-optbar"><span class="cq-mockbar__label">Mock-up · the preview’s Artists</span><span class="cq-hint">Picture, background and biography each wait on their own; press Apply or Remove on any of them. Made-up artists.</span></div>
+  <div class="a6-head">
+    <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel" count="3">Artists</x-import>
+    <button type="button" class="cq-btn cq-btn--quiet">Apply {{ total }}</button>
+  </div>
+  <div class="a6-cols">
+    <div class="cq-card a6-list">
+      <sc-for list="{{ list }}" as="a" hint-placeholder-count="3">
+        <button type="button" class="a6-row {{ a.cls }}" onClick="{{ a.pick }}">
+          <img class="a6-pic" src="{{ a.pic }}" alt="">
+          <span><strong>{{ a.name }}</strong><small>{{ a.what }}</small></span>
+        </button>
+      </sc-for>
+    </div>
+    <div class="cq-card a6-card">
+      <h2 class="cq-h2">{{ cur.name }}</h2>
+      <p class="cq-hint" style="margin: 0;">Written into {{ cur.folder }}/ when applied. A file already there is kept, unless the curator wrote it and it is unchanged.</p>
+      <sc-for list="{{ cur.parts }}" as="p" hint-placeholder-count="3">
+        <sc-if value="{{ p.waits }}" hint-placeholder-val="{{ true }}">
+          <div class="a6-part {{ p.cls }}">
+            <sc-if value="{{ p.hasPic }}" hint-placeholder-val="{{ true }}"><img class="a6-thumb {{ p.thumbCls }}" src="{{ p.img }}" alt=""></sc-if>
+            <div class="a6-body">
+              <strong>{{ p.title }}</strong>
+              <span class="a6-meta">{{ p.meta }}</span>
+              <sc-if value="{{ p.hasText }}" hint-placeholder-val="{{ false }}"><p class="a6-bio">{{ p.text }}</p></sc-if>
+              <span class="a6-files">{{ p.files }}</span>
+              <div class="a6-acts">
+                <button type="button" class="cq-btn cq-btn--primary" onClick="{{ p.apply }}">Apply {{ p.word }}</button>
+                <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ p.remove }}">Remove</button>
+              </div>
+            </div>
+          </div>
+        </sc-if>
+        <sc-if value="{{ p.done }}" hint-placeholder-val="{{ false }}"><p class="a6-gone">{{ p.doneText }}</p></sc-if>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</x-dc>
+
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1100}}'>
+// Made-up artists, sources and pictures.
+const PAL = [['#7a3b69', '#e0a458'], ['#1f6f8b', '#99c1b9'], ['#3c6e47', '#d9ed92']];
+function pic(i, w, h) {
+  const [a, b] = PAL[i % PAL.length];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="#0c1418"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#g)"/><circle cx="${w / 2}" cy="${h * .42}" r="${Math.min(w, h) * .17}" fill="${b}"/><ellipse cx="${w / 2}" cy="${h * .98}" rx="${Math.min(w, h) * .34}" ry="${Math.min(w, h) * .3}" fill="${b}" opacity=".75"/></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+const ARTISTS = [
+  { name: 'Harbour Lights', folder: 'Harbour Lights', parts: {
+    picture: ['fanart.tv', '1000 × 1000 · CC BY-SA from its page', 'folder.jpg, artist.jpg'],
+    background: ['TheAudioDB', '1280 × 720', 'fanart.jpg'],
+    bio: ['Wikipedia', 'CC BY-SA 4.0 · its authors', 'artist.nfo', 'Harbour Lights are a made-up band from a made-up port town, formed to show how a biography looks in the preview. Their songs are about tides, ferries and lighthouses…'] } },
+  { name: 'Mara Venn', folder: 'Mara Venn', parts: {
+    picture: ['Wikimedia Commons', '1600 × 2133 · CC BY 4.0 · photo: B. Example', 'folder.jpg, artist.jpg'],
+    bio: ['Wikipedia', 'CC BY-SA 4.0 · its authors', 'artist.nfo', 'Mara Venn is a made-up singer whose biography stands in for a real one here…'] } },
+  { name: 'Low Tide Radio', folder: 'Low Tide Radio', parts: {
+    background: ['fanart.tv', '1920 × 1080', 'fanart.jpg'] } }
+];
+const TOPICS = [['picture', 'Picture', 'picture'], ['background', 'Background', 'background'], ['bio', 'Biography', 'biography']];
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sel: 0, gone: {} };
+  }
+  renderVals() {
+    const s = this.state;
+    const left = (i) => TOPICS.filter(([t]) => ARTISTS[i].parts[t] && !s.gone[`${i}:${t}`]);
+    const list = ARTISTS.map((a, i) => ({
+      name: a.name, pic: pic(i, 120, 120),
+      what: left(i).map(([, , w]) => w).join(', ').replace(/^./, (c) => c.toUpperCase()) || 'Nothing left',
+      cls: s.sel === i ? 'is-on' : '', pick: () => this.setState({ sel: i })
+    }));
+    const a = ARTISTS[s.sel];
+    const total = ARTISTS.reduce((n, _, i) => n + left(i).length, 0);
+    const parts = TOPICS.filter(([t]) => a.parts[t]).map(([t, title, word]) => {
+      const [source, meta, files, text] = a.parts[t];
+      const key = `${s.sel}:${t}`;
+      const done = s.gone[key];
+      return {
+        title, word, waits: !done, done: !!done,
+        doneText: done === 'applied' ? `${title} written into ${a.folder}/ · Jobs can put it back` : `${title} removed from the preview · not looked up again until asked`,
+        hasPic: t !== 'bio', img: t === 'background' ? pic(s.sel + 1, 320, 180) : pic(s.sel, 120, 120), thumbCls: t === 'background' ? 'is-wide' : '',
+        cls: t === 'bio' ? 'is-text' : '',
+        meta: `From ${source} · ${meta}`, files: files, hasText: !!text, text: text || '',
+        apply: () => this.setState({ gone: { ...s.gone, [key]: 'applied' } }),
+        remove: () => this.setState({ gone: { ...s.gone, [key]: 'removed' } })
+      };
+    });
+    return { list, total: `${total} ${total === 1 ? 'item' : 'items'}`, cur: { name: a.name, folder: a.folder, parts } };
+  }
+}
+</script>
+</body>
+</html>

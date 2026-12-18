@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Find a cover or an artist's picture from every service (decision 0063): what each service
 offers, largest first; a service without its key, switched off or refusing; a cover chosen
-waiting in the preview as an uploaded one does; an artist's picture with its credit; the log
-naming albums and artists by number. Every service is a stand-in on this machine."""
+from Edit handed back as an uploaded one is; one chosen from the album's panel, and an
+artist's picture, written at once (decision 0064); an artist's picture with its credit; its
+picture, background and biography apart in the preview; the log naming albums and artists
+by number. Every service is a stand-in on this machine."""
 
 import asyncio
 import hashlib
@@ -16,10 +18,12 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from answers_for_tests import answer as answered
 from audio_for_tests import make
+from mediafile import MediaFile
 
 from gexis_curator import artists
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.apply import APPLY_KEY
 from gexis_curator.art import ART_KEY
 from gexis_curator.artists import ARTISTS_KEY
 from gexis_curator.config import Config
@@ -270,7 +274,7 @@ async def test_covers_from_every_service_largest_first(
     status, adb = await candidates(client, f"/api/libraries/1/album/art?{q}&source=theaudiodb")
     assert (status, adb) == (502, {"error": "unanswered"})
     refused = await (await client.get(f"/api/libraries/1/album/art?{q}&source=theaudiodb")).json()
-    assert refused["message"] == "TheAudioDB answered with an error (HTTP 503). Try again later."
+    assert refused["message"] == "answered with an error (HTTP 503). Try again later."
     status, here = await candidates(client, f"/api/libraries/1/album/art?{q}&source=here")
     assert [(c["name"], c["width"]) for c in here["candidates"]] == [("folder.jpg", 300)]
     # The page sees each picture from the curator only.
@@ -341,10 +345,72 @@ async def test_a_cover_chosen_waits_in_the_preview_as_an_upload_does(
     assert gone.status == 409
 
 
-async def test_an_artist_picture_uploaded_waits_in_the_preview(
+async def test_a_cover_chosen_from_the_panel_is_written_at_once(
     setup: tuple[Client, list[str], Path],
 ) -> None:
-    client, _seen, _music = setup
+    """George, decision 0064: written now, only the cover, its undo record kept; the match
+    waiting for the album stays waiting, untouched, and keeps the cover chosen."""
+    client, _seen, music = setup
+    client.app[KEYS_KEY].keys.put("fanart", "FANARTKEY")
+    proposals = client.app[MATCH_KEY].proposals
+    seen = client.app[MATCH_KEY].libraries.signature(1, FOLDER)
+    chosen = {
+        "release": RELEASE,
+        "changes": [{"file": "01.mp3", "tags": [{"field": "title", "from": "t", "to": "Tide"}]}],
+        "cover": {"source": "caa"},
+    }
+    proposals.keep(1, FOLDER, "sure", [], chosen, {"seen": seen}, None)
+    q = f"folder={FOLDER}"
+    fan = (await (await client.get(f"/api/libraries/1/album/art?{q}&source=fanart")).json())[
+        "candidates"
+    ]
+    # An older cover file in the other format, as another program left it (rc.13 walk).
+    old_cover = b"\xff\xd8 an older cover"
+    (music / FOLDER / "Cover.JPG").write_bytes(old_cover)
+    had_png = (music / FOLDER / "cover.png").exists()
+    wrote = await client.post(
+        "/api/libraries/1/album/art/write", json={"folder": FOLDER, "id": fan[0]["id"]}
+    )
+    assert wrote.status == 202
+    job = (await wrote.json())["job"]
+    assert job["kind"] == "apply" and job["params"]["cover_only"]
+    await idle(client)
+    for name in ("01.mp3", "02.mp3"):
+        assert [i.data for i in MediaFile(str(music / FOLDER / name)).images] == [
+            PICTURES["fan2.png"]
+        ]
+        assert MediaFile(str(music / FOLDER / name)).title == "t"  # the match's title waits
+    assert (music / FOLDER / "cover.png").read_bytes() == PICTURES["fan2.png"]
+    assert not (music / FOLDER / "Cover.JPG").exists()  # one cover file, not two
+    waiting = proposals.find(1, FOLDER)
+    assert waiting is not None and waiting["state"] == "sure" and waiting["chosen"] == chosen
+    assert waiting["detail"]["seen"] == client.app[MATCH_KEY].libraries.signature(1, FOLDER)
+    apply = client.app[APPLY_KEY]
+    assert apply.undo.folders(job["id"]) == [FOLDER]
+    assert apply.hand_cover(1, FOLDER)
+    # Put back from Jobs: the files as they were; the match still waits.
+    assert (await client.post(f"/api/jobs/{job['id']}/undo", json={})).status == 202
+    await idle(client)
+    assert not MediaFile(str(music / FOLDER / "01.mp3")).images
+    assert (music / FOLDER / "Cover.JPG").read_bytes() == old_cover
+    assert (music / FOLDER / "cover.png").exists() == had_png
+    after = proposals.find(1, FOLDER)
+    assert after is not None and after["state"] == "sure"
+    assert not apply.hand_cover(1, FOLDER)
+    # An album being applied takes no cover now.
+    assert after is not None
+    proposals.set_state(after["id"], "applying")
+    busy = await client.post(
+        "/api/libraries/1/album/art/write", json={"folder": FOLDER, "id": fan[0]["id"]}
+    )
+    assert busy.status == 409
+    assert (await busy.json())["message"] == "that album is being applied now: see Jobs."
+
+
+async def test_an_artist_picture_uploaded_is_written_at_once(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    client, _seen, music = setup
     q = f"mbid={BAND}&topic=picture"
     refused = await client.post(
         f"/api/libraries/1/artists/art/upload?{q}",
@@ -360,10 +426,122 @@ async def test_an_artist_picture_uploaded_waits_in_the_preview(
         data=jpeg(800, 800),
         headers={"Content-Type": "image/jpeg"},
     )
-    assert sent.status == 200
-    artist = (await sent.json())["artist"]
-    assert artist["state"] == "found" and artist["detail"]["picture"]["source"] == "Uploaded"
+    assert sent.status == 202
+    await idle(client)
+    for name in artists.PICTURES:
+        assert (music / "Band" / name).read_bytes() == jpeg(800, 800)
+    artist = client.app[ARTISTS_KEY].artists.all(1)[BAND]
+    assert artist["state"] == "written"
+    assert artist["detail"]["picture"]["source"] == "Uploaded"
     assert (artist["detail"]["picture"]["width"], artist["detail"]["name"]) == (800, "Band")
+    # Put back removes what was written.
+    assert (
+        await client.post("/api/libraries/1/artists/put-back", json={"artists": [artist["id"]]})
+    ).status == 202
+    await idle(client)
+    assert not (music / "Band" / "folder.jpg").exists()
+    # Chosen by hand and put back, it is gone: not offered again in the preview.
+    after = client.app[ARTISTS_KEY].artists.all(1)[BAND]
+    assert after["state"] == "nothing" and "picture" not in after["detail"]
+    assert after["detail"]["waiting"] == []
+
+
+async def test_a_picture_written_by_hand_is_looked_up_for_what_it_lacks(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    """An artist whose picture was written by hand is still looked up by Find them for its
+    biography and background; the look-up's own picture is never offered over it."""
+    client, _seen, music = setup
+    sent = await client.post(
+        f"/api/libraries/1/artists/art/upload?mbid={BAND}&topic=picture",
+        data=jpeg(800, 800),
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert sent.status == 202
+    await idle(client)
+    service = client.app[ARTISTS_KEY]
+    library = service.libraries.get(1)
+    assert library is not None
+    wanted = artists.wanted_of(await service.listed_now(library))
+    assert [a["mbid"] for a in wanted] == [BAND]
+    plan = await (await client.get("/api/libraries/1/artists/plan")).json()
+    assert plan["artists"] == 1
+    # The look-up's answer: its own picture, a background and a biography.
+    answer = {
+        "state": "found",
+        "facts": {"name": "Band"},
+        "picture": {"staged": "theirs.jpg", "source": "fanart.tv", "page": "", "licence": ""},
+        "background": {"staged": "bg.jpg", "source": "fanart.tv", "page": "", "licence": ""},
+        "bio": {"text": "A made-up band.", "source": "Wikipedia", "page": "", "licence": ""},
+    }
+    job = {"params": {"library": 1, "names": {BAND: "Band"}}}
+    hooks = artists.artist_hooks(service)
+    assert hooks.record is not None
+    hooks.record(job, BAND, "done", answer)
+    now = service.artists.all(1)[BAND]
+    assert now["state"] == "found"
+    assert now["detail"]["waiting"] == ["background", "bio"]
+    assert now["detail"]["picture"]["source"] == "Uploaded"
+    assert {w["name"] for w in now["detail"]["written"]} == set(artists.PICTURES)
+    assert (music / "Band" / "folder.jpg").read_bytes() == jpeg(800, 800)
+    # Looked up now, it isn't again; and a look-up that fails keeps what was written.
+    assert artists.wanted_of(await service.listed_now(library)) == []
+    hooks.record(job, BAND, "failed", "no answer")
+    after = service.artists.all(1)[BAND]
+    assert after["state"] == "written"
+    assert {w["name"] for w in after["detail"]["written"]} == set(artists.PICTURES)
+
+
+async def test_picture_background_and_biography_wait_apart(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    """George, decision 0064: each applied or removed on its own; Apply all takes what
+    still waits."""
+    client, _seen, music = setup
+    service = client.app[ARTISTS_KEY]
+    service.staging.mkdir(parents=True, exist_ok=True)
+    (service.staging / "p.jpg").write_bytes(jpeg(900, 900))
+    (service.staging / "b.jpg").write_bytes(jpeg(1920, 1080))
+    detail = {
+        "name": "Band",
+        "facts": {"name": "Band"},
+        "picture": {"staged": "p.jpg", "source": "fanart.tv", "page": "", "licence": ""},
+        "background": {"staged": "b.jpg", "source": "TheAudioDB", "page": "", "licence": ""},
+        "bio": {"text": "A made-up band.", "source": "Wikipedia", "page": "", "licence": ""},
+        "waiting": ["picture", "background", "bio"],
+    }
+    service.artists.keep(1, BAND, "found", detail)
+    artist = service.artists.all(1)[BAND]["id"]
+    one = await client.post(
+        "/api/libraries/1/artists/apply", json={"artists": [artist], "topics": ["background"]}
+    )
+    assert one.status == 202
+    await idle(client)
+    assert (music / "Band" / artists.BACKGROUND).read_bytes() == jpeg(1920, 1080)
+    assert not (music / "Band" / "folder.jpg").exists()
+    assert not (music / "Band" / artists.NFO).exists()
+    now = service.artists.all(1)[BAND]
+    assert now["state"] == "found" and now["detail"]["waiting"] == ["picture", "bio"]
+    # The biography removed: the picture still waits.
+    gone = await client.post(f"/api/artists/{artist}/dismiss", json={"topics": ["bio"]})
+    assert gone.status == 200
+    now = service.artists.all(1)[BAND]
+    assert now["state"] == "found" and now["detail"]["waiting"] == ["picture"]
+    # Apply all: what still waits, the picture; the biography stays unwritten.
+    assert (
+        await client.post("/api/libraries/1/artists/apply", json={"artists": [artist]})
+    ).status == 202
+    await idle(client)
+    assert (music / "Band" / "folder.jpg").read_bytes() == jpeg(900, 900)
+    assert not (music / "Band" / artists.NFO).exists()
+    now = service.artists.all(1)[BAND]
+    assert now["state"] == "written" and now["detail"]["waiting"] == []
+    written = sorted(w["name"] for w in now["detail"]["written"])
+    assert written == sorted([*artists.PICTURES, artists.BACKGROUND])
+    nothing = await client.post(
+        "/api/libraries/1/artists/apply", json={"artists": [artist], "topics": ["bio"]}
+    )
+    assert nothing.status == 409
 
 
 async def test_an_artist_picture_from_commons_keeps_its_credit(
@@ -393,9 +571,12 @@ async def test_an_artist_picture_from_commons_keeps_its_credit(
         "/api/libraries/1/artists/art/choose",
         json={"mbid": BAND, "topic": "picture", "id": one["id"]},
     )
-    assert chose.status == 200
-    artist = (await chose.json())["artist"]
-    assert artist["state"] == "found"
+    assert chose.status == 202
+    await idle(client)
+    music = setup[2]
+    assert (music / "Band" / "folder.jpg").read_bytes() == PICTURES["commons.jpg"]
+    artist = client.app[ARTISTS_KEY].artists.all(1)[BAND]
+    assert artist["state"] == "written"
     assert artist["detail"]["picture"]["author"] == "A. Photographer"
     assert artist["detail"]["picture"]["licence"] == "CC BY-SA 4.0"
     shown = await client.get(f"/api/artists/{artist['id']}/picture")
@@ -409,12 +590,13 @@ async def test_an_artist_picture_from_commons_keeps_its_credit(
         "/api/libraries/1/artists/art/choose",
         json={"mbid": BAND, "topic": "background", "id": wide["candidates"][0]["id"]},
     )
-    detail = (await chose.json())["artist"]["detail"]
+    assert chose.status == 202
+    await idle(client)
+    assert (music / "Band" / artists.BACKGROUND).read_bytes() == PICTURES["wide.jpg"]
+    detail = client.app[ARTISTS_KEY].artists.all(1)[BAND]["detail"]
     assert detail["picture"]["source"] == "Wikimedia Commons"
     assert detail["background"]["source"] == "fanart.tv"
-    log = await (
-        await client.get("/api/diagnostics/log", params={"q": "was chosen for artist"})
-    ).json()
+    log = await (await client.get("/api/diagnostics/log", params={"q": "chosen for artist"})).json()
     assert log["entries"] and all("Band" not in e["message"] for e in log["entries"])
 
 

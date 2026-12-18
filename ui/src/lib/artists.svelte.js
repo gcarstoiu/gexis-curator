@@ -9,8 +9,22 @@ import { current } from './library.svelte.js';
  * @typedef {{ mbid: string, name: string, folder: string | null, albums: string[], has: string[], id: number | null,
  *   state: string | null, detail: { facts?: Record<string, string>, picture?: Found, background?: Found,
  *   bio?: { text: string, source: string, page: string, licence: string }, written?: { name: string }[], skipped?: string[],
- *   write_error?: string | null, changed_since?: string[] } | null }} Artist
+ *   write_error?: string | null, changed_since?: string[], waiting?: Topic[] } | null }} Artist
+ * @typedef {'picture' | 'background' | 'bio'} Topic
  */
+
+/** What can wait in the preview for an artist, each on its own (decision 0064). */
+export const TOPICS = /** @type {Topic[]} */ (['picture', 'background', 'bio']);
+/** The files each writes into the artist's folder. */
+export const TOPIC_FILES = /** @type {Record<Topic, string[]>} */ ({ picture: ['folder.jpg', 'artist.jpg'], background: ['fanart.jpg'], bio: ['artist.nfo'] });
+
+/** What of an artist still waits in the preview: its own list, or every topic found while
+ * it is in the preview, for one kept before decision 0064. @param {Artist} a */
+export function waitingOf(a) {
+  const d = a.detail ?? {};
+  if (d.waiting) return TOPICS.filter((t) => d.waiting?.includes(t) && d[t]);
+  return a.state === 'found' ? TOPICS.filter((t) => d[t]) : [];
+}
 
 export const artists = $state({
   loaded: false,
@@ -39,12 +53,12 @@ async function act(path, body = {}) {
 }
 
 export const lookUp = () => act(`/api/libraries/${current()?.id}/artists/look-up`);
-/** @param {number[]} [ids] */
-export const writeArtists = (ids) => act(`/api/libraries/${current()?.id}/artists/apply`, ids ? { artists: ids } : {});
+/** All that waits, or only the topics named. @param {number[]} [ids] @param {Topic[]} [topics] */
+export const writeArtists = (ids, topics) => act(`/api/libraries/${current()?.id}/artists/apply`, { ...(ids ? { artists: ids } : {}), ...(topics ? { topics } : {}) });
 /** @param {number[]} [ids] */
 export const putBackArtists = (ids) => act(`/api/libraries/${current()?.id}/artists/put-back`, ids ? { artists: ids } : {});
-/** @param {number} id */
-export const dismiss = (id) => act(`/api/artists/${id}/dismiss`);
+/** Out of the preview: all that waits, or only the topics named. @param {number} id @param {Topic[]} [topics] */
+export const dismiss = (id, topics) => act(`/api/artists/${id}/dismiss`, topics ? { topics } : {});
 /** @param {number} id */
 export const lookUpAgain = (id) => act(`/api/artists/${id}/again`);
 
@@ -71,11 +85,13 @@ export async function discography(mbid) {
   return status === 200 ? data : { error: data?.error ?? 'MusicBrainz couldn’t be asked' };
 }
 
-/** The files a found artist would get, in its folder. @param {Artist} a */
-export function plannedFiles(a) {
-  const d = a.detail ?? {};
-  const files = [...(d.picture ? ['folder.jpg', 'artist.jpg'] : []), ...(d.background ? ['fanart.jpg'] : []), ...(d.bio ? ['artist.nfo'] : [])];
-  return files.filter((f) => !a.has.includes(f));
+/** The files a found artist would get, in its folder: for what waits, or the topics named.
+ * @param {Artist} a @param {Topic[]} [topics] */
+export function plannedFiles(a, topics = waitingOf(a)) {
+  const files = topics.flatMap((t) => TOPIC_FILES[t]);
+  // A file already there is kept, unless the curator wrote it (decision 0063).
+  const ours = new Set((a.detail?.written ?? []).map((w) => w.name));
+  return files.filter((f) => !a.has.includes(f) || ours.has(f));
 }
 
 /** Who and what to credit, in one line. @param {Artist} a */

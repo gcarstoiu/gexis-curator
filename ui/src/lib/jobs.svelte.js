@@ -69,7 +69,8 @@ export function jobLists() {
 /** A job's name; bare, without whose it is, as a group's own jobs are named. @param {Job} j @param {boolean} [bare] */
 export function jobName(j, bare = false) {
   const kind = j.kind === 'edit' && j.params?.rename ? 'names' : j.kind === 'edit' && j.params?.clean ? 'clean' : j.kind;
-  const label = j.kind === 'apply' && j.params?.after ? 'Apply sure matches' : NAMES[kind] ?? j.kind;
+  // A cover chosen by hand is written by an apply of its own (decision 0064).
+  const label = j.kind === 'apply' && j.params?.cover_only ? 'Write a cover' : j.kind === 'apply' && j.params?.after ? 'Apply sure matches' : NAMES[kind] ?? j.kind;
   if (bare || j.kind === 'models') return label;
   // A watched folder's jobs say which folder; with several libraries, each job says whose it is.
   const watched = watchedOf(j.library);
