@@ -131,7 +131,8 @@
         <button type="button" class="cq-btn cq-btn--primary" disabled={!own.length} onclick={() => lookUp(own.map((a) => a.folder))}>Look up…</button>
         {#if mbid}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (finding = true)}>Find a picture…</button>{/if}
         <button type="button" class="cq-btn cq-btn--ghost" disabled={!own.length} onclick={() => select(own.map((a) => a.folder))}>Select albums</button>
-        {#if who?.state === 'written'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Put back</button>{/if}
+        <!-- What the curator wrote can be put back while something else of it still waits (0064). -->
+        {#if who && who.state !== 'writing' && (who.detail?.written ?? []).length}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Put back</button>{/if}
         {#if who?.state === 'found'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('preview')}>Open the preview</button>{/if}
       </div>
       {#if !mbid}<p class="cq-hint" style="margin: 0;">Its facts, picture and the rest of its discography need its MusicBrainz artist, which matching finds: Look up… can match its albums first.</p>{/if}

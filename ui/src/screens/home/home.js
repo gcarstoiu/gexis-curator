@@ -56,6 +56,10 @@ export function change(j) {
   if (j.kind === 'apply') {
     const done = o.applied ?? 0;
     const left = (o['not applied'] ?? 0) + j.units.failed;
+    if (j.params?.cover_only) {
+      // A cover chosen by hand, written at once (decision 0064).
+      return { title: done ? 'Wrote a cover chosen by hand' : 'A cover chosen by hand wasn’t written', meta: done ? 'It can be put back from Jobs' : 'See Jobs for why', write: true };
+    }
     return {
       title: j.params?.after ? `Applied ${albums(done)} matched without asking` : `Applied ${albums(done)}`,
       meta: `Each can be put back from Jobs${left ? ` · ${left} not applied` : ''}`,

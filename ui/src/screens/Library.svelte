@@ -657,6 +657,7 @@
     folder={a.folder}
     name={a.title}
     sub={[a.artist, a.year, 'every service asked at once'].filter(Boolean).join(' · ')}
+    files={a.files}
     now={coverUrl(a)}
     close={() => (findingCover = null)}
     done={loadAlbums}
