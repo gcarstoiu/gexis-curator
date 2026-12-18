@@ -607,11 +607,21 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def _quiet(_library: int | None = None) -> None:
+    """A store's change, told to no one: until the service wires it (events.py)."""
+
+
 class Artists:
     """What was found for each album artist, by library (schema 18)."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
+        # Told of each library whose artists change (events.py).
+        self.changed: Callable[[int | None], None] = _quiet
+
+    def _of(self, artist: int) -> int | None:
+        row = self.conn.execute("SELECT library_id FROM artists WHERE id = ?", (artist,)).fetchone()
+        return int(row[0]) if row else None
 
     def keep(self, library: int, mbid: str, state: str, detail: Mapping[str, Any]) -> None:
         self.conn.execute(
@@ -621,6 +631,7 @@ class Artists:
             " state = excluded.state, detail = excluded.detail, updated = excluded.updated",
             (library, mbid, state, json.dumps(detail), _now()),
         )
+        self.changed(library)
 
     def all(self, library: int) -> dict[str, dict[str, Any]]:
         rows = self.conn.execute(
@@ -637,9 +648,12 @@ class Artists:
             "UPDATE artists SET state = ?, detail = ?, updated = ? WHERE id = ?",
             (state, json.dumps(detail), _now(), artist),
         )
+        self.changed(self._of(artist))
 
     def forget(self, artist: int) -> None:
+        library = self._of(artist)
         self.conn.execute("DELETE FROM artists WHERE id = ?", (artist,))
+        self.changed(library)
 
     def get(self, artist: int) -> dict[str, Any] | None:
         row = self.conn.execute(

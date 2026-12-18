@@ -154,6 +154,26 @@ async def test_chosen_albums_are_analysed_again_and_join_a_run(client: Client) -
     assert finished is not None and finished["units"]["done"] == 2
 
 
+async def test_albums_joining_a_run_are_analysed_side_by_side(
+    client: Client, tmp_path: Path
+) -> None:
+    """George's rc.13 findings: albums added to a run after its idle lanes had ended were
+    analysed one at a time, by the one lane still busy."""
+    assert (await client.post("/api/sound", json={"at": 3})).status == 200
+    assert (await client.post("/api/libraries/1/sound", json={"folders": ["One"]})).status == 202
+    await asyncio.sleep(0.1)  # the lanes with nothing to take have looked and found nothing
+    joined = await client.post("/api/libraries/1/sound", json={"folders": ["Two", "Three"]})
+    assert joined.status == 202
+    await idle(client)
+    marks = tmp_path / "sound-marks"
+    span = {
+        a: (float((marks / f"{a}.start").read_text()), float((marks / f"{a}.end").read_text()))
+        for a in ("Two", "Three")
+    }
+    # Side by side: each began before the other ended.
+    assert span["Two"][0] < span["Three"][1] and span["Three"][0] < span["Two"][1]
+
+
 async def test_a_running_job_names_the_album_it_is_on(client: Client) -> None:
     assert (await client.post("/api/libraries/1/sound", json={})).status == 202
     seen: set[str] = set()
