@@ -13,6 +13,7 @@
   import MatchSheet from './shared/MatchSheet.svelte';
   import EditSheet from './shared/EditSheet.svelte';
   import BulkEditSheet from './shared/BulkEditSheet.svelte';
+  import FindArtSheet from './shared/FindArtSheet.svelte';
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
   import { lib, current, latestCheck, checkLibrary, when } from '../lib/library.svelte.js';
@@ -53,6 +54,8 @@
   let matching = $state(null);
   // Look-ups for chosen albums (rc.6 findings): the folders the sheet is for.
   let lookingUp = $state(/** @type {{ folders: string[], artist?: string } | null} */ (null));
+  // Find a cover… for the album shown (decision 0063).
+  let findingCover = $state(/** @type {Album | null} */ (null));
   let asking = $state(false);
   /** @type {{ folder: string, browse: boolean, track?: string } | null} */
   let editing = $state(null);
@@ -328,11 +331,12 @@
     const again = { label: a.matched || a.state ? 'Match again' : 'Match it', go: () => (matching = [a.folder]) };
     const edit = { label: 'Edit', go: () => (editing = { folder: a.folder, browse: false }) };
     const look = { label: 'Look up…', go: () => (lookingUp = { folders: [a.folder] }) };
+    const find = { label: 'Find a cover…', go: () => (findingCover = a) };
     if (['working', 'editing', 'applying'].includes(a.state ?? '')) return [];
-    if (['sure', 'picked', 'edited'].includes(a.state ?? '')) return [{ label: 'Open the preview', go: () => open('preview', a) }, edit, look];
+    if (['sure', 'picked', 'edited'].includes(a.state ?? '')) return [{ label: 'Open the preview', go: () => open('preview', a) }, edit, look, find];
     if (a.state === 'review' && a.found) return [{ label: 'Open in Review', go: () => open('review', a) }, edit];
-    if (a.matched || a.state === 'review') return [edit, again, look];
-    return [again, edit, look];
+    if (a.matched || a.state === 'review') return [edit, again, look, find];
+    return [again, edit, look, find];
   });
   /** @param {'review' | 'preview'} page @param {Album} a */
   function open(page, a) {
@@ -646,6 +650,19 @@
 {#if together}
   <BulkEditSheet folders={together} close={() => (together = null)} done={() => ((picking = false), (picked = []))} />
 {/if}
+{#if findingCover}
+  {@const a = findingCover}
+  <FindArtSheet
+    kind="cover"
+    folder={a.folder}
+    name={a.title}
+    sub={[a.artist, a.year, 'every service asked at once'].filter(Boolean).join(' · ')}
+    now={coverUrl(a)}
+    close={() => (findingCover = null)}
+    done={loadAlbums}
+  />
+{/if}
+
 {#if lookingUp}
   <LookUpSheet folders={lookingUp.folders} artist={lookingUp.artist} close={() => (lookingUp = null)} started={() => ((picking = false), (picked = []))} />
 {/if}

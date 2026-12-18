@@ -8,10 +8,11 @@
   import { onMount } from 'svelte';
   import ConfirmSheet from '../shared/ConfirmSheet.svelte';
   import ReleaseTypesSheet from '../shared/ReleaseTypesSheet.svelte';
+  import FindArtSheet from '../shared/FindArtSheet.svelte';
   import { go } from '../../lib/router.svelte.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { coverUrl } from '../../lib/albums.svelte.js';
-  import { artistPicture, credits, factsLine, putBackArtists, discography, releaseTypes, loadReleaseTypes, listed } from '../../lib/artists.svelte.js';
+  import { artistPicture, credits, factsLine, putBackArtists, discography, releaseTypes, loadReleaseTypes, listed, loadArtists } from '../../lib/artists.svelte.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
   /** @type {{ name: string, albums: Album[], who?: import('../../lib/artists.svelte.js').Artist, sel: string | null,
@@ -20,6 +21,7 @@
   let asking = $state(false);
   let singles = $state(false);
   let typesOpen = $state(false);
+  let finding = $state(false);
   onMount(() => {
     if (!releaseTypes.loaded) loadReleaseTypes();
   });
@@ -127,6 +129,7 @@
       {#if who?.detail}<p class="ap-credit">{credits(who)}</p>{/if}
       <div class="cq-row" style="gap: 10px; flex-wrap: wrap;">
         <button type="button" class="cq-btn cq-btn--primary" disabled={!own.length} onclick={() => lookUp(own.map((a) => a.folder))}>Look up…</button>
+        {#if mbid}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (finding = true)}>Find a picture…</button>{/if}
         <button type="button" class="cq-btn cq-btn--ghost" disabled={!own.length} onclick={() => select(own.map((a) => a.folder))}>Select albums</button>
         {#if who?.state === 'written'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Put back</button>{/if}
         {#if who?.state === 'found'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('preview')}>Open the preview</button>{/if}
@@ -205,6 +208,11 @@
 
 {#if typesOpen}
   <ReleaseTypesSheet groups={others} close={() => (typesOpen = false)} />
+{/if}
+
+{#if finding}
+  <!-- Every service's pictures and backgrounds (decision 0063). -->
+  <FindArtSheet kind="artist" {mbid} {name} sub="Every service asked at once · it is written into the artist’s folder" now={pic} close={() => (finding = false)} done={loadArtists} />
 {/if}
 
 {#if asking && who}
