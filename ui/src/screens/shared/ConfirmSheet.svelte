@@ -5,9 +5,9 @@
 <script>
   import { onMount } from 'svelte';
 
-  /** @type {{ title: string, lines?: string[], note?: string, confirm: string, danger?: boolean,
-   *   go: () => Promise<void> | void, close: () => void, ready?: boolean }} */
-  let { title, lines = [], note = '', confirm, danger = false, go, close, ready = true } = $props();
+  /** @type {{ title: string, lines?: string[], note?: string, warn?: string, confirm: string, danger?: boolean,
+   *   go: () => Promise<void> | void, close: () => void, ready?: boolean, cancel?: string }} */
+  let { title, lines = [], note = '', warn = '', confirm, danger = false, go, close, ready = true, cancel = '' } = $props();
 
   let busy = $state(false);
   /** @type {HTMLDivElement | undefined} */
@@ -34,11 +34,16 @@
     <h2 id="cf-title" class="cq-h2">{title}</h2>
     {#each lines as line (line)}<p class="cq-sub" style="margin: 0;">{line}</p>{/each}
     {#if note}<p class="cq-hint" style="margin: 0;">{note}</p>{/if}
+    {#if warn}<p class="cf-warn">{warn}</p>{/if}
     <div class="cq-row">
       {#if ready}
         <button type="button" class="cq-btn {danger ? 'cq-warn' : 'cq-btn--primary'}" disabled={busy} onclick={run}>{confirm}</button>
       {/if}
-      <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>{ready ? 'Cancel' : 'Close'}</button>
+      <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>{cancel || (ready ? 'Cancel' : 'Close')}</button>
     </div>
   </div>
 </div>
+
+<style>
+  .cf-warn { margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); color: var(--ink); }
+</style>

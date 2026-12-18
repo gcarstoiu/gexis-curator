@@ -19,7 +19,7 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -159,6 +159,25 @@ class Jobs:
             " ORDER BY id DESC"
         ).fetchall()
         return [self._shown(row) for row in rows]
+
+    def pending_subjects(self, queues: Sequence[str]) -> dict[str, list[str]]:
+        """What still waits to be done to each subject on these queues: the kinds of the
+        jobs whose unit for it hasn't finished (decision 0066)."""
+        if not queues:
+            return {}
+        marks = ", ".join("?" * len(queues))
+        rows = self.conn.execute(
+            "SELECT u.subject, j.kind FROM units u JOIN jobs j ON j.id = u.job_id"  # noqa: S608
+            f" WHERE j.library IN ({marks}) AND j.state IN ('queued', 'running', 'paused')"
+            " AND u.state = 'pending' ORDER BY j.id",
+            tuple(queues),
+        ).fetchall()
+        out: dict[str, list[str]] = {}
+        for subject, kind in rows:
+            kinds = out.setdefault(str(subject), [])
+            if kind not in kinds:
+                kinds.append(str(kind))
+        return out
 
     def newest(self, queue: str) -> int | None:
         """The newest job on a queue that was started, not one proposing held results."""

@@ -25,6 +25,8 @@ export const match = $state({
   details: {},
   /** An album to open when Review or the preview opens next (from the Library page). @type {number | null} */
   focus: null,
+  /** What still runs on each album folder: the sound analysis, the lyrics look-up (0066). @type {Record<string, string[]>} */
+  running: {},
 });
 
 // The list's mark when last loaded, and when: while a run goes on, the list is loaded
@@ -39,6 +41,7 @@ export async function loadProposals() {
   if (isOk(status)) {
     match.proposals = data.proposals;
     match.counts = data.counts;
+    match.running = data.running ?? {};
     changed = data.changed;
     loadedAt = Date.now();
   }

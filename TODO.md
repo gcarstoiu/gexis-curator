@@ -51,6 +51,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] A check by itself after changes are applied, and Look up's old tags said plainly (George's rc.13 findings, 0065): built.
 - [ ] Tags a player reads start unticked among the old tags, saying which player shows them (0065): Finding 014 under way.
 - [x] From George's diagnostics, 18 December 2026: sound results held while lyrics or an apply touched the album are proposed by themselves once the album is free; a pick reuses its match's AcoustID answers.
+- [x] The preview says what still runs on its albums, with Wait in the Apply sheets (0066): built.
+- [ ] See the preview's note with a sound analysis running and its time left, on a setup with Essentia (rc.14 on George's server).
 - [ ] With the scale library (Phase 8's fixture): measure how often the screens read the albums and proposals lists while a match runs. George's diagnostics showed about 1,600 album-list and 1,500 proposal-list reads in an afternoon on 15 albums.
 - [ ] Find a cover…: try it against the real services with George's keys on rc.13 (the Cover Art Archive's thumbnails' sizes, fanart.tv's and TheAudioDB's album covers by release group); only stand-ins have answered so far.
 - [x] Each refusal the service gives says what happened, why and what to do (`message`), and every screen shows its failures in the error toast (decision 0061, third part): 18 December 2026.

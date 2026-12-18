@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The preview says what is still running on its albums (George's diagnostics)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* The preview says when a sound analysis or a lyrics look-up is still running on some of its albums, so they are applied once, not twice (George's diagnostics, 18 December 2026). Made-up albums. */
+.pr-page { padding: 20px 28px; display: flex; flex-direction: column; gap: 14px; background: var(--bg-base); min-height: 100vh; box-sizing: border-box; color: var(--ink); position: relative; }
+.pr-optbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding-bottom: 10px; border-bottom: 1px dashed var(--line-strong); }
+.pr-optbar .cq-hint { flex: 1 1 300px; min-width: 0; }
+.pr-run { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; padding: 12px 14px; border-radius: 14px; background: var(--fill-card); border: 1px solid var(--line-strong); }
+.pr-run p { margin: 0; min-width: 0; font-size: 15px; color: var(--ink-body); }
+.pr-run strong { color: var(--ink); }
+.pr-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent-lms); box-shadow: 0 0 0 4px rgba(126, 214, 189, .18); align-self: start; margin-top: 6px; }
+.pr-busy { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font: 600 12px var(--font-mono); color: var(--accent-lms); background: rgba(126, 214, 189, .12); white-space: nowrap; }
+.pr-scrim { position: absolute; inset: 0; background: rgba(8, 12, 16, .62); }
+.pr-sheet { position: absolute; z-index: 5; top: 90px; left: 50%; transform: translateX(-50%); width: min(520px, calc(100% - 32px)); box-sizing: border-box; padding: 22px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 12px; }
+.pr-sheet h3 { margin: 0; font-size: 20px; }
+.pr-sheet p { margin: 0; color: var(--ink-body); }
+.pr-warn { padding: 10px 12px; border-radius: 12px; background: rgba(224, 167, 88, .1); border: 1px solid rgba(224, 167, 88, .4); color: var(--ink) !important; }
+.pr-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 760px) {
+  .pr-page { padding: 16px; }
+  .pr-sheet { top: 40px; }
+  .pr-head-btn { width: 100%; }
+  .pr-run { grid-template-columns: auto minmax(0, 1fr); }
+  .pr-run .cq-btn { grid-column: 2; justify-self: start; padding-left: 0; }
+}
+</style>
+</helmet>
+
+<div class="pr-page">
+  <div class="pr-optbar">
+    <span class="cq-mockbar__label">Mock-up · the preview while work runs</span>
+    <span class="cq-hint">A sound analysis and a lyrics look-up still run on some albums of the preview. Made-up albums.</span>
+    <div class="cq-seg" role="group" aria-label="State">
+      <sc-for list="{{ states }}" as="o" hint-placeholder-count="2">
+        <button type="button" class="{{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+      </sc-for>
+    </div>
+  </div>
+
+  <div class="cq-pagehead">
+    <div>
+      <h1 class="cq-h1">Preview</h1>
+      <p class="cq-sub">Nothing is written until it is applied · 8 of 8 albums ticked</p>
+    </div>
+    <button type="button" class="cq-btn cq-btn--primary pr-head-btn" onClick="{{ openSheet }}">Apply 8 albums</button>
+  </div>
+
+  <div class="pr-run" role="status">
+    <span class="pr-dot" aria-hidden="true"></span>
+    <p><strong>Still running on 6 of these albums:</strong> sound analysis, lyrics look-up. What they find joins these albums here when they end, about 2 minutes from now. Applying before then writes what is here now; what they find comes later, to apply again.</p>
+    <button type="button" class="cq-btn cq-btn--ghost">See it in Jobs</button>
+  </div>
+
+  <div class="cq-plist" role="list" aria-label="Albums in the preview">
+    <div class="cq-prow cq-prow--head">
+      <span class="cq-check is-on"><span class="cq-check__box" aria-hidden="true"></span></span>
+      <div class="cq-prow__open cq-prow__labels"><span>Album · all ticked</span><span class="cq-prow__fact">Files</span><span class="cq-prow__fact">Distance</span><span class="cq-prow__fact">Fingerprints</span><span></span></div>
+    </div>
+    <sc-for list="{{ rows }}" as="a" hint-placeholder-count="5">
+      <div class="cq-prow" role="listitem">
+        <span class="cq-check is-on"><span class="cq-check__box" aria-hidden="true"></span></span>
+        <span class="cq-prow__open">
+          <span class="cq-prow__main">
+            <span class="cq-qrow__title">{{ a.title }}<sc-if value="{{ a.busy }}" hint-placeholder-val="{{ true }}"><span class="pr-busy">{{ a.busyText }}</span></sc-if></span>
+            <span class="cq-qrow__meta">{{ a.artist }}</span>
+          </span>
+          <span class="cq-prow__fact cq-mono">{{ a.files }}</span>
+          <span class="cq-prow__fact cq-mono">0.02</span>
+          <span class="cq-prow__fact">all match</span>
+          <span class="cq-quiet" aria-hidden="true">›</span>
+        </span>
+      </div>
+    </sc-for>
+  </div>
+
+  <sc-if value="{{ sheet }}" hint-placeholder-val="{{ false }}">
+    <div class="pr-scrim" onClick="{{ closeSheet }}"></div>
+    <div class="pr-sheet" role="dialog" aria-label="Apply">
+      <h3>Write 8 albums?</h3>
+      <p>Their tags, covers and names change as shown here. The undo record keeps what each file had, so it can be put back from Jobs.</p>
+      <p class="pr-warn">The sound analysis and the lyrics look-up are still running on 6 of them. What they find comes after, to apply again; or wait for them, about 2 minutes, and apply once.</p>
+      <div class="pr-acts"><button type="button" class="cq-btn cq-btn--primary">Write 8 albums now</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeSheet }}">Wait</button></div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":900}}'>
+// Made-up albums.
+const ROWS = [['Harbour Songs', 'Harbour Lights', 12, 'sound analysis running'], ['Low Tide', 'Harbour Lights', 10, 'sound analysis running'], ['Paper Lanterns', 'Example Duo', 4, 'lyrics look-up running'], ['Field Notes', 'Mock Orchestra', 9, ''], ['North Pier', 'Mara Venn', 11, 'sound analysis running']];
+const STATES = { list: 'The list', confirm: 'Apply asked' };
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sheet: props.state === 'confirm' || props.option === 'confirm' };
+  }
+  renderVals() {
+    const s = this.state;
+    const st = s.sheet ? 'confirm' : 'list';
+    return {
+      states: Object.entries(STATES).map(([id, label]) => ({ label, on: st === id ? 'true' : 'false', cls: st === id ? 'is-on' : '', pick: () => this.setState({ sheet: id === 'confirm' }) })),
+      rows: ROWS.map(([title, artist, files, busyText]) => ({ title, artist, files, busy: !!busyText, busyText })),
+      sheet: s.sheet, openSheet: () => this.setState({ sheet: true }), closeSheet: () => this.setState({ sheet: false })
+    };
+  }
+}
+</script>
+</body>
+</html>
