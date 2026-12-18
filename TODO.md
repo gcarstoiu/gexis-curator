@@ -49,6 +49,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 
 - [ ] Find a second address for zlib 1.2.12 for `tools/essentia_sources.py`, checked against the same checksum: zlib.net served the rc.11 publish a file that failed it once, and GitHub's zlib releases have no copy of that version.
 - [ ] Settings → Libraries hides Watched folder, without saying why, for a library that builds a copy. If that is why George couldn't find it (rc.11 findings), say why where the row would be, drawn on the canvas first.
+- [ ] A worker started before debugging is switched on keeps writing at Info until it stops (0061): hand it the level as it changes, if a long job's Debug entries are wanted at once.
 - [x] Create the public `gexis-curator` repository and open the setup pull request (approved by George on 13 December 2026; pull request #1).
 - [x] Propose the phase plan, with plugins planned in (#2).
 - [x] Find freely licensed albums in MusicBrainz with AcoustID fingerprints; propose a sample, with licences and sources (`ph-evidence`; 76 albums, [Finding 002](https://github.com/gcarstoiu/gexis-curator/wiki/Finding-002-test-sample)).

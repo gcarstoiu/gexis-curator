@@ -24,7 +24,11 @@ class Slots:
     def slot(self, host: str, *, urgent: bool = False) -> None:
         self.asked.append(host)
 
-    def answered_(self, host: str, status: int, wait: float | None = None) -> None:
+    def answered_(
+        self, host: str, status: int, wait: float | None = None, took: float | None = None
+    ) -> None:
+        # How long it took is the log's (decision 0061); what is kept here is what limits.
+        assert took is None or took >= 0
         self.answered.append((host, status, wait))
 
 

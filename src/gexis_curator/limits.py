@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import heapq
 import itertools
+import logging
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -55,6 +56,41 @@ DEFAULT_INTERVAL = 1.0
 MAX_INTERVAL = 30.0
 REFUSALS = frozenset({429, 503})
 
+log = logging.getLogger(__name__)
+
+# How the log and the diagnostics name each host (decision 0061); other hosts by name.
+NAMES: Mapping[str, str] = {
+    "musicbrainz.org": "MusicBrainz",
+    "api.acoustid.org": "AcoustID",
+    "coverartarchive.org": "Cover Art Archive",
+    "www.wikidata.org": "Wikidata",
+    "commons.wikimedia.org": "Wikimedia Commons",
+    "upload.wikimedia.org": "Wikimedia Commons",
+    "en.wikipedia.org": "Wikipedia",
+    "webservice.fanart.tv": "fanart.tv",
+    "www.theaudiodb.com": "TheAudioDB",
+    "essentia.upf.edu": "Essentia's models",
+    "lrclib.net": "LRCLIB",
+    "api.pwnedpasswords.com": "Have I Been Pwned",
+}
+
+
+def named(host: str) -> str:
+    if host == "archive.org" or host.endswith(".archive.org"):
+        return "Cover Art Archive"
+    return NAMES.get(host, host)
+
+
+def result_of(status: int) -> str:
+    """An answer as the diagnostics name it: ok, busy, refused, or unreachable."""
+    if status == 0:
+        return "unreachable"
+    if status in REFUSALS:
+        return "busy"
+    if status in (401, 403) or status >= 500:
+        return "refused"
+    return "ok"
+
 
 def retry_after(value: str | None, now: datetime | None = None) -> float | None:
     """Retry-After in seconds, from either of its two forms; None if absent or unreadable."""
@@ -82,6 +118,11 @@ class _Lane:
     runner: asyncio.Task[None] | None = None
     # When the host last refused a request as busy, by the limiter's clock.
     refused_at: float | None = None
+    # Its last answer, for the diagnostics (decision 0061): when (seconds since the epoch),
+    # its HTTP status (0: none came), and what it came to.
+    last_at: float | None = None
+    last_status: int | None = None
+    result: str = "ok"
 
 
 class Limiter:
@@ -139,8 +180,16 @@ class Limiter:
             turn.set_result(None)
             lane.next_at = self.clock() + lane.interval
 
-    def answered(self, host: str, status: int, wait: float | None = None) -> None:
-        """What the host answered; a refusal slows every request to it."""
+    def answered(
+        self,
+        host: str,
+        status: int,
+        wait: float | None = None,
+        took: float | None = None,
+        waited: float | None = None,
+    ) -> None:
+        """What the host answered; a refusal slows every request to it. took: how long the
+        request took; waited: how long it waited for its turn."""
         lane = self.lane(host)
         if status in REFUSALS:
             lane.refused_at = self.clock()
@@ -150,6 +199,41 @@ class Limiter:
             narrowed = lane.base + (lane.interval - lane.base) * 0.75
             # Back at the published limit once within 1% of it.
             lane.interval = lane.base if narrowed - lane.base < lane.base * 0.01 else narrowed
+        self._said(host, lane, status, took, waited)
+
+    @staticmethod
+    def _said(
+        host: str, lane: _Lane, status: int, took: float | None, waited: float | None
+    ) -> None:
+        """Each answer at Debug; a service turning busy, unreachable or refusing as a
+        Warning, and answering again as Info: once each, not for every request."""
+        name = named(host)
+        if log.isEnabledFor(logging.DEBUG):
+            log.debug(
+                "%s answered %s%s%s",
+                name,
+                status or "nothing",
+                f" in {took:.1f} s" if took is not None else "",
+                f", after waiting {waited:.1f} s for its turn" if waited else "",
+            )
+        result = result_of(status)
+        lane.last_at, lane.last_status = time.time(), status
+        if result == lane.result:
+            return
+        if result == "busy":
+            log.warning(
+                "%s refused a request as busy (HTTP %d); it is asked once every %.0f s for now",
+                name,
+                status,
+                lane.interval,
+            )
+        elif result == "unreachable":
+            log.warning("%s couldn’t be reached", name)
+        elif result == "refused":
+            log.warning("%s refused a request (HTTP %d)", name, status)
+        else:
+            log.info("%s answers again", name)
+        lane.result = result
 
     def refused_lately(self, host: str, within: float = MAX_INTERVAL) -> bool:
         """Whether the host refused a request as busy within the longest wait it is given."""
@@ -164,9 +248,21 @@ class Limiter:
 
         async def middleware(request: ClientRequest, handler: ClientHandlerType) -> ClientResponse:
             host = request.url.host or ""
+            began = time.monotonic()
             await self.slot(host, urgent=True)
-            response = await handler(request)
-            self.answered(host, response.status, retry_after(response.headers.get("Retry-After")))
+            waited, sent = time.monotonic() - began, time.monotonic()
+            try:
+                response = await handler(request)
+            except Exception:
+                self.answered(host, 0, None, time.monotonic() - sent, waited)
+                raise
+            self.answered(
+                host,
+                response.status,
+                retry_after(response.headers.get("Retry-After")),
+                time.monotonic() - sent,
+                waited,
+            )
             return response
 
         return middleware

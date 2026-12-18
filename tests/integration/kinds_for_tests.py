@@ -38,6 +38,23 @@ def fussy(subject: str, _params: Mapping[str, Any], _slots: SlotClient) -> str:
     return subject
 
 
+def leaky(subject: str, params: Mapping[str, Any], slots: SlotClient) -> None:
+    """Fails with all the log must never keep: a path, the album's and artist's names, a
+    key; and logs some of it from the worker too (the log's leak test, decision 0061)."""
+    import logging
+
+    title = params["title"]
+    logged = logging.getLogger("gexis_curator.matching")
+    logged.warning("Worker saw %s/%s/01 %s.flac", params["root"], subject, title)
+    logged.warning("Worker read %s by %s", subject.split(" - ")[-1], params["artist"])
+    slots.slot("lrclib.net")
+    slots.answered("lrclib.net", 200, None, 0.2)
+    raise OSError(
+        f"[Errno 13] Permission denied: '{params['root']}/{subject}/01 {title}.flac' while "
+        f"reading {subject.split('/')[-1]} by {params['artist']}, key {params['secret']}"
+    )
+
+
 def _chosen(release: str, changed: bool) -> dict[str, Any]:
     tags = [{"field": "title", "from": "tmp", "to": "Star"}] if changed else []
     return {

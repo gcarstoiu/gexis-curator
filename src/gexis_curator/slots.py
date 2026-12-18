@@ -18,6 +18,7 @@ import secrets
 import shutil
 import tempfile
 import threading
+import time
 from collections.abc import Callable
 from multiprocessing.connection import Client, Connection, Listener
 from pathlib import Path
@@ -58,19 +59,27 @@ class SlotServer:
             threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
 
     def _serve(self, conn: Connection) -> None:
+        # How long this connection's last request waited for its turn, for the log.
+        waited: float | None = None
         try:
             while True:
                 message = conn.recv()
                 if message[0] == "slot":
                     _, host, urgent = message
+                    began = time.monotonic()
                     turn = asyncio.run_coroutine_threadsafe(
                         self.limiter.slot(host, urgent=urgent), self.loop
                     )
                     turn.result()
+                    waited = time.monotonic() - began
                     conn.send("go")
                 elif message[0] == "answered":
-                    _, host, status, wait = message
-                    self.loop.call_soon_threadsafe(self.limiter.answered, host, status, wait)
+                    _, host, status, wait, *rest = message
+                    took = rest[0] if rest else None
+                    self.loop.call_soon_threadsafe(
+                        self.limiter.answered, host, status, wait, took, waited
+                    )
+                    waited = None
                 elif message[0] == "call":
                     _, name, payload = message
                     done = asyncio.run_coroutine_threadsafe(self._call(name, payload), self.loop)
@@ -127,8 +136,11 @@ class SlotClient:
         conn.send(("slot", host, self.urgent if urgent is None else urgent))
         conn.recv()
 
-    def answered(self, host: str, status: int, wait: float | None = None) -> None:
-        self._conn().send(("answered", host, status, wait))
+    def answered(
+        self, host: str, status: int, wait: float | None = None, took: float | None = None
+    ) -> None:
+        """What the host answered (0: nothing), its Retry-After, and how long it took."""
+        self._conn().send(("answered", host, status, wait, took))
 
     def take(self) -> dict[str, int]:
         """The requests counted per host since the last time, and start again."""

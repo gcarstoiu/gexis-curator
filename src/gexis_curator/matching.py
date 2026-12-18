@@ -25,6 +25,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -193,13 +194,14 @@ def install_hook(slots: SlotClient, user_agent: str) -> None:
         headers = dict(headers or {})
         headers["User-Agent"] = user_agent
         status, wait = 0, None
+        sent = time.monotonic()
         try:
             response = original(self, conn, method, url, *args, headers=headers, **kwargs)  # type: ignore[misc]
             status = int(response.status)
             wait = retry_after(response.headers.get("Retry-After"))
             return response
         finally:
-            slots.answered(host, status, wait)
+            slots.answered(host, status, wait, time.monotonic() - sent)
 
     pool._make_request = _make_request  # type: ignore[method-assign]
 

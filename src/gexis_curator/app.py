@@ -18,12 +18,14 @@ from . import (
     apply,
     artists,
     catalogue,
+    diagnostics,
     fanart,
     filters,
     jobs,
     keys,
     library,
     limits,
+    logs,
     lyrics,
     mirror,
     notify,
@@ -155,6 +157,10 @@ def _queue(
         scheduler.finished.extend(finished)
         scheduler.paces.update(paces or {})
         scheduler.describe = _describer(app)
+        # The log names units by number, and workers send their records to it (0061).
+        scheduler.about = diagnostics.about_units(app)
+        scheduler.logs = app[diagnostics.DIAGNOSTICS_KEY].pipeline.worker_queue()
+        scheduler.debugging = logs.debugging_on
         app[SCHEDULER_KEY] = scheduler
         task = asyncio.create_task(scheduler.run())
         yield
@@ -177,7 +183,15 @@ def create_app(
     intervals: Mapping[str, float] = limits.INTERVALS,
 ) -> web.Application:
     """The service. Tests pass a cheaper scrypt cost and stand-ins for outside services."""
-    app = web.Application(middlewares=[access.require_login])
+    # Each request logged by its route, and any unexpected failure answered with a
+    # reference (decision 0061), outside the login so they cover it too.
+    app = web.Application(
+        middlewares=[
+            diagnostics.requests_logged,
+            diagnostics.errors_explained,
+            access.require_login,
+        ]
+    )
     app[CONFIG_KEY] = config
     conn = open_database(config.config_dir / "curator.db")
 
@@ -276,9 +290,20 @@ def create_app(
     app[watch.WATCH_KEY] = watch.WatchService(libraries, app[JOBS_KEY], app[MATCH_KEY], undo)
     calls = {"undo.keep": undo.keep, "undo.written": undo.written}
 
+    # The log (decision 0061): first to start and last to stop, so it hears everything.
+    app[diagnostics.DIAGNOSTICS_KEY] = diagnostics.Diagnostics(
+        logs.Pipeline(config.config_dir / "logs"),
+        settings,
+        config,
+        app[JOBS_KEY],
+        app[LIMITER_KEY],
+        libraries,
+    )
+
     async def close_database(_app: web.Application) -> None:
         conn.close()
 
+    app.cleanup_ctx.append(diagnostics.lifecycle())
     app.cleanup_ctx.append(_client)
     app.cleanup_ctx.append(catalogue.daily())
     app.cleanup_ctx.append(
@@ -319,6 +344,7 @@ def create_app(
     proposals.add_routes(app)
     apply.add_routes(app)
     players.add_routes(app)
+    diagnostics.add_routes(app)
     app.router.add_route("*", "/api/{tail:.*}", api_not_found)
     assets = config.ui_dir / "assets"
     if assets.is_dir():
