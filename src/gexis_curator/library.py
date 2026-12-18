@@ -936,6 +936,62 @@ async def add_library(request: web.Request) -> web.Response:
     return web.json_response({"library": service.shown(added) if added else None}, status=201)
 
 
+# Jobs whose end may have changed a library's files, and the outcomes saying they did.
+_WROTE = {
+    "apply": ("applied",),
+    "undo": ("undone", "partly undone"),
+    "artist-files": ("written", "removed"),
+}
+
+
+def check_after(
+    service: LibraryService, soon: Callable[[int], None]
+) -> Callable[[Any, dict[str, Any]], None]:
+    """Told of each finished job: one that wrote into a library has that library checked
+    again, so Home and the health report stay current without a check started by hand
+    (decision 0065), and so has the library a copy or a move wrote into. A watched folder
+    is looked at by its own watch instead (soon), which waits for albums still arriving."""
+
+    def done(scheduler: Any, job: dict[str, Any]) -> None:
+        said = _WROTE.get(job["kind"])
+        outcomes = job.get("outcomes") or {}
+        if not said or not any(outcomes.get(k) for k in said):
+            return
+        head = str(job["library"]).split(":")[0]
+        library = service.libraries.get(int(head)) if head.isdigit() else None
+        if library is None:
+            return
+        landing = service.libraries.landing(library)
+        mine = [] if library["mode"] == "copy" and landing["id"] != library["id"] else [library]
+        for each in [*mine, *([landing] if landing["id"] != library["id"] else [])]:
+            if each.get("watched_for"):
+                soon(int(each["id"]))
+            else:
+                asyncio.get_running_loop().create_task(_check(service, scheduler, each, job["id"]))
+
+    return done
+
+
+async def _check(
+    service: LibraryService, scheduler: Any, library: dict[str, Any], after: int
+) -> None:
+    """Check one library after the job that wrote into it, in that job's group, unless a
+    check already waits to run there."""
+    queue = str(library["id"])
+    if any(kind == "scan" and state == "queued" for kind, state in service.jobs.pending(queue)):
+        return
+    try:
+        found = await asyncio.to_thread(walk, Path(library["folder"]))
+    except OSError as error:
+        log.warning("Library %d couldn't be checked after job %d: %s", library["id"], after, error)
+        return
+    folders = service.libraries.plan(library["id"], found)
+    params = {"library": library["id"], "root": library["folder"]}
+    job = service.jobs.add(queue, "scan", folders, {**params, "group": after})
+    service.jobs.add(queue, "report", ["report"], {**params, "group": job})
+    scheduler.poke()
+
+
 async def start_scan(request: web.Request) -> web.Response:
     """Check the library: walk it, then read what is new or changed, in its worker."""
     service = request.app[SERVICE_KEY]

@@ -62,6 +62,11 @@ class WatchService:
     # since the epoch), and how many album folders were there.
     looked: dict[int, tuple[float, int]] = field(default_factory=dict)
 
+    def soon(self, library: int) -> None:
+        """Look at this watched folder at once, as its next round would (decision 0065)."""
+        self.due[library] = 0.0
+        self.wake.set()
+
     def shown(self, library: dict[str, Any]) -> dict[str, Any]:
         """A library's watched folder as the screens get it."""
         linked = self.libraries.watcher(library["id"])

@@ -55,6 +55,7 @@ from .library import (
     SERVICE_KEY,
     Libraries,
     LibraryService,
+    check_after,
     mounted_folders,
     report_hooks,
     scan_hooks,
@@ -334,6 +335,7 @@ def create_app(
                 app[NOTIFY_KEY].finished,
                 sound.models_finished(app[sound.SOUND_KEY]),
                 watch.finished(app[watch.WATCH_KEY]),
+                check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon),
             ],  # type: ignore[arg-type]
             {"sound": sound.make_pace(app[sound.SOUND_KEY])},
         )
