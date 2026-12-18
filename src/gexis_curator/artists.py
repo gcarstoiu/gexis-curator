@@ -68,20 +68,39 @@ def _has(root: Path, entries: list[tuple[str, dict[str, Any]]]) -> dict[str, lis
     }
 
 
+def looked(detail: Mapping[str, Any] | None) -> bool:
+    """Whether the automatic look-up has answered for an artist: its answer always holds
+    the artist's facts; a picture written by hand alone doesn't."""
+    return "facts" in (detail or {})
+
+
 def wanted_of(listed: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Artists to look up: with a folder of their own, and a picture or artist.nfo
-    missing there; those already written or looked up without a result are left."""
+    missing there; those already looked up and written, or looked up without a result, are
+    left. One whose picture or background was written by hand, and never looked up, is
+    looked up for what it lacks (decision 0064)."""
     return [
         a
         for a in listed
         if a["folder"] is not None
         and not (set(PICTURES) <= set(a["has"]) and NFO in a["has"])
-        and a["state"] not in ("found", "written", "writing", "dismissed")
+        and (
+            a["state"] not in ("found", "written", "writing", "dismissed")
+            or (a["state"] == "written" and not looked(a.get("detail")))
+        )
     ]
 
 
 # What can wait in the preview for an artist, each on its own (decision 0064).
 TOPICS = ("picture", "background", "bio")
+# The files each topic writes into an artist's folder.
+TOPIC_FILES = {"picture": PICTURES, "background": (BACKGROUND,), "bio": (NFO,)}
+
+
+def written_topics(detail: Mapping[str, Any]) -> list[str]:
+    """The topics the curator wrote for an artist, by the files it wrote."""
+    names = {str(w.get("name")) for w in detail.get("written") or []}
+    return [t for t in TOPICS if names & set(TOPIC_FILES[t])]
 
 
 def waiting(detail: Mapping[str, Any], state: str | None) -> list[str]:
@@ -765,14 +784,36 @@ def artist_hooks(service: ArtistService) -> Hooks:
     def record(job: dict[str, Any], mbid: str, outcome: str, detail: Any) -> Any:
         library = int(job["params"]["library"])
         names = job["params"].get("names") or {}
+        before = service.artists.all(library).get(mbid)
+        prior = dict(before["detail"]) if before else {}
+        # What the curator wrote, by hand or before, stays written and the curator's to put
+        # back; the look-up's find for that topic is never offered over it (decision 0064).
+        mine = written_topics(prior)
         if outcome != "done":
-            service.artists.keep(
-                library, mbid, "failed", {"name": names.get(mbid, ""), "error": plain(str(detail))}
-            )
+            if mine:
+                service.artists.keep(
+                    library, mbid, "written", {**prior, "error": plain(str(detail))}
+                )
+            else:
+                name = names.get(mbid, "")
+                service.artists.keep(
+                    library, mbid, "failed", {"name": name, "error": plain(str(detail))}
+                )
             return detail
         kept = {**detail, "name": names.get(mbid) or (detail.get("facts") or {}).get("name", "")}
-        kept["waiting"] = [t for t in TOPICS if detail.get(t)]
-        service.artists.keep(library, mbid, str(detail.get("state", "nothing")), kept)
+        for topic in mine:
+            if prior.get(topic):
+                kept[topic] = prior[topic]
+            else:
+                kept.pop(topic, None)
+        for carried in ("written", "written_by", "skipped"):
+            if prior.get(carried):
+                kept[carried] = prior[carried]
+        kept["waiting"] = [t for t in TOPICS if detail.get(t) and t not in mine]
+        state = str(detail.get("state", "nothing"))
+        if mine:
+            state = "found" if kept["waiting"] else "written"
+        service.artists.keep(library, mbid, state, kept)
         return {
             "state": detail.get("state"),
             "picture": bool(detail.get("picture")),

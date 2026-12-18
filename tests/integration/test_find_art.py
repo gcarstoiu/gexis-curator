@@ -435,6 +435,52 @@ async def test_an_artist_picture_uploaded_is_written_at_once(
     assert not (music / "Band" / "folder.jpg").exists()
 
 
+async def test_a_picture_written_by_hand_is_looked_up_for_what_it_lacks(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    """An artist whose picture was written by hand is still looked up by Find them for its
+    biography and background; the look-up's own picture is never offered over it."""
+    client, _seen, music = setup
+    sent = await client.post(
+        f"/api/libraries/1/artists/art/upload?mbid={BAND}&topic=picture",
+        data=jpeg(800, 800),
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert sent.status == 202
+    await idle(client)
+    service = client.app[ARTISTS_KEY]
+    library = service.libraries.get(1)
+    assert library is not None
+    wanted = artists.wanted_of(await service.listed_now(library))
+    assert [a["mbid"] for a in wanted] == [BAND]
+    plan = await (await client.get("/api/libraries/1/artists/plan")).json()
+    assert plan["artists"] == 1
+    # The look-up's answer: its own picture, a background and a biography.
+    answer = {
+        "state": "found",
+        "facts": {"name": "Band"},
+        "picture": {"staged": "theirs.jpg", "source": "fanart.tv", "page": "", "licence": ""},
+        "background": {"staged": "bg.jpg", "source": "fanart.tv", "page": "", "licence": ""},
+        "bio": {"text": "A made-up band.", "source": "Wikipedia", "page": "", "licence": ""},
+    }
+    job = {"params": {"library": 1, "names": {BAND: "Band"}}}
+    hooks = artists.artist_hooks(service)
+    assert hooks.record is not None
+    hooks.record(job, BAND, "done", answer)
+    now = service.artists.all(1)[BAND]
+    assert now["state"] == "found"
+    assert now["detail"]["waiting"] == ["background", "bio"]
+    assert now["detail"]["picture"]["source"] == "Uploaded"
+    assert {w["name"] for w in now["detail"]["written"]} == set(artists.PICTURES)
+    assert (music / "Band" / "folder.jpg").read_bytes() == jpeg(800, 800)
+    # Looked up now, it isn't again; and a look-up that fails keeps what was written.
+    assert artists.wanted_of(await service.listed_now(library)) == []
+    hooks.record(job, BAND, "failed", "no answer")
+    after = service.artists.all(1)[BAND]
+    assert after["state"] == "written"
+    assert {w["name"] for w in after["detail"]["written"]} == set(artists.PICTURES)
+
+
 async def test_picture_background_and_biography_wait_apart(
     setup: tuple[Client, list[str], Path],
 ) -> None:
