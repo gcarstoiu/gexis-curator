@@ -16,6 +16,7 @@ from audio_for_tests import make
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
+from gexis_curator.library import SERVICE_KEY
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -126,7 +127,7 @@ async def test_folders_and_a_new_library(client: Client, music: Path, tmp_path: 
     # Lyrion and Plex disagree on several artists everywhere; Lyrion is favoured first.
     assert library["several"]["favour"] == "lyrion"
     assert [o["id"] for o in library["several"]["options"]] == ["lyrion", "plex"]
-    assert library["counts"] == {"albums": 0, "files": 0, "bytes": 0}
+    assert library["counts"] == {"albums": 0, "files": 0, "bytes": 0, "stale": 0}
     folders = await (await client.get("/api/folders")).json()
     assert folders["folders"][0]["library"] is True
     assert (await add_library(client, music)).status == 409
@@ -276,3 +277,20 @@ async def test_the_report_follows_the_scan_with_a_plugins_check(
     await scan(client, library)
     again = await (await client.get(f"/api/libraries/{library}/report")).json()
     assert again["previous"]["id"] == report["id"]
+    # A report kept under a built-in check's earlier name shows its name now; a plugin's
+    # keeps its own (rc.10 findings).
+    conn = client.app[SERVICE_KEY].libraries.conn
+    row, text = conn.execute("SELECT id, report FROM reports ORDER BY id DESC").fetchone()
+    kept = json.loads(text)
+    for section in kept["sections"]:
+        if section["section"] == "untagged":
+            section["title"] = "No tags at all"
+    conn.execute("UPDATE reports SET report = ? WHERE id = ?", (json.dumps(kept), row))
+    titles = {
+        s["section"]: s["title"]
+        for s in (await (await client.get(f"/api/libraries/{library}/report")).json())["report"][
+            "sections"
+        ]
+    }
+    assert titles["untagged"] == "Albums with no tags"
+    assert titles["plugin:short-tracks"] == "Very short tracks"

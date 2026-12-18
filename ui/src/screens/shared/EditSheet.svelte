@@ -299,7 +299,7 @@
       {#if unreadable.length}
         <p class="cq-fielderr" role="alert" style="margin: 0;">
           {unreadable.join(', ')}
-          can’t be read, so the album can’t be edited until {unreadable.length === 1 ? 'it is' : 'they are'} set aside or replaced: the health report’s “Files that can’t be read” says how.
+          can’t be read, so the album can’t be edited until {unreadable.length === 1 ? 'it is' : 'they are'} set aside or replaced: the health report’s “Albums with files that can’t be read” says how.
         </p>
       {/if}
       {#if matched}

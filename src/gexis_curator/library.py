@@ -26,7 +26,7 @@ from typing import Any
 from aiohttp import web
 
 from .body import read_json
-from .checks import describe
+from .checks import BUILT_IN, describe
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .plugins import PluginService
 from .scan import READ_VERSION
@@ -289,12 +289,14 @@ class Libraries:
         library["players"] = json.loads(library["players"])
         if not counts:
             return library
-        albums, files, size = self.conn.execute(
-            "SELECT COUNT(DISTINCT folder), COUNT(*), COALESCE(SUM(size), 0) FROM files"
-            " WHERE library_id = ?",
-            (library["id"],),
+        # "stale": files the next check reads once more, kept before this version kept
+        # more about each file; its sheet says so (rc.10 findings).
+        albums, files, size, stale = self.conn.execute(
+            "SELECT COUNT(DISTINCT folder), COUNT(*), COALESCE(SUM(size), 0),"
+            " COALESCE(SUM(read_v < ? AND error IS NULL), 0) FROM files WHERE library_id = ?",
+            (READ_VERSION, library["id"]),
         ).fetchone()
-        library["counts"] = {"albums": albums, "files": files, "bytes": size}
+        library["counts"] = {"albums": albums, "files": files, "bytes": size, "stale": stale}
         return library
 
     def set_players(self, library: int, players: list[str], favour: str | None) -> None:
@@ -894,14 +896,30 @@ async def show_report(request: web.Request) -> web.Response:
     return web.json_response(
         {
             "report": _sifted(reports[0], ignored) if reports else None,
-            "previous": reports[1] if len(reports) > 1 else None,
+            "previous": _named(reports[1]) if len(reports) > 1 else None,
         }
     )
 
 
+# Each built-in check's name and note as they are now: a report kept from before a rename
+# shows them too, without a new check (rc.10 findings).
+_NAMED = {c.section: (c.title, c.about) for c in BUILT_IN}
+
+
+def _named(report: dict[str, Any]) -> dict[str, Any]:
+    sections = [
+        {**s, "title": _NAMED[s["section"]][0], "about": _NAMED[s["section"]][1]}
+        if s.get("source") == "built in" and s["section"] in _NAMED
+        else s
+        for s in report["sections"]
+    ]
+    return {**report, "sections": sections}
+
+
 def _sifted(report: dict[str, Any], ignored: dict[str, set[str]]) -> dict[str, Any]:
-    """Files left as they are (Phase 12) move from "Files that can't be read" to a
+    """Files left as they are (Phase 12) move from the unreadable files' section to a
     section of their own, as soon as they are left, without a new check."""
+    report = _named(report)
     if not ignored:
         return report
     sections, left = [], []
@@ -917,7 +935,7 @@ def _sifted(report: dict[str, Any], ignored: dict[str, set[str]]) -> dict[str, A
         sections.append(
             {
                 "section": "ignored",
-                "title": "Left as they are",
+                "title": "Albums with files left as they are",
                 "about": "Files that can’t be read, no longer flagged at your choice. "
                 "Matching and editing skip them.",
                 "source": "built in",
