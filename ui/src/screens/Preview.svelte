@@ -9,7 +9,7 @@
   import { api, isOk } from '../lib/api.js';
   import { match, loadDetail, loadProposals, tagRows, region, settings, loadSettings, distance } from '../lib/matching.svelte.js';
   import { applyAlbums, applyAlbum } from '../lib/applying.svelte.js';
-  import { current } from '../lib/library.svelte.js';
+  import { current, lib } from '../lib/library.svelte.js';
   import { loadAlbums, sendEdit } from '../lib/albums.svelte.js';
   import EditSheet from './shared/EditSheet.svelte';
   import FindArtSheet from './shared/FindArtSheet.svelte';
@@ -66,6 +66,55 @@
       })),
   );
   const ticked = $derived(left.filter((a) => !off.includes(a.id)));
+
+  // What still runs on albums of the preview, said before they are applied, so they are
+  // applied once (decision 0066).
+  const KIND_NAMES = /** @type {Record<string, string>} */ ({ sound: 'sound analysis', lyrics: 'lyrics look-up' });
+  const busyOf = (/** @type {{ folder: string }} */ a) => match.running?.[a.folder] ?? [];
+  const named = (/** @type {string[]} */ kinds) => kinds.map((k) => KIND_NAMES[k] ?? k);
+  const busy = $derived(left.filter((a) => busyOf(a).length));
+  const busyKinds = $derived([...new Set(busy.flatMap(busyOf))]);
+  const runningJobs = $derived(lib.jobs.filter((j) => [`${current()?.id}:sound`, `${current()?.id}:lyrics`].includes(j.library) && ['queued', 'running', 'paused'].includes(j.state)));
+  // A sound analysis held by its hours, as Jobs says it (decision 0047).
+  const heldBy = $derived(runningJobs.find((j) => j.waiting !== undefined) ?? null);
+  const paused = $derived(runningJobs.find((j) => j.state === 'paused') ?? null);
+  // Not running now: waiting for its hours, or paused in Jobs.
+  const stopped = $derived(!!heldBy || !!paused);
+  // When it should end: the longest estimate, only when every job running has one.
+  const eta = $derived(runningJobs.length && runningJobs.every((j) => j.state === 'running' && j.seconds_left != null) ? Math.max(...runningJobs.map((j) => j.seconds_left ?? 0)) : null);
+  /** @param {number} seconds */
+  function about(seconds) {
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 1) return 'less than a minute';
+    if (minutes < 90) return `about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+    return `about ${Math.round(minutes / 60)} hours`;
+  }
+  const noteBody = $derived.by(() => {
+    const one = busyKinds.length === 1;
+    const finds = one ? 'it finds' : 'they find';
+    const soon = eta != null ? (eta < 60 ? ', in less than a minute' : `, ${about(eta)} from now`) : '';
+    const hours = heldBy ? (heldBy.waiting ? ` The sound analysis waits until ${heldBy.waiting}, as set in Settings → Sound.` : ' The sound analysis is paused in Settings → Sound.') : paused ? ` The ${KIND_NAMES[paused.kind] ?? paused.kind} is paused in Jobs.` : '';
+    return `${named(busyKinds).join(', ')}. What ${finds} joins ${busy.length === 1 ? 'it' : 'these albums'} here when ${one ? 'it ends' : 'they end'}${soon}.${hours} Applying before then writes what is here now; what ${finds} comes later, to apply again.`;
+  });
+  /** What runs on some of the albums an apply would write, and what waiting gives. @param {{ folder: string }[]} albums */
+  function stillRunning(albums) {
+    const on = albums.filter((a) => busyOf(a).length);
+    if (!on.length) return '';
+    const kinds = named([...new Set(on.flatMap(busyOf))]);
+    const which = albums.length === 1 ? 'this album' : on.length === albums.length ? `all ${albums.length} of them` : `${on.length} of them`;
+    const one = kinds.length === 1;
+    return `The ${kinds.join(' and the ')} ${one ? 'is' : 'are'} still ${stopped ? 'to run' : 'running'} on ${which}. What ${one ? 'it finds' : 'they find'} comes after, to apply again; or wait for ${one ? 'it' : 'them'}${eta != null ? `, ${about(eta)},` : ''} and apply once.`;
+  }
+  // Read again as what runs moves on, so the note and the tags stay true.
+  let progress = '';
+  $effect(() => {
+    const now = runningJobs.map((j) => `${j.id}:${j.state}:${j.units.done}`).join(',');
+    if (now !== progress) {
+      const first = progress === '' && !now;
+      progress = now;
+      if (!first) untrack(() => loadProposals());
+    }
+  });
   const n = $derived(ticked.length);
   const ordered = $derived(
     [...left].sort(
@@ -310,6 +359,14 @@
     </div>
   {/if}
 
+  {#if isList && busy.length}
+    <div class="pv-run" role="status">
+      <span class="pv-rundot" aria-hidden="true"></span>
+      <p><strong>{stopped ? 'Still to run on' : 'Still running on'} {busy.length} of {left.length === 1 ? 'this album' : 'these albums'}:</strong> {noteBody}</p>
+      <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('jobs')}>See it in Jobs</button>
+    </div>
+  {/if}
+
   {#if isList && left.length > 0}
     <div class="cq-stack" style="gap: 14px;">
       <div class="cq-row" style="justify-content: space-between;">
@@ -352,7 +409,7 @@
             >
             <button type="button" class="cq-prow__open" onclick={() => open(a.id)}>
               <span class="cq-prow__main">
-                <span class="cq-qrow__title">{a.title}</span>
+                <span class="cq-qrow__title">{a.title}{#if busyOf(a).length}<span class="pv-busy">{named(busyOf(a)).join(', ')} {stopped ? 'to come' : 'running'}</span>{/if}</span>
                 <span class="cq-qrow__meta">{a.artist}</span>
                 <span class="cq-prow__sub">{a.edited && !a.release ? `${a.files} files · ${prints(a)}` : a.files + ' files · distance ' + d3(a.dist) + ' · fingerprints ' + prints(a)}</span>
               </span>
@@ -544,7 +601,9 @@
     title={`Write ${n} ${n === 1 ? 'album' : 'albums'}?`}
     lines={[`Their tags, covers and names change as the preview shows: ${files} ${files === 1 ? 'file' : 'files'}.`]}
     note="The undo record keeps what each file had, so each album can be put back from Jobs."
-    confirm={`Write ${n} ${n === 1 ? 'album' : 'albums'}`}
+    warn={stillRunning(ticked)}
+    cancel={stillRunning(ticked) ? 'Wait' : ''}
+    confirm={`Write ${n} ${n === 1 ? 'album' : 'albums'}${stillRunning(ticked) ? ' now' : ''}`}
     go={applyAll}
     close={() => (asking = '')}
   />
@@ -553,7 +612,9 @@
     title={`Write ${curA.title}?`}
     lines={['Its tags, cover and names change as shown here.']}
     note="The undo record keeps what each file had, so it can be put back from Jobs."
-    confirm="Write this album"
+    warn={stillRunning([curA])}
+    cancel={stillRunning([curA]) ? 'Wait' : ''}
+    confirm={stillRunning([curA]) ? 'Write this album now' : 'Write this album'}
     go={applyOne}
     close={() => (asking = '')}
   />
@@ -577,6 +638,15 @@
 {/if}
 
 <style>
+  .pv-run { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; margin-bottom: 14px; padding: 12px 14px; border-radius: 14px; background: var(--fill-card); border: 1px solid var(--line-strong); }
+  .pv-run p { margin: 0; min-width: 0; font-size: 15px; color: var(--ink-body); }
+  .pv-run strong { color: var(--ink); }
+  .pv-rundot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent-lms); box-shadow: 0 0 0 4px rgba(126, 214, 189, 0.18); align-self: start; margin-top: 6px; }
+  .pv-busy { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font: 600 12px var(--font-mono); color: var(--accent-lms); background: rgba(126, 214, 189, 0.12); white-space: nowrap; vertical-align: 1px; }
+  @media (max-width: 760px) {
+    .pv-run { grid-template-columns: auto minmax(0, 1fr); }
+    .pv-run .cq-btn { grid-column: 2; justify-self: start; padding-left: 0; }
+  }
   .pv-doubt { color: var(--ink-quiet); font-style: italic; }
   /* The Sound tab (SoundAnalysis.dc.html): four columns, stacked on a phone. */
   .pv-sound { gap: 0; padding: 4px 16px; }

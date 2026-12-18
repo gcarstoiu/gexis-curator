@@ -143,6 +143,21 @@ async def test_an_analysis_kept_while_its_album_was_busy_is_proposed_by_itself(
     assert again is not None and again["state"] == "edited" and again["chosen"]["sound"]
 
 
+async def test_the_preview_knows_which_albums_the_analysis_still_has_to_do(
+    client: Client,
+) -> None:
+    """Decision 0066: the preview says what still runs on its albums before they are
+    applied; the proposals list names, for each album, what is still to do to it."""
+    assert (await client.post("/api/sound", json={"at": 1})).status == 200
+    assert (await client.post("/api/libraries/1/sound", json={})).status == 202
+    listed = await (await client.get("/api/libraries/1/proposals")).json()
+    assert listed["running"]
+    assert set(listed["running"]) <= {"One", "Two", "Three"}
+    assert all(kinds == ["sound"] for kinds in listed["running"].values())
+    await idle(client)
+    assert (await (await client.get("/api/libraries/1/proposals")).json())["running"] == {}
+
+
 async def test_outside_its_hours_the_analysis_waits(client: Client) -> None:
     assert (await client.post("/api/sound", json={"when": "paused"})).status == 200
     started = await client.post("/api/libraries/1/sound", json={})
