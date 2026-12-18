@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 from collections import OrderedDict
 from collections.abc import Mapping
 from itertools import pairwise
@@ -21,7 +22,7 @@ from aiohttp import ClientError, ClientSession, web
 from mediafile import ImageType, MediaFile, UnreadableFileError
 
 from .body import read_json
-from .checks import LOSSLESS, band
+from .checks import LOSSLESS, band, shown
 from .library import AUDIO
 from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, MatchService
@@ -53,17 +54,31 @@ def listed(
     for folder, summary in sorted(named.items()):
         cover, added = covers.get(folder, (None, None))
         brief = briefs.get(folder)
+        look = lyrics.get(folder)
+        said = look.get("tracks") if look else None
+        # Its tracks without lyrics, by where they stand (rc.10 findings); kept apart from
+        # the summary, which lists their names.
+        without = summary.get("unlyriced")
+        quiet = set(summary.get("voiceless") or [])
+        counts: dict[str, int] | None = None
+        if isinstance(without, list):
+            counts = dict.fromkeys(("instrumental", "waiting", "notfound", "notlooked"), 0)
+            for name in without:
+                counts[unworded(said, name, name in quiet)] += 1
         out.append(
             {
                 "folder": folder,
-                **summary,
+                **shown(summary),
+                "words": counts,
                 "cover_file": cover,
                 "added": added,
                 "state": brief["state"] if brief else None,
                 "proposal": brief["id"] if brief else None,
                 # Whether matching found any release for it: "No release found" if not.
                 "found": bool(brief and brief["brief"].get("top")),
-                "looked": lyrics.get(folder),
+                "looked": (
+                    {"state": look["state"], "instrumental": look["instrumental"]} if look else None
+                ),
                 "analysed": sound.get(folder),
                 "written": brief["updated"] if brief and brief["state"] == "applied" else None,
             }
@@ -144,7 +159,7 @@ async def show_album(request: web.Request) -> web.Response:
     album = service.libraries.album(library["id"], folder)
     if album is None:
         return web.json_response({"error": "not found"}, status=404)
-    named = service.libraries.named(library["id"]).get(folder, {})
+    named = shown(service.libraries.named(library["id"]).get(folder, {}))
     cover, added = service.libraries.covers(library["id"]).get(folder, (None, None))
     found = service.proposals.find(library["id"], folder)
     left = service.libraries.ignored(library["id"]).get(folder, set())
@@ -211,8 +226,91 @@ def _tempo(bpm: int) -> str:
     return f"{TEMPO_STEPS[-1]} and over"
 
 
+# The twelve keys from C up to B, as Home names them (rc.10 findings).
+PITCHES = ("C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B")
+_LETTER = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}
+_CAMELOT = re.compile(r"^(\d{1,2})\s*([ab])$", re.I)
+_OPEN_KEY = re.compile(r"^(\d{1,2})\s*([dm])$", re.I)
+_NAMED = re.compile(r"^([a-g])\s*([#b]?)\s*(.*)$", re.I)
+_MAJOR = {"", "maj", "major"}
+_MINOR = {"m", "min", "minor"}
+
+
+def key_of(value: str) -> tuple[int, str] | None:
+    """A key as written by any program, as its pitch (0 = C … 11 = B) and "major" or
+    "minor": by name (Am, C#, Eb minor, F♯ maj), Camelot (8B = C major, 8A = A minor) or
+    Open Key (1d = C major, 1m = A minor). None when it is none of these."""
+    text = value.strip().replace("♯", "#").replace("♭", "b")
+    if found := _CAMELOT.match(text):
+        n = int(found[1])
+        if not 1 <= n <= 12:
+            return None
+        major = 7 * (n - 8) % 12
+        return (major, "major") if found[2].lower() == "b" else ((major + 9) % 12, "minor")
+    if found := _OPEN_KEY.match(text):
+        n = int(found[1])
+        if not 1 <= n <= 12:
+            return None
+        major = 7 * (n - 1) % 12
+        return (major, "major") if found[2].lower() == "d" else ((major + 9) % 12, "minor")
+    if found := _NAMED.match(text):
+        pitch = (_LETTER[found[1].lower()] + {"#": 1, "b": -1, "": 0}[found[2].lower()]) % 12
+        mode = found[3].strip().rstrip(".").lower()
+        if mode in _MAJOR:
+            return pitch, "major"
+        if mode in _MINOR:
+            return pitch, "minor"
+    return None
+
+
 def _ranked(counts: Mapping[Any, int], key: str) -> list[dict[str, Any]]:
     return [{key: k, "n": n} for k, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+
+# A track by its words (rc.10 findings): lyrics in its tags or beside it; no voice, by
+# the sound analysis or the lyrics look-up; found by the look-up but not written yet; looked
+# up without lyrics; or not looked up yet.
+WORDS = ("synced", "plain", "instrumental", "waiting", "notfound", "notlooked")
+
+
+def _looked(conn: Any, library: int) -> dict[str, dict[str, str]]:
+    """What the lyrics look-up found for each track of each album it looked up, by file
+    name: synced, plain, instrumental, none and so on."""
+    out: dict[str, dict[str, str]] = {}
+    for folder, result in conn.execute(
+        "SELECT folder, result FROM lyrics WHERE library_id = ?", (library,)
+    ):
+        tracks = json.loads(result)
+        out[folder] = {
+            str(name): str(t.get("state"))
+            for name, t in (tracks.items() if isinstance(tracks, dict) else [])
+            if isinstance(t, dict)
+        }
+    return out
+
+
+def words(extra: Mapping[str, Any], looked: Mapping[str, str] | None, name: str) -> str:
+    """Where a read track stands for lyrics: one of WORDS. A track with lyrics counts by
+    them, even if it was once found instrumental."""
+    if extra.get("lyrics") in ("synced", "plain"):
+        return str(extra["lyrics"])
+    return unworded(looked, name, voiceless(extra))
+
+
+def voiceless(extra: Mapping[str, Any]) -> bool:
+    """Whether the sound analysis heard no voice: its moods hold Instrumental."""
+    moods = extra.get("mood")
+    return isinstance(moods, list) and any(str(m).strip().lower() == "instrumental" for m in moods)
+
+
+def unworded(looked: Mapping[str, str] | None, name: str, no_voice: bool) -> str:
+    """Where a track without lyrics stands: instrumental, waiting, notfound or notlooked."""
+    said = (looked or {}).get(name)
+    if said == "instrumental" or no_voice:
+        return "instrumental"
+    if looked is None:
+        return "notlooked"
+    return "waiting" if said in ("synced", "plain") else "notfound"
 
 
 def facts(conn: Any, library: int) -> dict[str, Any]:
@@ -223,10 +321,11 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
         conn.execute("SELECT folder, cover FROM folders WHERE library_id = ?", (library,))
     )
     rows = conn.execute(
-        "SELECT folder, format, length, size, tags, front, error, extra FROM files"
+        "SELECT folder, name, format, length, size, tags, front, error, extra FROM files"
         " WHERE library_id = ?",
         (library,),
     )
+    looked = _looked(conn, library)
     tracks = size = read = analysed = unreadable = 0
     seconds = 0.0
     formats: dict[str, int] = {}
@@ -236,11 +335,11 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
     tempo: dict[str, int] = {}
     keys: dict[str, int] = {}
     moods: dict[str, int] = {}
-    lyrics = {"synced": 0, "plain": 0, "none": 0}
+    lyrics = dict.fromkeys(WORDS, 0)
     bpms: list[int] = []
     albums: dict[str, dict[str, Any]] = {}
     lossless = hires = old = 0
-    for folder, fmt, length, bytes_, tags, front, error, extra in rows:
+    for folder, name, fmt, length, bytes_, tags, front, error, extra in rows:
         album = albums.setdefault(folder, {"front": False, "years": {}})
         tracks += 1
         size += int(bytes_ or 0)
@@ -264,10 +363,8 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
             if depth:
                 depths[depth] = depths.get(depth, 0) + 1
             hires += depth > 16 or rate > 48000
-        if e.get("lyrics") in ("synced", "plain"):
-            lyrics[e["lyrics"]] += 1
-        elif e:
-            lyrics["none"] += 1
+        if e:
+            lyrics[words(e, looked.get(folder), name)] += 1
         if "old" not in e:
             continue  # read before tempo, key and moods were kept as values
         read += 1
@@ -284,8 +381,10 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
         if key:
             keys[key] = keys.get(key, 0) + 1
         for mood in e.get("mood") or []:
-            name = str(mood).strip().capitalize()
-            moods[name] = moods.get(name, 0) + 1
+            # Instrumental is the voice model's answer, not a mood: it counts under Lyrics.
+            called = str(mood).strip().capitalize()
+            if called and called != "Instrumental":
+                moods[called] = moods.get(called, 0) + 1
         analysed += bool(bpm or key or e.get("mood"))
     decades: dict[int, int] = {}
     for album in albums.values():
@@ -293,7 +392,28 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
             year = max(album["years"].items(), key=lambda kv: kv[1])[0]
             decade = int(year) // 10 * 10
             decades[decade] = decades.get(decade, 0) + 1
-    minor = sum(n for k, n in keys.items() if k.endswith("m") or k.lower().endswith("minor"))
+    # Every key from C up to B, its major and its minor, each with the spellings its files
+    # use, for the Library's filter (rc.10 findings).
+    grid: list[dict[str, Any]] = [
+        {
+            "pitch": p,
+            "name": PITCHES[p],
+            "major": 0,
+            "minor": 0,
+            "spelt": {"major": [], "minor": []},
+        }
+        for p in range(12)
+    ]
+    other = 0
+    for spelt, n in sorted(keys.items()):
+        known = key_of(spelt)
+        if known is None:
+            other += n
+            continue
+        cell = grid[known[0]]
+        cell[known[1]] += n
+        cell["spelt"][known[1]].append(spelt)
+    minor = sum(c["minor"] for c in grid)
     bpms.sort()
     order = [
         "Under 80",
@@ -321,8 +441,10 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
         "median_bpm": bpms[len(bpms) // 2] if bpms else None,
         "analysed": analysed,
         "keys": _ranked(keys, "key"),
+        "keygrid": grid,
+        "keys_other": other,
         "minor": minor,
-        "major": sum(keys.values()) - minor,
+        "major": sum(c["major"] for c in grid),
         "moods": _ranked(moods, "mood"),
         "lyrics": lyrics,
         "covers": sum(1 for f, a in albums.items() if a["front"] or covers.get(f)),

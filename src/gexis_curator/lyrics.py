@@ -229,6 +229,12 @@ class Lyrics:
                     for t in tracks.values()
                     if isinstance(t, dict) and t.get("state") == "instrumental"
                 ),
+                # What it found for each track, by file name (rc.10 findings).
+                "tracks": {
+                    str(name): str(t.get("state"))
+                    for name, t in tracks.items()
+                    if isinstance(t, dict)
+                },
             }
         return out
 

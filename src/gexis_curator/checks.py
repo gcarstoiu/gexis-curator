@@ -396,6 +396,16 @@ def describe(album: Album) -> dict[str, Any]:
 LOSSLESS = frozenset({"FLAC", "ALAC", "WAV", "AIFF", "APE", "WV", "DSF"})
 
 
+# What an album's summary keeps by file name for the service alone: left out of what the
+# screens and the report get.
+BY_NAME = ("unlyriced", "voiceless")
+
+
+def shown(named: Mapping[str, Any]) -> dict[str, Any]:
+    """An album's summary without its lists of file names."""
+    return {k: v for k, v in named.items() if k not in BY_NAME}
+
+
 def _for_filters(files: list[Mapping[str, Any]], formats: list[str]) -> dict[str, Any]:
     """What the Library's filters and artist pages read (decision 0053). The counts from
     each file's extra facts hold only once every file has been read with them ("read")."""
@@ -428,6 +438,20 @@ def _for_filters(files: list[Mapping[str, Any]], formats: list[str]) -> dict[str
             state: sum(1 for e in known if e.get("lyrics") == state)
             for state in ("synced", "plain")
         },
+        # The read files without lyrics, and those the sound analysis heard no voice in, by
+        # name: the Library's lyrics filters (rc.10 findings).
+        "unlyriced": [
+            str(f["name"])
+            for f, e in zip(files, extras, strict=True)
+            if e and e.get("lyrics") not in ("synced", "plain")
+        ],
+        "voiceless": [
+            str(f["name"])
+            for f, e in zip(files, extras, strict=True)
+            if e
+            and isinstance(e.get("mood"), list)
+            and any(str(m).strip().lower() == "instrumental" for m in e["mood"])
+        ],
         "bpm": sum(1 for e in known if e.get("bpm")),
         "key": sum(1 for e in known if e.get("key")),
         "mood": sum(1 for e in known if e.get("mood")),
@@ -526,5 +550,5 @@ def report(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict
     return {
         "summary": summary(albums, found),
         "sections": sections,
-        "albums": {a["folder"]: describe(a) for a in albums if a["folder"] in named},
+        "albums": {a["folder"]: shown(describe(a)) for a in albums if a["folder"] in named},
     }

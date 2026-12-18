@@ -139,13 +139,116 @@
     go('library');
   }
   const FORMAT = /** @type {Record<string, string>} */ ({ OGG: 'Ogg Vorbis', OPUS: 'Opus', ASF: 'WMA' });
-  /** @typedef {{ label: string, value: string, pct: string, cond: import('../lib/filters.svelte.js').Cond }} Row
-   *  @typedef {{ title: string, note: string, kind: 'bars' | 'cols' | 'chips', rows: Row[], split?: string, empty?: string }} Card */
+  /** @typedef {{ label: string, value: string, pct: string, cond: import('../lib/filters.svelte.js').Cond, color?: string }} Row
+   *  @typedef {{ name: string, up: string, down: string, major: string, minor: string, majorCond: import('../lib/filters.svelte.js').Cond, minorCond: import('../lib/filters.svelte.js').Cond }} KeyCol
+   *  @typedef {{ label: string, pct: string, x: string, y: string, anchor: string, cond: import('../lib/filters.svelte.js').Cond }} Spoke
+   *  @typedef {{ title: string, note: string, kind: 'bars' | 'cols' | 'chips' | 'keys' | 'radar' | 'lyrics', rows: Row[], split?: string, empty?: string, keys?: KeyCol[], legend?: [string, string][], spokes?: Spoke[], rings?: string[], shape?: string, points?: [string, string][], ends?: [string, string][], stack?: { n: number, color: string }[] }} Card */
   /** @param {[string, number, import('../lib/filters.svelte.js').Cond, number?][]} list @returns {Row[]} */
   function rows(list) {
     const top = Math.max(1, ...list.map(([, n, , of]) => (of ? 0 : n)));
     return list.map(([label, n, cond, of]) => ({ label, value: of ? `${fmt(n)} of ${fmt(of)}` : fmt(n), pct: `${Math.max(2, Math.round((100 * n) / (of || top)))}%`, cond }));
   }
+  // Key (rc.10 findings): every key from C up to B, major above the line, minor below; a
+  // bar opens the albums with a track in that key, in whatever spellings their files use.
+  const MAJOR = '#00a888';
+  const MINOR = '#9887ef';
+  /** @param {any} f @param {string} later @returns {Card} */
+  function keyCard(f, later) {
+    const grid = /** @type {any[]} */ (f.keygrid ?? []);
+    const both = f.major + f.minor;
+    const top = Math.max(1, ...grid.map((c) => Math.max(c.major, c.minor)));
+    const px = (/** @type {number} */ n) => `${n ? Math.max(2, Math.round((76 * n) / top)) : 0}px`;
+    const odd = f.keys_other ? ` ${fmt(f.keys_other)} ${f.keys_other === 1 ? 'track has a key' : 'tracks have keys'} in no notation the curator knows.` : '';
+    return {
+      title: 'Key',
+      note: both ? `From C up to B: major above the line, minor below. Keys in other notations (8A, 1m, A minor) count under their key.${odd} ${later}` : `No track has a key yet: the sound analysis finds it. ${later}`,
+      kind: 'keys',
+      rows: [],
+      keys: both
+        ? grid.map((c) => ({
+            name: c.name,
+            up: px(c.major),
+            down: px(c.minor),
+            major: `${c.name} major, ${fmt(c.major)} ${c.major === 1 ? 'track' : 'tracks'}`,
+            minor: `${c.name} minor, ${fmt(c.minor)} ${c.minor === 1 ? 'track' : 'tracks'}`,
+            majorCond: { field: 'key', values: c.spelt.major },
+            minorCond: { field: 'key', values: c.spelt.minor },
+          }))
+        : [],
+      legend: both ? [[MAJOR, `Major ${share(f.major, both)}`], [MINOR, `Minor ${share(f.minor, both)}`]] : [],
+    };
+  }
+
+  // Moods (rc.10 findings): the library's mood profile, each point the share of analysed
+  // tracks with that mood; opposite moods face each other, others the curator doesn't
+  // write come after them.
+  const AXES = ['Happy', 'Relaxed', 'Acoustic', 'Danceable', 'Sad', 'Aggressive', 'Electronic', 'Party'];
+  const MOST_AXES = 12;
+  /** @param {any} f @param {string} later @returns {Card} */
+  function moodCard(f, later) {
+    const by = new Map(/** @type {any[]} */ (f.moods).map((x) => [x.mood, x.n]));
+    const others = /** @type {any[]} */ (f.moods).map((x) => x.mood).filter((m) => !AXES.includes(m));
+    const names = [...AXES, ...others].slice(0, MOST_AXES);
+    const left = AXES.length + others.length - names.length;
+    const empty = { title: 'Moods', note: `No track has moods yet: the sound analysis finds them, once its models are downloaded. ${later}`, kind: /** @type {const} */ ('radar'), rows: [] };
+    if (!by.size || !f.analysed) return empty;
+    const shares = names.map((m) => (by.get(m) ?? 0) / f.analysed);
+    const top = Math.max(0.1, Math.ceil(Math.max(...shares) * 10) / 10);
+    // In a 100 by 100 box: the chart's rim at 26 from the middle, the labels just outside,
+    // so that none leaves the card.
+    const RIM = 26;
+    const at = (/** @type {number} */ i, /** @type {number} */ r) => {
+      const a = (Math.PI * 2 * i) / names.length;
+      return [50 + r * Math.sin(a), 50 - r * Math.cos(a)];
+    };
+    const poly = (/** @type {number[]} */ v) => v.map((x, i) => at(i, RIM * x).map((n) => n.toFixed(2)).join(',')).join(' ');
+    const more = left ? ` ${left} more ${left === 1 ? 'mood isn’t' : 'moods aren’t'} drawn.` : '';
+    return {
+      title: 'Moods',
+      note: `How much of the library has each mood: the share of the ${fmt(f.analysed)} analysed ${f.analysed === 1 ? 'track' : 'tracks'}. A track can have several.${more} ${later}`,
+      kind: 'radar',
+      rows: [],
+      rings: [0.25, 0.5, 0.75, 1].map((r) => poly(names.map(() => r))),
+      shape: poly(shares.map((x) => x / top)),
+      points: shares.map((x, i) => /** @type {[string, string]} */ (at(i, (RIM * x) / top).map((n) => n.toFixed(2)))),
+      ends: names.map((_, i) => /** @type {[string, string]} */ (at(i, RIM).map((n) => n.toFixed(2)))),
+      spokes: names.map((m, i) => {
+        const [x, y] = at(i, RIM + 3);
+        const a = (Math.PI * 2 * i) / names.length;
+        const sx = Math.sin(a);
+        const anchor = sx > 0.3 ? 'translate(0, -50%)' : sx < -0.3 ? 'translate(-100%, -50%)' : Math.cos(a) > 0 ? 'translate(-50%, -100%)' : 'translate(-50%, 0)';
+        return { label: m, pct: share(by.get(m) ?? 0, f.analysed), x: `${x.toFixed(1)}%`, y: `${y.toFixed(1)}%`, anchor, cond: { field: 'mood', values: [m] } };
+      }),
+    };
+  }
+
+  // Lyrics (rc.10 findings): tracks by where they stand, instrumental ones apart, so the
+  // tracks without lyrics aren't taken for missing ones.
+  /** @param {any} f @returns {Card} */
+  function lyricsCard(f) {
+    const l = f.lyrics;
+    /** @type {[string, number, import('../lib/filters.svelte.js').Cond, string][]} */
+    const list = [
+      ['Synced', l.synced, { field: 'lyrics', values: ['synced', 'some'] }, '#00a888'],
+      ['Plain only', l.plain, { field: 'lyrics', values: ['plain', 'some'] }, '#7ed6bc'],
+      ['Instrumental', l.instrumental, { field: 'lyrics', values: ['instrumental'] }, '#9887ef'],
+      ...(l.waiting ? [/** @type {[string, number, any, string]} */ (['Found, not written yet', l.waiting, { field: 'lyrics', values: ['waiting'] }, '#8fc4d8'])] : []),
+      ['Not found', l.notfound, { field: 'lyrics', values: ['notfound'] }, 'rgba(233, 238, 242, 0.55)'],
+      ['Not looked up yet', l.notlooked, { field: 'lyrics', values: ['notlooked'] }, 'rgba(233, 238, 242, 0.25)'],
+    ];
+    const all = list.reduce((n, [, x]) => n + x, 0);
+    const words = all - l.instrumental;
+    const top = Math.max(1, ...list.map(([, n]) => n));
+    return {
+      title: 'Lyrics',
+      note: 'Tracks by the lyrics they carry, in their tags or beside them. Instrumental: the lyrics look-up or the sound analysis found no voice.',
+      kind: 'lyrics',
+      rows: list.map(([label, n, cond, color]) => ({ label, value: fmt(n), pct: `${n ? Math.max(2, Math.round((100 * n) / top)) : 0}%`, cond, color })),
+      stack: list.filter(([, n]) => n).map(([, n, , color]) => ({ n, color })),
+      split: words ? `${share(l.synced + l.plain, words)} of the tracks with words have lyrics` : '',
+    };
+  }
+
   const cards = $derived.by(() => {
     const f = facts;
     if (!f || !f.tracks) return /** @type {Card[]} */ ([]);
@@ -180,29 +283,9 @@
             )
           : [],
       },
-      {
-        title: 'Key',
-        note: f.keys.length ? 'The eight most common.' : `No track has a key yet: the sound analysis finds it. ${later}`,
-        kind: 'bars',
-        rows: rows(f.keys.slice(0, 8).map((/** @type {any} */ x) => [x.key, x.n, { field: 'key', values: [x.key] }])),
-        split: f.major + f.minor ? `Major ${share(f.major, f.major + f.minor)} · minor ${share(f.minor, f.major + f.minor)}` : '',
-      },
-      {
-        title: 'Moods',
-        note: f.moods.length ? 'Tracks with each mood; a track can have several.' : `No track has moods yet: the sound analysis finds them, once its models are downloaded. ${later}`,
-        kind: 'chips',
-        rows: rows(f.moods.map((/** @type {any} */ x) => [x.mood, x.n, { field: 'mood', values: [x.mood] }])),
-      },
-      {
-        title: 'Lyrics',
-        note: 'Tracks by the lyrics they carry, in their tags or beside them.',
-        kind: 'bars',
-        rows: rows([
-          ['Synced', f.lyrics.synced, { field: 'lyrics', values: ['synced', 'some'] }],
-          ['Plain only', f.lyrics.plain, { field: 'lyrics', values: ['plain', 'some'] }],
-          ['None', f.lyrics.none, { field: 'lyrics', values: ['none', 'some'] }],
-        ]),
-      },
+      keyCard(f, later),
+      moodCard(f, later),
+      lyricsCard(f),
       {
         title: 'Covers and pictures',
         note: 'Albums with a front cover; album artists with a picture in their folder.',
@@ -345,6 +428,39 @@
                     <button type="button" class="hc-chip" onclick={() => openLibrary(r.cond)}>{r.label} <b>{r.value}</b></button>
                   {/each}
                 </div>
+              {:else if k.kind === 'keys' && k.keys?.length}
+                <div class="hc-legend">{#each k.legend ?? [] as [color, text] (text)}<span><i style="background: {color};"></i>{text}</span>{/each}</div>
+                <div class="hc-keys">
+                  {#each k.keys as c (c.name)}
+                    <div class="hc-key">
+                      <button type="button" class="hc-keyhalf is-up" title={c.major} aria-label={c.major} disabled={!c.majorCond.values?.length} onclick={() => openLibrary(c.majorCond)}><i style="height: {c.up}; background: {MAJOR};"></i></button>
+                      <span class="hc-keyaxis"></span>
+                      <button type="button" class="hc-keyhalf is-down" title={c.minor} aria-label={c.minor} disabled={!c.minorCond.values?.length} onclick={() => openLibrary(c.minorCond)}><i style="height: {c.down}; background: {MINOR};"></i></button>
+                      <span class="hc-keyname">{c.name}</span>
+                    </div>
+                  {/each}
+                </div>
+              {:else if k.kind === 'radar' && k.spokes?.length}
+                <div class="hc-radar">
+                  <svg viewBox="0 0 100 100" aria-hidden="true">
+                    {#each k.rings ?? [] as ring, i (i)}<polygon points={ring} class="hc-ring" />{/each}
+                    {#each k.ends ?? [] as [x, y], i (i)}<line x1="50" y1="50" x2={x} y2={y} class="hc-ring" />{/each}
+                    <polygon points={k.shape} class="hc-shape" />
+                    {#each k.points ?? [] as [x, y], i (i)}<circle cx={x} cy={y} r="1.6" class="hc-point" />{/each}
+                  </svg>
+                  {#each k.spokes as s (s.label)}
+                    <button type="button" class="hc-spoke" style="left: {s.x}; top: {s.y}; transform: {s.anchor};" title="Moods: {s.label} · {s.pct} of analysed tracks" onclick={() => openLibrary(s.cond)}>{s.label}<b>{s.pct}</b></button>
+                  {/each}
+                </div>
+              {:else if k.kind === 'lyrics'}
+                {#if k.stack?.length}<div class="hc-stack" aria-hidden="true">{#each k.stack as part, i (i)}<i style="flex: {part.n} 1 0; background: {part.color};"></i>{/each}</div>{/if}
+                <div class="hc-bars">
+                  {#each k.rows as r (r.label)}
+                    <button type="button" class="hc-barrow" title="{k.title}: {r.label} · {r.value}" onclick={() => openLibrary(r.cond)}
+                      ><span>{r.label}</span><span class="hc-track"><i style="width: {r.pct}; background: {r.color};"></i></span><b>{r.value}</b></button
+                    >
+                  {/each}
+                </div>
               {/if}
               {#if k.split}<p class="hc-split">{k.split}</p>{/if}
             </section>
@@ -470,6 +586,30 @@
   .hc-chip:hover { background: var(--fill-raised); }
   .hc-chip b { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
   .hc-split { margin: 0; font-size: 14px; color: var(--ink-muted); }
+  .hc-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--ink-muted); }
+  .hc-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .hc-keys { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; }
+  .hc-key { display: grid; grid-template-rows: 76px 2px 76px auto; min-width: 0; }
+  .hc-keyhalf { display: flex; justify-content: center; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
+  .hc-keyhalf:disabled { cursor: default; }
+  .hc-keyhalf:not(:disabled):hover { background: var(--fill-raised); }
+  .hc-keyhalf.is-up { align-items: flex-end; }
+  .hc-keyhalf.is-down { align-items: flex-start; }
+  .hc-keyhalf i { display: block; width: 70%; }
+  .hc-keyhalf.is-up i { border-radius: 4px 4px 0 0; }
+  .hc-keyhalf.is-down i { border-radius: 0 0 4px 4px; }
+  .hc-keyaxis { background: var(--line-strong); }
+  .hc-keyname { padding-top: 4px; font: 600 11px var(--font-mono); color: var(--ink-quiet); text-align: center; white-space: nowrap; }
+  .hc-radar { position: relative; width: 100%; max-width: 300px; aspect-ratio: 1; margin: 0 auto; }
+  .hc-radar svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .hc-ring { fill: none; stroke: var(--track); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .hc-shape { fill: rgba(0, 168, 136, 0.28); stroke: #00a888; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .hc-point { fill: #00a888; stroke: var(--bg-panel); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .hc-spoke { position: absolute; display: flex; flex-direction: column; align-items: center; padding: 2px 4px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-body); font: inherit; font-size: 12px; line-height: 1.15; white-space: nowrap; cursor: pointer; }
+  .hc-spoke:hover { background: var(--fill-raised); }
+  .hc-spoke b { font: 600 11px var(--font-mono); color: var(--ink-quiet); }
+  .hc-stack { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; }
+  .hc-stack i { display: block; height: 100%; }
   .hc-todo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: center; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .hc-todo:last-child { border-bottom: 0; }
   .hc-todo .ho-num { font-size: 18px; }

@@ -22,6 +22,7 @@
   import Plugins from './screens/Plugins.svelte';
   import Start from './screens/Start.svelte';
   import LibraryPicker from './screens/shared/LibraryPicker.svelte';
+  import JobsMenu from './screens/shared/JobsMenu.svelte';
 
   let menuOpen = $state(false);
 
@@ -140,23 +141,26 @@
   {:else}
     <div class="cq-frame">
       <aside class="cq-side" aria-label="Sections">
-        <div class="cq-brand" style="padding: 0 12px;">gexis <span>curator</span></div>
+        <div class="cq-brand ap-brand" style="padding: 0 12px;"><img class="ap-logo" src="/icon.svg" alt="gexis" width="28" height="28" /><span>curator</span></div>
         {@render navlist()}
         {@render card(true)}
       </aside>
 
       <div style="min-width: 0;">
         <header class="cq-mtop">
-          <div class="cq-brand">gexis <span>curator</span></div>
+          <div class="cq-brand ap-brand"><img class="ap-logo" src="/icon.svg" alt="gexis" width="28" height="28" /><span>curator</span></div>
           <span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">{pageName}</span>
+          <JobsMenu place="top" />
           <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (menuOpen = true)}>Menu</button>
         </header>
+        <!-- On a computer, the jobs button at the top right of every page (rc.10 findings, option D). -->
+        <div class="ap-deskbar"><JobsMenu place="desk" /></div>
 
         {#if menuOpen}
           <button type="button" class="cq-scrim" aria-label="Close the menu" onclick={() => (menuOpen = false)}></button>
           <aside class="cq-drawer" aria-label="Sections">
             <div class="cq-row" style="justify-content: space-between;">
-              <div class="cq-brand">gexis <span>curator</span></div>
+              <div class="cq-brand ap-brand"><img class="ap-logo" src="/icon.svg" alt="gexis" width="28" height="28" /><span>curator</span></div>
               <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (menuOpen = false)}>Close</button>
             </div>
             {@render navlist()}
@@ -183,3 +187,15 @@
     <LibraryPicker close={() => (picking = false)} />
   {/if}
 </div>
+
+<style>
+  /* The curator's icon in place of the word "gexis" (rc.10 findings): "curator" stays as it was. */
+  .ap-brand { display: inline-flex; align-items: center; gap: 10px; }
+  .ap-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+  /* In the page's flow, as wide as a page, its button ending where the page's content
+     ends: the page's own top padding takes most of its height, so no heading moves under it. */
+  .ap-deskbar { position: relative; z-index: 10; display: flex; justify-content: flex-end; padding: 16px 32px 0; margin-bottom: -28px; max-width: 1240px; }
+  @media (max-width: 999px) {
+    .ap-deskbar { display: none; }
+  }
+</style>
