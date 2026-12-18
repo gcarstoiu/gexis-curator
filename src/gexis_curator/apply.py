@@ -42,6 +42,17 @@ class ApplyService:
     def busy(self) -> set[int]:
         return {j["id"] for j in self.jobs.runnable() if j["kind"] in ("apply", "undo")}
 
+    def hand_cover(self, library: int, folder: str) -> bool:
+        """Whether a cover chosen by hand was written into this album and not put back
+        (decision 0064): a later apply keeps it rather than fetching one."""
+        rows = self.jobs.conn.execute(
+            "SELECT j.id FROM jobs j JOIN units u ON u.job_id = j.id"
+            " WHERE j.kind = 'apply' AND j.library = ? AND u.subject = ? AND u.state = 'done'"
+            " AND json_extract(j.params, '$.cover_only') IS NOT NULL",
+            (str(library), folder),
+        ).fetchall()
+        return any(folder in self.undo.folders(int(row[0])) for row in rows)
+
     def poke(self, request: web.Request) -> None:
         if SCHEDULER_KEY in request.app:
             request.app[SCHEDULER_KEY].poke()
@@ -55,8 +66,86 @@ def _cover(cover: dict[str, Any] | None, caa_on: bool) -> dict[str, Any] | None:
     return cover
 
 
+def _cover_only(service: ApplyService, job: dict[str, Any], folder: str) -> dict[str, Any]:
+    """A cover chosen by hand, written at once (decision 0064): only the cover, embedded in
+    the album's files and saved as its cover file, whatever else waits in the preview."""
+    library = service.libraries.get(job["params"]["library"])
+    album = service.libraries.album(job["params"]["library"], folder)
+    if library is None or album is None:
+        return {"gone": True}
+    landing = service.libraries.landing(library)
+    return {
+        "job": job["id"],
+        "library": library["id"],
+        "root": library["folder"],
+        "target": library["folder"],
+        "mode": "inplace",
+        "changes": [
+            {"file": f["name"], "tags": [], "path": None}
+            for f in album["files"]
+            if not f.get("error")
+        ],
+        "cover": None,
+        "release": None,
+        "cover_path": job["params"]["cover_only"],
+        "by_hand": True,
+        "aside": None,
+        "moves_only": False,
+        "id3v23": (landing.get("id3") or ID3_DEFAULT) == "2.3",
+        "cover_file": album.get("cover"),
+        "user_agent": USER_AGENT,
+    }
+
+
+def _cover_written(
+    service: ApplyService,
+    library: int,
+    folder: str,
+    found: dict[str, Any] | None,
+    outcome: str,
+    detail: Any,
+) -> Any:
+    """A cover chosen by hand, written or not: whatever waits for the album in the preview
+    is left as it is; the index takes its files as they are now."""
+    if outcome != "done" or detail.get("state") != "applied":
+        if outcome == "done" and detail.get("state") == "failed":
+            for result in detail.get("results", []):
+                service.undo.mark(result["id"], result["outcome"], result["note"] or None)
+        why = detail.get("reason") if isinstance(detail, dict) else str(detail)
+        return {"state": "not applied", "reason": why}
+    if "files" in detail:
+        service.libraries.moved(
+            library, folder, detail["to"], detail["files"], cover_file(detail["names"])
+        )
+        # The curator's own writing is no change a later match should take the album again for.
+        if found and found["detail"].get("seen") is not None:
+            seen = service.libraries.signature(library, detail["to"])
+            service.proposals.set_state(
+                found["id"], found["state"], {**found["detail"], "seen": seen}
+            )
+    keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note")
+    return {
+        "state": "applied",
+        "mode": "inplace",
+        "cover_only": True,
+        **{k: detail.get(k) for k in keep},
+    }
+
+
+def queue_cover(service: ApplyService, library: dict[str, Any], folder: str, path: str) -> int:
+    """An apply job writing only a cover chosen by hand into one album (decision 0064)."""
+    return service.jobs.add(
+        str(library["id"]),
+        "apply",
+        [folder],
+        {"library": library["id"], "albums": 1, "cover_only": path},
+    )
+
+
 def apply_hooks(service: ApplyService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
+        if job["params"].get("cover_only"):
+            return _cover_only(service, job, folder)
         library = service.libraries.get(job["params"]["library"])
         found = service.proposals.find(job["params"]["library"], folder)
         if library is None or found is None or found["state"] != "applying" or not found["chosen"]:
@@ -72,6 +161,8 @@ def apply_hooks(service: ApplyService) -> Hooks:
             and found["chosen"].get("together") is None
         )
         album = service.libraries.album(library["id"], folder) or {}
+        # A cover chosen by hand and written stays: no other is fetched over it (0064).
+        kept = not found["chosen"].get("cover_path") and service.hand_cover(library["id"], folder)
         return {
             "job": job["id"],
             "library": library["id"],
@@ -81,7 +172,7 @@ def apply_hooks(service: ApplyService) -> Hooks:
             "changes": found["chosen"]["changes"],
             # A Cover Art Archive cover only while its plugin is on; fanart.tv's and
             # TheAudioDB's follow the order of sources (Phase 15).
-            "cover": _cover(found["chosen"].get("cover"), service.covers()),
+            "cover": None if kept else _cover(found["chosen"].get("cover"), service.covers()),
             "release": found["chosen"]["release"],
             # A cover chosen by hand, and whether the changes were edited by hand (Phase 12).
             "cover_path": found["chosen"].get("cover_path"),
@@ -97,6 +188,8 @@ def apply_hooks(service: ApplyService) -> Hooks:
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
         library = job["params"]["library"]
         found = service.proposals.find(library, folder)
+        if job["params"].get("cover_only"):
+            return _cover_written(service, library, folder, found, outcome, detail)
         was = (found or {}).get("detail", {}).get("was", "sure")
         if outcome != "done" or detail.get("state") != "applied":
             if outcome == "done" and detail.get("state") == "failed":
@@ -206,7 +299,9 @@ def undo_hooks(service: ApplyService) -> Hooks:
         found = service.proposals.find(
             into if into is not None else library, moved_to if "files" in detail else folder
         )
-        if found and found["state"] == "applied":
+        # Putting back a cover chosen by hand leaves the album's proposal as it is (0064).
+        cover_only = bool(((service.jobs.get(of) or {}).get("params") or {}).get("cover_only"))
+        if found and found["state"] == "applied" and not cover_only:
             back = {k: v for k, v in found["detail"].items() if k not in ("applied_by", "from")}
             # Put back, the fields edited by hand have their old values again.
             by_hand = set((found.get("chosen") or {}).get("by_hand") or [])
@@ -220,6 +315,11 @@ def undo_hooks(service: ApplyService) -> Hooks:
                 back["seen"] = service.libraries.signature(library, folder)
             service.proposals.move(
                 found["id"], folder, back.pop("was", "sure"), back, library=library
+            )
+        elif cover_only and found and "files" in detail and found["detail"].get("seen"):
+            seen = service.libraries.signature(library, folder)
+            service.proposals.set_state(
+                found["id"], found["state"], {**found["detail"], "seen": seen}
             )
         service.undo.prune()
         left = [r for r in detail["results"] if r["outcome"] != "undone"]

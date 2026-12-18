@@ -15,10 +15,11 @@ when it has answered. Every picture offered is fetched once, through the limiter
 service's own image hosts, measured, and kept a day in /config/find-art; the screens see it
 only from there, never from the service itself.
 
-A cover chosen is copied into the uploads folder, as one uploaded from a browser is, and the
-screens send it as Edit does: it waits in the preview with the album's other changes. An
-artist's picture or background chosen is staged as a look-up's is, and waits in the preview
-as the artist's own entry, Commons' licence and author kept with it.
+A cover chosen from the album's panel, or uploaded there, is written at once by an apply job
+that writes only the cover, its undo record kept (decision 0064); opened from Edit, it is
+handed back for Edit to save with its other changes. An artist's picture or background chosen
+or uploaded is staged as a look-up's is, and written at once into the artist's folder by the
+artist-files job, Commons' licence and author kept with it.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ from urllib.parse import quote
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from . import fanart, theaudiodb
+from .apply import APPLY_KEY, queue_cover
 from .applying import dimensions
 from .artists import (
     ARTISTS_KEY,
@@ -50,10 +52,14 @@ from .artists import (
     _musicbrainz,
     _text,
     album_artists,
+    queue_files,
+    waiting,
 )
-from .body import NO_ALBUM, NO_ARTIST, NO_LIBRARY, UNEXPECTED, read_json, refuse
+from .body import NO_ALBUM, NO_ARTIST, NO_LIBRARY, UNEXPECTED, album_is, read_json, refuse
 from .editing import UPLOADS_KEY
+from .editing import _cover as editing_cover
 from .folders import COVER_IMAGES
+from .jobs import SCHEDULER_KEY
 from .library import SERVICE_KEY
 from .outside import CLIENT_KEY
 from .plugins import PLUGINS_KEY
@@ -449,27 +455,22 @@ async def cover_file(request: web.Request) -> web.StreamResponse:
     return web.FileResponse(path, headers={"Cache-Control": "private, max-age=300"})
 
 
-async def choose_cover(request: web.Request) -> web.Response:
+async def _chosen_cover(
+    request: web.Request, library: dict[str, Any], album: dict[str, Any], chosen: str
+) -> dict[str, Any] | web.Response:
     """The cover chosen, as Edit takes it: a picture in the album's folder by its path, or
     one fetched copied into the uploads folder, as one uploaded from a browser is."""
-    body = await read_json(request, {"folder": str, "id": str})
-    found = _album(request, body["folder"])
-    if isinstance(found, web.Response):
-        return found
-    library, album = found["library"], found["album"]
-    chosen = body["id"]
     if chosen.startswith("here-"):
         for c in await asyncio.to_thread(_here, Path(library["folder"]), album):
             if c["id"] == chosen:
                 path = Path(library["folder"]) / album["folder"] / c["name"]
-                return web.json_response(
-                    {
-                        "cover": {"path": str(path)},
-                        "name": c["name"],
-                        "width": c["width"],
-                        "height": c["height"],
-                    }
-                )
+                return {
+                    "cover": {"path": str(path)},
+                    "file": str(path),
+                    "name": c["name"],
+                    "width": c["width"],
+                    "height": c["height"],
+                }
         return refuse("gone", "that picture isn’t in the album’s folder any more. Look again.", 409)
     service = request.app[ART_KEY]
     path = service.cached(chosen) if _KEY.match(chosen) else None
@@ -496,15 +497,74 @@ async def choose_cover(request: web.Request) -> web.Response:
         number,
         extra={"library": library["id"], "album": number},
     )
-    return web.json_response(
-        {
-            "cover": {"upload": name},
-            "name": NAMES.get(str(offered.get("source")), "Chosen"),
-            "width": size[0],
-            "height": size[1],
-            "bytes": len(data),
-        }
+    return {
+        "cover": {"upload": name},
+        "file": str(target),
+        "name": NAMES.get(str(offered.get("source")), "Chosen"),
+        "width": size[0],
+        "height": size[1],
+        "bytes": len(data),
+    }
+
+
+async def choose_cover(request: web.Request) -> web.Response:
+    """The cover chosen in Find a cover… opened from Edit: handed back for Edit to save
+    with its other changes."""
+    body = await read_json(request, {"folder": str, "id": str})
+    found = _album(request, body["folder"])
+    if isinstance(found, web.Response):
+        return found
+    chosen = await _chosen_cover(request, found["library"], found["album"], body["id"])
+    if isinstance(chosen, web.Response):
+        return chosen
+    return web.json_response({k: v for k, v in chosen.items() if k != "file"})
+
+
+async def write_cover(request: web.Request) -> web.Response:
+    """A cover chosen, or uploaded, in Find a cover… from the album's panel: written at once
+    by a job, its undo record kept, whatever else waits for the album in the preview left
+    waiting (decision 0064)."""
+    body = await read_json(
+        request, {"folder": str, "id": str, "upload": str}, optional=("id", "upload")
     )
+    found = _album(request, body["folder"])
+    if isinstance(found, web.Response):
+        return found
+    library, album = found["library"], found["album"]
+    if library["mode"] != "inplace":
+        return refuse(
+            "mode",
+            "this library writes its covers when its albums are applied, so the files it "
+            "reads stay as they are. Choose the cover in Edit instead.",
+            409,
+        )
+    apply = request.app[APPLY_KEY]
+    proposal = apply.proposals.find(library["id"], album["folder"])
+    if proposal and proposal["state"] in ("applying", "editing", "working"):
+        return refuse("busy", album_is(proposal["state"]), 409, state=proposal["state"])
+    if "upload" in body:
+        ok, path = editing_cover(request, {"upload": body["upload"]})
+        if not ok or path is None:
+            return refuse(
+                "gone", "that uploaded picture isn’t there any more. Upload it again.", 409
+            )
+        file, name = path, "Uploaded"
+    elif "id" in body:
+        chosen = await _chosen_cover(request, library, album, body["id"])
+        if isinstance(chosen, web.Response):
+            return chosen
+        file, name = str(chosen["file"]), str(chosen["name"])
+    else:
+        return refuse("cover", UNEXPECTED, 422)
+    job = queue_cover(apply, library, album["folder"], file)
+    number = request.app[SERVICE_KEY].libraries.number(library["id"], album["folder"])
+    log.info(
+        "A cover chosen by hand is being written into album %s",
+        number,
+        extra={"library": library["id"], "album": number, "job": job},
+    )
+    apply.poke(request)
+    return web.json_response({"job": apply.jobs.get(job), "name": name}, status=202)
 
 
 def _largest(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -679,7 +739,9 @@ async def artist_art(request: web.Request) -> web.Response:
 def _keep_artist(
     request: web.Request, found: dict[str, Any], topic: str, picture: dict[str, Any]
 ) -> web.Response:
-    """The picture chosen or uploaded, waiting in the preview as the artist's entry."""
+    """The picture chosen or uploaded, written at once into the artist's folder by the
+    artist-files job, recorded for Put back (decision 0064); whatever else of the artist
+    waits in the preview stays waiting."""
     service = request.app[ARTISTS_KEY]
     library, entry = found["library"], found["entry"]
     kept = service.artists.all(library["id"]).get(entry["mbid"])
@@ -689,18 +751,26 @@ def _keep_artist(
         )
     detail = dict(kept["detail"]) if kept else {}
     detail["name"] = detail.get("name") or entry["name"]
+    # What the look-up found for this topic gives way to the choice; the rest still waits.
+    detail["waiting"] = [t for t in waiting(detail, kept["state"] if kept else None) if t != topic]
     detail[topic] = picture
     detail["write_error"] = None
-    service.artists.keep(library["id"], entry["mbid"], "found", detail)
+    service.artists.keep(library["id"], entry["mbid"], "writing", detail)
     now = service.artists.all(library["id"]).get(entry["mbid"]) or {}
+    job = queue_files(service, library, [int(now["id"])], "write", [topic])
     log.info(
-        "A %s from %s was chosen for artist %s",
+        "A %s from %s chosen for artist %s is being written",
         topic,
         picture.get("source") or "a service",
         now.get("id"),
-        extra={"library": library["id"], "artist": now.get("id")},
+        extra={"library": library["id"], "artist": now.get("id"), "job": job},
     )
-    return web.json_response({"artist": {"id": now.get("id"), "state": "found", "detail": detail}})
+    if SCHEDULER_KEY in request.app:
+        request.app[SCHEDULER_KEY].poke()
+    return web.json_response(
+        {"job": service.jobs.get(job), "artist": {"id": now.get("id"), "state": "writing"}},
+        status=202,
+    )
 
 
 def _stage(staging: Path, data: bytes) -> str:
@@ -814,6 +884,7 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get(r"/api/libraries/{id:\d+}/album/art", cover_art)
     app.router.add_get(r"/api/libraries/{id:\d+}/album/art/file", cover_file)
     app.router.add_post(r"/api/libraries/{id:\d+}/album/art/choose", choose_cover)
+    app.router.add_post(r"/api/libraries/{id:\d+}/album/art/write", write_cover)
     app.router.add_get(r"/api/libraries/{id:\d+}/artists/art/sources", artist_sources)
     app.router.add_get(r"/api/libraries/{id:\d+}/artists/art", artist_art)
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/art/choose", choose_artist)

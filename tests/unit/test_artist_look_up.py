@@ -273,6 +273,32 @@ def test_a_source_that_cant_be_asked_is_passed_over(
         )
 
 
+def test_a_background_found_alone_waits_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """George, decision 0064: an artist with only a background found isn't left out."""
+    services = Services(
+        {
+            f"https://musicbrainz.org/ws/2/artist/{MBID}": musicbrainz(image=False),
+            f"https://webservice.fanart.tv/v3/music/{MBID}": Answer(
+                200,
+                {"artistbackground": [{"url": "https://assets.fanart.tv/bg.jpg", "likes": "3"}]},
+            ),
+            "https://assets.fanart.tv/": Answer(200, body=JPEG, kind="image/jpeg"),
+        }
+    )
+    found = run(
+        services,
+        tmp_path,
+        monkeypatch,
+        {"picture": ["fanart"], "background": ["fanart"], "biography": []},
+        {"fanart": "FANARTKEY"},
+    )
+    assert found["state"] == "found"
+    assert found["background"]["source"] == "fanart.tv"
+    assert "picture" not in found and "bio" not in found
+
+
 def test_an_unknown_artist_has_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     found = run(
         Services({}),
