@@ -754,6 +754,8 @@ def _keep_artist(
     # What the look-up found for this topic gives way to the choice; the rest still waits.
     detail["waiting"] = [t for t in waiting(detail, kept["state"] if kept else None) if t != topic]
     detail[topic] = picture
+    # Chosen by hand: put back, it is gone rather than offered again in the preview.
+    detail["by_hand"] = sorted({*(detail.get("by_hand") or []), topic})
     detail["write_error"] = None
     service.artists.keep(library["id"], entry["mbid"], "writing", detail)
     now = service.artists.all(library["id"]).get(entry["mbid"]) or {}

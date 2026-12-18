@@ -806,7 +806,7 @@ def artist_hooks(service: ArtistService) -> Hooks:
                 kept[topic] = prior[topic]
             else:
                 kept.pop(topic, None)
-        for carried in ("written", "written_by", "skipped"):
+        for carried in ("written", "written_by", "skipped", "by_hand"):
             if prior.get(carried):
                 kept[carried] = prior[carried]
         kept["waiting"] = [t for t in TOPICS if detail.get(t) and t not in mine]
@@ -880,14 +880,20 @@ def file_hooks(service: ArtistService) -> Hooks:
             # What else waits stays in the preview (decision 0064).
             service.artists.set(found["id"], "found" if left else "written", kept)
         else:
-            # Put back: what was found waits in the preview again.
+            # Put back: what the look-up found waits in the preview again; what was chosen
+            # by hand is gone, not offered again (decision 0064).
+            hand = set(kept.get("by_hand") or [])
+            for topic in hand:
+                kept.pop(topic, None)
+            left = [t for t in TOPICS if kept.get(t)]
             kept.update(
                 written=[],
                 put_back=detail["removed"],
                 changed_since=detail["kept"],
-                waiting=[t for t in TOPICS if kept.get(t)],
+                waiting=left,
+                by_hand=[],
             )
-            service.artists.set(found["id"], "found", kept)
+            service.artists.set(found["id"], "found" if left else "nothing", kept)
         return detail
 
     return Hooks(prepare=prepare, record=record)

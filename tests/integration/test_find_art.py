@@ -433,6 +433,10 @@ async def test_an_artist_picture_uploaded_is_written_at_once(
     ).status == 202
     await idle(client)
     assert not (music / "Band" / "folder.jpg").exists()
+    # Chosen by hand and put back, it is gone: not offered again in the preview.
+    after = client.app[ARTISTS_KEY].artists.all(1)[BAND]
+    assert after["state"] == "nothing" and "picture" not in after["detail"]
+    assert after["detail"]["waiting"] == []
 
 
 async def test_a_picture_written_by_hand_is_looked_up_for_what_it_lacks(

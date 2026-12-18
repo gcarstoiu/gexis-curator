@@ -299,12 +299,21 @@
 {#snippet report(/** @type {Job} */ j)}
   {#if j.kind === 'apply'}
     {@const not = count(j.id, 'not applied') + failedUnits(j.id).length}
-    <p class="jb-lead">The preview written to the files: tags, covers and names. The undo record keeps what each file had.</p>
-    {@render tiles([
-      { num: count(j.id, 'applied'), label: `${count(j.id, 'applied') === 1 ? 'album' : 'albums'} written`, hint: 'tags, covers and names' },
-      { num: not, label: 'not applied', hint: 'nothing written to them; they stay in the preview', warn: not > 0 },
-      { num: (units[j.id] ?? []).filter((u) => u.result?.cover).length, label: 'covers saved' },
-    ])}
+    {#if j.params?.cover_only}
+      <!-- A cover chosen by hand, written at once (decision 0064). -->
+      <p class="jb-lead">A cover chosen by hand, written into the album’s files and its cover file. Nothing else waiting for the album was written. The undo record keeps what each file had.</p>
+      {@render tiles([
+        { num: count(j.id, 'applied'), label: count(j.id, 'applied') === 1 ? 'album with its new cover' : 'albums with their new cover' },
+        ...(not ? [{ num: not, label: 'not written', hint: 'listed below, with why', warn: true }] : []),
+      ])}
+    {:else}
+      <p class="jb-lead">The preview written to the files: tags, covers and names. The undo record keeps what each file had.</p>
+      {@render tiles([
+        { num: count(j.id, 'applied'), label: `${count(j.id, 'applied') === 1 ? 'album' : 'albums'} written`, hint: 'tags, covers and names' },
+        { num: not, label: 'not applied', hint: 'nothing written to them; they stay in the preview', warn: not > 0 },
+        { num: (units[j.id] ?? []).filter((u) => u.result?.cover).length, label: 'covers saved' },
+      ])}
+    {/if}
     {#if not}
       <div class="jb-lines">
         <p class="jb-label">Not applied, and why</p>

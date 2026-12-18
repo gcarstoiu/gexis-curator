@@ -5,7 +5,8 @@
      MusicBrainz, of the release types chosen (Findings8.dc.html, canvas version 133; decision
      0055). Look up… covers the whole artist: its albums and the artist itself. -->
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
+  import { lib } from '../../lib/library.svelte.js';
   import ConfirmSheet from '../shared/ConfirmSheet.svelte';
   import ReleaseTypesSheet from '../shared/ReleaseTypesSheet.svelte';
   import FindArtSheet from '../shared/FindArtSheet.svelte';
@@ -24,6 +25,14 @@
   let finding = $state(false);
   onMount(() => {
     if (!releaseTypes.loaded) loadReleaseTypes();
+  });
+  // A picture written, or put back, shows here once its job ends (decision 0064).
+  const filesEnded = $derived(lib.jobs.filter((j) => j.kind === 'artist-files' && !['queued', 'running', 'paused'].includes(j.state)).length);
+  let seenEnded = -1;
+  $effect(() => {
+    const ended = filesEnded;
+    if (seenEnded >= 0 && ended !== seenEnded) untrack(loadArtists);
+    seenEnded = ended;
   });
   /** @type {Record<string, boolean>} */
   let broken = $state({});
@@ -219,7 +228,7 @@
 {#if asking && who}
   <ConfirmSheet
     title={`Put back ${name}’s files?`}
-    lines={[`Removes what the curator wrote into ${who.folder}/: ${(who.detail?.written ?? []).map((f) => f.name).join(', ')}.`, 'A file changed since it was written is kept. What was found waits in the preview again.']}
+    lines={[`Removes what the curator wrote into ${who.folder}/: ${(who.detail?.written ?? []).map((f) => f.name).join(', ')}.`, 'A file changed since it was written is kept. What the look-up found waits in the preview again; a picture chosen by hand is gone.']}
     confirm="Put back"
     go={putBack}
     close={() => (asking = false)}

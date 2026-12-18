@@ -67,10 +67,13 @@
   onMount(loadAlbums);
   // Again when another library is shown, a check finishes, or a proposal changes.
   const check = $derived(latestCheck());
+  // A cover written by hand shows once its job ends (decision 0064).
+  const coversWritten = $derived(lib.jobs.filter((j) => j.kind === 'apply' && j.params?.cover_only && j.state === 'finished').length);
   $effect(() => {
     void library?.id;
     void check?.finished;
     void match.proposals;
+    void coversWritten;
     untrack(loadAlbums);
   });
   $effect(() => {
