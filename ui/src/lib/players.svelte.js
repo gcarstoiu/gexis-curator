@@ -2,7 +2,7 @@
 // The players that read a library (Phase 7): the profiles on offer, changing a library's
 // players, the one it favours and its ID3 version, and how the settings say what each
 // player shows for a track with several artists.
-import { api } from './api.js';
+import { api, isOk } from './api.js';
 import { failed, sentence } from './toast.svelte.js';
 import { lib } from './library.svelte.js';
 
@@ -17,7 +17,7 @@ export const players = $state({
 
 export async function loadPlayers() {
   const { status, data } = await api('/api/players');
-  if (status === 200) players.offered = data.players;
+  if (isOk(status)) players.offered = data.players;
   players.loaded = true;
 }
 
@@ -33,7 +33,7 @@ function replace(library) {
  */
 export async function setPlayers(library, ids, favour, what = 'The players weren’t saved') {
   const result = await api(`/api/libraries/${library.id}/players`, { players: ids, favour });
-  if (result.status !== 200) {
+  if (!isOk(result.status)) {
     failed(result, what);
     return null;
   }
@@ -44,7 +44,7 @@ export async function setPlayers(library, ids, favour, what = 'The players weren
 /** @param {Library} library @param {string} id3 @returns {Promise<number | null>} */
 export async function setId3(library, id3) {
   const result = await api(`/api/libraries/${library.id}/id3`, { id3 });
-  if (result.status !== 200) {
+  if (!isOk(result.status)) {
     failed(result, 'The ID3 version wasn’t saved');
     return null;
   }
@@ -120,7 +120,7 @@ export function severalRow(library) {
  */
 export async function setMode(library, mode, copyTo) {
   const result = await api(`/api/libraries/${library.id}/mode`, { mode, copy_to: copyTo });
-  if (result.status !== 200) return { error: result.data?.error ?? 'unreachable', said: sentence(result, '') };
+  if (!isOk(result.status)) return { error: result.data?.error ?? 'unreachable', said: sentence(result, '') };
   replace(result.data.library);
   return { reshaped: result.data.reshaped };
 }
@@ -132,7 +132,7 @@ export async function setMode(library, mode, copyTo) {
  */
 export async function setTemplate(library, template) {
   const result = await api(`/api/libraries/${library.id}/template`, { template });
-  if (result.status !== 200) return { error: result.data?.error ?? 'unreachable', said: sentence(result, '') };
+  if (!isOk(result.status)) return { error: result.data?.error ?? 'unreachable', said: sentence(result, '') };
   replace(result.data.library);
   return { reshaped: result.data.reshaped };
 }

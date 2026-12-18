@@ -3,7 +3,7 @@
      George, 16 December 2026, decision 0044): the first that has something is used. -->
 <script>
   import { onMount } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import Toggle from '../../lib/ds/Toggle.svelte';
   import { SOURCE_NAMES, TOPICS } from './mock.js';
@@ -34,7 +34,7 @@
     busy = true;
     const result = await api('/api/sources', { topic, sources: next });
     busy = false;
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       failed(result, 'The order wasn’t saved');
       return;
     }

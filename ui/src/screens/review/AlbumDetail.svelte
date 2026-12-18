@@ -56,14 +56,15 @@
       <SectionLabel>Files on the chosen release</SectionLabel>
       {#if v.hasRows}
         <div class="cq-tablebox">
-          <table class="cq-t">
+          <!-- Narrower than the shared table, so it fits beside the queue on a computer (rc.13 walk). -->
+          <table class="cq-t" style="min-width: 520px;">
             <thead>
               <tr>
-                <th scope="col" style="width: 8%;">Track</th>
-                <th scope="col" style="width: 30%;">File</th>
-                <th scope="col" style="width: 34%;">Title on this release</th>
-                <th scope="col" style="width: 14%;">Length</th>
-                <th scope="col" style="width: 14%;">Fingerprint</th>
+                <th scope="col" style="width: 7%;">Track</th>
+                <th scope="col" style="width: 25%;">File</th>
+                <th scope="col" style="width: 28%;">Title on this release</th>
+                <th scope="col" style="width: 15%;">Length</th>
+                <th scope="col" style="width: 25%;">Fingerprint</th>
               </tr>
             </thead>
             <tbody>
@@ -72,7 +73,7 @@
                   <td><span class="cq-mono">{r.pos}</span><span class="cq-small cq-mono" style="color: var(--accent-warn);">{r.moved}</span></td>
                   <td><span style="overflow-wrap: anywhere;">{r.file}</span></td>
                   <td><span style="overflow-wrap: anywhere;">{r.title}</span><span class="cq-small {r.tagCls}">{r.tagSays}</span></td>
-                  <td><span class="cq-mono">{r.len}</span><span class="cq-small cq-mono">release {r.rel}</span></td>
+                  <td><span class="cq-mono">{r.len}</span><span class="cq-small cq-mono" style="white-space: nowrap;">release {r.rel}</span></td>
                   <td><span class={r.fpCls}>{r.fp}</span></td>
                 </tr>
               {/each}

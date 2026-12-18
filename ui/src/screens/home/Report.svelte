@@ -9,7 +9,7 @@
   import TogetherSheet from '../health/TogetherSheet.svelte';
   import UnreadableSheet from '../health/UnreadableSheet.svelte';
   import SectionLabel from '../../lib/ds/SectionLabel.svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { untrack } from 'svelte';
   import { go } from '../../lib/router.svelte.js';
   import { match } from '../../lib/matching.svelte.js';
@@ -103,7 +103,7 @@
     if (!library) return;
     const result = await api(`/api/libraries/${library.id}/leave`, { folder, name, ignore: false });
     await loadReport();
-    if (result.status === 200) say(`${name} is flagged again`);
+    if (isOk(result.status)) say(`${name} is flagged again`);
     else failed(result, `${name} wasn’t flagged again`);
   }
 </script>

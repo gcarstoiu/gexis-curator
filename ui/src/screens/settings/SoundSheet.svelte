@@ -4,6 +4,7 @@
      before writing; and MTG's models, with their licence shown before the download (0045). -->
 <script>
   import { onMount } from 'svelte';
+  import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { sound, saveSound, getModels, removeModels } from '../../lib/sound.svelte.js';
   import { WHEN, PRIORITY, LEVELS } from './mock.js';
@@ -38,7 +39,7 @@
     const result = await saveSound(changes);
     busy = false;
     close();
-    if (result.status === 200) say(done);
+    if (isOk(result.status)) say(done);
     else failed(result, 'The choice wasn’t saved');
   }
 
@@ -48,7 +49,7 @@
     const result = await getModels();
     busy = false;
     close();
-    if (result.status === 202) say('Downloading the models · 25.2 MB');
+    if (isOk(result.status)) say('Downloading the models · 25.2 MB');
     else failed(result, 'The download didn’t start');
   }
 
@@ -58,7 +59,7 @@
     const result = await removeModels();
     busy = false;
     close();
-    if (result.status === 200) say('Models removed · moods and styles are no longer analysed');
+    if (isOk(result.status)) say('Models removed · moods and styles are no longer analysed');
     else failed(result, 'The models weren’t removed');
   }
 </script>

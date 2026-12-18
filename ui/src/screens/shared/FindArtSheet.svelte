@@ -7,7 +7,7 @@
      Edit, the cover chosen goes back to Edit instead, saved with its other changes. -->
 <script>
   import { onMount } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { current, pokeJobs } from '../../lib/library.svelte.js';
   import { say, failed, why } from '../../lib/toast.svelte.js';
 
@@ -52,7 +52,7 @@
     chosen = null;
     const listed = await api(`${base}/sources?${query({})}`);
     if (mine !== round) return;
-    if (listed.status !== 200) {
+    if (!isOk(listed.status)) {
       failed(listed, cover ? 'The covers couldn’t be looked for' : 'The pictures couldn’t be looked for');
       return;
     }
@@ -62,7 +62,7 @@
       asked[s.id] = { state: 'asking' };
       api(`${base}?${query({ source: s.id })}`).then((result) => {
         if (mine !== round) return;
-        if (result.status === 200) {
+        if (isOk(result.status)) {
           found = [...found, ...(result.data.candidates ?? [])];
           asked[s.id] = { state: 'done' };
         } else {
@@ -126,7 +126,7 @@
       // From Edit: back to Edit, saved with its other changes.
       const result = await api(`${base}/choose`, { folder, id: selected.id });
       busy = false;
-      if (result.status !== 200) {
+      if (!isOk(result.status)) {
         failed(result, 'The cover wasn’t chosen');
         return;
       }
@@ -137,7 +137,7 @@
     }
     const result = cover ? await api(`${base}/write`, { folder, id: selected.id }) : await api(`${base}/choose`, { mbid, topic, id: selected.id });
     busy = false;
-    if (result.status !== 202) {
+    if (!isOk(result.status)) {
       failed(result, `The ${what} wasn’t written`);
       return;
     }
@@ -158,7 +158,7 @@
     const data = response ? await response.json().catch(() => ({})) : {};
     const result = { status: response?.status ?? 0, data };
     if (picker) picker.value = '';
-    if (!(result.status === 200 || result.status === 201 || result.status === 202)) {
+    if (!isOk(result.status)) {
       busy = false;
       failed(result, `The ${what} wasn’t uploaded`);
       return;
@@ -173,7 +173,7 @@
       // Uploaded, then written at once into the album, as one chosen is.
       const wrote = await api(`${base}/write`, { folder, upload: data.upload });
       busy = false;
-      if (wrote.status !== 202) {
+      if (!isOk(wrote.status)) {
         failed(wrote, 'The cover wasn’t written');
         return;
       }

@@ -233,12 +233,13 @@ def fingerprint(path: Path) -> tuple[int, str] | None:
     return int(data["duration"]), str(data["fingerprint"])
 
 
-def identify(path: Path, app_key: str, user_key: str, url: str = LOOKUP) -> list[str]:
+def identify(path: Path, app_key: str, user_key: str, url: str = LOOKUP) -> list[str] | None:
     """AcoustID's recordings for a file: those of its best result, if that scores at least
-    0.5, as beets' chroma plugin keeps them. Keys go in headers, never the URL."""
+    0.5, as beets' chroma plugin keeps them; none when AcoustID has no confident answer, and
+    None when no fingerprint could be made of the file. Keys go in headers, never the URL."""
     measured = fingerprint(path)
     if measured is None:
-        return []
+        return None
     duration, print_ = measured
     response = _session().post(
         url,
@@ -343,7 +344,20 @@ def _penalties(distance: Any) -> dict[str, float]:
     }
 
 
-def describe(match: Any, recordings: Mapping[str, list[str]]) -> dict[str, Any]:
+def _fingerprint(recordings: Mapping[str, list[str] | None], name: str, recording: str) -> str:
+    """What AcoustID said of a file, for the review (rc.13 findings: every file is
+    fingerprinted; "not checked" was shown for each it had no answer for)."""
+    if name not in recordings:
+        return "off"  # no AcoustID key: nothing was asked
+    found = recordings[name]
+    if found is None:
+        return "unread"  # no fingerprint could be made of the file
+    if not found:
+        return "unknown"  # AcoustID has no confident answer for it
+    return "matches" if recording in found else "differs"
+
+
+def describe(match: Any, recordings: Mapping[str, list[str] | None]) -> dict[str, Any]:
     """A candidate as the review queue shows it, with why it ranks where it does."""
     info = match.info
     source = info.get("data_source") or MUSICBRAINZ
@@ -371,7 +385,9 @@ def describe(match: Any, recordings: Mapping[str, list[str]]) -> dict[str, Any]:
         "penalties": _penalties(match.distance),
         "acoustid": {
             "files": len(known),
-            "agree": sum(track.track_id in recordings[_name(item)] for item, track in known),
+            "agree": sum(
+                track.track_id in (recordings[_name(item)] or []) for item, track in known
+            ),
         },
         "files": [
             {
@@ -384,9 +400,10 @@ def describe(match: Any, recordings: Mapping[str, list[str]]) -> dict[str, Any]:
                 "file_title": item.get("title") or None,
                 "file_length": round(float(item.get("length") or 0), 1) or None,
                 "recording": track.track_id,
-                "agrees": (track.track_id in recordings[_name(item)])
+                "agrees": (track.track_id in (recordings[_name(item)] or []))
                 if recordings.get(_name(item))
                 else None,
+                "fingerprint": _fingerprint(recordings, _name(item), track.track_id),
             }
             for item, track in sorted(match.mapping.items(), key=lambda pair: pair[1].index or 0)
         ],
@@ -583,7 +600,7 @@ def _items(root: Path, folder: str, skip: Sequence[str] = ()) -> list[Any]:
     ]
 
 
-def _recordings(items: Sequence[Any], params: Mapping[str, Any]) -> dict[str, list[str]]:
+def _recordings(items: Sequence[Any], params: Mapping[str, Any]) -> dict[str, list[str] | None]:
     keys = params.get("acoustid")
     if not keys:
         return {}
@@ -598,7 +615,7 @@ def _recordings(items: Sequence[Any], params: Mapping[str, Any]) -> dict[str, li
 
 
 def _proposal(
-    match: Any, recordings: Mapping[str, list[str]], params: Mapping[str, Any], subject: str
+    match: Any, recordings: Mapping[str, list[str] | None], params: Mapping[str, Any], subject: str
 ) -> dict[str, Any]:
     candidate = describe(match, recordings)
     # Only for an album whose files don't all carry a cover; from the order of sources.

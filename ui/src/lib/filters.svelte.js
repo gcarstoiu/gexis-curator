@@ -2,7 +2,7 @@
 // The Library's filters (Filters.dc.html, canvas version 127; decision 0053): conditions on
 // what the album list already holds, every one of which must hold; a condition with several
 // values takes any of them. Saved filters are kept by the service, for every library.
-import { api } from './api.js';
+import { api, isOk } from './api.js';
 
 /** @typedef {import('./albums.svelte.js').Album} Album */
 /**
@@ -29,14 +29,14 @@ export const filter = $state({
 
 export async function loadFilters() {
   const { status, data } = await api('/api/filters');
-  if (status === 200) filter.saved = data.filters;
+  if (isOk(status)) filter.saved = data.filters;
   filter.loaded = true;
 }
 
 /** @param {Saved[]} list */
 export async function keepFilters(list) {
   const result = await api('/api/filters', { filters: list });
-  if (result.status === 200) filter.saved = result.data.filters;
+  if (isOk(result.status)) filter.saved = result.data.filters;
   return { ...result, error: result.data?.error };
 }
 

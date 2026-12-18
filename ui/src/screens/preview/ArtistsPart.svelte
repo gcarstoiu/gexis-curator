@@ -5,6 +5,7 @@
      its own (decision 0064; Artists64.dc.html, canvas version 165). -->
 <script>
   import { untrack } from 'svelte';
+  import { isOk } from '../../lib/api.js';
   import { current } from '../../lib/library.svelte.js';
   import SectionLabel from '../../lib/ds/SectionLabel.svelte';
   import ConfirmSheet from '../shared/ConfirmSheet.svelte';
@@ -40,7 +41,7 @@
 
   async function writeAll() {
     const result = await writeArtists();
-    if (result.status === 202) say(`Writing ${items} ${items === 1 ? 'item' : 'items'} · Put back removes them`);
+    if (isOk(result.status)) say(`Writing ${items} ${items === 1 ? 'item' : 'items'} · Put back removes them`);
     else failed(result, 'Nothing was written');
   }
   /** @param {Topic} t */
@@ -48,7 +49,7 @@
     if (!cur?.id) return;
     const name = cur.name;
     const result = await writeArtists([cur.id], [t]);
-    if (result.status === 202) say(`Writing ${name}’s ${WORDS[t][1]} · Put back removes it`);
+    if (isOk(result.status)) say(`Writing ${name}’s ${WORDS[t][1]} · Put back removes it`);
     else failed(result, `${name}’s ${WORDS[t][1]} wasn’t written`);
   }
   /** @param {Topic} t */
@@ -56,7 +57,7 @@
     if (!cur?.id) return;
     const name = cur.name;
     const result = await dismiss(cur.id, [t]);
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       failed(result, `${name}’s ${WORDS[t][1]} wasn’t removed from the preview`);
       return;
     }

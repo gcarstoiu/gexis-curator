@@ -5,7 +5,7 @@
      the explorer fills the sheet. -->
 <script>
   import { onMount } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
   import { loadLibraries, showLibrary, addFault } from '../../lib/library.svelte.js';
   import LibraryForm from '../shared/LibraryForm.svelte';
@@ -28,7 +28,7 @@
     busy = true;
     const { status, data } = await api('/api/libraries', value);
     busy = false;
-    if (status !== 201) {
+    if (!isOk(status)) {
       fault = addFault(data);
       return;
     }

@@ -5,7 +5,7 @@
 <script>
   import { lib } from '../../lib/library.svelte.js';
   import { go } from '../../lib/router.svelte.js';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import SectionLabel from '../../lib/ds/SectionLabel.svelte';
 
@@ -77,7 +77,7 @@
   /** @param {number} id @param {'pause' | 'resume' | 'cancel'} action */
   async function act(id, action) {
     const result = await api(`/api/jobs/${id}/${action}`, {});
-    if (result.status === 200) say(action === 'cancel' ? 'Cancelled · what is in progress finishes first' : action === 'pause' ? 'Paused · what is in progress finishes first' : 'Resumed');
+    if (isOk(result.status)) say(action === 'cancel' ? 'Cancelled · what is in progress finishes first' : action === 'pause' ? 'Paused · what is in progress finishes first' : 'Resumed');
     else failed(result, `The job wasn’t ${action === 'cancel' ? 'cancelled' : action === 'pause' ? 'paused' : 'resumed'}`);
   }
 </script>

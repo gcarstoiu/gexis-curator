@@ -127,6 +127,9 @@ def test_identify_sends_keys_in_headers_and_keeps_the_best_result(
     reply.update(status=429, body=json.dumps({"status": "error", "error": {"code": 14}}))
     with pytest.raises(matching.Failed, match="error code 14"):
         matching.identify(Path("a.mp3"), "A", "U", url + "/v2/lookup")
+    # No fingerprint made of the file: None, not "nothing known" (rc.13 findings).
+    monkeypatch.setattr(matching, "fingerprint", lambda _path: None)
+    assert matching.identify(Path("a.mp3"), "A", "U", url + "/v2/lookup") is None
 
 
 def test_front_cover(
@@ -273,6 +276,16 @@ def test_describe_shows_why_and_whether_acoustid_agrees(tmp_path: Path) -> None:
         ("02 Moon.mp3", 2, False),
     ]
     assert shown["penalties"] and shown["distance"] > 0
+    assert [f["fingerprint"] for f in shown["files"]] == ["matches", "differs"]
+
+    # What AcoustID said of each file, not "not checked" for all but those it knew (rc.13).
+    def states(recordings: dict[str, list[str] | None]) -> list[str]:
+        return [f["fingerprint"] for f in matching.describe(_match(tmp_path), recordings)["files"]]
+
+    assert states({"01 tmp.mp3": [], "02 Moon.mp3": None}) == ["unknown", "unread"]
+    assert states({}) == ["off", "off"]  # no AcoustID key: nothing asked
+    unknown = matching.describe(_match(tmp_path), {"01 tmp.mp3": [], "02 Moon.mp3": None})
+    assert unknown["acoustid"] == {"files": 0, "agree": 0}
 
 
 def test_changes_are_worked_out_in_memory(tmp_path: Path) -> None:

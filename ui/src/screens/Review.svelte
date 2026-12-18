@@ -11,8 +11,18 @@
   import { say, failed } from '../lib/toast.svelte.js';
   import { when } from '../lib/library.svelte.js';
   import { match, loadDetail, loadProposals, pickRelease, skipAlbum, differs, lastMatch, region, settings, loadSettings, distance } from '../lib/matching.svelte.js';
-  import { api } from '../lib/api.js';
+  import { api, isOk } from '../lib/api.js';
   import AlbumDetail from './review/AlbumDetail.svelte';
+
+  // What AcoustID said of each file (rc.13 findings: every file is fingerprinted; the ones
+  // it has no confident answer for were shown as "not checked").
+  const FINGERPRINT = /** @type {Record<string, string>} */ ({
+    matches: 'matches',
+    differs: 'differs',
+    unknown: 'not known to AcoustID',
+    unread: 'couldn’t be read',
+    off: 'AcoustID not set up',
+  });
 
   // Albums matching left for the user (Phase 5): their ranked candidates and why.
   // A phone or tablet shows one pane at a time, starting with the list (George, 16 December
@@ -45,7 +55,7 @@
     loadProposals();
     loadSettings();
     const { status, data } = await api('/api/plugins');
-    if (status !== 200) return;
+    if (!isOk(status)) return;
     const on = data.plugins.filter((/** @type {any} */ p) => p.enabled && p.kinds.includes('metadata_source')).map((/** @type {any} */ p) => p.name);
     sources = [...on.filter((/** @type {string} */ n) => n === MB), ...on.filter((/** @type {string} */ n) => n !== MB)];
   });
@@ -113,7 +123,7 @@
         dist: Number(c.distance).toFixed(3),
         hasFrom: named,
         from: c.source ?? MB,
-        fp: elsewhere ? 'can’t be compared: they name MusicBrainz recordings' : c.acoustid.files ? `${c.acoustid.agree} of ${c.acoustid.files} files` : 'not compared',
+        fp: elsewhere ? 'can’t be compared: they name MusicBrainz recordings' : c.acoustid.files ? `${c.acoustid.agree} of the ${c.acoustid.files} files AcoustID knows match` : (c.files ?? []).length && (c.files ?? []).every((/** @type {any} */ f) => f.fingerprint === 'off') ? 'AcoustID not set up' : 'AcoustID knows none of these files',
         order: moved === 0 ? 'same as the files' : `${moved} files renumbered`,
         orderCls: moved > 0 ? 'cq-warn' : '',
         diffs: differs(c.penalties ?? {}),
@@ -139,7 +149,7 @@
         moved: r.file_track && r.file_track !== r.track ? `was ${r.file_track}` : '',
         len: clock(r.file_length),
         rel: clock(r.length),
-        fp: (cand?.source ?? MB) !== MB ? 'not compared' : r.agrees === true ? 'matches' : r.agrees === false ? 'differs' : 'not checked',
+        fp: (cand?.source ?? MB) !== MB ? 'not compared' : FINGERPRINT[r.fingerprint ?? (r.agrees === true ? 'matches' : r.agrees === false ? 'differs' : '')] ?? 'no answer',
         fpCls: (cand?.source ?? MB) !== MB ? 'cq-quiet' : r.agrees === true ? 'cq-ok' : r.agrees === false ? 'cq-warn' : 'cq-quiet',
       };
     });
@@ -171,7 +181,7 @@
     if (!album || !cand) return;
     const title = album.title;
     const result = await pickRelease(album.id, cand.release);
-    if (result.status === 200) say(`Looking up ${title} · it moves to the preview once found`);
+    if (isOk(result.status)) say(`Looking up ${title} · it moves to the preview once found`);
     else failed(result, `${title} wasn’t looked up`);
   }
 
@@ -180,7 +190,7 @@
     const id = album.id;
     next();
     const result = await skipAlbum(id);
-    if (result.status === 200) say('Skipped · asked again after the next scan');
+    if (isOk(result.status)) say('Skipped · asked again after the next scan');
     else failed(result, 'It wasn’t skipped');
   }
 
@@ -226,7 +236,7 @@
       linkBad = true;
       return;
     }
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       failed(result, 'The release wasn’t looked up');
       return;
     }

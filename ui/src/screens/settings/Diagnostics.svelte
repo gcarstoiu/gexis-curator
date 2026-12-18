@@ -5,6 +5,7 @@
      artists by number only. -->
 <script>
   import { onMount, untrack } from 'svelte';
+  import { isOk } from '../../lib/api.js';
   import { say, fail, failed } from '../../lib/toast.svelte.js';
   import { go } from '../../lib/router.svelte.js';
   import { lib } from '../../lib/library.svelte.js';
@@ -168,7 +169,7 @@
     const on = !debugOn;
     const result = await setDebug(on);
     switching = false;
-    if (result.status === 200) say(on ? 'Debugging on · it switches itself off in 24 hours' : 'Debugging off');
+    if (isOk(result.status)) say(on ? 'Debugging on · it switches itself off in 24 hours' : 'Debugging off');
     else failed(result, on ? 'Debugging wasn’t switched on' : 'Debugging wasn’t switched off');
   }
   const untilText = $derived.by(() => {

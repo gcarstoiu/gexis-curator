@@ -6,7 +6,7 @@
      or step around it to step aside. -->
 <script>
   import { onMount, untrack } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { lib } from '../../lib/library.svelte.js';
   import { players as offer, loadPlayers } from '../../lib/players.svelte.js';
   import { MODES } from '../start/mock.js';
@@ -28,7 +28,7 @@
 
   onMount(async () => {
     const [{ status, data }] = await Promise.all([api('/api/folders'), offer.loaded ? null : loadPlayers()]);
-    if (status === 200) mounts = data.folders.length;
+    if (isOk(status)) mounts = data.folders.length;
   });
 
   const isCopy = $derived(modeId === 'copy');

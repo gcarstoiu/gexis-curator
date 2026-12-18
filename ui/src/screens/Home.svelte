@@ -7,7 +7,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
-  import { api } from '../lib/api.js';
+  import { api, isOk } from '../lib/api.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import { lib, current, latestCheck, checkLibrary, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
   import { match, matching } from '../lib/matching.svelte.js';
@@ -53,12 +53,12 @@
       api('/api/plugins'),
       api('/api/undo'),
     ]);
-    if (planned.status === 200) plan = planned.data;
+    if (isOk(planned.status)) plan = planned.data;
     // Albums that came into the watched folder (decision 0056): what waits for them.
     const watched = library.watch?.library;
     if (watched) {
       const { status, data } = await api(`/api/libraries/${watched}/proposals?counts=1`);
-      incoming = status === 200 ? data.counts : null;
+      incoming = isOk(status) ? data.counts : null;
     } else incoming = null;
     loadFacts();
     loadArtists();
@@ -67,15 +67,15 @@
     loadLyrics();
     /** @type {{ title: string, meta: string, page: 'settings' | 'plugins', action: string }[]} */
     const items = [];
-    if (keys.status === 200 && !keys.data.acoustid?.set) {
+    if (isOk(keys.status) && !keys.data.acoustid?.set) {
       items.push({ title: 'Add your AcoustID key', meta: 'Files with wrong or missing tags can’t be identified by their sound until a key is added.', page: 'settings', action: 'Settings' });
     }
-    if (plugins.status === 200) {
+    if (isOk(plugins.status)) {
       for (const p of plugins.data.plugins.filter((/** @type {any} */ p) => p.update && !p.blocked)) {
         items.push({ title: `${p.name} ${p.update} is out`, meta: `You have ${p.version}, from the plugin catalogue.`, page: 'plugins', action: 'Plugins' });
       }
     }
-    if (undo.status === 200 && undo.data.albums) {
+    if (isOk(undo.status) && undo.data.albums) {
       items.push({ title: `Undo records use ${size(undo.data.bytes)}`, meta: `For ${count(undo.data.albums, 'album')} written, kept until you clear them.`, page: 'settings', action: 'Settings' });
     }
     upkeep = items;
@@ -128,7 +128,7 @@
   async function loadFacts() {
     if (!library) return;
     const { status, data } = await api(`/api/libraries/${library.id}/facts`);
-    if (status === 200) facts = data;
+    if (isOk(status)) facts = data;
   }
   const fmt = (/** @type {number} */ n) => n.toLocaleString('en-GB');
   const share = (/** @type {number} */ n, /** @type {number} */ of) => (of ? `${Math.round((100 * n) / of)}%` : '0%');

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Matching's proposals for the review queue and the preview (Phase 5).
-import { api } from './api.js';
+import { api, isOk } from './api.js';
 import { lib, current, whenJobsEnd } from './library.svelte.js';
 import { idleWait } from './live.svelte.js';
 import { route } from './router.svelte.js';
@@ -36,7 +36,7 @@ export async function loadProposals() {
   const library = current();
   if (!library) return;
   const { status, data } = await api(`/api/libraries/${library.id}/proposals`);
-  if (status === 200) {
+  if (isOk(status)) {
     match.proposals = data.proposals;
     match.counts = data.counts;
     changed = data.changed;
@@ -48,8 +48,8 @@ export async function loadProposals() {
 /** @param {number} id */
 export async function loadDetail(id) {
   const { status, data } = await api(`/api/proposals/${id}`);
-  if (status === 200) match.details = { ...match.details, [id]: data };
-  return status === 200 ? data : null;
+  if (isOk(status)) match.details = { ...match.details, [id]: data };
+  return isOk(status) ? data : null;
 }
 
 /** The library's match job, while it runs. */
@@ -113,7 +113,7 @@ export function follow() {
     if (!library) return;
     if (!busy || !match.loaded) return loadProposals();
     const { status, data } = await api(`/api/libraries/${library.id}/proposals?counts=1`);
-    if (status !== 200) return;
+    if (!isOk(status)) return;
     match.counts = data.counts;
     const wait = match.proposals.length > 1000 ? 10000 : 0;
     if (LISTS.includes(route.page) && data.changed !== changed && Date.now() - loadedAt >= wait) await loadProposals();
@@ -137,7 +137,7 @@ export async function refresh() {
   if (!library) return;
   if (!match.loaded) return loadProposals();
   const { status, data } = await api(`/api/libraries/${library.id}/proposals?counts=1`);
-  if (status !== 200 || current()?.id !== library.id) return;
+  if (!isOk(status) || current()?.id !== library.id) return;
   match.counts = data.counts;
   if (!LISTS.includes(route.page) || data.changed === changed) return;
   const wait = (match.proposals.length > 1000 ? 10000 : 0) - (Date.now() - loadedAt);
@@ -263,13 +263,13 @@ export const settings = $state({ loaded: false, threshold: DEFAULT_THRESHOLD, su
 
 export async function loadSettings() {
   const { status, data } = await api('/api/matching');
-  if (status === 200) Object.assign(settings, data, { loaded: true });
+  if (isOk(status)) Object.assign(settings, data, { loaded: true });
 }
 
 /** @param {{ threshold?: number, sure?: string }} change */
 export async function saveSettings(change) {
   const result = await api('/api/matching', change);
-  if (result.status === 200) Object.assign(settings, result.data, { loaded: true });
+  if (isOk(result.status)) Object.assign(settings, result.data, { loaded: true });
   return result;
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Artist pictures and biographies (Phase 15, decision 0044): every album artist of the
 // library, what was found for it, and the look-ups and writes, from the service.
-import { api } from './api.js';
+import { api, isOk } from './api.js';
 import { current } from './library.svelte.js';
 
 /**
@@ -38,8 +38,8 @@ export async function loadArtists() {
   const library = current();
   if (!library) return;
   const [listed, plan] = await Promise.all([api(`/api/libraries/${library.id}/artists`), api(`/api/libraries/${library.id}/artists/plan`)]);
-  if (listed.status === 200) artists.list = listed.data.artists;
-  if (plan.status === 200) artists.plan = plan.data;
+  if (isOk(listed.status)) artists.list = listed.data.artists;
+  if (isOk(plan.status)) artists.plan = plan.data;
   artists.loaded = true;
 }
 
@@ -82,7 +82,7 @@ export async function discography(mbid) {
   const library = current();
   if (!library) return { error: 'No library' };
   const { status, data } = await api(`/api/libraries/${library.id}/artists/discography?${new URLSearchParams({ mbid })}`);
-  return status === 200 ? data : { error: data?.error ?? 'MusicBrainz couldn’t be asked' };
+  return isOk(status) ? data : { error: data?.error ?? 'MusicBrainz couldn’t be asked' };
 }
 
 /** The files a found artist would get, in its folder: for what waits, or the topics named.
@@ -134,14 +134,14 @@ export const releaseTypes = $state({ loaded: false, /** @type {ReleaseTypes} */ 
 
 export async function loadReleaseTypes() {
   const { status, data } = await api('/api/artists/release-types');
-  if (status === 200) releaseTypes.chosen = /** @type {ReleaseTypes} */ (data);
+  if (isOk(status)) releaseTypes.chosen = /** @type {ReleaseTypes} */ (data);
   releaseTypes.loaded = true;
 }
 
 /** @param {ReleaseTypes} chosen */
 export async function keepReleaseTypes(chosen) {
   const result = await api('/api/artists/release-types', chosen);
-  if (result.status === 200) releaseTypes.chosen = /** @type {ReleaseTypes} */ (result.data);
+  if (isOk(result.status)) releaseTypes.chosen = /** @type {ReleaseTypes} */ (result.data);
   return result;
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The sound analysis (Phase 16; decisions 0045 to 0047; SoundAnalysis.dc.html, canvas
 // version 121): its settings, MTG's models, and each library's albums to analyse.
-import { api } from './api.js';
+import { api, isOk } from './api.js';
 import { current, pokeJobs } from './library.svelte.js';
 
 export const sound = $state({
@@ -19,7 +19,7 @@ export const sound = $state({
 
 export async function loadSound() {
   const { status, data } = await api('/api/sound');
-  if (status !== 200) return;
+  if (!isOk(status)) return;
   sound.settings = data.settings;
   sound.server = data.server;
   sound.models = data.models;
@@ -30,7 +30,7 @@ export async function loadSound() {
 /** @param {Record<string, unknown>} changes */
 export async function saveSound(changes) {
   const result = await api('/api/sound', changes);
-  if (result.status === 200) sound.settings = result.data.settings;
+  if (isOk(result.status)) sound.settings = result.data.settings;
   return result;
 }
 
@@ -38,7 +38,7 @@ export async function loadLibrarySound() {
   const library = current();
   if (!library) return;
   const { status, data } = await api(`/api/libraries/${library.id}/sound`);
-  if (status !== 200) return;
+  if (!isOk(status)) return;
   sound.albums = data.albums;
   sound.job = data.job;
   sound.models = data.models;
@@ -68,7 +68,7 @@ export async function removeModels() {
 /** One album's analysis, for its Sound tab. @param {number} library @param {string} folder */
 export async function albumSound(library, folder) {
   const { status, data } = await api(`/api/libraries/${library}/sound/album?${new URLSearchParams({ folder })}`);
-  return status === 200 ? data.sound : null;
+  return isOk(status) ? data.sound : null;
 }
 
 // CPU seconds per track (Finding 011, a 4.4-minute track on one core): tempo and key, and

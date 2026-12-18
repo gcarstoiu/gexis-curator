@@ -4,6 +4,7 @@
      Save as… and Clear, then how many albums it shows and Look up these… -->
 <script>
   import { onMount } from 'svelte';
+  import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { filter, loadFilters, keepFilters, applied, describe, same } from '../../lib/filters.svelte.js';
   import ConditionSheet from './ConditionSheet.svelte';
@@ -50,7 +51,7 @@
   async function remove() {
     const gone = filter.name;
     const result = await keepFilters(filter.saved.filter((f) => f.name !== gone));
-    if (result.status === 200) {
+    if (isOk(result.status)) {
       filter.name = null;
       say(`Deleted · ${gone} · the albums it showed stay shown until you clear it`);
     } else failed(result, `${gone} wasn’t deleted`);

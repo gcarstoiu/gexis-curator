@@ -6,7 +6,7 @@
 <script>
   import { onMount } from 'svelte';
   import SettingRow from '../../lib/ds/SettingRow.svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { say, fail, failed } from '../../lib/toast.svelte.js';
   import { when } from '../../lib/library.svelte.js';
 
@@ -49,7 +49,7 @@
     testing = true;
     const result = await api(`/api/plugins/${plugin.id}/test`, {});
     testing = false;
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       failed(result, 'The test message wasn’t sent');
       return;
     }
@@ -92,7 +92,7 @@
   /** @param {boolean} on */
   async function flip(on) {
     const result = await api(`/api/plugins/${plugin.id}/switch`, { on });
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       failed(result, `${plugin.name} wasn’t switched ${on ? 'on' : 'off'}`);
       return;
     }
@@ -108,7 +108,7 @@
       bad = true;
       return;
     }
-    if (result.status !== 200) {
+    if (!isOk(result.status)) {
       failed(result, 'The setting wasn’t saved');
       return;
     }

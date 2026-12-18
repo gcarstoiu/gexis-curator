@@ -4,7 +4,7 @@
      the albums chosen on the Library page, matched again (Phase 12). -->
 <script>
   import { onMount } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { matchNew } from '../../lib/matching.svelte.js';
   import { checkLibrary } from '../../lib/library.svelte.js';
@@ -17,7 +17,7 @@
   let plan = $state(null);
   onMount(async () => {
     const { status, data } = await api(`/api/libraries/${library}/match/plan`, folders ? { folders } : undefined);
-    if (status === 200) plan = data;
+    if (isOk(status)) plan = data;
   });
 
   /** @param {number} n @param {string} one @param {string} [many] */
@@ -87,9 +87,9 @@
 
   async function start() {
     const result = await matchNew(folders);
-    if (result.status === 202) say(plan?.applies ? 'Matching started · sure matches are written when it ends' : 'Matching started · nothing is written until you apply');
+    if (isOk(result.status)) say(plan?.applies ? 'Matching started · sure matches are written when it ends' : 'Matching started · nothing is written until you apply');
     else failed(result, 'Matching didn’t start');
-    if (result.status === 202) started?.();
+    if (isOk(result.status)) started?.();
   }
 </script>
 

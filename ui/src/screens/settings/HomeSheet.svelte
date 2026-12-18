@@ -4,7 +4,7 @@
      what it means said plainly. Claude's call for George's review. -->
 <script>
   import { onDestroy, onMount } from 'svelte';
-  import { api } from '../../lib/api.js';
+  import { api, isOk } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
   import { session } from '../../lib/session.svelte.js';
 
@@ -36,7 +36,7 @@
     busy = true;
     const { status, data } = await api('/api/access/home', { ask: false, password: current });
     busy = false;
-    if (status === 200) {
+    if (isOk(status)) {
       session.askAtHome = false;
       close();
       say('No password at home · it is still asked elsewhere');

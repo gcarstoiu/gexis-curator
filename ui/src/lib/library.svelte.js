@@ -2,7 +2,7 @@
 // The library, its checks and its health report, from the service (Phase 4).
 // Jobs are asked for every 2 seconds while a job runs, and every 20 otherwise; every 60
 // while the service's events arrive, which say when to ask sooner (events.svelte.js).
-import { api } from './api.js';
+import { api, isOk } from './api.js';
 import { failed, sentence } from './toast.svelte.js';
 import { idleWait } from './live.svelte.js';
 
@@ -64,7 +64,7 @@ export function showLibrary(id) {
 
 export async function loadLibraries() {
   const { status, data } = await api('/api/libraries');
-  if (status === 200) {
+  if (isOk(status)) {
     /** @type {Library[]} */
     const all = data.libraries;
     // A watched folder is a library of its own, named for the one its albums move into
@@ -77,7 +77,7 @@ export async function loadLibraries() {
 /** A library's watched folder for new music (decision 0056). @param {number} id */
 export async function loadWatch(id) {
   const { status, data } = await api(`/api/libraries/${id}/watch`);
-  return status === 200 ? /** @type {Watch} */ (data) : null;
+  return isOk(status) ? /** @type {Watch} */ (data) : null;
 }
 
 const WATCH_FAULTS = /** @type {Record<string, (data: any) => string>} */ ({
@@ -95,7 +95,7 @@ const WATCH_FAULTS = /** @type {Record<string, (data: any) => string>} */ ({
 /** Watch a folder, change how often, or stop (folder null). @param {number} id @param {string | null} folder @param {number} every */
 export async function setWatch(id, folder, every) {
   const result = await api(`/api/libraries/${id}/watch`, { folder, every });
-  if (result.status === 200) {
+  if (isOk(result.status)) {
     await loadLibraries();
     return { ok: true, watch: /** @type {Watch} */ (result.data) };
   }
@@ -107,7 +107,7 @@ export async function loadReport() {
   const library = current();
   if (!library) return;
   const { status, data } = await api(`/api/libraries/${library.id}/report`);
-  if (status === 200) {
+  if (isOk(status)) {
     lib.report = data.report;
     lib.previous = data.previous;
   }
@@ -204,7 +204,7 @@ async function read() {
   const was = latestCheck()?.active;
   const before = new Set(lib.jobs.filter((j) => ['running', 'queued', 'paused'].includes(j.state)).map((j) => j.id));
   const { status, data } = await api('/api/jobs');
-  if (status === 200) {
+  if (isOk(status)) {
     lib.jobs = data.jobs;
     lib.jobsLoaded = true;
   }
@@ -248,7 +248,7 @@ export async function checkLibrary() {
   clearTimeout(timer);
   if (watching) await poll();
   // One already under way is the check asked for.
-  if (result.status === 202 || result.status === 409) return true;
+  if (isOk(result.status) || result.status === 409) return true;
   failed(result, 'The check didn’t start');
   return false;
 }
