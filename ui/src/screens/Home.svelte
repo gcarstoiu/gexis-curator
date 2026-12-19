@@ -143,6 +143,14 @@
    *  @typedef {{ name: string, up: string, down: string, major: string, minor: string, majorCond: import('../lib/filters.svelte.js').Cond, minorCond: import('../lib/filters.svelte.js').Cond }} KeyCol
    *  @typedef {{ label: string, pct: string, x: string, y: string, anchor: string, cond: import('../lib/filters.svelte.js').Cond }} Spoke
    *  @typedef {{ title: string, note: string, kind: 'bars' | 'cols' | 'chips' | 'keys' | 'radar' | 'lyrics', rows: Row[], split?: string, empty?: string, keys?: KeyCol[], legend?: [string, string][], spokes?: Spoke[], rings?: string[], shape?: string, points?: [string, string][], ends?: [string, string][], stack?: { n: number, color: string }[] }} Card */
+  /**
+   * A decade as the Years card names it: "90s", or "1920s" and "2020s" for all of them when
+   * two would read alike. @param {number} d @param {{ decade: number }[]} all
+   */
+  function decade(d, all) {
+    const short = all.map((x) => String(x.decade).slice(-2));
+    return new Set(short).size < short.length ? `${d}s` : `${String(d).slice(-2)}s`;
+  }
   /** @param {[string, number, import('../lib/filters.svelte.js').Cond, number?][]} list @returns {Row[]} */
   function rows(list) {
     const top = Math.max(1, ...list.map(([, n, , of]) => (of ? 0 : n)));
@@ -295,7 +303,7 @@
           ...(withFolder ? [/** @type {[string, number, any, number]} */ (['Artist pictures', withPicture, { field: 'picture', values: ['saved'] }, withFolder])] : []),
         ]),
       },
-      { title: 'Years', note: 'Albums by the decade of their year.', kind: 'cols', rows: rows(f.decades.map((/** @type {any} */ x) => [`${String(x.decade).slice(2)}s`, x.albums, { field: 'year', from: x.decade, to: x.decade + 9 }])) },
+      { title: 'Years', note: 'Albums by the decade of their year.', kind: 'cols', rows: rows(f.decades.map((/** @type {any} */ x) => [decade(x.decade, f.decades), x.albums, { field: 'year', from: x.decade, to: x.decade + 9 }])) },
     ];
     return out;
   });
@@ -409,7 +417,7 @@
               <p class="hc-note">{k.note}</p>
               {#if k.kind === 'bars' && k.rows.length}
                 <div class="hc-bars">
-                  {#each k.rows as r (r.label)}
+                  {#each k.rows as r, i (i)}
                     <button type="button" class="hc-barrow" title="{k.title}: {r.label} · {r.value}" onclick={() => openLibrary(r.cond)}
                       ><span>{r.label}</span><span class="hc-track"><i style="width: {r.pct};"></i></span><b>{r.value}</b></button
                     >
@@ -417,14 +425,14 @@
                 </div>
               {:else if k.kind === 'cols' && k.rows.length}
                 <div class="hc-cols-chart">
-                  {#each k.rows as r (r.label)}
+                  {#each k.rows as r, i (i)}
                     <button type="button" class="hc-col" title="{k.title}: {r.label} · {r.value}" aria-label="{k.title}: {r.label}, {r.value}" onclick={() => openLibrary(r.cond)}><i style="height: {r.pct};"></i></button>
                   {/each}
                 </div>
-                <div class="hc-axis">{#each k.rows as r (r.label)}<span>{r.label}</span>{/each}</div>
+                <div class="hc-axis">{#each k.rows as r, i (i)}<span>{r.label}</span>{/each}</div>
               {:else if k.kind === 'chips' && k.rows.length}
                 <div class="hc-chips">
-                  {#each k.rows as r (r.label)}
+                  {#each k.rows as r, i (i)}
                     <button type="button" class="hc-chip" onclick={() => openLibrary(r.cond)}>{r.label} <b>{r.value}</b></button>
                   {/each}
                 </div>
@@ -455,7 +463,7 @@
               {:else if k.kind === 'lyrics'}
                 {#if k.stack?.length}<div class="hc-stack" aria-hidden="true">{#each k.stack as part, i (i)}<i style="flex: {part.n} 1 0; background: {part.color};"></i>{/each}</div>{/if}
                 <div class="hc-bars">
-                  {#each k.rows as r (r.label)}
+                  {#each k.rows as r, i (i)}
                     <button type="button" class="hc-barrow" title="{k.title}: {r.label} · {r.value}" onclick={() => openLibrary(r.cond)}
                       ><span>{r.label}</span><span class="hc-track"><i style="width: {r.pct}; background: {r.color};"></i></span><b>{r.value}</b></button
                     >

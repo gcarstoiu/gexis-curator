@@ -32,7 +32,7 @@
 <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="cf-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 14px;">
     <h2 id="cf-title" class="cq-h2">{title}</h2>
-    {#each lines as line (line)}<p class="cq-sub" style="margin: 0;">{line}</p>{/each}
+    {#each lines as line, i (i)}<p class="cq-sub" style="margin: 0;">{line}</p>{/each}
     {#if note}<p class="cq-hint" style="margin: 0;">{note}</p>{/if}
     {#if warn}<p class="cf-warn">{warn}</p>{/if}
     <div class="cq-row">

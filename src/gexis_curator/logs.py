@@ -97,6 +97,7 @@ _AREAS = {
     "web": "Web",
     "settings": "Settings",
     "diagnostics": "Service",
+    "page": "Page",
 }
 _PACKAGES = {
     "aiohttp": "Web",
@@ -244,6 +245,9 @@ def entry_of(record: logging.LogRecord, cleaner: Cleaner, seq: int) -> dict[str,
         detail = "".join(traceback.format_exception(*record.exc_info))
     elif record.exc_text:
         detail = record.exc_text
+    elif isinstance(own := getattr(record, "detail", None), str):
+        # What an entry brings of its own, such as the page's frames.
+        detail = own
     entry: dict[str, Any] = {
         "seq": seq,
         "time": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds"),

@@ -174,7 +174,7 @@
           {#if editing === row.key}
             {#if row.type === 'choice'}
               <div class="cq-stack" style="gap: 10px; padding: 12px 4px 4px;" role="radiogroup" aria-label={row.label}>
-                {#each row.options as option (option)}
+                {#each row.options as option, i (i)}
                   <button type="button" role="radio" aria-checked={row.value === option ? 'true' : 'false'} class="cq-choice {row.value === option ? 'is-on' : ''}" onclick={() => save(row.key, option, 'Saved')}><span class="cq-radio" aria-hidden="true"></span><strong>{option}</strong></button>
                 {/each}
               </div>

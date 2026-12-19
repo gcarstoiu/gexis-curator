@@ -524,14 +524,14 @@
                   {:else}
                     <span role="cell" class={t.bpm_sure ? '' : 'pv-doubt'}>{t.bpm}<span class="pv-sunit">{'\u00a0BPM'}</span></span>
                     <span role="cell" class={t.key_sure ? '' : 'pv-doubt'}>{t.key}</span>
-                    <span role="cell">{#each t.moods as m, i (m.name)}<span class={m.sure ? '' : 'pv-doubt'}>{m.name}</span>{i < t.moods.length - 1 ? ', ' : ''}{/each}{#if !t.moods.length}<span class="cq-quiet">{soundOf.models ? 'no mood' : 'moods need the models'}</span>{/if}</span>
+                    <span role="cell">{#each t.moods as m, i (i)}<span class={m.sure ? '' : 'pv-doubt'}>{m.name}</span>{i < t.moods.length - 1 ? ', ' : ''}{/each}{#if !t.moods.length}<span class="cq-quiet">{soundOf.models ? 'no mood' : 'moods need the models'}</span>{/if}</span>
                   {/if}
                 </div>
               {/each}
             </div>
             <p class="cq-hint" style="margin: 0;">
               {#if soundOf.models}
-                Styles, added to the genres: {#each soundOf.styles as st, i (st.name)}<span class={st.sure ? 'cq-new' : 'pv-doubt'}>{st.name}</span>{i < soundOf.styles.length - 1 ? ', ' : ''}{/each}{#if !soundOf.styles.length}none found{/if}.
+                Styles, added to the genres: {#each soundOf.styles as st, i (i)}<span class={st.sure ? 'cq-new' : 'pv-doubt'}>{st.name}</span>{i < soundOf.styles.length - 1 ? ', ' : ''}{/each}{#if !soundOf.styles.length}none found{/if}.
               {:else}
                 Moods and styles need the mood and style models, in Settings → Sound.
               {/if}

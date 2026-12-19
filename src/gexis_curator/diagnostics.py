@@ -16,10 +16,11 @@ import json
 import logging
 import os
 import platform
+import re
 import shutil
 import time
 import zipfile
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -94,6 +95,8 @@ class Diagnostics:
     limiter: Limiter
     libraries: Libraries
     started: datetime = field(default_factory=lambda: datetime.now(UTC))
+    # When the page last reported its own errors: at most PAGE_ERRORS a minute are logged.
+    page_errors: deque[float] = field(default_factory=deque)
 
     def until(self) -> datetime | None:
         """Until when debugging is on, if it is: it ends by itself after 24 hours."""
@@ -371,6 +374,9 @@ async def status_of(app: web.Application, named_too: bool = True) -> dict[str, A
     services: dict[str, dict[str, Any]] = {}
     for host, lane in list(found.limiter.lanes.items()):
         name = named(host)
+        if not named_too:
+            # A mirror on the home network is named by its address: blanked as in the log.
+            name = found.pipeline.cleaner.text(name)
         entry = services.setdefault(name, {"name": name, "last": None, "every": lane.interval})
         entry["every"] = max(entry["every"], lane.interval)
         if lane.last_at is not None and (
@@ -601,6 +607,66 @@ async def set_debug(request: web.Request) -> web.Response:
     return web.json_response({"debug_until": until.isoformat() if until else None})
 
 
+# ── Errors in the page ────────────────────────────────────────────────────────
+
+page_log = logging.getLogger("gexis_curator.page")
+PAGE_ERRORS = 10
+_SVELTE = re.compile(r"https://svelte\.dev/e/(\w+)")
+_ASSET = re.compile(r"/assets/([\w.-]+\.js):(\d+):(\d+)")
+_CALLED = re.compile(r"[\w$.<>/]{1,80}")
+_PAGE = re.compile(r"[a-z-]{1,24}")
+
+
+def _frames(stack: str) -> list[str]:
+    """The built page's frames in a browser's stack, as "function index-ab12.js:1:2345":
+    nothing else of their address, which the log would blank whole. Firefox writes a frame
+    as function@address, Chrome as "at function (address)"."""
+    out: list[str] = []
+    for line in stack.splitlines()[:50]:
+        at = _ASSET.search(line)
+        if at is None:
+            continue
+        text = line.strip()
+        called = text.split("@", 1)[0] if "@" in text else ""
+        if text.startswith("at "):
+            called = text[3:].split(" (", 1)[0] if " (" in text else ""
+        called = called if _CALLED.fullmatch(called) else "?"
+        out.append(f"{called} {at[1]}:{at[2]}:{at[3]}")
+        if len(out) == 12:
+            break
+    return out
+
+
+async def page_error(request: web.Request) -> web.Response:
+    """An error in the page itself, such as a screen that failed to draw: logged with a
+    reference, which the page shows as any unexpected failure's (decision 0061)."""
+    body = await read_json(request, {"message": str, "stack": str, "page": str}, ("stack",))
+    found = request.app[DIAGNOSTICS_KEY]
+    now = time.monotonic()
+    while found.page_errors and now - found.page_errors[0] > 60:
+        found.page_errors.popleft()
+    if len(found.page_errors) >= PAGE_ERRORS:
+        return refuse("busy", "the page has reported many errors this minute.", 429)
+    found.page_errors.append(now)
+    ref = logs.new_ref()
+    message = _SVELTE.sub(r"Svelte's \1", body["message"])[:300] or "no message"
+    page = body["page"] if _PAGE.fullmatch(body["page"]) else "?"
+    frames = _frames(body.get("stack", "")[:8000])
+    page_log.error(
+        "The page failed on %s: %s",
+        page,
+        message,
+        extra={"ref": ref, "detail": "\n".join(frames)},
+    )
+    return web.json_response(
+        {
+            "ref": ref,
+            "message": "reload the page to carry on. Settings → Diagnostics shows what "
+            f"happened, under reference {ref}.",
+        }
+    )
+
+
 async def download(request: web.Request) -> web.Response:
     found = request.app[DIAGNOSTICS_KEY]
     status = await status_of(request.app, named_too=False)
@@ -633,5 +699,6 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get("/api/diagnostics/log", show_log)
     app.router.add_get("/api/diagnostics/status", show_status)
     app.router.add_post("/api/diagnostics/debug", set_debug)
+    app.router.add_post("/api/diagnostics/page-error", page_error)
     app.router.add_get("/api/diagnostics/zip", download)
     app.router.add_get(r"/api/libraries/{id:\d+}/albums/by-number/{n:\d+}", album_by_number)

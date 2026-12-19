@@ -5,6 +5,7 @@ import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/600.css';
 import '@fontsource/ibm-plex-mono/700.css';
 import './styles/index.css';
+import './lib/pageErrors.js';
 import { mount } from 'svelte';
 import App from './App.svelte';
 

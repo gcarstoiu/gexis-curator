@@ -227,7 +227,7 @@
   </div>
   {#if said.length}
     <ul class="fa-said">
-      {#each said as line (line)}<li>{line}</li>{/each}
+      {#each said as line, i (i)}<li>{line}</li>{/each}
     </ul>
   {/if}
 
