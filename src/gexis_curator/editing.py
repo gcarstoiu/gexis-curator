@@ -36,7 +36,7 @@ from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
 from .library import AUDIO, SERVICE_KEY, resolve
 from .lrc import is_synced
-from .matching import FIELDS, NAMING, path_for
+from .matching import DATE_PARTS, FIELDS, NAMING, dates_of, path_for
 from .proposals import IN_PREVIEW, MATCH_KEY, TEMPLATE, MatchService
 from .slots import SlotClient
 from .tags import (
@@ -140,7 +140,7 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         drops[name] = waiting + [n for n in clean if n in there and n not in waiting]
         mine = {**album, **tracks.get(name, {})}
         proposed = {t["field"]: t["to"] for t in base.get(name, {}).get("tags", [])}
-        fields = list(dict.fromkeys([*FIELDS, "genre", *NAMING, *proposed, *mine]))
+        fields = list(dict.fromkeys([*FIELDS, *DATE_PARTS, "genre", *NAMING, *proposed, *mine]))
         now = {f: _now(path, media, f) for f in fields}
         after = {**now, **proposed, **mine}
         # A name written by hand replaces the list of separate names, where the file has one.
@@ -190,6 +190,10 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             "path": {"from": old, "to": new} if new != old else None,
             "names": made,
         }
+        # A date that changes, whole, for the preview (decision 0067).
+        dates = dates_of(now, {f: _none(after[f]) for f in now}, {t["field"] for t in tags})
+        if dates:
+            change["dates"] = dates
         # A match's artist credits reshape the artist tags when the players change; a name
         # written by hand isn't reshaped.
         credit = base.get(name, {}).get("credit")
