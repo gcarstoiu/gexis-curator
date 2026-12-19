@@ -22,7 +22,7 @@ from typing import Any
 
 from mediafile import Image, ImageType, MediaFile
 
-from . import matching, several, writing
+from . import credits, matching, several, writing
 from .scan import read_file
 from .slots import SlotClient
 from .tags import remove_old
@@ -311,8 +311,12 @@ def _edit(
         if any(t["field"] == "lyrics" for t in tags) and hasattr(id3_tags, "delall"):
             # One lyrics frame only: with two, Lyrion showed none (Finding 013).
             id3_tags.delall("USLT")  # type: ignore[union-attr]
+        credited = {}
         for tag in tags:
-            if tag["field"] == "mood":
+            if tag["field"] in credits.FIELDS:
+                # mediafile has no field for them: written once it has saved (decision 0067).
+                credited[tag["field"]] = tag["to"]
+            elif tag["field"] == "mood":
                 # Always through several.write: an ID3v2.3 file keeps it in TXXX:MOOD.
                 given = tag["to"] if isinstance(tag["to"], list) else [tag["to"]]
                 lists["mood"] = [str(v) for v in given if v not in (None, "")]
@@ -330,6 +334,8 @@ def _edit(
         media.save()
         if lists:
             several.write(copy, lists, v23)
+        if credited:
+            credits.write(copy, credited, v23)
 
     return edit
 

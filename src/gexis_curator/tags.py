@@ -21,7 +21,7 @@ from typing import Any
 
 from mediafile import FileTypeError, MediaFile, UnreadableFileError
 
-from . import several
+from . import credits, several
 from .lrc import held
 
 # Editable for the whole album: one value on every file.
@@ -136,7 +136,8 @@ def _known() -> set[str]:
 
 
 # An ID3v2.3 file's moods, which the curator writes there (several.py).
-KNOWN = _known() | {"txxx:mood"}
+# And the credits the curator writes where mediafile has no field (decision 0067).
+KNOWN = _known() | {"txxx:mood"} | credits.KEYS
 
 
 def _plain(value: Any) -> Any:

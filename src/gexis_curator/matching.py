@@ -32,7 +32,7 @@ from typing import Any
 
 import mutagen
 
-from . import profiles, several
+from . import credits, profiles, several
 from .limits import retry_after
 from .slots import SlotClient
 
@@ -101,6 +101,15 @@ _DATES = {
 # disc's subtitle (TSST is ID3v2.4's); proposed, they would never be written.
 _V23_LACKS = ("original_month", "original_day", "disctitle")
 _ID3 = (".mp3", ".aif", ".aiff", ".wav", ".dsf")
+# Credits a format has no place for (credits.py): MP4 and ASF performers, ASF movements.
+_FORMAT_LACKS = {
+    ".m4a": ("performers",),
+    ".mp4": ("performers",),
+    ".aac": ("performers",),
+    ".wma": ("performers", "movementname", "movement"),
+}
+# The beets plugin that keeps each recording's credits (decision 0067).
+_PLUGINS = Path(__file__).parent / "beets_plugins"
 AUDIO = frozenset(
     {
         ".mp3",
@@ -155,8 +164,8 @@ def setup(
         from beets import config, metadata_plugins, plugins
 
         modules = [str(source["entry"]).partition(":")[0] for source in sources]
-        config["pluginpath"] = [str(source["path"]) for source in sources]
-        config["plugins"] = ["musicbrainz", *modules]
+        config["pluginpath"] = [str(_PLUGINS), *(str(source["path"]) for source in sources)]
+        config["plugins"] = ["musicbrainz", "curator_credits", *modules]
         config["raise_on_error"] = True
         # Each disc numbered from 1, as MusicBrainz and Picard do, not straight through
         # (George, rc.9 findings).
@@ -556,13 +565,19 @@ def changes(
 
     config["per_disc_numbering"] = True  # as setup says; also where setup didn't run
     every = FIELDS + FILLED
-    before = {_name(item): {f: item.get(f) for f in every} for item in match.items}
+    before = {
+        _name(item): {**{f: item.get(f) for f in every}, **_credited(item)} for item in match.items
+    }
     match.apply_metadata()
     out = []
     for item in sorted(match.items, key=lambda i: (i.get("disc") or 0, i.get("track") or 0)):
         name = _name(item)
         after = {f: item.get(f) for f in every}
-        lacks = _V23_LACKS if v23 and os.path.splitext(name)[1].lower() in _ID3 else ()
+        after.update({f: item.get(f) for f in credits.FIELDS})
+        # The work a movement is part of, else the recording's own work (decision 0067).
+        after["work"] = item.get("parentwork") or item.get("work")
+        ext = os.path.splitext(name)[1].lower()
+        lacks = (_V23_LACKS if v23 and ext in _ID3 else ()) + _FORMAT_LACKS.get(ext, ())
         tags = _tags(before[name], after, lacks)
         dates = dates_of(before[name], after, {t["field"] for t in tags})
         credit = _credit(item, after)
@@ -586,6 +601,16 @@ def changes(
     return out
 
 
+def _credited(item: Any) -> dict[str, Any]:
+    """The credits a file has now, for every field credits.py writes (None where none)."""
+    path = item.path.decode() if isinstance(item.path, bytes) else item.path
+    try:
+        found = credits.read(Path(path))
+    except Exception:  # an unreadable file is matched without them
+        found = {}
+    return {f: found.get(f) for f in credits.FIELDS}
+
+
 def _tags(
     before: Mapping[str, Any], after: Mapping[str, Any], lacks: Sequence[str] = ()
 ) -> list[dict[str, Any]]:
@@ -598,7 +623,7 @@ def _tags(
         if (before[f] or None) != (after[f] or None)
     ]
     moved = {t["field"] for t in tags}
-    for f in FILLED:
+    for f in FILLED + credits.FIELDS:
         if f in lacks:
             continue
         year = next((parts[0] for parts in _DATES.values() if f in parts[1:]), None)

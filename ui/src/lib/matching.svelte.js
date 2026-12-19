@@ -198,12 +198,15 @@ export const FIELD_NAMES = /** @type {Record<string, string>} */ ({
   mb_artistid: 'MusicBrainz artist', mb_artistids: 'MusicBrainz artists',
   mb_albumartistid: 'MusicBrainz album artist', mb_albumartistids: 'MusicBrainz album artists',
   composers: 'Composer', lyricists: 'Lyricist', arrangers: 'Arranger', remixers: 'Remixer',
-  mb_workid: 'MusicBrainz work',
+  mb_workid: 'MusicBrainz work', conductors: 'Conductor', performers: 'Performers',
+  producers: 'Producer', engineers: 'Engineer', mixers: 'Mixer', work: 'Work',
+  movementname: 'Movement', movement: 'Movement number',
 });
 const PER_FILE = new Set([
   'title', 'artist', 'artists', 'artist_sort', 'track', 'disc',
   'mb_trackid', 'mb_releasetrackid', 'mb_artistid', 'mb_artistids',
-  'composers', 'lyricists', 'arrangers', 'remixers', 'mb_workid', 'isrc',
+  'composers', 'composer_sort', 'lyricists', 'arrangers', 'remixers', 'mb_workid', 'isrc',
+  'conductors', 'performers', 'producers', 'engineers', 'mixers', 'work', 'movementname', 'movement',
 ]);
 // A date's parts, shown as the one date the service sends whole (decision 0067).
 const DATE_PARTS = /** @type {Record<string, string[]>} */ ({ date: ['year', 'month', 'day'], original: ['original_year', 'original_month', 'original_day'] });
@@ -213,7 +216,8 @@ const DATE_PARTS = /** @type {Record<string, string[]>} */ ({ date: ['year', 'mo
  * apart from one value such as "A; B"; a flag as yes or no. @param {any} value
  */
 function shown(value) {
-  if (Array.isArray(value)) return value.join(' · ');
+  // A performer is [what they play or sing, name]: "Name (violin)", as Picard writes it.
+  if (Array.isArray(value)) return value.map((v) => (Array.isArray(v) ? (v[0] ? `${v[1]} (${v[0]})` : v[1]) : v)).join(' · ');
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   return String(value);
 }
