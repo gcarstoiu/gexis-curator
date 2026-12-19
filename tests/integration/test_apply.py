@@ -244,7 +244,7 @@ async def test_undo_works_after_a_restart(aiohttp_client: ClientMaker, tmp_path:
 
 
 async def test_a_file_changed_since_the_match_stops_the_album(
-    aiohttp_client: ClientMaker, tmp_path: Path
+    aiohttp_client: ClientMaker, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     client, music = await setup(aiohttp_client, tmp_path)
     media = MediaFile(str(music / "Mixed" / "c.ogg"))
@@ -257,6 +257,9 @@ async def test_a_file_changed_since_the_match_stops_the_album(
     assert unit["result"]["state"] == "not applied"
     assert "c.ogg changed since" in unit["result"]["reason"]
     assert snapshot(music) == before
+    # The reason is in the log too, for the diagnostics (George's rc.15 diagnostics).
+    said = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert any(f"Job {job} (apply)" in m and "not applied: c.ogg changed since" in m for m in said)
     listed = await (await client.get("/api/libraries/1/proposals")).json()
     assert listed["proposals"][0]["state"] == "sure"
 
