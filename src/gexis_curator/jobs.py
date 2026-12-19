@@ -503,6 +503,13 @@ class Scheduler:
             self.kinds, self.slots, urgent=urgent, nice=nice, logs=self.logs, debug=self.debugging()
         )
 
+    def _kept(self, job: dict[str, Any], subject: str, detail: Any) -> None:
+        """A unit that ran but did nothing, such as an album not applied: its reason in the
+        log, which only the Jobs page showed (George's rc.15 diagnostics)."""
+        if isinstance(detail, dict) and detail.get("state") in ("not applied", "refused"):
+            why = detail.get("reason") or "no reason given"
+            self._said(logging.WARNING, job, subject, "%s: %s", detail["state"], why)
+
     def _said(self, level: int, job: dict[str, Any], subject: str, text: str, *args: Any) -> None:
         """A unit's entry: its subject by number, never by name."""
         if not log.isEnabledFor(level):
@@ -628,6 +635,7 @@ class Scheduler:
                         extra={"job": number, "names": self.about(job, subject)[2]},
                     )
                     outcome, detail = "failed", f"Its result couldn't be kept: {error}"
+            self._kept(job, subject, detail)
             self.jobs.unit_finished(number, seq, outcome, detail)
 
     def _ended(self, number: int, job: dict[str, Any]) -> None:
@@ -711,6 +719,7 @@ class Scheduler:
                                 extra={"job": number, "names": self.about(job, subject)[2]},
                             )
                             outcome, detail = "failed", f"Its result couldn't be kept: {error}"
+                    self._kept(job, subject, detail)
                     self.jobs.unit_finished(number, seq, outcome, detail)
                 finally:
                     taken.discard(seq)

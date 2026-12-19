@@ -209,7 +209,9 @@
       failed(result, folder ? `${label ?? albumName(folder)} wasn’t put back` : 'Nothing was put back');
       return;
     }
-    const what = folder ? `${label ?? albumName(folder)} goes back to its tags, cover and names` : `${plural(undo.jobs[j.id]?.albums ?? count(j.id, 'applied'))} go back to their tags, covers and names`;
+    const n = undo.jobs[j.id]?.albums ?? count(j.id, 'applied');
+    // One album goes back to its tags; several go back to theirs (rc.15 walk).
+    const what = folder ? `${label ?? albumName(folder)} goes back to its tags, cover and names` : n === 1 ? `${plural(n)} goes back to its tags, cover and names` : `${plural(n)} go back to their tags, covers and names`;
     say(`Undo queued · ${what} from before ${at}`);
   }
 

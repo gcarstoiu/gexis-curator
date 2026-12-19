@@ -271,6 +271,13 @@ def _check(plan: list[dict[str, Any]], copy: bool, edited: bool = False) -> None
             media = MediaFile(str(p["source"]))
             # The artist tags may hold several values, which mediafile reads one of.
             now = several.read(p["source"]) if _several(p["tags"]) else {}
+            # The credits mediafile has no field for, read as they are written (0067): read
+            # through mediafile they were none, so a file holding any was refused (rc.15).
+            credited = (
+                credits.read(p["source"])
+                if any(t["field"] in credits.FIELDS for t in p["tags"])
+                else {}
+            )
             for tag in p["tags"]:
                 # A mood in TXXX:MOOD (ID3v2.3) is one mediafile doesn't read.
                 if tag["field"] in several.ALL and (
@@ -280,6 +287,8 @@ def _check(plan: list[dict[str, Any]], copy: bool, edited: bool = False) -> None
                         now = several.read(p["source"])
                     values = now.get(tag["field"]) or []
                     current: Any = values[0] if len(values) == 1 else (values or None)
+                elif tag["field"] in credits.FIELDS:
+                    current = credited.get(tag["field"])
                 else:
                     current = getattr(media, tag["field"], None)
                 if not _same(current, tag["from"]):

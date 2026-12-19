@@ -49,7 +49,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 
 ## Claude
 
-- [ ] Jobs' put-back message says "1 album go back to their tags" for a group of one album: the verb and pronoun should follow the count (seen in the rc.15 walk).
+- [x] Jobs' put-back message says "1 album go back to their tags" for a group of one album: fixed with the credits check (#110).
 - [x] Change the cover… in the preview's album (George's rc.13 findings): built.
 - [x] A check by itself after changes are applied, and Look up's old tags said plainly (George's rc.13 findings, 0065): built.
 - [x] Tags a player reads start unticked among the old tags, saying which player shows them (0065, Finding 014); the five Lyrion shows over the curator's start ticked (George, 19 December 2026).

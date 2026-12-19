@@ -140,3 +140,28 @@ def test_an_id3v23_file_keeps_its_disc_subtitle(tmp_path: Path) -> None:
     assert credits.v23_disctitle(path) == "Made-up disc"
     raw: Any = id3.ID3(str(path), translate=False)  # type: ignore[no-untyped-call]
     assert raw.version[:2] == (2, 3)
+
+
+@pytest.mark.parametrize("source", ["silence.flac", "silence.mp3", "silence.m4a"])
+def test_a_file_with_credits_can_be_written_again(tmp_path: Path, source: str) -> None:
+    # rc.15: a file that already had a conductor or a work was refused as changed since
+    # its match each time, as the check read the credits through mediafile, which has no
+    # such fields.
+    path = tmp_path / source
+    shutil.copyfile(SILENCE / source, path)
+    had: dict[str, Any] = {"conductors": ["Made-up Conductor"], "work": "Concerto no. 1"}
+    tags: list[dict[str, Any]] = [
+        {"field": "conductors", "from": ["Made-up Conductor"], "to": ["Another Conductor"]},
+        {"field": "work", "from": "Concerto no. 1", "to": "Concerto no. 2"},
+    ]
+    if source != "silence.m4a":  # MP4 has no place for performers
+        had["performers"] = [["violin", "Made-up Soloist"]]
+        tags.append(
+            {"field": "performers", "from": had["performers"], "to": [["viola", "Made-up"]]}
+        )
+    credits.write(path, had, False)
+    plan = [{"source": path, "dest": path, "tags": tags, "drop": []}]
+    applying._check(plan, False)
+    tags[0]["from"] = ["Someone else"]
+    with pytest.raises(applying.Refused):
+        applying._check(plan, False)
