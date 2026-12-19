@@ -54,6 +54,10 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] From George's diagnostics, 18 December 2026: sound results held while lyrics or an apply touched the album are proposed by themselves once the album is free; a pick reuses its match's AcoustID answers.
 - [x] The preview says what still runs on its albums, with Wait in the Apply sheets (0066): built.
 - [ ] See the preview's note with a sound analysis running and its time left, on a setup with Essentia (rc.14 on George's server).
+- [x] More of what MusicBrainz gives, steps 1 and 2 (0067, Finding 015): built.
+- [ ] Show the new credits (conductor, performers, producer, engineer, mixer, work, movement) in Edit and the album's tags; draw it first.
+- [ ] A refresh from MusicBrainz for albums matched before 0067, without matching them again (George to decide).
+- [ ] The movement total: MusicBrainz's release answer doesn't carry it; would need the parent work's own lookup.
 - [ ] With the scale library (Phase 8's fixture): measure how often the screens read the albums and proposals lists while a match runs. George's diagnostics showed about 1,600 album-list and 1,500 proposal-list reads in an afternoon on 15 albums.
 - [ ] Find a cover…: try it against the real services with George's keys on rc.13 (the Cover Art Archive's thumbnails' sizes, fanart.tv's and TheAudioDB's album covers by release group); only stand-ins have answered so far.
 - [x] Each refusal the service gives says what happened, why and what to do (`message`), and every screen shows its failures in the error toast (decision 0061, third part): 18 December 2026.

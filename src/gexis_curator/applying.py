@@ -304,6 +304,9 @@ def _edit(
 ) -> Callable[[Path], None]:
     def edit(copy: Path) -> None:
         media = MediaFile(str(copy), id3v23=v23)
+        # mediafile's saving as ID3v2.3 drops TSST, the disc subtitle Lyrion reads there
+        # (Finding 015): kept, or replaced by the one asked for.
+        subtitle = credits.v23_disctitle(copy) if v23 else None
         if drop:
             remove_old(media, drop)
         lists = {}
@@ -334,6 +337,10 @@ def _edit(
         media.save()
         if lists:
             several.write(copy, lists, v23)
+        if v23:
+            asked = next((t["to"] for t in tags if t["field"] == "disctitle"), subtitle)
+            if asked:
+                credited["disctitle"] = asked
         if credited:
             credits.write(copy, credited, v23)
 

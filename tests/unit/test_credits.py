@@ -6,11 +6,12 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import mutagen
 import mutagen.id3 as id3
 import pytest
 from mediafile import MediaFile
 
-from gexis_curator import credits
+from gexis_curator import applying, credits
 from gexis_curator.beets_plugins.curator_credits import credits as from_recording
 from gexis_curator.tags import old_tags
 
@@ -113,3 +114,29 @@ def test_a_recording_s_credits_as_musicbrainz_gives_them() -> None:
         "movementname": "I. Allegro",
     }
     assert from_recording({}) == {}
+
+
+def test_an_orchestra_is_written_as_band_too(tmp_path: Path) -> None:
+    """Finding 015: Lyrion showed an orchestra only as BAND (TXXX:BAND)."""
+    for source, key in (("silence.flac", "BAND"), ("silence.mp3", "TXXX:BAND")):
+        path = tmp_path / source
+        shutil.copyfile(SILENCE / source, path)
+        credits.write(path, {"performers": GIVEN["performers"]}, False)
+        raw: Any = mutagen.File(str(path))
+        found = raw.tags.getall(key)[0].text if key.startswith("TXXX") else raw.tags[key]
+        assert list(found) == ["Made-up Orchestra"]
+
+
+def test_an_id3v23_file_keeps_its_disc_subtitle(tmp_path: Path) -> None:
+    """Finding 015: Lyrion reads TSST in ID3v2.3, as Picard writes it there; mediafile's
+    saving as v2.3 drops it, so applying writes it again, and keeps it through later
+    changes."""
+    path = tmp_path / "a.mp3"
+    shutil.copyfile(SILENCE / "silence.mp3", path)
+    applying._edit([{"field": "disctitle", "from": None, "to": "Made-up disc"}], None, True)(path)
+    assert credits.v23_disctitle(path) == "Made-up disc"
+    assert MediaFile(str(path)).disctitle == "Made-up disc"
+    applying._edit([{"field": "title", "from": None, "to": "Another"}], None, True)(path)
+    assert credits.v23_disctitle(path) == "Made-up disc"
+    raw: Any = id3.ID3(str(path), translate=False)  # type: ignore[no-untyped-call]
+    assert raw.version[:2] == (2, 3)

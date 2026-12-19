@@ -5,7 +5,10 @@ from and written to each tag format under Picard's names (its tag-mapping append
 Vorbis CONDUCTOR, PERFORMER "Name (instrument)", PRODUCER, ENGINEER, MIXER, WORK,
 MOVEMENTNAME and MOVEMENT; ID3 TPE3, TMCL and TIPL (IPLS in ID3v2.3), TXXX:WORK, MVNM and
 MVIN; MP4's freeform credits, ©wrk, ©mvn and ©mvi; APEv2's and ASF's names. A format with
-no place for one (MP4 and ASF performers, ASF movements) goes without it."""
+no place for one (MP4 and ASF performers, ASF movements) goes without it. An orchestra is
+also written as BAND (TXXX:BAND), the only form Lyrion showed it in (Finding 015); and an
+ID3v2.3 file keeps its disc subtitle in TSST, which Lyrion reads there as Picard writes it,
+though converting to v2.3 drops it."""
 
 from __future__ import annotations
 
@@ -74,7 +77,10 @@ KEYS = {k.lower() for keys in _KEYS.values() for k in keys.values()} | {
     "txxx:work",
     "mvnm",
     "mvin",
+    "band",
+    "txxx:band",
 }
+_BAND = {"vorbis": "BAND", "id3": "TXXX:BAND"}
 _PLAYED = re.compile(r"^(?P<name>.*?)\s*\((?P<role>[^()]*)\)$")
 
 
@@ -173,16 +179,21 @@ def _read_id3(tags: Any) -> dict[str, Any]:
 
 def write(path: Path, values: dict[str, Any], v23: bool) -> None:
     """Write these credits; a field given None is taken off. The rest of the file's tags
-    stay as they are, the other people of ID3's TIPL (arrangers) among them."""
+    stay as they are, the other people of ID3's TIPL (arrangers) among them. "disctitle",
+    for an ID3v2.3 file only, is its disc subtitle, kept in TSST."""
     opened, kind = _opened(path)
     if opened.tags is None:
         opened.add_tags()
     tags: Any = opened.tags
+    _band(tags, kind, values)
     if kind == "id3":
         _write_id3(tags, values)
         if v23:
             # As mediafile does: back to v2.3's frames; TMCL and TIPL become IPLS.
             tags.update_to_v23()
+            if values.get("disctitle"):
+                tags.delall("TSST")
+                tags.add(id3.TSST(encoding=1, text=[str(values["disctitle"])]))  # type: ignore[no-untyped-call]
         opened.save(v2_version=3 if v23 else 4, v23_sep="/")
         return
     keys = _KEYS[kind]
@@ -207,6 +218,30 @@ def write(path: Path, values: dict[str, Any], v23: bool) -> None:
         else:
             tags[key] = texts
     opened.save()
+
+
+def _band(tags: Any, kind: str, values: dict[str, Any]) -> None:
+    """The orchestras among the performers, as BAND too (Finding 015)."""
+    key = _BAND.get(kind)
+    if key is None or "performers" not in values:
+        return
+    bands = [n for r, n in values["performers"] or [] if r == "orchestra"]
+    if not bands:
+        return
+    if kind == "id3":
+        tags.delall(key)
+        tags.add(id3.TXXX(encoding=3, desc="BAND", text=bands))  # type: ignore[no-untyped-call]
+    else:
+        tags[key] = bands
+
+
+def v23_disctitle(path: Path) -> str | None:
+    """An ID3v2.3 file's disc subtitle in TSST, which mediafile's saving drops."""
+    opened, kind = _opened(path)
+    if kind != "id3" or opened.tags is None:
+        return None
+    frames = opened.tags.getall("TSST")
+    return str(frames[0].text[0]) if frames and frames[0].text else None
 
 
 def _write_id3(tags: Any, values: dict[str, Any]) -> None:

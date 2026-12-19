@@ -308,3 +308,23 @@ async def test_a_pick_is_given_what_acoustid_told_its_match(client: Client) -> N
         found["id"], "review", {**found["detail"], "heard": heard, "seen": "other"}
     )
     assert "heard" not in prepare(job, "Hard")
+
+
+async def test_a_pick_that_couldn_t_ask_says_why_in_plain_words(client: Client) -> None:
+    """A pick MusicBrainz didn't answer isn't a release not found: Review says which
+    (decision 0061)."""
+    service = client.app[MATCH_KEY]
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    record = pick_hooks(service).record
+    assert record is not None
+    failed = (
+        "Failed: ConnectionError: HTTPSConnectionPool(host='musicbrainz.org', port=443): Max"
+        " retries exceeded with url: /ws/2/release/x (Caused by ProtocolError('Connection"
+        " aborted.', RemoteDisconnected('Remote end closed connection without response')))"
+    )
+    assert (
+        record({"params": {"library": 1}, "id": 0}, "Hard", "failed", failed)["state"] == "review"
+    )
+    found = service.proposals.find(1, "Hard")
+    assert found is not None and found["detail"]["pick_error"] == "MusicBrainz couldn’t be reached."

@@ -575,5 +575,7 @@ def test_an_id3v23_file_isnt_offered_what_it_cant_hold(tmp_path: Path) -> None:
     [change] = matching.changes(_rich(tmp_path), "%album%/%title%", "", v23=True)
     fields = {t["field"] for t in change["tags"]}
     assert "original_year" in fields and "composers" in fields
-    assert not fields & {"original_month", "original_day", "disctitle"}
+    assert not fields & {"original_month", "original_day"}
+    # Its disc subtitle goes in TSST, which Lyrion reads there (Finding 015).
+    assert "disctitle" in fields
     assert change["dates"]["original"] == [None, "2000"]

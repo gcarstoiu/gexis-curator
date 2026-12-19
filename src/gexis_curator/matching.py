@@ -97,9 +97,9 @@ _DATES = {
     "date": ("year", "month", "day"),
     "original": ("original_year", "original_month", "original_day"),
 }
-# What an ID3v2.3 tag can't hold: the first release's month and day (TORY is a year) and a
-# disc's subtitle (TSST is ID3v2.4's); proposed, they would never be written.
-_V23_LACKS = ("original_month", "original_day", "disctitle")
+# What an ID3v2.3 tag can't hold: the first release's month and day (TORY is a year);
+# proposed, they would never be written. Its disc subtitle is kept in TSST (credits.py).
+_V23_LACKS = ("original_month", "original_day")
 _ID3 = (".mp3", ".aif", ".aiff", ".wav", ".dsf")
 # Credits a format has no place for (credits.py): MP4 and ASF performers, ASF movements.
 _FORMAT_LACKS = {

@@ -99,7 +99,9 @@
       : elsewhere
         ? ` Fingerprints name MusicBrainz recordings, so they can’t confirm a release from ${a.top.source}.`
         : ` Fingerprints agree on ${a.top.acoustid.agree} of ${a.top.acoustid.files} files.`;
-    const pickError = detail?.proposal?.detail?.pick_error ? ' The release you chose last time wasn’t found.' : '';
+    const pickWhy = detail?.proposal?.detail?.pick_error;
+    // Not found, or not looked up at all because a service failed: said apart.
+    const pickError = !pickWhy ? '' : pickWhy === 'not found' ? ' The release you chose last time wasn’t found.' : ` The release you chose last time couldn’t be looked up: ${pickWhy} Pick it again.`;
     // Within a threshold raised since it was matched, and nothing against it: matched
     // again, it would be chosen without asking.
     const since =
