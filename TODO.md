@@ -49,6 +49,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 
 ## Claude
 
+- [ ] Run the test sample with AcoustID on to measure the ranking with fingerprints (0069) against Finding 004: needs an AcoustID key on R2D2, which only the image's build has now.
 - [x] Jobs' put-back message says "1 album go back to their tags" for a group of one album: fixed with the credits check (#110).
 - [x] Change the cover… in the preview's album (George's rc.13 findings): built.
 - [x] A check by itself after changes are applied, and Look up's old tags said plainly (George's rc.13 findings, 0065): built.

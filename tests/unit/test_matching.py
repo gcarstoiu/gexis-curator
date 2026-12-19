@@ -579,3 +579,86 @@ def test_an_id3v23_file_isnt_offered_what_it_cant_hold(tmp_path: Path) -> None:
     # Its disc subtitle goes in TSST, which Lyrion reads there (Finding 015).
     assert "disctitle" in fields
     assert change["dates"]["original"] == [None, "2000"]
+
+
+def _release(rid: str, title: str, year: int, country: str, media: str, prefix: str) -> Any:
+    from beets.autotag.hooks import AlbumInfo, TrackInfo
+
+    lengths = [200.0 + 7 * i for i in range(17)]
+    if prefix == "a":  # other versions, other lengths
+        lengths = [n + 35 for n in lengths]
+    tracks = [
+        TrackInfo(
+            title=f"Song {i + 1}",
+            track_id=f"{prefix}{i:07d}-0000-4000-8000-000000000000",
+            length=lengths[i],
+            index=i + 1,
+            medium=1,
+            medium_index=i + 1,
+        )
+        for i in range(17)
+    ]
+    return AlbumInfo(
+        tracks=tracks,
+        album=title,
+        album_id=rid,
+        artist="Made-up Artist",
+        artist_id="ar",
+        year=year,
+        country=country,
+        media=media,
+        original_year=2004,
+        data_source="MusicBrainz",
+    )
+
+
+def test_fingerprints_weigh_in_place_of_the_files_old_recording_ids() -> None:
+    # George, rc.15 (0069): 9 files tagged with release A's IDs, whose sound AcoustID hears
+    # as release B's recordings. Weighed by their tags, A came first.
+    import sys
+
+    from beets import config
+    from beets.library import Item
+    from beets.util import get_most_common_tags
+
+    config.read(user=False, defaults=True)
+    matching._weigh_fingerprints()
+    matching._weigh_fingerprints()  # once only, however often it is set up
+    weighed = sys.modules["beets.autotag.distance"]
+    a = _release("rel-a", "Album (original album)", 2017, "XW", "Digital Media", "a")
+    b = _release("rel-b", "Album", 2004, "XE", "CD", "b")
+    items = [
+        Item(
+            path=f"/made-up/{i + 1:02d}.flac".encode(),
+            title=f"Song {i + 1}",
+            artist="Made-up Artist",
+            album="Album",
+            albumartist="Made-up Artist",
+            track=i + 1,
+            disc=1,
+            length=200.0 + 7 * i,
+            year=2017,
+            country="XW",
+            mb_albumid="rel-a",
+            mb_trackid=a.tracks[i].track_id,
+            data_source="MusicBrainz",
+        )
+        for i in range(9)
+    ]
+    heard = {f"{i + 1:02d}.flac": [b.tracks[i].track_id] for i in range(9)}
+
+    def scored(info: Any) -> float:
+        pairs = [(item, info.tracks[item.track - 1]) for item in items]
+        return float(weighed.distance(get_most_common_tags(items), info, pairs, 0))
+
+    assert scored(a) < scored(b)  # no fingerprints heard: as beets weighs them
+    with matching._hearing(heard):
+        assert scored(b) < scored(a)
+    assert items[0].mb_trackid == a.tracks[0].track_id  # the files' own IDs kept
+    # A source other than MusicBrainz: its tracks aren't judged by fingerprints.
+    other = _release("12345", "Album", 2004, "XE", "CD", "b")
+    for track in other.tracks:
+        track.track_id = "67890"
+    with matching._hearing(heard):
+        mixed = scored(other)
+    assert mixed == scored(other)
