@@ -26,7 +26,7 @@ from .checks import LOSSLESS, band, shown
 from .library import AUDIO
 from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, MatchService
-from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_file
+from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_by, read_file, shown_over
 
 # A search lists at most this many albums found by a track title or file name.
 FOUND = 500
@@ -467,8 +467,9 @@ OLD_ALBUMS = 5000
 
 def old_in(root: Path, albums: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The tags other programs left in these albums' files (decision 0056): each name, how
-    many files and albums have it, and a value from one of them. From the index where its
-    files were read since old tags were looked for, else from the files."""
+    many files and albums have it, a value from one of them, and what players were seen
+    doing with it (Finding 014). From the index where its files were read since old tags
+    were looked for, else from the files."""
     files: dict[str, int] = {}
     folders: dict[str, set[str]] = {}
     example: dict[str, str] = {}
@@ -499,7 +500,14 @@ def old_in(root: Path, albums: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     example[name] = value
                 break
     return [
-        {"name": n, "files": files[n], "albums": len(folders[n]), "example": example.get(n, "")}
+        {
+            "name": n,
+            "files": files[n],
+            "albums": len(folders[n]),
+            "example": example.get(n, ""),
+            "read_by": read_by(n),
+            "over": shown_over(n),
+        }
         for n in sorted(files, key=lambda n: (-files[n], n.casefold()))
     ]
 
