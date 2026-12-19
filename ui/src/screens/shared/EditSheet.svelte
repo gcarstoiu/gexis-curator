@@ -242,7 +242,14 @@
       return;
     }
     fault = '';
-    const response = await fetch('/api/uploads', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type }, body: file });
+    let response;
+    try {
+      response = await fetch('/api/uploads', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type }, body: file });
+    } catch {
+      // The service couldn't be reached: said as every call says it.
+      fault = sentence({ status: 0, data: {} }, '');
+      return;
+    }
     if (!isOk(response.status)) {
       const data = await response.json().catch(() => ({}));
       fault = sentence({ status: response.status, data }, response.status === 413 ? 'That image is larger than 32 MB.' : 'That image can’t be used. Choose a JPEG or PNG.');
@@ -406,7 +413,7 @@
               <input class="ed-bpm {isChanged(name, 'bpm') ? 'k-changed' : ''}" bind:value={tracks[name].bpm} inputmode="numeric" placeholder="BPM" aria-label="BPM of {name}" />
               <button type="button" class="ed-chipbtn {isChanged(name, 'initial_key') ? 'k-changed' : ''} {keyFor === name ? 'is-on' : ''}" aria-expanded={keyFor === name ? 'true' : 'false'} aria-label="Key of {name}" onclick={() => (keyFor = keyFor === name ? null : name)}>{tracks[name].initial_key || 'Key'}</button>
               <div class="ed-moods {isChanged(name, 'mood') ? 'k-changed' : ''}" role="group" aria-label="Moods of {name}">
-                {#each moodsOf(name) as m (m)}
+                {#each moodsOf(name) as m, mi (mi)}
                   <span class="ed-mood">{m}<button type="button" aria-label="Remove {m}" onclick={() => setMoods(name, moodsOf(name).filter((x) => x !== m))}>×</button></span>
                 {/each}
                 <input class="ed-moodin" list="ed-moods-list" bind:value={moodDraft[name]} placeholder={moodsOf(name).length ? '+ mood' : 'Moods'} aria-label="Add a mood to {name}" onkeydown={(event) => event.key === 'Enter' && (event.preventDefault(), addMood(name))} onchange={() => addMood(name)} />

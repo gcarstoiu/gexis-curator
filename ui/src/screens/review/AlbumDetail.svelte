@@ -34,7 +34,7 @@
     <div class="cq-stack">
       <SectionLabel count={v.candCount}>Candidates</SectionLabel>
       <div class="cq-cands">
-        {#each v.cards as c (c.title + c.meta)}
+        {#each v.cards as c, i (i)}
           <button type="button" class="cq-cand {c.cls}" onclick={c.pick}>
             {#if c.best}<span class="cq-badge">Best fit</span>{/if}
             <span class="cq-cand__title">{c.title}</span>

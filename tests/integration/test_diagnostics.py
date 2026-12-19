@@ -4,6 +4,7 @@
 import asyncio
 import io
 import json
+import time
 import zipfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -16,7 +17,7 @@ from answers_for_tests import answer as answered
 from audio_for_tests import make
 
 from gexis_curator.access import Scrypt
-from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.app import JOBS_KEY, LIMITER_KEY, create_app
 from gexis_curator.config import Config
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.keys import KEYS_KEY
@@ -262,3 +263,69 @@ async def test_an_unexpected_stop_is_noticed_at_the_next_start(
         e["level"] == "warning" and e["message"].startswith("The service stopped unexpectedly")
         for e in entries
     )
+
+
+async def test_the_page_reports_its_own_errors(client: Client) -> None:
+    # rc.14: a screen failed to draw and nothing reached the log. The page sends its error;
+    # the log keeps the message and the built page's frames, nothing of their address.
+    firefox = (
+        "each_key_duplicate@http://192.0.2.7:8484/assets/index-DfNISApY.js:1:2345\n"
+        "update_effect@http://192.0.2.7:8484/assets/index-DfNISApY.js:1:9876\n"
+        "notours@moz-extension://abc/content.js:3:4"
+    )
+    sent = await client.post(
+        "/api/diagnostics/page-error",
+        json={
+            "message": "Error: https://svelte.dev/e/each_key_duplicate",
+            "stack": firefox,
+            "page": "review",
+        },
+    )
+    assert sent.status == 200
+    answer = await sent.json()
+    assert answer["ref"].startswith("E-") and answer["ref"] in answer["message"]
+    chrome = (
+        f"TypeError: cannot read '{TITLE}'\n"
+        "    at shown (http://nas.example:8484/assets/index-X1.js:1:200)\n"
+        "    at http://nas.example:8484/assets/index-X1.js:1:300"
+    )
+    other = await client.post(
+        "/api/diagnostics/page-error",
+        json={"message": f"cannot read '{TITLE}'", "stack": chrome, "page": "<b>"},
+    )
+    assert other.status == 200
+    entries = (await (await client.get("/api/diagnostics/log")).json())["entries"]
+    first = next(e for e in entries if e.get("ref") == answer["ref"])
+    assert first["level"] == "error" and first["area"] == "Page"
+    assert first["message"] == "The page failed on review: Error: Svelte's each_key_duplicate"
+    assert first["detail"].splitlines() == [
+        "each_key_duplicate index-DfNISApY.js:1:2345",
+        "update_effect index-DfNISApY.js:1:9876",
+    ]
+    other_ref = (await other.json())["ref"]
+    second = next(e for e in entries if e.get("ref") == other_ref)
+    assert second["message"] == "The page failed on ?: cannot read '<text>'"
+    assert second["detail"].splitlines() == ["shown index-X1.js:1:200", "? index-X1.js:1:300"]
+    assert leaks(json.dumps(entries)) == [] and "192.0.2.7" not in json.dumps(entries)
+
+    # A page failing again and again fills no log: ten a minute.
+    for _ in range(8):
+        again = {"message": "again", "page": "home"}
+        assert (await client.post("/api/diagnostics/page-error", json=again)).status == 200
+    once_more = {"message": "x", "page": "home"}
+    refused = await client.post("/api/diagnostics/page-error", json=once_more)
+    assert refused.status == 429
+
+
+async def test_a_service_named_by_its_address_is_blanked_in_the_zip(client: Client) -> None:
+    # A MusicBrainz mirror on the home network is a lane named by its IP address: the
+    # screen shows it, the zip shows <ip> as the log does.
+    lane = client.app[LIMITER_KEY].lane("192.0.2.7")
+    lane.last_at = time.time()
+    lane.last_status = 200
+    shown = await (await client.get("/api/diagnostics/status")).json()
+    assert any(s["name"] == "192.0.2.7" for s in shown["services"])
+    made = zipfile.ZipFile(io.BytesIO(await (await client.get("/api/diagnostics/zip")).read()))
+    in_zip = made.read("status.json").decode("utf-8")
+    assert "192.0.2.7" not in in_zip
+    assert any(s["name"] == "<ip>" for s in json.loads(in_zip)["services"])

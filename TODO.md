@@ -44,6 +44,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Choose how big the test sample is: 89 albums, MusicBrainz's licence accepted where the source states none ([0016](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0016-sample-licence-from-musicbrainz)).
 - [x] Decide which countries' albums stay out of the test sample: Russia, China, Iran, North Korea ([0017](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0017-sample-excludes-four-countries)).
 - [x] Approve the test sample of 76 albums ([tests/sample](https://github.com/gcarstoiu/gexis-curator/blob/main/tests/sample/README.md)): pull request #5, merged on 14 December 2026 (`ph-evidence`).
+- [ ] Say when release candidate 15 is tagged, with the Review fix (#108, [0068](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0068-rc14-findings-review-and-page-errors)), and review Claude's calls there.
 
 ## Claude
 

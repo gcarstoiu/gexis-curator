@@ -197,3 +197,21 @@ def test_the_models_take_the_old_folders_place_only_when_complete(tmp_path: Path
     (folder / "old").write_text("old")
     assert analysis.models_in_place(folder)
     assert analysis.models_ready(folder) and not part.exists() and not (folder / "old").exists()
+
+
+def test_a_style_under_two_genres_is_shown_once() -> None:
+    # The Sound tab keys its styles by name: Industrial twice broke the page (rc.14).
+    found: dict[str, Any] = {
+        "state": "proposed",
+        "analysed": "2026-12-19T07:00:00+00:00",
+        "sound": {
+            "styles": [
+                ["Rock---Indie Rock", 0.4],
+                ["Electronic---Industrial", 0.35],
+                ["Rock---Industrial", 0.33],
+            ]
+        },
+    }
+    shown = sound._shown(found, "sure")
+    assert [s["name"] for s in shown["styles"]] == ["Indie Rock", "Industrial"]
+    assert all(s["sure"] for s in shown["styles"])

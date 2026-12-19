@@ -464,14 +464,15 @@ def _shown(found: dict[str, Any], level: str) -> dict[str, Any]:
             }
         )
     written = set(analysis.styles_sure(sound.get("styles") or [], level))
-    styles = [
-        {
-            "name": analysis.style_name(str(label)),
-            "sure": analysis.style_name(str(label)) in written,
-        }
-        for label, value in (sound.get("styles") or [])[: analysis.STYLES]
-        if float(value) >= analysis.LEVELS["any"]["style"]
-    ]
+    # A style under two genres (Disco is Electronic's and Funk / Soul's) is named once, as
+    # it is written.
+    styles: list[dict[str, Any]] = []
+    for label, value in (sound.get("styles") or [])[: analysis.STYLES]:
+        name = analysis.style_name(str(label))
+        if float(value) < analysis.LEVELS["any"]["style"]:
+            continue
+        if name.lower() not in {s["name"].lower() for s in styles}:
+            styles.append({"name": name, "sure": name in written})
     return {
         "state": found["state"],
         "analysed": found["analysed"],
