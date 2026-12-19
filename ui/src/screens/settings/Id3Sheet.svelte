@@ -1,14 +1,15 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The ID3 version a library writes MP3s in, as drawn on the design canvas
      (Settings.dc.html, version 55). Drawn and built as Claude's call under decision 0029,
-     for George's review at the end of Phase 7. -->
+     for George's review at the end of Phase 7. A library profile's since decision 0070. -->
 <script>
   import { onMount } from 'svelte';
   import { say } from '../../lib/toast.svelte.js';
   import { setId3 } from '../../lib/players.svelte.js';
 
-  /** @type {{ library: import('../../lib/library.svelte.js').Library, close: () => void }} */
-  let { library, close } = $props();
+  /** @type {{ profile: import('../../lib/profiles.svelte.js').Profile, close: () => void }} */
+  let { profile, close } = $props();
+  const now = $derived(profile.id3 ?? '2.4');
   let busy = $state(false);
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
@@ -22,12 +23,12 @@
   /** @param {string} id @param {string} title */
   async function pick(id, title) {
     if (busy) return;
-    if (id === library.id3) {
+    if (id === now) {
       close();
       return;
     }
     busy = true;
-    const reshaped = await setId3(library, id);
+    const reshaped = await setId3(profile, id);
     busy = false;
     close();
     if (reshaped !== null) say('MP3s written as ' + title + (reshaped ? ` · ${reshaped === 1 ? '1 album' : reshaped + ' albums'} in the preview updated` : ''));
@@ -45,7 +46,7 @@
     </div>
     <div class="cq-stack" role="radiogroup" aria-label="ID3 version" style="gap: 10px;">
       {#each OPTIONS as [id, title, note] (id)}
-        {@const on = id === library.id3}
+        {@const on = id === now}
         <button type="button" role="radio" aria-checked={on ? 'true' : 'false'} class="cq-choice {on ? 'is-on' : ''}" disabled={busy} onclick={() => pick(id, title)}
           ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 4px;"><strong>{title}</strong><span class="cq-hint">{note}</span></span></button
         >

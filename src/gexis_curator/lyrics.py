@@ -26,14 +26,14 @@ from aiohttp import web
 from mediafile import MediaFile
 
 from . import lrc
-from .body import NO_ALBUM, NO_LIBRARY, read_json, refuse, why_held
+from .body import NO_ALBUM, NO_LIBRARY, NO_PROFILE, read_json, refuse, why_held
 from .editing import _audio, edit_album
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
 from .lrc import LINE
 from .outside import USER_AGENT
 from .proposals import IN_PREVIEW, TEMPLATE, MatchService
-from .settings import Settings
+from .settings import Settings, asked
 from .slots import SlotClient
 
 API = "https://lrclib.net/api/"
@@ -255,8 +255,9 @@ class LyricsService:
     settings: Settings
     api: str = API
 
-    def on(self) -> bool:
-        return bool(self.settings.get(SETTING, False))
+    def on(self, library: int) -> bool:
+        """Whether a library's profile has lyrics on (decision 0070)."""
+        return bool(self.settings.of_library(library).get(SETTING, False))
 
     def wanted(self, library: int) -> list[str]:
         """Albums not looked up yet, or looked up with what was found still to propose."""
@@ -362,14 +363,20 @@ LYRICS_KEY = web.AppKey("lyrics", LyricsService)
 
 
 async def show_lyrics(request: web.Request) -> web.Response:
-    return web.json_response({"on": request.app[LYRICS_KEY].on()})
+    """Whether lyrics are on: a profile's with ?profile= (decision 0070)."""
+    store = asked(request.app[LYRICS_KEY].settings, request.query)
+    if store is None:
+        return refuse("not found", NO_PROFILE, 404)
+    return web.json_response({"on": bool(store.get(SETTING, False))})
 
 
 async def change_lyrics(request: web.Request) -> web.Response:
-    service = request.app[LYRICS_KEY]
     body = await read_json(request, {"on": bool})
-    service.settings.put(SETTING, body["on"])
-    return web.json_response({"on": service.on()})
+    store = asked(request.app[LYRICS_KEY].settings, request.query)
+    if store is None:
+        return refuse("not found", NO_PROFILE, 404)
+    store.put(SETTING, body["on"])
+    return web.json_response({"on": bool(store.get(SETTING, False))})
 
 
 async def library_lyrics(request: web.Request) -> web.Response:
@@ -378,12 +385,13 @@ async def library_lyrics(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    folders = service.wanted(library["id"]) if service.on() else []
+    on = service.on(library["id"])
+    folders = service.wanted(library["id"]) if on else []
     named = service.libraries.named(library["id"])
     tracks = sum(int((named.get(f) or {}).get("files") or 0) for f in folders)
     return web.json_response(
         {
-            "on": service.on(),
+            "on": on,
             "albums": len(folders),
             "tracks": tracks,
             "job": service.running(library["id"]),
@@ -397,10 +405,11 @@ async def find_lyrics(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    if not service.on():
+    if not service.on(library["id"]):
         return refuse(
             "off",
-            "lyrics from LRCLIB are turned off. Turn them on in Settings → Services and keys.",
+            "lyrics from LRCLIB are turned off for this library. Turn them on in its profile, "
+            "in Settings → Profiles.",
             409,
         )
     running = service.running(library["id"])

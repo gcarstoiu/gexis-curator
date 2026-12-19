@@ -268,6 +268,44 @@ SCHEMA: list[list[str]] = [
         "ALTER TABLE libraries ADD COLUMN watched_for INTEGER",
         "ALTER TABLE libraries ADD COLUMN every INTEGER",
     ],
+    # 23: library profiles (decision 0070). How a library's files are written, and what is
+    # looked up for them, move to a profile several libraries can share. Each library gets
+    # one of its own, named after it and holding its settings and those that were the same
+    # for every library, which then leave the curator's settings; a watched folder has none
+    # and follows its library's. The library's own columns stay, unread while it has one.
+    [
+        """CREATE TABLE library_profiles (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            mode TEXT NOT NULL,
+            players TEXT NOT NULL,
+            favour TEXT,
+            template TEXT,
+            id3 TEXT,
+            settings TEXT NOT NULL DEFAULT '{}',
+            created TEXT NOT NULL
+        )""",
+        "ALTER TABLE libraries ADD COLUMN profile_id INTEGER REFERENCES library_profiles (id)",
+        """INSERT INTO library_profiles (id, name, mode, players, favour, template, id3, settings,
+            created)
+        SELECT l.id,
+            l.name || CASE WHEN EXISTS (SELECT 1 FROM libraries o WHERE o.name = l.name
+                AND o.id < l.id AND o.watched_for IS NULL) THEN ' (' || l.id || ')' ELSE '' END,
+            l.mode, l.players, l.favour, l.template, l.id3,
+            (SELECT json_group_object(key, json(value)) FROM settings WHERE key IN
+                ('match.threshold', 'match.sure', 'sources.order', 'lyrics.on',
+                 'artists.release_types')),
+            l.created
+        FROM libraries l WHERE l.watched_for IS NULL""",
+        """UPDATE library_profiles SET settings = json_set(settings, '$."sound.sure"',
+            (SELECT json_extract(value, '$.sure') FROM settings WHERE key = 'sound'))
+        WHERE (SELECT json_extract(value, '$.sure') FROM settings WHERE key = 'sound')
+            IS NOT NULL""",
+        "UPDATE libraries SET profile_id = id WHERE watched_for IS NULL",
+        """DELETE FROM settings WHERE key IN ('match.threshold', 'match.sure', 'sources.order',
+            'lyrics.on', 'artists.release_types')""",
+        "UPDATE settings SET value = json_remove(value, '$.sure') WHERE key = 'sound'",
+    ],
 ]
 
 

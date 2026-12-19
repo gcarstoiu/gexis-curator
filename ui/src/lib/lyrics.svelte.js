@@ -14,21 +14,15 @@ export const lyrics = $state({
 
 export async function loadLyrics() {
   const library = current();
-  const [setting, plan] = await Promise.all([api('/api/lyrics'), library ? api(`/api/libraries/${library.id}/lyrics`) : Promise.resolve(null)]);
-  if (isOk(setting.status)) lyrics.on = setting.data.on;
+  // On or off is the library's profile's (decision 0070), which its plan says.
+  const plan = library ? await api(`/api/libraries/${library.id}/lyrics`) : null;
   if (plan && isOk(plan.status)) {
+    lyrics.on = plan.data.on;
     lyrics.albums = plan.data.albums;
     lyrics.tracks = plan.data.tracks;
     lyrics.job = plan.data.job;
   }
   lyrics.loaded = true;
-}
-
-/** @param {boolean} on */
-export async function turnLyrics(on) {
-  const result = await api('/api/lyrics', { on });
-  await loadLyrics();
-  return result;
 }
 
 export async function findLyrics() {

@@ -153,7 +153,7 @@
     const c = chain(g);
     const sofar = g.state !== 'done' ? 'So far. ' : '';
     const folder = g.watched?.folder ?? '';
-    const sure = c.apply ? (g.watched ? ` Those matched with confidence were tagged and moved into ${c.into}.` : ' Those matched with confidence were applied when it ended, as Settings → Matching says.') : c.waiting ? ' Those matched with confidence wait in the preview, as Settings → Matching says.' : '';
+    const sure = c.apply ? (g.watched ? ` Those matched with confidence were tagged and moved into ${c.into}.` : ' Those matched with confidence were applied when it ended, as the library’s profile says.') : c.waiting ? ' Those matched with confidence wait in the preview, as the library’s profile says.' : '';
     const lead = g.watched
       ? `${sofar}New albums in ${folder}, checked and matched on MusicBrainz.${sure}${c.review || c.retry || c.notApplied || c.waiting ? ` The others stay in ${folder}.` : ''}`
       : `${sofar}Albums matched on MusicBrainz.${sure} Nothing else is written until the preview is applied.`;

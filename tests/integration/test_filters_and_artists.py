@@ -168,7 +168,8 @@ async def test_the_picture_in_an_artists_folder(client: Client) -> None:
 
 
 async def test_release_types_on_artist_pages(client: Client, aiohttp_server: ServerMaker) -> None:
-    url = "/api/artists/release-types"
+    # The library's profile holds them (decision 0070).
+    url = "/api/artists/release-types?profile=1"
     chosen = {"types": ["Album", "EP"], "extras": ["Live", "Compilation"], "unofficial": False}
     assert await (await client.get(url)).json() == chosen
     for bad in (

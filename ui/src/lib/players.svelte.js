@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The players that read a library (Phase 7): the profiles on offer, changing a library's
-// players, the one it favours and its ID3 version, and how the settings say what each
-// player shows for a track with several artists.
+// The players that read a library (Phase 7): the profiles on offer, changing a library
+// profile's players, the one it favours, its ID3 version, names and what it does with the
+// files (decision 0070), and how the settings say what each player shows for a track with
+// several artists.
 import { api, isOk } from './api.js';
 import { failed, sentence } from './toast.svelte.js';
-import { lib } from './library.svelte.js';
+import { loadLibraries } from './library.svelte.js';
+import { loadProfiles } from './profiles.svelte.js';
 
 /** @typedef {import('./library.svelte.js').Library} Library */
 /** @typedef {import('./library.svelte.js').Outcome} Outcome */
@@ -21,34 +23,36 @@ export async function loadPlayers() {
   players.loaded = true;
 }
 
-/** @param {Library} library */
-function replace(library) {
-  lib.libraries = lib.libraries.map((l) => (l.id === library.id ? library : l));
+/** @typedef {import('./profiles.svelte.js').Profile} Profile */
+
+/** The profiles and libraries as they are after a profile changed. */
+async function reread() {
+  await Promise.all([loadProfiles(), loadLibraries()]);
 }
 
 /**
- * Saves a library's players and the one it favours; null favours the first ticked.
- * @param {Library} library @param {string[]} ids @param {string | null} favour @param {string} [what] what didn’t happen, said when refused
+ * Saves a profile's players and the one it favours; null favours the first ticked.
+ * @param {Profile} profile @param {string[]} ids @param {string | null} favour @param {string} [what] what didn’t happen, said when refused
  * @returns {Promise<number | null>} how many albums in the preview changed, or null if refused
  */
-export async function setPlayers(library, ids, favour, what = 'The players weren’t saved') {
-  const result = await api(`/api/libraries/${library.id}/players`, { players: ids, favour });
+export async function setPlayers(profile, ids, favour, what = 'The players weren’t saved') {
+  const result = await api(`/api/profiles/${profile.id}/players`, { players: ids, favour });
   if (!isOk(result.status)) {
     failed(result, what);
     return null;
   }
-  replace(result.data.library);
+  await reread();
   return result.data.reshaped;
 }
 
-/** @param {Library} library @param {string} id3 @returns {Promise<number | null>} */
-export async function setId3(library, id3) {
-  const result = await api(`/api/libraries/${library.id}/id3`, { id3 });
+/** @param {Profile} profile @param {string} id3 @returns {Promise<number | null>} */
+export async function setId3(profile, id3) {
+  const result = await api(`/api/profiles/${profile.id}/id3`, { id3 });
   if (!isOk(result.status)) {
     failed(result, 'The ID3 version wasn’t saved');
     return null;
   }
-  replace(result.data.library);
+  await reread();
   return result.data.reshaped;
 }
 
@@ -114,25 +118,26 @@ export function severalRow(library) {
 }
 
 /**
- * What a library does with the files, and where copies go (ph-first-release).
- * @param {Library} library @param {string} mode @param {string | null} copyTo
- * @returns {Promise<{ reshaped: number } | { error: string, said: string }>}
+ * What a profile does with the files, and where each library that uses it puts its copies,
+ * by library id (decision 0070).
+ * @param {Profile} profile @param {string} mode @param {Record<string, string>} copyTo
+ * @returns {Promise<{ reshaped: number } | { error: string, said: string, library: string | null }>}
  */
-export async function setMode(library, mode, copyTo) {
-  const result = await api(`/api/libraries/${library.id}/mode`, { mode, copy_to: copyTo });
-  if (!isOk(result.status)) return { error: result.data?.error ?? 'unreachable', said: sentence(result, '') };
-  replace(result.data.library);
+export async function setMode(profile, mode, copyTo) {
+  const result = await api(`/api/profiles/${profile.id}/mode`, { mode, copy_to: copyTo });
+  if (!isOk(result.status)) return { error: result.data?.error ?? 'unreachable', said: sentence(result, ''), library: result.data?.library ?? null };
+  await reread();
   return { reshaped: result.data.reshaped };
 }
 
 /**
- * A library's folder and file names; null for the default (ph-first-release).
- * @param {Library} library @param {string | null} template
+ * A profile's folder and file names; null for the default (ph-first-release).
+ * @param {Profile} profile @param {string | null} template
  * @returns {Promise<{ reshaped: number } | { error: string, said: string }>}
  */
-export async function setTemplate(library, template) {
-  const result = await api(`/api/libraries/${library.id}/template`, { template });
+export async function setTemplate(profile, template) {
+  const result = await api(`/api/profiles/${profile.id}/template`, { template });
   if (!isOk(result.status)) return { error: result.data?.error ?? 'unreachable', said: sentence(result, '') };
-  replace(result.data.library);
+  await reread();
   return { reshaped: result.data.reshaped };
 }

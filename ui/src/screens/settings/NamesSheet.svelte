@@ -8,18 +8,18 @@
   import { setTemplate } from '../../lib/players.svelte.js';
   import { TEMPLATE, CHIPS, fault as check, example as named } from '../../lib/names.js';
 
-  /** @type {{ library: import('../../lib/library.svelte.js').Library, close: () => void }} */
-  let { library, close } = $props();
+  /** @type {{ profile: import('../../lib/profiles.svelte.js').Profile, close: () => void }} */
+  let { profile, close } = $props();
   /** @type {HTMLInputElement | undefined} */
   let input = $state();
-  let draft = $state(untrack(() => library.template || TEMPLATE));
+  let draft = $state(untrack(() => profile.template || TEMPLATE));
   let busy = $state(false);
   let sent = $state('');
   onMount(() => input?.focus());
 
   const fault = $derived(sent || check(draft.trim()));
   const example = $derived(named(draft));
-  const unchanged = $derived(draft.trim() === (library.template || TEMPLATE));
+  const unchanged = $derived(draft.trim() === (profile.template || TEMPLATE));
 
   /** @param {string} field */
   function add(field) {
@@ -32,7 +32,7 @@
     if (busy || fault || unchanged) return;
     busy = true;
     const t = draft.trim();
-    const result = await setTemplate(library, t === TEMPLATE ? null : t);
+    const result = await setTemplate(profile, t === TEMPLATE ? null : t);
     busy = false;
     if ('error' in result) {
       // The sheet's own check names the field at fault; else the service's words.
@@ -51,7 +51,7 @@
   <div class="cq-stack" style="gap: 14px;">
     <h2 id="names-title" class="cq-h2">Folder and file names</h2>
     <label class="cq-field"
-      ><span class="cq-label">Names inside {library.copy_to && library.mode === 'copy' ? library.copy_to : library.folder}</span>
+      ><span class="cq-label">Names inside each library’s folder, or where its copies go</span>
       <input
         class="cq-input {fault ? 'is-bad' : ''}"
         bind:this={input}

@@ -24,15 +24,17 @@ from typing import Any
 from aiohttp import web
 
 from . import analysis
-from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse, why_held
+from .body import NO_ALBUM, NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse, why_held
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Pace
 from .library import Libraries
 from .outside import USER_AGENT
 from .players import ID3_DEFAULT
 from .proposals import IN_PREVIEW, TEMPLATE, MatchService
-from .settings import Settings
+from .settings import Settings, asked
 
 SETTING = "sound"
+# A profile's level (decision 0070); the rest of the sound settings stay the curator's.
+SURE_KEY = "sound.sure"
 # The defaults George accepted on 17 December 2026 (0047).
 DEFAULTS: dict[str, Any] = {
     "when": "any",
@@ -179,6 +181,12 @@ class SoundService:
     def chosen(self) -> dict[str, Any]:
         return settings_of(self.settings)
 
+    def sure(self, library: int) -> str:
+        """How sure the analysis must be to write, for a library: its profile's (decision
+        0070); a library without one, the curator's."""
+        held = self.settings.of_library(library).get(SURE_KEY) if self.settings else None
+        return str(held) if held in analysis.LEVELS else str(self.chosen()["sure"])
+
     def wanted(self, library: int) -> list[str]:
         """The albums an analysis would take now: not analysed yet, or analysed with what
         it found still to propose; none that waits for the user's review or is busy."""
@@ -251,7 +259,6 @@ def sound_hooks(service: SoundService) -> Hooks:
         waiting = found["chosen"] if found and found["state"] in IN_PREVIEW else None
         kept = service.sound.get(library["id"], folder)
         landing = service.libraries.landing(library)
-        chosen = service.chosen()
         return {
             **job["params"],
             "skip": sorted(service.libraries.ignored(library["id"]).get(folder, set())),
@@ -260,7 +267,7 @@ def sound_hooks(service: SoundService) -> Hooks:
             "id3v23": (landing.get("id3") or ID3_DEFAULT) == "2.3",
             "base": waiting["changes"] if waiting else None,
             "token": _token(found),
-            "sure": chosen["sure"],
+            "sure": service.sure(library["id"]),
             "models": str(service.models) if analysis.models_ready(service.models) else None,
             "stored": kept["sound"] if kept and kept["state"] == "waiting" else None,
         }
@@ -331,10 +338,18 @@ def _scheduler_poke(request: web.Request, repace: bool = False) -> None:
 
 
 async def show_sound(request: web.Request) -> web.Response:
+    """The sound analysis's settings; with ?profile=, its level is that profile's (0070)."""
     service = request.app[SOUND_KEY]
+    chosen = service.chosen()
+    if "profile" in request.query:
+        store = asked(service.settings, request.query)
+        if store is None:
+            return refuse("not found", NO_PROFILE, 404)
+        held = store.get(SURE_KEY)
+        chosen["sure"] = held if held in analysis.LEVELS else DEFAULTS["sure"]
     return web.json_response(
         {
-            "settings": service.chosen(),
+            "settings": chosen,
             "server": {"cores": cores(), "memory": memory()},
             "models": service.models_state(),
             "download": service.download(),
@@ -347,6 +362,15 @@ async def change_sound(request: web.Request) -> web.Response:
     service = request.app[SOUND_KEY]
     shape = {"when": str, "from": str, "until": str, "at": int, "priority": str, "sure": str}
     body = await read_json(request, shape, optional=tuple(shape))
+    if "profile" in request.query:
+        # A profile holds only the level (decision 0070).
+        store = asked(service.settings, request.query)
+        if store is None:
+            return refuse("not found", NO_PROFILE, 404)
+        if set(body) != {"sure"} or body["sure"] not in analysis.LEVELS:
+            return refuse("settings", UNEXPECTED, 422)
+        store.put(SURE_KEY, body["sure"])
+        return await show_sound(request)
     changed = clean(body, service.chosen())
     if changed is None:
         return refuse("settings", UNEXPECTED, 422)
@@ -492,7 +516,7 @@ async def album_sound(request: web.Request) -> web.Response:
     found = service.sound.get(library["id"], folder)
     if found is None:
         return web.json_response({"sound": None})
-    return web.json_response({"sound": _shown(found, service.chosen()["sure"])})
+    return web.json_response({"sound": _shown(found, service.sure(library["id"]))})
 
 
 def add_routes(app: web.Application) -> None:

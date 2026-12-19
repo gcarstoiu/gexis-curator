@@ -33,7 +33,16 @@ from typing import Any
 from aiohttp import web
 
 from . import profiles
-from .body import NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, album_is, read_json, refuse, why_held
+from .body import (
+    NO_LIBRARY,
+    NO_PROFILE,
+    NO_PROPOSAL,
+    UNEXPECTED,
+    album_is,
+    read_json,
+    refuse,
+    why_held,
+)
 from .checks import describe
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
@@ -41,7 +50,7 @@ from .library import Libraries
 from .matching import FIELDS, NAMING, path_for
 from .outside import USER_AGENT
 from .plugins import PluginService
-from .settings import Settings
+from .settings import Settings, asked
 from .sources import used
 
 # The distance below which a match is chosen without asking: a setting (decision 0041),
@@ -57,7 +66,7 @@ SURE_KEY = "match.sure"
 # Why a match takes an album, in the order a plan names them: "again" for albums the user
 # chose to match again, from the Library page (Phase 12).
 REASONS = ("new", "changed", "failed", "skipped", "again")
-# The naming template as the approved design shows it (Settings → Libraries).
+# The naming template as the approved design shows it (a library profile, Settings → Profiles).
 TEMPLATE = "%albumartist%/%year% - %album%/%track% %title%"
 IN_PREVIEW = ("sure", "picked", "edited")
 # The states whose chosen release a change of players reshapes: not yet applied.
@@ -410,14 +419,18 @@ class MatchService:
     # Matching's own settings (decision 0041); without them, the defaults.
     settings: Settings | None = None
 
-    def threshold(self) -> float:
-        if self.settings is None:
-            return THRESHOLD
-        return float(self.settings.get(THRESHOLD_KEY, THRESHOLD))
+    def store(self, library: int) -> Settings | None:
+        """The settings a library's matches follow: its profile's (decision 0070)."""
+        return self.settings.of_library(library) if self.settings is not None else None
 
-    def applies(self) -> bool:
-        """Whether sure matches are applied as soon as a match ends."""
-        return self.settings is not None and self.settings.get(SURE_KEY, SURE[0]) == "apply"
+    def threshold(self, library: int) -> float:
+        store = self.store(library)
+        return THRESHOLD if store is None else float(store.get(THRESHOLD_KEY, THRESHOLD))
+
+    def applies(self, library: int) -> bool:
+        """Whether a library's sure matches are applied as soon as a match ends."""
+        store = self.store(library)
+        return store is not None and store.get(SURE_KEY, SURE[0]) == "apply"
 
     def params(self, library: dict[str, Any], folder: str) -> dict[str, Any]:
         """What a match or pick unit needs: the keys travel to the worker only, never to a log."""
@@ -440,13 +453,15 @@ class MatchService:
             "v23": v23,
             "user_agent": USER_AGENT,
             "template": landing.get("template") or TEMPLATE,
-            "threshold": self.threshold(),
+            "threshold": self.threshold(library["id"]),
             # A cover is looked for only when the files don't all carry one: from the order
             # of sources (Phase 15, 0044); the Cover Art Archive only while its plugin is on.
             "covers": not every_file,
             "cover_order": [
                 s
-                for s in used(self.settings, "cover", {k: bool(v) for k, v in cover_keys.items()})
+                for s in used(
+                    self.store(library["id"]), "cover", {k: bool(v) for k, v in cover_keys.items()}
+                )
                 if s != "caa" or self.plugins.is_on("caa")
             ],
             "keys": cover_keys,
@@ -558,7 +573,7 @@ class MatchService:
             "seconds": round(each * len(reasons)) if each is not None else None,
             "basis": basis,
             # Whether its sure matches are applied when it ends, not left in the preview.
-            "applies": self.applies(),
+            "applies": self.applies(library["id"]),
         }
 
 
@@ -753,8 +768,8 @@ async def start_match(request: web.Request) -> web.Response:
         {
             "library": library["id"],
             "root": library["folder"],
-            "threshold": service.threshold(),
-            "apply": service.applies(),
+            "threshold": service.threshold(library["id"]),
+            "apply": service.applies(library["id"]),
         },
     )
     if SCHEDULER_KEY in request.app:
@@ -778,11 +793,14 @@ async def match_plan(request: web.Request) -> web.Response:
 
 
 async def show_matching(request: web.Request) -> web.Response:
-    """Matching's settings (decision 0041)."""
+    """Matching's settings (decision 0041): a profile's with ?profile= (decision 0070)."""
     service = request.app[MATCH_KEY]
-    return web.json_response(
-        {"threshold": service.threshold(), "sure": "apply" if service.applies() else "preview"}
-    )
+    store = asked(service.settings, request.query)
+    if store is None and service.settings is not None:
+        return refuse("not found", NO_PROFILE, 404)
+    threshold = THRESHOLD if store is None else float(store.get(THRESHOLD_KEY, THRESHOLD))
+    sure = SURE[0] if store is None else store.get(SURE_KEY, SURE[0])
+    return web.json_response({"threshold": threshold, "sure": sure})
 
 
 async def change_matching(request: web.Request) -> web.Response:
@@ -808,10 +826,13 @@ async def change_matching(request: web.Request) -> web.Response:
             )
     if "sure" in body and body["sure"] not in SURE:
         return refuse("sure", UNEXPECTED, 422)
+    store = asked(service.settings, request.query)
+    if store is None:
+        return refuse("not found", NO_PROFILE, 404)
     if "threshold" in body:
-        service.settings.put(THRESHOLD_KEY, round(float(body["threshold"]), 3))
+        store.put(THRESHOLD_KEY, round(float(body["threshold"]), 3))
     if "sure" in body:
-        service.settings.put(SURE_KEY, body["sure"])
+        store.put(SURE_KEY, body["sure"])
     return await show_matching(request)
 
 

@@ -15,6 +15,7 @@ from aiohttp import web
 
 UNEXPECTED = "the screen sent something the curator didn’t expect. Reload the page and try again."
 NO_LIBRARY = "that library isn’t there any more. Reload the page."
+NO_PROFILE = "that profile isn’t there any more. Reload the page."
 NO_ALBUM = (
     "that album isn’t in the library any more: it may have moved or gone since the page was "
     "read. Reload the page."

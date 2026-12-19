@@ -321,14 +321,14 @@ async def test_no_key_or_switched_off_is_said_and_not_asked(
         {"id": "theaudiodb", "on": True},
     ]
     assert (
-        await client.post("/api/sources", json={"topic": "cover", "sources": order})
+        await client.post("/api/sources?profile=1", json={"topic": "cover", "sources": order})
     ).status == 200
     q = f"folder={FOLDER}"
     sources = (await (await client.get(f"/api/libraries/1/album/art/sources?{q}")).json())[
         "sources"
     ]
     said = {s["id"]: (s["state"], s["note"]) for s in sources}
-    assert said["caa"] == ("off", "switched off in Settings → Services and keys → Sources")
+    assert said["caa"] == ("off", "switched off in the library’s profile, in Settings → Profiles")
     assert said["fanart"] == ("no key", "no key: add one in Settings → Services and keys")
     response = await client.get(f"/api/libraries/1/album/art?{q}&source=fanart")
     assert response.status == 409

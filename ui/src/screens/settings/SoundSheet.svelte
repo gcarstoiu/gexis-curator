@@ -7,10 +7,13 @@
   import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { sound, saveSound, getModels, removeModels } from '../../lib/sound.svelte.js';
+  import { changeProfile, profileQuery } from '../../lib/profiles.svelte.js';
   import { WHEN, PRIORITY, LEVELS } from './mock.js';
 
-  /** @type {{ what: 'when' | 'at' | 'priority' | 'sure' | 'models', close: () => void }} */
-  let { what, close } = $props();
+  // How sure the analysis must be is a library profile's (decision 0070); the rest is the
+  // curator's.
+  /** @type {{ what: 'when' | 'at' | 'priority' | 'sure' | 'models', profile?: import('../../lib/profiles.svelte.js').Profile | null, close: () => void }} */
+  let { what, profile = null, close } = $props();
   let busy = $state(false);
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
@@ -36,7 +39,7 @@
   async function save(changes, done) {
     if (busy) return;
     busy = true;
-    const result = await saveSound(changes);
+    const result = profile && what === 'sure' ? await changeProfile('/api/sound' + profileQuery(profile.id), changes) : await saveSound(changes);
     busy = false;
     close();
     if (isOk(result.status)) say(done);
@@ -108,7 +111,7 @@
       </div>
     {:else if what === 'priority' || what === 'sure'}
       {@const list = what === 'priority' ? PRIORITY : LEVELS}
-      {@const chosen = what === 'priority' ? sound.settings.priority : sound.settings.sure}
+      {@const chosen = what === 'priority' ? sound.settings.priority : (profile?.sound_sure ?? sound.settings.sure)}
       <div class="cq-stack" role="radiogroup" aria-label={TITLES[what]} style="gap: 10px;">
         {#each list as [id, title, note] (id)}
           {@const on = id === chosen}

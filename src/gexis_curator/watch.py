@@ -127,8 +127,8 @@ def queue_match(
         {
             "library": library["id"],
             "root": library["folder"],
-            "threshold": matches.threshold(),
-            "apply": matches.applies(),
+            "threshold": matches.threshold(library["id"]),
+            "apply": matches.applies(library["id"]),
             **({"group": group} if group is not None else {}),
         },
     )

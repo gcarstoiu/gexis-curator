@@ -16,7 +16,8 @@
   import FindArtSheet from './shared/FindArtSheet.svelte';
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
-  import { lib, current, latestCheck, checkLibrary, when } from '../lib/library.svelte.js';
+  import { lib, current, latestCheck, checkLibrary, when, newLibrary } from '../lib/library.svelte.js';
+  import NewLibrarySheet from './library/NewLibrarySheet.svelte';
   import { match, region } from '../lib/matching.svelte.js';
   import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, status } from '../lib/albums.svelte.js';
   import { releaseFacts, LABELS, audioLine, loudnessLine, showDate } from '../lib/tags.js';
@@ -409,6 +410,8 @@
       <h1 class="cq-h1">Library</h1>
       <p class="cq-sub" style="margin: 0;">{headline}</p>
     </div>
+    <!-- New library, from a profile (decision 0070). -->
+    <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (newLibrary.open = true)}>New library</button>
   </div>
 
   {#if unchecked}
@@ -672,4 +675,7 @@
 {/if}
 {#if matching && library}
   <MatchSheet library={library.id} folders={matching} close={() => (matching = null)} started={() => ((picking = false), (picked = []))} />
+{/if}
+{#if newLibrary.open}
+  <NewLibrarySheet close={() => (newLibrary.open = false)} />
 {/if}

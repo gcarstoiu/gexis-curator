@@ -39,12 +39,12 @@ from urllib.parse import quote
 from aiohttp import ClientError, ClientTimeout, web
 
 from . import fanart, theaudiodb
-from .body import NO_ARTIST, NO_LIBRARY, UNEXPECTED, read_json, refuse
+from .body import NO_ARTIST, NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
 from .library import Libraries
 from .outside import CLIENT_KEY, USER_AGENT
-from .settings import Settings
+from .settings import Settings, asked
 from .slots import SlotClient
 from .sources import used
 
@@ -723,6 +723,10 @@ class ArtistService:
         default_factory=dict
     )
 
+    def _store(self, library: int) -> Settings | None:
+        """The settings a library's look-ups follow: its profile's (decision 0070)."""
+        return self.settings.of_library(library) if self.settings is not None else None
+
     def listed(self, library: dict[str, Any]) -> list[dict[str, Any]]:
         """Every album artist of the library: its folder, which files it has there now, and
         what was found for it."""
@@ -773,8 +777,9 @@ class ArtistService:
         entries, found = self._entries(library)
         return self._merged(entries, found, {})
 
-    def params(self) -> dict[str, Any]:
-        """What a look-up needs: the keys travel to the worker only, never to a log."""
+    def params(self, library: int) -> dict[str, Any]:
+        """What a look-up needs: the keys travel to the worker only, never to a log. The
+        sources' order is the library's profile's (decision 0070)."""
         keys = {name: self.keys.keys.get(name) for name in ("fanart", "theaudiodb")}
         ready = {name: bool(value) for name, value in keys.items()}
         return {
@@ -782,7 +787,8 @@ class ArtistService:
             "musicbrainz": self.server(),
             "keys": keys,
             "order": {
-                t: used(self.settings, t, ready) for t in ("picture", "background", "biography")
+                t: used(self._store(library), t, ready)
+                for t in ("picture", "background", "biography")
             },
             "staging": str(self.staging),
         }
@@ -792,8 +798,8 @@ ARTISTS_KEY = web.AppKey("artists", ArtistService)
 
 
 def artist_hooks(service: ArtistService) -> Hooks:
-    def prepare(_job: dict[str, Any], _mbid: str) -> dict[str, Any]:
-        return service.params()
+    def prepare(job: dict[str, Any], _mbid: str) -> dict[str, Any]:
+        return service.params(int(job["params"]["library"]))
 
     def record(job: dict[str, Any], mbid: str, outcome: str, detail: Any) -> Any:
         library = int(job["params"]["library"])
@@ -1101,7 +1107,7 @@ async def artists_plan(request: web.Request) -> web.Response:
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     every = await service.listed_now(library)
-    params = service.params()
+    params = service.params(library["id"])
     return web.json_response(
         {
             "artists": len(wanted_of(every)),
@@ -1231,13 +1237,21 @@ def release_types(settings: Settings | None) -> dict[str, Any]:
 
 
 async def show_release_types(request: web.Request) -> web.Response:
-    return web.json_response(release_types(request.app[ARTISTS_KEY].settings))
+    """The release types artist pages list: a profile's with ?profile= (decision 0070)."""
+    settings = request.app[ARTISTS_KEY].settings
+    store = asked(settings, request.query)
+    if store is None and settings is not None:
+        return refuse("not found", NO_PROFILE, 404)
+    return web.json_response(release_types(store))
 
 
 async def keep_release_types(request: web.Request) -> web.Response:
     body = await read_json(request, {"types": list, "extras": list, "unofficial": bool})
     fault = _types_fault(body)
-    settings = request.app[ARTISTS_KEY].settings
+    base = request.app[ARTISTS_KEY].settings
+    settings = asked(base, request.query)
+    if base is not None and settings is None:
+        return refuse("not found", NO_PROFILE, 404)
     if fault or settings is None:
         return refuse(
             fault or "no settings",
@@ -1265,7 +1279,9 @@ async def discography(request: web.Request) -> web.Response:
     if library is None or not _UUID.match(mbid):
         return refuse("not found", NO_ARTIST, 404)
     base = _musicbrainz(service.server())
-    status = "all" if release_types(service.settings)["unofficial"] else "website-default"
+    status = (
+        "all" if release_types(service._store(library["id"]))["unofficial"] else "website-default"
+    )
     kept = service.discographies.get((base, mbid, status))
     if kept and time.monotonic() - kept[0] < KEPT_FOR:
         return web.json_response(kept[1])

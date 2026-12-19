@@ -76,7 +76,7 @@
         <span class="gx-label">What happens to a new album</span>
         <ol class="wf-steps">
           <li>Once its files have stopped changing for 2 minutes, it is checked and matched, like any album of {library.name}.</li>
-          <li>A sure match waits in the preview, or is applied, as Settings → Matching says. The others wait in Review.</li>
+          <li>A sure match waits in the preview, or is applied, as the library’s profile says. The others wait in Review.</li>
           <li>Applied, it is tagged and moved into {library.folder} by {library.name}’s names, {library.template || TEMPLATE}. The emptied folder is removed.</li>
           <li>Until then it stays where it is, shown as Incoming for {library.name} in the library picker. So does an album already in {library.name} under the same name: it is never merged.</li>
         </ol>

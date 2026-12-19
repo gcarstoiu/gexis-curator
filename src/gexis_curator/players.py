@@ -182,12 +182,20 @@ class PlayerService:
         return self.rework(library)
 
     def rework(self, library: dict[str, Any]) -> int:
-        """The albums not applied yet of this library, and of every library that writes
-        the way it does, take the forms and names they now get: no new requests."""
+        """The albums not applied yet of this library, of every library that uses its
+        profile (decision 0070), and of every library that writes the way one of them does,
+        take the forms and names they now get: no new requests."""
         reshaped = 0
-        for other in self.libraries.all(counts=False):
+        everyone = self.libraries.all(counts=False)
+        profile = (library.get("profile") or {}).get("id")
+        group = {library["id"]} | {
+            other["id"]
+            for other in everyone
+            if profile is not None and (other.get("profile") or {}).get("id") == profile
+        }
+        for other in everyone:
             landing = self.libraries.landing(other)
-            if landing["id"] == library["id"] or other["id"] == library["id"]:
+            if landing["id"] in group or other["id"] in group:
                 forms, v23 = self.forms(other)
                 template = landing.get("template") or TEMPLATE
                 reshaped += self.proposals.reshape(other["id"], forms, v23, template)
@@ -244,6 +252,10 @@ SET_BY = (
     "this library’s copies land in another library’s folder, so they are written as that "
     "library says. Change it there."
 )
+SHARED = (
+    "other libraries use this library’s profile, and each says where its own copies go. "
+    "Change it in Settings → Profiles."
+)
 BUSY = (
     "a match, look-up, apply or undo of this library is under way, and it reads these settings "
     "as it runs. Change them once it has finished: see Jobs."
@@ -257,7 +269,7 @@ NAMES_SAID = {
 }
 
 
-def _busy(request: web.Request, library: dict[str, Any]) -> bool:
+def busy(request: web.Request, library: dict[str, Any]) -> bool:
     """A job of the library's is under way: its units read these settings as they run."""
     return any(
         j["library"] == str(library["id"]) and j["kind"] in ("match", "pick", "apply", "undo")
@@ -282,7 +294,7 @@ async def set_template(request: web.Request) -> web.Response:
         fault = template_fault(template)
         if fault is not None:
             return refuse(fault, NAMES_SAID[fault], 422)
-    if _busy(request, library):
+    if busy(request, library):
         return refuse("busy", BUSY, 409)
     service.libraries.set_template(library["id"], None if template == TEMPLATE else template)
     reshaped = service.rework(library)
@@ -312,6 +324,11 @@ async def set_mode(request: web.Request) -> web.Response:
     mode, copy_to = body["mode"], body["copy_to"]
     if mode not in MODES:
         return refuse("mode", UNEXPECTED, 422)
+    # The mode is its profile's (decision 0070): shared, each library says where its copies
+    # go, so it is changed on the profile.
+    profile = (library.get("profile") or {}).get("id")
+    if profile is not None and len(service.libraries.users(profile)) > 1:
+        return refuse("shared", SHARED, 409)
     if mode == "copy":
         mounts = request.app[SERVICE_KEY].folders
         target = resolve(copy_to, mounts) if isinstance(copy_to, str) else None
@@ -337,7 +354,7 @@ async def set_mode(request: web.Request) -> web.Response:
                 422,
             )
         copy_to = None
-    if _busy(request, library):
+    if busy(request, library):
         return refuse("busy", BUSY, 409)
     service.libraries.set_mode(library["id"], mode, Path(copy_to) if copy_to else None)
     reshaped = service.rework(library)

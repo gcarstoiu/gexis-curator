@@ -3,6 +3,7 @@
 import { api, isOk } from './api.js';
 import { lib, current, whenJobsEnd } from './library.svelte.js';
 import { idleWait } from './live.svelte.js';
+import { profileQuery } from './profiles.svelte.js';
 import { route } from './router.svelte.js';
 import { LABELS } from './tags.js';
 
@@ -277,17 +278,13 @@ export const DEFAULT_THRESHOLD = 0.04;
 export const HIGHEST = 0.25;
 export const settings = $state({ loaded: false, threshold: DEFAULT_THRESHOLD, sure: 'preview' });
 
-export async function loadSettings() {
-  const { status, data } = await api('/api/matching');
+/** A library profile's matching settings (decision 0070): the shown library's by default. @param {number | null} [profile] */
+export async function loadSettings(profile = current()?.profile?.id ?? null) {
+  if (profile == null) return;
+  const { status, data } = await api('/api/matching' + profileQuery(profile));
   if (isOk(status)) Object.assign(settings, data, { loaded: true });
 }
 
-/** @param {{ threshold?: number, sure?: string }} change */
-export async function saveSettings(change) {
-  const result = await api('/api/matching', change);
-  if (isOk(result.status)) Object.assign(settings, result.data, { loaded: true });
-  return result;
-}
 
 /** A distance as the settings show it: two decimals, three when it has them. @param {number} n */
 export const distance = (n) => (Math.round(n * 1000) % 10 ? n.toFixed(3) : n.toFixed(2));

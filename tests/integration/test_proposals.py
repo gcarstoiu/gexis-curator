@@ -242,11 +242,11 @@ async def test_matching_settings_change_and_refuse_what_they_can_t_hold(client: 
 
 
 async def test_a_match_keeps_the_settings_it_started_with(client: Client) -> None:
-    await client.post("/api/matching", json={"threshold": 0.1})
+    await client.post("/api/matching?profile=1", json={"threshold": 0.1})
     job = (await (await client.post("/api/libraries/1/match", json={})).json())["job"]
     assert (job["params"]["threshold"], job["params"]["apply"]) == (0.1, False)
     await idle(client)
-    await client.post("/api/matching", json={"threshold": 0.2})
+    await client.post("/api/matching?profile=1", json={"threshold": 0.2})
     prepare = match_hooks(client.app[MATCH_KEY]).prepare
     assert prepare is not None
     assert prepare(job, "Sure")["threshold"] == 0.1
@@ -267,7 +267,7 @@ async def test_sure_matches_wait_in_the_preview_unless_set_to_be_applied(
 
     # Set to be applied: the next match's sure albums are written when it ends, and only
     # those; an album waiting for review stays there.
-    await client.post("/api/matching", json={"sure": "apply"})
+    await client.post("/api/matching?profile=1", json={"sure": "apply"})
     plan = await (await client.get("/api/libraries/1/match/plan")).json()
     assert plan["applies"] is True
     response = await client.post("/api/libraries/1/match", json={"folders": ["Sure", "Hard"]})

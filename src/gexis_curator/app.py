@@ -26,6 +26,7 @@ from . import (
     jobs,
     keys,
     library,
+    library_profiles,
     limits,
     logs,
     lyrics,
@@ -243,6 +244,8 @@ def create_app(
         )
     )
     app[SERVICE_KEY] = LibraryService(libraries, app[JOBS_KEY], folders)
+    # Library profiles (decision 0070): how each library's files are written.
+    app[library_profiles.PROFILES_KEY] = app[SERVICE_KEY].profiles = library_profiles.Profiles(conn)
     app[MATCH_KEY] = MatchService(
         Proposals(conn), libraries, app[JOBS_KEY], app[KEYS_KEY], app[PLUGINS_KEY]
     )
@@ -336,7 +339,7 @@ def create_app(
                 sound.models_finished(app[sound.SOUND_KEY]),
                 watch.finished(app[watch.WATCH_KEY]),
                 check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon),
-                held_results("sound", app[JOBS_KEY], app[sound.SOUND_KEY].waiting, lambda: True),
+                held_results("sound", app[JOBS_KEY], app[sound.SOUND_KEY].waiting, lambda _l: True),
                 held_results(
                     "lyrics",
                     app[JOBS_KEY],
@@ -366,6 +369,7 @@ def create_app(
     artists.add_routes(app)
     art.add_routes(app)
     sources.add_routes(app)
+    library_profiles.add_routes(app)
     sound.add_routes(app)
     lyrics.add_routes(app)
     watch.add_routes(app)

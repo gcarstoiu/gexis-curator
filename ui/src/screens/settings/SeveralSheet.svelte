@@ -7,8 +7,10 @@
   import { say } from '../../lib/toast.svelte.js';
   import { setPlayers, outcomeText, andList } from '../../lib/players.svelte.js';
 
-  /** @type {{ library: import('../../lib/library.svelte.js').Library, close: () => void }} */
-  let { library, close } = $props();
+  // The profile's, shown for a library that uses it: what the players disagree on depends on
+  // the formats in that library's files (decision 0070).
+  /** @type {{ profile: import('../../lib/profiles.svelte.js').Profile, library: import('../../lib/library.svelte.js').Library, close: () => void }} */
+  let { profile, library, close } = $props();
   let busy = $state(false);
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
@@ -25,7 +27,7 @@
       return;
     }
     busy = true;
-    const reshaped = await setPlayers(library, library.players, option.id, 'The choice wasn’t saved');
+    const reshaped = await setPlayers(profile, profile.players, option.id, 'The choice wasn’t saved');
     busy = false;
     close();
     if (reshaped !== null) say('Favouring ' + andList(option.names) + (reshaped ? ` · ${reshaped === 1 ? '1 album' : reshaped + ' albums'} in the preview updated` : ''));
@@ -42,7 +44,7 @@
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
     <p class="cq-sub" style="margin: 0;">
-      {library.name}’s players disagree on how to show a track with several artists in {andList(s.conflicts)} files. Favour the player that matters most; the others show it as each choice says.
+      {profile.name}’s players disagree on how to show a track with several artists in {andList(s.conflicts)} files. Favour the player that matters most; the others show it as each choice says.
     </p>
     <div class="cq-stack" role="radiogroup" aria-label="The player to favour" style="gap: 10px;">
       {#each s.options as option (option.id)}

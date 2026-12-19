@@ -3,6 +3,7 @@
 // library, what was found for it, and the look-ups and writes, from the service.
 import { api, isOk } from './api.js';
 import { current } from './library.svelte.js';
+import { loadProfiles, profileQuery } from './profiles.svelte.js';
 
 /**
  * @typedef {{ staged: string, source: string, page: string, author: string, licence: string, width?: number, height?: number }} Found
@@ -132,16 +133,19 @@ export const SECONDARY = [
 /** @typedef {{ types: string[], extras: string[], unofficial: boolean }} ReleaseTypes */
 export const releaseTypes = $state({ loaded: false, /** @type {ReleaseTypes} */ chosen: { types: ['Album', 'EP'], extras: ['Live', 'Compilation'], unofficial: false } });
 
+/** The shown library's profile's release types (decision 0070). */
 export async function loadReleaseTypes() {
-  const { status, data } = await api('/api/artists/release-types');
+  const { status, data } = await api('/api/artists/release-types' + profileQuery(current()?.profile?.id));
   if (isOk(status)) releaseTypes.chosen = /** @type {ReleaseTypes} */ (data);
   releaseTypes.loaded = true;
 }
 
-/** @param {ReleaseTypes} chosen */
-export async function keepReleaseTypes(chosen) {
-  const result = await api('/api/artists/release-types', chosen);
-  if (isOk(result.status)) releaseTypes.chosen = /** @type {ReleaseTypes} */ (result.data);
+/** A profile's release types: the one given, else the shown library's. @param {ReleaseTypes} chosen @param {number} [profile] */
+export async function keepReleaseTypes(chosen, profile = current()?.profile?.id) {
+  const result = await api('/api/artists/release-types' + profileQuery(profile), chosen);
+  if (!isOk(result.status)) return result;
+  if (profile === current()?.profile?.id) releaseTypes.chosen = /** @type {ReleaseTypes} */ (result.data);
+  await loadProfiles();
   return result;
 }
 

@@ -2,9 +2,10 @@
 """Finding mounted folders, walking a library and naming it, without HTTP."""
 
 import os
+import sqlite3
 from pathlib import Path
 
-from gexis_curator.db import open_database
+from gexis_curator.db import SCHEMA, open_database
 from gexis_curator.library import Libraries, cover_file, library_name, mounted_folders, walk
 
 
@@ -105,16 +106,11 @@ def test_albums_known_before_schema_16_take_when_their_files_were_first_read(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "curator.db"
-    conn = open_database(path)
-    conn.execute("ALTER TABLE folders DROP COLUMN added")
-    conn.execute("DROP TABLE ignored")
-    conn.execute("DROP TABLE artists")
-    conn.execute("DROP TABLE sound")
-    conn.execute("DROP TABLE lyrics")
-    conn.execute("ALTER TABLE files DROP COLUMN extra")
-    conn.execute("ALTER TABLE files DROP COLUMN read_v")
-    conn.execute("ALTER TABLE libraries DROP COLUMN watched_for")
-    conn.execute("ALTER TABLE libraries DROP COLUMN every")
+    # A database as schema 15 left it.
+    conn = sqlite3.connect(path, isolation_level=None)
+    for statements in SCHEMA[:15]:
+        for statement in statements:
+            conn.execute(statement)
     conn.execute("PRAGMA user_version = 15")
     conn.execute(
         "INSERT INTO libraries (name, folder, mode, players, created)"

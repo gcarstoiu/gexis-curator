@@ -6,11 +6,11 @@
   import { onMount } from 'svelte';
   import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
-  import { settings, saveSettings } from '../../lib/matching.svelte.js';
+  import { changeProfile, profileQuery } from '../../lib/profiles.svelte.js';
   import { SURE } from './mock.js';
 
-  /** @type {{ close: () => void }} */
-  let { close } = $props();
+  /** @type {{ profile: import('../../lib/profiles.svelte.js').Profile, close: () => void }} */
+  let { profile, close } = $props();
   let busy = $state(false);
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
@@ -19,12 +19,12 @@
   /** @param {string} id */
   async function pick(id) {
     if (busy) return;
-    if (id === settings.sure) {
+    if (id === profile.sure) {
       close();
       return;
     }
     busy = true;
-    const result = await saveSettings({ sure: id });
+    const result = await changeProfile('/api/matching' + profileQuery(profile.id), { sure: id });
     busy = false;
     close();
     if (!isOk(result.status)) failed(result, 'The choice wasn’t saved');
@@ -43,7 +43,7 @@
     </div>
     <div class="cq-stack" role="radiogroup" aria-label="Matches that are sure enough" style="gap: 10px;">
       {#each SURE as [id, title, note] (id)}
-        {@const on = id === settings.sure}
+        {@const on = id === profile.sure}
         <button type="button" role="radio" aria-checked={on ? 'true' : 'false'} class="cq-choice {on ? 'is-on' : ''}" disabled={busy} onclick={() => pick(id)}
           ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 4px;"><strong>{title}</strong><span class="cq-hint">{note}</span></span></button
         >
