@@ -45,6 +45,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide which countries' albums stay out of the test sample: Russia, China, Iran, North Korea ([0017](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0017-sample-excludes-four-countries)).
 - [x] Approve the test sample of 76 albums ([tests/sample](https://github.com/gcarstoiu/gexis-curator/blob/main/tests/sample/README.md)): pull request #5, merged on 14 December 2026 (`ph-evidence`).
 - [x] Say when release candidate 15 is tagged, with the Review fix (#108): tagged at George's word, 19 December 2026.
+- [x] Say when release candidate 16 is tagged, with the credits check (#110) and the ranking by fingerprints (#111): tagged at George's word, 19 December 2026.
 - [ ] Review Claude's calls in [0068](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0068-rc14-findings-review-and-page-errors): the page error's message, decades in full when two read alike, a style named once.
 
 ## Claude
