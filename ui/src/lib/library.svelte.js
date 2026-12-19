@@ -13,7 +13,7 @@ import { idleWait } from './live.svelte.js';
  * @typedef {{ id: number, name: string, folder: string, mode: 'inplace' | 'copy' | 'move', copy_to: string | null,
  *   players: string[], player_names: string[], favour: string | null, id3: string, template: string | null,
  *   set_by: number | null, several: Several,
- *   counts: { albums: number, files: number, bytes: number, stale?: number },
+ *   counts: { albums: number, files: number, bytes: number, stale?: number }, profile: { id: number, name: string } | null,
  *   watched_for?: number | null, every?: number | null, watch?: Watch | null }} Library
  * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null }} Watch
  * @typedef {{ id: number, library: string, kind: string, state: string, created: string,
@@ -48,6 +48,11 @@ export const lib = $state({
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
 let watching = false;
+
+// New library (decision 0070): asked for from the library list, opened by the Library page.
+export const newLibrary = $state({ open: false });
+// A Settings tab asked for from elsewhere: Library settings opens Settings → Libraries.
+export const settingsView = $state({ tab: '' });
 
 /** The library every page shows: the one picked in the sidebar, else the first. */
 export function current() {

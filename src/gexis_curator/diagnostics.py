@@ -36,6 +36,7 @@ from .config import Config
 from .jobs import SCHEDULER_KEY, Jobs, Scheduler
 from .keys import KEYS_KEY
 from .library import SERVICE_KEY, Libraries
+from .library_profiles import PROFILES_KEY
 from .limits import Limiter, named, result_of
 from .plugins import PLUGINS_KEY
 from .settings import Settings
@@ -57,6 +58,18 @@ SAFE_SETTINGS = frozenset(
         logs.DEBUG_KEY,
     }
 )
+# A profile's settings that the zip may hold: all of them are numbers, switches, the curator's
+# own words or the services' names.
+SAFE_PROFILE = frozenset(
+    {
+        "match.threshold",
+        "match.sure",
+        "lyrics.on",
+        "sound.sure",
+        "sources.order",
+        "artists.release_types",
+    }
+)
 # A job's parameters that the zip may hold.
 SAFE_PARAMS = ("threshold", "apply", "after", "group", "albums", "action", "rename")
 # Kinds of job whose units are albums, named by number in the log.
@@ -73,6 +86,8 @@ Made by Settings → Diagnostics → Download diagnostics. It holds:
   settings.json    the settings; keys and anything that could hold a folder, an address
                    or a name are said to be set or not, without their values
   libraries.json   each library by number: what it does, its players, its counts
+  profiles.json    each library profile by number (not its name): its settings and the
+                   libraries that use it
   jobs.json        the last 200 jobs: kind, state, counts and why units failed
   plugins.json     each plugin: version, and whether it is on
   status.json      the curator's status as Diagnostics shows it, without names
@@ -495,9 +510,24 @@ def _contents(app: web.Application, status: dict[str, Any]) -> dict[str, str]:
                 else None,
                 "watched_for": library["watched_for"],
                 "every": library["every"],
+                "profile": (library.get("profile") or {}).get("id"),
                 "counts": library.get("counts"),
             }
         )
+    # Library profiles (decision 0070), by number: their names are the user's words.
+    shown_profiles = [
+        {
+            "profile": profile["id"],
+            "mode": profile["mode"],
+            "players": profile["players"],
+            "favour": profile["favour"],
+            "id3": profile["id3"],
+            "names": "custom" if profile["template"] else "default",
+            "settings": {k: v for k, v in profile["settings"].items() if k in SAFE_PROFILE},
+            "libraries": found.libraries.users(profile["id"]),
+        }
+        for profile in app[PROFILES_KEY].all()
+    ]
     jobs = []
     for job in found.jobs.latest(JOBS_IN_ZIP):
         why: Counter[str] = Counter()
@@ -547,6 +577,7 @@ def _contents(app: web.Application, status: dict[str, Any]) -> dict[str, str]:
             }
         ),
         "libraries.json": dumped(shown_libraries),
+        "profiles.json": dumped(shown_profiles),
         "jobs.json": dumped(jobs),
         "plugins.json": dumped(
             {

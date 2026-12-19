@@ -14,8 +14,8 @@ from typing import Any
 
 from aiohttp import web
 
-from .body import UNEXPECTED, read_json, refuse
-from .settings import Settings
+from .body import NO_PROFILE, UNEXPECTED, read_json, refuse
+from .settings import Settings, asked
 
 TOPICS: dict[str, tuple[str, ...]] = {
     "picture": ("fanart", "theaudiodb", "commons"),
@@ -57,14 +57,20 @@ SOURCES_KEY = web.AppKey("sources", Settings)
 
 
 async def show_order(request: web.Request) -> web.Response:
-    return web.json_response({"order": order(request.app[SOURCES_KEY])})
+    """Each topic's sources: a profile's with ?profile= (decision 0070)."""
+    settings = asked(request.app[SOURCES_KEY], request.query)
+    if settings is None:
+        return refuse("not found", NO_PROFILE, 404)
+    return web.json_response({"order": order(settings)})
 
 
 async def change_order(request: web.Request) -> web.Response:
     """One topic's sources, in the new order, each on or off; every source of the topic
     named once."""
-    settings = request.app[SOURCES_KEY]
     body = await read_json(request, {"topic": str, "sources": list})
+    settings = asked(request.app[SOURCES_KEY], request.query)
+    if settings is None:
+        return refuse("not found", NO_PROFILE, 404)
     topic, sources = body["topic"], body["sources"]
     known = TOPICS.get(topic)
     if known is None:

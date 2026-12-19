@@ -8,29 +8,31 @@
   import { api, isOk } from '../lib/api.js';
   import { session } from '../lib/session.svelte.js';
   import Libraries from './settings/Libraries.svelte';
+  import { settingsView } from '../lib/library.svelte.js';
+  import Profiles from './settings/Profiles.svelte';
   import KeySheet from './settings/KeySheet.svelte';
   import PasswordSheet from './settings/PasswordSheet.svelte';
   import HomeSheet from './settings/HomeSheet.svelte';
   import MirrorSheet from './settings/MirrorSheet.svelte';
   import ServiceKeySheet from './settings/ServiceKeySheet.svelte';
-  import SourcesSheet from './settings/SourcesSheet.svelte';
   import ClearUndoSheet from './settings/ClearUndoSheet.svelte';
-  import ThresholdSheet from './settings/ThresholdSheet.svelte';
-  import SureSheet from './settings/SureSheet.svelte';
   import SoundSheet from './settings/SoundSheet.svelte';
-  import LyricsSheet from './settings/LyricsSheet.svelte';
   import Diagnostics from './settings/Diagnostics.svelte';
   import { diagView } from '../lib/diagnostics.svelte.js';
-  import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import { sound, loadSound } from '../lib/sound.svelte.js';
-  import { settings as matching, loadSettings, distance, DEFAULT_THRESHOLD } from '../lib/matching.svelte.js';
   import { undo, loadUndo, size } from '../lib/applying.svelte.js';
-  import { TABS, SURE, TOPICS, SOURCE_NAMES, WHEN, PRIORITY, LEVELS } from './settings/mock.js';
+  import { TABS, WHEN, PRIORITY } from './settings/mock.js';
 
   // An error's Show in log opens Diagnostics at its entry (decision 0061).
   let tab = $state(diagView.ref ? 'diagnostics' : 'libraries');
   $effect(() => {
     if (diagView.ref) tab = 'diagnostics';
+  });
+  $effect(() => {
+    if (settingsView.tab) {
+      tab = settingsView.tab;
+      settingsView.tab = '';
+    }
   });
   let clearSheet = $state(false);
   $effect(() => {
@@ -42,10 +44,7 @@
     if (tab !== 'sound' || sound.models !== 'downloading') return;
     const timer = setInterval(loadSound, 1000);
     return () => clearInterval(timer);
-    if (tab === 'keys') loadLyrics();
   });
-  // Lyrics from LRCLIB (Phase 17; Lyrics.dc.html, canvas version 124).
-  let lyricsSheet = $state(false);
   // The sound analysis (Phase 16; SoundAnalysis.dc.html, canvas version 121).
   let soundSheet = $state(/** @type {'' | 'when' | 'at' | 'priority' | 'sure' | 'models'} */ (''));
   const pick = (/** @type {string[][]} */ list, /** @type {string} */ id) => list.find(([x]) => x === id) ?? list[0];
@@ -74,24 +73,12 @@
   let fanart = $state(/** @type {{ set: boolean, end: string | null }} */ ({ set: false, end: null }));
   let theaudiodb = $state(/** @type {{ set: boolean, end: string | null }} */ ({ set: false, end: null }));
   let keySheet2 = $state(/** @type {'' | 'fanart' | 'theaudiodb'} */ (''));
-  let order = $state(/** @type {Record<string, { id: string, on: boolean }[]>} */ ({}));
-  let topicSheet = $state('');
-  const keyed = $derived({ fanart: fanart.set, theaudiodb: theaudiodb.set });
-  /** A topic's sources as the row says them: those on, with their key, in order. @param {string} topic */
-  const line = (topic) =>
-    (order[topic] ?? [])
-      .filter((s) => s.on && (!(s.id in keyed) || keyed[/** @type {'fanart' | 'theaudiodb'} */ (s.id)]))
-      .map((s) => SOURCE_NAMES[s.id])
-      .join(', then ') || 'None';
   let keySheet = $state(/** @type {'' | 'open'} */ (''));
   let passwordSheet = $state(false);
   let homeSheet = $state(false);
   // The MusicBrainz server: null for the public one, else the mirror's address (Phase 11).
   let mirror = $state(/** @type {string | null} */ (null));
   let mirrorSheet = $state(false);
-  let thresholdSheet = $state(false);
-  let sureSheet = $state(false);
-  const sure = $derived(SURE.find(([id]) => id === matching.sure) ?? SURE[0]);
 
   /** @param {boolean} ask */
   async function askAtHome(ask) {
@@ -120,10 +107,6 @@
     api('/api/musicbrainz').then(({ status, data }) => {
       if (isOk(status)) mirror = data.mirror;
     });
-    loadSettings();
-    api('/api/sources').then(({ status, data }) => {
-      if (isOk(status)) order = data.order;
-    });
   });
 
   async function logOut() {
@@ -150,6 +133,10 @@
     <Libraries />
   {/if}
 
+  {#if tab === 'profiles'}
+    <Profiles />
+  {/if}
+
   {#if tab === 'diagnostics'}
     <Diagnostics />
   {/if}
@@ -158,23 +145,13 @@
     <!-- Matching's settings (K-Threshold.dc.html, K-Sure.dc.html; decision 0041). -->
     <div class="cq-card" style="gap: 8px;">
       <SettingRow type="group" label="Matching" accent="var(--group-display)" />
-      <SettingRow
-        type="number"
-        label="Sure enough below distance"
-        value={matching.loaded ? distance(matching.threshold) : ''}
-        note={matching.threshold > DEFAULT_THRESHOLD
-          ? 'Fewer albums wait for review, and more of those chosen without asking can be the wrong release.'
-          : 'Albums this close are chosen without asking. A higher value asks about fewer, but chooses the wrong release more often.'}
-        marks="N"
-        onTap={() => (thresholdSheet = true)}
-      />
-      <SettingRow type="choice" label="Matches that are sure enough" value={matching.loaded ? sure[1] : ''} note={sure[3]} marks="N" onTap={() => (sureSheet = true)} />
       {#if mirror}
         <SettingRow type="readonly" label="Gap between MusicBrainz requests" value="None" note="Your mirror is asked as fast as it answers. Set in Services and keys." marks="N" />
       {:else}
         <SettingRow type="number" label="Gap between MusicBrainz requests" value="2 s" note="Never below 1 s, MusicBrainz’s limit. Leaves room for other tools on the same connection." marks="R" />
       {/if}
     </div>
+    <p class="cq-hint">How close a match must be to be chosen without asking, and what sure matches do, are set in each profile, in Profiles.</p>
   {/if}
 
   {#if tab === 'sound'}
@@ -190,16 +167,13 @@
         onTap={() => (soundSheet = 'at')}
       />
       <SettingRow type="choice" label="Priority" value={sound.loaded ? pick(PRIORITY, sound.settings.priority)[1] : ''} note={pick(PRIORITY, sound.settings.priority)[2]} marks="N" onTap={() => (soundSheet = 'priority')} />
-      <SettingRow type="choice" label="Written when the analysis is" value={sound.loaded ? pick(LEVELS, sound.settings.sure)[1] : ''} note={pick(LEVELS, sound.settings.sure)[2]} marks="N" onTap={() => (soundSheet = 'sure')} />
       <SettingRow type="text" label="Mood and style models" value={sound.loaded ? modelsRow[0] : ''} note={modelsRow[1]} marks="N" onTap={() => (soundSheet = 'models')} />
       {#if sound.models === 'downloading'}
         {@const pct = sound.download ? Math.round((100 * sound.download.bytes) / sound.download.total) : 0}
         <div class="st-bar" role="progressbar" aria-label="Models downloaded" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100"><i style="width: {pct}%"></i></div>
       {/if}
     </div>
-  {/if}
-  {#if lyricsSheet}
-    <LyricsSheet close={() => (lyricsSheet = false)} />
+    <p class="cq-hint">How sure the analysis must be before a value is written is set in each profile, in Profiles.</p>
   {/if}
   {#if soundSheet}
     <SoundSheet what={soundSheet} close={() => (soundSheet = '')} />
@@ -228,7 +202,7 @@
         type="text"
         label="fanart.tv"
         value={fanart.set ? `•••• •••• ${fanart.end}` : 'None'}
-        note={fanart.set ? 'Artist pictures, backgrounds and album covers, in the order below.' : 'Add a key for fanart.tv’s pictures. Until then, the next source in Sources, in order, is used.'}
+        note={fanart.set ? 'Artist pictures, backgrounds and album covers, in each profile’s order.' : 'Add a key for fanart.tv’s pictures. Until then, the next source in a profile’s order is used.'}
         marks="N"
         onTap={() => (keySheet2 = 'fanart')}
       />
@@ -236,27 +210,13 @@
         type="text"
         label="TheAudioDB"
         value={theaudiodb.set ? `•••• •••• ${theaudiodb.end}` : 'None'}
-        note={theaudiodb.set ? 'Artist pictures, backgrounds, biographies and album covers, in the order below.' : 'A paid key gives TheAudioDB’s pictures, backgrounds, biographies and covers.'}
+        note={theaudiodb.set ? 'Artist pictures, backgrounds, biographies and album covers, in each profile’s order.' : 'A paid key gives TheAudioDB’s pictures, backgrounds, biographies and covers.'}
         marks="N"
         onTap={() => (keySheet2 = 'theaudiodb')}
       />
       <SettingRow type="readonly" label="Cover Art Archive" value="No key needed" marks="R" />
     </div>
-    <div class="cq-card" style="gap: 8px;">
-      <SettingRow type="group" label="Lyrics" accent="var(--group-enrich)" />
-      <SettingRow
-        type="choice"
-        label="Lyrics from LRCLIB"
-        value={lyrics.loaded ? (lyrics.on ? 'On' : 'Off') : ''}
-        note={lyrics.on ? 'Lyrics are looked up when you start it from Home. LRCLIB states no licence for them.' : 'Turn on to find lyrics, synced where they exist, for tracks that have none.'}
-        marks="N"
-        onTap={() => (lyricsSheet = true)}
-      />
-      <SettingRow type="group" label="Sources, in order" accent="var(--group-enrich)" />
-      {#each TOPICS as [id, label, note] (id)}
-        <SettingRow type="choice" {label} value={line(id)} {note} marks="N" onTap={() => (topicSheet = id)} />
-      {/each}
-    </div>
+    <p class="cq-hint">Which sources are asked, in what order, and whether lyrics are looked up are set in each profile, in Profiles.</p>
   {/if}
 
   {#if keySheet}
@@ -266,12 +226,6 @@
   {#if passwordSheet}
     <PasswordSheet close={() => (passwordSheet = false)} />
   {/if}
-  {#if thresholdSheet}
-    <ThresholdSheet close={() => (thresholdSheet = false)} />
-  {/if}
-  {#if sureSheet}
-    <SureSheet close={() => (sureSheet = false)} />
-  {/if}
   {#if keySheet2}
     <ServiceKeySheet
       service={keySheet2}
@@ -279,9 +233,6 @@
       changed={(next) => (keySheet2 === 'fanart' ? (fanart = next) : (theaudiodb = next))}
       close={() => (keySheet2 = '')}
     />
-  {/if}
-  {#if topicSheet && order[topicSheet]}
-    <SourcesSheet topic={topicSheet} sources={order[topicSheet]} keys={keyed} changed={(next) => (order = next)} close={() => (topicSheet = '')} />
   {/if}
   {#if mirrorSheet}
     <MirrorSheet current={mirror} changed={(url) => (mirror = url)} close={() => (mirrorSheet = false)} />

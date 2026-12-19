@@ -426,7 +426,7 @@ class Hooks:
 
 
 def held_results(
-    kind: str, jobs: Jobs, waiting: Callable[[int], list[str]], ready: Callable[[], bool]
+    kind: str, jobs: Jobs, waiting: Callable[[int], list[str]], ready: Callable[[int], bool]
 ) -> Callable[[Scheduler, dict[str, Any]], None]:
     """Told of each finished job: results a kind kept while their album was busy or changed
     under it (state "waiting") are proposed by a run of their own once nothing else works on
@@ -437,7 +437,7 @@ def held_results(
 
     def done(scheduler: Scheduler, job: dict[str, Any]) -> None:
         head = str(job["library"]).split(":")[0]
-        if not head.isdigit() or not ready():
+        if not head.isdigit() or not ready(int(head)):
             return
         if (
             job["kind"] == kind

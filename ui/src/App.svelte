@@ -10,7 +10,7 @@
   import { PAGES, route, go } from './lib/router.svelte.js';
   import { toast, say, failure, dismiss } from './lib/toast.svelte.js';
   import { diagView } from './lib/diagnostics.svelte.js';
-  import { lib, current, loadLibraries, loadReport, activity, watch, unwatch, describeLibrary } from './lib/library.svelte.js';
+  import { lib, current, loadLibraries, loadReport, activity, watch, unwatch } from './lib/library.svelte.js';
   import { match, follow, unfollow, loadProposals } from './lib/matching.svelte.js';
   import { listen, unlisten } from './lib/events.svelte.js';
   import { api } from './lib/api.js';
@@ -65,8 +65,6 @@
   });
   const outside = $derived(route.page === 'start' || route.page === 'login');
   const library = $derived(current());
-  // With two libraries or more, the sidebar's card picks the one every page shows (ph-first-release).
-  const several = $derived(lib.libraries.length > 1);
   let picking = $state(false);
   // Another library shown, by the card or by adding one: its proposals and report.
   let shownId = $state(/** @type {number | null} */ (null));
@@ -84,7 +82,6 @@
   });
   const now = $derived(activity());
   const live = $derived(!!now?.running);
-  const described = $derived(library ? describeLibrary(library) : null);
   const waiting = $derived((match.counts.review ?? 0) + (match.counts.working ?? 0) + (match.counts.failed ?? 0));
   const ready = $derived((match.counts.sure ?? 0) + (match.counts.picked ?? 0) + (match.counts.edited ?? 0));
   const pageName = $derived((PAGES.find(([id]) => id === route.page) ?? PAGES[0])[1]);
@@ -113,23 +110,24 @@
   }
 </script>
 
-{#snippet cardBody(/** @type {boolean} */ full)}
-  <span class="gx-label">Library{several ? ` · ${lib.libraries.findIndex((l) => l.id === library?.id) + 1} of ${lib.libraries.length}` : ''}</span>
-  {#if library && described}
-    <strong style="color: var(--ink); font-size: {full ? '16px' : 'inherit'};">{library.name}</strong>
-    {#if full}<span>{library.counts.albums} {library.counts.albums === 1 ? 'album' : 'albums'} · {described.mode} · {library.player_names.join(', ')}</span>{/if}
-  {/if}
-  {#if now}
-    <div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>
-    <span class="cq-quiet">{now.line}</span>
+<!-- The library shown, at the top of the sidebar; the list opens beside it (decision 0070,
+     option A). Below the sections, only what runs now. -->
+{#snippet libraryButton()}
+  {#if library}
+    <button type="button" class="ap-libbtn {picking ? 'is-open' : ''}" aria-haspopup="dialog" aria-expanded={picking ? 'true' : 'false'} onclick={() => (picking = !picking)}>
+      <strong>{library.name}</strong>
+      <span>{library.counts.albums} {library.counts.albums === 1 ? 'album' : 'albums'}{library.profile ? ` · ${library.profile.name}` : ''}</span>
+    </button>
   {/if}
 {/snippet}
 
-{#snippet card(/** @type {boolean} */ full)}
-  {#if several}
-    <button type="button" class="cq-sidefoot cq-sidefoot--pick" aria-label="Show another library" onclick={() => (picking = true)}>{@render cardBody(full)}</button>
-  {:else}
-    <div class="cq-sidefoot">{@render cardBody(full)}</div>
+{#snippet card()}
+  {#if now}
+    <div class="cq-sidefoot">
+      <span class="gx-label">Now</span>
+      <div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>
+      <span class="cq-quiet">{now.line}</span>
+    </div>
   {/if}
 {/snippet}
 
@@ -154,14 +152,23 @@
     <div class="cq-frame">
       <aside class="cq-side" aria-label="Sections">
         <div class="cq-brand ap-brand" style="padding: 0 12px;"><img class="ap-logo" src="/icon.svg" alt="gexis" width="28" height="28" /><span>curator</span></div>
+        {@render libraryButton()}
         {@render navlist()}
-        {@render card(true)}
+        {@render card()}
       </aside>
 
       <div style="min-width: 0;">
         <header class="cq-mtop">
-          <div class="cq-brand ap-brand"><img class="ap-logo" src="/icon.svg" alt="gexis" width="28" height="28" /><span>curator</span></div>
-          <span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">{pageName}</span>
+          <div class="cq-brand ap-brand"><img class="ap-logo" src="/icon.svg" alt="gexis" width="28" height="28" /></div>
+          <!-- On a phone the top bar names the library and the page; one tap opens the list
+               (decision 0070, option A). -->
+          {#if library}
+            <button type="button" class="ap-topname" aria-haspopup="dialog" aria-expanded={picking ? 'true' : 'false'} onclick={() => (picking = true)}
+              ><span class="ap-topname__lib">{library.name}</span> <small>· {pageName}</small></button
+            >
+          {:else}
+            <span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">{pageName}</span>
+          {/if}
           <JobsMenu place="top" />
           <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (menuOpen = true)}>Menu</button>
         </header>
@@ -176,7 +183,7 @@
               <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (menuOpen = false)}>Close</button>
             </div>
             {@render navlist()}
-            {@render card(false)}
+            {@render card()}
           </aside>
         {/if}
 
@@ -222,6 +229,18 @@
   /* In the page's flow, as wide as a page, its button ending where the page's content
      ends: the page's own top padding takes most of its height, so no heading moves under it. */
   .ap-deskbar { position: relative; z-index: 10; display: flex; justify-content: flex-end; padding: 16px 32px 0; margin-bottom: -28px; max-width: 1240px; }
+  .ap-libbtn { position: relative; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 36px 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .ap-libbtn::after { content: ''; position: absolute; top: 50%; right: 16px; width: 7px; height: 7px; margin-top: -6px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); }
+  .ap-libbtn strong { font-size: 16px; overflow-wrap: anywhere; }
+  .ap-libbtn span { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+  .ap-libbtn.is-open { border-color: var(--accent-lms); box-shadow: inset 0 0 0 1px var(--accent-lms); }
+  .ap-topname { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-weight: 700; font-size: 16px; cursor: pointer; }
+  .ap-topname::after { content: ''; flex: none; width: 7px; height: 7px; margin-top: -4px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); }
+  .ap-topname__lib { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ap-topname small { flex: none; font-weight: 500; color: var(--ink-quiet); font-size: 14px; }
+  @media (hover: hover) {
+    .ap-libbtn:hover, .ap-topname:hover { background: var(--fill-raised); }
+  }
   @media (max-width: 999px) {
     .ap-deskbar { display: none; }
   }

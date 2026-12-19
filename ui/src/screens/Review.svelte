@@ -50,10 +50,15 @@
   /** @param {string[]} names @param {string} last */
   const joined = (names, last) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${last} ${names[names.length - 1]}`);
 
+  // Matching's settings are the shown library's profile's (decision 0070): asked once it is
+  // known, and again when another library is shown.
+  $effect(() => {
+    const profile = current()?.profile?.id ?? null;
+    if (profile !== null) untrack(() => loadSettings(profile));
+  });
   // The app keeps the proposals current; opening the page asks once more.
   onMount(async () => {
     loadProposals();
-    loadSettings();
     const { status, data } = await api('/api/plugins');
     if (!isOk(status)) return;
     const on = data.plugins.filter((/** @type {any} */ p) => p.enabled && p.kinds.includes('metadata_source')).map((/** @type {any} */ p) => p.name);

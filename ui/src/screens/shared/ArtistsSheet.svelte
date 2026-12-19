@@ -32,7 +32,7 @@
 <ConfirmSheet
   title={plan ? (plan.artists ? `Look up ${plan.artists} ${plan.artists === 1 ? 'artist' : 'artists'}?` : 'No artist to look up') : 'Look up artists?'}
   {lines}
-  note="The order of sources is set in Settings → Services and keys → Sources, in order."
+  note="The order of sources is set in the library’s profile, in Settings → Profiles."
   confirm="Look them up"
   ready={!!plan?.artists}
   {go}

@@ -240,6 +240,17 @@ def walk(root: Path) -> dict[str, Listing]:
     return found
 
 
+# The columns a library's or its profile's settings are written to; none other is named in
+# the statements built from them.
+WRITTEN = frozenset({"mode", "players", "favour", "template", "id3"})
+
+
+def _assigned(values: dict[str, Any]) -> str:
+    if not values or not set(values) <= WRITTEN:
+        raise ValueError(f"not a library setting: {sorted(set(values) - WRITTEN)}")
+    return ", ".join(f"{k} = ?" for k in values)
+
+
 def _quiet(_library: int | None = None) -> None:
     """A store's change, told to no one: until the service wires it (events.py)."""
 
@@ -254,41 +265,107 @@ class Libraries:
         self.changed: Callable[[int | None], None] = _quiet
         self.reported: Callable[[int | None], None] = _quiet
 
-    def add(self, folder: Path, mode: str, copy_to: Path | None, players: list[str]) -> int:
+    def add(
+        self,
+        folder: Path,
+        mode: str,
+        copy_to: Path | None,
+        players: list[str],
+        profile: int | None = None,
+        name: str | None = None,
+    ) -> int:
+        """A library; with a profile, how its files are written is the profile's
+        (decision 0070) and mode and players aren't read."""
         taken = [str(r[0]) for r in self.conn.execute("SELECT name FROM libraries")]
         cursor = self.conn.execute(
-            "INSERT INTO libraries (name, folder, mode, copy_to, players, created)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO libraries (name, folder, mode, copy_to, players, created, profile_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
-                library_name(folder, taken),
+                name or library_name(folder, taken),
                 str(folder),
                 mode,
                 str(copy_to) if copy_to else None,
                 json.dumps(players),
                 _now(),
+                profile,
             ),
         )
         self.changed(int(cursor.lastrowid or 0))
         return int(cursor.lastrowid or 0)
 
+    # A library's row with what its profile sets in place of its own columns (decision
+    # 0070); a library without a profile (a watched folder) keeps its own.
+    _ROW = (
+        "SELECT l.id, l.name, l.folder,"
+        " CASE WHEN p.id IS NULL THEN l.mode ELSE p.mode END, l.copy_to,"
+        " CASE WHEN p.id IS NULL THEN l.players ELSE p.players END, l.created,"
+        " CASE WHEN p.id IS NULL THEN l.template ELSE p.template END,"
+        " CASE WHEN p.id IS NULL THEN l.id3 ELSE p.id3 END,"
+        " CASE WHEN p.id IS NULL THEN l.favour ELSE p.favour END,"
+        " l.watched_for, l.every, p.id, p.name"
+        " FROM libraries l LEFT JOIN library_profiles p ON p.id = l.profile_id"
+    )
+
     def all(self, counts: bool = True) -> list[dict[str, Any]]:
         """Every library; without its counts, which read the whole index, when they
         aren't needed."""
-        rows = self.conn.execute(
-            "SELECT id, name, folder, mode, copy_to, players, created, template, id3, favour,"
-            " watched_for, every"
-            " FROM libraries ORDER BY id"
-        ).fetchall()
+        rows = self.conn.execute(self._ROW + " ORDER BY l.id").fetchall()
         return [self._shown(row, counts) for row in rows]
 
     def get(self, library: int) -> dict[str, Any] | None:
-        row = self.conn.execute(
-            "SELECT id, name, folder, mode, copy_to, players, created, template, id3, favour,"
-            " watched_for, every"
-            " FROM libraries WHERE id = ?",
-            (library,),
-        ).fetchone()
+        row = self.conn.execute(self._ROW + " WHERE l.id = ?", (library,)).fetchone()
         return self._shown(row) if row else None
+
+    def profile_of(self, library: int) -> int | None:
+        row = self.conn.execute(
+            "SELECT profile_id FROM libraries WHERE id = ?", (library,)
+        ).fetchone()
+        return int(row[0]) if row and row[0] is not None else None
+
+    def users(self, profile: int) -> list[int]:
+        """The libraries that use a profile."""
+        return [
+            int(r[0])
+            for r in self.conn.execute(
+                "SELECT id FROM libraries WHERE profile_id = ? ORDER BY id", (profile,)
+            )
+        ]
+
+    def _write(self, library: int, values: dict[str, Any]) -> None:
+        """How a library's files are written: on its profile when it has one, so every
+        library that uses the profile changes with it; else on its own row."""
+        profile = self.profile_of(library)
+        if profile is None:
+            self.conn.execute(
+                f"UPDATE libraries SET {_assigned(values)} WHERE id = ?",  # noqa: S608
+                (*values.values(), library),
+            )
+            self.changed(library)
+            return
+        self.write_profile(profile, values)
+
+    def write_profile(self, profile: int, values: dict[str, Any]) -> None:
+        self.conn.execute(
+            f"UPDATE library_profiles SET {_assigned(values)} WHERE id = ?",  # noqa: S608
+            (*values.values(), profile),
+        )
+        for each in self.users(profile):
+            self.changed(each)
+
+    def set_profile(self, library: int, profile: int, copy_to: Path | None) -> None:
+        """The profile a library uses, and where its copies go when the profile builds one."""
+        self.conn.execute(
+            "UPDATE libraries SET profile_id = ?, copy_to = ? WHERE id = ?",
+            (profile, str(copy_to) if copy_to else None, library),
+        )
+        self.changed(library)
+
+    def set_copy_to(self, library: int, copy_to: Path | None) -> None:
+        self.conn.execute(
+            "UPDATE libraries SET copy_to = ? WHERE id = ?",
+            (str(copy_to) if copy_to else None, library),
+        )
+        self.changed(library)
 
     def _shown(self, row: tuple[Any, ...], counts: bool = True) -> dict[str, Any]:
         library = dict(
@@ -306,12 +383,18 @@ class Libraries:
                     "favour",
                     "watched_for",
                     "every",
+                    "profile_id",
+                    "profile_name",
                 ),
                 row,
                 strict=True,
             )
         )
         library["players"] = json.loads(library["players"])
+        profile_id, profile_name = library.pop("profile_id"), library.pop("profile_name")
+        library["profile"] = (
+            {"id": profile_id, "name": profile_name} if profile_id is not None else None
+        )
         if not counts:
             return library
         # "stale": files the next check reads once more, kept before this version kept
@@ -325,27 +408,23 @@ class Libraries:
         return library
 
     def set_players(self, library: int, players: list[str], favour: str | None) -> None:
-        self.conn.execute(
-            "UPDATE libraries SET players = ?, favour = ? WHERE id = ?",
-            (json.dumps(players), favour, library),
-        )
-        self.changed(library)
+        self._write(library, {"players": json.dumps(players), "favour": favour})
 
     def set_id3(self, library: int, id3: str) -> None:
-        self.conn.execute("UPDATE libraries SET id3 = ? WHERE id = ?", (id3, library))
-        self.changed(library)
+        self._write(library, {"id3": id3})
 
     def set_template(self, library: int, template: str | None) -> None:
         """The naming template; None for the default."""
-        self.conn.execute("UPDATE libraries SET template = ? WHERE id = ?", (template, library))
-        self.changed(library)
+        self._write(library, {"template": template})
 
     def set_mode(self, library: int, mode: str, copy_to: Path | None) -> None:
+        """What a library does with the files, on its profile, and where its copies go, on
+        its own row."""
         self.conn.execute(
-            "UPDATE libraries SET mode = ?, copy_to = ? WHERE id = ?",
-            (mode, str(copy_to) if copy_to else None, library),
+            "UPDATE libraries SET copy_to = ? WHERE id = ?",
+            (str(copy_to) if copy_to else None, library),
         )
-        self.changed(library)
+        self._write(library, {"mode": mode})
 
     def formats(self, library: int) -> list[str]:
         """The formats its files are in, as mediafile names them."""
@@ -846,6 +925,8 @@ class LibraryService:
     # players: both from the player service (players.py), set when the app is made.
     players: Callable[[], list[str]] = _no_players
     shown: Callable[[dict[str, Any]], dict[str, Any]] = _as_is
+    # The library profiles (library_profiles.py, decision 0070), set when the app is made.
+    profiles: Any = None
 
     def offered(self) -> list[dict[str, Any]]:
         """The mounted folders, and whether each is a library already."""
@@ -888,11 +969,39 @@ async def list_libraries(request: web.Request) -> web.Response:
 
 async def add_library(request: web.Request) -> web.Response:
     """A library from a folder inside a mounted one, chosen by browsing (first start, or
-    Add a library; decision 0040)."""
+    New library; decision 0040). With a profile (decision 0070), how its files are written is
+    the profile's; without one, as at first start, a profile is made from the mode and
+    players given, named after the library."""
     service = request.app[SERVICE_KEY]
     body = await read_json(
-        request, {"folder": str, "mode": str, "copy_to": object, "players": list}
+        request,
+        {
+            "folder": str,
+            "mode": str,
+            "copy_to": object,
+            "players": list,
+            "profile": int,
+            "name": str,
+        },
+        optional=("mode", "players", "profile", "name", "copy_to"),
     )
+    profile = None
+    if "profile" in body:
+        if service.profiles is None or (profile := service.profiles.get(body["profile"])) is None:
+            return refuse("not found", "that profile no longer exists. Reload the page.", 404)
+        body["mode"], body["players"] = profile["mode"], profile["players"]
+    elif "mode" not in body or "players" not in body:
+        return refuse("mode", UNEXPECTED, 422)
+    named = body.get("name", "").strip() or None
+    if named is not None:
+        taken = {str(lib["name"]).casefold() for lib in service.libraries.all(counts=False)}
+        if len(named) > 60 or named.casefold() in taken:
+            return refuse(
+                "name",
+                "another library has that name, or it is longer than 60 characters. "
+                "Choose another.",
+                409,
+            )
     found = resolve(body["folder"], service.folders)
     if found is None or not found[0].is_dir():
         return refuse(
@@ -916,7 +1025,7 @@ async def add_library(request: web.Request) -> web.Response:
     copy_to = None
     if body["mode"] == "copy":
         # 0004: the copy goes to a folder the service may write, outside the library's own.
-        asked = body["copy_to"]
+        asked = body.get("copy_to")
         target = resolve(asked, service.folders) if isinstance(asked, str) else None
         if target is None or not target[0].is_dir() or copy_fault(target[0], folder):
             return refuse(
@@ -930,7 +1039,17 @@ async def add_library(request: web.Request) -> web.Response:
     known = service.players()
     if not players or any(p not in known for p in players) or len(set(players)) != len(players):
         return refuse("players", "choose at least one player that reads the library.", 422)
-    library = service.libraries.add(folder, body["mode"], copy_to, players)
+    if profile is None and service.profiles is not None:
+        taken_names = [str(lib["name"]) for lib in service.libraries.all(counts=False)]
+        made = service.profiles.make(
+            service.profiles.free_name(named or library_name(folder, taken_names)),
+            body["mode"],
+            players,
+        )
+        profile = service.profiles.get(made)
+    library = service.libraries.add(
+        folder, body["mode"], copy_to, players, profile["id"] if profile else None, named
+    )
     added = service.libraries.get(library)
     log.info("Library %d added: %s", library, body["mode"], extra={"library": library})
     return web.json_response({"library": service.shown(added) if added else None}, status=201)

@@ -138,7 +138,8 @@ async def test_an_artist_look_up_refused_says_why(client: Client) -> None:
 
 
 async def test_the_order_of_sources_and_the_keys_reach_the_look_up(client: Client) -> None:
-    shown = await (await client.get("/api/sources")).json()
+    # The library's profile holds the order (decision 0070).
+    shown = await (await client.get("/api/sources?profile=1")).json()
     assert [s["id"] for s in shown["order"]["picture"]] == ["fanart", "theaudiodb", "commons"]
     assert shown["order"]["cover"][0] == {"id": "caa", "on": True}
     order = [
@@ -146,7 +147,9 @@ async def test_the_order_of_sources_and_the_keys_reach_the_look_up(client: Clien
         {"id": "commons", "on": True},
         {"id": "fanart", "on": False},
     ]
-    changed = await client.post("/api/sources", json={"topic": "picture", "sources": order})
+    changed = await client.post(
+        "/api/sources?profile=1", json={"topic": "picture", "sources": order}
+    )
     assert (await answered(changed))["order"]["picture"] == order
     for bad in (
         {"topic": "lyrics", "sources": order},
@@ -154,7 +157,7 @@ async def test_the_order_of_sources_and_the_keys_reach_the_look_up(client: Clien
         {"topic": "picture", "sources": [*order[:2], {"id": "plex", "on": True}]},
         {"topic": "picture", "sources": [*order[:2], {"id": "fanart", "on": "no"}]},
     ):
-        assert (await client.post("/api/sources", json=bad)).status == 422, bad
+        assert (await client.post("/api/sources?profile=1", json=bad)).status == 422, bad
     client.app[KEYS_KEY].keys.put("fanart", "FANARTKEY")
     client.app[KEYS_KEY].keys.put("theaudiodb", "ADBKEY")
     plan = await (await client.get("/api/libraries/1/artists/plan")).json()

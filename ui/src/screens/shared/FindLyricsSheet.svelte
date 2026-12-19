@@ -25,7 +25,7 @@
 <ConfirmSheet
   title={lyrics.tracks ? `Find lyrics for ${lyrics.tracks} ${lyrics.tracks === 1 ? 'track' : 'tracks'}?` : 'No track to look up'}
   {lines}
-  note="Lyrics are turned on and off in Settings → Services and keys."
+  note="Lyrics are turned on and off in the library’s profile, in Settings → Profiles."
   confirm="Find lyrics"
   ready={lyrics.tracks > 0}
   {go}

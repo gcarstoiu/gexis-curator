@@ -250,7 +250,8 @@ async def test_sure_matches_are_moved_in_at_once_when_set(
     client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     share = tmp_path / "share"
-    client.app[MATCH_KEY].settings.put(SURE_KEY, "apply")  # type: ignore[union-attr]
+    # Set on the library's profile, which its watched folder follows (decision 0070).
+    client.app[MATCH_KEY].settings.of_library(1).put(SURE_KEY, "apply")  # type: ignore[union-attr]
     monkeypatch.setattr(watch, "SETTLE", 0.0)
     arrive(share / "incoming" / "Live")
     await set_watch(client, str(share / "incoming"))

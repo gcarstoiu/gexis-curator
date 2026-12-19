@@ -3,14 +3,16 @@
      canvas (K-Threshold.dc.html, version 94; decision 0041): 0 to 0.25, in hundredths,
      used from the next match. -->
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
-  import { settings, saveSettings, distance, DEFAULT_THRESHOLD, HIGHEST } from '../../lib/matching.svelte.js';
+  import { distance, DEFAULT_THRESHOLD, HIGHEST } from '../../lib/matching.svelte.js';
+  import { changeProfile, profileQuery } from '../../lib/profiles.svelte.js';
 
-  /** @type {{ close: () => void }} */
-  let { close } = $props();
-  let draft = $state(distance(settings.threshold));
+  /** @type {{ profile: import('../../lib/profiles.svelte.js').Profile, close: () => void }} */
+  let { profile, close } = $props();
+  // A library profile's (decision 0070).
+  let draft = $state(distance(untrack(() => profile.threshold)));
   let fault = $state(false);
   let busy = $state(false);
   /** @type {HTMLDivElement | undefined} */
@@ -23,7 +25,7 @@
 
   /** @param {number} by */
   function step(by) {
-    const from = ok ? value : settings.threshold;
+    const from = ok ? value : profile.threshold;
     draft = Math.min(HIGHEST, Math.max(0, Math.round((from + by) * 100) / 100)).toFixed(2);
     fault = false;
   }
@@ -34,16 +36,16 @@
       fault = true;
       return;
     }
-    const before = settings.threshold;
+    const before = profile.threshold;
     busy = true;
-    const result = await saveSettings({ threshold: value });
+    const result = await changeProfile('/api/matching' + profileQuery(profile.id), { threshold: value });
     busy = false;
     if (!isOk(result.status)) {
       failed(result, 'The distance wasn’t saved');
       return;
     }
     close();
-    if (settings.threshold !== before) say(`Sure enough below ${distance(settings.threshold)} · used from the next match`);
+    if (result.data.threshold !== before) say(`Sure enough below ${distance(result.data.threshold)} · used from the next match`);
   }
 </script>
 

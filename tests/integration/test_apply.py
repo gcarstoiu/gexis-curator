@@ -316,8 +316,14 @@ async def test_a_copy_in_another_library_follows_its_settings(
     body = {"folder": str(copies), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
     assert (await client.post("/api/libraries", json=body)).status == 201
     conn = client.app[MATCH_KEY].libraries.conn
-    conn.execute("UPDATE libraries SET id3 = '2.3' WHERE id = 2")
-    conn.execute("UPDATE libraries SET id3 = '2.4' WHERE id = 1")
+    conn.execute(
+        "UPDATE library_profiles SET id3 = '2.3'"
+        " WHERE id = (SELECT profile_id FROM libraries WHERE id = 2)"
+    )
+    conn.execute(
+        "UPDATE library_profiles SET id3 = '2.4'"
+        " WHERE id = (SELECT profile_id FROM libraries WHERE id = 1)"
+    )
     job = (await (await client.post("/api/libraries/1/apply", json={})).json())["job"]["id"]
     await idle(client)
     written = mutagen.id3.ID3(str(copies / NEW / "01 Alpha.mp3"))  # type: ignore[no-untyped-call]

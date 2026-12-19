@@ -35,13 +35,18 @@
   let sort = $state('least');
   let all = $state(false);
 
+  // Matching's settings are the shown library's profile's (decision 0070): asked once it is
+  // known, and again when another library is shown.
+  $effect(() => {
+    const profile = current()?.profile?.id ?? null;
+    if (profile !== null) untrack(() => loadSettings(profile));
+  });
   // The app keeps the proposals current; opening the page asks once more.
   // Where a chosen cover comes from (Phase 15, decision 0044).
   const COVER_SOURCES = /** @type {Record<string, string>} */ ({ caa: 'the Cover Art Archive', fanart: 'fanart.tv', theaudiodb: 'TheAudioDB' });
 
   onMount(() => {
     loadProposals();
-    loadSettings();
   });
 
   const left = $derived(

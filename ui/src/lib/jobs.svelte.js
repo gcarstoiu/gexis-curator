@@ -273,7 +273,7 @@ export function chain(g) {
     came: scan ? scan.units.total : (match?.units.total ?? 0),
     matched: match?.units.total ?? 0,
     written: ao.applied ?? 0,
-    // Sure matches no apply followed: they wait in the preview, as Settings → Matching says.
+    // Sure matches no apply followed: they wait in the preview, as the library’s profile says.
     waiting: apply ? 0 : sure,
     review: mo.review ?? 0,
     current: mo['up to date'] ?? 0,

@@ -52,7 +52,7 @@
   const KINDS = $derived([
     { id: 'match', title: 'Match again', note: 'Against MusicBrainz and your other sources, as Match does. What these albums wait with now is replaced.', ready: true },
     { id: 'sound', title: 'Tempo, key, moods and styles', note: `From the sound, on this server${sound.models === 'ready' ? '' : '; moods and styles need the models, in Settings → Sound'}.`, ready: true },
-    { id: 'lyrics', title: 'Lyrics', note: lyrics.on ? 'From LRCLIB, synced where they exist.' : 'Turned off: turn them on in Settings → Services and keys.', ready: lyrics.on },
+    { id: 'lyrics', title: 'Lyrics', note: lyrics.on ? 'From LRCLIB, synced where they exist.' : 'Turned off for this library: turn them on in its profile, in Settings → Profiles.', ready: lyrics.on },
     artist
       ? { id: 'artists', title: 'Picture and biography', note: `For ${artist}, if its albums are in a folder of its own, from your sources in order.`, ready: true }
       : { id: 'artists', title: 'Artist pictures and biographies', note: 'For the albums’ artists with a folder of their own, from your sources in order.', ready: true },

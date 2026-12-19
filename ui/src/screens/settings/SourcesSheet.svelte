@@ -8,8 +8,9 @@
   import Toggle from '../../lib/ds/Toggle.svelte';
   import { SOURCE_NAMES, TOPICS } from './mock.js';
 
-  /** @type {{ topic: string, sources: { id: string, on: boolean }[], keys: Record<string, boolean>, changed: (order: Record<string, { id: string, on: boolean }[]>) => void, close: () => void }} */
-  let { topic, sources, keys, changed, close } = $props();
+  // A library profile's order (decision 0070).
+  /** @type {{ profile: number, topic: string, sources: { id: string, on: boolean }[], keys: Record<string, boolean>, changed: (order: Record<string, { id: string, on: boolean }[]>) => void, close: () => void }} */
+  let { profile, topic, sources, keys, changed, close } = $props();
   // svelte-ignore state_referenced_locally
   let list = $state(sources.map((s) => ({ ...s })));
   let busy = $state(false);
@@ -32,7 +33,7 @@
   async function save(next, said) {
     if (busy) return;
     busy = true;
-    const result = await api('/api/sources', { topic, sources: next });
+    const result = await api(`/api/sources?profile=${profile}`, { topic, sources: next });
     busy = false;
     if (!isOk(result.status)) {
       failed(result, 'The order wasn’t saved');

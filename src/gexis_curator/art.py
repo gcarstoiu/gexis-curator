@@ -286,11 +286,11 @@ def _cover_sources(
     caa_on = request.app[PLUGINS_KEY].is_on("caa")
     release, group = _release(request, library, album)
     out = []
-    for source in order(request.app[SOURCES_KEY])["cover"]:
+    for source in order(request.app[SOURCES_KEY].of_library(library))["cover"]:
         sid = source["id"]
         state, note = "ready", ""
         if not source["on"]:
-            state, note = "off", "switched off in Settings → Services and keys → Sources"
+            state, note = "off", "switched off in the library’s profile, in Settings → Profiles"
         elif sid == "caa" and not caa_on:
             state, note = "off", "its plugin is switched off in Plugins"
         elif sid in KEYED and not keys.get(KEYED[sid]):
@@ -617,14 +617,14 @@ def _artist(request: web.Request, mbid: str) -> dict[str, Any] | web.Response:
     return {"library": library, "entry": entry}
 
 
-def _artist_sources(request: web.Request, topic: str) -> list[dict[str, Any]]:
+def _artist_sources(request: web.Request, library: int, topic: str) -> list[dict[str, Any]]:
     keys = request.app[ARTISTS_KEY].keys.keys
     out = []
-    for source in order(request.app[SOURCES_KEY])[topic]:
+    for source in order(request.app[SOURCES_KEY].of_library(library))[topic]:
         sid = source["id"]
         state, note = "ready", ""
         if not source["on"]:
-            state, note = "off", "switched off in Settings → Services and keys → Sources"
+            state, note = "off", "switched off in the library’s profile, in Settings → Profiles"
         elif sid in KEYED and not keys.get(KEYED[sid]):
             state, note = "no key", "no key: add one in Settings → Services and keys"
         out.append({"id": sid, "name": NAMES[sid], "state": state, "note": note})
@@ -741,7 +741,7 @@ async def artist_sources(request: web.Request) -> web.Response:
     if topic not in TOPICS:
         return refuse("topic", UNEXPECTED, 422)
     request.app[ART_KEY].prune()
-    return web.json_response({"sources": _artist_sources(request, topic)})
+    return web.json_response({"sources": _artist_sources(request, found["library"]["id"], topic)})
 
 
 async def artist_art(request: web.Request) -> web.Response:
@@ -754,7 +754,7 @@ async def artist_art(request: web.Request) -> web.Response:
     topic, source = request.query.get("topic", ""), request.query.get("source", "")
     if topic not in TOPICS:
         return refuse("topic", UNEXPECTED, 422)
-    ready = {s["id"]: s for s in _artist_sources(request, topic)}
+    ready = {s["id"]: s for s in _artist_sources(request, found["library"]["id"], topic)}
     if source not in ready:
         return refuse("source", UNEXPECTED, 422)
     if ready[source]["state"] != "ready":

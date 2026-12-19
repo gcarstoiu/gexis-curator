@@ -114,7 +114,9 @@ async def test_found_lyrics_wait_in_the_preview_then_are_written(
     setup: tuple[Client, Lrclib], tmp_path: Path
 ) -> None:
     client, lrclib = setup
-    assert (await (await client.post("/api/lyrics", json={"on": True})).json()) == {"on": True}
+    assert (await (await client.post("/api/lyrics?profile=1", json={"on": True})).json()) == {
+        "on": True
+    }
     shown = await (await client.get("/api/libraries/1/lyrics")).json()
     assert shown["albums"] == 1 and shown["tracks"] == 4
     assert (await client.post("/api/libraries/1/lyrics", json={})).status == 202
@@ -155,7 +157,7 @@ async def test_lyrics_kept_while_the_album_was_busy_are_proposed_by_themselves(
     run of their own looks them up again (the album may have changed under the first) and
     proposes them."""
     client, lrclib = setup
-    await client.post("/api/lyrics", json={"on": True})
+    await client.post("/api/lyrics?profile=1", json={"on": True})
     assert (await client.post("/api/libraries/1/lyrics", json={})).status == 202
     await idle(client)
     proposals = client.app[MATCH_KEY].proposals
@@ -191,7 +193,7 @@ async def test_lyrics_kept_while_the_album_was_busy_are_proposed_by_themselves(
 
 async def test_chosen_albums_are_looked_up_again(setup: tuple[Client, Lrclib]) -> None:
     client, lrclib = setup
-    await client.post("/api/lyrics", json={"on": True})
+    await client.post("/api/lyrics?profile=1", json={"on": True})
     assert (await client.post("/api/libraries/1/lyrics", json={})).status == 202
     await idle(client)
     asked = len(lrclib.asked)
@@ -209,9 +211,10 @@ async def test_albums_that_cant_be_looked_up_again_say_why(setup: tuple[Client, 
     off = await client.post("/api/libraries/1/lyrics", json={"folders": ["Album"]})
     assert (off.status, (await off.json())["message"]) == (
         409,
-        "lyrics from LRCLIB are turned off. Turn them on in Settings → Services and keys.",
+        "lyrics from LRCLIB are turned off for this library. Turn them on in its profile, "
+        "in Settings → Profiles.",
     )
-    await client.post("/api/lyrics", json={"on": True})
+    await client.post("/api/lyrics?profile=1", json={"on": True})
     client.app[MATCH_KEY].proposals.keep(1, "Album", "review", [], None, {}, None)
     refused = await client.post("/api/libraries/1/lyrics", json={"folders": ["Album"]})
     assert (refused.status, (await refused.json())["message"]) == (

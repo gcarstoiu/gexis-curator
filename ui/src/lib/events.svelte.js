@@ -3,6 +3,7 @@
 // jobs and of what waits in the preview only when it next asked, up to 20 seconds later).
 // One stream while logged in; each event names a kind and at most a library's number, and
 // the screens read again what it says changed. The browser reopens a dropped stream itself.
+import { profiles, loadProfiles } from './profiles.svelte.js';
 import { live } from './live.svelte.js';
 import { current, pokeJobs, loadLibraries, loadReport } from './library.svelte.js';
 import { refresh } from './matching.svelte.js';
@@ -60,7 +61,11 @@ function open() {
   source.addEventListener('report', (event) => {
     if (ours(event)) shortly('report', loadReport);
   });
-  source.addEventListener('libraries', () => shortly('libraries', loadLibraries));
+  source.addEventListener('libraries', () => {
+    shortly('libraries', loadLibraries);
+    // A profile's change is told as its libraries' (decision 0070).
+    if (profiles.loaded) shortly('profiles', loadProfiles);
+  });
 }
 
 /** Hear the service's events while logged in. */

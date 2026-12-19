@@ -1,15 +1,16 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The release types an artist's page lists (Findings8.dc.html, canvas version 133; George's
      rc.8 findings, decision 0055): MusicBrainz's types, and those with only unofficial
-     releases. From Settings → Libraries, and from an artist's page with its figures. -->
+     releases. From a profile in Settings → Profiles, and from an artist's page with its figures. -->
 <script>
   import { onMount } from 'svelte';
   import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { PRIMARY, SECONDARY, releaseTypes, keepReleaseTypes, loadReleaseTypes } from '../../lib/artists.svelte.js';
 
-  /** @type {{ groups?: { type: string, secondary: string[] }[] | null, close: () => void }} */
-  let { groups = null, close } = $props();
+  // A library profile's (decision 0070): the one given, else the shown library's.
+  /** @type {{ groups?: { type: string, secondary: string[] }[] | null, profile?: import('../../lib/profiles.svelte.js').Profile | null, close: () => void }} */
+  let { groups = null, profile = null, close } = $props();
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
   let busy = $state(false);
@@ -17,14 +18,15 @@
   let extras = $state(/** @type {string[]} */ ([]));
   let unofficial = $state(false);
   const take = () => {
-    types = [...releaseTypes.chosen.types];
-    extras = [...releaseTypes.chosen.extras];
-    unofficial = releaseTypes.chosen.unofficial;
+    const chosen = profile?.release_types ?? releaseTypes.chosen;
+    types = [...chosen.types];
+    extras = [...chosen.extras];
+    unofficial = chosen.unofficial;
   };
   take();
   onMount(() => {
     dialog?.focus();
-    if (!releaseTypes.loaded) loadReleaseTypes().then(take);
+    if (!profile && !releaseTypes.loaded) loadReleaseTypes().then(take);
   });
 
   /** @param {string} id */
@@ -36,7 +38,7 @@
 
   async function save() {
     busy = true;
-    const result = await keepReleaseTypes({ types, extras, unofficial });
+    const result = await keepReleaseTypes({ types, extras, unofficial }, profile?.id);
     busy = false;
     if (isOk(result.status)) {
       say('Saved · artist pages list these release types');

@@ -5,10 +5,10 @@
   import { onMount } from 'svelte';
   import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
-  import { lyrics, turnLyrics } from '../../lib/lyrics.svelte.js';
+  import { changeProfile, profileQuery } from '../../lib/profiles.svelte.js';
 
-  /** @type {{ close: () => void }} */
-  let { close } = $props();
+  /** @type {{ profile: import('../../lib/profiles.svelte.js').Profile, close: () => void }} */
+  let { profile, close } = $props();
   let busy = $state(false);
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
@@ -17,12 +17,14 @@
   async function flip() {
     if (busy) return;
     busy = true;
-    const on = !lyrics.on;
-    const result = await turnLyrics(on);
+    const on = !profile.lyrics;
+    // Worded before the sheet closes: once closed, it no longer has its profile.
+    const name = profile.name;
+    const result = await changeProfile('/api/lyrics' + profileQuery(profile.id), { on });
     busy = false;
     close();
     if (!isOk(result.status)) failed(result, on ? 'Lyrics weren’t turned on' : 'Lyrics weren’t turned off');
-    else say(on ? 'Lyrics on · find them from Home' : 'Lyrics off · nothing more is looked up');
+    else say(on ? `Lyrics on for ${name} · find them from Home` : `Lyrics off for ${name} · nothing more is looked up`);
   }
 </script>
 
@@ -39,7 +41,7 @@
     <p class="cq-sub" style="margin: 0;">Synced lyrics are saved in each track and in a .lrc file beside it; plain ones in the track and a .txt file. Lyrics already synced are never changed; plain ones are replaced only by synced ones.</p>
     <p class="cq-hint" style="margin: 0;">Nothing is looked up until you start it from Home, and nothing is written until you apply the preview.</p>
     <div class="cq-row">
-      <button type="button" class="cq-btn {lyrics.on ? 'cq-btn--quiet' : 'cq-btn--primary'}" disabled={busy} onclick={flip}>{lyrics.on ? 'Turn off' : 'Turn on'}</button>
+      <button type="button" class="cq-btn {profile.lyrics ? 'cq-btn--quiet' : 'cq-btn--primary'}" disabled={busy} onclick={flip}>{profile.lyrics ? 'Turn off' : 'Turn on'}</button>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
     </div>
   </div>
