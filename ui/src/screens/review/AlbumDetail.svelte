@@ -6,8 +6,8 @@
   /**
    * @type {{ view: {
    *   title: string, artist: string, meta: string, why: string, whyCls: string, note: string,
-   *   busy: boolean, hasCands: boolean, candCount: number, hasRows: boolean, noRows: boolean,
-   *   cards: { title: string, artist: string, meta: string, dist: string, hasFrom: boolean, from: string, fp: string, order: string, orderCls: string, diffs: string, best: boolean, cls: string, pick: () => void }[],
+   *   busy: boolean, hasCands: boolean, candCount: number, hasRows: boolean, noRows: boolean, tracks: number, missing: number,
+   *   cards: { title: string, artist: string, meta: string, dist: string, hasFrom: boolean, from: string, fp: string, order: string, orderCls: string, diffs: string, best: boolean, tie: boolean, sel: boolean, cls: string, pick: () => void }[],
    *   rows: { pos: string, moved: string, file: string, title: string, tagSays: string, tagCls: string, len: string, rel: string, fp: string, fpCls: string }[]
    * } }}
    */
@@ -37,6 +37,7 @@
         {#each v.cards as c, i (i)}
           <button type="button" class="cq-cand {c.cls}" onclick={c.pick}>
             {#if c.best}<span class="cq-badge">Best fit</span>{/if}
+            {#if c.tie}<span class="cq-tie">As close as the best</span>{/if}
             <span class="cq-cand__title">{c.title}</span>
             <span class="cq-quiet" style="font-size: 14px; overflow-wrap: anywhere;">{c.artist}</span>
             <span class="cq-mono cq-quiet" style="font-size: 13px;">{c.meta}</span>
@@ -49,10 +50,34 @@
               <span class="cq-quiet">Track order</span><span class={c.orderCls}>{c.order}</span>
               <span class="cq-quiet">Differs in</span><span>{c.diffs}</span>
             </span>
+            <!-- On a phone the chosen candidate's files unfold under it (0069; canvas page "rc.15 findings"). -->
+            {#if c.sel}
+              <span class="cq-candfiles">
+                {#if v.hasRows}
+                  <span class="cq-candfiles__head">Your files on this release · {v.rows.length} of its {v.tracks} tracks</span>
+                  {#each v.rows as r, i (i)}
+                    <span class="cq-candfile">
+                      <span class="cq-candfile__pos">{r.pos}</span>
+                      <span class="cq-candfile__title">{r.title}</span>
+                      <span class="cq-candfile__len">{r.len}</span>
+                      <span class="cq-candfile__sub"
+                        >{r.file} · release {r.rel}{#if r.moved} · <span class="cq-warn">{r.moved}</span>{/if}{#if r.tagSays} · <span class={r.tagCls}>{r.tagSays}</span>{/if} · <span class={r.fpCls}>{r.fp}</span></span
+                      >
+                    </span>
+                  {/each}
+                  {#if v.missing}<span class="cq-candfiles__gap">{v.missing} {v.missing === 1 ? 'track' : 'tracks'} of the release {v.missing === 1 ? 'has' : 'have'} no file here.</span>{/if}
+                {:else if v.noRows}
+                  <span class="cq-candfiles__gap">No file’s fingerprint is on this release: it is a different album, so its track list isn’t compared.</span>
+                {/if}
+              </span>
+            {:else}
+              <span class="cq-candmore">Its files ›</span>
+            {/if}
           </button>
         {/each}
       </div>
 
+      <div class="cq-filestable">
       <SectionLabel>Files on the chosen release</SectionLabel>
       {#if v.hasRows}
         <div class="cq-tablebox">
@@ -84,6 +109,7 @@
       {#if v.noRows}
         <p class="cq-quiet" style="margin: 0;">No file’s fingerprint is on this release: it is a different album, so its track list isn’t compared.</p>
       {/if}
+      </div>
     </div>
   {/if}
 </div>

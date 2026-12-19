@@ -193,7 +193,60 @@ def setup(
         # here it is the sources this call may ask (_asking).
         metadata_plugins.find_metadata_source_plugins = lambda: _active["now"]  # type: ignore[assignment]
         install_hook(slots, user_agent)
+        _weigh_fingerprints()
         _ready["beets"] = True
+
+
+# What AcoustID heard of each file while beets weighs this thread's unit (decision 0069).
+_heard = threading.local()
+_MBID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def _weigh_fingerprints() -> None:
+    """beets 2.15.0 leaves AcoustID out of its distance (Finding 004), so a file's old
+    recording IDs could rank a release whose recordings it doesn't hold above one whose it
+    does (George, rc.15). For a file AcoustID knows, a MusicBrainz track is judged by what
+    AcoustID heard, in place of the recording and release-track IDs in the file's tags; a
+    file it doesn't know keeps its tags' IDs. beets pairs files with tracks by the same
+    measure, so the fingerprints pair them too."""
+    import sys
+
+    from beets.autotag import match as beets_match
+
+    weighed = sys.modules["beets.autotag.distance"]
+    original = weighed.track_distance
+    if getattr(original, "weighs_fingerprints", False):
+        return
+
+    def track_distance(item: Any, track_info: Any, incl_artist: bool = False) -> Any:
+        heard = (getattr(_heard, "files", None) or {}).get(_name(item))
+        if not heard or not _MBID.fullmatch(str(track_info.track_id or "")):
+            return original(item, track_info, incl_artist)
+        saved = item.mb_trackid, item.mb_releasetrackid
+        item.mb_trackid, item.mb_releasetrackid = "", ""
+        try:
+            found = original(item, track_info, incl_artist)
+        finally:
+            item.mb_trackid, item.mb_releasetrackid = saved
+        found.add_expr("track_id", track_info.track_id not in heard)
+        return found
+
+    track_distance.weighs_fingerprints = True  # type: ignore[attr-defined]
+    weighed.track_distance = track_distance  # type: ignore[attr-defined]
+    beets_match.track_distance = track_distance  # type: ignore[attr-defined]
+
+
+class _hearing:
+    """For the length of a call, beets weighs these files' fingerprints."""
+
+    def __init__(self, recordings: Mapping[str, list[str] | None]) -> None:
+        self.recordings = recordings
+
+    def __enter__(self) -> None:
+        _heard.files = self.recordings
+
+    def __exit__(self, *_: object) -> None:
+        _heard.files = None
 
 
 class _asking:
@@ -757,11 +810,11 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     recordings = _recordings(items, params)
     threshold = float(params["threshold"])
     try:
-        with _asking(first=True):
+        with _asking(first=True), _hearing(recordings):
             found = list(tag_album(Source.from_items(items)).candidates)
         # Other sources are asked only when MusicBrainz has no sure match.
         if not (found and sure(describe(found[0], recordings), threshold)):
-            with _asking(first=False) as others:
+            with _asking(first=False) as others, _hearing(recordings):
                 if others:
                     found += list(tag_album(Source.from_items(items)).candidates)
     except Exception as error:  # raise_on_error: a source that failed fails the album
@@ -793,7 +846,7 @@ def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
     items = _items(Path(params["root"]), subject, params.get("skip", ()))
     recordings = _recordings(items, params)
     try:
-        with _asking(first=None):
+        with _asking(first=None), _hearing(recordings):
             proposal = tag_album(Source.from_items(items), search_ids=[params["release"]])
     except Exception as error:
         raise Failed(f"{type(error).__name__}: {error}") from error

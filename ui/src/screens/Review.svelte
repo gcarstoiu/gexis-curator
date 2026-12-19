@@ -82,8 +82,7 @@
     if (a.state === 'working') return { text: 'Looking up the release', warn: false };
     if (!a.top) return { text: 'No candidate found', warn: true };
     const elsewhere = a.top.source && a.top.source !== MB;
-    const second = a.id === album?.id ? cands[1] : null;
-    if (second && second.distance - a.top.distance < 0.002) return { text: 'Two editions within 0.002', warn: true };
+    // Why the album waits; editions as close as each other show on their cards (0069).
     if (!elsewhere && a.top.acoustid.files && a.top.acoustid.agree < a.top.acoustid.files) return { text: `Fingerprints disagree on ${a.top.acoustid.files - a.top.acoustid.agree} files`, warn: true };
     return { text: `Closest is ${a.top.distance.toFixed(3)} away`, warn: false };
   }
@@ -108,7 +107,33 @@
       a.top.distance <= settings.threshold && (elsewhere ? !a.top.acoustid.files : a.top.acoustid.agree === a.top.acoustid.files)
         ? ' The distance was raised after this album was matched: matched again, it would be chosen without asking.'
         : '';
-    return `The closest release is ${a.top.distance.toFixed(3)} away; sure enough is ${distance(settings.threshold)} or less.${agree}${since}${pickError}`;
+    return `The closest release is ${a.top.distance.toFixed(3)} away; sure enough is ${distance(settings.threshold)} or less.${agree}${tied()}${since}${pickError}`;
+  }
+
+  // Within this of the best, a candidate is as close as it (0069).
+  const TIE = 0.002;
+  /** @param {any} c */
+  const isTie = (c) => !!cands[0] && c !== cands[0] && Number(c.distance) - Number(cands[0].distance) < TIE;
+
+  /** Editions as close as each other, and what the first two differ in (0069). */
+  function tied() {
+    const close = cands.filter(isTie);
+    if (!close.length) return '';
+    if (close.length > 1) return ` ${close.length + 1} editions are as close as each other. Pick the one you have.`;
+    const [x, y] = [cands[0], close[0]];
+    const apart = /** @type {[string, any, any][]} */ ([
+      ['title', x.title, y.title],
+      ['year', x.year, y.year],
+      ['country', region(x.country), region(y.country)],
+      ['label', x.label, y.label],
+      ['format', x.media, y.media],
+      ['number of tracks', x.tracks, y.tracks],
+      ['edition', x.disambiguation, y.disambiguation],
+    ])
+      .filter(([, one, other]) => (one ?? '') !== (other ?? ''))
+      .map(([what]) => what);
+    const what = apart.length ? `; they differ in ${joined(apart, 'and')}` : '';
+    return ` Two editions are as close as each other${what}. Pick the one you have.`;
   }
 
   const cur = $derived.by(() => {
@@ -130,6 +155,8 @@
         orderCls: moved > 0 ? 'cq-warn' : '',
         diffs: differs(c.penalties ?? {}),
         best: i === 0,
+        tie: isTie(c),
+        sel: i === ci,
         cls: i === ci ? 'is-sel' : '',
         pick: () => {
           pick = { ...pick, [album.id]: i };
@@ -170,6 +197,10 @@
       hasRows: rows.length > 0,
       noRows: !!cand && rows.length === 0,
       rows,
+      // On a phone the chosen candidate's files unfold under it (0069): the release's tracks
+      // with no file here.
+      tracks: Number(cand?.tracks ?? 0),
+      missing: Math.max(0, Number(cand?.tracks ?? 0) - rows.length),
     };
   });
 

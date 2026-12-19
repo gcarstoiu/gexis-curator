@@ -75,6 +75,20 @@
 .cq-cand.is-sel { border-color: var(--accent-lms); box-shadow: inset 0 0 0 1px var(--accent-lms); }
 .cq-cand__title { font-weight: 700; font-size: 17px; overflow-wrap: anywhere; }
 .cq-cand__dist { font-family: var(--font-mono); font-size: 22px; font-weight: 600; }
+/* A candidate as close as the best (0069). */
+.cq-tie { align-self: flex-start; font-family: var(--font-mono); font-size: 12px; font-weight: 700; letter-spacing: var(--track-pill); text-transform: uppercase; color: var(--accent-warn); border: 1px solid rgba(224, 167, 88, 0.45); border-radius: var(--r-pill); padding: 2px 9px; }
+/* On a phone the chosen candidate's files unfold under it, and the table below goes (0069). */
+.cq-candfiles, .cq-candmore { display: none; }
+.cq-filestable { display: contents; }
+.cq-candfiles { flex-direction: column; gap: 12px; border-top: 1px solid var(--line-strong); margin-top: 4px; padding-top: 12px; }
+.cq-candfiles__head { font-family: var(--font-mono); font-size: var(--t-label-sm); font-weight: 600; letter-spacing: var(--track-label-sm); text-transform: uppercase; color: var(--ink-quiet); }
+.cq-candfile { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; }
+.cq-candfile__pos { font-family: var(--font-mono); color: var(--ink-muted); }
+.cq-candfile__title { overflow-wrap: anywhere; }
+.cq-candfile__len { font-family: var(--font-mono); text-align: right; }
+.cq-candfile__sub { grid-column: 2 / span 2; font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.cq-candfiles__gap { font-size: 14px; color: var(--ink-body); }
+.cq-candmore { font-size: 14px; color: var(--accent-lms); }
 .cq-badge { align-self: flex-start; font-family: var(--font-mono); font-size: 12px; font-weight: 700; letter-spacing: var(--track-pill); text-transform: uppercase; color: var(--ink-on-accent); background: var(--accent-lms); border-radius: var(--r-pill); padding: 3px 10px; }
 .cq-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; font-size: 14px; color: var(--ink-body); }
 .cq-facts dt { color: var(--ink-quiet); }
@@ -150,6 +164,9 @@
   .cq-back { display: flex; }
 }
 @media (max-width: 640px) {
+  .cq-candfiles { display: flex; }
+  .cq-candmore { display: inline; }
+  .cq-filestable { display: none; }
   .cq-main { padding: 16px; }
   .cq-top { padding: 12px 16px; }
   .cq-mockbar { padding: 10px 16px; }
