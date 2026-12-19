@@ -44,10 +44,12 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Choose how big the test sample is: 89 albums, MusicBrainz's licence accepted where the source states none ([0016](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0016-sample-licence-from-musicbrainz)).
 - [x] Decide which countries' albums stay out of the test sample: Russia, China, Iran, North Korea ([0017](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0017-sample-excludes-four-countries)).
 - [x] Approve the test sample of 76 albums ([tests/sample](https://github.com/gcarstoiu/gexis-curator/blob/main/tests/sample/README.md)): pull request #5, merged on 14 December 2026 (`ph-evidence`).
-- [ ] Say when release candidate 15 is tagged, with the Review fix (#108, [0068](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0068-rc14-findings-review-and-page-errors)), and review Claude's calls there.
+- [x] Say when release candidate 15 is tagged, with the Review fix (#108): tagged at George's word, 19 December 2026.
+- [ ] Review Claude's calls in [0068](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0068-rc14-findings-review-and-page-errors): the page error's message, decades in full when two read alike, a style named once.
 
 ## Claude
 
+- [ ] Jobs' put-back message says "1 album go back to their tags" for a group of one album: the verb and pronoun should follow the count (seen in the rc.15 walk).
 - [x] Change the cover… in the preview's album (George's rc.13 findings): built.
 - [x] A check by itself after changes are applied, and Look up's old tags said plainly (George's rc.13 findings, 0065): built.
 - [x] Tags a player reads start unticked among the old tags, saying which player shows them (0065, Finding 014); the five Lyrion shows over the curator's start ticked (George, 19 December 2026).
