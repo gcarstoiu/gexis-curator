@@ -479,3 +479,103 @@ def test_a_pick_asks_acoustid_only_of_files_its_match_didnt_hear(
     # Without what was heard, or without AcoustID, as before.
     assert matching._recordings(items, keys)["01 a.flac"] == ["rec-01 a"]
     assert matching._recordings(items, {"heard": heard}) == {}
+
+
+def _rich(tmp_path: Path, **album: Any) -> Any:
+    """A match with more of what MusicBrainz gives (decision 0067), and files that have
+    some of it already."""
+    import os
+
+    os.environ["BEETSDIR"] = str(tmp_path / "beets")
+    from beets.autotag.distance import Distance
+    from beets.autotag.hooks import AlbumInfo, TrackInfo
+    from beets.autotag.match import AlbumMatch
+    from beets.library import Item
+
+    tracks = [
+        TrackInfo(
+            title="Spring",
+            track_id="rec-1",
+            index=1,
+            length=200.0,
+            artist="Made-up Ensemble",
+            composers=["A Composer"],
+            composer_sort="Composer, A",
+            mb_workid="work-1",
+            isrc=None,
+            disctitle="First disc",
+        ),
+    ]
+    info = AlbumInfo(
+        tracks=tracks,
+        album="Seasons",
+        album_id="rel-1",
+        artist="Made-up Ensemble",
+        releasegroup_id="rg-1",
+        **{
+            "year": 2011,
+            "month": 11,
+            "day": 3,
+            "original_year": 2000,
+            "original_month": 2,
+            "original_day": 6,
+            "albumstatus": "Official",
+            "media": "Digital Media",
+            "script": "Latn",
+            "language": "eng",
+            "catalognum": None,
+            **album,
+        },
+    )
+    item = Item(
+        path=str(tmp_path / "01 Spring.mp3").encode(),
+        title="Spring",
+        track=1,
+        album="Seasons",
+        artist="Made-up Ensemble",
+        year=2010,
+        month=5,
+        day=2,
+        isrc="XX0000000009",
+        catalognum="CAT-9",
+    )
+    distance = Distance()
+    distance.add("tracks", 0.1)
+    return AlbumMatch(distance, info, {item: tracks[0]}, [], [])
+
+
+def test_more_from_musicbrainz_is_filled_but_never_removed(tmp_path: Path) -> None:
+    """Decision 0067: what MusicBrainz has is written; what it hasn't, the file keeps."""
+    [change] = matching.changes(_rich(tmp_path), "%album%/%title%", "")
+    tags = {t["field"]: (t["from"], t["to"]) for t in change["tags"]}
+    assert tags["composers"] == (None, ["A Composer"])
+    assert tags["composer_sort"] == (None, "Composer, A")
+    assert tags["mb_workid"] == (None, "work-1")
+    assert tags["disctitle"] == (None, "First disc")
+    assert tags["albumstatus"] == (None, "Official")
+    assert tags["media"] == (None, "Digital Media")
+    assert (tags["year"], tags["month"], tags["day"]) == ((2010, 2011), (5, 11), (2, 3))
+    assert tags["original_month"] == (None, 2)
+    # MusicBrainz has no ISRC or catalogue number for it: the file's stay.
+    assert "isrc" not in tags and "catalognum" not in tags
+    assert change["dates"] == {
+        "date": ["2010-05-02", "2011-11-03"],
+        "original": [None, "2000-02-06"],
+    }
+
+
+def test_a_new_year_without_a_month_takes_the_month_away(tmp_path: Path) -> None:
+    [change] = matching.changes(_rich(tmp_path, month=None, day=None), "%album%/%title%", "")
+    tags = {t["field"]: (t["from"], t["to"]) for t in change["tags"]}
+    assert (tags["year"], tags["month"], tags["day"]) == ((2010, 2011), (5, None), (2, None))
+    assert change["dates"]["date"] == ["2010-05-02", "2011"]
+
+
+def test_an_id3v23_file_isnt_offered_what_it_cant_hold(tmp_path: Path) -> None:
+    [change] = matching.changes(_rich(tmp_path), "%album%/%title%", "", v23=True)
+    fields = {t["field"] for t in change["tags"]}
+    assert "original_year" in fields and "composers" in fields
+    assert not fields & {"original_month", "original_day"}
+    # Its disc subtitle goes in TSST, which Lyrion reads there (Finding 015).
+    assert "disctitle" in fields
+    assert change["dates"]["original"] == [None, "2000"]

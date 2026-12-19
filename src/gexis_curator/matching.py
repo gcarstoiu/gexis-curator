@@ -32,7 +32,7 @@ from typing import Any
 
 import mutagen
 
-from . import profiles, several
+from . import credits, profiles, several
 from .limits import retry_after
 from .slots import SlotClient
 
@@ -68,6 +68,48 @@ FIELDS = (
     "mb_albumartistid",
     "mb_albumartistids",
 )
+# More of what MusicBrainz gives (decision 0067), by beets' names, which are mediafile's:
+# written where MusicBrainz has them, never removed where it hasn't. A date's month and
+# day follow its year: when the year changes, they change with it.
+FILLED = (
+    "month",
+    "day",
+    "original_month",
+    "original_day",
+    "disctitle",
+    "composers",
+    "composer_sort",
+    "lyricists",
+    "arrangers",
+    "remixers",
+    "mb_workid",
+    "isrc",
+    "catalognum",
+    "barcode",
+    "asin",
+    "albumstatus",
+    "media",
+    "script",
+    "language",
+    "albumdisambig",
+)
+_DATES = {
+    "date": ("year", "month", "day"),
+    "original": ("original_year", "original_month", "original_day"),
+}
+# What an ID3v2.3 tag can't hold: the first release's month and day (TORY is a year);
+# proposed, they would never be written. Its disc subtitle is kept in TSST (credits.py).
+_V23_LACKS = ("original_month", "original_day")
+_ID3 = (".mp3", ".aif", ".aiff", ".wav", ".dsf")
+# Credits a format has no place for (credits.py): MP4 and ASF performers, ASF movements.
+_FORMAT_LACKS = {
+    ".m4a": ("performers",),
+    ".mp4": ("performers",),
+    ".aac": ("performers",),
+    ".wma": ("performers", "movementname", "movement"),
+}
+# The beets plugin that keeps each recording's credits (decision 0067).
+_PLUGINS = Path(__file__).parent / "beets_plugins"
 AUDIO = frozenset(
     {
         ".mp3",
@@ -122,8 +164,8 @@ def setup(
         from beets import config, metadata_plugins, plugins
 
         modules = [str(source["entry"]).partition(":")[0] for source in sources]
-        config["pluginpath"] = [str(source["path"]) for source in sources]
-        config["plugins"] = ["musicbrainz", *modules]
+        config["pluginpath"] = [str(_PLUGINS), *(str(source["path"]) for source in sources)]
+        config["plugins"] = ["musicbrainz", "curator_credits", *modules]
         config["raise_on_error"] = True
         # Each disc numbered from 1, as MusicBrainz and Picard do, not straight through
         # (George, rc.9 findings).
@@ -522,21 +564,25 @@ def changes(
     from beets import config
 
     config["per_disc_numbering"] = True  # as setup says; also where setup didn't run
-    before = {_name(item): {f: item.get(f) for f in FIELDS} for item in match.items}
+    every = FIELDS + FILLED
+    before = {
+        _name(item): {**{f: item.get(f) for f in every}, **_credited(item)} for item in match.items
+    }
     match.apply_metadata()
     out = []
     for item in sorted(match.items, key=lambda i: (i.get("disc") or 0, i.get("track") or 0)):
         name = _name(item)
-        after = {f: item.get(f) for f in FIELDS}
-        tags = [
-            # beets reads a missing number as 0 and a missing text as "": both are "none".
-            {"field": f, "from": before[name][f] or None, "to": after[f] or None}
-            for f in FIELDS
-            if (before[name][f] or None) != (after[f] or None)
-        ]
+        after = {f: item.get(f) for f in every}
+        after.update({f: item.get(f) for f in credits.FIELDS})
+        # The work a movement is part of, else the recording's own work (decision 0067).
+        after["work"] = item.get("parentwork") or item.get("work")
+        ext = os.path.splitext(name)[1].lower()
+        lacks = (_V23_LACKS if v23 and ext in _ID3 else ()) + _FORMAT_LACKS.get(ext, ())
+        tags = _tags(before[name], after, lacks)
+        dates = dates_of(before[name], after, {t["field"] for t in tags})
         credit = _credit(item, after)
         if credit is not None:
-            tags = profiles.reshaped({"tags": tags, "credit": credit}, forms or {}, v23, FIELDS)[
+            tags = profiles.reshaped({"tags": tags, "credit": credit}, forms or {}, v23, every)[
                 "tags"
             ]
         old_path = f"{folder}/{name}" if folder else name
@@ -549,8 +595,72 @@ def changes(
                 # What its name is made from, so a new template renames it without asking.
                 "names": _names_of(after),
                 **({"credit": credit} if credit is not None else {}),
+                **({"dates": dates} if dates else {}),
             }
         )
+    return out
+
+
+def _credited(item: Any) -> dict[str, Any]:
+    """The credits a file has now, for every field credits.py writes (None where none)."""
+    path = item.path.decode() if isinstance(item.path, bytes) else item.path
+    try:
+        found = credits.read(Path(path))
+    except Exception:  # an unreadable file is matched without them
+        found = {}
+    return {f: found.get(f) for f in credits.FIELDS}
+
+
+def _tags(
+    before: Mapping[str, Any], after: Mapping[str, Any], lacks: Sequence[str] = ()
+) -> list[dict[str, Any]]:
+    """A file's tag changes: FIELDS as MusicBrainz has them; FILLED only where it has a
+    value, but a date's month and day with its year once the year changes."""
+    # beets reads a missing number as 0 and a missing text or list as "" or []: "none".
+    tags = [
+        {"field": f, "from": before[f] or None, "to": after[f] or None}
+        for f in FIELDS
+        if (before[f] or None) != (after[f] or None)
+    ]
+    moved = {t["field"] for t in tags}
+    for f in FILLED + credits.FIELDS:
+        if f in lacks:
+            continue
+        year = next((parts[0] for parts in _DATES.values() if f in parts[1:]), None)
+        was, now = before[f] or None, after[f] or None
+        if was != now and (now is not None or (year is not None and year in moved)):
+            tags.append({"field": f, "from": was, "to": now})
+    return tags
+
+
+DATE_PARTS = tuple(p for parts in _DATES.values() for p in parts)
+
+
+def dates_of(
+    before: Mapping[str, Any], after: Mapping[str, Any], changed: set[str]
+) -> dict[str, list[str | None]]:
+    """Each date that changes, whole before and after ("2011-11-03"), for the preview to
+    show as one value rather than its parts."""
+
+    def number(value: Any) -> int:
+        try:
+            return int(str(value)) if value not in (None, "") else 0
+        except ValueError:
+            return 0
+
+    def whole(values: Mapping[str, Any], parts: tuple[str, ...]) -> str | None:
+        year, month, day = (number(values.get(p)) for p in parts)
+        if not year:
+            return None
+        return f"{year:04d}" + (f"-{month:02d}" + (f"-{day:02d}" if day else "") if month else "")
+
+    out: dict[str, list[str | None]] = {}
+    for key, parts in _DATES.items():
+        if changed & set(parts):
+            was = whole(before, parts)
+            # A part left as the file has it stays in the date after.
+            now = whole({p: after.get(p) if p in changed else before.get(p) for p in parts}, parts)
+            out[key] = [was, now]
     return out
 
 

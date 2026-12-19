@@ -22,7 +22,7 @@ from typing import Any
 
 from mediafile import Image, ImageType, MediaFile
 
-from . import matching, several, writing
+from . import credits, matching, several, writing
 from .scan import read_file
 from .slots import SlotClient
 from .tags import remove_old
@@ -304,6 +304,9 @@ def _edit(
 ) -> Callable[[Path], None]:
     def edit(copy: Path) -> None:
         media = MediaFile(str(copy), id3v23=v23)
+        # mediafile's saving as ID3v2.3 drops TSST, the disc subtitle Lyrion reads there
+        # (Finding 015): kept, or replaced by the one asked for.
+        subtitle = credits.v23_disctitle(copy) if v23 else None
         if drop:
             remove_old(media, drop)
         lists = {}
@@ -311,8 +314,12 @@ def _edit(
         if any(t["field"] == "lyrics" for t in tags) and hasattr(id3_tags, "delall"):
             # One lyrics frame only: with two, Lyrion showed none (Finding 013).
             id3_tags.delall("USLT")  # type: ignore[union-attr]
+        credited = {}
         for tag in tags:
-            if tag["field"] == "mood":
+            if tag["field"] in credits.FIELDS:
+                # mediafile has no field for them: written once it has saved (decision 0067).
+                credited[tag["field"]] = tag["to"]
+            elif tag["field"] == "mood":
                 # Always through several.write: an ID3v2.3 file keeps it in TXXX:MOOD.
                 given = tag["to"] if isinstance(tag["to"], list) else [tag["to"]]
                 lists["mood"] = [str(v) for v in given if v not in (None, "")]
@@ -330,6 +337,12 @@ def _edit(
         media.save()
         if lists:
             several.write(copy, lists, v23)
+        if v23:
+            asked = next((t["to"] for t in tags if t["field"] == "disctitle"), subtitle)
+            if asked:
+                credited["disctitle"] = asked
+        if credited:
+            credits.write(copy, credited, v23)
 
     return edit
 

@@ -626,7 +626,8 @@ def pick_hooks(service: MatchService) -> Hooks:
         if found is None:
             return detail
         if outcome != "done" or detail.get("state") != "picked":
-            why = "not found" if outcome == "done" else str(detail)
+            # In plain words: a service that couldn't be reached isn't a release not found.
+            why = "not found" if outcome == "done" else plain(str(detail))
             service.proposals.set_state(
                 found["id"], "review", {**found["detail"], "pick_error": why}
             )

@@ -197,18 +197,27 @@ export const FIELD_NAMES = /** @type {Record<string, string>} */ ({
   mb_albumid: 'MusicBrainz release', mb_releasegroupid: 'MusicBrainz release group',
   mb_artistid: 'MusicBrainz artist', mb_artistids: 'MusicBrainz artists',
   mb_albumartistid: 'MusicBrainz album artist', mb_albumartistids: 'MusicBrainz album artists',
+  composers: 'Composer', lyricists: 'Lyricist', arrangers: 'Arranger', remixers: 'Remixer',
+  mb_workid: 'MusicBrainz work', conductors: 'Conductor', performers: 'Performers',
+  producers: 'Producer', engineers: 'Engineer', mixers: 'Mixer', work: 'Work',
+  movementname: 'Movement', movement: 'Movement number',
 });
 const PER_FILE = new Set([
   'title', 'artist', 'artists', 'artist_sort', 'track', 'disc',
   'mb_trackid', 'mb_releasetrackid', 'mb_artistid', 'mb_artistids',
+  'composers', 'composer_sort', 'lyricists', 'arrangers', 'remixers', 'mb_workid', 'isrc',
+  'conductors', 'performers', 'producers', 'engineers', 'mixers', 'work', 'movementname', 'movement',
 ]);
+// A date's parts, shown as the one date the service sends whole (decision 0067).
+const DATE_PARTS = /** @type {Record<string, string[]>} */ ({ date: ['year', 'month', 'day'], original: ['original_year', 'original_month', 'original_day'] });
 
 /**
  * A tag's value as the preview shows it: several values joined with a dot, so they read
  * apart from one value such as "A; B"; a flag as yes or no. @param {any} value
  */
 function shown(value) {
-  if (Array.isArray(value)) return value.join(' · ');
+  // A performer is [what they play or sing, name]: "Name (violin)", as Picard writes it.
+  if (Array.isArray(value)) return value.map((v) => (Array.isArray(v) ? (v[0] ? `${v[1]} (${v[0]})` : v[1]) : v)).join(' · ');
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   return String(value);
 }
@@ -216,14 +225,18 @@ function shown(value) {
 /**
  * A proposal's tag changes as the preview lists them: a change made to every file once,
  * as "album" or "all N"; the rest per track.
- * @param {{ file: string, tags: { field: string, from: any, to: any }[], drop?: string[] }[]} changes
+ * @param {{ file: string, tags: { field: string, from: any, to: any }[], drop?: string[], dates?: Record<string, [string | null, string | null]> }[]} changes
  */
 export function tagRows(changes) {
   const count = changes.length;
   /** @type {Map<string, { field: string, from: any, to: any, files: number[] }>} */
   const groups = new Map();
   changes.forEach((file, i) => {
-    for (const t of file.tags) {
+    // A date that changes is one row, "Release date 2011 → 2011-11-03", not its parts.
+    const dates = file.dates ?? {};
+    const parts = new Set(Object.keys(dates).flatMap((k) => DATE_PARTS[k] ?? []));
+    const tags = [...file.tags.filter((t) => !parts.has(t.field)), ...Object.entries(dates).map(([k, [from, to]]) => ({ field: k, from, to }))];
+    for (const t of tags) {
       const key = PER_FILE.has(t.field) && t.field.startsWith('mb_') ? `${t.field}|${t.from}|*` : `${t.field}|${t.from}|${t.to}`;
       const g = groups.get(key) ?? { field: t.field, from: t.from, to: t.to, files: [] };
       g.files.push(i);
