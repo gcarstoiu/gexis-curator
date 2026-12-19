@@ -221,6 +221,11 @@ READ_BY: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
+# Those Lyrion shows even over what the curator writes: they start ticked, so Lyrion shows
+# only the curator's (George, 19 December 2026; decision 0065).
+OVER = frozenset({"ORIGINALYEAR", "TXXX:YEAR", "UNSYNCEDLYRICS", "SETSUBTITLE", "GRP1"})
+
+
 def _frame_name(name: str) -> str:
     """The name READ_BY knows a tag by: an ID3 comment without its language, a rating or a
     link frame without its address."""
@@ -237,6 +242,11 @@ def read_by(name: str) -> list[str]:
     """What players were seen doing with this old tag, such as "Jellyfin shows it as the
     year"; empty for one no player was seen using (Finding 014)."""
     return [f"{player} {does}" for player, does in READ_BY.get(_frame_name(name), ())]
+
+
+def shown_over(name: str) -> bool:
+    """Whether a player shows this old tag even over what the curator writes (OVER)."""
+    return _frame_name(name) in OVER
 
 
 def old_tags(media: MediaFile) -> list[str]:

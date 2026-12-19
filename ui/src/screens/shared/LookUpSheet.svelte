@@ -23,8 +23,9 @@
   // svelte-ignore state_referenced_locally
   let on = $state(/** @type {Record<string, boolean>} */ ({ match: false, sound: true, lyrics: false, artists: !!artist, names: false, clean: false }));
   // The old tags in these albums, read once Old tags is ticked; those left unticked last time
-  // start unticked.
-  let old = $state(/** @type {{ name: string, files: number, albums: number, example: string }[] | null} */ (null));
+  // start unticked, and so do those a player uses (Finding 014), but for those a player shows
+  // even over what the curator writes (George, 19 December 2026; decision 0065).
+  let old = $state(/** @type {{ name: string, files: number, albums: number, example: string, read_by?: string[], over?: boolean }[] | null} */ (null));
   let keep = $state(/** @type {Record<string, boolean>} */ ({}));
   let oldFault = $state('');
   async function loadOld() {
@@ -34,7 +35,8 @@
       oldFault = 'The old tags couldn’t be read. Try again.';
       return;
     }
-    keep = Object.fromEntries((data.keep ?? []).map((/** @type {string} */ n) => [n, true]));
+    const used = (data.tags ?? []).filter((/** @type {{ read_by?: string[], over?: boolean }} */ t) => t.read_by?.length && !t.over).map((/** @type {{ name: string }} */ t) => t.name);
+    keep = Object.fromEntries([...(data.keep ?? []), ...used].map((/** @type {string} */ n) => [n, true]));
     old = data.tags;
   }
   $effect(() => {
@@ -143,7 +145,7 @@
         {:else if !old.length}
           <p class="cq-hint" style="margin: 0;">{folders.length === 1 ? 'This album has' : 'These albums have'} no old tags.</p>
         {:else}
-          <p class="lu-say">Ticked tags are cleared from the files when the preview is applied. Untick one to keep it; it stays unticked next time.</p>
+          <p class="lu-say">Ticked tags are cleared from the files when the preview is applied. Untick one to keep it; it stays unticked next time.{(old ?? []).some((t) => t.read_by?.length) ? ' Tags a player uses start unticked, unless a player shows them over what the curator writes.' : ''}</p>
           <div class="cq-row lu-all">
             <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (keep = {})}>Clear all</button>
             <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (keep = Object.fromEntries((old ?? []).map((t) => [t.name, true])))}>Keep all</button>
@@ -152,7 +154,7 @@
             {#each old as t (t.name)}
               {@const on_ = !keep[t.name]}
               <button type="button" role="checkbox" aria-checked={on_ ? 'true' : 'false'} class="lu-tag {on_ ? 'is-on' : 'is-kept'}" onclick={() => (keep[t.name] = on_)}
-                ><span class="cq-check__box" aria-hidden="true"></span><code>{t.name}</code><span class="lu-word">{on_ ? 'clear' : 'keep'}<b>{count(t.files, 'file')}</b></span>{#if t.example}<small>such as “{t.example}”</small>{/if}</button
+                ><span class="cq-check__box" aria-hidden="true"></span><code>{t.name}</code><span class="lu-word">{on_ ? 'clear' : 'keep'}<b>{count(t.files, 'file')}</b></span>{#if t.example}<small>such as “{t.example}”</small>{/if}{#if t.read_by?.length}<small class="lu-used">{t.read_by.join('; ')}{t.over ? ' · cleared, Lyrion shows what the curator writes' : ''}</small>{/if}</button
               >
             {/each}
           </div>
@@ -180,6 +182,7 @@
   .lu-word { font: 700 12px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-lms); text-align: right; white-space: nowrap; }
   .lu-word b { display: block; font: 600 12px var(--font-mono); letter-spacing: 0; text-transform: none; color: var(--ink-quiet); }
   .lu-tag.is-kept code { color: var(--ink-muted); }
+  .lu-tag small.lu-used { color: var(--ink-body); }
   .lu-tag.is-kept .lu-word { color: var(--ink-quiet); }
   .lu-tag small { grid-column: 2 / -1; font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
   .lu-tag.is-on :global(.cq-check__box) { background: var(--accent-lms); border-color: var(--accent-lms); }

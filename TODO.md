@@ -49,7 +49,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 
 - [x] Change the cover… in the preview's album (George's rc.13 findings): built.
 - [x] A check by itself after changes are applied, and Look up's old tags said plainly (George's rc.13 findings, 0065): built.
-- [ ] Tags a player reads start unticked among the old tags, saying which player shows them (0065): Finding 014 under way.
+- [x] Tags a player reads start unticked among the old tags, saying which player shows them (0065, Finding 014); the five Lyrion shows over the curator's start ticked (George, 19 December 2026).
+- [ ] Old tags in Ogg, Opus and APEv2 files go by the FLAC results (Finding 014 checked FLAC and MP3 only); names only foobar2000 writes weren't checked (its page refused the fetch).
 - [x] From George's diagnostics, 18 December 2026: sound results held while lyrics or an apply touched the album are proposed by themselves once the album is free; a pick reuses its match's AcoustID answers.
 - [x] The preview says what still runs on its albums, with Wait in the Apply sheets (0066): built.
 - [ ] See the preview's note with a sound analysis running and its time left, on a setup with Essentia (rc.14 on George's server).

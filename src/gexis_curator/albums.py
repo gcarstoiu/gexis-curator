@@ -26,7 +26,7 @@ from .checks import LOSSLESS, band, shown
 from .library import AUDIO
 from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, MatchService
-from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_by, read_file
+from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_by, read_file, shown_over
 
 # A search lists at most this many albums found by a track title or file name.
 FOUND = 500
@@ -506,6 +506,7 @@ def old_in(root: Path, albums: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "albums": len(folders[n]),
             "example": example.get(n, ""),
             "read_by": read_by(n),
+            "over": shown_over(n),
         }
         for n in sorted(files, key=lambda n: (-files[n], n.casefold()))
     ]

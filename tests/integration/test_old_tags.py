@@ -148,6 +148,10 @@ async def test_old_tags_are_listed_cleared_and_put_back(client: Client, tmp_path
     assert seen["ORIGINALYEAR"] == read_by("ORIGINALYEAR")
     assert seen["ORIGINALYEAR"][0].startswith("Lyrion shows it as the year")
     assert seen["RIPPING TOOL"] == seen["TXXX:Tagging time"] == []
+    # Lyrion shows ORIGINALYEAR even over the curator's date: offered ticked (George, 19
+    # December 2026); iTunes' Sound Check only where there's no ReplayGain: unticked.
+    over = {t["name"]: t["over"] for t in listed["tags"]}
+    assert over["ORIGINALYEAR"] and not over["COMM:iTunNORM:eng"] and not over["RIPPING TOOL"]
 
     clear = ["COMM:iTunNORM:eng", "RIPPING TOOL", "TXXX:Tagging time"]
     keep = ["DISCOGS_RELEASE_ID", "ORIGINALYEAR"]
