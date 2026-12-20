@@ -544,11 +544,7 @@ class Libraries:
         index, and its new one comes in as just read. Files left as they are follow it."""
         self.conn.execute("BEGIN")
         if gone != folder:
-            for table in ("ignored", "sound", "lyrics"):
-                self.conn.execute(
-                    f"UPDATE OR REPLACE {table} SET folder = ? WHERE library_id = ? AND folder = ?",  # noqa: S608
-                    (folder, library, gone),
-                )
+            self._follow(library, gone, library, folder, files)
         # When the album first came in stays with it (the Library page's Recently added).
         first = self.conn.execute(
             "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
@@ -627,6 +623,23 @@ class Libraries:
         self.conn.execute("DELETE FROM libraries WHERE id = ?", (library,))
         self.changed(library)
 
+    def _follow(
+        self, library: int, gone: str, into: int, folder: str, files: list[dict[str, Any]]
+    ) -> None:
+        """What was found for a moved album goes to its new folder, and of the files left
+        as they are, those that went with it: audio files on no track stay put (0072)."""
+        for table in ("sound", "lyrics"):
+            self.conn.execute(
+                f"UPDATE OR REPLACE {table} SET library_id = ?, folder = ?"  # noqa: S608
+                " WHERE library_id = ? AND folder = ?",
+                (into, folder, library, gone),
+            )
+        self.conn.executemany(
+            "UPDATE OR REPLACE ignored SET library_id = ?, folder = ?"
+            " WHERE library_id = ? AND folder = ? AND name = ?",
+            [(into, folder, library, gone, f["name"]) for f in files],
+        )
+
     def carry(
         self,
         library: int,
@@ -639,12 +652,7 @@ class Libraries:
         """An album moved into another library (a watched folder's, applied; or put back):
         it leaves this library's index for that one's, with what was found for it."""
         self.conn.execute("BEGIN")
-        for table in ("ignored", "sound", "lyrics"):
-            self.conn.execute(
-                f"UPDATE OR REPLACE {table} SET library_id = ?, folder = ?"  # noqa: S608
-                " WHERE library_id = ? AND folder = ?",
-                (into, folder, library, gone),
-            )
+        self._follow(library, gone, into, folder, files)
         first = self.conn.execute(
             "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
         ).fetchone()

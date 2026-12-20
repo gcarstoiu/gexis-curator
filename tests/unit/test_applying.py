@@ -237,3 +237,53 @@ def test_the_library_s_own_folder_is_never_removed(tmp_path: Path) -> None:
     assert result["state"] == "applied", result
     assert root.is_dir()
     assert sorted(x.name for x in root.iterdir()) == ["New"]
+
+
+def strays(root: Path) -> None:
+    """An audio file that fits no track of the album, its lyrics, a matched track's lyrics
+    and a booklet."""
+    folder = root / "Old"
+    shutil.copyfile(AUDIO / "silence.mp3", folder / "d.mp3")
+    (folder / "d.lrc").write_text("[00:00.00] d")
+    (folder / "a.lrc").write_text("[00:00.00] a")
+    (folder / "booklet.pdf").write_bytes(b"%PDF")
+
+
+def test_audio_files_on_no_track_stay_where_they_are(tmp_path: Path) -> None:
+    album(tmp_path)
+    strays(tmp_path)
+    before = snapshot(tmp_path)
+    slots = Slots()
+    result = applying.apply_album("Old", params(tmp_path), slots)  # type: ignore[arg-type]
+    assert result["state"] == "applied", result
+    assert sorted(x.name for x in (tmp_path / "Old").iterdir()) == ["d.lrc", "d.mp3"]
+    assert sorted(x.name for x in (tmp_path / "New").iterdir()) == [
+        "aaa.lrc",
+        "aaa.mp3",
+        "bbb.flac",
+        "booklet.pdf",
+        "ccc.ogg",
+    ]
+    records = sorted(slots.records.items(), reverse=True)
+    done = [{**r, "id": n} for n, r in records]
+    assert {o["outcome"] for o in applying.undo_records(done, {})} == {"undone"}
+    assert snapshot(tmp_path) == before
+    assert not (tmp_path / "New").exists()
+
+
+def test_a_copy_leaves_out_audio_files_on_no_track(tmp_path: Path) -> None:
+    album(tmp_path)
+    strays(tmp_path)
+    before = snapshot(tmp_path)
+    copies = tmp_path / "Copies"
+    p = params(tmp_path, mode="copy", target=str(copies))
+    result = applying.apply_album("Old", p, Slots())  # type: ignore[arg-type]
+    assert result["state"] == "applied", result
+    assert sorted(x.name for x in (copies / "New").iterdir()) == [
+        "aaa.lrc",
+        "aaa.mp3",
+        "bbb.flac",
+        "booklet.pdf",
+        "ccc.ogg",
+    ]
+    assert {k: v for k, v in snapshot(tmp_path).items() if not k.startswith("Copies/")} == before
