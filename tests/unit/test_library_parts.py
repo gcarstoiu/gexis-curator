@@ -131,3 +131,17 @@ def test_albums_known_before_schema_16_take_when_their_files_were_first_read(
     assert (
         upgraded.execute("SELECT added FROM folders").fetchone()[0] == "2026-12-01T09:00:00+00:00"
     )
+
+
+def test_files_left_as_they_are_follow_an_album_only_where_they_went(tmp_path: Path) -> None:
+    libraries, library = _index(tmp_path)
+    for name in ("went.mp3", "stayed.mp3"):
+        libraries.ignore(library, "Album", name, True)
+    libraries.moved(library, "Album", "New", [_file("went.mp3", "X", 1)], None)
+    assert libraries.ignored(library) == {"New": {"went.mp3"}, "Album": {"stayed.mp3"}}
+    other = libraries.add(tmp_path / "other", "inplace", None, ["lyrion"])
+    libraries.carry(library, "New", other, "In", [], None)
+    assert libraries.ignored(library) == {"New": {"went.mp3"}, "Album": {"stayed.mp3"}}
+    libraries.carry(library, "New", other, "In", [_file("went.mp3", "X", 1)], None)
+    assert libraries.ignored(other) == {"In": {"went.mp3"}}
+    assert libraries.ignored(library) == {"Album": {"stayed.mp3"}}

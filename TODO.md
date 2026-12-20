@@ -49,9 +49,11 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Say when release candidate 17 is tagged, with library profiles (#113): tagged at George's word, 19 December 2026.
 - [ ] Review Claude's calls in [0070](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0070-library-profiles): Settings → Libraries keeping each library's own folders, existing libraries getting a profile each, Add a library moving to Library and the list, copy profiles asking each library where its copies go, a profile removed only while unused.
 - [ ] Review Claude's calls in [0068](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0068-rc14-findings-review-and-page-errors): the page error's message, decades in full when two read alike, a style named once.
+- [ ] Pick a view of the Library's folders and matches, a to e, on the canvas page "Folders and matches · a to e" (Claude recommended b), and decide, one at a time: two albums renamed into one folder, disc folders as one album, a folder holding several albums, and tracks stored in another album's folder.
 
 ## Claude
 
+- [ ] Name the audio files that fit no track on the album's row, and say they stay where they are (0072), in the folders view George picks; drawn on the canvas first.
 - [ ] Settings a profile could hold later (0070, George's choice to leave them for now): the album cover (embedded, cover.jpg or both), whether credits, works and movements are filled, which old tags Look up starts with ticked.
 - [ ] Run the test sample with AcoustID on to measure the ranking with fingerprints (0069) against Finding 004: needs an AcoustID key on R2D2, which only the image's build has now.
 - [x] Jobs' put-back message says "1 album go back to their tags" for a group of one album: fixed with the credits check (#110).

@@ -597,18 +597,26 @@ def _has_audio(folder: Path) -> bool:
 
 
 def _extras(album: Album, here: Path, new: Path, copy: bool, root: Path, planned: set[Path]) -> int:
-    """What else the album's folder holds goes with it: covers, booklets, files beets
-    didn't match, and in place, subfolders without audio. Nothing goes from the library's
-    own folder, whose other contents aren't this album's, and the album's own tracks,
-    written already, never go twice (a copy leaves them in place under their old names)."""
+    """What else the album's folder holds goes with it: covers, booklets and other files
+    that aren't audio, and in place, subfolders without audio. Audio files that fit no
+    track of the album stay where they are, with their lyrics files (0072). Nothing goes
+    from the library's own folder, whose other contents aren't this album's, and the
+    album's own tracks, written already, never go twice (a copy leaves them in place under
+    their old names)."""
     if here == root:
         return 0
+    stray = {
+        path
+        for name in os.listdir(here)
+        if Path(name).suffix.lower() in matching.AUDIO and here / name not in planned
+        for path in (here / name, *(side for side, _ in _sidecars_of(here / name)))
+    }
     count = 0
     for name in sorted(os.listdir(here)):
         source, dest = here / name, new / name
         if name.endswith(".curator-new") or source.is_symlink() or os.path.lexists(dest):
             continue
-        if source in planned:
+        if source in planned or source in stray:
             continue
         if source == new or source in new.parents:
             continue
