@@ -27,6 +27,8 @@
   import ArtistPage from './library/ArtistPage.svelte';
   import { artists as artistInfo, loadArtists } from '../lib/artists.svelte.js';
   import { filter, applied } from '../lib/filters.svelte.js';
+  import FolderMatches from './library/FolderMatches.svelte';
+  import { folders as folderRows, loadFolders } from '../lib/folders.svelte.js';
 
   /** @typedef {import('../lib/albums.svelte.js').Album} Album */
 
@@ -158,16 +160,25 @@
   });
   const shown = $derived([...applied(searched, filter.conds, ctx)].sort(ORDER[sort]));
 
-  /** @param {string} folder */
-  const parent = (folder) => (folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : '');
-  /** @param {string} folder */
-  const leaf = (folder) => folder.slice(folder.lastIndexOf('/') + 1) || folder;
   const KEY = /** @type {Record<string, (a: Album) => string>} */ ({
     artists: (a) => a.artist || 'No artist tag',
     genres: (a) => a.genre || 'No genre',
     years: (a) => (a.year ? `${Math.floor(a.year / 10) * 10}s` : 'No year'),
-    folders: (a) => `${library?.folder ?? ''}${parent(a.folder) ? '/' + parent(a.folder) : ''}`,
   });
+  // Library → Folders and matches (decision 0073): read when shown, and again when a
+  // proposal changes or a check ends. The album it opens at, from the album's panel.
+  let folderAt = $state(/** @type {string | null} */ (null));
+  // Match new music, from a row of an album not matched yet.
+  let matchingNew = $state(false);
+  $effect(() => {
+    if (view !== 'folders') return;
+    void library?.id;
+    void check?.finished;
+    void match.proposals;
+    untrack(loadFolders);
+  });
+  // A search or a filter narrows the rows as it narrows the albums.
+  const onlyFolders = $derived(want || filter.conds.length ? new Set(shown.map((a) => a.folder)) : null);
   // The album artists' pictures and biographies (Phase 15, 0044): for the Artists view, an
   // artist's page and the Artist picture condition.
   $effect(() => {
@@ -180,7 +191,7 @@
   const groups = $derived.by(() => {
     /** @type {{ head: string, items: Album[] }[]} */
     let all;
-    if (view === 'artists') return [];
+    if (view === 'artists' || view === 'folders') return [];
     if (view === 'albums') all = [{ head: '', items: shown }];
     else {
       /** @type {Map<string, Album[]>} */
@@ -210,7 +221,6 @@
   const count = (n, one, many) => `${n} ${n === 1 ? one : (many ?? one + 's')}`;
   /** @param {Album} a */
   function meta(a) {
-    if (view === 'folders') return leaf(a.folder);
     return [a.artist || 'No artist tag', a.year].filter(Boolean).join(' · ');
   }
   const artists = $derived(new Set(albums.list.filter((a) => a.artist && a.artist !== 'Various Artists').map((a) => a.artist)).size);
@@ -436,7 +446,7 @@
               {/each}
             </div>
           </div>
-          {#if view !== 'artists'}
+          {#if view !== 'artists' && view !== 'folders'}
           <div class="lb-tools" style="justify-content: flex-end;">
             <div class="lb-tools">
               <label class="lb-sort"
@@ -489,10 +499,21 @@
           {/if}
         {/if}
 
+        {#if view === 'folders' && library && (shown.length || !want)}
+          <FolderMatches
+            library={{ id: library.id, name: library.name, template: library.template, mode: library.mode }}
+            only={onlyFolders}
+            focus={folderAt}
+            openReview={(pid) => ((match.focus = pid), go('review'))}
+            openPreview={(pid) => ((match.focus = pid), go('preview'))}
+            matchNew={() => (matchingNew = true)}
+          />
+        {/if}
+
         {#each groups as g (g.head)}
           <section class="lb-group" aria-label={g.head || 'Albums'}>
             {#if view !== 'albums'}
-              <div class="lb-ghead"><h3 class={view === 'folders' ? 'is-path' : ''}>{g.head}</h3><span>{count(g.total, 'album')}</span></div>
+              <div class="lb-ghead"><h3>{g.head}</h3><span>{count(g.total, 'album')}</span></div>
             {/if}
             {#if layout === 'covers'}
               <div class="lb-grid">
@@ -502,7 +523,7 @@
                   <button type="button" class="lb-card {picking ? (picked.includes(a.folder) ? 'is-picked' : '') : sel === a.folder ? 'is-sel' : ''}" aria-pressed={picking ? (picked.includes(a.folder) ? 'true' : 'false') : undefined} onclick={() => tap(a)}>
                     {@render cover(a, 'No cover')}
                     <span class="lb-t">{a.title}</span>
-                    <span class="lb-m {view === 'folders' ? 'lb-mono' : ''}">{meta(a)}</span>
+                    <span class="lb-m">{meta(a)}</span>
                     {#if w}<span class="lb-why">{w}</span>{/if}
                     {#if tag}<span class="lb-tag {tag.cls}">{tag.tag}</span>{/if}
                   </button>
@@ -524,7 +545,7 @@
                     {@render cover(a, 'None')}
                     <span class="lb-cell">
                       <span class="lb-t">{a.title}</span>
-                      <span class="lb-mob"><span class="lb-m {view === 'folders' ? 'lb-mono' : ''}">{meta(a)}</span>{#if tag}<span class="lb-tag {tag.cls}">{tag.tag}</span>{/if}</span>
+                      <span class="lb-mob"><span class="lb-m">{meta(a)}</span>{#if tag}<span class="lb-tag {tag.cls}">{tag.tag}</span>{/if}</span>
                       {#if w}<span class="lb-why">{w}</span>{/if}
                     </span>
                     <span class="lb-c">{a.artist || 'No artist tag'}</span>
@@ -539,7 +560,7 @@
             {/if}
           </section>
         {/each}
-        {#if more && view !== 'artists'}
+        {#if more && view !== 'artists' && view !== 'folders'}
           <div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost" onclick={() => (cap += STEP)}>Show {Math.min(more, STEP)} more · {count(more, 'album')} not shown yet</button></div>
         {/if}
 
@@ -597,6 +618,7 @@
           <div class="cq-stack" style="gap: 4px;">
             <span class="gx-label">Folder</span>
             <span class="cq-path" style="overflow-wrap: anywhere;">{detail?.path ?? album.folder}</span>
+            <button type="button" class="lb-artistlink" onclick={() => album && ((folderAt = album.folder), (view = 'folders'), (sel = null))}>Its folder and match ›</button>
           </div>
           {#if soundLine.audio}
             <div class="cq-stack" style="gap: 4px;">
@@ -675,6 +697,9 @@
 {/if}
 {#if matching && library}
   <MatchSheet library={library.id} folders={matching} close={() => (matching = null)} started={() => ((picking = false), (picked = []))} />
+{/if}
+{#if matchingNew && library}
+  <MatchSheet library={library.id} close={() => (matchingNew = false)} />
 {/if}
 {#if newLibrary.open}
   <NewLibrarySheet close={() => (newLibrary.open = false)} />

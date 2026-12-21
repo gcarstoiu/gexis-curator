@@ -328,3 +328,57 @@ async def test_a_pick_that_couldn_t_ask_says_why_in_plain_words(client: Client) 
     )
     found = service.proposals.find(1, "Hard")
     assert found is not None and found["detail"]["pick_error"] == "MusicBrainz couldn’t be reached."
+
+
+async def folder_rows(client: Client) -> dict[str, dict[str, Any]]:
+    listed = await (await client.get("/api/libraries/1/matches")).json()
+    return {r["folder"]: r for r in listed["rows"]}
+
+
+async def test_the_folders_view_lists_every_album_with_where_it_goes(client: Client) -> None:
+    """Library → Folders (decision 0073): each album by its folder, the release it uses or
+    would use, and where its files go; one not matched yet is listed as new."""
+    rows = await folder_rows(client)
+    assert set(rows) == {"Busy", "Hard", "Same", "Sure"}
+    assert {r["state"] for r in rows.values()} == {"new"}
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    listed = await (await client.get("/api/libraries/1/matches")).json()
+    assert listed["threshold"] == 0.04
+    rows = {r["folder"]: r for r in listed["rows"]}
+    assert (rows["Sure"]["state"], rows["Sure"]["release"]["release"]) == ("sure", "sure")
+    # Files whose names don't change stay in their folder: the row's own.
+    assert rows["Sure"]["to"] == ["Sure"]
+    assert (rows["Hard"]["state"], rows["Hard"]["release"]["release"], rows["Hard"]["to"]) == (
+        "review",
+        "hard-a",
+        [],
+    )
+    assert "503" in rows["Busy"]["error"]
+    assert not rows["Sure"]["undo"]
+
+
+async def test_a_pick_from_the_folders_view_can_be_undone(client: Client) -> None:
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    shown = by_folder(await proposals(client))
+    sure, hard = shown["Sure"]["id"], shown["Hard"]["id"]
+    # Not picked: nothing to undo.
+    refused = await client.post(f"/api/proposals/{sure}/unpick", json={})
+    assert refused.status == 409
+    for pid, release in ((sure, RELEASE), (hard, "hard-b")):
+        await client.post(f"/api/proposals/{pid}/pick", json={"release": release})
+        await idle(client)
+    rows = await folder_rows(client)
+    assert [(rows[f]["state"], rows[f]["undo"]) for f in ("Sure", "Hard")] == [("picked", True)] * 2
+    # Picked again, the first state is what Undo goes back to.
+    await client.post(f"/api/proposals/{sure}/pick", json={"release": "sure"})
+    await idle(client)
+    back: list[tuple[int, str, str | None]] = [(sure, "sure", "sure"), (hard, "review", None)]
+    for pid, state, used in back:
+        undone = await answered(await client.post(f"/api/proposals/{pid}/unpick", json={}))
+        found = undone["proposal"]
+        assert (found["state"], (found["chosen"] or {}).get("release")) == (state, used)
+        assert "before_pick" not in found["detail"]
+    listed = await proposals(client)
+    assert listed["counts"] == {"sure": 1, "up to date": 1, "review": 1, "failed": 1}

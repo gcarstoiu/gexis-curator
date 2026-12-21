@@ -278,6 +278,21 @@ def test_describe_shows_why_and_whether_acoustid_agrees(tmp_path: Path) -> None:
     assert shown["penalties"] and shown["distance"] > 0
     assert [f["fingerprint"] for f in shown["files"]] == ["matches", "differs"]
 
+
+def test_describe_names_the_tracks_no_file_fits(tmp_path: Path) -> None:
+    """The folders view lists a release's tracks without a file by name (decision 0073)."""
+    from beets.autotag.hooks import TrackInfo
+
+    whole = _match(tmp_path)
+    third = TrackInfo(
+        title="Comet", track_id="rec-3", index=3, medium=1, medium_index=3, length=95.0
+    )
+    whole.info.tracks.append(third)
+    whole.extra_tracks.append(third)
+    shown = matching.describe(whole, {})
+    assert shown["missing_tracks"] == 1
+    assert shown["missing"] == [{"track": 3, "disc": 1, "title": "Comet", "length": 95.0}]
+
     # What AcoustID said of each file, not "not checked" for all but those it knew (rc.13).
     def states(recordings: dict[str, list[str] | None]) -> list[str]:
         return [f["fingerprint"] for f in matching.describe(_match(tmp_path), recordings)["files"]]
