@@ -80,9 +80,10 @@ export async function matchNew(folders = null) {
   return api(`/api/libraries/${library.id}/match`, folders ? { folders } : {});
 }
 
-/** @param {number} id @param {string} release a release ID or a MusicBrainz link */
-export async function pickRelease(id, release) {
-  const result = await api(`/api/proposals/${id}/pick`, { release });
+/** @param {number} id @param {string} release a release ID or a MusicBrainz link @param {number} [part] */
+export async function pickRelease(id, release, part = 0) {
+  // One album of a folder holding two (decision 0077): its part.
+  const result = await api(`/api/proposals/${id}/pick`, part ? { release, part } : { release });
   await loadProposals();
   return result;
 }

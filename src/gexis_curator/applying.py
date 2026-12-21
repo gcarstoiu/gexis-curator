@@ -210,6 +210,7 @@ def _plan(
     copy: bool,
     edited: bool = False,
     move: bool = False,
+    several: bool = False,
 ) -> list[dict[str, Any]]:
     """Each file's source, new place and tag changes, in an order where no file is
     moved onto a name another file still holds. Moved from a watched folder, every file
@@ -227,6 +228,7 @@ def _plan(
             dest = target / subject / change["file"] if copy or move else source
         plan.append(
             {
+                "key": change["file"],
                 "source": source,
                 "dest": dest,
                 "tags": change["tags"],
@@ -238,7 +240,8 @@ def _plan(
     dests = [p["dest"] for p in plan]
     if len(set(dests)) != len(dests):
         raise Refused("Two files would get the same name. Nothing was written.")
-    if not copy and len({d.parent for d in dests}) > 1:
+    # A folder holding two albums (several, decision 0077) goes into one folder each.
+    if not copy and not several and len({d.parent for d in dests}) > 1:
         raise Refused("The naming template puts the album’s files in several folders.")
     if move and dests and os.path.lexists(dests[0].parent):
         where = dests[0].parent.relative_to(target).as_posix()
@@ -430,11 +433,19 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     move = params["mode"] == "move"
     here = root / subject
     edited = bool(params.get("by_hand"))
+    parts = params.get("parts") or []
     try:
-        plan = _plan(root, target, subject, params["changes"], copy, edited, move)
+        plan = _plan(root, target, subject, params["changes"], copy, edited, move, bool(parts))
         _check(plan, copy, edited)
+        if parts:
+            for part in parts:
+                mine = {p["dest"].parent for p in plan if p["key"] in set(part["files"])}
+                if len(mine) > 1:
+                    raise Refused("The naming template puts the album’s files in several folders.")
     except Refused as error:
         return {"state": "refused", "reason": str(error)}
+    if parts:
+        return _apply_parts(subject, params, slots, plan, parts)
     cover, note = (None, "")
     if params.get("cover_path"):
         # A cover chosen by hand (Phase 12): used as it is, whatever its size.
@@ -496,6 +507,87 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         out["names"] = sorted(os.listdir(new))
     if move:
         out["mode"] = "move"
+    return out
+
+
+def _apply_parts(
+    subject: str,
+    params: Mapping[str, Any],
+    slots: SlotClient,
+    plan: list[dict[str, Any]],
+    parts: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """A folder holding two albums (decision 0077): each album written into its own folder,
+    with its own cover; the folder's other files go with the first, and audio files that
+    fit neither stay (0072). Whole or not at all, as one album."""
+    root, target = Path(params["root"]), Path(params["target"])
+    copy = params["mode"] == "copy"
+    here = root / subject
+    album = Album(subject, params, slots)
+    counts = {"written": 0, "renamed": 0, "moved": 0}
+    made: list[dict[str, Any]] = []
+    try:
+        for part in parts:
+            files = set(part["files"])
+            mine = [p for p in plan if p["key"] in files]
+            if not mine:
+                continue
+            cover, note = (None, "")
+            if part.get("cover"):
+                cover, note = fetch_cover(
+                    part["release"], slots, params["user_agent"], part["cover"]
+                )
+            keep_cover = None if cover else _embedded(mine)
+            done = _write(album, mine, cover, bool(params.get("id3v23")), copy)
+            counts["written"] += done["written"]
+            counts["renamed"] += done["renamed"]
+            new = mine[0]["dest"].parent
+            saved = cover or keep_cover
+            name = _cover_file(album, new / cover_name(saved), saved) if saved else None
+            made.append({"new": new, "cover": name, "note": note})
+        first = made[0]["new"] if made else here
+        if first != here:
+            planned = {p["source"] for p in plan} | album.sidecars
+            counts["moved"] = _extras(album, here, first, copy, root, planned)
+        if not copy:
+            _tidy(album, here, root)
+    except Exception as error:
+        results = undo_records(list(reversed(album.done)), album.images)
+        left = [r for r in results if r["outcome"] != "undone"]
+        why = (
+            str(error) if isinstance(error, matching.Failed) else f"{type(error).__name__}: {error}"
+        )
+        put_back = (
+            "what was written was put back" if not left else "some files couldn’t be put back"
+        )
+        return {"state": "failed", "reason": f"{why} ({put_back})", "results": results}
+
+    def where(folder: Path) -> str:
+        return folder.relative_to(target).as_posix() if folder != target else ""
+
+    out: dict[str, Any] = {
+        "state": "applied",
+        "from": subject,
+        "to": where(made[0]["new"]) if made else subject,
+        "cover": made[0]["cover"] if made else None,
+        "cover_note": made[0]["note"] if made else "",
+        **counts,
+        # The other albums' folders, for the index (decision 0077).
+        "also_to": [
+            {
+                "to": where(m["new"]),
+                **(
+                    {}
+                    if copy
+                    else {"files": _audio(m["new"]), "names": sorted(os.listdir(m["new"]))}
+                ),
+            }
+            for m in made[1:]
+        ],
+    }
+    if not copy and made:
+        out["files"] = _audio(made[0]["new"])
+        out["names"] = sorted(os.listdir(made[0]["new"]))
     return out
 
 

@@ -458,6 +458,8 @@ class MatchService:
             # Files that can't be read and are left as they are (Phase 12): not matched.
             "skip": sorted(skip),
             "pieces": [p.rsplit("/", 1)[-1] for p in pieces],
+            # A folder holding two albums matched as one, as the user chose (decision 0077).
+            "whole": folder in self.libraries.hinted(library["id"], "whole"),
             "forms": forms,
             "v23": v23,
             "user_agent": USER_AGENT,
@@ -797,6 +799,32 @@ def pick_hooks(service: MatchService) -> Hooks:
             **({"heard": detail["heard"]} if detail.get("heard") is not None else {}),
         }
         chosen = service.kept(library, folder, detail["chosen"], extra.get("hand") or [])
+        part = job["params"].get("part")
+        was = found["chosen"] or {}
+        if part is not None and was.get("parts"):
+            # One album of a folder holding two (decision 0077): its part, the other kept.
+            new: dict[str, Any] = chosen or detail["chosen"]
+            parts = [dict(p) for p in was["parts"]]
+            mine = set(parts[part]["files"])
+            listed = parts[part]["candidates"]
+            if not any(c["release"] == detail["candidate"]["release"] for c in listed):
+                listed = [*listed, detail["candidate"]]
+            parts[part] = {
+                **parts[part],
+                "release": new["release"],
+                "cover": new.get("cover"),
+                "files": [c["file"] for c in new["changes"]],
+                "candidates": listed,
+            }
+            if part:
+                candidates = found["candidates"]
+            chosen = {
+                **was,
+                "release": parts[0]["release"],
+                "cover": parts[0]["cover"],
+                "changes": [c for c in was["changes"] if c["file"] not in mine] + new["changes"],
+                "parts": parts,
+            }
         service.proposals.keep(library, folder, "picked", candidates, chosen, extra, job["id"])
         return {"state": "picked"}
 
@@ -833,9 +861,28 @@ def _brief(candidates: list[Any], chosen: Any) -> dict[str, Any]:
         else None,
         # Where its files go (None: they stay where they are), most files first; the files
         # on the release in use, and those on no track of it, which stay (decision 0072).
-        "to": destinations(chosen),
+        "to": destinations(_part(chosen, 0)),
+        # The other albums of a folder holding two (decision 0077): each one's release,
+        # where it goes, and how many of the folder's files are its.
+        "parts": [
+            {
+                "release": {
+                    k: _used(part).get(k, "MusicBrainz" if k == "source" else None) for k in SHOWN
+                },
+                "to": destinations(_part(chosen, n)),
+                "mapped": len(part["files"]),
+            }
+            for n, part in enumerate((chosen or {}).get("parts") or [])
+            if n
+        ],
         "mapped": len(used.get("files") or []) if used else 0,
-        "extra": list(used.get("extra_files") or []) if used else [],
+        "extra": (list(used.get("extra_files") or []) if used else [])
+        # In a folder holding two albums, the files that fit neither (decision 0077).
+        + [
+            name
+            for part in ((chosen or {}).get("parts") or [])[1:]
+            for name in _used(part).get("extra_files") or []
+        ],
         # Its tracks found in other albums' folders, which come with it (decision 0078).
         "pulls": [
             {
@@ -913,6 +960,21 @@ def strays(albums: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:
                     out.setdefault(album["folder"], []).append(path)
                     taken.add(path)
     return out
+
+
+def _part(chosen: Any, n: int) -> Any:
+    """The changes of one album of a folder holding two (decision 0077); else all of them."""
+    parts = (chosen or {}).get("parts")
+    if not parts:
+        return chosen
+    files = set(parts[n]["files"])
+    return {**chosen, "changes": [c for c in chosen["changes"] if c["file"] in files]}
+
+
+def _used(part: Mapping[str, Any]) -> dict[str, Any]:
+    """The release one album of a folder holding two uses, among its candidates."""
+    candidates = part.get("candidates") or []
+    return next((c for c in candidates if c["release"] == part["release"]), {})
 
 
 def destinations(chosen: Any) -> list[str | None]:
@@ -1100,6 +1162,7 @@ async def folder_matches(request: web.Request) -> web.Response:
         for piece in pieces
     }
     leave = service.libraries.hinted(library["id"], "leave")
+    whole = service.libraries.hinted(library["id"], "whole")
     rows = []
     for folder in sorted(service.albums(library["id"]), key=lambda f: f.casefold()):
         pieces = discs.get(folder) or []
@@ -1138,6 +1201,11 @@ async def folder_matches(request: web.Request) -> web.Response:
                 "pulls": brief.get("pulls") or [],
                 "gives": [],
                 "leave": folder in leave,
+                "parts": [
+                    {**part, "to": [folder if w is None else w for w in part["to"]]}
+                    for part in brief.get("parts") or []
+                ],
+                "whole": folder in whole,
             }
         )
     at = {r["folder"]: r for r in rows}
@@ -1166,7 +1234,7 @@ async def folder_hint(request: web.Request) -> web.Response:
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     folder, hint, on = body["folder"], body["hint"], body["on"]
-    if hint == "leave":
+    if hint in ("leave", "whole"):
         # An album's tracks in other folders left where they are, or gathered again (0078):
         # the next match of the album says what it is then.
         if folder not in service.albums(library["id"]):
@@ -1210,7 +1278,7 @@ async def show_proposal(request: web.Request) -> web.Response:
 
 
 def _queue_pick(
-    request: web.Request, service: MatchService, found: dict[str, Any], release: str
+    request: web.Request, service: MatchService, found: dict[str, Any], release: str, part: int = 0
 ) -> web.Response:
     library = service.libraries.get(found["library"])
     if library is None:
@@ -1221,7 +1289,15 @@ def _queue_pick(
     if not detail.get("before_pick") and found["state"] in ("sure", "review", "skipped"):
         detail = {**detail, "before_pick": {"state": found["state"], "chosen": found["chosen"]}}
     service.proposals.set_state(found["id"], "working", detail)
-    params = {"library": library["id"], "root": library["folder"], "release": release}
+    params: dict[str, Any] = {
+        "library": library["id"],
+        "root": library["folder"],
+        "release": release,
+    }
+    parts = (found["chosen"] or {}).get("parts") or []
+    if parts:
+        # One album of a folder holding two: picked on its files only (decision 0077).
+        params.update(part=part, only=parts[part]["files"])
     service.jobs.add(f"{library['id']}:you", "pick", [found["folder"]], params)
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
@@ -1234,8 +1310,13 @@ async def pick_candidate(request: web.Request) -> web.Response:
     found = service.proposals.get(int(request.match_info["pid"]))
     if found is None:
         return refuse("not found", NO_PROPOSAL, 404)
-    body = await read_json(request, {"release": str})
-    release = release_id(body["release"], found["candidates"])
+    body = await read_json(request, {"release": str, "part": int}, optional=("part",))
+    part = body.get("part") or 0
+    parts = (found["chosen"] or {}).get("parts") or []
+    if part and part >= len(parts):
+        return refuse("part", UNEXPECTED, 422)
+    candidates = parts[part]["candidates"] if part else found["candidates"]
+    release = release_id(body["release"], candidates)
     if release is None:
         return refuse(
             "link",
@@ -1245,7 +1326,7 @@ async def pick_candidate(request: web.Request) -> web.Response:
         )
     if found["state"] == "working":
         return refuse("working", album_is("working"), 409)
-    return _queue_pick(request, service, found, release)
+    return _queue_pick(request, service, found, release, part)
 
 
 async def skip_album(request: web.Request) -> web.Response:

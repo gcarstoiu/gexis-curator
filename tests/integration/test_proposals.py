@@ -472,3 +472,45 @@ async def test_tracks_in_another_albums_folder_are_gathered_into_it(client: Clie
         True,
     )
     assert rows["Quiet"]["gives"] == []
+
+
+async def test_a_folder_of_two_albums_shows_both_and_each_can_be_picked(client: Client) -> None:
+    """Decision 0077: a folder split into two albums lists the second on its row; another
+    release picked for it changes only its files; matched as one album when chosen."""
+    library = (await (await client.get("/api/libraries")).json())["libraries"][0]
+    music = Path(library["folder"])
+    for name in ("01.mp3", "02.mp3"):
+        make(music / "Mixed" / name, title="tmp", album="Mixed")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    rows = await folder_rows(client)
+    mixed = rows["Mixed"]
+    assert (mixed["to"], mixed["release"]["release"]) == (["A"], "mixed-a")
+    assert [(p["release"]["release"], p["to"], p["mapped"]) for p in mixed["parts"]] == [
+        ("mixed-b", ["B"], 1)
+    ]
+    picking = await client.post(
+        f"/api/proposals/{mixed['proposal']}/pick", json={"release": RELEASE, "part": 1}
+    )
+    assert picking.status == 202
+    await idle(client)
+    detail = (await (await client.get(f"/api/proposals/{mixed['proposal']}")).json())["proposal"]
+    chosen = detail["chosen"]
+    assert detail["state"] == "picked"
+    assert [p["release"] for p in chosen["parts"]] == ["mixed-a", RELEASE]
+    assert {c["file"]: c["path"]["to"] for c in chosen["changes"]} == {
+        "01.mp3": "A/01.mp3",
+        "02.mp3": "C/02.mp3",
+    }
+    # A part that isn't there is refused.
+    bad = await client.post(
+        f"/api/proposals/{mixed['proposal']}/pick", json={"release": RELEASE, "part": 5}
+    )
+    assert bad.status == 422
+    whole = await client.post(
+        "/api/libraries/1/hints", json={"folder": "Mixed", "hint": "whole", "on": True}
+    )
+    assert await answered(whole) == {"folders": ["Mixed"]}
+    assert (await folder_rows(client))["Mixed"]["whole"] is True
