@@ -291,7 +291,9 @@ def test_describe_names_the_tracks_no_file_fits(tmp_path: Path) -> None:
     whole.extra_tracks.append(third)
     shown = matching.describe(whole, {})
     assert shown["missing_tracks"] == 1
-    assert shown["missing"] == [{"track": 3, "disc": 1, "title": "Comet", "length": 95.0}]
+    assert shown["missing"] == [
+        {"track": 3, "disc": 1, "title": "Comet", "length": 95.0, "recording": "rec-3"}
+    ]
 
     # What AcoustID said of each file, not "not checked" for all but those it knew (rc.13).
     def states(recordings: dict[str, list[str] | None]) -> list[str]:
@@ -698,3 +700,45 @@ def test_an_album_of_disc_folders_is_read_from_each(tmp_path: Path) -> None:
     # A plain album folder is named as before.
     plain = matching._items(tmp_path / "Low", "CD1")
     assert [matching._name(i) for i in plain] == ["01.mp3"]
+
+
+def test_tracks_in_another_albums_folder_are_found_by_sound_or_by_tags() -> None:
+    """Decision 0078: a file on no track of its folder's release, heard as a recording
+    another album has no file for, or without AcoustID tagged as that album's track."""
+    from gexis_curator.proposals import strays
+
+    north = {
+        "folder": "Harbour Lights/North Pier",
+        "title": "North Pier",
+        "artist": "Harbour Lights",
+        "missing": [
+            {"title": "Gull Song", "recording": "rec-4"},
+            {"title": "Shoreline", "recording": "rec-9"},
+        ],
+    }
+    quiet: dict[str, Any] = {
+        "folder": "Paper Boats/Quiet Hours",
+        "extra": ["04 gull song.flac", "09 shoreline.flac", "memo.m4a"],
+        "heard": {"04 gull song.flac": ["rec-4"]},
+        "tags": {
+            "09 shoreline.flac": {
+                "album": "North Pier",
+                "albumartist": "Harbour Lights",
+                "title": "Shoreline",
+            },
+            "memo.m4a": {"title": "Voice memo"},
+        },
+    }
+    assert strays([north, quiet]) == {
+        "Harbour Lights/North Pier": [
+            "Paper Boats/Quiet Hours/04 gull song.flac",
+            "Paper Boats/Quiet Hours/09 shoreline.flac",
+        ]
+    }
+    # Heard as something else, a file isn't taken by its tags.
+    other = {**quiet, "heard": {**quiet["heard"], "09 shoreline.flac": ["rec-x"]}}
+    assert strays([north, other]) == {
+        "Harbour Lights/North Pier": ["Paper Boats/Quiet Hours/04 gull song.flac"]
+    }
+    # Left where they are, as the user chose.
+    assert strays([{**north, "leave": True}, quiet]) == {}

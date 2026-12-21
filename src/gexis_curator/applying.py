@@ -217,7 +217,8 @@ def _plan(
     here = root / subject
     plan = []
     for change in changes:
-        source = here / change["file"]
+        # A track found in another album's folder comes from there (decision 0078).
+        source = (root / change["folder"] if "folder" in change else here) / change["file"]
         if not source.is_file():
             raise Refused(f"{change['file']} is gone since the album {_again(edited)}")
         if change["path"]:

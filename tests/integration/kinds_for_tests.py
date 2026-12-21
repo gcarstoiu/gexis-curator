@@ -86,6 +86,36 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             "state": "review",
             "candidates": [_candidate("hard-a", 0.3), _candidate("hard-b", 0.31)],
         }
+    # Tracks in another album's folder (decision 0078): North lacks track 2, which sits in
+    # Quiet's folder as n2.mp3; matched again with it, North is whole.
+    if subject == "North" and params.get("extra"):
+        whole = {**_candidate("north", 0.02), "files": [{"file": params["extra"][0], "track": 2}]}
+        moved = {
+            "file": "n2.mp3",
+            "folder": params["extra"][0].rsplit("/", 1)[0],
+            "tags": [],
+            "path": {"from": params["extra"][0], "to": "North/02.mp3"},
+        }
+        chosen = _chosen("north", changed=True)
+        return {
+            **seen,
+            "state": "sure",
+            "candidates": [whole],
+            "chosen": {**chosen, "changes": [*chosen["changes"], moved]},
+        }
+    if subject == "North":
+        missing = [{"track": 2, "disc": 1, "title": "Two", "length": 1.0, "recording": "rec-2"}]
+        lacking = {**_candidate("north", 0.2), "missing_tracks": 1, "missing": missing}
+        return {**seen, "state": "review", "candidates": [lacking, _candidate("north-b", 0.3)]}
+    if subject == "Quiet":
+        found = {**_candidate("quiet", 0.01), "extra_files": ["n2.mp3"]}
+        return {
+            **seen,
+            "state": "sure",
+            "candidates": [found],
+            "chosen": _chosen("quiet", changed=True),
+            "heard": {"01.mp3": ["rec-q1"], "n2.mp3": ["rec-2"]},
+        }
     return {
         **seen,
         "state": "sure",
