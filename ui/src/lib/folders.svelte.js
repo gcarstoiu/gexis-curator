@@ -14,7 +14,8 @@ import { loadProposals } from './matching.svelte.js';
  *   extra: string[], error: string | null, undo: boolean, pieces: string[], piece_files: number[], apart: string | null,
  *   pulls: { folder: string, file: string, track: number | null }[],
  *   gives: { to: string, title: string, file: string, track: number | null, into: string }[], leave: boolean,
- *   parts: { release: Shown, to: string[], mapped: number }[], whole: boolean }} FolderRow
+ *   parts: { release: Shown, to: string[], mapped: number }[], whole: boolean,
+ *   pair: { with: string[], how: string, best: boolean, mode: string } | null, chose: boolean }} FolderRow
  */
 
 export const folders = $state({
@@ -59,6 +60,14 @@ export async function asOne(folder, on) {
 export async function leaveTracks(folder, on) {
   const result = await api(`/api/libraries/${current()?.id ?? 0}/hints`, { folder, hint: 'leave', on });
   await loadFolders();
+  return result;
+}
+
+/** What happens to two copies bound for one folder, chosen while Same new folder waits for
+ *  the user ('wait' undoes it; decision 0075). @param {number} id @param {string} how */
+export async function choosePair(id, how) {
+  const result = await api(`/api/proposals/${id}/pair`, { how });
+  await Promise.all([loadFolders(), loadProposals()]);
   return result;
 }
 

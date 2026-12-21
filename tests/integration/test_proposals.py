@@ -223,11 +223,12 @@ async def test_matching_settings_change_and_refuse_what_they_can_t_hold(client: 
     assert await (await client.get("/api/matching")).json() == {
         "threshold": 0.04,
         "sure": "preview",
+        "same": "leave",
     }
     changed = await client.post("/api/matching", json={"threshold": 0.08})
-    assert await answered(changed) == {"threshold": 0.08, "sure": "preview"}
+    assert await answered(changed) == {"threshold": 0.08, "sure": "preview", "same": "leave"}
     changed = await client.post("/api/matching", json={"sure": "apply", "threshold": 0})
-    assert await answered(changed) == {"threshold": 0.0, "sure": "apply"}
+    assert await answered(changed) == {"threshold": 0.0, "sure": "apply", "same": "leave"}
     for body in (
         {"threshold": 0.26},
         {"threshold": -0.01},
@@ -238,7 +239,11 @@ async def test_matching_settings_change_and_refuse_what_they_can_t_hold(client: 
         response = await client.post("/api/matching", json=body)
         assert response.status == 422, body
     assert (await client.post("/api/matching", json={"other": 1})).status == 400
-    assert await (await client.get("/api/matching")).json() == {"threshold": 0.0, "sure": "apply"}
+    assert await (await client.get("/api/matching")).json() == {
+        "threshold": 0.0,
+        "sure": "apply",
+        "same": "leave",
+    }
 
 
 async def test_a_match_keeps_the_settings_it_started_with(client: Client) -> None:
@@ -514,3 +519,56 @@ async def test_a_folder_of_two_albums_shows_both_and_each_can_be_picked(client: 
     )
     assert await answered(whole) == {"folders": ["Mixed"]}
     assert (await folder_rows(client))["Mixed"]["whole"] is True
+
+
+async def test_copies_bound_for_one_folder_follow_same_new_folder(client: Client) -> None:
+    """Decision 0075: a FLAC and an MP3 copy of one release would be renamed into one
+    folder. Left one where it is by default (the lossless copy moves); kept apart, the MP3
+    copy's folder is named after its format; waiting, both are in Review until chosen for."""
+    library = (await (await client.get("/api/libraries")).json())["libraries"][0]
+    music, profile = Path(library["folder"]), library["profile"]["id"]
+    make(music / "Lanterns" / "01.flac", title="tmp", album="Lanterns")
+    make(music / "Lanterns MP3" / "01.mp3", title="tmp", album="Lanterns")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+
+    async def two() -> dict[str, dict[str, Any]]:
+        rows = await folder_rows(client)
+        return {f: rows[f] for f in ("Lanterns", "Lanterns MP3")}
+
+    rows = await two()
+    assert [rows[f]["state"] for f in rows] == ["sure", "left"]
+    assert rows["Lanterns"]["pair"] == {
+        "with": ["Lanterns MP3"],
+        "how": "leave",
+        "best": True,
+        "mode": "leave",
+    }
+    shown = await (await client.get(f"/api/matching?profile={profile}")).json()
+    assert shown["same"] == "leave"
+
+    async def setting(same: str) -> None:
+        answer = await client.post(f"/api/matching?profile={profile}", json={"same": same})
+        assert (await answered(answer))["same"] == same
+
+    await setting("apart")
+    rows = await two()
+    assert [rows[f]["state"] for f in rows] == ["sure", "sure"]
+    assert rows["Lanterns MP3"]["to"] == ["Duo/2012 - Lanterns (MP3)"]
+    await setting("wait")
+    rows = await two()
+    assert [rows[f]["state"] for f in rows] == ["review", "review"]
+    pid = rows["Lanterns"]["proposal"]
+    chose = await client.post(f"/api/proposals/{pid}/pair", json={"how": "together"})
+    assert chose.status == 200
+    rows = await two()
+    assert [(rows[f]["state"], rows[f]["chose"]) for f in rows] == [("sure", True)] * 2
+    assert rows["Lanterns MP3"]["to"] == ["Duo/2012 - Lanterns"]
+    await client.post(f"/api/proposals/{pid}/pair", json={"how": "wait"})
+    assert [r["state"] for r in (await two()).values()] == ["review", "review"]
+    await setting("leave")
+    assert [r["state"] for r in (await two()).values()] == ["sure", "left"]
+    bad = await client.post(f"/api/matching?profile={profile}", json={"same": "maybe"})
+    assert bad.status == 422

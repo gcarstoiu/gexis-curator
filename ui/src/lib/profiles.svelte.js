@@ -8,7 +8,7 @@ import { current, loadLibraries } from './library.svelte.js';
 /**
  * @typedef {{ id: string, on: boolean }} Source
  * @typedef {{ id: number, name: string, mode: 'inplace' | 'copy', players: string[], favour: string | null,
- *   template: string | null, id3: string | null, threshold: number, sure: 'preview' | 'apply', lyrics: boolean,
+ *   template: string | null, id3: string | null, threshold: number, sure: 'preview' | 'apply', same?: string, lyrics: boolean,
  *   sound_sure: string, sources: Record<string, Source[]>,
  *   release_types: { types: string[], extras: string[], unofficial: boolean },
  *   libraries: { id: number, name: string, copy_to: string | null, set_by: number | null }[] }} Profile

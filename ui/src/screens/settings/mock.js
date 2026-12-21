@@ -19,6 +19,14 @@ export const SURE = [
   ['apply', 'Apply when matching ends', 'Written without being shown first. A wrong release is written before anyone sees it; each album can still be put back from Jobs.', 'Written without a preview as soon as a match ends. Each album can be put back from Jobs.'],
 ];
 
+// Same new folder (decision 0075), as the whole-app prototype words it: id, title, what it does.
+export const SAME = [
+  ['leave', 'Leave one where it is', 'The better copy moves: lossless first, then the higher bit rate. The other keeps its folder, names and tags.'],
+  ['apart', 'Keep them apart', 'The second copy gets a folder of its own, named after its format, such as 2012 - Paper Lanterns (MP3).'],
+  ['wait', 'Wait for you', 'Neither moves until you choose what happens to the two; both wait in Review.'],
+  ['together', 'Put them together', 'Both go into one folder, and players show every track twice.'],
+];
+
 // The topics whose sources come in an order the user sets (K-SourceOrder.dc.html, canvas
 // version 103; decision 0044): id, title, where it goes.
 export const TOPICS = [

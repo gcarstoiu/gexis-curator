@@ -24,7 +24,7 @@ from .body import NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse
 from .library import MODES, SERVICE_KEY, copy_fault, resolve
 from .matching import template_fault
 from .players import BUSY, ID3, NAMES_SAID, PLAYERS_KEY, busy
-from .proposals import SURE, SURE_KEY, TEMPLATE, THRESHOLD, THRESHOLD_KEY
+from .proposals import SAME, SAME_KEY, SURE, SURE_KEY, TEMPLATE, THRESHOLD, THRESHOLD_KEY
 from .settings import PROFILE_KEYS, ProfileSettings
 
 log = logging.getLogger(__name__)
@@ -160,6 +160,7 @@ def shown(app: web.Application, profile: dict[str, Any]) -> dict[str, Any]:
         "id3": profile["id3"],
         "threshold": float(held.get(THRESHOLD_KEY, THRESHOLD)),
         "sure": held.get(SURE_KEY, SURE[0]),
+        "same": held.get(SAME_KEY, SAME[0]),
         "lyrics": bool(held.get("lyrics.on", False)),
         "sound_sure": sound_sure,
         "sources": sources.order(held),

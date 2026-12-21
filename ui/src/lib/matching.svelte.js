@@ -13,7 +13,8 @@ import { LABELS } from './tags.js';
  *   acoustid: { files: number, agree: number } } | null, release: string | null,
  *   chosen: { release: string, source?: string, title: string, artist: string, year: number | null, distance: number,
  *   acoustid: { files: number, agree: number } } | null, changed_files: number,
- *   cover: boolean, sound?: boolean, lyrics?: boolean, error: string | null }} Summary
+ *   cover: boolean, sound?: boolean, lyrics?: boolean, error: string | null,
+ *   pair?: { with: string[], how: string, best: boolean, mode: string } | null, to?: (string | null)[] }} Summary
  */
 
 export const match = $state({

@@ -21,6 +21,7 @@ PROFILE_KEYS = frozenset(
     {
         "match.threshold",
         "match.sure",
+        "match.same_folder",
         "sources.order",
         "lyrics.on",
         "sound.sure",
