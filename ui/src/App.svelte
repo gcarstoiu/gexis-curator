@@ -16,6 +16,7 @@
   import { api } from './lib/api.js';
   import { session } from './lib/session.svelte.js';
   import Home from './screens/Home.svelte';
+  import Actions from './screens/Actions.svelte';
   import Library from './screens/Library.svelte';
   import Review from './screens/Review.svelte';
   import Preview from './screens/Preview.svelte';
@@ -85,6 +86,11 @@
   const waiting = $derived((match.counts.review ?? 0) + (match.counts.working ?? 0) + (match.counts.failed ?? 0));
   const ready = $derived((match.counts.sure ?? 0) + (match.counts.picked ?? 0) + (match.counts.edited ?? 0));
   const pageName = $derived((PAGES.find(([id]) => id === route.page) ?? PAGES[0])[1]);
+  // The bar's icons: Review's and Apply's, as the Actions page draws them.
+  const WAIT_ICON = {
+    review: '<svg viewBox="0 0 24 24" fill="none" stroke="#e0a758" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 18.5V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2h-9z"/><path d="M10 8.8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2"/><path d="M12 13.6v.1"/></svg>',
+    apply: '<svg viewBox="0 0 24 24" fill="none" stroke="#7ed6bc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/></svg>',
+  };
 
   /** An error's Show in log: Settings → Diagnostics at its entry (decision 0061). */
   function showInLog() {
@@ -172,6 +178,23 @@
           <JobsMenu place="top" />
           <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (menuOpen = true)}>Menu</button>
         </header>
+        <!-- Waiting for you, on every page (decision 0071): under the top bar on a computer,
+             at the bottom of the screen on a phone, within reach of a thumb. -->
+        {#if waiting || ready}
+          <div class="ap-wait" role="region" aria-label="Waiting for you">
+            <span class="ap-waitlabel">Waiting for you</span>
+            {#if waiting}
+              <button type="button" class="ap-pill" onclick={() => go('review')}
+                ><span class="ap-pico" style="background: #e0a75826;">{@html WAIT_ICON.review}</span><b>{waiting}</b><span>to review</span></button
+              >
+            {/if}
+            {#if ready}
+              <button type="button" class="ap-pill" onclick={() => go('preview')}
+                ><span class="ap-pico" style="background: #7ed6bc26;">{@html WAIT_ICON.apply}</span><b>{ready}</b><span><span class="ap-ready">ready</span> to apply</span></button
+              >
+            {/if}
+          </div>
+        {/if}
         <!-- On a computer, the jobs button at the top right of every page (rc.10 findings, option D). -->
         <div class="ap-deskbar"><JobsMenu place="desk" /></div>
 
@@ -188,6 +211,7 @@
         {/if}
 
         {#if route.page === 'home' || route.page === 'health'}<Home report={route.page === 'health'} />
+        {:else if route.page === 'actions'}<Actions />
         {:else if route.page === 'library'}<Library />
         {:else if route.page === 'review'}<Review />
         {:else if route.page === 'preview'}<Preview />
@@ -195,6 +219,8 @@
         {:else if route.page === 'settings'}<Settings />
         {:else if route.page === 'plugins'}<Plugins />
         {/if}
+        <!-- Room for the waiting bar at the bottom of a phone's screen. -->
+        {#if waiting || ready}<div class="ap-waitspace" aria-hidden="true"></div>{/if}
       </div>
     </div>
   {/if}
@@ -228,6 +254,12 @@
   .ap-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
   /* In the page's flow, as wide as a page, its button ending where the page's content
      ends: the page's own top padding takes most of its height, so no heading moves under it. */
+  .ap-wait { position: sticky; top: 0; z-index: 11; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 32px; border-bottom: 1px solid var(--line-faint); background: rgba(16, 26, 33, 0.94); backdrop-filter: blur(var(--blur-backdrop)); }
+  .ap-waitlabel { font-size: 14px; color: var(--ink-muted); margin-right: 4px; }
+  .ap-pill { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 14px 0 6px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .ap-pill b { font: 700 14px var(--font-mono); }
+  .ap-pico { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; }
+  .ap-pico :global(svg) { width: 17px; height: 17px; display: block; }
   .ap-deskbar { position: relative; z-index: 10; display: flex; justify-content: flex-end; padding: 16px 32px 0; margin-bottom: -28px; max-width: 1240px; }
   .ap-libbtn { position: relative; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 36px 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
   .ap-libbtn::after { content: ''; position: absolute; top: 50%; right: 16px; width: 7px; height: 7px; margin-top: -6px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); }
@@ -243,5 +275,11 @@
   }
   @media (max-width: 999px) {
     .ap-deskbar { display: none; }
+    .ap-wait { top: 61px; padding: 10px 16px; }
+  }
+  @media (max-width: 640px) {
+    .ap-wait { position: fixed; top: auto; left: 0; right: 0; bottom: 0; justify-content: center; padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); border-top: 1px solid var(--line-faint); border-bottom: 0; }
+    .ap-waitlabel, .ap-ready { display: none; }
+    .ap-waitspace { height: 72px; }
   }
 </style>

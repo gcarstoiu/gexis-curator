@@ -812,6 +812,9 @@ def match_hooks(service: MatchService) -> Hooks:
         # The threshold the match started with, though the setting changes meanwhile.
         if "threshold" in job["params"]:
             params["threshold"] = job["params"]["threshold"]
+        # Steps of a recipe left out (decision 0071).
+        if job["params"].get("covers") is False:
+            params["covers"] = False
         # Matched again with its tracks from other folders, on its release (decision 0078).
         extras = job["params"].get("extras")
         if extras:
@@ -1154,7 +1157,11 @@ async def start_match(request: web.Request) -> web.Response:
     """Match new music: every album without a proposal yet, in the library's worker; or
     the albums chosen on the Library page, matched again (Phase 12)."""
     service = request.app[MATCH_KEY]
-    body = await read_json(request, {"folders": list}, optional=("folders",))
+    body = await read_json(
+        request,
+        {"folders": list, "covers": bool, "names": bool},
+        optional=("folders", "covers", "names"),
+    )
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
@@ -1207,6 +1214,8 @@ async def start_match(request: web.Request) -> web.Response:
             "root": library["folder"],
             "threshold": service.threshold(library["id"]),
             "apply": service.applies(library["id"]),
+            # A recipe's steps left out (decision 0071): no cover looked for, no new names.
+            **{k: False for k in ("covers", "names") if body.get(k) is False},
         },
     )
     if SCHEDULER_KEY in request.app:

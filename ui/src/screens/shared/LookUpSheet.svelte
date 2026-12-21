@@ -15,13 +15,20 @@
   import { count } from '../home/home.js';
   import { TEMPLATE } from '../../lib/names.js';
 
-  /** @type {{ folders: string[], artist?: string, close: () => void, started?: () => void }} */
-  let { folders, artist, close, started } = $props();
+  /** @type {{ folders: string[], artist?: string, close: () => void, started?: () => void, kinds?: string[], title?: string }} */
+  let { folders, artist, close, started, kinds, title } = $props();
   let busy = $state(false);
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
   // svelte-ignore state_referenced_locally
-  let on = $state(/** @type {Record<string, boolean>} */ ({ match: false, sound: true, lyrics: false, artists: !!artist, names: false, clean: false }));
+  // From the Actions page (decision 0071), the actions it was opened for start ticked.
+  let on = $state(
+    /** @type {Record<string, boolean>} */ (
+      kinds
+        ? Object.fromEntries(['match', 'sound', 'lyrics', 'artists', 'names', 'clean'].map((k) => [k, kinds.includes(k)]))
+        : { match: false, sound: true, lyrics: false, artists: !!artist, names: false, clean: false }
+    ),
+  );
   // The old tags in these albums, read once Old tags is ticked; those left unticked last time
   // start unticked, and so do those a player uses (Finding 014), but for those a player shows
   // even over what the curator writes (George, 19 December 2026; decision 0065).
@@ -45,7 +52,7 @@
   const ticked = $derived((old ?? []).filter((t) => !keep[t.name]));
   onMount(() => {
     dialog?.focus();
-    loadLyrics().then(() => (on.lyrics = lyrics.on));
+    loadLyrics().then(() => (on.lyrics = kinds ? kinds.includes('lyrics') && lyrics.on : lyrics.on));
     loadSound();
   });
 
@@ -68,7 +75,7 @@
   // The button says how many old tags it clears (George's rc.13 findings).
   const clearing = $derived(chosen.some((k) => k.id === 'clean') ? `clear ${ticked.length} ${ticked.length === 1 ? 'tag' : 'tags'}` : '');
   const goLabel = $derived(
-    !chosen.length ? 'Choose what to look up' : chosen.length === 1 && clearing ? `Look up · ${clearing}` : `Look up · ${chosen.length} ${chosen.length === 1 ? 'kind' : 'kinds'}${clearing ? ` · ${clearing}` : ''}`,
+    !chosen.length ? 'Choose what to do' : chosen.length === 1 && clearing ? `Start · ${clearing}` : `Start · ${chosen.length} ${chosen.length === 1 ? 'action' : 'actions'}${clearing ? ` · ${clearing}` : ''}`,
   );
 
   async function go() {
@@ -120,7 +127,7 @@
 <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="lu-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
-      <h2 style="min-width: 0; overflow-wrap: anywhere;" id="lu-title" class="cq-h2">Look up {artist ?? count(folders.length, 'album')}</h2>
+      <h2 style="min-width: 0; overflow-wrap: anywhere;" id="lu-title" class="cq-h2">{title ?? `Actions for ${artist ?? count(folders.length, 'album')}`}</h2>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
     <p class="cq-sub" style="margin: 0;">{artist ? `Its ${count(folders.length, 'album')} and the artist itself. Done again, even where it was done before.` : 'Done again for these albums, even where it was done before.'} Nothing is written: what is found waits in the preview.</p>

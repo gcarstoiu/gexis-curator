@@ -70,7 +70,7 @@
     </button>
   {/each}
 </div>
-<p class="cq-hint" style="margin: 0;">An artist without a picture shows its initials until one is found: Look up… on its page finds one.</p>
+<p class="cq-hint" style="margin: 0;">An artist without a picture shows its initials until one is found: Actions… on its page finds one.</p>
 
 <style>
   .ag-head { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between; }

@@ -802,3 +802,11 @@ def test_a_folder_of_two_albums_is_split_only_when_both_are_sure(
     }
     answers["road"] = far
     assert matching._two_albums(first, {}, params, "New music", 0.04) is None
+
+
+def test_a_match_without_new_names_changes_only_tags(tmp_path: Path) -> None:
+    """Decision 0071: Tidy new music with Rename unticked proposes no paths."""
+    made = matching._proposal(
+        _match(tmp_path), {}, {"template": "%album%/%title%", "names": False}, "Old"
+    )
+    assert made["changes"] and all(c["path"] is None for c in made["changes"])
