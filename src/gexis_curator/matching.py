@@ -518,6 +518,11 @@ def describe(match: Any, recordings: Mapping[str, list[str] | None]) -> dict[str
 
 
 def _name(item: Any) -> str:
+    """A file's name in its album: in an album of disc folders, from the album's folder
+    (CD1/01 Star.flac, decision 0076)."""
+    named = item.get("curator_name") if hasattr(item, "get") else None
+    if named:
+        return str(named)
     path = item.path
     return os.path.basename(path.decode() if isinstance(path, bytes) else path)
 
@@ -758,19 +763,31 @@ def _credit(item: Any, after: Mapping[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _items(root: Path, folder: str, skip: Sequence[str] = ()) -> list[Any]:
-    """The album's files as beets reads them, less those left as they are (Phase 12)."""
+def _items(
+    root: Path, folder: str, skip: Sequence[str] = (), pieces: Sequence[str] = ()
+) -> list[Any]:
+    """The album's files as beets reads them, less those left as they are (Phase 12). An
+    album of disc folders (pieces, decision 0076) is read from each, every file named
+    from the album's folder."""
     from beets.library import Item
 
-    here = root / folder
-    return [
-        Item.from_path(str(here / name))
-        for name in sorted(os.listdir(here))
-        if not name.startswith(".")
-        and name not in skip
-        and Path(name).suffix.lower() in AUDIO
-        and (here / name).is_file()
-    ]
+    found = []
+    for piece in pieces or [""]:
+        here = root / folder / piece if piece else root / folder
+        for name in sorted(os.listdir(here)):
+            named = f"{piece}/{name}" if piece else name
+            if (
+                name.startswith(".")
+                or named in skip
+                or Path(name).suffix.lower() not in AUDIO
+                or not (here / name).is_file()
+            ):
+                continue
+            item = Item.from_path(str(here / name))
+            if piece:
+                item["curator_name"] = named
+            found.append(item)
+    return found
 
 
 def _recordings(items: Sequence[Any], params: Mapping[str, Any]) -> dict[str, list[str] | None]:
@@ -814,7 +831,7 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     from beets.autotag.match import tag_album
 
     setup(slots, params["user_agent"], params.get("sources", ()), params.get("musicbrainz"))
-    items = _items(Path(params["root"]), subject, params.get("skip", ()))
+    items = _items(Path(params["root"]), subject, params.get("skip", ()), params.get("pieces", ()))
     if not items:
         return {"state": "empty", "candidates": []}
     recordings = _recordings(items, params)
@@ -853,7 +870,7 @@ def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
     from beets.autotag.match import tag_album
 
     setup(slots, params["user_agent"], params.get("sources", ()), params.get("musicbrainz"))
-    items = _items(Path(params["root"]), subject, params.get("skip", ()))
+    items = _items(Path(params["root"]), subject, params.get("skip", ()), params.get("pieces", ()))
     recordings = _recordings(items, params)
     try:
         with _asking(first=None), _hearing(recordings):

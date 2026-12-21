@@ -454,14 +454,22 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     try:
         counts = _write(album, plan, cover, bool(params.get("id3v23")), copy)
         new = plan[0]["dest"].parent if plan else here
+        # An album of disc folders (decision 0076): each one's covers and booklets go too,
+        # before the album's folder, which would otherwise carry them as subfolders.
+        pieces = [here / piece for piece in params.get("pieces") or []]
         if new != here:
             planned = {p["source"] for p in plan} | album.sidecars
-            counts["moved"] = _extras(album, here, new, copy, root, planned)
+            counts["moved"] = sum(
+                _extras(album, piece, new, copy, root, planned) for piece in pieces
+            )
+            counts["moved"] += _extras(album, here, new, copy, root, planned, set(pieces))
         saved = cover or keep_cover
         name = None
         if saved and not (keep_cover and params.get("cover_file")):
             name = _cover_file(album, new / cover_name(saved), saved)
         if not copy:
+            for piece in pieces:
+                _tidy(album, piece, root)
             _tidy(album, here, root)
     except Exception as error:
         results = undo_records(list(reversed(album.done)), album.images)
@@ -476,6 +484,7 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     out: dict[str, Any] = {
         "state": "applied",
         "from": subject,
+        **({"pieces": list(params["pieces"])} if params.get("pieces") else {}),
         "to": new.relative_to(target).as_posix() if new != target else "",
         "cover": name,
         "cover_note": note,
@@ -596,7 +605,15 @@ def _has_audio(folder: Path) -> bool:
     )
 
 
-def _extras(album: Album, here: Path, new: Path, copy: bool, root: Path, planned: set[Path]) -> int:
+def _extras(
+    album: Album,
+    here: Path,
+    new: Path,
+    copy: bool,
+    root: Path,
+    planned: set[Path],
+    pieces: set[Path] | None = None,
+) -> int:
     """What else the album's folder holds goes with it: covers, booklets and other files
     that aren't audio, and in place, subfolders without audio. Audio files that fit no
     track of the album stay where they are, with their lyrics files (0072). Nothing goes
@@ -616,7 +633,7 @@ def _extras(album: Album, here: Path, new: Path, copy: bool, root: Path, planned
         source, dest = here / name, new / name
         if name.endswith(".curator-new") or source.is_symlink() or os.path.lexists(dest):
             continue
-        if source in planned or source in stray:
+        if source in planned or source in stray or source in (pieces or ()):
             continue
         if source == new or source in new.parents:
             continue

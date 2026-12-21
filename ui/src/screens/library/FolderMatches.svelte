@@ -9,15 +9,16 @@
   import { untrack } from 'svelte';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { isOk } from '../../lib/api.js';
-  import { folders, loadFolders, undoPick } from '../../lib/folders.svelte.js';
+  import { folders, loadFolders, undoPick, discsApart } from '../../lib/folders.svelte.js';
   import { match, loadDetail, pickRelease, region, differs, score, needed } from '../../lib/matching.svelte.js';
   import { TEMPLATE, pathFor } from '../../lib/names.js';
 
   /** @typedef {import('../../lib/folders.svelte.js').FolderRow} FolderRow */
 
   /** @type {{ library: { id: number, name: string, template?: string | null, mode?: string }, only: Set<string> | null,
-   *   focus: string | null, openReview: (pid: number) => void, openPreview: (pid: number) => void, matchNew: () => void }} */
-  let { library, only, focus, openReview, openPreview, matchNew } = $props();
+   *   focus: string | null, openReview: (pid: number) => void, openPreview: (pid: number) => void, matchNew: () => void,
+   *   matchFolders: (folders: string[]) => void }} */
+  let { library, only, focus, openReview, openPreview, matchNew, matchFolders } = $props();
 
   const MB = 'MusicBrainz';
   // Within this of the best, a candidate is as close as it (0069).
@@ -26,6 +27,7 @@
   const ST = /** @type {Record<string, [string, string, string]>} */ ({
     sure: ['#7ed6bc', 'Sure', 'sure'],
     picked: ['#7ed6bc', 'Picked by you', 'sure'],
+    joined: ['#9fb4e8', 'Discs joined', 'joined'],
     edited: ['#7ed6bc', 'Edited by you', 'sure'],
     unsure: ['#e0a758', 'To review', 'unsure'],
     none: ['#b0bcc4', 'No match', 'none'],
@@ -38,6 +40,7 @@
   });
   const ICONS = /** @type {Record<string, string>} */ ({
     sure: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
+    joined: '<path d="M4 6.5h4.5l4 5.5h7.5"/><path d="M4 17.5h4.5l4-5.5"/><path d="M17 9l3 3-3 3"/>',
     unsure: '<path d="M4.5 18.5V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2h-9z"/><path d="M10 8.8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2"/><path d="M12 13.6v.1"/>',
     none: '<circle cx="12" cy="12" r="8.5"/><path d="M6.2 6.2l11.6 11.6"/>',
     new: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2.6 3"/>',
@@ -82,9 +85,10 @@
   // Rows as the list shows them.
   const rows = $derived(
     folders.rows
-      .filter((r) => !only || only.has(r.folder))
+      .filter((r) => !only || only.has(r.folder) || r.pieces.some((p) => only.has(p)))
       .map((r) => {
-        const st = stateOf(r);
+        const joined = r.pieces.length > 1;
+        const st = joined && stateOf(r) === 'sure' && !r.extra.length ? 'joined' : stateOf(r);
         const c = r.release;
         const mine = st === 'picked';
         const shownScore = c && !['none', 'new'].includes(st) ? score(c.distance) : null;
@@ -96,8 +100,8 @@
           : st === 'new' ? 'Not looked up yet'
           : own ? [r.artist, r.year ?? '', st === 'edited' ? 'edited by you' : count(r.files, 'track')].filter(Boolean).join(' · ')
           : !c ? ''
-          : [mine ? 'Your pick' : '', c.artist, c.year ?? '', mine ? region(c.country) : '', tracks].filter(Boolean).join(' · ');
-        const goes = ['sure', 'picked', 'edited', 'busy', 'working'].includes(st) && r.to.length;
+          : [mine ? 'Your pick' : '', c.artist, c.year ?? '', mine ? region(c.country) : '', joined ? `${r.pieces.length} discs` : '', tracks, joined ? `from ${r.pieces.length} folders` : ''].filter(Boolean).join(' · ');
+        const goes = ['sure', 'joined', 'picked', 'edited', 'busy', 'working'].includes(st) && r.to.length;
         const to =
           st === 'tidy' ? 'Already there'
           : goes && st !== 'working' ? r.to[0]
@@ -110,7 +114,9 @@
         let acts = [];
         let note = '';
         let label = ST[st][1];
-        if (st === 'sure' && r.extra.length) {
+        if (st === 'joined') {
+          note = `${listed(r.pieces.map(leaf))} hold the discs of one release, so they are matched as one album and end up in one folder.`;
+        } else if (st === 'sure' && r.extra.length) {
           label = `${count(r.extra.length, 'file')} ${r.extra.length === 1 ? 'stays' : 'stay'} here`;
           note = `${listed(r.extra)} ${r.extra.length === 1 ? 'fits' : 'fit'} no track of the release; ${r.extra.length === 1 ? 'it stays' : 'they stay'} where ${r.extra.length === 1 ? 'it is' : 'they are'} when the album moves.`;
         } else if (st === 'picked' && c) {
@@ -137,6 +143,15 @@
         } else if (st === 'busy') {
           note = r.state === 'applying' ? 'It is being written now.' : 'Its edit is being worked out.';
         }
+        // Disc folders (decision 0076): matched each on its own, or joined again.
+        const free = !['working', 'busy', 'tidy'].includes(st);
+        if (joined && free) {
+          acts = [...acts, { label: 'Match each folder on its own', cls: 'cq-btn--quiet', go: () => apart(r.folder, true) }];
+          if (!note) note = `${listed(r.pieces.map(leaf))} hold the discs of one release, so they are matched as one album.`;
+        } else if (r.apart && free) {
+          acts = [...acts, { label: 'Join the discs again', cls: 'cq-btn--quiet', go: () => apart(/** @type {string} */ (r.apart), false) }];
+          note = `${note ? note + ' ' : ''}As you chose, it is an album of its own, though it holds one disc of the album in ${leaf(r.apart)}.`;
+        }
         return {
           r,
           st,
@@ -152,6 +167,9 @@
           line,
           to,
           destCls: goes && st !== 'working' ? '' : 'fm-stay',
+          folders: joined
+            ? r.pieces.map((p, i) => ({ name: `${leaf(r.folder)}/${leaf(p)}`, parent: parent(r.folder), files: r.piece_files[i] ?? 0 }))
+            : [{ name: leaf(r.folder), parent: parent(r.folder), files: r.files }],
           open: openFolder === r.folder,
         };
       }),
@@ -192,6 +210,19 @@
   }
   /** @param {string} folder */
   const rowId = (folder) => `fm-${[...folder].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7).toString(36)}`;
+
+  /** Disc folders matched each on its own, or joined again; the match sheet then says
+   *  what matching them takes. @param {string} folder @param {boolean} on */
+  async function apart(folder, on) {
+    const result = await discsApart(folder, on);
+    if (!isOk(result.status)) {
+      failed(result, on ? 'The discs weren’t set apart' : 'The discs weren’t joined');
+      return;
+    }
+    openFolder = null;
+    say(on ? 'Each disc folder is now an album of its own · match them to see what they are' : 'The discs are one album again · match it to see what it is');
+    matchFolders(result.data.folders);
+  }
 
   /** @param {number} pid */
   async function undo(pid) {
@@ -324,11 +355,13 @@
         {@const o = x.open ? opened(x.r) : null}
         <div class="fm-brow {x.open ? 'is-open' : ''}" style="--st: {x.color};" id={rowId(x.r.folder)}>
           <button type="button" class="fm-bmain" style="--n: 1;" aria-expanded={x.open ? 'true' : 'false'} onclick={() => toggle(x.r.folder)}>
-            <span class="fm-bdisk">
-              <span class="fm-bfolder">
-                <svg class="fm-fico" viewBox="0 0 24 24" aria-hidden="true">{@html icon('folder')}</svg>
-                <span><strong>{leaf(x.r.folder)}</strong><small>{parent(x.r.folder)} · {count(x.r.files, 'file')}</small></span>
-              </span>
+            <span class="fm-bdisk {x.folders.length > 1 ? 'is-many' : ''}">
+              {#each x.folders as f, fi (fi)}
+                <span class="fm-bfolder">
+                  <svg class="fm-fico" viewBox="0 0 24 24" aria-hidden="true">{@html icon('folder')}</svg>
+                  <span><strong>{f.name}</strong><small>{f.parent} · {count(f.files, 'file')}</small></span>
+                </span>
+              {/each}
             </span>
             <span class="fm-bmatch">
               <span class="fm-bto1"><span class="fm-ring" style="background: conic-gradient(var(--st) 0 {x.pct}%, var(--track) {x.pct}% 100%);"><span>{x.scoreText}</span></span></span>
@@ -462,6 +495,7 @@
   .fm-brow.is-open { border-color: color-mix(in srgb, var(--st) 55%, transparent); border-left-color: var(--st); }
   .fm-bmain { width: 100%; row-gap: 12px; padding: 12px 16px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; align-items: center; }
   .fm-bdisk { grid-column: 1; grid-row: 1 / span var(--n); align-self: center; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-left: 10px; border-left: 2px solid transparent; }
+  .fm-bdisk.is-many { border-left-color: var(--st); }
   .fm-bmatch { grid-column: 2 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; }
   .fm-bfolder { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
   .fm-bfolder strong { display: block; font-size: 15px; overflow-wrap: anywhere; }

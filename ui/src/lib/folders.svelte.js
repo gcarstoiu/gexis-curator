@@ -11,7 +11,7 @@ import { loadProposals } from './matching.svelte.js';
  *   missing_tracks?: number }} Shown
  * @typedef {{ folder: string, title: string, artist: string, year: number | null, files: number, formats: string[],
  *   proposal: number | null, state: string, release: Shown | null, candidates: boolean, to: string[], mapped: number,
- *   extra: string[], error: string | null, undo: boolean }} FolderRow
+ *   extra: string[], error: string | null, undo: boolean, pieces: string[], piece_files: number[], apart: string | null }} FolderRow
  */
 
 export const folders = $state({
@@ -33,6 +33,14 @@ export async function loadFolders() {
     folders.library = library.id;
   }
   folders.loaded = true;
+}
+
+/** Disc folders matched each on its own (on), or joined again (decision 0076): the folders
+ *  the next match takes for them come back. @param {string} folder @param {boolean} on */
+export async function discsApart(folder, on) {
+  const result = await api(`/api/libraries/${current()?.id ?? 0}/hints`, { folder, hint: 'apart', on });
+  await Promise.all([loadFolders(), loadProposals()]);
+  return result;
 }
 
 /** Undo a pick: the album uses what it did before it. @param {number} id */

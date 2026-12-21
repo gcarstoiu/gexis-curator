@@ -117,6 +117,7 @@ def queue_match(
         j["library"] == str(library["id"]) and j["kind"] == "match" for j in service.jobs.runnable()
     ):
         return None
+    matches.settle(library["id"])
     folders = [f for f, why in matches.reasons(library).items() if why in ("new", "changed")]
     if not folders:
         return None

@@ -46,7 +46,7 @@ from .body import (
 from .checks import describe
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
-from .library import Libraries
+from .library import Libraries, disc_groups
 from .matching import FIELDS, NAMING, path_for
 from .outside import USER_AGENT
 from .plugins import PluginService
@@ -446,9 +446,18 @@ class MatchService:
         landing = self.libraries.landing(library)
         forms, v23 = self.forms(library)
         cover_keys = {name: self.keys.keys.get(name) for name in ("fanart", "theaudiodb")}
+        ignored = self.libraries.ignored(library["id"])
+        # An album of disc folders (decision 0076): read from each, named from its folder.
+        pieces = self.libraries.discs(library["id"]).get(folder) or []
+        skip = (
+            {f"{p.rsplit('/', 1)[-1]}/{n}" for p in pieces for n in ignored.get(p, set())}
+            if pieces
+            else ignored.get(folder, set())
+        )
         return {
             # Files that can't be read and are left as they are (Phase 12): not matched.
-            "skip": sorted(self.libraries.ignored(library["id"]).get(folder, set())),
+            "skip": sorted(skip),
+            "pieces": [p.rsplit("/", 1)[-1] for p in pieces],
             "forms": forms,
             "v23": v23,
             "user_agent": USER_AGENT,
@@ -482,7 +491,9 @@ class MatchService:
         known = {p["folder"]: p for p in self.proposals.briefs(library["id"])}
         seen = self.libraries.signatures(library["id"])
         out: dict[str, str] = {}
-        for folder in self.libraries.folders(library["id"]):
+        for folder in self.albums(library["id"]):
+            if folder not in seen:  # an album of disc folders (decision 0076)
+                seen[folder] = self.libraries.signature(library["id"], folder) or ""
             found = known.get(folder)
             if found is None:
                 out[folder] = "new"
@@ -499,16 +510,46 @@ class MatchService:
     def matchable(self, library: dict[str, Any]) -> list[str]:
         return list(self.reasons(library))
 
+    def albums(self, library: int) -> list[str]:
+        """The library's albums by their folders: each folder holding audio, but disc
+        folders joined into the folder that holds them (decision 0076)."""
+        discs = self.libraries.discs(library)
+        joined = {p for pieces in discs.values() for p in pieces}
+        return sorted([f for f in self.libraries.folders(library) if f not in joined] + list(discs))
+
+    def album_of(self, library: int) -> dict[str, str]:
+        """Each disc folder joined into an album, and that album's folder (0076)."""
+        return {p: album for album, pieces in self.libraries.discs(library).items() for p in pieces}
+
+    def settle(self, library: int) -> None:
+        """Forget what was found for folders that make albums another way now (0076): a
+        disc folder matched on its own before its album's discs were joined, or an album
+        of disc folders the user chose to match each on its own. Albums being looked up
+        or written, and those written, keep theirs."""
+        albums = set(self.albums(library))
+        for found in self.proposals.briefs(library):
+            if found["folder"] in albums or found["state"] in (
+                "working",
+                "editing",
+                "applying",
+                "applied",
+            ):
+                continue
+            self.proposals.forget(found["id"])
+
     def chosen(self, library: dict[str, Any], folders: Sequence[str]) -> dict[str, str]:
         """Albums the user chose to match again: those the index holds, apart from any
         being looked up or written."""
-        known = set(self.libraries.folders(library["id"]))
+        known = set(self.albums(library["id"]))
+        album_of = self.album_of(library["id"])
         busy = {
             p["folder"]
             for p in self.proposals.briefs(library["id"])
             if p["state"] in ("working", "editing", "applying")
         }
-        return {f: "again" for f in dict.fromkeys(folders) if f in known and f not in busy}
+        # A disc folder chosen is its album's (decision 0076).
+        chosen = dict.fromkeys(album_of.get(f, f) for f in folders)
+        return {f: "again" for f in chosen if f in known and f not in busy}
 
     def kept(
         self, library: int, folder: str, chosen: dict[str, Any] | None, hand: Sequence[str]
@@ -769,6 +810,7 @@ async def start_match(request: web.Request) -> web.Response:
     chosen = body.get("folders")
     if chosen is not None and not all(isinstance(f, str) for f in chosen):
         return refuse("folders", UNEXPECTED, 422)
+    service.settle(library["id"])
     folders = (
         service.matchable(library) if chosen is None else list(service.chosen(library, chosen))
     )
@@ -886,9 +928,23 @@ async def folder_matches(request: web.Request) -> web.Response:
         return refuse("not found", NO_LIBRARY, 404)
     names = service.libraries.named(library["id"])
     briefs = {p["folder"]: p for p in service.proposals.briefs(library["id"])}
+    discs = service.libraries.discs(library["id"])
+    # Disc folders the user chose to match each on its own, by the album's folder (0076).
+    apart = {
+        piece: held
+        for held, pieces in disc_groups(service.libraries.folders(library["id"]), ()).items()
+        if held in service.libraries.hinted(library["id"], "apart")
+        for piece in pieces
+    }
     rows = []
-    for folder in sorted(names, key=lambda f: f.casefold()):
-        named = names[folder]
+    for folder in sorted(service.albums(library["id"]), key=lambda f: f.casefold()):
+        pieces = discs.get(folder) or []
+        each = [names.get(p) or {} for p in pieces] if pieces else [names.get(folder) or {}]
+        named = {
+            **each[0],
+            "files": sum(n.get("files", 0) for n in each),
+            "formats": sorted({f for n in each for f in n.get("formats") or []}),
+        }
         found = briefs.get(folder)
         brief = (found or {}).get("brief") or {}
         detail = (found or {}).get("detail") or {}
@@ -909,9 +965,40 @@ async def folder_matches(request: web.Request) -> web.Response:
                 "extra": brief.get("extra") or [],
                 "error": detail.get("error") or detail.get("pick_error"),
                 "undo": bool(detail.get("before_pick")),
+                # An album of disc folders: its discs; a disc matched on its own: its album's.
+                "pieces": pieces,
+                "piece_files": [n.get("files", 0) for n in each] if pieces else [],
+                "apart": apart.get(folder),
             }
         )
     return web.json_response({"rows": rows, "threshold": service.threshold(library["id"])})
+
+
+async def folder_hint(request: web.Request) -> web.Response:
+    """How a library's folders make albums, as the user chose (decision 0076): disc folders
+    matched each on its own (apart), or joined again. What was found for them before is
+    forgotten, and the albums they make now are matched by the next match."""
+    service = request.app[MATCH_KEY]
+    body = await read_json(request, {"folder": str, "hint": str, "on": bool})
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return refuse("not found", NO_LIBRARY, 404)
+    folder, hint, on = body["folder"], body["hint"], body["on"]
+    joined = disc_groups(service.libraries.folders(library["id"]), ())
+    if hint != "apart" or folder not in joined:
+        return refuse("folder", UNEXPECTED, 422)
+    busy = [
+        p
+        for p in service.proposals.briefs(library["id"])
+        if p["folder"] in (folder, *joined[folder])
+        and p["state"] in ("working", "editing", "applying")
+    ]
+    if busy:
+        return refuse("busy", album_is(busy[0]["state"]), 409, state=busy[0]["state"])
+    service.libraries.hint(library["id"], folder, hint, on)
+    service.settle(library["id"])
+    # What the next match takes for them: each disc folder, or the album they make.
+    return web.json_response({"folders": joined[folder] if on else [folder]})
 
 
 async def show_proposal(request: web.Request) -> web.Response:
@@ -1030,6 +1117,7 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/libraries/{id:\d+}/match/plan", match_plan)
     app.router.add_get(r"/api/libraries/{id:\d+}/proposals", list_proposals)
     app.router.add_get(r"/api/libraries/{id:\d+}/matches", folder_matches)
+    app.router.add_post(r"/api/libraries/{id:\d+}/hints", folder_hint)
     app.router.add_get(r"/api/proposals/{pid:\d+}", show_proposal)
     app.router.add_post(r"/api/proposals/{pid:\d+}/pick", pick_candidate)
     app.router.add_post(r"/api/proposals/{pid:\d+}/unpick", undo_pick)

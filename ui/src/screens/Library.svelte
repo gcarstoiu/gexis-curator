@@ -507,6 +507,7 @@
             openReview={(pid) => ((match.focus = pid), go('review'))}
             openPreview={(pid) => ((match.focus = pid), go('preview'))}
             matchNew={() => (matchingNew = true)}
+            matchFolders={(f) => (matching = f)}
           />
         {/if}
 
