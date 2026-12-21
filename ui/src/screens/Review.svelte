@@ -10,7 +10,7 @@
   import { go as goPage } from '../lib/router.svelte.js';
   import { say, failed } from '../lib/toast.svelte.js';
   import { when } from '../lib/library.svelte.js';
-  import { match, loadDetail, loadProposals, pickRelease, skipAlbum, differs, lastMatch, region, settings, loadSettings, distance } from '../lib/matching.svelte.js';
+  import { match, loadDetail, loadProposals, pickRelease, skipAlbum, differs, lastMatch, region, settings, loadSettings, score, needed } from '../lib/matching.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import AlbumDetail from './review/AlbumDetail.svelte';
 
@@ -89,7 +89,7 @@
     const elsewhere = a.top.source && a.top.source !== MB;
     // Why the album waits; editions as close as each other show on their cards (0069).
     if (!elsewhere && a.top.acoustid.files && a.top.acoustid.agree < a.top.acoustid.files) return { text: `Fingerprints disagree on ${a.top.acoustid.files - a.top.acoustid.agree} files`, warn: true };
-    return { text: `Closest is ${a.top.distance.toFixed(3)} away`, warn: false };
+    return { text: `Best fit ${score(a.top.distance)}%`, warn: false };
   }
 
   /** @param {import('../lib/matching.svelte.js').Summary} a */
@@ -110,9 +110,9 @@
     // again, it would be chosen without asking.
     const since =
       a.top.distance <= settings.threshold && (elsewhere ? !a.top.acoustid.files : a.top.acoustid.agree === a.top.acoustid.files)
-        ? ' The distance was raised after this album was matched: matched again, it would be chosen without asking.'
+        ? ' The score needed was lowered after this album was matched: matched again, it would be chosen without asking.'
         : '';
-    return `The closest release is ${a.top.distance.toFixed(3)} away; sure enough is ${distance(settings.threshold)} or less.${agree}${tied()}${since}${pickError}`;
+    return `The best fit scores ${score(a.top.distance)}%; sure enough is ${needed(settings.threshold)}% or more.${agree}${tied()}${since}${pickError}`;
   }
 
   // Within this of the best, a candidate is as close as it (0069).
@@ -152,7 +152,7 @@
         title: c.title ?? '',
         artist: c.artist ?? '',
         meta: [c.year ?? 'no year', region(c.country) || '–', `${c.tracks} tracks`].join(' · '),
-        dist: Number(c.distance).toFixed(3),
+        dist: `${score(c.distance)}%`,
         hasFrom: named,
         from: c.source ?? MB,
         fp: elsewhere ? 'can’t be compared: they name MusicBrainz recordings' : c.acoustid.files ? `${c.acoustid.agree} of the ${c.acoustid.files} files AcoustID knows match` : (c.files ?? []).length && (c.files ?? []).every((/** @type {any} */ f) => f.fingerprint === 'off') ? 'AcoustID not set up' : 'AcoustID knows none of these files',

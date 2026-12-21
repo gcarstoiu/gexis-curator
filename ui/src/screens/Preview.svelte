@@ -7,7 +7,7 @@
   import { go } from '../lib/router.svelte.js';
   import { say, failed, fail } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
-  import { match, loadDetail, loadProposals, tagRows, region, settings, loadSettings, distance } from '../lib/matching.svelte.js';
+  import { match, loadDetail, loadProposals, tagRows, region, settings, loadSettings, score, needed } from '../lib/matching.svelte.js';
   import { applyAlbums, applyAlbum } from '../lib/applying.svelte.js';
   import { current, lib } from '../lib/library.svelte.js';
   import { loadAlbums, sendEdit } from '../lib/albums.svelte.js';
@@ -21,7 +21,8 @@
   // Nothing is written until applied (Phase 6): an apply job in the library's queue, each
   // file written to a copy, checked and swapped in, its undo record kept first.
   const FIRST = 20;
-  const d3 = (/** @type {number} */ x) => x.toFixed(3);
+  // A match's score, as a percentage (decision 0074).
+  const pct = (/** @type {number} */ x) => `${score(x)}%`;
 
   // An album opened from the Library page shows first.
   const focus = untrack(() => match.focus);
@@ -203,20 +204,20 @@
   /** @param {{ known: number, agree: number, edited?: boolean, release?: boolean, sound?: boolean, lyrics?: boolean }} a */
   const prints = (a) => (a.edited && !a.release ? (a.sound ? 'from the sound' : a.lyrics ? 'lyrics found' : 'edited by you') : a.known ? `${a.agree} of ${a.known} files` : 'not compared');
   /** @param {{ dist: number, edited?: boolean, release?: boolean }} a */
-  const dist = (a) => (a.edited && !a.release ? '—' : d3(a.dist));
+  const dist = (a) => (a.edited && !a.release ? '—' : pct(a.dist));
   /** @param {{ dist: number, known: number, agree: number, picked: boolean, edited: boolean, release: boolean, sound: boolean, lyrics: boolean }} a */
   const how = (a) =>
     a.edited && a.lyrics && !a.sound && !a.release
       ? 'Lyrics from LRCLIB · no release'
       : a.edited && a.sound
       ? a.release
-        ? `Sound analysis, on a match · distance ${d3(a.dist)} · fingerprints ${prints(a)}`
+        ? `Sound analysis, on a match · ${pct(a.dist)} · fingerprints ${prints(a)}`
         : 'From the sound analysis · no release'
       : a.edited
       ? a.release
-        ? `Edited by you, on a match · distance ${d3(a.dist)} · fingerprints ${prints(a)}`
+        ? `Edited by you, on a match · ${pct(a.dist)} · fingerprints ${prints(a)}`
         : 'Edited by you · no release'
-      : `${a.picked ? 'Chosen by you' : 'Matched with confidence'} · distance ${d3(a.dist)} · fingerprints ${prints(a)}`;
+      : `${a.picked ? 'Chosen by you' : 'Matched with confidence'} · ${pct(a.dist)} · fingerprints ${prints(a)}`;
 
   // The open album's changes, as the preview shows them.
   const dr = $derived.by(() => {
@@ -380,7 +381,7 @@
             <button type="button" role="tab" aria-selected={sort === id} class={sort === id ? 'is-on' : ''} onclick={() => (sort = id)}>{label}</button>
           {/each}
         </div>
-        <p class="cq-hint">Distance 0 is a perfect match. At {distance(settings.threshold)} or less, an album is sure enough to be chosen without asking.</p>
+        <p class="cq-hint">100% is a perfect match. At {needed(settings.threshold)}% or more, an album is sure enough to be chosen without asking.</p>
       </div>
 
       <div class="cq-plist" role="list" aria-label="Albums in the preview">
@@ -396,7 +397,7 @@
           <div class="cq-prow__open cq-prow__labels">
             <span>Album · {allOn ? 'all ticked' : noneOn ? 'none ticked' : n + ' ticked'}</span>
             <span class="cq-prow__fact">Files</span>
-            <span class="cq-prow__fact">Distance</span>
+            <span class="cq-prow__fact">Score</span>
             <span class="cq-prow__fact">Fingerprints</span>
             <span></span>
           </div>
@@ -416,7 +417,7 @@
               <span class="cq-prow__main">
                 <span class="cq-qrow__title">{a.title}{#if busyOf(a).length}<span class="pv-busy">{named(busyOf(a)).join(', ')} {stopped ? 'to come' : 'running'}</span>{/if}</span>
                 <span class="cq-qrow__meta">{a.artist}</span>
-                <span class="cq-prow__sub">{a.edited && !a.release ? `${a.files} files · ${prints(a)}` : a.files + ' files · distance ' + d3(a.dist) + ' · fingerprints ' + prints(a)}</span>
+                <span class="cq-prow__sub">{a.edited && !a.release ? `${a.files} files · ${prints(a)}` : a.files + ' files · ' + pct(a.dist) + ' · fingerprints ' + prints(a)}</span>
               </span>
               <span class="cq-prow__fact cq-mono">{a.files}</span>
               <span class="cq-prow__fact cq-mono">{dist(a)}</span>

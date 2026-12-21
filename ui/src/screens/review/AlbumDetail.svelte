@@ -41,9 +41,7 @@
             <span class="cq-cand__title">{c.title}</span>
             <span class="cq-quiet" style="font-size: 14px; overflow-wrap: anywhere;">{c.artist}</span>
             <span class="cq-mono cq-quiet" style="font-size: 13px;">{c.meta}</span>
-            <span class="cq-cand__dist"
-              >{c.dist} <span class="cq-quiet" style="font-family: var(--font-ui); font-size: 14px; font-weight: 400;">distance</span></span
-            >
+            <span class="cq-cand__dist">{c.dist}</span>
             <span class="cq-facts">
               {#if c.hasFrom}<span class="cq-quiet">From</span><span>{c.from}</span>{/if}
               <span class="cq-quiet">Fingerprints</span><span>{c.fp}</span>

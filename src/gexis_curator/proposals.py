@@ -822,7 +822,7 @@ async def change_matching(request: web.Request) -> web.Response:
             or not 0 <= value <= HIGHEST
         ):
             return refuse(
-                "threshold", f"the threshold goes from 0 to {HIGHEST}.", 422, highest=HIGHEST
+                "threshold", "the score needed goes from 75% to 100%.", 422, highest=HIGHEST
             )
     if "sure" in body and body["sure"] not in SURE:
         return refuse("sure", UNEXPECTED, 422)
