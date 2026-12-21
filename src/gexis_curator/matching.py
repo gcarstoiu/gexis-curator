@@ -504,6 +504,16 @@ def describe(match: Any, recordings: Mapping[str, list[str] | None]) -> dict[str
         ],
         "extra_files": [_name(item) for item in match.extra_items],
         "missing_tracks": len(match.extra_tracks),
+        # The release's tracks no file fits, for the folders view to name (decision 0073).
+        "missing": [
+            {
+                "track": track.medium_index or track.index,
+                "disc": track.medium,
+                "title": track.title,
+                "length": round(float(track.length), 1) if track.length else None,
+            }
+            for track in sorted(match.extra_tracks, key=lambda t: t.index or 0)
+        ],
     }
 
 

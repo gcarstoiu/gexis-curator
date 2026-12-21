@@ -54,7 +54,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 
 ## Claude
 
-- [ ] Name the audio files that fit no track on the album's row, and say they stay where they are (0072), in the folders view George picks; drawn on the canvas first.
+- [x] Name the audio files that fit no track on the album's row, and say they stay where they are (0072), in the folders view George picks: Library → Folders (0073).
 - [ ] Settings a profile could hold later (0070, George's choice to leave them for now): the album cover (embedded, cover.jpg or both), whether credits, works and movements are filled, which old tags Look up starts with ticked.
 - [ ] Run the test sample with AcoustID on to measure the ranking with fingerprints (0069) against Finding 004: needs an AcoustID key on R2D2, which only the image's build has now.
 - [x] Jobs' put-back message says "1 album go back to their tags" for a group of one album: fixed with the credits check (#110).

@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Library → Folders (decision 0073): every album of the library shown, by its folder, with
+// the release it uses or would use, where its files go, and the files that stay.
+import { api, isOk } from './api.js';
+import { current } from './library.svelte.js';
+import { loadProposals } from './matching.svelte.js';
+
+/**
+ * @typedef {{ release: string, source?: string, title: string, artist: string, year: number | null, distance: number,
+ *   acoustid: { files: number, agree: number }, country?: string | null, tracks?: number, media?: string | null,
+ *   missing_tracks?: number }} Shown
+ * @typedef {{ folder: string, title: string, artist: string, year: number | null, files: number, formats: string[],
+ *   proposal: number | null, state: string, release: Shown | null, candidates: boolean, to: string[], mapped: number,
+ *   extra: string[], error: string | null, undo: boolean }} FolderRow
+ */
+
+export const folders = $state({
+  loaded: false,
+  /** @type {FolderRow[]} */
+  rows: [],
+  threshold: 0.04,
+  /** The library the rows are of. @type {number | null} */
+  library: null,
+});
+
+export async function loadFolders() {
+  const library = current();
+  if (!library) return;
+  const { status, data } = await api(`/api/libraries/${library.id}/matches`);
+  if (isOk(status)) {
+    folders.rows = data.rows;
+    folders.threshold = data.threshold;
+    folders.library = library.id;
+  }
+  folders.loaded = true;
+}
+
+/** Undo a pick: the album uses what it did before it. @param {number} id */
+export async function undoPick(id) {
+  const result = await api(`/api/proposals/${id}/unpick`, {});
+  await Promise.all([loadFolders(), loadProposals()]);
+  return result;
+}

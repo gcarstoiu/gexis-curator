@@ -184,7 +184,7 @@ class Proposals:
         ).fetchall()
         out = []
         for pid, folder, state, detail, brief, updated in rows:
-            if brief is None:
+            if brief is None or json.loads(brief).get("v") != BRIEF_V:
                 full = self.get(pid) or {}
                 made = _brief(full.get("candidates") or [], full.get("chosen"))
                 self.conn.execute(
@@ -667,6 +667,10 @@ MATCH_KEY = web.AppKey("matching", MatchService)
 
 
 CANDIDATE = ("release", "source", "title", "artist", "year", "distance", "acoustid")
+# What the folders view shows of the release a row uses (decision 0073).
+SHOWN = (*CANDIDATE, "country", "tracks", "media", "missing_tracks")
+# The kept summary's make: one kept before it is made again when read.
+BRIEF_V = 2
 
 
 def _brief(candidates: list[Any], chosen: Any) -> dict[str, Any]:
@@ -676,15 +680,22 @@ def _brief(candidates: list[Any], chosen: Any) -> dict[str, Any]:
         (c for c in candidates if chosen and c["release"] == chosen["release"]),
         None,
     )
+    used = picked or top
     return {
+        "v": BRIEF_V,
         # Candidates matched before Phase 10 have no source: they are MusicBrainz's.
-        "top": {k: top.get(k, "MusicBrainz" if k == "source" else None) for k in CANDIDATE}
+        "top": {k: top.get(k, "MusicBrainz" if k == "source" else None) for k in SHOWN}
         if top
         else None,
         "release": chosen["release"] if chosen else None,
-        "chosen": {k: picked.get(k, "MusicBrainz" if k == "source" else None) for k in CANDIDATE}
+        "chosen": {k: picked.get(k, "MusicBrainz" if k == "source" else None) for k in SHOWN}
         if picked
         else None,
+        # Where its files go (None: they stay where they are), most files first; the files
+        # on the release in use, and those on no track of it, which stay (decision 0072).
+        "to": destinations(chosen),
+        "mapped": len(used.get("files") or []) if used else 0,
+        "extra": list(used.get("extra_files") or []) if used else [],
         "changed_files": sum(
             1
             for f in chosen["changes"]
@@ -698,6 +709,19 @@ def _brief(candidates: list[Any], chosen: Any) -> dict[str, Any]:
         # Lyrics found on LRCLIB wait in it (Phase 17).
         "lyrics": bool(chosen and chosen.get("lyrics")),
     }
+
+
+def destinations(chosen: Any) -> list[str | None]:
+    """The folders a proposal's changes put its files in, most files first; None for
+    files whose name doesn't change."""
+    if not chosen:
+        return []
+    counted: dict[str | None, int] = {}
+    for change in chosen.get("changes") or []:
+        to = change.get("path") and change["path"].get("to")
+        where = to.rsplit("/", 1)[0] if to and "/" in to else ("" if to else None)
+        counted[where] = counted.get(where, 0) + 1
+    return sorted(counted, key=lambda w: -counted[w])
 
 
 def _summary(proposal: dict[str, Any], names: dict[str, Any]) -> dict[str, Any]:
@@ -853,6 +877,43 @@ async def list_proposals(request: web.Request) -> web.Response:
     )
 
 
+async def folder_matches(request: web.Request) -> web.Response:
+    """Library → Folders (decision 0073): every album of the library, by its folder, with
+    the release it uses or would use, where its files go, and the files that stay."""
+    service = request.app[MATCH_KEY]
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return refuse("not found", NO_LIBRARY, 404)
+    names = service.libraries.named(library["id"])
+    briefs = {p["folder"]: p for p in service.proposals.briefs(library["id"])}
+    rows = []
+    for folder in sorted(names, key=lambda f: f.casefold()):
+        named = names[folder]
+        found = briefs.get(folder)
+        brief = (found or {}).get("brief") or {}
+        detail = (found or {}).get("detail") or {}
+        rows.append(
+            {
+                "folder": folder,
+                "title": named.get("title") or "",
+                "artist": named.get("artist") or "",
+                "year": named.get("year"),
+                "files": named.get("files", 0),
+                "formats": named.get("formats") or [],
+                "proposal": found["id"] if found else None,
+                "state": found["state"] if found else "new",
+                "release": brief.get("chosen") or brief.get("top"),
+                "candidates": bool(brief.get("top")),
+                "to": [folder if w is None else w for w in brief.get("to") or []],
+                "mapped": brief.get("mapped", 0),
+                "extra": brief.get("extra") or [],
+                "error": detail.get("error") or detail.get("pick_error"),
+                "undo": bool(detail.get("before_pick")),
+            }
+        )
+    return web.json_response({"rows": rows, "threshold": service.threshold(library["id"])})
+
+
 async def show_proposal(request: web.Request) -> web.Response:
     service = request.app[MATCH_KEY]
     found = service.proposals.get(int(request.match_info["pid"]))
@@ -878,7 +939,12 @@ def _queue_pick(
     library = service.libraries.get(found["library"])
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    service.proposals.set_state(found["id"], "working")
+    # What it was before the first pick since its match, for Undo in Library → Folders
+    # (decision 0073); a pick picked again keeps the first.
+    detail = found["detail"]
+    if not detail.get("before_pick") and found["state"] in ("sure", "review", "skipped"):
+        detail = {**detail, "before_pick": {"state": found["state"], "chosen": found["chosen"]}}
+    service.proposals.set_state(found["id"], "working", detail)
     params = {"library": library["id"], "root": library["folder"], "release": release}
     service.jobs.add(f"{library['id']}:you", "pick", [found["folder"]], params)
     if SCHEDULER_KEY in request.app:
@@ -916,6 +982,22 @@ async def skip_album(request: web.Request) -> web.Response:
     return web.json_response({"proposal": service.proposals.get(found["id"])})
 
 
+async def undo_pick(request: web.Request) -> web.Response:
+    """Undo a pick from Library → Folders: the album uses what it did before it (decision
+    0073), the best fit again or no release in Review."""
+    service = request.app[MATCH_KEY]
+    await read_json(request, {})
+    found = service.proposals.get(int(request.match_info["pid"]))
+    if found is None:
+        return refuse("not found", NO_PROPOSAL, 404)
+    before = found["detail"].get("before_pick")
+    if found["state"] != "picked" or not before:
+        return refuse("state", "that album has no release picked to undo. Reload the page.", 409)
+    detail = {k: v for k, v in found["detail"].items() if k not in ("before_pick", "pick_error")}
+    service.proposals.restore(found["id"], before["state"], before["chosen"], detail)
+    return web.json_response({"proposal": service.proposals.get(found["id"])})
+
+
 def _not_back(state: str) -> str:
     """Why an album can’t go back to Review, from where it stands."""
     if state in ("review", "failed", "working"):
@@ -947,7 +1029,9 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get(r"/api/libraries/{id:\d+}/match/plan", match_plan)
     app.router.add_post(r"/api/libraries/{id:\d+}/match/plan", match_plan)
     app.router.add_get(r"/api/libraries/{id:\d+}/proposals", list_proposals)
+    app.router.add_get(r"/api/libraries/{id:\d+}/matches", folder_matches)
     app.router.add_get(r"/api/proposals/{pid:\d+}", show_proposal)
     app.router.add_post(r"/api/proposals/{pid:\d+}/pick", pick_candidate)
+    app.router.add_post(r"/api/proposals/{pid:\d+}/unpick", undo_pick)
     app.router.add_post(r"/api/proposals/{pid:\d+}/skip", skip_album)
     app.router.add_post(r"/api/proposals/{pid:\d+}/review", back_to_review)
