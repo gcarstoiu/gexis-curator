@@ -306,6 +306,17 @@ SCHEMA: list[list[str]] = [
             'lyrics.on', 'artists.release_types')""",
         "UPDATE settings SET value = json_remove(value, '$.sure') WHERE key = 'sound'",
     ],
+    # 24: what the user chose for how a library's folders make albums (decisions 0076 to
+    # 0078), by folder: "apart", disc folders matched each on its own.
+    [
+        """CREATE TABLE folder_hints (
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            folder TEXT NOT NULL,
+            hint TEXT NOT NULL,
+            created TEXT NOT NULL,
+            PRIMARY KEY (library_id, folder, hint)
+        )""",
+    ],
 ]
 
 

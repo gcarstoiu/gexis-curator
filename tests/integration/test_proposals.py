@@ -382,3 +382,54 @@ async def test_a_pick_from_the_folders_view_can_be_undone(client: Client) -> Non
         assert "before_pick" not in found["detail"]
     listed = await proposals(client)
     assert listed["counts"] == {"sure": 1, "up to date": 1, "review": 1, "failed": 1}
+
+
+async def test_disc_folders_are_matched_as_one_album_unless_chosen_apart(
+    client: Client,
+) -> None:
+    """Decision 0076: CD1 and CD2 inside one folder are one album, matched from that
+    folder; matched each on its own when the user chooses, and joined again."""
+    library = (await (await client.get("/api/libraries")).json())["libraries"][0]
+    music = Path(library["folder"])
+    for disc in ("CD1", "CD2"):
+        make(music / "Low" / disc / "01.mp3", title="tmp", album="Low", disc=int(disc[-1]))
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    shown = by_folder(await proposals(client))
+    assert "Low" in shown and not {"Low/CD1", "Low/CD2"} & set(shown)
+    rows = await folder_rows(client)
+    assert (rows["Low"]["pieces"], rows["Low"]["piece_files"]) == (["Low/CD1", "Low/CD2"], [1, 1])
+    # The Library page's disc folders follow their album's proposal.
+    albums = {
+        a["folder"]: a
+        for a in (await (await client.get("/api/libraries/1/albums")).json())["albums"]
+    }
+    assert albums["Low/CD1"]["proposal"] == albums["Low/CD2"]["proposal"] == shown["Low"]["id"]
+    # Match each folder on its own: what was found for the album goes; the discs are new.
+    apart = await answered(
+        await client.post(
+            "/api/libraries/1/hints", json={"folder": "Low", "hint": "apart", "on": True}
+        )
+    )
+    assert apart == {"folders": ["Low/CD1", "Low/CD2"]}
+    rows = await folder_rows(client)
+    assert (rows["Low/CD1"]["state"], rows["Low/CD1"]["apart"]) == ("new", "Low")
+    assert "Low" not in rows
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    assert {"Low/CD1", "Low/CD2"} <= set(by_folder(await proposals(client)))
+    # Joined again.
+    joined = await answered(
+        await client.post(
+            "/api/libraries/1/hints", json={"folder": "Low", "hint": "apart", "on": False}
+        )
+    )
+    assert joined == {"folders": ["Low"]}
+    shown = by_folder(await proposals(client))
+    assert not {"Low/CD1", "Low/CD2"} & set(shown)
+    bad = await client.post(
+        "/api/libraries/1/hints", json={"folder": "Sure", "hint": "apart", "on": True}
+    )
+    assert bad.status == 422

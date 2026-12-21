@@ -287,3 +287,43 @@ def test_a_copy_leaves_out_audio_files_on_no_track(tmp_path: Path) -> None:
         "ccc.ogg",
     ]
     assert {k: v for k, v in snapshot(tmp_path).items() if not k.startswith("Copies/")} == before
+
+
+def test_an_album_of_disc_folders_goes_into_one_folder_and_comes_back(tmp_path: Path) -> None:
+    """Decision 0076: the files of CD1 and CD2 go into the album's new folder, numbered
+    by disc, with each disc folder's other files; the emptied folders go, and Put back
+    brings it all back."""
+    for disc, names in (("CD1", ("a.mp3", "b.flac")), ("CD2", ("c.ogg",))):
+        folder = tmp_path / "Old" / disc
+        folder.mkdir(parents=True)
+        for name in names:
+            shutil.copyfile(AUDIO / name.replace(name[0], "silence", 1), folder / name)
+    (tmp_path / "Old" / "CD1" / "booklet.pdf").write_bytes(b"%PDF")
+    (tmp_path / "Old" / "back.jpg").write_bytes(b"\xff\xd8 back")
+    before = snapshot(tmp_path)
+    p = params(tmp_path, pieces=["CD1", "CD2"])
+    p["changes"] = [
+        {"file": "CD1/a.mp3", "tags": [], "path": {"from": "Old/CD1/a.mp3", "to": "New/1-01.mp3"}},
+        {
+            "file": "CD1/b.flac",
+            "tags": [],
+            "path": {"from": "Old/CD1/b.flac", "to": "New/1-02.flac"},
+        },
+        {"file": "CD2/c.ogg", "tags": [], "path": {"from": "Old/CD2/c.ogg", "to": "New/2-01.ogg"}},
+    ]
+    slots = Slots()
+    result = applying.apply_album("Old", p, slots)  # type: ignore[arg-type]
+    assert result["state"] == "applied", result
+    assert (result["to"], result["pieces"]) == ("New", ["CD1", "CD2"])
+    assert sorted(x.name for x in (tmp_path / "New").iterdir()) == [
+        "1-01.mp3",
+        "1-02.flac",
+        "2-01.ogg",
+        "back.jpg",
+        "booklet.pdf",
+    ]
+    assert not (tmp_path / "Old").exists()
+    records = sorted(slots.records.items(), reverse=True)
+    done = [{**r, "id": n} for n, r in records]
+    assert {o["outcome"] for o in applying.undo_records(done, {})} == {"undone"}
+    assert snapshot(tmp_path) == before

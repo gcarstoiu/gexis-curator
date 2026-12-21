@@ -677,3 +677,24 @@ def test_fingerprints_weigh_in_place_of_the_files_old_recording_ids() -> None:
     with matching._hearing(heard):
         mixed = scored(other)
     assert mixed == scored(other)
+
+
+def test_an_album_of_disc_folders_is_read_from_each(tmp_path: Path) -> None:
+    """Decision 0076: an album's files from each disc folder, named from the album's
+    folder; a file left as it is (skip) is left out by that name."""
+    import os
+    import shutil
+
+    os.environ["BEETSDIR"] = str(tmp_path / "beets")
+    silence = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
+    for disc in ("CD1", "CD2"):
+        (tmp_path / "Low" / disc).mkdir(parents=True)
+        shutil.copyfile(silence / "silence.mp3", tmp_path / "Low" / disc / "01.mp3")
+    (tmp_path / "Low" / "CD2" / "notes.txt").write_text("not audio")
+    items = matching._items(tmp_path, "Low", (), ["CD1", "CD2"])
+    assert [matching._name(i) for i in items] == ["CD1/01.mp3", "CD2/01.mp3"]
+    left = matching._items(tmp_path, "Low", ["CD2/01.mp3"], ["CD1", "CD2"])
+    assert [matching._name(i) for i in left] == ["CD1/01.mp3"]
+    # A plain album folder is named as before.
+    plain = matching._items(tmp_path / "Low", "CD1")
+    assert [matching._name(i) for i in plain] == ["01.mp3"]

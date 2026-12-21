@@ -49,11 +49,13 @@ def listed(
     named = service.libraries.named(library)
     covers = service.libraries.covers(library)
     briefs = {p["folder"]: p for p in service.proposals.briefs(library)}
+    # A disc folder joined into an album has that album's proposal (decision 0076).
+    album_of = service.album_of(library)
     lyrics, sound = lyrics or {}, sound or {}
     out = []
     for folder, summary in sorted(named.items()):
         cover, added = covers.get(folder, (None, None))
-        brief = briefs.get(folder)
+        brief = briefs.get(album_of.get(folder, folder))
         look = lyrics.get(folder)
         said = look.get("tracks") if look else None
         # Its tracks without lyrics, by where they stand (rc.10 findings); kept apart from
@@ -161,7 +163,10 @@ async def show_album(request: web.Request) -> web.Response:
         return refuse("not found", NO_ALBUM, 404)
     named = shown(service.libraries.named(library["id"]).get(folder, {}))
     cover, added = service.libraries.covers(library["id"]).get(folder, (None, None))
-    found = service.proposals.find(library["id"], folder)
+    # A disc folder joined into an album has that album's proposal (decision 0076).
+    found = service.proposals.find(
+        library["id"], service.album_of(library["id"]).get(folder, folder)
+    )
     left = service.libraries.ignored(library["id"]).get(folder, set())
     keep = ("title", "artist", "albumartist", "album", "track", "disc", "year", "genre")
     return web.json_response(

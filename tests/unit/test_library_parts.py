@@ -6,7 +6,14 @@ import sqlite3
 from pathlib import Path
 
 from gexis_curator.db import SCHEMA, open_database
-from gexis_curator.library import Libraries, cover_file, library_name, mounted_folders, walk
+from gexis_curator.library import (
+    Libraries,
+    cover_file,
+    disc_groups,
+    library_name,
+    mounted_folders,
+    walk,
+)
 
 
 def test_mounted_folders_leave_out_the_system_and_the_curators_own(tmp_path: Path) -> None:
@@ -145,3 +152,32 @@ def test_files_left_as_they_are_follow_an_album_only_where_they_went(tmp_path: P
     libraries.carry(library, "New", other, "In", [_file("went.mp3", "X", 1)], None)
     assert libraries.ignored(other) == {"In": {"went.mp3"}}
     assert libraries.ignored(library) == {"Album": {"stayed.mp3"}}
+
+
+def test_disc_folders_inside_an_album_folder_make_one_album() -> None:
+    """Decision 0076, by beets' rule for disc folders: two or more folders with audio,
+    inside one without, all named alike with a disc's number."""
+    folders = [
+        "Harbour Lights/Low Tide/CD1",
+        "Harbour Lights/Low Tide/CD2",
+        "Band/Box/Disc 1",
+        "Band/Box/Disc 10",
+        "Band/Box/Disc 2",
+        "Band/Odd/CD1",
+        "Band/Odd/Bonus",
+        "Band/Holds/CD1",
+        "Band/Holds/CD2",
+        "Band/Holds",
+        "Band/Single/cd1",
+        "Band/Vinyl/Vinyl 1",
+        "Band/Vinyl/vinyl 2",
+    ]
+    assert disc_groups(folders) == {
+        "Harbour Lights/Low Tide": ["Harbour Lights/Low Tide/CD1", "Harbour Lights/Low Tide/CD2"],
+        "Band/Box": ["Band/Box/Disc 1", "Band/Box/Disc 2", "Band/Box/Disc 10"],
+        "Band/Vinyl": ["Band/Vinyl/Vinyl 1", "Band/Vinyl/vinyl 2"],
+    }
+    # Matched each on its own, as the user chose.
+    assert "Band/Box" not in disc_groups(folders, apart=["Band/Box"])
+    # Disc folders in the library's own folder stay albums of their own.
+    assert disc_groups(["CD1", "CD2"]) == {}

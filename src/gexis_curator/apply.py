@@ -183,6 +183,8 @@ def apply_hooks(service: ApplyService) -> Hooks:
             "id3v23": (landing.get("id3") or ID3_DEFAULT) == "2.3",
             "cover_file": album.get("cover"),
             "user_agent": USER_AGENT,
+            # An album of disc folders (decision 0076): their names inside the album's folder.
+            "pieces": [p.rsplit("/", 1)[-1] for p in album.get("pieces") or []],
         }
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
@@ -215,7 +217,12 @@ def apply_hooks(service: ApplyService) -> Hooks:
             seen = service.libraries.signature(into, detail["to"])
         elif "files" in detail:  # in place: the album's folder is now its new one
             service.libraries.moved(
-                library, folder, detail["to"], detail["files"], cover_file(detail["names"])
+                library,
+                folder,
+                detail["to"],
+                detail["files"],
+                cover_file(detail["names"]),
+                [f"{folder}/{p}" if folder else p for p in detail.get("pieces") or []],
             )
             # The curator's own writing is no change a later run should match again.
             seen = service.libraries.signature(library, detail["to"])
@@ -241,7 +248,7 @@ def apply_hooks(service: ApplyService) -> Hooks:
                 },
                 library=into,
             )
-        keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note")
+        keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note", "pieces")
         # How it was written, so Put back follows it after the library's mode changes; and
         # the folder it was put together into, whose own files Put back leaves (Phase 12).
         how = "move" if into is not None else "inplace" if "files" in detail else "copy"

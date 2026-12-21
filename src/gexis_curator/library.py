@@ -18,6 +18,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -206,6 +207,46 @@ def cover_file(names: Iterable[str]) -> str | None:
             if Path(name).stem.lower() == wanted:
                 return name
     return None
+
+
+# beets 2.15.0's markers of a folder that holds one disc of an album (importer/tasks.py,
+# _MULTIDISC_MARKERS and MULTIDISC_PATTERNS): a name such as CD1, Disc 2 or Vinyl 3.
+_DISC = tuple(
+    re.compile(rf"^(.*{marker}[\W_]*)\d", re.IGNORECASE)
+    for marker in (r"dis[ck]", r"cd", r"cassette", r"digital\s+media", r"vinyl")
+)
+
+
+def _natural(name: str) -> list[Any]:
+    """A name's sort key with its numbers as numbers: Disc 2 before Disc 10."""
+    return [int(t) if t.isdigit() else t.casefold() for t in re.split(r"(\d+)", name)]
+
+
+def disc_groups(folders: Iterable[str], apart: Iterable[str] = ()) -> dict[str, list[str]]:
+    """Folders that are the discs of one album (decision 0076): two or more folders with
+    audio inside one that has none of its own, all named alike with a disc's number, as
+    beets' importer joins them; by the album's folder, discs in order. A folder the user
+    chose to match each on its own (apart) is left as it is."""
+    known, left = set(folders), set(apart)
+    inside: dict[str, list[str]] = {}
+    for folder in known:
+        parent, _, leaf = folder.rpartition("/")
+        inside.setdefault(parent, []).append(leaf)
+    out: dict[str, list[str]] = {}
+    for parent, leaves in inside.items():
+        # The library's own folder is no album's: its disc folders stay albums of their own.
+        if not parent or parent in known or parent in left or len(leaves) < 2:
+            continue
+        leaves.sort(key=_natural)
+        for marker in _DISC:
+            first = marker.match(leaves[0])
+            if first is None:
+                continue
+            alike = re.compile(rf"^{re.escape(first[1])}\d", re.IGNORECASE)
+            if all(alike.match(leaf) for leaf in leaves):
+                out[parent] = [f"{parent}/{leaf}" for leaf in leaves]
+                break
+    return out
 
 
 @dataclass(frozen=True)
@@ -538,11 +579,25 @@ class Libraries:
         self.conn.execute("COMMIT")
 
     def moved(
-        self, library: int, gone: str, folder: str, files: list[dict[str, Any]], cover: str | None
+        self,
+        library: int,
+        gone: str,
+        folder: str,
+        files: list[dict[str, Any]],
+        cover: str | None,
+        pieces: Sequence[str] = (),
     ) -> None:
         """An album moved (applied, or put back by undo): its old folder leaves the
-        index, and its new one comes in as just read. Files left as they are follow it."""
+        index, and its new one comes in as just read. Files left as they are follow it.
+        Disc folders joined into the album (pieces) leave the index too; the check that
+        follows an apply reads what stayed in them."""
         self.conn.execute("BEGIN")
+        for piece in pieces:
+            for table in ("files", "folders"):
+                self.conn.execute(
+                    f"DELETE FROM {table} WHERE library_id = ? AND folder = ?",  # noqa: S608
+                    (library, piece),
+                )
         if gone != folder:
             self._follow(library, gone, library, folder, files)
         # When the album first came in stays with it (the Library page's Recently added).
@@ -736,7 +791,40 @@ class Libraries:
         return {folder: digest.hexdigest() for folder, digest in found.items()}
 
     def signature(self, library: int, folder: str) -> str | None:
-        return self.signatures(library, only=folder).get(folder)
+        found = self.signatures(library, only=folder).get(folder)
+        pieces = self.discs(library).get(folder) if found is None else None
+        if not pieces:
+            return found
+        # An album of disc folders: their files, as one checksum.
+        digest = hashlib.sha256()
+        for piece in pieces:
+            digest.update(f"{piece}\0{self.signatures(library, only=piece).get(piece)}\n".encode())
+        return digest.hexdigest()
+
+    def discs(self, library: int) -> dict[str, list[str]]:
+        """The library's albums made of disc folders, by the album's folder (0076)."""
+        return disc_groups(self.folders(library), self.hinted(library, "apart"))
+
+    def hinted(self, library: int, hint: str) -> set[str]:
+        """The folders the user gave a hint about how they make albums (0076 to 0078)."""
+        rows = self.conn.execute(
+            "SELECT folder FROM folder_hints WHERE library_id = ? AND hint = ?", (library, hint)
+        ).fetchall()
+        return {str(r[0]) for r in rows}
+
+    def hint(self, library: int, folder: str, hint: str, on: bool) -> None:
+        if on:
+            self.conn.execute(
+                "INSERT OR IGNORE INTO folder_hints (library_id, folder, hint, created)"
+                " VALUES (?, ?, ?, ?)",
+                (library, folder, hint, _now()),
+            )
+        else:
+            self.conn.execute(
+                "DELETE FROM folder_hints WHERE library_id = ? AND folder = ? AND hint = ?",
+                (library, folder, hint),
+            )
+        self.changed(library)
 
     def named(self, library: int) -> dict[str, dict[str, Any]]:
         """Each album's name as the screens show it (checks.describe), kept with its
@@ -794,7 +882,19 @@ class Libraries:
 
     def album(self, library: int, folder: str) -> dict[str, Any] | None:
         found = self.albums(library, only=folder)
-        return found[0] if found else None
+        if found:
+            return found[0]
+        pieces = self.discs(library).get(folder)
+        if not pieces:
+            return None
+        # An album of disc folders (0076): its files named from the album's folder, CD1/….
+        files, cover = [], None
+        for piece in pieces:
+            for disc in self.albums(library, only=piece):
+                cover = cover or disc["cover"]
+                leaf = piece.rsplit("/", 1)[-1]
+                files += [{**f, "name": f"{leaf}/{f['name']}"} for f in disc["files"]]
+        return {"folder": folder, "cover": cover, "files": files, "pieces": pieces}
 
     def number(self, library: int, folder: str) -> int | None:
         """The album's number, as the log names it (decision 0061): its folder's row,
@@ -815,9 +915,11 @@ class Libraries:
         folder's parts, and its files' artists, album and titles."""
         parts = [p for p in folder.split("/") if p]
         found = [folder, *parts, *(q for p in parts for q in p.split(" - "))]
-        rows = self.conn.execute(
-            "SELECT name, tags FROM files WHERE library_id = ? AND folder = ?", (library, folder)
-        ).fetchall()
+        rows = []
+        for one in self.discs(library).get(folder) or [folder]:
+            rows += self.conn.execute(
+                "SELECT name, tags FROM files WHERE library_id = ? AND folder = ?", (library, one)
+            ).fetchall()
         for name, tags in rows:
             found.append(str(name))
             with contextlib.suppress(ValueError, TypeError):
