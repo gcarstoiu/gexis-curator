@@ -3,11 +3,13 @@
 // back button work. The service answers every such path with the screens
 // (src/gexis_curator/app.py).
 
-/** @typedef {'home' | 'library' | 'review' | 'preview' | 'jobs' | 'health' | 'settings' | 'plugins' | 'start' | 'login'} Page */
+/** @typedef {'home' | 'actions' | 'library' | 'review' | 'preview' | 'jobs' | 'health' | 'settings' | 'plugins' | 'start' | 'login'} Page */
 
 /** @type {[Page, string, string][]} id, name in the menu, path */
 export const PAGES = [
   ['home', 'Home', '/'],
+  // What would you like to do? Recipes, then one action at a time (decision 0071).
+  ['actions', 'Actions', '/actions'],
   // Every album of the library shown (Phase 12, decision 0040).
   ['library', 'Library', '/library'],
   ['review', 'Review', '/review'],

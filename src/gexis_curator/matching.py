@@ -834,13 +834,11 @@ def _proposal(
     candidate = describe(match, recordings)
     # Only for an album whose files don't all carry a cover; from the order of sources.
     cover = choose_cover(candidate, params) if params.get("covers") else None
-    return {
-        "release": candidate["release"],
-        "changes": changes(
-            match, params["template"], subject, params.get("forms"), bool(params.get("v23"))
-        ),
-        "cover": cover,
-    }
+    made = changes(match, params["template"], subject, params.get("forms"), bool(params.get("v23")))
+    if params.get("names") is False:
+        # New names left out of a recipe (decision 0071): only the tags change.
+        made = [{**c, "path": None} for c in made]
+    return {"release": candidate["release"], "changes": made, "cover": cover}
 
 
 def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:

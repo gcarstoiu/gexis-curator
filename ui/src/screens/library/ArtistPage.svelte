@@ -3,7 +3,7 @@
      decision 0053): its picture, facts and biography, how far its albums have got, its
      albums here and the compilations it is on, then the rest of its discography from
      MusicBrainz, of the release types chosen (Findings8.dc.html, canvas version 133; decision
-     0055). Look up… covers the whole artist: its albums and the artist itself. -->
+     0055). Actions… covers the whole artist: its albums and the artist itself. -->
 <script>
   import { onMount, untrack } from 'svelte';
   import { isOk } from '../../lib/api.js';
@@ -138,14 +138,14 @@
       {#if who?.detail?.bio}<p class="ap-bio">{who.detail.bio.text}</p>{/if}
       {#if who?.detail}<p class="ap-credit">{credits(who)}</p>{/if}
       <div class="cq-row" style="gap: 10px; flex-wrap: wrap;">
-        <button type="button" class="cq-btn cq-btn--primary" disabled={!own.length} onclick={() => lookUp(own.map((a) => a.folder))}>Look up…</button>
+        <button type="button" class="cq-btn cq-btn--primary" disabled={!own.length} onclick={() => lookUp(own.map((a) => a.folder))}>Actions…</button>
         {#if mbid}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (finding = true)}>Find a picture…</button>{/if}
         <button type="button" class="cq-btn cq-btn--ghost" disabled={!own.length} onclick={() => select(own.map((a) => a.folder))}>Select albums</button>
         <!-- What the curator wrote can be put back while something else of it still waits (0064). -->
         {#if who && who.state !== 'writing' && (who.detail?.written ?? []).length}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Put back</button>{/if}
         {#if who?.state === 'found'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('preview')}>Open the preview</button>{/if}
       </div>
-      {#if !mbid}<p class="cq-hint" style="margin: 0;">Its facts, picture and the rest of its discography need its MusicBrainz artist, which matching finds: Look up… can match its albums first.</p>{/if}
+      {#if !mbid}<p class="cq-hint" style="margin: 0;">Its facts, picture and the rest of its discography need its MusicBrainz artist, which matching finds: Actions… can match its albums first.</p>{/if}
     </div>
   </div>
 

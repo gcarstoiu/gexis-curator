@@ -344,7 +344,7 @@
     if (!a) return [];
     const again = { label: a.matched || a.state ? 'Match again' : 'Match it', go: () => (matching = [a.folder]) };
     const edit = { label: 'Edit', go: () => (editing = { folder: a.folder, browse: false }) };
-    const look = { label: 'Look up…', go: () => (lookingUp = { folders: [a.folder] }) };
+    const look = { label: 'Actions…', go: () => (lookingUp = { folders: [a.folder] }) };
     const find = { label: 'Find a cover…', go: () => (findingCover = a) };
     if (['working', 'editing', 'applying'].includes(a.state ?? '')) return [];
     if (['sure', 'picked', 'edited'].includes(a.state ?? '')) return [{ label: 'Open the preview', go: () => open('preview', a) }, edit, look, find];
@@ -570,7 +570,7 @@
             <span class="cq-label">{picked.length ? `${count(picked.length, 'album')} selected` : 'No albums selected yet'}</span>
             <div class="cq-row" style="gap: 10px; flex-wrap: wrap;">
               <button type="button" class="cq-btn cq-btn--quiet" onclick={toggleAll}>{allShown ? 'Select none' : `Select all ${shown.length} shown`}</button>
-              <button type="button" class="cq-btn cq-btn--ghost" disabled={!picked.length} onclick={() => (lookingUp = { folders: [...picked] })}>Look up…</button>
+              <button type="button" class="cq-btn cq-btn--ghost" disabled={!picked.length} onclick={() => (lookingUp = { folders: [...picked] })}>Actions…</button>
               <button type="button" class="cq-btn cq-btn--primary" disabled={!picked.length} onclick={() => (together = [...picked])}>Edit together</button>
             </div>
           </div>

@@ -10,7 +10,7 @@
   import { api, isOk } from '../lib/api.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import { lib, current, latestCheck, checkLibrary, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
-  import { match, matching } from '../lib/matching.svelte.js';
+  import { match } from '../lib/matching.svelte.js';
   import { size } from '../lib/applying.svelte.js';
   import MatchSheet from './shared/MatchSheet.svelte';
   import CheckSheet from './shared/CheckSheet.svelte';
@@ -375,7 +375,6 @@
     return items;
   });
 
-  const matchLabel = $derived(plan?.checked && plan.albums ? `Match ${count(plan.albums, 'album')}` : 'Match new music');
 
   async function checkNow() {
     if (await checkLibrary()) say('Checking the library · it reads every file and changes nothing');
@@ -397,7 +396,8 @@
     </div>
     <div class="cq-row ho-pagehead-acts">
       <button type="button" class="cq-btn cq-btn--quiet" disabled={!!check?.active} onclick={() => (sheet = 'check')}>{report ? 'Check again' : 'Check the library'}</button>
-      <button type="button" class="cq-btn cq-btn--primary" disabled={!!matching()} onclick={() => (sheet = 'match')}>{matchLabel}</button>
+      <!-- What would you like to do? opens Actions (decision 0071). -->
+      <button type="button" class="cq-btn cq-btn--primary" onclick={() => go('actions')}>What would you like to do?</button>
     </div>
   </div>
 

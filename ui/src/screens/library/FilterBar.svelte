@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The Library's filter (Filters.dc.html, canvas version 127; decision 0053): the saved
      filters' menu, each condition as a chip that opens to change it, + Add a condition,
-     Save as… and Clear, then how many albums it shows and Look up these… -->
+     Save as… and Clear, then how many albums it shows and Actions for these… -->
 <script>
   import { onMount } from 'svelte';
   import { isOk } from '../../lib/api.js';
@@ -96,7 +96,7 @@
 </div>
 <div class="fb-result">
   <span class="fb-count">{filter.conds.length ? `${shown.toLocaleString('en-GB')} of ${albums.length.toLocaleString('en-GB')} albums` : `${albums.length.toLocaleString('en-GB')} albums`}</span>
-  {#if shown}<button type="button" class="cq-btn cq-btn--primary" onclick={look}>{filter.conds.length ? `Look up these ${shown.toLocaleString('en-GB')}…` : `Look up all ${shown.toLocaleString('en-GB')}…`}</button>{/if}
+  {#if shown}<button type="button" class="cq-btn cq-btn--primary" onclick={look}>{filter.conds.length ? `Actions for these ${shown.toLocaleString('en-GB')}…` : `Actions for all ${shown.toLocaleString('en-GB')}…`}</button>{/if}
 </div>
 
 {#if editing}
