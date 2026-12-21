@@ -52,6 +52,8 @@ Approved since:
 - 15 December 2026: the refusal messages of first start and log in (`Start.dc.html`).
 - 15 December 2026: the AcoustID key sheet in Settings → Services and keys (`Settings.dc.html`), and first start's AcoustID step connecting through acoustid.org or checking a pasted key (`Start.dc.html`), with `cq-modal--tall` and `.cq-btn.cq-warn` added to `curator.css`. The dashed chips standing in for AcoustID's answers are mock-up only.
 
+- Canvas versions 183 to 201 (`ph-first-release`, decisions [0071](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0071-actions-as-recipes) and [0073](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0073-library-folders-and-matches) to [0078](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0078-tracks-go-to-their-album)): the whole app as one prototype (`Proto.dc.html`): Actions with recipes, Waiting for you, Library → Folders and matches, Review's candidates, scores as percentages, and the profile settings Sure enough at and Same new folder; and the folders view alone, with each case it shows (`MatchingB.dc.html`). George asked on 21 December 2026 for all of it to be built.
+
 Changed since, as Claude's calls for George's review at Phase 3's end ([0029](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0029-claude-merges-and-carries-on)):
 
 - `Plugins.dc.html`: each plugin from the plugins folder has a Settings sheet with its switch, the hosts it contacts and its declared settings; a folder that can't be loaded is listed with the reason.

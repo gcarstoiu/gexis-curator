@@ -1,0 +1,1438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gexis curator · the whole app, as a prototype</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* The whole app as one prototype (George, 19 December 2026): first start, log in, every page, with the decided changes (profiles 0070, the switcher in the top bar, Actions as recipes, Waiting for you, Library → Folders as b with its candidates, scores as percentages). States no click reaches are set from Modifiers. Made-up library. */
+.pr-app { position: relative; min-height: 100vh; }
+.pr-mods { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 20px; border-bottom: 1px dashed var(--line-strong); background: rgba(8, 12, 16, 0.7); }
+.pr-mods__label { font: 600 12px var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-quiet); }
+.pr-modbtn { min-height: 34px; padding: 0 12px; border-radius: var(--r-pill); border: 1px dashed var(--line-strong); background: transparent; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.pr-modbtn.is-on { border-style: solid; border-color: var(--accent-lms); }
+.pr-modpanel { display: flex; flex-direction: column; gap: 12px; padding: 14px 20px 18px; border-bottom: 1px dashed var(--line-strong); background: rgba(8, 12, 16, 0.82); }
+.pr-modgroup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.pr-modgroup > span { min-width: 120px; font-size: 13px; color: var(--ink-quiet); }
+.pr-chip { min-height: 32px; padding: 0 12px; border-radius: var(--r-pill); border: 1px dashed var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 13px; cursor: pointer; }
+.pr-chip.is-on { border-style: solid; border-color: var(--accent-lms); color: var(--ink); background: var(--fill-raised); }
+/* shell */
+.pr-frame { display: flex; flex-wrap: wrap; align-items: stretch; min-height: 100vh; }
+.pr-side { flex: 1 1 252px; max-width: 252px; display: flex; flex-direction: column; gap: 18px; padding: 22px 14px; border-right: 1px solid var(--line-faint); background: rgba(8, 12, 16, 0.28); }
+.pr-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; }
+.pr-brand { display: inline-flex; align-items: center; gap: 10px; font-family: var(--logo-face); font-size: 21px; color: var(--ink-quiet); padding: 0 12px; }
+.pr-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+.pr-libbtn { position: relative; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 36px 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pr-libbtn::after, .pr-topname::after { content: ''; width: 7px; height: 7px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); }
+.pr-libbtn::after { position: absolute; top: 50%; right: 16px; margin-top: -6px; }
+.pr-libbtn strong { font-size: 16px; }
+.pr-libbtn span { font-size: 13px; color: var(--ink-quiet); }
+.pr-nav { display: flex; flex-direction: column; gap: 2px; }
+.pr-navitem { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink-muted); font: inherit; font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; }
+.pr-navitem.is-on { background: var(--fill-raised); color: var(--ink); box-shadow: var(--ring-ink); }
+.pr-navitem .cq-count { margin-left: auto; }
+.pr-now { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: var(--r-lg); background: var(--fill-card); border: 1px solid var(--line-strong); font-size: 14px; color: var(--ink-body); }
+.pr-top { display: none; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line-faint); background: rgba(16, 26, 33, 0.96); position: sticky; top: 0; z-index: 12; }
+.pr-topname { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; font-size: 16px; cursor: pointer; }
+.pr-topname small { color: var(--ink-quiet); font-weight: 500; font-size: 14px; }
+.pr-jobsbtn { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 6px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.pr-jobsbtn i { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 700 12px var(--font-mono); font-style: normal; }
+.pr-deskbar { display: flex; justify-content: flex-end; padding: 14px 32px 0; }
+.pr-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 32px; border-bottom: 1px solid var(--line-faint); background: rgba(16, 26, 33, 0.94); position: sticky; top: 0; z-index: 10; }
+.pr-waitlabel { font-size: 14px; color: var(--ink-muted); margin-right: 4px; }
+.pr-pill { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 14px 0 6px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.pr-pill b { font: 700 14px var(--font-mono); }
+.pr-ico { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; }
+.pr-ico img { width: 24px; height: 24px; display: block; }
+.pr-ico.is-sm { width: 32px; height: 32px; border-radius: 10px; }
+.pr-ico.is-sm img { width: 18px; height: 18px; }
+.pr-pill .pr-ico { width: 28px; height: 28px; border-radius: 50%; }
+.pr-pill .pr-ico img { width: 17px; height: 17px; }
+.pr-page { padding: 24px 32px 56px; display: flex; flex-direction: column; gap: 22px; max-width: 1240px; min-width: 0; }
+.pr-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; }
+.pr-h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: var(--track-display); }
+.pr-sub { margin: 4px 0 0; color: var(--ink-muted); }
+.pr-card { padding: 20px; border-radius: var(--r-xl); border: 1px solid var(--line-strong); background: var(--fill-card); display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pr-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: start; }
+.pr-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+.pr-tile { display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.pr-tile b { font: 600 26px var(--font-mono); }
+.pr-tile span { font-size: 14px; color: var(--ink-body); }
+.pr-bar { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.pr-bar i { display: block; height: 100%; border-radius: 4px; background: var(--accent-lms); }
+.pr-bar.is-warn i { background: var(--accent-warn); }
+.pr-bar.is-idle i { background: var(--ink-quiet); }
+.pr-rowbtn { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; padding: 12px 0; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pr-rowbtn:last-child { border-bottom: 0; }
+.pr-rowbtn strong { display: block; }
+.pr-rowbtn span { font-size: 14px; color: var(--ink-quiet); }
+.pr-rowbtn b { font: 600 18px var(--font-mono); }
+.pr-chev { width: 8px; height: 8px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(-45deg); margin-right: 6px; }
+/* actions */
+.pr-new { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--r-lg); border: 1px dashed rgba(126, 214, 188, 0.55); color: var(--ink-body); font-size: 14px; }
+.pr-recipes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.pr-recipe { display: flex; flex-direction: column; gap: 10px; padding: 18px; border-radius: var(--r-xl); border: 1px solid var(--line-strong); background: var(--fill-card); text-align: left; color: var(--ink); font: inherit; cursor: pointer; min-width: 0; }
+.pr-icons { display: flex; }
+.pr-icons .pr-ico { margin-right: -8px; box-shadow: 0 0 0 3px var(--bg-panel); }
+.pr-recipe strong { font-size: 17px; }
+.pr-recipe span { font-size: 14px; color: var(--ink-quiet); }
+.pr-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.pr-tool { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pr-tool strong { font-size: 15px; }
+.pr-tool span { font-size: 13px; color: var(--ink-quiet); }
+/* library */
+.pr-tools2 { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.pr-search { flex: 1 1 260px; min-height: 44px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.45); color: var(--ink-quiet); display: flex; align-items: center; font-size: 15px; }
+.pr-albums { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
+.pr-album { display: flex; flex-direction: column; gap: 6px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; padding: 0; min-width: 0; }
+.pr-cover { aspect-ratio: 1; border-radius: var(--r-md); box-shadow: var(--ring-ink); display: grid; place-items: end start; padding: 8px; }
+.pr-album strong { font-size: 15px; overflow-wrap: anywhere; }
+.pr-album span { font-size: 13px; color: var(--ink-quiet); }
+.pr-state { align-self: flex-start; font: 600 11px var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); color: var(--ink-muted); }
+.pr-state.is-review { color: var(--accent-warn); border-color: rgba(224, 167, 88, 0.5); }
+.pr-state.is-preview { color: var(--accent-lms); border-color: rgba(126, 214, 188, 0.5); }
+.pr-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 20px; align-items: start; }
+.pr-panel { display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: var(--r-xl); border: 1px solid var(--line-strong); background: var(--fill-card); min-width: 0; }
+.pr-panelhead { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; align-items: center; }
+.pr-track { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.pr-track:last-child { border-bottom: 0; }
+.pr-track span:first-child, .pr-track span:last-child { font-family: var(--font-mono); color: var(--ink-quiet); }
+.pr-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+/* review */
+.pr-queue { display: flex; flex-direction: column; gap: 6px; }
+.pr-qrow { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pr-qrow.is-sel { background: var(--fill-raised); box-shadow: inset 0 0 0 1px rgba(126, 214, 188, 0.55); }
+.pr-qrow .pr-cover { padding: 0; }
+.pr-qrow strong { display: block; font-size: 15px; }
+.pr-qrow span { font-size: 13px; color: var(--ink-quiet); }
+.pr-reviewlayout { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 20px; align-items: start; }
+/* preview */
+.pr-kinds { display: flex; flex-wrap: wrap; gap: 8px; }
+.pr-kind { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.pr-kind.is-on { border-color: var(--accent-lms); color: var(--ink); background: var(--fill-raised); }
+.pr-kind b { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
+.pr-change { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.pr-change:last-child { border-bottom: 0; }
+.pr-change > span:first-child { color: var(--ink-quiet); }
+.pr-change .cq-before, .pr-change .cq-after { font-size: 14px; }
+/* jobs */
+.pr-job { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 14px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.pr-job:last-child { border-bottom: 0; }
+.pr-job strong { display: block; }
+.pr-job span { font-size: 14px; color: var(--ink-quiet); }
+.pr-job .pr-bar { grid-column: 2 / -1; }
+/* settings */
+.pr-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: var(--r-md); background: var(--fill); box-shadow: var(--ring-ink); }
+.pr-tab { min-height: 40px; padding: 0 14px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-muted); font: inherit; font-weight: 600; cursor: pointer; }
+.pr-tab.is-on { background: var(--fill-press); color: var(--ink); }
+.pr-set { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; width: 100%; min-height: 54px; padding: 12px 40px 12px 18px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; position: relative; cursor: pointer; }
+.pr-set::after { content: ''; position: absolute; top: 50%; right: 18px; width: 6px; height: 6px; margin-top: -4px; border-left: 2px solid rgba(233,238,242,0.42); border-bottom: 2px solid rgba(233,238,242,0.42); transform: rotate(225deg); }
+.pr-set strong { font-size: 15px; }
+.pr-set em { font-style: normal; font-size: 15px; color: var(--ink-body); text-align: right; }
+.pr-set span { grid-column: 1 / -1; font-size: 14px; color: var(--ink-quiet); }
+.pr-group { font: 600 12px var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-quiet); padding: 8px 4px 0; }
+.pr-plug { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.pr-plug:last-child { border-bottom: 0; }
+.pr-switch { position: relative; width: 50px; height: 30px; border-radius: 15px; border: 0; background: var(--fill-press); cursor: pointer; }
+.pr-switch::after { content: ''; position: absolute; top: 4px; left: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--ink-muted); }
+.pr-switch.is-on { background: var(--accent-lms); }
+.pr-switch.is-on::after { left: 24px; background: var(--ink-on-accent); }
+/* start and log in */
+.pr-centre { min-height: 90vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
+.pr-startpanel { width: min(600px, 100%); padding: 28px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 16px; }
+.pr-steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.pr-step { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); color: var(--ink-quiet); font-size: 14px; }
+.pr-step.is-on { border-color: var(--accent-lms); color: var(--ink); }
+.pr-step.is-done { border-style: dashed; color: var(--ink-muted); }
+.pr-field { display: flex; flex-direction: column; gap: 6px; }
+.pr-input { min-height: 46px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.45); color: var(--ink); display: flex; align-items: center; font-size: 16px; letter-spacing: 0.2em; }
+.pr-input.is-bad { border-color: var(--accent-warn); box-shadow: 0 0 0 1px var(--accent-warn); }
+.pr-choice { display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pr-choice.is-on { border-color: var(--accent-lms); box-shadow: inset 0 0 0 1px var(--accent-lms); }
+.pr-radio { flex: none; width: 20px; height: 20px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--ink-quiet); }
+.pr-choice.is-on .pr-radio { border-color: var(--accent-lms); background: var(--accent-lms); box-shadow: inset 0 0 0 4px var(--bg-panel); }
+.pr-choice span span { display: block; font-size: 14px; color: var(--ink-quiet); }
+.pr-checks { display: flex; flex-wrap: wrap; gap: 6px; }
+.pr-check { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px 0 8px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink-body); font: inherit; cursor: pointer; }
+.pr-box { width: 20px; height: 20px; border-radius: 6px; border: 2px solid var(--ink-quiet); }
+.pr-check.is-on .pr-box { background: var(--accent-lms); border-color: var(--accent-lms); box-shadow: inset 0 0 0 3px var(--bg-panel); }
+/* sheets, toasts, drawer */
+.pr-scrim { position: fixed; inset: 0; z-index: 29; border: 0; background: rgba(5, 9, 12, 0.6); }
+.pr-sheet { position: fixed; z-index: 30; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100% - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; padding: 24px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 14px; }
+.pr-pop { position: fixed; z-index: 30; top: 70px; left: 262px; width: 360px; padding: 18px; border-radius: var(--r-card); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 10px; }
+.pr-stepline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--fill-card); width: 100%; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pr-stepline strong { display: block; font-size: 15px; }
+.pr-stepline span { font-size: 13px; color: var(--ink-quiet); }
+.pr-tick { width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--ink-quiet); }
+.pr-tick.is-on { background: var(--accent-lms); border-color: var(--accent-lms); box-shadow: inset 0 0 0 4px var(--bg-panel); }
+.pr-says { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; font-size: 14px; }
+.pr-says dt { color: var(--ink-quiet); }
+.pr-says dd { margin: 0; overflow-wrap: anywhere; }
+.pr-ex { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r-md); background: rgba(8, 12, 16, 0.35); font: 13px var(--font-mono); overflow-wrap: anywhere; }
+.pr-ex .cq-before { font-size: 13px; }
+.pr-toast { position: fixed; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 12px 20px; border-radius: var(--r-pill); background: var(--scrim-strong); box-shadow: var(--lift-sm), var(--ring); color: var(--ink); font-size: 15px; }
+.pr-err { position: fixed; z-index: 41; right: 24px; bottom: 24px; width: min(420px, calc(100% - 32px)); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; padding: 16px; border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--lift-modal), 0 0 0 1px rgba(224, 167, 88, 0.6); }
+.pr-err b { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-warn); color: var(--ink-on-accent); }
+.pr-err .cq-row { grid-column: 1 / -1; }
+.pr-drawer { position: fixed; z-index: 30; top: 0; left: 0; bottom: 0; width: min(300px, 86vw); padding: 20px 14px; background: var(--bg-panel); box-shadow: var(--lift-sheet); display: flex; flex-direction: column; gap: 18px; overflow-y: auto; }
+.pr-sheet .cq-row.pr-stepper { flex-wrap: nowrap; }
+.pr-sheet .cq-row.pr-stepper .cq-btn { flex: none; min-width: 52px; }
+.pr-stepval { width: 7em; justify-content: center; letter-spacing: normal; font: 600 18px var(--font-mono); }
+/* Library → Folders: one row per album (George picked b on 20 December 2026); opened, the releases it could be (20 December); scores as percentages everywhere (21 December). Audio files on no track stay where they are (0072). */
+.pr-app { --st: #93a3ad; }
+.fm-view { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.fm-sico { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: color-mix(in srgb, var(--st) 16%, transparent); }
+.fm-sico img { width: 19px; height: 19px; display: block; }
+.fm-sico.is-sm { width: 30px; height: 30px; }
+.fm-sico.is-sm img { width: 17px; height: 17px; }
+.fm-sico.is-xs { width: 26px; height: 26px; }
+.fm-sico.is-xs img { width: 15px; height: 15px; }
+.fm-legend { display: flex; flex-wrap: wrap; gap: 8px; }
+.fm-lchip { --st: #93a3ad; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px 0 5px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.fm-lchip b { font: 700 13px var(--font-mono); color: var(--ink-muted); }
+.fm-lchip.is-on { border-color: var(--st); box-shadow: inset 0 0 0 1px var(--st); }
+.fm-stay { color: var(--ink-muted); }
+.fm-tracks { display: flex; flex-direction: column; }
+.fm-dischead { margin-top: 8px; padding: 4px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-quiet); }
+.fm-track { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line-faint); }
+.fm-tn { font: 13px var(--font-mono); color: var(--ink-quiet); text-align: right; }
+.fm-tt { display: flex; flex-direction: column; min-width: 0; }
+.fm-tt span { font-size: 14px; }
+.fm-tt small { font: 12px var(--font-mono); color: var(--ink-quiet); overflow-wrap: anywhere; }
+.fm-track.is-missing .fm-tt span { color: var(--ink-muted); }
+.fm-track.is-missing .fm-tt small { color: #e0a758; font-family: inherit; font-size: 13px; }
+.fm-track.is-away .fm-tt small { color: #c8a2d8; }
+.fm-flag { font: 700 12px var(--font-mono); padding: 2px 8px; border-radius: var(--r-pill); border: 1px solid rgba(224, 167, 88, 0.5); color: #e0a758; white-space: nowrap; }
+.fm-flag.is-stay { border-color: var(--line-strong); color: var(--ink-muted); }
+.fm-flag.is-goes { border-color: rgba(200, 162, 216, 0.5); color: #c8a2d8; }
+.fm-track.is-stay .fm-tt span { font: 13px var(--font-mono); }
+.fm-track.is-stay .fm-tt small { font-family: var(--font-ui); font-size: 13px; color: var(--ink-quiet); }
+.fm-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }
+.fm-meter i { width: 4px; border-radius: 1px; background: var(--track); }
+.fm-meter i:nth-child(1) { height: 6px; }
+.fm-meter i:nth-child(2) { height: 8px; }
+.fm-meter i:nth-child(3) { height: 11px; }
+.fm-meter i:nth-child(4) { height: 13px; }
+.fm-meter i:nth-child(5) { height: 16px; }
+.fm-meter.lv5 i { background: #7ed6bc; }
+.fm-meter.lv4 i:nth-child(-n+4) { background: #b9d98c; }
+.fm-meter.lv3 i:nth-child(-n+3) { background: #e0a758; }
+.fm-meter.lv2 i:nth-child(-n+2) { background: #f2a48f; }
+.fm-meter.lv1 i:nth-child(1) { background: #f08a7a; }
+.fm-bhead, .fm-bmain { display: grid; grid-template-columns: minmax(0, 1.05fr) 60px minmax(0, 1fr) 32px minmax(0, 1fr); column-gap: 10px; align-items: center; }
+.fm-bhead { padding: 0 18px 0 32px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-quiet); }
+.fm-blist { display: flex; flex-direction: column; gap: 10px; }
+.fm-brow { border-radius: var(--r-lg); border: 1px solid var(--line-strong); border-left: 4px solid var(--st); background: var(--fill-card); overflow: hidden; }
+.fm-brow.is-open { border-color: color-mix(in srgb, var(--st) 55%, transparent); border-left-color: var(--st); }
+.fm-bmain { width: 100%; row-gap: 12px; padding: 12px 16px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.fm-bdisk { grid-column: 1; grid-row: 1 / span var(--n); align-self: center; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-left: 10px; border-left: 2px solid transparent; }
+.fm-bdisk.is-many { border-left-color: var(--st); }
+.fm-bmatch { grid-column: 2 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; }
+.fm-bmatch + .fm-bmatch { padding-top: 12px; border-top: 1px dashed var(--line-strong); }
+.fm-bfolder { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
+.fm-bfolder img { flex: none; margin-top: 2px; }
+.fm-bfolder strong { display: block; font-size: 15px; overflow-wrap: anywhere; }
+.fm-bfolder small, .fm-brel small { display: block; font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.fm-bto1, .fm-bto2 { display: grid; place-items: center; }
+.fm-ring { position: relative; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; }
+.fm-ring::before { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: var(--bg-panel); }
+.fm-ring span { position: relative; font: 700 12px var(--font-mono); }
+.fm-brel { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.fm-brel strong { display: block; font-size: 15px; }
+.fm-bdest { display: flex; flex-direction: column; gap: 2px; min-width: 0; font: 13px var(--font-mono); overflow-wrap: anywhere; }
+.fm-bdest.fm-stay { font-family: var(--font-ui); font-size: 14px; }
+.fm-bdest.is-clash { color: #f2a48f; }
+.fm-onlyphone { display: none; }
+.fm-bnote { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line-faint); background: color-mix(in srgb, var(--st) 7%, transparent); font-size: 14px; color: var(--ink-body); }
+.fm-stlabel { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--st); white-space: nowrap; }
+.fm-bacts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.fm-btracks { padding: 4px 16px 14px; border-top: 1px solid var(--line-faint); }
+.fm-btracks .fm-tracks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+.fm-btracks .fm-dischead { grid-column: 1 / -1; }
+.fm-bcands { display: flex; flex-direction: column; gap: 16px; padding: 14px 16px 6px; border-top: 1px solid var(--line-faint); }
+.fm-cblock { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fm-cbhead { display: flex; align-items: baseline; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-quiet); }
+.fm-cbhead b { font: 700 12px var(--font-mono); color: var(--ink-muted); }
+.fm-clist { display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
+.fm-cand { display: grid; grid-template-columns: 18px 40px minmax(0, 1fr) minmax(0, 1.3fr); gap: 6px 12px; align-items: center; width: 100%; padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--line-faint); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.fm-cand:hover { background: var(--fill-raised); }
+.fm-cand.is-sel { border-color: var(--st); background: color-mix(in srgb, var(--st) 8%, transparent); }
+.fm-cdot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ink-quiet); display: grid; place-items: center; box-sizing: border-box; }
+.fm-cand.is-sel .fm-cdot { border-color: var(--st); }
+.fm-cand.is-sel .fm-cdot::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--st); }
+.fm-ring.is-sm { width: 40px; height: 40px; }
+.fm-ring.is-sm::before { inset: 4px; }
+.fm-ring.is-sm span { font-size: 11px; }
+.fm-ctext { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.fm-ctop { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.fm-ctop strong { font-size: 15px; overflow-wrap: anywhere; }
+.fm-ctext small { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.fm-ctext small.fm-tie { color: var(--accent-warn); }
+.fm-cand .cq-badge { align-self: center; font-size: 11px; padding: 2px 8px; }
+.fm-inuse { font: 700 11px var(--font-mono); letter-spacing: var(--track-pill); text-transform: uppercase; padding: 1px 8px; border-radius: var(--r-pill); border: 1px solid var(--st); color: var(--st); white-space: nowrap; }
+.fm-cand .cq-facts { font-size: 13px; }
+.fm-cuse { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 12px; border-radius: var(--r-md); background: rgba(8, 12, 16, 0.35); font-size: 14px; color: var(--ink-body); }
+.fm-cuse span { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+/* A narrow list (Review beside its queue, a phone) puts each candidate's facts under it. */
+@container (max-width: 720px) {
+  .fm-cand { grid-template-columns: 18px 40px minmax(0, 1fr); }
+  .fm-cand .cq-facts { grid-column: 1 / -1; padding-top: 8px; border-top: 1px dashed var(--line-faint); }
+}
+@media (max-width: 999px) {
+  .pr-side { display: none; }
+  .pr-top { display: flex; }
+  .pr-deskbar { display: none; }
+  .pr-split, .pr-reviewlayout { grid-template-columns: minmax(0, 1fr); }
+  .pr-wait { padding: 10px 16px; top: 65px; }
+  .pr-pop { top: auto; bottom: 0; left: 0; right: 0; width: auto; border-radius: var(--r-card) var(--r-card) 0 0; padding: 20px 16px 24px; }
+}
+@media (max-width: 640px) {
+  .pr-page { padding: 18px 16px 32px; gap: 18px; }
+  .pr-h1 { font-size: 24px; }
+  .pr-mods { padding: 8px 12px; }
+  .pr-modpanel { padding: 12px; }
+  .pr-modgroup > span { min-width: 100%; }
+  .pr-wait { order: 9; position: sticky; top: auto; bottom: 0; }
+  .pr-waitlabel, .pr-ready { display: none; }
+  .pr-pill { flex: 1 1 0; justify-content: center; }
+  .pr-albums { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .pr-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pr-recipes { grid-template-columns: minmax(0, 1fr); }
+  .pr-sheet { top: auto; bottom: 0; left: 0; transform: none; width: 100%; max-height: 92vh; border-radius: var(--r-card) var(--r-card) 0 0; padding: 20px 16px; }
+  .pr-sheet .cq-row .cq-btn, .pr-startpanel .cq-row .cq-btn { flex: 1 1 100%; }
+  .pr-startpanel { padding: 20px; }
+  .pr-err { right: 16px; bottom: 90px; }
+  .pr-jobsbtn span { display: none; }
+  .pr-jobsbtn { padding: 0 6px; }
+  .fm-legend { gap: 6px; }
+  .fm-lchip { min-height: 32px; font-size: 13px; }
+  .fm-bhead { display: none; }
+  .fm-bmain { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 12px; }
+  .fm-bdisk { align-self: stretch; }
+  .fm-bmatch { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "rel ring" "dest dest"; gap: 10px; }
+  .fm-bto1 { grid-area: ring; }
+  .fm-brel { grid-area: rel; }
+  .fm-bto2 { display: none; }
+  .fm-bdest { grid-area: dest; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
+  .fm-onlyphone { display: block; font: 12px var(--font-ui); color: var(--ink-quiet); }
+  .fm-bnote { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .fm-stlabel { white-space: normal; }
+  .fm-bacts { justify-content: stretch; }
+  .fm-bacts .cq-btn { flex: 1 1 100%; }
+  .fm-bcands { padding: 12px 12px 6px; }
+  .fm-cand { padding: 10px; }
+  .fm-cuse .cq-btn { flex: 1 1 100%; }
+  .fm-btracks { padding: 4px 12px 12px; }
+  .fm-btracks .fm-tracks { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</helmet>
+
+<div class="cq-app pr-app" style="font-family: var(--font-ui); color: var(--ink);">
+  <!-- Mock-up only: the states no click reaches -->
+  <div class="pr-mods">
+    <span class="pr-mods__label">Prototype</span>
+    <button type="button" class="pr-modbtn {{ modsCls }}" aria-expanded="{{ modsAria }}" onClick="{{ toggleMods }}">Modifiers</button>
+    <button type="button" class="pr-modbtn" onClick="{{ restart }}">Start over</button>
+    <span class="cq-hint" style="flex: 1 1 200px;">{{ whereNow }}</span>
+  </div>
+  <sc-if value="{{ modsOpen }}" hint-placeholder-val="{{ false }}">
+    <div class="pr-modpanel">
+      <sc-for list="{{ modGroups }}" as="g" hint-placeholder-count="6">
+        <div class="pr-modgroup"><span>{{ g.label }}</span>
+          <sc-for list="{{ g.chips }}" as="c" hint-placeholder-count="4"><button type="button" class="pr-chip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <!-- First start -->
+  <sc-if value="{{ isFirst }}" hint-placeholder-val="{{ false }}">
+    <div class="pr-centre">
+      <div class="pr-startpanel">
+        <div class="pr-brand" style="padding: 0;"><img class="pr-logo" src="{{ logo }}" alt="" width="28" height="28"><span>curator</span></div>
+        <div class="pr-steps"><sc-for list="{{ startSteps }}" as="st" hint-placeholder-count="3"><span class="pr-step {{ st.cls }}">{{ st.label }}</span></sc-for></div>
+        <sc-if value="{{ start1 }}" hint-placeholder-val="{{ true }}">
+          <h1 class="pr-h1">Welcome</h1>
+          <p class="pr-sub" style="margin: 0;">The curator tidies your music: it finds each album’s release, fixes tags, covers and names, and never writes a file before you’ve seen the change. First, a password for this curator.</p>
+          <div class="pr-field"><span class="cq-label">Password</span><span class="pr-input {{ pwBad }}">••••••••••••••</span></div>
+          <div class="pr-field"><span class="cq-label">The same again</span><span class="pr-input {{ pwBad }}">••••••••••••••</span>
+            <sc-if value="{{ pwFault }}" hint-placeholder-val="{{ false }}"><p class="cq-fielderr" role="alert">{{ pwFaultSays }}</p></sc-if>
+          </div>
+          <p class="cq-hint" style="margin: 0;">At least 12 characters. It is checked against passwords known from breaches, without sending it anywhere.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ startNext }}">Continue</button></div>
+        </sc-if>
+        <sc-if value="{{ start2 }}" hint-placeholder-val="{{ false }}">
+          <h1 class="pr-h1">Your library</h1>
+          <p class="pr-sub" style="margin: 0;">The folder with your music, mounted into the container. You can add more libraries later.</p>
+          <span class="cq-label">Folder</span>
+          <sc-for list="{{ mounts }}" as="m" hint-placeholder-count="2"><button type="button" class="pr-choice {{ m.cls }}" onClick="{{ m.pick }}"><span class="pr-radio" aria-hidden="true"></span><span><strong class="cq-path">{{ m.path }}</strong><span>{{ m.note }}</span></span></button></sc-for>
+          <span class="cq-label">What it does with the files</span>
+          <sc-for list="{{ modes }}" as="m" hint-placeholder-count="2"><button type="button" class="pr-choice {{ m.cls }}" onClick="{{ m.pick }}"><span class="pr-radio" aria-hidden="true"></span><span><strong>{{ m.title }}</strong><span>{{ m.note }}</span></span></button></sc-for>
+          <span class="cq-label">The players that read it</span>
+          <div class="pr-checks"><sc-for list="{{ players }}" as="p" hint-placeholder-count="4"><button type="button" class="pr-check {{ p.cls }}" onClick="{{ p.flip }}"><span class="pr-box" aria-hidden="true"></span>{{ p.name }}</button></sc-for></div>
+          <p class="cq-hint" style="margin: 0;">These become the library’s profile, named after it; change them later in Settings → Profiles.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ startNext }}">Continue</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ startBack }}">Back</button></div>
+        </sc-if>
+        <sc-if value="{{ start3 }}" hint-placeholder-val="{{ false }}">
+          <h1 class="pr-h1">Ready</h1>
+          <p class="pr-sub" style="margin: 0;">Music is set up: cleaned in place, for {{ playersSaid }}. The first check reads every file and tells you what it finds. It only reads; nothing is changed.</p>
+          <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ startCheck }}">Check it now</button><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ startLater }}">Later</button></div>
+        </sc-if>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- Log in -->
+  <sc-if value="{{ isLogin }}" hint-placeholder-val="{{ false }}">
+    <div class="pr-centre">
+      <div class="pr-startpanel" style="width: min(440px, 100%);">
+        <div class="pr-brand" style="padding: 0;"><img class="pr-logo" src="{{ logo }}" alt="" width="28" height="28"><span>curator</span></div>
+        <h1 class="pr-h1">Log in</h1>
+        <div class="pr-field"><span class="cq-label">Password</span><span class="pr-input {{ loginBad }}">••••••••••••••</span>
+          <sc-if value="{{ loginFault }}" hint-placeholder-val="{{ false }}"><p class="cq-fielderr" role="alert">{{ loginFaultSays }}</p></sc-if>
+        </div>
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ logIn }}">Log in</button></div>
+        <p class="cq-hint" style="margin: 0;">Forgotten it? Remove /config/password on the server and open this page again.</p>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- The app -->
+  <sc-if value="{{ isIn }}" hint-placeholder-val="{{ true }}">
+    <div class="pr-frame">
+      <aside class="pr-side" aria-label="Sections">
+        <div class="pr-brand"><img class="pr-logo" src="{{ logo }}" alt="" width="28" height="28"><span>curator</span></div>
+        <button type="button" class="pr-libbtn" aria-expanded="{{ pickerAria }}" onClick="{{ openPicker }}"><strong>{{ lib.name }}</strong><span>{{ lib.line }}</span></button>
+        <nav class="pr-nav"><sc-for list="{{ nav }}" as="n" hint-placeholder-count="8"><button type="button" class="pr-navitem {{ n.cls }}" onClick="{{ n.go }}">{{ n.label }}<sc-if value="{{ n.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ n.count }}</span></sc-if></button></sc-for></nav>
+        <sc-if value="{{ job.on }}" hint-placeholder-val="{{ false }}">
+          <div class="pr-now"><span class="gx-label">Now</span><div class="pr-bar {{ job.barCls }}"><i style="width: {{ job.pct }};"></i></div><span>{{ job.line }}</span></div>
+        </sc-if>
+      </aside>
+
+      <div class="pr-main">
+        <header class="pr-top">
+          <img class="pr-logo" src="{{ logo }}" alt="" width="28" height="28">
+          <button type="button" class="pr-topname" onClick="{{ openPicker }}">{{ lib.name }} <small>· {{ pageName }}</small></button>
+          <sc-if value="{{ job.on }}" hint-placeholder-val="{{ false }}"><button type="button" class="pr-jobsbtn" onClick="{{ goJobs }}"><i style="background: conic-gradient(var(--accent-lms) 0 {{ job.pct }}, var(--track) {{ job.pct }} 100%);">1</i><span>job</span></button></sc-if>
+          <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ openMenu }}">Menu</button>
+        </header>
+        <sc-if value="{{ waitOn }}" hint-placeholder-val="{{ true }}">
+          <div class="pr-wait" role="region" aria-label="Waiting for you">
+            <span class="pr-waitlabel">Waiting for you</span>
+            <sc-if value="{{ hasReview }}" hint-placeholder-val="{{ true }}"><button type="button" class="pr-pill" onClick="{{ goReview }}"><span class="pr-ico" style="background: {{ ic.review.tint }};"><img src="{{ ic.review.src }}" alt=""></span><b>{{ counts.review }}</b><span>to review</span></button></sc-if>
+            <sc-if value="{{ hasPreview }}" hint-placeholder-val="{{ true }}"><button type="button" class="pr-pill" onClick="{{ goPreview }}"><span class="pr-ico" style="background: {{ ic.apply.tint }};"><img src="{{ ic.apply.src }}" alt=""></span><b>{{ counts.preview }}</b><span><span class="pr-ready">ready </span>to apply</span></button></sc-if>
+          </div>
+        </sc-if>
+        <sc-if value="{{ job.on }}" hint-placeholder-val="{{ false }}"><div class="pr-deskbar"><button type="button" class="pr-jobsbtn" onClick="{{ goJobs }}"><i style="background: conic-gradient(var(--accent-lms) 0 {{ job.pct }}, var(--track) {{ job.pct }} 100%);">1</i><span>1 job</span></button></div></sc-if>
+
+        <!-- Home -->
+        <sc-if value="{{ on.home }}" hint-placeholder-val="{{ true }}">
+          <main class="pr-page">
+            <div class="pr-head"><div><h1 class="pr-h1">{{ lib.name }}</h1><p class="pr-sub">{{ home.sub }}</p></div>
+              <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ startCheck }}">Check again</button><button type="button" class="cq-btn cq-btn--primary" onClick="{{ goActions }}">What would you like to do?</button></div></div>
+            <sc-if value="{{ home.fresh }}" hint-placeholder-val="{{ false }}">
+              <div class="pr-card" style="align-items: flex-start;"><strong style="font-size: 18px;">Nothing read yet</strong><p class="pr-sub" style="margin: 0;">A check reads every file and tells you what it finds. It writes nothing.</p><button type="button" class="cq-btn cq-btn--primary" onClick="{{ startCheck }}">Check the library</button></div>
+            </sc-if>
+            <sc-if value="{{ home.known }}" hint-placeholder-val="{{ true }}">
+              <div class="pr-tiles"><sc-for list="{{ home.tiles }}" as="t" hint-placeholder-count="4"><div class="pr-tile"><b>{{ t.n }}</b><span>{{ t.label }}</span></div></sc-for></div>
+              <div class="pr-grid2">
+                <div class="pr-card" style="gap: 0;">
+                  <span class="gx-label" style="padding-bottom: 6px;">To do</span>
+                  <sc-for list="{{ home.todos }}" as="t" hint-placeholder-count="4"><button type="button" class="pr-rowbtn" onClick="{{ t.go }}"><b>{{ t.n }}</b><span><strong>{{ t.title }}</strong><span>{{ t.meta }}</span></span><span class="pr-chev" aria-hidden="true"></span></button></sc-for>
+                  <sc-if value="{{ home.allTidy }}" hint-placeholder-val="{{ false }}"><p class="pr-sub" style="margin: 8px 0;">All tidy: nothing waits for you. New albums show up here after the next check.</p></sc-if>
+                </div>
+                <div class="pr-card">
+                  <span class="gx-label">Health</span>
+                  <sc-for list="{{ home.health }}" as="h" hint-placeholder-count="4"><div style="display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-size: 14px;"><span>{{ h.label }}</span><span class="cq-mono">{{ h.n }}</span><div class="pr-bar" style="grid-column: 1 / -1;"><i style="width: {{ h.pct }}; background: {{ h.color }};"></i></div></div></sc-for>
+                  <button type="button" class="cq-btn cq-btn--ghost" style="align-self: flex-start; padding-left: 0;" onClick="{{ goLibrary }}">See the albums ›</button>
+                </div>
+              </div>
+            </sc-if>
+          </main>
+        </sc-if>
+
+        <!-- Actions: recipes first, then one at a time (take 3) -->
+        <sc-if value="{{ on.actions }}" hint-placeholder-val="{{ false }}">
+          <main class="pr-page">
+            <div><h1 class="pr-h1">What would you like to do?</h1><p class="pr-sub">Pick a recipe, or one action on its own. Everything found waits in the preview until you apply it.</p></div>
+            <sc-if value="{{ home.fresh }}" hint-placeholder-val="{{ false }}"><div class="pr-new"><span class="pr-ico is-sm" style="background: {{ ic.check.tint }};"><img src="{{ ic.check.src }}" alt=""></span><span><strong>New here?</strong> Start with Check: it reads your files, changes nothing, and tells you which recipe your library needs.</span></div></sc-if>
+            <span class="gx-label">Recipes</span>
+            <div class="pr-recipes"><sc-for list="{{ recipes }}" as="rc" hint-placeholder-count="5"><button type="button" class="pr-recipe" onClick="{{ rc.open }}"><span class="pr-icons"><sc-for list="{{ rc.icons }}" as="i" hint-placeholder-count="3"><span class="pr-ico is-sm" style="background: {{ i.tint }};"><img src="{{ i.src }}" alt=""></span></sc-for></span><strong>{{ rc.title }}</strong><span>{{ rc.what }}</span><span style="color: var(--ink-body);">{{ rc.count }}</span></button></sc-for></div>
+            <span class="gx-label">Or one at a time</span>
+            <div class="pr-tools"><sc-for list="{{ tools }}" as="t" hint-placeholder-count="8"><button type="button" class="pr-tool" onClick="{{ t.open }}"><span class="pr-ico" style="background: {{ t.tint }};"><img src="{{ t.src }}" alt=""></span><strong>{{ t.title }}</strong><span>{{ t.count }}</span></button></sc-for></div>
+          </main>
+        </sc-if>
+
+        <!-- Library -->
+        <sc-if value="{{ on.library }}" hint-placeholder-val="{{ false }}">
+          <main class="pr-page" style="max-width: none;">
+            <div class="pr-head"><div><h1 class="pr-h1">Library</h1><p class="pr-sub">{{ lib.name }} · {{ counts.albums }} albums by {{ counts.artists }} artists</p></div><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ openNewLib }}">New library</button></div>
+            <div class="pr-tools2"><span class="pr-search">Search albums, artists, tracks and file names</span><div class="pr-tabs" role="tablist" aria-label="Library views"><sc-for list="{{ libTabs }}" as="t" hint-placeholder-count="5"><button type="button" role="tab" class="pr-tab {{ t.cls }}" aria-selected="{{ t.sel }}" onClick="{{ t.go }}">{{ t.label }}</button></sc-for></div></div>
+            <sc-if value="{{ showFolders }}" hint-placeholder-val="{{ false }}">
+              <div class="fm-view">
+                <div class="cq-stack" style="gap: 4px;"><h2 class="cq-h2">Folders and matches</h2><p class="pr-sub" style="margin: 0;">{{ fm.intro }}</p></div>
+                <sc-if value="{{ fm.unread }}" hint-placeholder-val="{{ false }}">
+                  <div class="pr-card" style="align-items: flex-start;"><strong style="font-size: 18px;">Nothing read yet</strong><p class="pr-sub" style="margin: 0;">A check reads every folder and groups its files into albums. It writes nothing.</p><button type="button" class="cq-btn cq-btn--primary" onClick="{{ startCheck }}">Check the library</button></div>
+                </sc-if>
+                <sc-if value="{{ fm.any }}" hint-placeholder-val="{{ true }}">
+                  <div class="fm-legend" aria-label="Show only"><sc-for list="{{ fm.legend }}" as="l" hint-placeholder-count="6"><button type="button" class="fm-lchip {{ l.cls }}" style="--st: {{ l.color }};" onClick="{{ l.pick }}"><span class="fm-sico is-xs"><img src="{{ l.src }}" alt=""></span>{{ l.label }}<b>{{ l.count }}</b></button></sc-for></div>
+                  <div class="fm-bhead" aria-hidden="true"><span>On disk</span><span>Match</span><span>Release on MusicBrainz</span><span></span><span>Where it goes</span></div>
+                  <div class="fm-blist">
+                    <sc-for list="{{ fm.rows }}" as="r" hint-placeholder-count="6">
+                      <div class="fm-brow {{ r.cls }}" style="--st: {{ r.color }};">
+                        <button type="button" class="fm-bmain" style="--n: {{ r.n }};" aria-expanded="{{ r.expanded }}" onClick="{{ r.pick }}">
+                          <span class="fm-bdisk {{ r.diskCls }}"><sc-for list="{{ r.folders }}" as="f" hint-placeholder-count="1"><span class="fm-bfolder"><img src="{{ folderIcon }}" alt="" width="18" height="18"><span><strong>{{ f.name }}</strong><small>{{ f.parent }} · {{ f.files }}</small></span></span></sc-for></span>
+                          <sc-for list="{{ r.matches }}" as="m" hint-placeholder-count="1">
+                            <span class="fm-bmatch">
+                              <span class="fm-bto1"><span class="fm-ring" style="background: conic-gradient(var(--st) 0 {{ m.pct }}, var(--track) {{ m.pct }} 100%);"><span>{{ m.score }}</span></span></span>
+                              <span class="fm-brel"><span class="fm-sico is-sm"><img src="{{ m.src }}" alt=""></span><span><strong>{{ m.title }}</strong><small>{{ m.line }}</small></span></span>
+                              <span class="fm-bto2"><img src="{{ arrowIcon }}" alt="" width="20" height="20"></span>
+                              <span class="fm-bdest {{ m.destCls }}"><small class="fm-onlyphone">Where it goes</small>{{ m.to }}</span>
+                            </span>
+                          </sc-for>
+                        </button>
+                        <sc-if value="{{ r.needs }}" hint-placeholder-val="{{ false }}">
+                          <div class="fm-bnote"><span class="fm-stlabel">{{ r.label }}</span><span>{{ r.note }}</span><span class="fm-bacts"><sc-for list="{{ r.acts }}" as="ac" hint-placeholder-count="2"><button type="button" class="cq-btn {{ ac.cls }}" onClick="{{ ac.go }}">{{ ac.label }}</button></sc-for></span></div>
+                        </sc-if>
+                        <sc-if value="{{ r.open }}" hint-placeholder-val="{{ false }}">
+                          <sc-if value="{{ r.hasCands }}" hint-placeholder-val="{{ true }}">
+                            <div class="fm-bcands">
+                              <sc-for list="{{ r.cands }}" as="cb" hint-placeholder-count="1">
+                                <div class="fm-cblock">
+                                  <div class="fm-cbhead"><span>{{ cb.label }}</span><b>{{ cb.count }}</b></div>
+                                  <div class="fm-clist" role="radiogroup" aria-label="{{ cb.label }}">
+                                    <sc-for list="{{ cb.list }}" as="c" hint-placeholder-count="3">
+                                      <button type="button" class="fm-cand {{ c.cls }}" role="radio" aria-checked="{{ c.checked }}" onClick="{{ c.pick }}">
+                                        <span class="fm-cdot" aria-hidden="true"></span>
+                                        <span class="fm-ring is-sm" style="background: conic-gradient(var(--st) 0 {{ c.pct }}, var(--track) {{ c.pct }} 100%);"><span>{{ c.score }}</span></span>
+                                        <span class="fm-ctext">
+                                          <span class="fm-ctop"><strong>{{ c.title }}</strong><sc-if value="{{ c.best }}" hint-placeholder-val="{{ false }}"><span class="cq-badge">Best fit</span></sc-if><sc-if value="{{ c.inUse }}" hint-placeholder-val="{{ false }}"><span class="fm-inuse">{{ c.inUseSays }}</span></sc-if></span>
+                                          <small>{{ c.meta }}</small>
+                                          <sc-if value="{{ c.tie }}" hint-placeholder-val="{{ false }}"><small class="fm-tie">As close as the best</small></sc-if>
+                                        </span>
+                                        <span class="cq-facts"><span class="cq-quiet">Fingerprints</span><span>{{ c.fp }}</span><span class="cq-quiet">Track order</span><span class="{{ c.orderCls }}">{{ c.order }}</span><span class="cq-quiet">Differs in</span><span>{{ c.diffs }}</span></span>
+                                      </button>
+                                    </sc-for>
+                                  </div>
+                                  <sc-if value="{{ cb.canUse }}" hint-placeholder-val="{{ false }}"><div class="fm-cuse"><span>{{ cb.useSays }}</span><button type="button" class="cq-btn cq-btn--primary" onClick="{{ cb.use }}">Use this release</button></div></sc-if>
+                                </div>
+                              </sc-for>
+                            </div>
+                          </sc-if>
+                          <div class="fm-btracks"><div class="fm-tracks">
+                            <sc-for list="{{ fmDiscs }}" as="d" hint-placeholder-count="1">
+                              <sc-if value="{{ d.show }}" hint-placeholder-val="{{ false }}"><span class="fm-dischead">{{ d.label }}</span></sc-if>
+                              <sc-for list="{{ d.rows }}" as="t" hint-placeholder-count="4">
+                                <div class="fm-track {{ t.cls }}">
+                                  <span class="fm-tn">{{ t.n }}</span>
+                                  <span class="fm-tt"><span>{{ t.title }}</span><small>{{ t.file }}</small></span>
+                                  <sc-if value="{{ t.hasMeter }}" hint-placeholder-val="{{ true }}"><span class="fm-meter {{ t.lv }}" role="img" aria-label="{{ t.levelSays }}" title="{{ t.levelSays }}"><i></i><i></i><i></i><i></i><i></i></span></sc-if>
+                                  <sc-if value="{{ t.missing }}" hint-placeholder-val="{{ false }}"><span class="fm-flag">No file</span></sc-if>
+                                  <sc-if value="{{ t.stays }}" hint-placeholder-val="{{ false }}"><span class="fm-flag is-stay">Stays</span></sc-if>
+                                  <sc-if value="{{ t.goes }}" hint-placeholder-val="{{ false }}"><span class="fm-flag is-goes">Moves</span></sc-if>
+                                </div>
+                              </sc-for>
+                            </sc-for>
+                          </div></div>
+                        </sc-if>
+                      </div>
+                    </sc-for>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-if>
+            <sc-if value="{{ showAlbums }}" hint-placeholder-val="{{ true }}">
+            <div class="pr-split">
+              <div class="pr-albums"><sc-for list="{{ albums }}" as="a" hint-placeholder-count="12"><button type="button" class="pr-album" onClick="{{ a.open }}"><span class="pr-cover" style="background: {{ a.cover }};"></span><strong>{{ a.title }}</strong><span>{{ a.artist }} · {{ a.year }}</span><span class="pr-state {{ a.stateCls }}">{{ a.stateSays }}</span></button></sc-for></div>
+              <sc-if value="{{ albumOpen }}" hint-placeholder-val="{{ false }}">
+                <div class="pr-panel">
+                  <div class="pr-panelhead"><span class="pr-cover" style="background: {{ album.cover }};"></span><div><strong style="font-size: 20px;">{{ album.title }}</strong><p class="pr-sub" style="margin: 2px 0 0;">{{ album.artist }} · {{ album.year }}</p><span class="pr-state {{ album.stateCls }}" style="display: inline-block; margin-top: 8px;">{{ album.stateSays }}</span></div></div>
+                  <div class="pr-acts"><button type="button" class="cq-btn cq-btn--quiet">Edit</button><button type="button" class="cq-btn cq-btn--quiet">Find a cover…</button><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ albumActions }}">Actions…</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeAlbum }}">Close</button></div>
+                  <div><sc-for list="{{ album.tracks }}" as="t" hint-placeholder-count="5"><div class="pr-track"><span>{{ t.n }}</span><span>{{ t.title }}</span><span>{{ t.len }}</span></div></sc-for></div>
+                  <span class="cq-hint">Release: Example Records · 2012 · Germany · CD · MusicBrainz ›</span>
+                  <button type="button" class="cq-btn cq-btn--ghost" style="align-self: flex-start; padding-left: 0;" onClick="{{ albumFolder }}">Its folder and match ›</button>
+                </div>
+              </sc-if>
+            </div>
+            </sc-if>
+          </main>
+        </sc-if>
+
+        <!-- Review -->
+        <sc-if value="{{ on.review }}" hint-placeholder-val="{{ false }}">
+          <main class="pr-page" style="max-width: none;">
+            <div><h1 class="pr-h1">Review</h1><p class="pr-sub">Albums the curator wasn’t sure of. Pick the release you have; it then waits in the preview.</p></div>
+            <sc-if value="{{ reviewEmpty }}" hint-placeholder-val="{{ false }}"><div class="pr-card"><strong>Nothing to review</strong><p class="pr-sub" style="margin: 0;">Every album matched found its release, or waits in the preview.</p></div></sc-if>
+            <sc-if value="{{ reviewAny }}" hint-placeholder-val="{{ true }}">
+              <div class="pr-reviewlayout">
+                <div class="pr-queue"><span class="gx-label">Waiting for review · {{ counts.review }}</span><sc-for list="{{ queue }}" as="q" hint-placeholder-count="3"><button type="button" class="pr-qrow {{ q.cls }}" onClick="{{ q.open }}"><span class="pr-cover" style="background: {{ q.cover }};"></span><span><strong>{{ q.title }}</strong><span>{{ q.why }}</span></span></button></sc-for></div>
+                <div class="cq-stack" style="gap: 14px;">
+                  <div><span class="cq-mono cq-quiet">{{ rv.files }}</span><h2 class="cq-h2" style="margin-top: 4px;">{{ rv.title }}</h2><p class="pr-sub">{{ rv.artist }}</p></div>
+                  <p style="margin: 0; color: var(--ink-body);">{{ rv.note }}</p>
+                  <sc-if value="{{ rvHasCands }}" hint-placeholder-val="{{ true }}">
+                    <span class="gx-label">Candidates</span>
+                    <div class="fm-clist" role="radiogroup" aria-label="Candidates" style="--st: #e0a758;">
+                      <sc-for list="{{ cands }}" as="c" hint-placeholder-count="3">
+                        <button type="button" class="fm-cand {{ c.cls }}" role="radio" aria-checked="{{ c.checked }}" onClick="{{ c.pick }}">
+                          <span class="fm-cdot" aria-hidden="true"></span>
+                          <span class="fm-ring is-sm" style="background: conic-gradient(var(--st) 0 {{ c.pct }}, var(--track) {{ c.pct }} 100%);"><span>{{ c.score }}</span></span>
+                          <span class="fm-ctext">
+                            <span class="fm-ctop"><strong>{{ c.title }}</strong><sc-if value="{{ c.best }}" hint-placeholder-val="{{ false }}"><span class="cq-badge">Best fit</span></sc-if></span>
+                            <small>{{ c.meta }}</small>
+                            <sc-if value="{{ c.tie }}" hint-placeholder-val="{{ false }}"><small class="fm-tie">As close as the best</small></sc-if>
+                          </span>
+                          <span class="cq-facts"><span class="cq-quiet">Fingerprints</span><span>{{ c.fp }}</span><span class="cq-quiet">Track order</span><span class="{{ c.orderCls }}">{{ c.order }}</span><span class="cq-quiet">Differs in</span><span>{{ c.diffs }}</span></span>
+                        </button>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ rvPairOn }}" hint-placeholder-val="{{ false }}"><div class="cq-row"><sc-for list="{{ rvPair }}" as="p" hint-placeholder-count="3"><button type="button" class="cq-btn {{ p.cls }}" onClick="{{ p.go }}">{{ p.label }}</button></sc-for></div></sc-if>
+                  <div class="cq-row"><sc-if value="{{ rvHasCands }}" hint-placeholder-val="{{ true }}"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ useRelease }}">Use this release</button></sc-if><button type="button" class="cq-btn cq-btn--quiet">Paste a MusicBrainz link</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ skipAlbum }}">Skip</button></div>
+                </div>
+              </div>
+            </sc-if>
+          </main>
+        </sc-if>
+
+        <!-- Preview -->
+        <sc-if value="{{ on.preview }}" hint-placeholder-val="{{ false }}">
+          <main class="pr-page" style="max-width: none;">
+            <div class="pr-head"><div><h1 class="pr-h1">Preview</h1><p class="pr-sub">What every action found. Nothing is written until you apply it; each album can be put back from Jobs.</p></div>
+              <sc-if value="{{ previewAny }}" hint-placeholder-val="{{ true }}"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ askApply }}">Apply {{ applySays }}</button></sc-if></div>
+            <sc-if value="{{ previewEmpty }}" hint-placeholder-val="{{ false }}"><div class="pr-card"><strong>Nothing in the preview</strong><p class="pr-sub" style="margin: 0;">Every change was written. Start a recipe in Actions to find more.</p></div></sc-if>
+            <sc-if value="{{ previewAny }}" hint-placeholder-val="{{ true }}">
+              <div class="pr-kinds"><sc-for list="{{ kinds }}" as="k" hint-placeholder-count="5"><button type="button" class="pr-kind {{ k.cls }}" onClick="{{ k.go }}">{{ k.label }} <b>{{ k.n }}</b></button></sc-for></div>
+              <p class="cq-hint">{{ previewHint }}</p>
+              <div class="pr-split">
+                <div class="pr-card" style="gap: 0;"><sc-for list="{{ ready }}" as="r" hint-placeholder-count="3"><button type="button" class="pr-rowbtn" onClick="{{ r.open }}"><span class="pr-cover" style="width: 44px; background: {{ r.cover }};"></span><span><strong>{{ r.title }}</strong><span>{{ r.kinds }}</span></span><span class="pr-chev" aria-hidden="true"></span></button></sc-for></div>
+                <div class="pr-panel">
+                  <div class="cq-stack" style="gap: 4px;"><strong style="font-size: 18px;">{{ pv.title }}</strong><span class="cq-hint">{{ pv.how }}</span></div>
+                  <div><sc-for list="{{ pv.changes }}" as="ch" hint-placeholder-count="4"><div class="pr-change"><span>{{ ch.what }}</span><span><span class="cq-before">{{ ch.from }}</span><br><span class="cq-after">{{ ch.to }}</span></span></div></sc-for></div>
+                  <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ applyOne }}">Apply this album</button><button type="button" class="cq-btn cq-btn--ghost">Edit</button><button type="button" class="cq-btn cq-btn--ghost">Leave it as it is</button></div>
+                </div>
+              </div>
+            </sc-if>
+          </main>
+        </sc-if>
+
+        <!-- Jobs -->
+        <sc-if value="{{ on.jobs }}" hint-placeholder-val="{{ false }}">
+          <main class="pr-page">
+            <div><h1 class="pr-h1">Jobs</h1><p class="pr-sub">What runs, and what each run did. Anything written can be put back.</p></div>
+            <div class="pr-card" style="gap: 0;">
+              <sc-if value="{{ job.on }}" hint-placeholder-val="{{ false }}">
+                <div class="pr-job"><span class="pr-ico is-sm" style="background: {{ job.icon.tint }};"><img src="{{ job.icon.src }}" alt=""></span><span><strong>{{ job.title }}</strong><span>{{ job.line }}</span></span><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ pauseJob }}">{{ job.pauseSays }}</button><div class="pr-bar {{ job.barCls }}"><i style="width: {{ job.pct }};"></i></div></div>
+              </sc-if>
+              <sc-for list="{{ jobs }}" as="j" hint-placeholder-count="4"><div class="pr-job"><span class="pr-ico is-sm" style="background: {{ j.tint }};"><img src="{{ j.src }}" alt=""></span><span><strong>{{ j.title }}</strong><span>{{ j.line }}</span></span><sc-if value="{{ j.undo }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ j.putBack }}">Put back</button></sc-if><sc-if value="{{ j.noUndo }}" hint-placeholder-val="{{ true }}"><span class="cq-mono cq-quiet">{{ j.when }}</span></sc-if></div></sc-for>
+            </div>
+          </main>
+        </sc-if>
+
+        <!-- Settings -->
+        <sc-if value="{{ on.settings }}" hint-placeholder-val="{{ false }}">
+          <main class="pr-page">
+            <h1 class="pr-h1">Settings</h1>
+            <div class="pr-tabs" role="tablist"><sc-for list="{{ tabs }}" as="t" hint-placeholder-count="8"><button type="button" role="tab" class="pr-tab {{ t.cls }}" onClick="{{ t.go }}">{{ t.label }}</button></sc-for></div>
+            <sc-if value="{{ tab.profiles }}" hint-placeholder-val="{{ false }}"><p class="pr-sub" style="margin: 0;">A profile says how a library’s files are written and what is looked up for them. Several libraries can share one.</p>
+              <div class="cq-row"><sc-for list="{{ profileChips }}" as="p" hint-placeholder-count="2"><button type="button" class="pr-kind {{ p.cls }}" onClick="{{ p.go }}">{{ p.name }} <b>{{ p.used }}</b></button></sc-for><button type="button" class="cq-btn cq-btn--quiet">New profile</button></div>
+            </sc-if>
+            <div class="cq-stack" style="gap: 8px;"><sc-for list="{{ setRows }}" as="r" hint-placeholder-count="6">
+              <sc-if value="{{ r.isGroup }}" hint-placeholder-val="{{ false }}"><span class="pr-group">{{ r.label }}</span></sc-if>
+              <sc-if value="{{ r.isRow }}" hint-placeholder-val="{{ true }}"><button type="button" class="pr-set" onClick="{{ r.go }}"><strong>{{ r.label }}</strong><em>{{ r.value }}</em><span>{{ r.note }}</span></button></sc-if>
+            </sc-for></div>
+          </main>
+        </sc-if>
+
+        <!-- Plugins -->
+        <sc-if value="{{ on.plugins }}" hint-placeholder-val="{{ false }}">
+          <main class="pr-page">
+            <div><h1 class="pr-h1">Plugins</h1><p class="pr-sub">Plugins add sources and players. They propose changes and never write files themselves.</p></div>
+            <div class="pr-card" style="gap: 0;"><sc-for list="{{ plugins }}" as="p" hint-placeholder-count="6"><div class="pr-plug"><span class="pr-ico is-sm" style="background: rgba(159, 180, 232, 0.15); font: 700 13px var(--font-mono); color: var(--accent-bluetooth);">{{ p.mark }}</span><span><strong>{{ p.name }}</strong><br><span class="cq-quiet" style="font-size: 14px;">{{ p.note }}</span></span><button type="button" role="switch" aria-checked="{{ p.on }}" class="pr-switch {{ p.cls }}" onClick="{{ p.flip }}" aria-label="{{ p.name }}"></button></div></sc-for></div>
+            <button type="button" class="cq-btn cq-btn--quiet" style="align-self: flex-start;">Find more in the catalogue</button>
+          </main>
+        </sc-if>
+      </div>
+    </div>
+
+    <!-- Phone menu -->
+    <sc-if value="{{ menuOpen }}" hint-placeholder-val="{{ false }}">
+      <button type="button" class="pr-scrim" aria-label="Close the menu" onClick="{{ closeAll }}"></button>
+      <aside class="pr-drawer" aria-label="Sections">
+        <div class="cq-row" style="justify-content: space-between;"><div class="pr-brand" style="padding: 0;"><img class="pr-logo" src="{{ logo }}" alt="" width="28" height="28"><span>curator</span></div><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeAll }}">Close</button></div>
+        <nav class="pr-nav"><sc-for list="{{ nav }}" as="n" hint-placeholder-count="8"><button type="button" class="pr-navitem {{ n.cls }}" onClick="{{ n.go }}">{{ n.label }}<sc-if value="{{ n.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ n.count }}</span></sc-if></button></sc-for></nav>
+      </aside>
+    </sc-if>
+
+    <!-- The library list -->
+    <sc-if value="{{ pickerOpen }}" hint-placeholder-val="{{ false }}">
+      <button type="button" class="pr-scrim" aria-label="Close" onClick="{{ closeAll }}"></button>
+      <div class="pr-pop" role="dialog" aria-label="Show a library">
+        <strong style="font-size: 18px;">Show a library</strong>
+        <span class="cq-hint">Every page shows the library picked here. Picking one reads and writes nothing.</span>
+        <sc-for list="{{ libs }}" as="l" hint-placeholder-count="2"><button type="button" class="pr-choice {{ l.cls }}" onClick="{{ l.pick }}"><span class="pr-radio" aria-hidden="true"></span><span><strong>{{ l.name }}</strong><span>{{ l.line }}</span></span></button></sc-for>
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ openNewLib }}">New library</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ goLibSettings }}">Library settings</button></div>
+      </div>
+    </sc-if>
+
+    <!-- Sheets -->
+    <sc-if value="{{ sheetOn }}" hint-placeholder-val="{{ false }}">
+      <button type="button" class="pr-scrim" aria-label="Close" onClick="{{ closeAll }}"></button>
+      <div class="pr-sheet" role="dialog" aria-modal="true" aria-labelledby="pr-sheet-title">
+        <h2 id="pr-sheet-title" class="cq-h2">{{ sheet.title }}</h2>
+        <p class="pr-sub" style="margin: 0;">{{ sheet.lead }}</p>
+        <sc-if value="{{ sheet.hasSteps }}" hint-placeholder-val="{{ false }}">
+          <div class="cq-stack" style="gap: 8px;"><sc-for list="{{ sheet.steps }}" as="st" hint-placeholder-count="3"><button type="button" class="pr-stepline" role="checkbox" aria-checked="{{ st.on }}" onClick="{{ st.flip }}"><span class="pr-ico is-sm" style="background: {{ st.tint }};"><img src="{{ st.src }}" alt=""></span><span><strong>{{ st.title }}</strong><span>{{ st.note }}</span></span><span class="pr-tick {{ st.cls }}" aria-hidden="true"></span></button></sc-for></div>
+        </sc-if>
+        <sc-if value="{{ sheet.hasSays }}" hint-placeholder-val="{{ false }}"><dl class="pr-says"><sc-for list="{{ sheet.says }}" as="s" hint-placeholder-count="3"><dt>{{ s.k }}</dt><dd>{{ s.v }}</dd></sc-for></dl></sc-if>
+        <sc-if value="{{ sheet.hasEx }}" hint-placeholder-val="{{ false }}"><div class="pr-ex"><span class="cq-before">Example Duo/Paper Lanterns/1-first light.mp3</span><span>Example Duo/2012 - Paper Lanterns/01 First Light.mp3</span></div></sc-if>
+        <sc-if value="{{ sheet.hasChoices }}" hint-placeholder-val="{{ false }}"><div class="cq-stack" style="gap: 8px;"><sc-for list="{{ sheet.choices }}" as="c" hint-placeholder-count="3"><button type="button" class="pr-choice {{ c.cls }}" onClick="{{ c.pick }}"><span class="pr-radio" aria-hidden="true"></span><span><strong>{{ c.title }}</strong><span>{{ c.note }}</span></span></button></sc-for></div></sc-if>
+        <sc-if value="{{ sheet.hasStepper }}" hint-placeholder-val="{{ false }}">
+          <div class="pr-field"><span class="cq-label">{{ sheet.stepLabel }}</span>
+            <div class="cq-row pr-stepper" style="gap: 8px;"><button type="button" class="cq-btn cq-btn--quiet" aria-label="Lower by 1%" onClick="{{ sheet.down }}">−</button><span class="pr-input pr-stepval" role="status">{{ sheet.stepValue }}</span><button type="button" class="cq-btn cq-btn--quiet" aria-label="Higher by 1%" onClick="{{ sheet.up }}">+</button></div>
+            <p class="cq-hint {{ sheet.stepCls }}" style="margin: 0;">{{ sheet.stepNote }}</p>
+          </div>
+        </sc-if>
+        <p class="cq-hint" style="margin: 0;">{{ sheet.foot }}</p>
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ sheet.ok }}">{{ sheet.okSays }}</button><sc-if value="{{ sheet.hasBack }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ sheet.back }}">Back</button></sc-if><sc-if value="{{ sheet.hasAlt }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ sheet.alt }}">{{ sheet.altSays }}</button></sc-if><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeAll }}">Cancel</button></div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ errOn }}" hint-placeholder-val="{{ false }}">
+      <div class="pr-err" role="alert"><b>!</b><span><strong>Matching didn’t start:</strong> MusicBrainz couldn’t be reached. Your connection may be down; the curator tries again by itself in a minute.<br><span class="cq-mono cq-quiet" style="font-size: 13px;">Reference E-4F2A</span></span><div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet">Show in log</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeErr }}">Close</button></div></div>
+    </sc-if>
+  </sc-if>
+
+  <sc-if value="{{ toastOn }}" hint-placeholder-val="{{ false }}"><div class="pr-toast" role="status">{{ toast }}</div></sc-if>
+</div>
+</x-dc>
+
+<script type="text/x-dc" data-dc-script data-props='{"start":{"editor":"enum","options":["first start","log in","the app"],"default":"the app","section":"Starts at"},"library":{"editor":"enum","options":["just added","things to do","all tidy"],"default":"things to do","section":"Starts at"},"libraries":{"editor":"enum","options":["one","two"],"default":"one","section":"Starts at"},"option":{"editor":null,"default":""},"$preview":{"width":1280,"height":1100}}'>
+const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe3c9"/><stop offset="1" stop-color="#3fae8f"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#t)"/><circle cx="56" cy="62" r="34" fill="#fff"/><circle cx="56" cy="62" r="11" fill="#123038"/><circle cx="56" cy="62" r="3.5" fill="#fff"/><path d="M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z" fill="#123038"/><circle cx="78" cy="88" r="3.5" fill="#8fe3c9"/></svg>';
+const LOGO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_SVG);
+const PATHS = {
+  check: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/><path d="M7.8 10.6l2 2 3.6-3.8"/>',
+  identify: '<path d="M6.5 17.5c1-1.6 1.5-3.4 1.5-5.5a4 4 0 0 1 8 0c0 2.6-.5 5-1.6 7"/><path d="M12 12c0 3-.8 5.7-2.3 8"/><path d="M4.5 14c.3-.7.5-1.4.5-2a7 7 0 0 1 12.6-4.2"/><path d="M19 11.2c.1.3.1.5.1.8 0 1.7-.2 3.3-.6 4.8"/>',
+  rename: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M10.5 16l5-5 2 2-5 5h-2z"/>',
+  covers: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="9" cy="9" r="1.8"/><path d="M20.5 15l-4.5-4.5L6 20.5"/>',
+  artists: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4.2-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/>',
+  lyrics: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v2.5"/>',
+  sound: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3"/>',
+  clean: '<path d="M12 3.5l1.7 4.8 4.8 1.7-4.8 1.7L12 16.5l-1.7-4.8-4.8-1.7 4.8-1.7z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>',
+  review: '<path d="M4.5 18.5V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2h-9z"/><path d="M10 8.8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2"/><path d="M12 13.6v.1"/>',
+  apply: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
+  undo: '<path d="M9 7L4.5 11.5 9 16"/><path d="M5 11.5h9a5 5 0 0 1 0 10h-2"/>'
+};
+const COLOR = { check: '#8fc4d8', identify: '#7ed6bc', rename: '#c8a2d8', covers: '#f2a48f', artists: '#e8a0b4', lyrics: '#9fb4e8', sound: '#8fd9a8', clean: '#e0a758', review: '#e0a758', apply: '#7ed6bc', undo: '#b0bcc4' };
+const icon = (id) => ({ src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${COLOR[id]}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${PATHS[id]}</svg>`), tint: COLOR[id] + '26', color: COLOR[id] });
+const IC = Object.fromEntries(Object.keys(PATHS).map((k) => [k, icon(k)]));
+
+// Made-up albums: state is new (not identified), review, preview (ready to apply) or done.
+// Music holds the albums of the Folders and matches · b page, and two more.
+const COVERS = ['linear-gradient(135deg,#f2a48f,#c8a2d8)', 'linear-gradient(135deg,#8fc4d8,#7ed6bc)', 'linear-gradient(135deg,#e0a758,#f2a48f)', 'linear-gradient(135deg,#9fb4e8,#c8a2d8)', 'linear-gradient(135deg,#7ed6bc,#9fb4e8)', 'linear-gradient(135deg,#e8a0b4,#e0a758)'];
+const MUSIC = [
+  ['haul', 'Wire and Wood', 'Tin Roof', 2017, 'preview'], ['quiet', 'Quiet Hours', 'Paper Boats', 2021, 'preview'],
+  ['north', 'North Pier', 'Harbour Lights', 2014, 'preview'], ['low', 'Low Tide', 'Harbour Lights', 2014, 'preview'],
+  ['pap', 'Paper Lanterns', 'Example Duo', 2012, 'preview'], ['papmp3', 'Paper Lanterns', 'Example Duo', 2012, 'preview'],
+  ['gar', 'Garage Tapes', 'Made-up Band', 2019, 'preview'], ['salt', 'Salt and Sea', 'Harbour Lights', 2010, 'preview'],
+  ['city', 'City Lights', 'Night Shift', 2018, 'review'], ['field', 'Field Notes', 'Mock Orchestra', 2015, 'review'],
+  ['echo', 'Echo Valley', 'The Hollows', 2016, 'review'], ['reh', 'Rehearsal 3', 'Unknown artist', '—', 'review'],
+  ['winter', 'Winter Sessions', 'Example Duo', 2017, 'new'], ['harbour', 'Harbour Songs', 'Harbour Lights', 2004, 'done']
+];
+const CLASSICAL = [['seasons', 'The Four Seasons', 'Mock Ensemble', 2009, 'done'], ['nocturnes', 'Nocturnes', 'A. Pianist', 2013, 'preview'], ['symph', 'Symphony No. 2', 'City Orchestra', 1998, 'review'], ['quart', 'String Quartets', 'Example Quartet', 2005, 'done']];
+// low1 and low2: Low Tide's disc folders, once matched each on its own; haulw: New music, once matched as one album;
+// northl: North Pier with its tracks 4 and 9 left in Quiet Hours' folder.
+const SEED = { ...Object.fromEntries([...MUSIC, ...CLASSICAL].map(([id, , , , st]) => [id, st])), low1: 'review', low2: 'review', haulw: 'review', northl: 'review' };
+const SPLIT_OFF = ['low1', 'low2', 'haulw', 'northl'];
+
+// Library → Folders (George picked b on 20 December 2026): how folders became albums, the release
+// each matched and where it goes. Opened, a row lists the releases it could be, to pick another
+// (20 December). Scores are percentages, 100 × (1 − distance), everywhere (21 December).
+const ST = {
+  sure: ['#7ed6bc', 'Sure'], picked: ['#7ed6bc', 'Picked by you'], joined: ['#9fb4e8', 'Discs joined'],
+  clash: ['#f2a48f', 'Same new folder'], split: ['#c8a2d8', 'In two folders'], mixed: ['#e79ac6', 'Two albums in one folder'],
+  unsure: ['#e0a758', 'To review'], none: ['#b0bcc4', 'No match'], new: ['#8fc4d8', 'Not identified'], tidy: ['#93a3ad', 'Tidy']
+};
+const BP = {
+  sure: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
+  picked: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
+  joined: '<path d="M4 6.5h4.5l4 5.5h7.5"/><path d="M4 17.5h4.5l4-5.5"/><path d="M17 9l3 3-3 3"/>',
+  clash: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 10.3v3.2"/><path d="M12 16.2v.1"/>',
+  split: '<path d="M3 8a2 2 0 0 1 2-2h3l1.5 1.5H10V18H5a2 2 0 0 1-2-2z"/><path d="M14 7.5h1.5L17 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5z"/>',
+  mixed: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><circle cx="9.3" cy="13.4" r="2.3"/><circle cx="15.2" cy="13.4" r="2.3"/>',
+  unsure: '<path d="M4.5 18.5V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2h-9z"/><path d="M10 8.8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2"/><path d="M12 13.6v.1"/>',
+  none: '<circle cx="12" cy="12" r="8.5"/><path d="M6.2 6.2l11.6 11.6"/>',
+  new: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2.6 3"/>',
+  tidy: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M9 13.2l2 2 4-4"/>',
+  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  disc: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/>',
+  arrow: '<path d="M4 12h15"/><path d="M14 7l5 5-5 5"/>'
+};
+const QUIET = '#93a3ad';
+const bsvg = (paths, color) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`);
+const stIcon = (st) => bsvg(BP[st], ST[st][0]);
+const FOLDER = bsvg(BP.folder, QUIET);
+// Each folder's parent, name and number of audio files.
+const FOLDERS = {
+  haul: ['Downloads', 'New music', 14], quiet: ['Paper Boats', 'Quiet Hours', 11], north: ['Harbour Lights', 'North Pier', 9],
+  low1: ['Harbour Lights', 'Low Tide/CD1', 9], low2: ['Harbour Lights', 'Low Tide/CD2', 8], pap: ['Example Duo', 'Paper Lanterns', 12],
+  papmp3: ['Example Duo', 'Paper Lanterns (MP3)', 12], gar: ['Made-up Band', 'Garage Tapes', 7], garx: ['Downloads', 'Garage Tapes extras', 3],
+  salt: ['Harbour Lights', 'Salt and Sea', 10], city: ['Night Shift', 'City Lights', 11], field: ['Mock Orchestra', 'Field Notes', 14],
+  echo: ['The Hollows', 'Echo Valley', 10], reh: ['Unsorted', 'Rehearsal 3', 5]
+};
+// The b page's cases, while an album waits as it was matched. Sure enough is 96% or more by default.
+const BCASE = Object.fromEntries([
+  { id: 'haul', f: ['haul'], st: 'mixed', off: 15,
+    m: [
+      { t: 'Wire and Wood', ar: 'Tin Roof', y: 2017, sc: 96, tr: '9 of 9 tracks', to: 'Tin Roof/2017 - Wire and Wood' },
+      { t: 'Open Road', ar: 'Kite Season', y: 2020, sc: 96, tr: 'EP · 4 of 4 tracks', to: 'Kite Season/2020 - Open Road' }
+    ],
+    note: 'This folder holds two albums: 9 files are Wire and Wood, 4 are Open Road, so each goes to its own folder. voice memo.m4a fits neither and stays here.',
+    acts: ['Match as one album'] },
+  // Matched as one album: Open Road's files fit no track of Wire and Wood and count against it.
+  { id: 'haulw', f: ['haul'], st: 'unsure', off: 15, n: 9, tr: '9 of 9 tracks · 5 files on no track', to: 'Tin Roof/2017 - Wire and Wood', why: '5 files on no track', fmt: 'FLAC, MP3 and M4A', left: 'Open Road’s 4 files and voice memo.m4a still stay where they are.',
+    note: 'Matched as one album, as you chose: 9 files are Wire and Wood. Open Road’s 4 files and voice memo.m4a fit no track of it, so they stay in Downloads/New music. It waits for you in Review.',
+    rv: 'Open Road’s 4 files and voice memo.m4a fit no track of it, and count against the match; they stay in Downloads/New music when it moves. Split into two albums, in Library → Folders, gives Open Road a folder of its own.',
+    acts: ['Open in Review', 'Split into two albums'] },
+  { id: 'quiet', f: ['quiet'], st: 'sure', off: 16, tr: '9 of 9 tracks', to: 'Paper Boats/2021 - Quiet Hours', fx: { quiet: '11 files · 2 of North Pier' },
+    strays: true, noteLabel: '2 files of North Pier',
+    note: 'Its folder also holds tracks 4 and 9 of North Pier. They go to North Pier’s folder when North Pier is applied.',
+    acts: ['Leave them here'] },
+  // Quiet Hours once North Pier's tracks 4 and 9 are left in its folder, or went to North Pier's.
+  { id: 'quietl', f: ['quiet'], st: 'sure', off: 16, tr: '9 of 9 tracks', to: 'Paper Boats/2021 - Quiet Hours', fx: { quiet: '11 files · 2 of North Pier' },
+    strays: true, left: true, noteLabel: '2 files stay here', note: 'Its folder also holds tracks 4 and 9 of North Pier. You chose to leave them here, so they stay in Paper Boats/Quiet Hours when Quiet Hours moves.',
+    acts: ['Move them to North Pier'] },
+  { id: 'quietd', f: ['quiet'], st: 'sure', off: 16, tr: '9 of 9 tracks', to: 'Paper Boats/2021 - Quiet Hours', fx: { quiet: '9 files' }, note: '', acts: [] },
+  { id: 'north', f: ['north', 'quiet'], st: 'split', off: 5, n: 11, tr: '11 of 11 tracks · 2 in another album’s folder', to: 'Harbour Lights/2014 - North Pier', fx: { quiet: '2 of its 11 files' },
+    note: 'Tracks 4 and 9 are in Paper Boats/Quiet Hours, among another album’s files. They come here too, so the whole album ends up in one folder.', acts: ['Leave them there'] },
+  // North Pier with tracks 4 and 9 left where they are: they count as missing, so it waits in Review.
+  { id: 'northl', f: ['north'], st: 'unsure', off: 5, n: 11, tr: '9 of 11 tracks · 2 left in another album’s folder', to: 'Harbour Lights/2014 - North Pier', why: '2 tracks missing',
+    note: 'You chose to leave tracks 4 and 9 in Paper Boats/Quiet Hours, so they count as missing here. It waits for you in Review.',
+    rv: 'Tracks 4 and 9 are in Paper Boats/Quiet Hours, left there as you chose, so they count as missing. Move them here, in Library → Folders, makes the album complete.',
+    acts: ['Open in Review', 'Move them here'] },
+  { id: 'low', f: ['low1', 'low2'], st: 'joined', off: 10, n: 17, discs: 2, tr: '17 of 17 tracks · from 2 folders', to: 'Harbour Lights/2014 - Low Tide', note: 'CD1 and CD2 hold the two discs of one release, so they are matched as one album and end up in one folder.', acts: ['Match each folder on its own'] },
+  // Matched each on its own: each disc lacks the other's tracks, so each waits in Review.
+  { id: 'low1', f: ['low1'], st: 'unsure', off: 10, n: 9, tr: '9 of 17 tracks · disc 1 only', note: 'Matched on its own, as you chose: this folder holds disc 1 of Low Tide, so disc 2’s 8 tracks count as missing. It waits for you in Review.', acts: ['Open in Review', 'Join the discs again'] },
+  { id: 'low2', f: ['low2'], st: 'unsure', off: 19, n: 8, tr: '8 of 17 tracks · disc 2 only', note: 'Matched on its own, as you chose: this folder holds disc 2 of Low Tide, so disc 1’s 9 tracks count as missing. It waits for you in Review.', acts: ['Open in Review', 'Join the discs again'] },
+  { id: 'pap', f: ['pap'], st: 'clash', off: 3, n: 12, tr: '12 of 12 tracks', to: 'Example Duo/2012 - Paper Lanterns', note: 'Paper Lanterns (MP3) matched the same release, so both would end up in this folder, with every track twice.', acts: ['Keep apart', 'Put together', 'Leave the MP3s out'] },
+  { id: 'papmp3', f: ['papmp3'], fmt: 'MP3', st: 'clash', off: 3, n: 12, tr: '12 of 12 tracks', to: 'Example Duo/2012 - Paper Lanterns', note: 'Paper Lanterns matched the same release, so both would end up in one folder, with every track twice.', acts: ['Keep apart', 'Put together', 'Leave the MP3s out'] },
+  { id: 'gar', f: ['gar', 'garx'], st: 'split', off: 20, n: 10, tr: '10 of 10 tracks · from 2 folders', to: 'Made-up Band/2019 - Garage Tapes', note: 'Its 10 tracks are in two folders: 1 to 7 in Made-up Band, 8 to 10 in Downloads. Put together, the whole album ends up in one folder.', acts: ['Put together', 'Leave in two folders'] },
+  { id: 'salt', f: ['salt'], st: 'sure', off: 0, n: 10, tr: '10 of 10 tracks', to: 'Harbour Lights/2010 - Salt and Sea', note: '', acts: [] },
+  { id: 'city', f: ['city'], st: 'unsure', off: 12, n: 11, tr: '11 of 11 tracks · or the Deluxe edition', note: 'Two editions fit as well as each other: City Lights and City Lights (Deluxe). It waits for you in Review.', acts: ['Open in Review'] },
+  { id: 'field', f: ['field'], fmt: 'FLAC and MP3', left: 'interview.mp3 and hidden track.flac still stay where they are.', st: 'unsure', off: 16, n: 12, tr: '12 of 12 tracks · 2 files on no track', note: 'interview.mp3 and hidden track.flac fit no track of the release; they stay where they are when the album moves. It waits for you in Review.', acts: ['Open in Review'] },
+  { id: 'echo', f: ['echo'], st: 'unsure', off: 14, n: 11, tr: '10 of 11 tracks', note: 'Track 7, Riverbed, has no file; the other 10 match. It waits for you in Review.', acts: ['Open in Review'] },
+  { id: 'reh', f: ['reh'], st: 'none', off: 25, tr: '', note: 'Nothing on MusicBrainz looks like it, by its tags or by its sound. It waits for you in Review.', acts: ['Open in Review'] }
+].map((a) => [a.id, a]));
+// The releases the match found, best first: title, year, region, tracks, score, files whose
+// fingerprint matches, files renumbered, what differs.
+const C = (t, y, c, n, sc, fp, moved, diffs, more) => ({ t, y, c, n, sc, fp, moved, diffs, ...(more || {}) });
+const CANDS = {
+  'haul:0': [C('Wire and Wood', 2017, 'Europe', 9, 96, 9, 0, 'lengths'), C('Wire and Wood', 2017, 'United States', 9, 95, 9, 0, 'country, lengths'), C('Wire and Wood (Deluxe)', 2018, 'Worldwide', 12, 84, 9, 0, 'missing tracks, edition')],
+  'haul:1': [C('Open Road', 2020, 'Worldwide', 4, 96, 4, 0, 'lengths'), C('Open Road', 2021, 'United Kingdom', 5, 86, 4, 0, 'missing tracks, year, country')],
+  'haulw:0': [C('Wire and Wood', 2017, 'Europe', 9, 89, 9, 0, 'unmatched files'), C('Wire and Wood', 2017, 'United States', 9, 88, 9, 0, 'country, unmatched files'), C('Wire and Wood (Deluxe)', 2018, 'Worldwide', 12, 81, 9, 0, 'missing tracks, edition, unmatched files')],
+  'quiet:0': [C('Quiet Hours', 2021, 'Europe', 9, 99, 9, 0, 'unmatched files'), C('Quiet Hours', 2021, 'Japan', 10, 93, 9, 0, 'missing tracks, country, unmatched files'), C('Quiet Hours', 2022, 'Worldwide', 9, 90, 9, 0, 'year, format, unmatched files')],
+  'northl:0': [C('North Pier', 2014, 'Europe', 11, 90, 9, 0, 'missing tracks, lengths'), C('North Pier', 2014, 'United States', 11, 89, 9, 0, 'missing tracks, country, lengths'), C('North Pier (Remastered)', 2020, 'Worldwide', 13, 80, 7, 0, 'missing tracks, recordings, year, edition')],
+  'north:0': [C('North Pier', 2014, 'Europe', 11, 97, 11, 0, 'lengths'), C('North Pier', 2014, 'United States', 11, 96, 11, 0, 'country, lengths'), C('North Pier (Remastered)', 2020, 'Worldwide', 13, 85, 7, 0, 'missing tracks, recordings, year, edition')],
+  'low:0': [C('Low Tide', 2014, 'Europe', 17, 97, 17, 0, 'lengths'), C('Low Tide', 2015, 'Japan', 18, 90, 17, 0, 'missing tracks, year, country')],
+  'low1:0': [C('Low Tide', 2014, 'Europe', 17, 88, 9, 0, 'missing tracks'), C('Low Tide', 2015, 'Japan', 18, 84, 9, 0, 'missing tracks, year, country')],
+  'low2:0': [C('Low Tide', 2014, 'Europe', 17, 86, 8, 0, 'missing tracks'), C('Low Tide', 2015, 'Japan', 18, 82, 8, 0, 'missing tracks, year, country')],
+  'pap:0': [C('Paper Lanterns', 2012, 'Europe', 12, 96, 12, 0, 'lengths'), C('Paper Lanterns', 2012, 'Germany', 12, 95, 12, 0, 'country, lengths'), C('Paper Lanterns (Anniversary Edition)', 2022, 'Worldwide', 14, 86, 12, 2, 'missing tracks, year, edition')],
+  'papmp3:0': [C('Paper Lanterns', 2012, 'Europe', 12, 96, 12, 0, 'lengths'), C('Paper Lanterns', 2012, 'Germany', 12, 95, 12, 0, 'country, lengths'), C('Paper Lanterns (Anniversary Edition)', 2022, 'Worldwide', 14, 85, 12, 2, 'missing tracks, year, edition')],
+  'gar:0': [C('Garage Tapes', 2019, 'Worldwide', 10, 96, 10, 0, 'lengths'), C('Garage Tapes (Demos)', 2018, 'Worldwide', 7, 76, 7, 0, 'unmatched files, year, edition')],
+  'salt:0': [C('Salt and Sea', 2010, 'Europe', 10, 98, 10, 0, 'nothing'), C('Salt and Sea', 2010, 'Canada', 10, 97, 10, 0, 'country'), C('Salt and Sea', 2016, 'Worldwide', 12, 88, 10, 0, 'missing tracks, year'), C('Salt and Sea (Live)', 2012, 'Europe', 10, 71, 2, 3, 'recordings, lengths, edition')],
+  'city:0': [C('City Lights', 2018, 'Worldwide', 11, 81, 9, 0, 'track titles, lengths'), C('City Lights (Deluxe)', 2018, 'Worldwide', 15, 81, 9, 2, 'missing tracks, track titles, edition', { tie: true }), C('City Lights', 2018, 'Japan', 12, 74, 9, 0, 'missing tracks, country, track titles')],
+  'field:0': [C('Field Notes', 2015, 'Europe', 12, 90, 12, 0, 'unmatched files'), C('Field Notes', 2015, 'United Kingdom', 12, 89, 12, 0, 'country, unmatched files'), C('Field Notes (Expanded)', 2017, 'Worldwide', 15, 82, 12, 0, 'missing tracks, year, edition, unmatched files')],
+  'echo:0': [C('Echo Valley', 2016, 'Europe', 11, 92, 10, 0, 'missing tracks'), C('Echo Valley', 2016, 'United States', 10, 90, 10, 0, 'country, track titles'), C('Echo Valley (Live)', 2017, 'Worldwide', 11, 70, 3, 4, 'recordings, lengths, edition, missing tracks')]
+};
+const FILES = { 'haul:0': 9, 'haul:1': 4, 'haulw:0': 9, 'northl:0': 9, 'quiet:0': 9, 'north:0': 11, 'low:0': 17, 'low1:0': 9, 'low2:0': 8, 'pap:0': 12, 'papmp3:0': 12, 'gar:0': 10, 'salt:0': 10, 'city:0': 11, 'field:0': 12, 'echo:0': 10, 'reh:0': 5 };
+// Any other album: a plain sure match, or one to review.
+const plainCands = (a) => (a.base === 'unsure'
+  ? [C(a.title, a.year, 'Europe', 10, 88, 9, 0, 'track titles, lengths'), C(a.title, a.year, 'United Kingdom', 10, 87, 9, 0, 'country, track titles, lengths'), C(a.title + ' (Remastered)', Number(a.year) + 8, 'Worldwide', 12, 78, 8, 0, 'missing tracks, year, edition')]
+  : [C(a.title, a.year, 'Europe', 10, 98, 10, 0, 'nothing'), C(a.title, a.year, 'United States', 10, 96, 10, 0, 'country')]);
+const baseOf = (id, st) => (BCASE[id] && (st === 'review' || st === 'preview') ? BCASE[id].st : st === 'review' ? 'unsure' : st === 'preview' ? 'sure' : '');
+const destFor = (ar, c) => `${ar}/${c.y} - ${c.t}`;
+// Same new folder: two albums that match one release, such as a FLAC and an MP3 copy, would be
+// renamed into one folder. A profile setting; Leave one where it is by default (George, 21 December 2026).
+const TOGETHER = [
+  ['leave', 'Leave one where it is', 'The better copy moves: lossless first, then the higher bit rate. The other keeps its folder, names and tags.'],
+  ['apart', 'Keep them apart', 'The second copy gets a folder of its own, named after its format, such as 2012 - Paper Lanterns (MP3).'],
+  ['wait', 'Wait for you', 'Neither moves until you choose what happens to the two; both wait in Review.'],
+  ['together', 'Put them together', 'Both go into one folder, and players show every track twice.']
+];
+const TITLES = ['First Light', 'Low Water', 'North Wind', 'Lantern', 'Harbour Wall', 'Salt Wind', 'Grey Water', 'Driftwood', 'Gull Song', 'Undertow', 'Fog Bell', 'Seawall', 'Ebb', 'Shoreline', 'Sandbar', 'Night Ferry', 'Last Boat', 'Tidepool', 'Breakwater', 'Lighthouse', 'Lowlands', 'Paper Moon', 'Slow Hands', 'Static', 'Open Road', 'Wire', 'Afterglow', 'Small Hours', 'Daybreak', 'Copper'];
+const LV = { 5: 'Exact match', 4: 'Close match', 3: 'Fair match', 2: 'Poor match', 1: 'Very poor match' };
+const title = (off, k) => TITLES[(off + k) % TITLES.length];
+const fname = (k, t, ext) => `${String(k + 1).padStart(2, '0')} ${t.toLowerCase()}${ext}`;
+const level = (a, k) => (a.id === 'city' ? (k % 2 ? 4 : 3) : (k * 7 + a.off) % 5 === 0 ? 4 : 5);
+const trow = (n, t, file, lv, more) => ({ n: String(n), title: t, file, missing: false, stays: false, goes: false, hasMeter: true, lv: 'lv' + lv, levelSays: LV[lv] || '', cls: '', ...(more || {}) });
+const stay = (name, why) => trow('', name, why, 0, { hasMeter: false, stays: true, cls: 'is-stay' });
+const goes = (name, why) => trow('', name, why, 0, { hasMeter: false, goes: true, cls: 'is-stay' });
+const tracks = (a, off, n, ext) => Array.from({ length: n }, (_, k) => trow(k + 1, title(off, k), fname(k, title(off, k), ext), level(a, k)));
+const group = (label, rows) => ({ label, show: true, rows });
+// North Pier's tracks 4 and 9 sit in Quiet Hours' folder.
+const AWAY = [3, 8];
+// A release other than the one matched: its tracks against the same files. Tracks it has beyond
+// the files have no file; files beyond its tracks fit no track and stay (0072).
+function onRelease(rows, c, idx) {
+  if (!idx) return rows;
+  const have = rows.filter((t) => !t.missing);
+  const drop = (lv, k) => (c.sc < 80 ? Math.max(lv - 2, 2) : k % 3 === 1 && lv > 3 ? lv - 1 : lv);
+  const kept = have.slice(0, c.n).map((t, k) => {
+    const lv = drop(Number(t.lv.slice(2)), k);
+    return { ...t, n: String(k + 1), lv: 'lv' + lv, levelSays: LV[lv] };
+  });
+  const extra = Array.from({ length: Math.max(c.n - have.length, 0) }, (_, j) => trow(have.length + j + 1, title(c.y, j), 'Only on this release', 0, { missing: true, hasMeter: false, cls: 'is-missing' }));
+  const left = have.slice(c.n).map((t) => stay(t.file, 'Fits no track of this release'));
+  return [...kept, ...extra, ...left];
+}
+const ofIts = (c, files) => `${Math.min(files, c.n)} of its ${c.n} tracks`;
+// An opened row's tracks on the release in view, each with its file, then the files that stay where
+// they are. on(mi) gives the release in view and its place in the list.
+function discsOf(a, bc, on, files) {
+  const off = bc ? bc.off : (a.id.length * 7) % TITLES.length;
+  if (a.st === 'new') return [group(`Its ${files} files · not matched yet`, Array.from({ length: files }, (_, k) => trow(k + 1, fname(k, title(off, k), '.flac'), 'Not matched yet', 0, { hasMeter: false })))];
+  const first = on(0);
+  if (!first) return [];
+  const [c, ci] = first;
+  if (bc && a.id === 'haul') {
+    const [o, oi] = on(1);
+    return [
+      group(`${c.t} · ${ofIts(c, 9)}`, onRelease(tracks(bc, 15, 9, '.flac'), c, ci)),
+      group(`${o.t} · ${ofIts(o, 4)}`, onRelease(tracks({ id: 'open', off: 24 }, 24, 4, '.mp3'), o, oi)),
+      group('On no track · stays in Downloads/New music', [stay('voice memo.m4a', 'Fits neither release')])
+    ];
+  }
+  if (bc && a.id === 'low') {
+    const cd2 = Array.from({ length: 8 }, (_, k) => trow(k + 1, title(off, 9 + k), fname(k, title(off, 9 + k), '.flac'), level(bc, 9 + k)));
+    return [
+      group('CD 1 · from Low Tide/CD1', Array.from({ length: 9 }, (_, k) => trow(k + 1, title(off, k), fname(k, title(off, k), '.flac'), level(bc, k)))),
+      group('CD 2 · from Low Tide/CD2', onRelease(cd2, { ...c, n: c.n - 9 }, ci))
+    ];
+  }
+  if (bc && a.id === 'haulw') {
+    return [
+      group(`${c.t} · ${ofIts(c, 9)}`, onRelease(tracks(bc, 15, 9, '.flac'), c, ci)),
+      group('On no track · they stay in Downloads/New music', [...Array.from({ length: 4 }, (_, k) => stay(fname(k, title(24, k), '.mp3'), `Track ${k + 1} of Open Road`)), stay('voice memo.m4a', 'Fits no track')])
+    ];
+  }
+  if (bc && (a.id === 'low1' || a.id === 'low2')) {
+    const one = a.id === 'low1', mine = tracks(bc, off, bc.n, '.flac').map((t, k) => ({ ...t, n: String(k + 1) }));
+    const other = Array.from({ length: one ? 8 : 9 }, (_, k) => trow(k + 1, title(one ? 19 : 10, k), `In Low Tide/CD${one ? 2 : 1}, matched on its own`, 0, { missing: true, hasMeter: false, cls: 'is-missing' }));
+    const g = [group(`CD ${one ? 1 : 2} · from Low Tide/CD${one ? 1 : 2}`, onRelease(mine, { ...c, n: one ? 9 : c.n - 9 }, ci)), group(`CD ${one ? 2 : 1} · not in this folder`, other)];
+    return one ? g : g.reverse();
+  }
+  if (bc && a.id === 'quiet') {
+    return [
+      group(`Quiet Hours · ${ofIts(c, 9)}`, onRelease(tracks(bc, off, 9, '.flac'), c, ci)),
+      ...(bc.strays ? [bc.left
+        ? group('Tracks of North Pier · they stay here', AWAY.map((k) => stay(fname(k, title(BCASE.north.off, k), '.flac'), `Track ${k + 1} of North Pier`)))
+        : group('Tracks of North Pier · they go to its folder', AWAY.map((k) => goes(fname(k, title(BCASE.north.off, k), '.flac'), `Track ${k + 1} of North Pier · to ${BCASE.north.to}`)))] : [])
+    ];
+  }
+  const id = bc ? a.id : '';
+  const ext = id === 'papmp3' ? '.mp3' : '.flac';
+  const rows = Array.from({ length: bc && bc.n ? bc.n : files }, (_, k) => {
+    const t = title(off, k);
+    if (id === 'echo' && k === 6) return trow(7, 'Riverbed', 'No file in Echo Valley', 0, { missing: true, hasMeter: false, cls: 'is-missing' });
+    if (id === 'gar' && k >= 7) return trow(k + 1, t, 'Downloads/Garage Tapes extras/' + fname(k, t, ext), 4, { cls: 'is-away' });
+    if (id === 'north' && AWAY.includes(k)) return trow(k + 1, t, 'Paper Boats/Quiet Hours/' + fname(k, t, ext), 5, { cls: 'is-away' });
+    if (id === 'northl' && AWAY.includes(k)) return trow(k + 1, t, 'Left in Paper Boats/Quiet Hours', 0, { missing: true, hasMeter: false, cls: 'is-missing' });
+    if (id === 'northl') return trow(k + 1, t, fname(k - AWAY.filter((j) => j < k).length, t, ext), level({ id, off }, k));
+    if (id === 'north') return trow(k + 1, t, fname(k - AWAY.filter((j) => j < k).length, t, ext), level({ id, off }, k));
+    return trow(k + 1, t, fname(k, t, ext), level({ id, off }, k));
+  });
+  const out = [group(`Your files on this release · ${ofIts(c, files)}`, onRelease(rows, c, ci))];
+  if (id === 'field') out.push(group('On no track · they stay in Mock Orchestra/Field Notes', [stay('interview.mp3', 'Fits no track of Field Notes'), stay('hidden track.flac', 'Fits no track of Field Notes')]));
+  return out;
+}
+const STATE_SAYS = { new: ['Not identified', ''], review: ['Waiting in Review', 'is-review'], preview: ['In the preview', 'is-preview'], done: ['Tidy', ''], left: ['Left as it is', ''] };
+const TRACKS = [['1', 'First Light', '4:02'], ['2', 'Low Tide', '3:29'], ['3', 'North Pier', '5:28'], ['4', 'Lantern', '3:51'], ['5', 'Harbour', '4:40']];
+const PAGES = [['home', 'Home'], ['actions', 'Actions'], ['library', 'Library'], ['review', 'Review'], ['preview', 'Preview'], ['jobs', 'Jobs'], ['settings', 'Settings'], ['plugins', 'Plugins']];
+const TABS = [['libraries', 'Libraries'], ['profiles', 'Profiles'], ['matching', 'Matching'], ['sound', 'Sound'], ['keys', 'Services and keys'], ['undo', 'Undo'], ['access', 'Access'], ['diagnostics', 'Diagnostics']];
+const RECIPES = [
+  ['new', 'Tidy new music', 'Identify, cover and name albums added since the last check.', ['identify', 'covers', 'rename']],
+  ['rename', 'Just rename', 'File and folder names from the tags they have. Nothing else.', ['rename']],
+  ['pretty', 'Make it look good', 'Covers for every album, pictures for every artist.', ['covers', 'artists']],
+  ['extras', 'Sound and lyrics', 'Moods, tempo and key; lyrics to sing along.', ['sound', 'lyrics']],
+  ['deep', 'Deep clean', 'Check everything again, then clear old tags.', ['check', 'clean']]
+];
+const TOOLS = [['check', 'Check'], ['identify', 'Identify'], ['rename', 'Rename'], ['covers', 'Covers'], ['clean', 'Clean up'], ['sound', 'Sound'], ['lyrics', 'Lyrics'], ['artists', 'Artist pictures']];
+const STEP_NOTE = { identify: 'MusicBrainz and AcoustID', covers: 'For albums without one', rename: 'By Home players’ pattern', artists: 'fanart.tv, TheAudioDB', sound: 'Tempo, key, moods, styles', lyrics: 'From LRCLIB', check: 'Reads every file', clean: 'Rip logs, old IDs, tagging dates' };
+const PLUGINS = [['MB', 'MusicBrainz', 'Releases and recordings · built in', true], ['AC', 'AcoustID', 'Fingerprints · built in', true], ['CA', 'Cover Art Archive', 'Covers · built in', true], ['DG', 'Discogs', 'Releases from Discogs · from the catalogue', false], ['LY', 'Lyrion', 'Player profile · built in', true], ['PX', 'Plex', 'Player profile · built in', true], ['AP', 'Apprise', 'Notifications · from the catalogue', false]];
+const JOB_KINDS = {
+  check: ['check', 'Checking Music', 'Reading the files · 7 of 12 albums', 'Checked Music', '12 albums read · 6 things to look at'],
+  identify: ['identify', 'Identifying 2 albums', 'MusicBrainz and AcoustID · 1 of 2 albums', 'Identified 2 albums', '1 sure, waiting in the preview · 1 for review'],
+  rename: ['rename', 'Working out new names', '12 albums · a few seconds', 'New names for 12 albums', 'Waiting in the preview'],
+  apply: ['apply', 'Applying 3 albums', 'Writing tags, covers and names · 1 of 3', 'Applied 3 albums', 'Written · Music checked again'],
+  covers: ['covers', 'Finding covers', 'Cover Art Archive · 1 of 2 albums', 'Found 2 covers', 'Waiting in the preview'],
+  sound: ['sound', 'Analysing the sound', 'Waits until 01:00, as set in Settings → Sound', 'Analysed', 'Tempo, key and moods in the preview']
+};
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = this.fresh(props);
+  }
+  fresh(props) {
+    // A board may start elsewhere: option holds words such as "first step=2" or "page=review job".
+    const words = String(props.option || '').split(/\s+/).filter(Boolean);
+    const has = (w) => words.includes(w);
+    const val = (k) => (words.find((w) => w.startsWith(k + '=')) || '').slice(k.length + 1);
+    const start = has('first') ? 'first start' : has('login') ? 'log in' : (props.start || 'the app');
+    const libState = has('fresh') ? 'just added' : has('tidy') ? 'all tidy' : (props.library || 'things to do');
+    const page = PAGES.some(([id]) => id === val('page')) ? val('page') : 'home';
+    return {
+      session: start === 'first start' ? 'first' : start === 'log in' ? 'login' : 'in',
+      startStep: Number(val('step')) || 1, pwFault: val('pw'), loginFault: val('fault'),
+      page, mods: has('mods'), menu: has('menu'), picker: has('picker'), sheet: has('recipe') ? 'recipe:new' : has('newlib') ? 'newlib:1' : has('rename') ? 'tool:rename' : '',
+      lib: 'music', two: (props.libraries || 'one') === 'two' || has('two'),
+      albums: this.seed(libState), classical: CLASSICAL.map(([id, t, a, y, st]) => ({ id, title: t, artist: a, year: y, st, base: baseOf(id, st) })),
+      job: has('job') ? 'identify' : '', jobPct: 45, paused: false, busy: has('busy'), err: has('err'),
+      album: has('album') ? 'pap' : '', reviewSel: 0, previewSel: 0, kind: 'all',
+      tab: 'libraries', profile: 'home', steps: { identify: true, covers: true, rename: true },
+      mount: '/music', mode: 'inplace', players: ['lyrion'], history: [], toast: '', newlibProfile: 'home',
+      // Library → Folders: the view, the row opened, the state shown; used: the release picked with
+      // Use this release, per album (and per release of New music); view: the one shown.
+      libView: val('view') === 'folders' ? 'folders' : 'albums', bSel: val('open'), bOpen: !!val('open'), bFilter: val('filter'),
+      used: {}, view: {}, thresholds: { home: 96, classical: 98 }, draft: 96,
+      together: { home: 'leave', classical: 'leave' }, pairDraft: 'leave', pairs: {}
+    };
+  }
+  seed(libState) {
+    return MUSIC.map(([id, title, artist, year, st]) => {
+      const now = libState === 'all tidy' ? 'done' : libState === 'just added' ? 'unread' : st;
+      return { id, title, artist, year, st: now, base: baseOf(id, now) };
+    });
+  }
+  componentDidUpdate(prev) {
+    if (prev.start !== this.props.start || prev.library !== this.props.library || prev.libraries !== this.props.libraries) this.setState(this.fresh(this.props));
+  }
+  componentWillUnmount() { clearTimeout(this.toastTimer); clearInterval(this.jobTimer); }
+  say(text) {
+    this.setState({ toast: text });
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => this.setState({ toast: '' }), 3200);
+  }
+  // A job runs for a few seconds, then does what it would have done.
+  run(kind, after, done) {
+    clearInterval(this.jobTimer);
+    this.setState({ job: kind, jobPct: 8, paused: false, jobTitle: done ? done[0] : '' });
+    this.jobTimer = setInterval(() => {
+      if (this.state.paused || this.state.busy) return;
+      const next = this.state.jobPct + 23;
+      if (next < 100) { this.setState({ jobPct: next }); return; }
+      clearInterval(this.jobTimer);
+      const k = JOB_KINDS[kind];
+      const title = (done && done[1]) || k[3];
+      const line = (done && done[2]) || k[4];
+      this.setState((s) => ({ job: '', jobPct: 0, history: [{ kind, title, line, undo: kind === 'apply' }, ...s.history] }));
+      if (after) after();
+      this.say(title + ' · ' + line);
+    }, 900);
+  }
+  list() { return this.state.lib === 'music' ? this.state.albums : this.state.lib === 'vinyl' ? this.state.vinyl || [] : this.state.classical; }
+  setList(fn) {
+    if (this.state.lib === 'music') this.setState((s) => ({ albums: fn(s.albums) }));
+    else if (this.state.lib === 'vinyl') this.setState((s) => ({ vinyl: fn(s.vinyl || []) }));
+    else this.setState((s) => ({ classical: fn(s.classical) }));
+  }
+  renderVals() {
+    const s = this.state;
+    const go = (page) => () => this.setState({ page, menu: false, picker: false, sheet: '', album: '' });
+    const all = this.list();
+    // Same new folder, as the shown library's profile sets it. Paper Lanterns and its MP3 copy are
+    // the pair; with Wait for you, both wait in Review until a choice is made for the two.
+    const mode = s.together[s.lib === 'classical' ? 'classical' : s.lib === 'vinyl' ? s.newlibProfile : 'home'];
+    const clashOf = (x) => { const a = all.find((y) => y.id === x.id) || x; return s.lib === 'music' && !a.applied && a.st === 'preview' && BCASE[a.id] && BCASE[a.id].st === 'clash' ? (mode === 'wait' ? s.pairs.paper || '' : mode) : null; };
+    // Left one where it is, the MP3 copy gets no change: it is neither in the preview nor to review.
+    const eff = (a) => { const p = clashOf(a); return p === '' ? 'review' : p === 'leave' && a.id === 'papmp3' ? 'left' : a.st; };
+    const applied = (a) => ({ ...a, st: 'done', applied: true, base: 'sure', ...(clashOf(a) === 'apart' && a.id === 'papmp3' ? { movedTo: BCASE.papmp3.to + ' (MP3)' } : {}) });
+    const count = (st) => all.filter((a) => eff(a) === st).length;
+    const unread = all.some((a) => a.st === 'unread');
+    const counts = { albums: all.length, artists: new Set(all.map((a) => a.artist)).size, review: count('review'), preview: count('preview'), new: count('new'), done: count('done') };
+    const libs = [{ id: 'music', name: 'Music', line: `${s.albums.length} albums · Home players` }, ...(s.two ? [{ id: 'classical', name: 'Classical', line: `${s.classical.length} albums · Classical` }] : []), ...(s.vinyl ? [{ id: 'vinyl', name: 'Vinyl rips', line: `${s.vinyl.length} albums · not read yet · ${s.newlibProfile === 'classical' ? 'Classical' : 'Home players'}` }] : [])];
+    const lib = libs.find((l) => l.id === s.lib) || libs[0];
+    const chip = (label, on, fn) => ({ label, cls: on ? 'is-on' : '', go: fn });
+    const jobK = s.job ? JOB_KINDS[s.job] : null;
+    // What a recipe or a tool would take, and what it does when it ends.
+    // An album matched again keeps the case it was seeded with; one applied is tidy, and later
+    // finds wait in the preview as plain sure ones.
+    const back = (a, st) => ({ ...a, st, base: a.applied ? 'sure' : baseOf(a.id, st) });
+    const finish = {
+      identify: () => this.setList((xs) => xs.map((a, i) => (a.st === 'new' ? back(a, ['review', 'preview'].includes(SEED[a.id]) ? SEED[a.id] : i % 2 ? 'review' : 'preview') : a))),
+      check: () => this.setList((xs) => xs.map((a) => (a.st === 'unread' ? back(a, SEED[a.id] || ['new', 'review', 'preview', 'done'][a.title.length % 4]) : a))),
+      apply: () => this.setList((xs) => xs.map((a) => (a.st === 'preview' && eff(a) === 'preview' ? applied(a) : a))),
+      rename: () => this.setList((xs) => xs.map((a, i) => (a.st === 'done' && i % 3 === 0 ? { ...a, st: 'preview', base: 'sure' } : a))),
+      covers: () => this.setList((xs) => xs.map((a, i) => (a.st === 'done' && i % 4 === 1 ? { ...a, st: 'preview', base: 'sure' } : a))),
+      sound: () => {}
+    };
+    const plural = (n, one) => `${n} ${n === 1 ? one : one + 's'}`;
+    const DONE = {
+      identify: [`Identifying ${plural(counts.new, 'album')}`, `Identified ${plural(counts.new, 'album')}`, 'Sure ones wait in the preview, the others in Review'],
+      apply: [`Applying ${plural(counts.preview, 'album')}`, `Applied ${plural(counts.preview, 'album')}`, `Written · ${lib.name} checked again`],
+      check: [`Checking ${lib.name}`, `Checked ${lib.name}`, `${plural(counts.albums, 'album')} read`]
+    };
+    const start = (kind, label) => () => { this.setState({ sheet: '', page: 'jobs' }); this.say('Started: ' + label + ' · progress in Jobs'); this.run(kind, finish[kind], DONE[kind]); };
+    const albums = all.map((a, i) => { const st = eff(a); return { ...a, st, cover: COVERS[i % COVERS.length], stateSays: st === 'unread' ? 'Not read yet' : STATE_SAYS[st][0], stateCls: st === 'unread' ? '' : STATE_SAYS[st][1], open: () => this.setState({ album: a.id }) }; });
+    const openAlbum = albums.find((a) => a.id === s.album);
+    const queue = albums.filter((a) => a.st === 'review');
+    const sel = queue[Math.min(s.reviewSel, Math.max(0, queue.length - 1))];
+    const ready = albums.filter((a) => a.st === 'preview');
+    const psel = ready[Math.min(s.previewSel, Math.max(0, ready.length - 1))];
+    const fresh = unread;
+    // Matching, as Library → Folders, Review and the preview show it. T: the shown library's sure-enough score.
+    const T = s.thresholds[s.lib === 'classical' ? 'classical' : s.lib === 'vinyl' ? s.newlibProfile : 'home'];
+    const key = (a, mi) => a.id + ':' + mi;
+    // Tracks in another album's folder go to their album (George, 21 December 2026): Quiet Hours'
+    // row follows what happens to North Pier's tracks 4 and 9.
+    const northNow = all.find((x) => x.id === 'north' || x.id === 'northl');
+    const quietAs = !northNow ? 'quiet' : northNow.id === 'northl' ? 'quietl' : northNow.applied ? 'quietd' : 'quiet';
+    const straysFixed = !!(northNow && northNow.applied);
+    const bcOf = (a) => (s.lib === 'music' && !a.applied ? BCASE[a.id === 'quiet' ? quietAs : a.id] || null : null);
+    const candsOf = (a, mi) => (s.lib === 'music' && CANDS[key(a, mi)]) || (!mi && a.base !== 'none' && a.st !== 'new' && a.st !== 'unread' ? plainCands(a) : null);
+    const filesOf = (a, mi) => (s.lib === 'music' && FILES[key(a, mi)]) || 10;
+    // An album to review uses no release until one is picked; the others use the best fit.
+    const usedOf = (a, mi) => (key(a, mi) in s.used ? s.used[key(a, mi)] : a.base === 'unsure' || a.base === 'none' ? -1 : 0);
+    const viewOf = (a, mi) => (key(a, mi) in s.view ? s.view[key(a, mi)] : Math.max(usedOf(a, mi), 0));
+    const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([j]) => j !== k));
+    // Picked by you: an album to review with a release picked, or a sure one on another release than the best fit.
+    const picked = (a) => !(bcOf(a) && bcOf(a).strays) && ((a.base === 'unsure' && usedOf(a, 0) >= 0) || (a.base === 'sure' && usedOf(a, 0) > 0));
+    const stOf = (a) => (a.st === 'new' ? 'new' : a.st === 'done' ? 'tidy' : picked(a) ? 'picked' : a.base || 'sure');
+    const setSt = (a, st) => this.setList((xs) => xs.map((x) => (x.id === a.id ? { ...x, st } : x)));
+    // Use this release, from a row or from Review: an album to review then waits in the preview.
+    const useRel = (a, mi, v) => {
+      this.setState({ used: { ...s.used, [key(a, mi)]: v } });
+      if (!mi && a.base === 'unsure' && a.st === 'review') setSt(a, 'preview');
+    };
+    const undoPick = (a) => () => {
+      this.setState({ used: without(s.used, key(a, 0)), view: without(s.view, key(a, 0)) });
+      if (a.base === 'unsure' && a.st === 'preview') setSt(a, 'review');
+    };
+    const reviewFor = (a) => () => this.setState({ page: 'review', reviewSel: Math.max(0, all.filter((x) => eff(x) === 'review').findIndex((x) => x.id === a.id)), album: '' });
+    // The releases an album could be, as an opened row and Review list them.
+    const candBlock = (a, mi, m) => {
+      const list = candsOf(a, mi);
+      if (!list) return null;
+      const u = usedOf(a, mi), v = viewOf(a, mi), files = filesOf(a, mi), cv = list[v];
+      return {
+        label: bcOf(a) && bcOf(a).m ? `Candidates for the ${files} files of ${m.t}` : 'Candidates', count: String(list.length),
+        list: list.map((c, i) => ({
+          title: c.t, meta: `${m.ar} · ${c.y} · ${c.c} · ${c.n} tracks`, score: c.sc + '%', pct: c.sc + '%',
+          fp: `${c.fp} of the ${files} files AcoustID knows match`,
+          order: c.moved ? `${c.moved} files renumbered` : 'same as the files', orderCls: c.moved ? 'cq-warn' : '',
+          diffs: c.diffs, best: i === 0, tie: !!c.tie, inUse: i === u, inUseSays: i === 0 && a.base !== 'unsure' ? 'Matched' : 'Your pick',
+          checked: i === v ? 'true' : 'false', cls: i === v ? 'is-sel' : '',
+          pick: () => this.setState({ view: { ...s.view, [key(a, mi)]: i } })
+        })),
+        canUse: v !== u,
+        useSays: u < 0 ? `It waits in Review until a release is picked. With this one, its files go to ${destFor(m.ar, cv)}.` : `With this release, its files go to ${destFor(m.ar, cv)}.`,
+        use: () => useRel(a, mi, v)
+      };
+    };
+    const MOVING = ['sure', 'picked', 'joined', 'clash', 'split', 'mixed'];
+    const STAYS = { none: 'Stays where it is', unsure: 'Stays where it is until you review it', new: 'Stays where it is until it is identified', tidy: 'Already there' };
+    const later = (label) => () => this.say(`${label}: still to be decided, so nothing changes yet`);
+    // Disc folders of one release are matched as one album (George, 21 December 2026). Matched each
+    // on its own, each disc waits in Review; joined again, they are one album in the preview.
+    const DISCS = [['low1', 'Low Tide/CD1'], ['low2', 'Low Tide/CD2']];
+    const discsApart = () => {
+      this.setState({ bSel: 'low1', bOpen: false, used: without(s.used, 'low:0'), view: without(s.view, 'low:0') });
+      this.setList((xs) => xs.flatMap((x) => (x.id === 'low' ? DISCS.map(([id, where]) => ({ ...x, id, where, st: 'review', base: 'unsure' })) : [x])));
+      this.say('Low Tide/CD1 and CD2 are matched each on its own · both wait in Review');
+    };
+    const discsJoined = () => {
+      const strip = (o) => without(without(o, 'low1:0'), 'low2:0');
+      this.setState({ bSel: 'low', bOpen: false, used: strip(s.used), view: strip(s.view) });
+      this.setList((xs) => xs.flatMap((x) => (x.id === 'low1' ? [{ ...x, id: 'low', where: undefined, st: 'preview', base: 'joined' }] : x.id === 'low2' ? [] : [x])));
+      this.say('Low Tide’s two discs are one album again · waiting in the preview');
+    };
+    const discsCanJoin = !all.some((x) => (x.id === 'low1' || x.id === 'low2') && x.applied);
+    // A folder holding two albums is split, each to its own folder (George, 21 December 2026).
+    // Matched as one album, the files that fit no track of it stay, and it waits in Review.
+    const asOne = () => {
+      this.setState({ bSel: 'haulw', bOpen: false, used: without(without(s.used, 'haul:0'), 'haul:1'), view: without(without(s.view, 'haul:0'), 'haul:1') });
+      this.setList((xs) => xs.map((x) => (x.id === 'haul' ? { ...x, id: 'haulw', st: 'review', base: 'unsure' } : x)));
+      this.say('Downloads/New music is matched as one album · it waits in Review');
+    };
+    const asTwo = () => {
+      this.setState({ bSel: 'haul', bOpen: false, used: without(s.used, 'haulw:0'), view: without(s.view, 'haulw:0') });
+      this.setList((xs) => xs.map((x) => (x.id === 'haulw' ? { ...x, id: 'haul', st: 'preview', base: 'mixed' } : x)));
+      this.say('Downloads/New music is split into two albums again · waiting in the preview');
+    };
+    const leaveThem = (a) => () => {
+      this.setState({ bSel: a.id === 'north' ? 'northl' : a.id, bOpen: false, used: without(s.used, 'north:0'), view: without(s.view, 'north:0') });
+      this.setList((xs) => xs.map((x) => (x.id === 'north' ? { ...x, id: 'northl', st: 'review', base: 'unsure' } : x)));
+      this.say('Tracks 4 and 9 of North Pier stay in Paper Boats/Quiet Hours · North Pier waits in Review');
+    };
+    const moveThem = (a) => () => {
+      this.setState({ bSel: a.id === 'northl' ? 'north' : a.id, bOpen: false, used: without(s.used, 'northl:0'), view: without(s.view, 'northl:0') });
+      this.setList((xs) => xs.map((x) => (x.id === 'northl' ? { ...x, id: 'north', st: 'preview', base: 'split' } : x)));
+      this.say('Tracks 4 and 9 go to North Pier’s folder · North Pier waits in the preview');
+    };
+    const ACT = { 'Open in Review': (a) => reviewFor(a), 'Leave them here': leaveThem, 'Leave them there': leaveThem, 'Move them to North Pier': moveThem, 'Move them here': moveThem, 'Match each folder on its own': () => discsApart, 'Join the discs again': () => discsJoined, 'Match as one album': () => asOne, 'Split into two albums': () => asTwo };
+    const QUIET = ['Match each folder on its own', 'Join the discs again', 'Match as one album', 'Split into two albums', 'Leave them here', 'Leave them there', 'Move them to North Pier', 'Move them here'];
+    const STRAYS = ['Leave them here', 'Leave them there', 'Move them to North Pier', 'Move them here'];
+    const fmAll = all.filter((a) => a.st !== 'unread').map((a) => {
+      const bc = bcOf(a), st = stOf(a), files = filesOf(a, 0), list0 = candsOf(a, 0);
+      const ms = bc && bc.m ? bc.m : [{ t: a.title, ar: a.artist, y: a.year, sc: list0 ? list0[0].sc : 0, tr: bc ? bc.tr : SPLIT_OFF.includes(a.id) ? BCASE[a.id].tr : `${files} of ${files} tracks`, to: bc && bc.to ? bc.to : `${a.artist}/${a.year} - ${a.title}` }];
+      // The release each line shows: the one in use, or for an album to review, its best fit.
+      const shown = ms.map((m, mi) => {
+        const u = usedOf(a, mi), list = candsOf(a, mi);
+        if (!list || u < 0 || (u === 0 && a.base !== 'unsure')) return { ...m, mine: false };
+        const c = list[u];
+        return { t: c.t, ar: m.ar, y: c.y, c: c.c, sc: c.sc, tr: `${c.c} · ${ofIts(c, filesOf(a, mi))}`, to: destFor(m.ar, c), mine: true };
+      });
+      const moving = MOVING.includes(st);
+      const first = shown[0];
+      // Same new folder: what happens to the two copies, as the profile sets it or as chosen for them ('' while it waits).
+      const pair = clashOf(a), mp3 = a.id === 'papmp3';
+      const pairStays = pair === '' || (pair === 'leave' && mp3);
+      const PAIR = {
+        '': `${mp3 ? 'Paper Lanterns' : 'Paper Lanterns (MP3)'} matched the same release, so both would be renamed into one folder. Same new folder is set to Wait for you: choose what happens to the two.`,
+        leave: mp3 ? (all.some((y) => y.id === 'pap' && y.applied) ? 'Paper Lanterns, a lossless copy of the same release, went to its folder; this copy stayed where it is, with its names and tags.' : 'Paper Lanterns, a lossless copy, matched the same release. That copy moves; this one stays where it is, with its names and tags.') : 'Paper Lanterns (MP3) matched the same release too. Only this copy moves, as it is lossless; the MP3 copy stays where it is.',
+        apart: mp3 ? 'Paper Lanterns matched the same release too, so this copy gets a folder of its own, named after its format.' : 'Paper Lanterns (MP3) matched the same release too, so it gets a folder of its own.',
+        together: `${mp3 ? 'Paper Lanterns' : 'Paper Lanterns (MP3)'} matched the same release too. Both go into this folder, with every track twice.`
+      };
+      const pairNote = pair === null ? '' : PAIR[pair] + (pair === '' ? '' : mode === 'wait' ? ' You chose this for the two.' : ' That’s how Same new folder is set, in Settings → Profiles.');
+      const pairActs = pair === null ? [] : pair === ''
+        ? TOGETHER.filter(([id]) => id !== 'wait').map(([id, label], i) => ({ label, cls: i === 0 ? 'cq-btn--primary' : 'cq-btn--quiet', go: () => this.setState({ pairs: { ...s.pairs, paper: id } }) }))
+        : mode === 'wait' ? [{ label: 'Undo', cls: 'cq-btn--quiet', go: () => this.setState({ pairs: without(s.pairs, 'paper') }) }]
+          : [{ label: 'Change in Settings', cls: 'cq-btn--quiet', go: () => this.setState({ page: 'settings', tab: 'profiles', profile: 'home', album: '' }) }];
+      const toOf = (m) => (pair === null ? (moving ? m.to : STAYS[st]) : pairStays ? (pair === '' ? 'Stays where it is until you choose' : 'Stays where it is') : pair === 'apart' && mp3 ? m.to + ' (MP3)' : m.to);
+      const toCls = pair === null ? (st === 'clash' ? 'is-clash' : moving ? '' : 'fm-stay') : pairStays ? 'fm-stay' : pair === 'together' ? 'is-clash' : '';
+      const pickNote = st === 'picked' && (a.base === 'unsure'
+        ? `You picked ${first.t}, ${first.c} ${first.y}. It no longer waits in Review: when you apply, its tags follow this release and its files go to ${first.to}.${bc && bc.left ? ' ' + bc.left : ''}`
+        : `You picked ${first.t}, ${first.c} ${first.y}, over the best fit. When you apply, its tags follow this release and its files go to ${first.to}.`);
+      const note = pair !== null ? pairNote : st === 'picked' ? pickNote
+        : st === 'new' ? 'Not identified yet. Tidy new music matches it, with the other albums added since the last check.'
+          : bc ? bc.note : st === 'unsure' ? 'No release was close enough to choose without asking. It waits for you in Review.' : '';
+      const acts = pair !== null ? pairActs : st === 'picked' ? [{ label: 'Undo', cls: 'cq-btn--quiet', go: undoPick(a) }]
+        : st === 'new' ? [{ label: 'Tidy new music', cls: 'cq-btn--primary', go: () => this.setState({ sheet: 'recipe:new', steps: { identify: true, covers: true, rename: true } }) }]
+          : (bc ? bc.acts : st === 'unsure' ? ['Open in Review'] : []).filter((l) => (l !== 'Join the discs again' || discsCanJoin) && (!STRAYS.includes(l) || !straysFixed))
+            .map((l, i) => ({ label: l, cls: i === 0 && !QUIET.includes(l) ? 'cq-btn--primary' : 'cq-btn--quiet', go: ACT[l] ? ACT[l](a) : later(l) }));
+      const tidyTo = (a.movedTo || first.to).split('/');
+      const open = s.bOpen && s.bSel === a.id;
+      const cands = st === 'tidy' || st === 'new' ? [] : ms.map((m, mi) => candBlock(a, mi, m)).filter(Boolean);
+      return {
+        a, st, base: a.base, color: ST[st][0], label: st === 'picked' ? ST.picked[1] : (bc && bc.noteLabel) || ST[st][1], n: String(ms.length),
+        folders: st === 'tidy' ? [{ name: tidyTo.slice(1).join('/'), parent: tidyTo[0], files: `${files} files` }]
+          : bc ? bc.f.map((f) => ({ name: FOLDERS[f][1], parent: FOLDERS[f][0], files: (bc.fx && bc.fx[f]) || `${FOLDERS[f][2]} files` }))
+            : [{ name: a.title, parent: a.artist, files: `${files} files` }],
+        diskCls: bc && bc.f.length > 1 ? 'is-many' : '',
+        matches: shown.map((m) => ({
+          score: st === 'none' || st === 'new' ? '—' : m.sc + '%', pct: (st === 'none' || st === 'new' ? 0 : m.sc) + '%',
+          src: st === 'none' || st === 'new' ? stIcon(st) : bsvg(BP.disc, ST[st][0]),
+          title: st === 'none' ? 'No release found' : st === 'new' ? 'Not identified yet' : m.t,
+          line: st === 'none' ? 'by its tags or by its sound' : st === 'new' ? 'Tidy new music looks it up' : `${m.mine ? 'Your pick · ' : ''}${m.ar} · ${m.y}${bc && bc.discs ? ' · 2 CDs' : ''} · ${m.tr}`,
+          to: toOf(m), destCls: toCls
+        })),
+        needs: (st !== 'sure' && st !== 'tidy') || !!(bc && bc.strays), note, acts,
+        hasCands: cands.length > 0, cands,
+        open, expanded: open ? 'true' : 'false', cls: open ? 'is-open' : '',
+        pick: () => this.setState({ bSel: a.id, bOpen: s.bSel === a.id ? !s.bOpen : true })
+      };
+    });
+    const stCount = {};
+    fmAll.forEach((r) => { stCount[r.st] = (stCount[r.st] || 0) + 1; });
+    // A state no row has any more shows them all; a picked row stays under the state it had.
+    const fits = (r, f) => r.st === f || (r.st === 'picked' && r.base === f);
+    const filter = s.bFilter && fmAll.some((r) => fits(r, s.bFilter)) ? s.bFilter : '';
+    const fmSel = fmAll.find((r) => r.a.id === s.bSel);
+    const on = (a) => (mi) => { const l = candsOf(a, mi); if (!l) return null; const v = viewOf(a, mi); return [l[v], v]; };
+    const fm = {
+      intro: !fmAll.length ? `How the curator groups ${lib.name}’s folders into albums, which release each one matched, and where its files will go. Nothing moves until you apply.` : `How the curator grouped ${lib.name}’s ${new Set(fmAll.flatMap((r) => r.folders.map((f) => f.parent + '/' + f.name))).size} folders into albums, which release each one matched, and where its files will go. Open an album to see the other releases it could be, and pick another. Audio files that fit no track stay where they are. Nothing moves until you apply.`,
+      unread: !fmAll.length, any: fmAll.length > 0,
+      legend: [{ label: 'All', color: '#7ed6bc', src: FOLDER, count: String(fmAll.length), cls: filter ? '' : 'is-on', pick: () => this.setState({ bFilter: '' }) },
+        ...Object.keys(ST).filter((st) => stCount[st]).map((st) => ({ label: ST[st][1], color: ST[st][0], src: stIcon(st), count: String(stCount[st]), cls: filter === st ? 'is-on' : '', pick: () => this.setState({ bFilter: filter === st ? '' : st }) }))],
+      rows: fmAll.filter((r) => !filter || fits(r, filter))
+    };
+    const fmDiscs = fmSel && fmSel.open ? discsOf(fmSel.a, bcOf(fmSel.a), on(fmSel.a), filesOf(fmSel.a, 0)) : [];
+    // Review: why each album waits, and what the best fit says.
+    const whyOf = (a) => { if (clashOf(a) === '') return `Same new folder as ${a.id === 'papmp3' ? 'Paper Lanterns' : 'Paper Lanterns (MP3)'}`; const l = candsOf(a, 0); if (!l) return 'No candidate found'; if (a.where) return `${a.where.split('/')[1]} only · best fit ${l[0].sc}%`; if (bcOf(a) && bcOf(a).why) return `${bcOf(a).why} · best fit ${l[0].sc}%`; const f = filesOf(a, 0); return l[0].fp < f ? `Fingerprints disagree on ${f - l[0].fp} files` : `Best fit ${l[0].sc}%`; };
+    const noteOf = (a) => {
+      if (clashOf(a) === '') return `${a.id === 'papmp3' ? 'Paper Lanterns, a lossless copy,' : 'Paper Lanterns (MP3)'} matched the same release, so both would be renamed into one folder, Example Duo/2012 - Paper Lanterns. Same new folder is set to Wait for you: choose what happens to the two.`;
+      const l = candsOf(a, 0);
+      if (!l) return 'MusicBrainz and AcoustID found no release for these files. Paste a link to the right release, or skip the album.';
+      const [c] = l, f = filesOf(a, 0), ties = l.filter((x) => x.tie);
+      const apart = ties.length === 1 ? [['title', c.t, ties[0].t], ['year', c.y, ties[0].y], ['country', c.c, ties[0].c], ['number of tracks', c.n, ties[0].n]].filter(([, x, y]) => x !== y).map(([w]) => w) : [];
+      const tie = ties.length > 1 ? ` ${ties.length + 1} editions are as close as each other. Pick the one you have.` : ties.length ? ` Two editions are as close as each other${apart.length ? '; they differ in ' + apart.join(' and ') : ''}. Pick the one you have.` : '';
+      const disc = a.where ? ` This folder holds disc ${a.id === 'low1' ? '1' : '2'} of 2, so the other disc’s tracks count as missing. That disc, in ${a.id === 'low1' ? 'Low Tide/CD2' : 'Low Tide/CD1'}, is matched on its own too, as you chose; Join the discs again, in Library → Folders, makes them one album.` : '';
+      const rv = bcOf(a) && bcOf(a).rv ? ' ' + bcOf(a).rv : '';
+      return `The best fit scores ${c.sc}%; sure enough is ${T}% or more. Fingerprints agree on ${c.fp} of ${f} files.${tie}${disc}${rv}`;
+    };
+    // Review's line over the title: the folder's files, their formats, and which disc folder.
+    const rvFiles = (a) => { const b = bcOf(a), n = b && b.f.length === 1 ? FOLDERS[b.f[0]][2] : filesOf(a, 0); return `${n} files · ${(b && b.fmt) || 'FLAC'}${a.where ? ' · ' + a.where : ''}`; };
+    const howOf = (a) => { const l = candsOf(a, 0); if (!l) return ''; const c = l[Math.max(usedOf(a, 0), 0)]; return `${picked(a) ? 'Chosen by you' : 'Matched with confidence'} · ${c.sc}% · fingerprints ${c.fp} of ${filesOf(a, 0)}`; };
+    // Sheets.
+    let sheet = null;
+    if (s.sheet.startsWith('recipe:')) {
+      const r = RECIPES.find(([id]) => id === s.sheet.slice(7)) || RECIPES[0];
+      const ids = r[3];
+      const onIds = ids.filter((id) => s.steps[id] !== false);
+      const kind = onIds.includes('identify') ? 'identify' : onIds.includes('covers') ? 'covers' : onIds.includes('rename') ? 'rename' : onIds.includes('check') ? 'check' : 'sound';
+      sheet = { title: r[1], lead: r[0] === 'new' ? `For the ${counts.new} albums not identified yet. Untick a step to leave it out.` : 'Untick a step to leave it out.', hasSteps: true,
+        steps: ids.map((id) => ({ ...IC[id], title: (TOOLS.find(([t]) => t === id) || [id, id])[1], note: STEP_NOTE[id], on: s.steps[id] !== false ? 'true' : 'false', cls: s.steps[id] !== false ? 'is-on' : '', flip: () => this.setState({ steps: { ...s.steps, [id]: s.steps[id] === false } }) })),
+        foot: 'Everything found waits in the preview; albums it isn’t sure of wait in Review.', okSays: `Start · ${onIds.length} ${onIds.length === 1 ? 'step' : 'steps'}`, ok: start(kind, r[1].toLowerCase()) };
+    } else if (s.sheet.startsWith('tool:')) {
+      const id = s.sheet.slice(5);
+      const name = (TOOLS.find(([t]) => t === id) || [id, id])[1];
+      const rename = id === 'rename';
+      sheet = { title: rename ? 'Rename 12 albums' : name, lead: rename ? 'Their files and folders take the names Home players gives them, from the tags they have now. Nothing else changes.' : 'What it would do, before it starts.', hasSays: true,
+        says: rename ? [{ k: 'Albums', v: 'The 12 named differently, of ' + counts.albums }, { k: 'Pattern', v: '%albumartist%/%year% - %album%/%track% %title%' }, { k: 'Asks', v: 'No outside service' }, { k: 'Takes', v: 'A few seconds' }] : [{ k: 'Albums', v: id === 'check' ? 'Every album' : 'Those that need it' }, { k: 'Asks', v: STEP_NOTE[id] }, { k: 'Takes', v: 'A few minutes' }],
+        hasEx: rename, foot: rename ? 'The new names wait in the preview; nothing moves until you apply them.' : 'Nothing is written until you apply the preview.', okSays: rename ? 'Rename in the preview' : 'Start', ok: start(JOB_KINDS[id] ? id : 'covers', name.toLowerCase()) };
+    } else if (s.sheet === 'apply') {
+      sheet = { title: `Write ${counts.preview} albums?`, lead: 'Their tags, covers and names are written as the preview shows. The undo record keeps what each file had, so each can be put back from Jobs.', foot: 'Writing to the files takes a moment per album.', okSays: `Write ${counts.preview} albums`, ok: () => { this.setState({ sheet: '', page: 'jobs' }); this.say('Applying · progress in Jobs'); this.run('apply', finish.apply, DONE.apply); } };
+    } else if (s.sheet.startsWith('newlib:')) {
+      const step = Number(s.sheet.slice(7));
+      sheet = step === 1
+        ? { title: 'New library', lead: 'Step 1 of 3 · Start from a profile. Everything it sets can be changed later, for every library that uses it.', hasChoices: true, choices: [['home', 'Home players', 'Cleaned in place · Lyrion, Gexis Player'], ['classical', 'Classical', `Cleaned in place · sure at ${s.thresholds.classical}% or more`]].map(([id, title, note]) => ({ title, note, cls: s.newlibProfile === id ? 'is-on' : '', pick: () => this.setState({ newlibProfile: id }) })), foot: 'A new profile can be made as a copy of one of these.', okSays: 'Next: the folder', ok: () => this.setState({ sheet: 'newlib:2' }) }
+        : step === 2
+          ? { title: 'New library', lead: 'Step 2 of 3 · The folder, mounted into the container.', hasChoices: true, choices: [['/vinyl-rips', '54 folders inside'], ['/audiobooks', '12 folders inside']].map(([title, note], i) => ({ title, note, cls: i === 0 ? 'is-on' : '', pick: () => {} })), foot: 'A folder that is already a library can’t be chosen again.', okSays: 'Next: its name', hasBack: true, back: () => this.setState({ sheet: 'newlib:1' }), ok: () => this.setState({ sheet: 'newlib:3' }) }
+          : { title: 'New library', lead: 'Step 3 of 3 · Vinyl rips, from /vinyl-rips, with the ' + (s.newlibProfile === 'home' ? 'Home players' : 'Classical') + ' profile.', hasSays: true, says: [{ k: 'Files', v: 'Tidied where they are' }, { k: 'Players', v: 'Lyrion, Gexis Player' }, { k: 'Names', v: 'Example Duo/2012 - Paper Lanterns/01 First Light.mp3' }], foot: 'Nothing is read until it is checked. A check only reads.', okSays: 'Add it', hasBack: true, back: () => this.setState({ sheet: 'newlib:2' }), ok: () => { this.setState({ sheet: '', lib: 'vinyl', page: 'home', vinyl: [['v1', 'Blue Hour', 'Night Shift', 1979], ['v2', 'Side B', 'The Hollows', 1984], ['v3', 'Dust and Grooves', 'Paper Boats', 1991], ['v4', 'Live at the Pier', 'Harbour Lights', 1988]].map(([id, title, artist, year]) => ({ id, title, artist, year, st: 'unread' })) }); this.say('Vinyl rips added and shown · nothing read yet'); } };
+    } else if (s.sheet === 'undo') {
+      sheet = { title: 'Put back 3 albums?', lead: 'Their files get back the tags, covers and names they had before. A file changed since then is left as it is.', foot: 'The albums go back to the preview, as they were.', okSays: 'Put back 3 albums', ok: () => { this.setState((st) => ({ sheet: '', history: st.history.filter((h) => !h.undo) })); this.setList((xs) => xs.map((a, i) => (a.st === 'done' && i % 5 === 0 ? { ...a, st: 'preview', base: 'sure' } : a))); this.say('Put back · 3 albums are in the preview again'); } };
+    } else if (s.sheet === 'together') {
+      const name = s.profile === 'home' ? 'Home players' : 'Classical';
+      const d = s.pairDraft;
+      sheet = { title: 'Same new folder', lead: `For ${name}. When two albums match the same release, such as a FLAC and an MP3 copy of one album, both would be renamed into one folder. What happens to them when you apply:`,
+        hasChoices: true, choices: TOGETHER.map(([id, title, note]) => ({ title, note: note + (id === 'leave' ? ' The default.' : ''), cls: d === id ? 'is-on' : '', pick: () => this.setState({ pairDraft: id }) })),
+        foot: 'Albums waiting now follow it too: Library → Folders says what happens to each.',
+        okSays: 'Save', ok: () => { const was = s.together[s.profile]; this.setState({ sheet: '', together: { ...s.together, [s.profile]: d } }); if (d !== was) this.say('Same new folder: ' + TOGETHER.find(([id]) => id === d)[1]); } };
+    } else if (s.sheet === 'threshold') {
+      // The score from which a match is chosen without asking, as a percentage (George, 21 December
+      // 2026): 100 × (1 − distance), so 96% is the 0.04 of decision 0041, and 75% its highest, 0.25.
+      const d = s.draft;
+      const name = s.profile === 'home' ? 'Home players' : 'Classical';
+      sheet = { title: 'Sure enough at', lead: `For ${name}. How close an album must come to a MusicBrainz release to be chosen without asking. 100% is a perfect match: every track, length and tag agrees. Where AcoustID knows a file, it must agree too.`,
+        hasStepper: true, stepLabel: 'Score, from 75% to 100%', stepValue: d + '%', down: () => this.setState({ draft: Math.max(75, d - 1) }), up: () => this.setState({ draft: Math.min(100, d + 1) }),
+        stepCls: d < 96 ? 'cq-warn' : '',
+        stepNote: d < 96 ? 'Below 96%, more albums are chosen without asking, and more of them can be the wrong release: another edition of the album, or another album with the same songs. Check the preview before applying it.' : 'A lower score asks about fewer albums, but more of those chosen without asking can be the wrong release. A higher one sends more to review.',
+        foot: 'Used from the next match. Albums matched already stay where they wait until they are matched again.',
+        okSays: 'Save', ok: () => { const was = s.thresholds[s.profile]; this.setState({ sheet: '', thresholds: { ...s.thresholds, [s.profile]: d } }); if (d !== was) this.say(`Sure enough at ${d}% or more · used from the next match`); },
+        hasAlt: d !== 96, altSays: 'Back to 96%', alt: () => this.setState({ draft: 96 }) };
+    }
+    const noSheet = { title: '', lead: '', foot: '', okSays: '', ok: () => {}, hasSteps: false, hasSays: false, hasEx: false, hasChoices: false, hasBack: false, steps: [], says: [], choices: [], back: () => {},
+      hasStepper: false, stepLabel: '', stepValue: '', stepCls: '', stepNote: '', down: () => {}, up: () => {}, hasAlt: false, altSays: '', alt: () => {} };
+    const sheetFull = sheet ? { ...noSheet, ...sheet } : null;
+    // Settings rows per tab.
+    const row = (label, value, note, fn) => ({ isRow: true, isGroup: false, label, value, note, go: fn || (() => this.say('Opens its sheet, as in the app')) });
+    const grp = (label) => ({ isRow: false, isGroup: true, label, value: '', note: '', go: () => {} });
+    const thr = s.thresholds[s.profile];
+    const tog = s.together[s.profile];
+    const SET = {
+      libraries: [grp(lib.name), row('Profile', s.lib === 'music' ? 'Home players' : 'Classical', 'How its files are written. Another profile works its waiting albums out again.', () => this.setState({ tab: 'profiles' })), row('Where the tidied files end up', s.lib === 'music' ? '/music' : '/classical', 'Tidied where they are, after a preview.'), row('Watched folder', s.lib === 'music' ? '/incoming · every 15 minutes' : 'Off', 'New albums that land there are matched, and moved in when applied.'), grp('Adding a library'), row('New library', 'In Library', 'Libraries are added from the Library page, or from the list of libraries.', go('library'))],
+      profiles: [grp('Files'), row('What it does with the files', 'Cleans them in place', 'Each album can be put back from Jobs.'), grp('Players and tags'), row('Players that read it', 'Lyrion, Gexis Player', 'Tags are written the way every ticked player reads them.'), row('ID3 version for MP3', 'ID3v2.4', 'Some players read only ID3v2.3.'), grp('Names'), row('Folder and file names', '%albumartist%/%year% - %album%/%track% %title%', 'Inside each library’s own folder.'), row('Same new folder', TOGETHER.find(([id]) => id === tog)[1], (tog === 'leave' ? 'The default. ' : '') + 'When two albums match one release, such as a FLAC and an MP3 copy. ' + TOGETHER.find(([id]) => id === tog)[2], () => this.setState({ sheet: 'together', pairDraft: tog })), grp('Matching'), row('Sure enough at', `${thr}% or more`, thr < 96 ? 'Lower than the default 96%: more albums are chosen without asking, and more of them may be wrong.' : thr > 96 ? 'Stricter than the default 96%: more albums wait in Review.' : 'The default. A lower score sends fewer albums to Review, and more wrong ones through.', () => this.setState({ sheet: 'threshold', draft: thr })), row('Matches that are sure enough', 'Wait in the preview', 'Shown before anything is written.'), grp('Look-ups'), row('Sources, in order', 'fanart.tv, TheAudioDB, Wikimedia Commons', 'For pictures, biographies and covers.'), row('Lyrics from LRCLIB', s.profile === 'home' ? 'On' : 'Off', 'Synced where they exist.'), grp('Sound'), row('Written when the analysis is', 'Sure', 'Only values it is confident about.'), grp('Artist pages'), row('Release types', 'Albums, EPs, Live, Compilations', 'Which releases an artist’s page lists.')],
+      matching: [grp('Matching'), row('Gap between MusicBrainz requests', '2 s', 'Never below 1 s, MusicBrainz’s limit.')],
+      sound: [grp('Sound analysis'), row('When it runs', 'Between 01:00 and 07:00', 'Every day; it stops at the end and carries on the next time.'), row('Albums at the same time', '1', 'One processor core, and up to 2.4 GB of memory.'), row('Priority', 'Lowest', 'Playing and transcoding aren’t slowed.'), row('Mood and style models', 'Downloaded · 25.2 MB', 'CC BY-NC-ND 4.0, from essentia.upf.edu.')],
+      keys: [grp('Services and keys'), row('AcoustID', s.nokey ? 'None' : '•••• •••• a7f2', s.nokey ? 'Files with wrong or missing tags can’t be identified by their sound until a key is added.' : 'Connected.'), row('MusicBrainz server', 'The public MusicBrainz', 'At most one request every 2 seconds.'), row('fanart.tv', '•••• •••• 91c0', 'Artist pictures, backgrounds and covers.'), row('TheAudioDB', 'None', 'A paid key gives pictures, biographies and covers.')],
+      undo: [grp('Undo'), row('Keep undo records', 'Until cleared', ''), row('Space used', '182 MB · 41 albums', 'What each file had around its audio.'), row('Clear undo records', '', 'Albums written before can’t be put back after this.')],
+      access: [grp('Access'), row('Change the password', '', ''), row('Ask for the password at home', 'No', 'Devices on your home network open the curator without it.'), row('Log out', '', '', () => this.setState({ session: 'login', loginFault: '', page: 'home' }))],
+      diagnostics: [grp('How the curator is doing'), row('Everything works', 'Checked just now', 'MusicBrainz, AcoustID and the Cover Art Archive answer; the folders can be written.'), row('Download diagnostics', 'A zip', 'No music, names or keys: albums are named by number.'), row('Debugging', 'Off', 'Adds detail to the log for 24 hours.')]
+    };
+    const mod = (label, on, fn) => chip(label, on, fn);
+    const startOver = () => { clearInterval(this.jobTimer); this.setState({ ...this.fresh(this.props), session: 'first', startStep: 1, mods: s.mods }); };
+    return {
+      logo: LOGO, ic: IC,
+      modsOpen: s.mods, modsCls: s.mods ? 'is-on' : '', modsAria: s.mods ? 'true' : 'false', toggleMods: () => this.setState({ mods: !s.mods }), restart: startOver,
+      whereNow: s.session === 'first' ? 'First start · step ' + s.startStep + ' of 3' : s.session === 'login' ? 'Log in' : `${lib.name} · ${(PAGES.find(([id]) => id === s.page) || PAGES[0])[1]}${s.page === 'library' && s.libView === 'folders' ? ' · Folders' : ''}${s.job ? ' · a job runs' : ''}`,
+      modGroups: [
+        { label: 'Where to start', chips: [mod('First start', s.session === 'first', () => this.setState({ session: 'first', startStep: 1, pwFault: '' })), mod('Log in', s.session === 'login', () => this.setState({ session: 'login', loginFault: '' })), mod('In the app', s.session === 'in', () => this.setState({ session: 'in' }))] },
+        { label: 'Password faults', chips: [mod('Too short', s.pwFault === 'short', () => this.setState({ session: 'first', startStep: 1, pwFault: 'short' })), mod('Not the same', s.pwFault === 'differ', () => this.setState({ session: 'first', startStep: 1, pwFault: 'differ' })), mod('Known from a breach', s.pwFault === 'common', () => this.setState({ session: 'first', startStep: 1, pwFault: 'common' })), mod('Wrong password', s.loginFault === 'wrong', () => this.setState({ session: 'login', loginFault: 'wrong' })), mod('Too many tries', s.loginFault === 'wait', () => this.setState({ session: 'login', loginFault: 'wait' }))] },
+        { label: 'The library', chips: [mod('Just added, not read', unread, () => this.setState({ session: 'in', albums: this.seed('just added'), lib: 'music' })), mod('Things to do', !unread && counts.review + counts.preview + counts.new > 0, () => this.setState({ session: 'in', albums: this.seed('things to do'), lib: 'music' })), mod('All tidy', !unread && counts.review + counts.preview + counts.new === 0, () => this.setState({ session: 'in', albums: this.seed('all tidy'), lib: 'music' })), mod('Two libraries', s.two, () => this.setState({ two: !s.two, lib: 'music' }))] },
+        { label: 'Running now', chips: [mod('Nothing', !s.job, () => { clearInterval(this.jobTimer); this.setState({ job: '', busy: false }); }), mod('A check', s.job === 'check', () => this.run('check', finish.check)), mod('Identifying', s.job === 'identify' && !s.busy, () => { this.setState({ busy: false }); this.run('identify', finish.identify); }), mod('MusicBrainz busy', s.busy, () => { this.setState({ busy: true }); if (!s.job) this.run('identify', finish.identify); }), mod('Paused', s.paused, () => this.setState({ paused: !s.paused }))] },
+        { label: 'Problems', chips: [mod('Error toast', s.err, () => this.setState({ err: !s.err, session: 'in' })), mod('No AcoustID key', !!s.nokey, () => this.setState({ nokey: !s.nokey }))] },
+        { label: 'Open', chips: [mod('Folders and matches', s.page === 'library' && s.libView === 'folders', () => this.setState({ session: 'in', page: 'library', libView: 'folders', album: '', menu: false, picker: false, sheet: '' })), mod('Library list', s.picker, () => this.setState({ session: 'in', picker: !s.picker })), mod('New library', s.sheet.startsWith('newlib'), () => this.setState({ session: 'in', sheet: 'newlib:1' })), mod('Phone menu', s.menu, () => this.setState({ session: 'in', menu: !s.menu }))] }
+      ],
+      isFirst: s.session === 'first', isLogin: s.session === 'login', isIn: s.session === 'in',
+      startSteps: [['1 · Password', 1], ['2 · Library', 2], ['3 · Ready', 3]].map(([label, n]) => ({ label, cls: s.startStep === n ? 'is-on' : s.startStep > n ? 'is-done' : '' })),
+      start1: s.startStep === 1, start2: s.startStep === 2, start3: s.startStep === 3,
+      pwFault: !!s.pwFault, pwBad: s.pwFault ? 'is-bad' : '',
+      pwFaultSays: { short: 'Use at least 12 characters.', differ: 'The two aren’t the same. Type it again.', common: 'This password is known from data breaches, so it would be guessed easily. Choose another.' }[s.pwFault] || '',
+      startNext: () => (s.startStep === 1 && s.pwFault ? this.setState({ pwFault: '' }) : this.setState({ startStep: Math.min(3, s.startStep + 1) })),
+      startBack: () => this.setState({ startStep: Math.max(1, s.startStep - 1) }),
+      mounts: [['/music', 'Mounted with write access · 12 folders inside'], ['/downloads', 'Mounted read-only: it could only build a clean copy']].map(([path, note]) => ({ path, note, cls: s.mount === path ? 'is-on' : '', pick: () => this.setState({ mount: path }) })),
+      modes: [['inplace', 'Clean in place', 'Changes the files themselves, after a preview. The undo record keeps what they had.'], ['copy', 'Build a clean copy', 'Leaves the originals untouched and writes a tidied copy into another folder.']].map(([id, title, note]) => ({ title, note, cls: s.mode === id ? 'is-on' : '', pick: () => this.setState({ mode: id }) })),
+      players: [['gexis', 'Gexis Player'], ['lyrion', 'Lyrion'], ['jellyfin', 'Jellyfin'], ['plex', 'Plex']].map(([id, name]) => ({ name, cls: s.players.includes(id) ? 'is-on' : '', flip: () => this.setState({ players: s.players.includes(id) ? s.players.filter((p) => p !== id) : [...s.players, id] }) })),
+      playersSaid: s.players.map((p) => ({ gexis: 'Gexis Player', lyrion: 'Lyrion', jellyfin: 'Jellyfin', plex: 'Plex' })[p]).join(' and ') || 'no player yet',
+      startCheck: () => { this.setState({ session: 'in', page: 'home', albums: s.session === 'first' ? this.seed('just added') : s.albums }); this.say('Check started · it only reads'); this.run('check', finish.check, DONE.check); },
+      startLater: () => { this.setState({ session: 'in', page: 'home', albums: this.seed('just added') }); this.say('Music added · nothing read yet'); },
+      loginFault: !!s.loginFault, loginBad: s.loginFault ? 'is-bad' : '',
+      loginFaultSays: s.loginFault === 'wait' ? 'Too many tries. Wait a minute, then try again.' : 'That isn’t the password.',
+      logIn: () => (s.loginFault ? this.setState({ loginFault: '' }) : (this.setState({ session: 'in', page: 'home' }), this.say('Logged in'))),
+      lib: { name: lib.name, line: lib.line },
+      libs: libs.map((l) => ({ name: l.name, line: l.line, cls: l.id === s.lib ? 'is-on' : '', pick: () => this.setState({ lib: l.id, picker: false, album: '', reviewSel: 0, previewSel: 0 }) })),
+      pickerOpen: s.picker, pickerAria: s.picker ? 'true' : 'false', openPicker: () => this.setState({ picker: true, menu: false }),
+      menuOpen: s.menu, openMenu: () => this.setState({ menu: true }),
+      closeAll: () => this.setState({ menu: false, picker: false, sheet: '' }),
+      goLibSettings: () => this.setState({ page: 'settings', tab: 'libraries', picker: false }),
+      openNewLib: () => this.setState({ sheet: 'newlib:1', picker: false }),
+      nav: PAGES.map(([id, label]) => ({ label, cls: s.page === id ? 'is-on' : '', go: go(id), hasCount: (id === 'review' && counts.review > 0) || (id === 'preview' && counts.preview > 0), count: id === 'review' ? String(counts.review) : String(counts.preview) })),
+      pageName: (PAGES.find(([id]) => id === s.page) || PAGES[0])[1],
+      on: Object.fromEntries(PAGES.map(([id]) => [id, s.page === id])),
+      goJobs: go('jobs'), goReview: go('review'), goPreview: go('preview'), goActions: go('actions'), goLibrary: go('library'),
+      counts, waitOn: counts.review + counts.preview > 0, hasReview: counts.review > 0, hasPreview: counts.preview > 0,
+      job: jobK ? { on: true, title: s.jobTitle || jobK[1], line: s.busy ? 'MusicBrainz is busy · slowed down, carrying on' : s.paused ? 'Paused · ' + jobK[2] : jobK[2], pct: s.jobPct + '%', barCls: s.busy ? 'is-warn' : s.paused ? 'is-idle' : '', icon: IC[jobK[0]], pauseSays: s.paused ? 'Resume' : 'Pause' } : { on: false, title: '', line: '', pct: '0%', barCls: '', icon: IC.check, pauseSays: '' },
+      pauseJob: () => this.setState({ paused: !s.paused }),
+      home: {
+        sub: fresh ? 'Just added · not checked yet' : `${counts.albums} albums by ${counts.artists} artists · checked today`,
+        fresh, known: !fresh, allTidy: counts.review + counts.preview + counts.new === 0,
+        tiles: [[String(counts.albums), 'albums'], [String(counts.albums * 9), 'tracks'], ['38 h', 'of music'], ['64%', 'lossless']].map(([n, label]) => ({ n, label })),
+        todos: [
+          ...(s.nokey ? [{ n: '!', title: 'Add your AcoustID key', meta: 'Files with wrong or missing tags can’t be identified by their sound until then.', go: () => this.setState({ page: 'settings', tab: 'keys' }) }] : []),
+          ...(counts.preview ? [{ n: String(counts.preview), title: 'albums ready to apply', meta: 'Tags, covers and names. Nothing is written until you apply.', go: go('preview') }] : []),
+          ...(counts.review ? [{ n: String(counts.review), title: 'albums wait for review', meta: 'No release was close enough to choose without asking.', go: go('review') }] : []),
+          ...(counts.new ? [{ n: String(counts.new), title: 'albums not identified yet', meta: 'Tidy new music takes them.', go: () => this.setState({ page: 'actions', sheet: 'recipe:new' }) }] : [])
+        ],
+        health: [['Identified', counts.albums - counts.new, '#7ed6bc'], ['With a front cover', counts.albums - 2, '#f2a48f'], ['Named by the pattern', counts.done, '#c8a2d8'], ['Analysed', 1, '#8fd9a8']].map(([label, n, color]) => ({ label, n: `${n} of ${counts.albums}`, pct: Math.round((100 * n) / Math.max(1, counts.albums)) + '%', color }))
+      },
+      recipes: RECIPES.map(([id, title, what, ids]) => ({ title, what, icons: ids.map((i) => IC[i]), count: id === 'new' ? `${counts.new} albums` : id === 'rename' ? '12 albums' : id === 'pretty' ? '2 albums · 3 artists' : id === 'extras' ? `${counts.albums - 1} albums` : `${counts.albums} albums`, open: () => this.setState({ sheet: 'recipe:' + id, steps: Object.fromEntries(ids.map((i) => [i, true])) }) })),
+      tools: TOOLS.map(([id, title]) => ({ ...IC[id], title, count: { check: 'Checked today', identify: `${counts.new} to identify`, rename: '12 named differently', covers: '2 without a cover', clean: 'All clean', sound: `${counts.albums - 1} not analysed`, lyrics: '64 tracks without', artists: '3 without a picture' }[id], open: () => this.setState({ sheet: 'tool:' + id }) })),
+      libTabs: [['albums', 'Albums'], ['artists', 'Artists'], ['genres', 'Genres'], ['years', 'Years'], ['folders', 'Folders']].map(([id, label]) => ({ label, cls: s.libView === id ? 'is-on' : '', sel: s.libView === id ? 'true' : 'false', go: id === 'albums' || id === 'folders' ? () => this.setState({ libView: id, album: '' }) : () => this.say(label + ' · not drawn in this prototype') })),
+      showAlbums: s.libView !== 'folders', showFolders: s.libView === 'folders',
+      fm, fmDiscs, folderIcon: FOLDER, arrowIcon: bsvg(BP.arrow, QUIET),
+      albumFolder: () => this.setState({ libView: 'folders', bSel: s.album, bOpen: true, bFilter: '', album: '' }),
+      albums, albumOpen: !!openAlbum,
+      album: openAlbum ? { ...openAlbum, tracks: TRACKS.map(([n, title, len]) => ({ n, title, len })) } : { title: '', artist: '', year: '', cover: '', stateSays: '', stateCls: '', tracks: [] },
+      closeAlbum: () => this.setState({ album: '' }),
+      albumActions: () => this.setState({ page: 'actions', album: '' }),
+      reviewEmpty: !queue.length, reviewAny: queue.length > 0,
+      queue: queue.map((q, i) => ({ ...q, why: whyOf(q), cls: q === sel ? 'is-sel' : '', open: () => this.setState({ reviewSel: i }) })),
+      rv: sel ? { title: sel.title, artist: sel.artist, files: rvFiles(sel), note: noteOf(sel) } : { title: '', artist: '', files: '', note: '' },
+      rvHasCands: !!(sel && candsOf(sel, 0) && clashOf(sel) !== ''),
+      rvPairOn: !!(sel && clashOf(sel) === ''),
+      rvPair: TOGETHER.filter(([id]) => id !== 'wait').map(([id, label], i) => ({ label, cls: i === 0 ? 'cq-btn--primary' : 'cq-btn--quiet', go: () => { this.setState({ pairs: { ...s.pairs, paper: id } }); this.say(`Paper Lanterns, twice · ${label} · the two wait in the preview`); } })),
+      cands: sel && candsOf(sel, 0) ? candBlock(sel, 0, { t: sel.title, ar: sel.artist }).list : [],
+      useRelease: () => { if (!sel || !candsOf(sel, 0)) return; useRel(sel, 0, viewOf(sel, 0)); this.say(sel.title + ' · release chosen, waiting in the preview'); },
+      skipAlbum: () => { if (!sel) return; this.setState({ used: without(s.used, key(sel, 0)), view: without(s.view, key(sel, 0)) }); this.setList((xs) => xs.map((a) => (a.id === sel.id ? { ...a, st: 'new', base: '' } : a))); this.say(sel.title + ' skipped · it stays as it is'); },
+      previewEmpty: !ready.length, previewAny: ready.length > 0,
+      previewHint: `100% is a perfect match. At ${T}% or more, an album is sure enough to be chosen without asking.`,
+      kinds: [['all', 'Everything', ready.length], ['tags', 'Tags', ready.length], ['names', 'Names', Math.max(1, ready.length - 1)], ['covers', 'Covers', 1]].map(([id, label, n]) => ({ label, n: String(n), cls: s.kind === id ? 'is-on' : '', go: () => this.setState({ kind: id }) })),
+      applySays: s.kind === 'all' ? `everything · ${counts.preview} albums` : s.kind === 'names' ? 'names only' : s.kind === 'covers' ? 'covers only' : 'tags only',
+      ready: ready.map((r, i) => ({ ...r, kinds: i % 2 ? 'Tags · Names' : 'Tags · Names · Cover', open: () => this.setState({ previewSel: i }) })),
+      pv: psel ? { title: psel.title + ' · ' + psel.artist, how: howOf(psel), changes: [['Album', psel.title.toLowerCase(), psel.title], ['Year', '—', String(psel.year)], ['Folder', psel.artist + '/' + psel.title, psel.artist + '/' + psel.year + ' - ' + psel.title], ['Track 1', '1-first light.flac', '01 First Light.flac'], ['Cover', 'none', 'Front, 1200 × 1200, from the Cover Art Archive']].map(([what, from, to]) => ({ what, from, to })) } : { title: '', how: '', changes: [] },
+      askApply: () => this.setState({ sheet: 'apply' }),
+      applyOne: () => { if (!psel) return; this.setList((xs) => xs.map((a) => (a.id === psel.id ? applied(a) : a))); this.say(psel.title + ' written · it can be put back from Jobs'); },
+      jobs: [...s.history, { kind: 'apply', title: 'Applied 4 albums', line: 'Written · Music checked again', undo: true }, { kind: 'check', title: 'Checked Music', line: '12 albums read', undo: false }, { kind: 'identify', title: 'Identified 6 albums', line: '3 sure · 3 for review', undo: false }].map((h, i) => ({ ...IC[h.kind === 'apply' ? 'apply' : h.kind], title: h.title, line: h.line, undo: h.undo, noUndo: !h.undo, when: ['now', 'today', 'today', 'yesterday', 'yesterday'][Math.min(i, 4)], putBack: () => this.setState({ sheet: 'undo' }) })),
+      tabs: TABS.map(([id, label]) => ({ label, cls: s.tab === id ? 'is-on' : '', go: () => this.setState({ tab: id }) })),
+      tab: Object.fromEntries(TABS.map(([id]) => [id, s.tab === id])),
+      profileChips: [['home', 'Home players', 'Music'], ['classical', 'Classical', 'Classical']].map(([id, name, used]) => ({ name, used, cls: s.profile === id ? 'is-on' : '', go: () => this.setState({ profile: id }) })),
+      setRows: SET[s.tab] || [],
+      plugins: PLUGINS.map(([mark, name, note, on], i) => { const isOn = s['plug' + i] === undefined ? on : s['plug' + i]; return { mark, name, note, on: isOn ? 'true' : 'false', cls: isOn ? 'is-on' : '', flip: () => this.setState({ ['plug' + i]: !isOn }) }; }),
+      sheetOn: !!sheetFull, sheet: sheetFull || noSheet,
+      errOn: s.err, closeErr: () => this.setState({ err: false }),
+      toastOn: !!s.toast, toast: s.toast
+    };
+  }
+}
+</script>
+</body>
+</html>

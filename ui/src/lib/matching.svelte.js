@@ -274,8 +274,10 @@ export function tagRows(changes) {
 
 // Matching's settings (decision 0041): the distance below which a match is chosen without
 // asking, and whether sure matches wait in the preview or are applied when a match ends.
+// Shown as a score, 100 × (1 − distance) (decision 0074): 0.04 is 96%, the highest, 0.25, is 75%.
 export const DEFAULT_THRESHOLD = 0.04;
-export const HIGHEST = 0.25;
+export const DEFAULT_PERCENT = 96;
+export const LOWEST_PERCENT = 75;
 export const settings = $state({ loaded: false, threshold: DEFAULT_THRESHOLD, sure: 'preview' });
 
 /** A library profile's matching settings (decision 0070): the shown library's by default. @param {number | null} [profile] */
@@ -286,5 +288,12 @@ export async function loadSettings(profile = current()?.profile?.id ?? null) {
 }
 
 
-/** A distance as the settings show it: two decimals, three when it has them. @param {number} n */
-export const distance = (n) => (Math.round(n * 1000) % 10 ? n.toFixed(3) : n.toFixed(2));
+// 100 × (1 − distance), with the float's noise taken off before rounding.
+/** @param {number} d */
+const hundredths = (d) => Math.round((1 - Number(d)) * 1e6) / 1e4;
+/** A match's score: whole percent, rounded down, so one shown at the threshold's score is always within it (0074). @param {number} d */
+export const score = (d) => Math.max(0, Math.floor(hundredths(d)));
+/** The score a threshold asks for: rounded up, for the same reason. @param {number} t */
+export const needed = (t) => Math.min(100, Math.ceil(hundredths(t)));
+/** The distance a whole score stands for. @param {number} p */
+export const fromScore = (p) => Math.round(100 - p) / 100;

@@ -1,51 +1,43 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- The distance below which a match is chosen without asking, as drawn on the design
-     canvas (K-Threshold.dc.html, version 94; decision 0041): 0 to 0.25, in hundredths,
-     used from the next match. -->
+<!-- The score from which a match is chosen without asking, as drawn in the whole-app
+     prototype (canvas version 191): a percentage, 100 × (1 − distance) (decision 0074),
+     from 75% to 100% in whole points, used from the next match. Stored as the distance
+     decision 0041 set: 96% is its 0.04. -->
 <script>
   import { onMount, untrack } from 'svelte';
   import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
-  import { distance, DEFAULT_THRESHOLD, HIGHEST } from '../../lib/matching.svelte.js';
+  import { needed, fromScore, DEFAULT_PERCENT, LOWEST_PERCENT } from '../../lib/matching.svelte.js';
   import { changeProfile, profileQuery } from '../../lib/profiles.svelte.js';
 
   /** @type {{ profile: import('../../lib/profiles.svelte.js').Profile, close: () => void }} */
   let { profile, close } = $props();
   // A library profile's (decision 0070).
-  let draft = $state(distance(untrack(() => profile.threshold)));
-  let fault = $state(false);
+  let draft = $state(Math.max(LOWEST_PERCENT, needed(untrack(() => profile.threshold))));
   let busy = $state(false);
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
   onMount(() => dialog?.focus());
 
-  const value = $derived(Number(String(draft).trim().replace(',', '.')));
-  const ok = $derived(String(draft).trim() !== '' && Number.isFinite(value) && value >= 0 && value <= HIGHEST);
-  const higher = $derived(ok && value > DEFAULT_THRESHOLD);
+  const lower = $derived(draft < DEFAULT_PERCENT);
 
   /** @param {number} by */
   function step(by) {
-    const from = ok ? value : profile.threshold;
-    draft = Math.min(HIGHEST, Math.max(0, Math.round((from + by) * 100) / 100)).toFixed(2);
-    fault = false;
+    draft = Math.min(100, Math.max(LOWEST_PERCENT, draft + by));
   }
 
   async function save() {
     if (busy) return;
-    if (!ok) {
-      fault = true;
-      return;
-    }
     const before = profile.threshold;
     busy = true;
-    const result = await changeProfile('/api/matching' + profileQuery(profile.id), { threshold: value });
+    const result = await changeProfile('/api/matching' + profileQuery(profile.id), { threshold: fromScore(draft) });
     busy = false;
     if (!isOk(result.status)) {
-      failed(result, 'The distance wasn’t saved');
+      failed(result, 'The score wasn’t saved');
       return;
     }
     close();
-    if (result.data.threshold !== before) say(`Sure enough below ${distance(result.data.threshold)} · used from the next match`);
+    if (result.data.threshold !== before) say(`Sure enough at ${needed(result.data.threshold)}% or more · used from the next match`);
   }
 </script>
 
@@ -62,39 +54,41 @@
     }}
   >
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
-      <h2 style="min-width: 0;" id="mt-title" class="cq-h2">Sure enough below distance</h2>
+      <h2 style="min-width: 0;" id="mt-title" class="cq-h2">Sure enough at</h2>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
-    <p class="cq-sub" style="margin: 0;">How close an album must come to a MusicBrainz release to be chosen without asking. 0 is a perfect match: every track, length and tag agrees. Where AcoustID knows a file, it must agree too.</p>
+    <p class="cq-sub" style="margin: 0;">For {profile.name}. How close an album must come to a MusicBrainz release to be chosen without asking. 100% is a perfect match: every track, length and tag agrees. Where AcoustID knows a file, it must agree too.</p>
     <div class="cq-field">
-      <label class="cq-label" for="mt-value">Distance, from 0 to {HIGHEST}</label>
-      <div class="cq-row" style="gap: 8px;">
-        <button type="button" class="cq-btn cq-btn--quiet" aria-label="Lower by 0.01" onclick={() => step(-0.01)}>−</button>
-        <input
-          id="mt-value"
-          class="cq-input {fault ? 'is-bad' : ''}"
-          type="text"
-          inputmode="decimal"
-          autocomplete="off"
-          bind:value={draft}
-          oninput={() => (fault = false)}
-          aria-invalid={fault ? 'true' : 'false'}
-          aria-describedby="mt-risk{fault ? ' mt-err' : ''}"
-          style="width: 7em; text-align: center;"
-        />
-        <button type="button" class="cq-btn cq-btn--quiet" aria-label="Higher by 0.01" onclick={() => step(0.01)}>+</button>
+      <span class="cq-label" id="mt-label">Score, from {LOWEST_PERCENT}% to 100%</span>
+      <div class="cq-row" style="gap: 8px; flex-wrap: nowrap;">
+        <button type="button" class="cq-btn cq-btn--quiet mt-step" aria-label="Lower by 1%" disabled={draft <= LOWEST_PERCENT} onclick={() => step(-1)}>−</button>
+        <output class="mt-value" aria-labelledby="mt-label" aria-live="polite">{draft}%</output>
+        <button type="button" class="cq-btn cq-btn--quiet mt-step" aria-label="Higher by 1%" disabled={draft >= 100} onclick={() => step(1)}>+</button>
       </div>
-      {#if fault}<p id="mt-err" class="cq-fielderr" role="alert">A number from 0 to {HIGHEST}, such as {DEFAULT_THRESHOLD}.</p>{/if}
     </div>
-    <p id="mt-risk" class="cq-hint {higher ? 'cq-warn' : ''}" style="margin: 0;">
-      {higher
-        ? `Above ${DEFAULT_THRESHOLD}, more albums are chosen without asking, and more of them can be the wrong release: another edition of the album, or another album with the same songs. Check the preview before applying it.`
-        : 'A higher value asks about fewer albums, but more of those chosen without asking can be the wrong release. A lower one sends more to review.'}
+    <p class="cq-hint {lower ? 'cq-warn' : ''}" style="margin: 0;">
+      {lower
+        ? `Below ${DEFAULT_PERCENT}%, more albums are chosen without asking, and more of them can be the wrong release: another edition of the album, or another album with the same songs. Check the preview before applying it.`
+        : 'A lower score asks about fewer albums, but more of those chosen without asking can be the wrong release. A higher one sends more to review.'}
     </p>
     <p class="cq-hint" style="margin: 0;">Used from the next match. Albums matched already stay where they wait until they are matched again.</p>
     <div class="cq-row">
       <button type="submit" class="cq-btn cq-btn--primary" disabled={busy}>Save</button>
-      <button type="button" class="cq-btn cq-btn--ghost" onclick={() => ((draft = DEFAULT_THRESHOLD.toFixed(2)), (fault = false))}>Back to {DEFAULT_THRESHOLD}</button>
+      {#if draft !== DEFAULT_PERCENT}
+        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (draft = DEFAULT_PERCENT)}>Back to {DEFAULT_PERCENT}%</button>
+      {/if}
     </div>
   </form>
 </div>
+
+<style>
+  .mt-step {
+    flex: none;
+    min-width: 52px;
+  }
+  .mt-value {
+    min-width: 5em;
+    text-align: center;
+    font: 600 20px var(--font-mono);
+  }
+</style>

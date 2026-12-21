@@ -49,7 +49,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Say when release candidate 17 is tagged, with library profiles (#113): tagged at George's word, 19 December 2026.
 - [ ] Review Claude's calls in [0070](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0070-library-profiles): Settings → Libraries keeping each library's own folders, existing libraries getting a profile each, Add a library moving to Library and the list, copy profiles asking each library where its copies go, a profile removed only while unused.
 - [ ] Review Claude's calls in [0068](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0068-rc14-findings-review-and-page-errors): the page error's message, decades in full when two read alike, a style named once.
-- [ ] Pick a view of the Library's folders and matches, a to e, on the canvas page "Folders and matches · a to e" (Claude recommended b), and decide, one at a time: two albums renamed into one folder, disc folders as one album, a folder holding several albums, and tracks stored in another album's folder.
+- [x] Pick a view of the Library's folders and matches, a to e (b, [0073](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0073-library-folders-and-matches)), and decide, one at a time: two albums renamed into one folder, disc folders as one album, a folder holding several albums, and tracks stored in another album's folder (0074 to 0078, 21 December 2026).
+- [ ] Review Claude's calls in 0073 to 0078 (each page lists them): which copy moves, discs not being copies, Match as one album, whole percentages rounded down.
 
 ## Claude
 

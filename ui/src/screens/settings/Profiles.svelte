@@ -10,7 +10,7 @@
   import { lib, loadLibraries } from '../../lib/library.svelte.js';
   import { profiles, loadProfiles } from '../../lib/profiles.svelte.js';
   import { players, loadPlayers, setPlayers, severalRow, andList } from '../../lib/players.svelte.js';
-  import { distance, DEFAULT_THRESHOLD } from '../../lib/matching.svelte.js';
+  import { needed, DEFAULT_PERCENT } from '../../lib/matching.svelte.js';
   import { typesLine } from '../../lib/artists.svelte.js';
   import { TEMPLATE, example } from '../../lib/names.js';
   import { SURE, TOPICS, SOURCE_NAMES, LEVELS } from './mock.js';
@@ -181,13 +181,13 @@
         <SettingRow type="group" label="Matching" accent="var(--group-display)" />
         <SettingRow
           type="choice"
-          label="Sure enough below distance"
-          value={distance(shown.threshold)}
-          note={shown.threshold > DEFAULT_THRESHOLD
-            ? 'Higher than the default 0.04: more albums are chosen without asking, and more of them may be wrong.'
-            : shown.threshold < DEFAULT_THRESHOLD
-              ? 'Stricter than the default 0.04: more albums wait in Review.'
-              : 'The default. A higher value sends fewer albums to Review, and more wrong ones through.'}
+          label="Sure enough at"
+          value={`${needed(shown.threshold)}% or more`}
+          note={needed(shown.threshold) < DEFAULT_PERCENT
+            ? `Lower than the default ${DEFAULT_PERCENT}%: more albums are chosen without asking, and more of them may be wrong.`
+            : needed(shown.threshold) > DEFAULT_PERCENT
+              ? `Stricter than the default ${DEFAULT_PERCENT}%: more albums wait in Review.`
+              : 'The default. A lower score sends fewer albums to Review, and more wrong ones through.'}
           marks="N"
           onTap={() => (sheet = 'threshold')}
         />

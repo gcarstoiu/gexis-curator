@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Folders and matches, one row per album</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* George picked b on 20 December 2026. His two cases added: a folder holding two albums, and tracks stored in another album's folder. Audio files on no track stay where they are (0072). Made-up library. */
+.cq-app { --st: #93a3ad; }
+.fm-brand { display: inline-flex; align-items: center; gap: 10px; }
+.fm-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+.fm-libbtn { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 36px 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; position: relative; }
+.fm-libbtn::after { content: ''; position: absolute; top: 50%; right: 16px; width: 7px; height: 7px; margin-top: -6px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); }
+.fm-libbtn span { font-size: 13px; color: var(--ink-quiet); }
+.fm-topname { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; }
+.fm-topname small { color: var(--ink-quiet); font-weight: 500; font-size: 14px; }
+.fm-wait { position: sticky; top: 0; z-index: 9; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 32px; border-bottom: 1px solid var(--line-faint); background: rgba(16, 26, 33, 0.94); }
+.fm-waitlabel { font-size: 14px; color: var(--ink-muted); margin-right: 4px; }
+.fm-pill { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 14px 0 6px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.fm-pill b { font: 700 14px var(--font-mono); }
+/* Status icons: a tinted disc in the state's colour, always beside its words. */
+.fm-sico { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: color-mix(in srgb, var(--st) 16%, transparent); }
+.fm-sico img { width: 19px; height: 19px; display: block; }
+.fm-sico.is-sm { width: 30px; height: 30px; }
+.fm-sico.is-sm img { width: 17px; height: 17px; }
+.fm-sico.is-xs { width: 26px; height: 26px; }
+.fm-sico.is-xs img { width: 15px; height: 15px; }
+/* Page head */
+.fm-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: var(--r-pill); background: var(--fill-card); border: 1px solid var(--line-strong); align-self: flex-start; }
+.fm-tab { min-height: 36px; padding: 0 16px; border-radius: var(--r-pill); border: 0; background: transparent; color: var(--ink-muted); font: inherit; font-size: 15px; cursor: pointer; }
+.fm-tab.is-on { background: rgba(126, 214, 188, 0.16); color: var(--ink); font-weight: 700; }
+.fm-legend { display: flex; flex-wrap: wrap; gap: 8px; }
+.fm-lchip { --st: #93a3ad; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px 0 5px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.fm-lchip b { font: 700 13px var(--font-mono); color: var(--ink-muted); }
+.fm-lchip.is-on { border-color: var(--st); box-shadow: inset 0 0 0 1px var(--st); }
+.fm-lchip.is-static { cursor: default; background: transparent; }
+.fm-story { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid color-mix(in srgb, var(--st) 45%, transparent); background: color-mix(in srgb, var(--st) 8%, var(--bg-panel)); min-width: 0; }
+.fm-storyhead { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.fm-storyhead strong { font-size: 16px; }
+.fm-storyhead span { font-size: 14px; color: var(--st); font-weight: 700; }
+.fm-story p { margin: 0; font-size: 15px; color: var(--ink-body); }
+.fm-move { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: var(--r-md); background: rgba(8, 12, 16, 0.35); font: 13px var(--font-mono); overflow-wrap: anywhere; }
+.fm-move .fm-stay { font-family: var(--font-ui); font-size: 14px; }
+.fm-stay { color: var(--ink-muted); }
+.fm-path { color: var(--ink); }
+.fm-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Tracks, with Picard's match level as five bars */
+.fm-tracks { display: flex; flex-direction: column; }
+.fm-dischead { margin-top: 8px; padding: 4px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-quiet); }
+.fm-track { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line-faint); }
+.fm-tn { font: 13px var(--font-mono); color: var(--ink-quiet); text-align: right; }
+.fm-tt { display: flex; flex-direction: column; min-width: 0; }
+.fm-tt span { font-size: 14px; }
+.fm-tt small { font: 12px var(--font-mono); color: var(--ink-quiet); overflow-wrap: anywhere; }
+.fm-track.is-missing .fm-tt span { color: var(--ink-muted); }
+.fm-track.is-missing .fm-tt small { color: #e0a758; font-family: inherit; font-size: 13px; }
+.fm-track.is-away .fm-tt small { color: #c8a2d8; }
+.fm-flag { font: 700 12px var(--font-mono); padding: 2px 8px; border-radius: var(--r-pill); border: 1px solid rgba(224, 167, 88, 0.5); color: #e0a758; white-space: nowrap; }
+.fm-flag.is-clash { border-color: rgba(242, 164, 143, 0.5); color: #f2a48f; }
+.fm-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }
+.fm-meter i { width: 4px; border-radius: 1px; background: var(--track); }
+.fm-meter i:nth-child(1) { height: 6px; }
+.fm-meter i:nth-child(2) { height: 8px; }
+.fm-meter i:nth-child(3) { height: 11px; }
+.fm-meter i:nth-child(4) { height: 13px; }
+.fm-meter i:nth-child(5) { height: 16px; }
+.fm-meter.lv5 i { background: #7ed6bc; }
+.fm-meter.lv4 i:nth-child(-n+4) { background: #b9d98c; }
+.fm-meter.lv3 i:nth-child(-n+3) { background: #e0a758; }
+.fm-meter.lv2 i:nth-child(-n+2) { background: #f2a48f; }
+.fm-meter.lv1 i:nth-child(1) { background: #f08a7a; }
+.fm-flag.is-stay { border-color: var(--line-strong); color: var(--ink-muted); }
+.fm-flag.is-goes { border-color: rgba(200, 162, 216, 0.5); color: #c8a2d8; }
+.fm-track.is-stay .fm-tt span { font: 13px var(--font-mono); }
+.fm-track.is-stay .fm-tt small { font-family: var(--font-ui); font-size: 13px; color: var(--ink-quiet); }
+/* b: one row per album; a row holds one line per release it matched */
+.fm-bhead, .fm-bmain { display: grid; grid-template-columns: minmax(0, 1.05fr) 60px minmax(0, 1fr) 32px minmax(0, 1fr); column-gap: 10px; align-items: center; }
+.fm-bhead { padding: 0 18px 0 32px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-quiet); }
+.fm-blist { display: flex; flex-direction: column; gap: 10px; }
+.fm-brow { border-radius: var(--r-lg); border: 1px solid var(--line-strong); border-left: 4px solid var(--st); background: var(--fill-card); overflow: hidden; }
+.fm-brow.is-open { border-color: color-mix(in srgb, var(--st) 55%, transparent); border-left-color: var(--st); }
+.fm-bmain { width: 100%; row-gap: 12px; padding: 12px 16px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.fm-bdisk { grid-column: 1; grid-row: 1 / span var(--n); align-self: center; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-left: 10px; border-left: 2px solid transparent; }
+.fm-bdisk.is-many { border-left-color: var(--st); }
+.fm-bmatch { grid-column: 2 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; }
+.fm-bmatch + .fm-bmatch { padding-top: 12px; border-top: 1px dashed var(--line-strong); }
+.fm-bfolder { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
+.fm-bfolder img { flex: none; margin-top: 2px; }
+.fm-bfolder strong { display: block; font-size: 15px; overflow-wrap: anywhere; }
+.fm-bfolder small, .fm-brel small { display: block; font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.fm-bto1, .fm-bto2 { display: grid; place-items: center; }
+.fm-ring { position: relative; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; }
+.fm-ring::before { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: var(--bg-panel); }
+.fm-ring span { position: relative; font: 700 12px var(--font-mono); }
+.fm-brel { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.fm-brel strong { display: block; font-size: 15px; }
+.fm-bdest { display: flex; flex-direction: column; gap: 2px; min-width: 0; font: 13px var(--font-mono); overflow-wrap: anywhere; }
+.fm-bdest.fm-stay { font-family: var(--font-ui); font-size: 14px; }
+.fm-bdest.is-clash { color: #f2a48f; }
+.fm-onlyphone { display: none; }
+.fm-bnote { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line-faint); background: color-mix(in srgb, var(--st) 7%, transparent); font-size: 14px; color: var(--ink-body); }
+.fm-stlabel { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--st); white-space: nowrap; }
+.fm-bacts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.fm-btracks { padding: 4px 16px 14px; border-top: 1px solid var(--line-faint); }
+.fm-btracks .fm-tracks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+.fm-btracks .fm-dischead { grid-column: 1 / -1; }
+/* An opened row: the releases the match found for it, best first (George, 20 December 2026). Picking one shows its tracks; Use this release changes the match. */
+.fm-bcands { display: flex; flex-direction: column; gap: 16px; padding: 14px 16px 6px; border-top: 1px solid var(--line-faint); }
+.fm-cblock { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fm-cbhead { display: flex; align-items: baseline; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-quiet); }
+.fm-cbhead b { font: 700 12px var(--font-mono); color: var(--ink-muted); }
+.fm-clist { display: flex; flex-direction: column; gap: 6px; }
+.fm-cand { display: grid; grid-template-columns: 18px 40px minmax(0, 1fr) minmax(0, 1.3fr); gap: 6px 12px; align-items: center; width: 100%; padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--line-faint); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.fm-cand:hover { background: var(--fill-raised); }
+.fm-cand.is-sel { border-color: var(--st); background: color-mix(in srgb, var(--st) 8%, transparent); }
+.fm-cdot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ink-quiet); display: grid; place-items: center; box-sizing: border-box; }
+.fm-cand.is-sel .fm-cdot { border-color: var(--st); }
+.fm-cand.is-sel .fm-cdot::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--st); }
+.fm-ring.is-sm { width: 40px; height: 40px; }
+.fm-ring.is-sm::before { inset: 4px; }
+.fm-ring.is-sm span { font-size: 11px; }
+.fm-ctext { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.fm-ctop { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.fm-ctop strong { font-size: 15px; overflow-wrap: anywhere; }
+.fm-ctext small { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.fm-ctext small.fm-tie { color: var(--accent-warn); }
+.fm-cand .cq-badge { align-self: center; font-size: 11px; padding: 2px 8px; }
+.fm-inuse { font: 700 11px var(--font-mono); letter-spacing: var(--track-pill); text-transform: uppercase; padding: 1px 8px; border-radius: var(--r-pill); border: 1px solid var(--st); color: var(--st); white-space: nowrap; }
+.fm-cand .cq-facts { font-size: 13px; }
+.fm-cuse { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 12px; border-radius: var(--r-md); background: rgba(8, 12, 16, 0.35); font-size: 14px; color: var(--ink-body); }
+.fm-cuse span { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 999px) {
+  .fm-wait { padding: 10px 16px; top: 64px; }
+}
+@media (max-width: 640px) {
+  .fm-wait { position: sticky; top: auto; bottom: 0; order: 9; }
+  .fm-waitlabel, .fm-ready { display: none; }
+  .fm-pill { flex: 1 1 0; justify-content: center; }
+  .fm-legend { gap: 6px; }
+  .fm-lchip { min-height: 32px; font-size: 13px; }
+  .fm-bhead { display: none; }
+  .fm-bmain { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 12px; }
+  .fm-bdisk { align-self: stretch; }
+  .fm-bmatch { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "rel ring" "dest dest"; gap: 10px; }
+  .fm-bto1 { grid-area: ring; }
+  .fm-brel { grid-area: rel; }
+  .fm-bto2 { display: none; }
+  .fm-bdest { grid-area: dest; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
+  .fm-onlyphone { display: block; font: 12px var(--font-ui); color: var(--ink-quiet); }
+  .fm-bnote { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .fm-stlabel { white-space: normal; }
+  .fm-bacts { justify-content: stretch; }
+  .fm-bacts .cq-btn { flex: 1 1 100%; }
+  .fm-bcands { padding: 12px 12px 6px; }
+  .fm-cand { grid-template-columns: 18px 40px minmax(0, 1fr); padding: 10px; }
+  .fm-cand .cq-facts { grid-column: 1 / -1; padding-top: 8px; border-top: 1px dashed var(--line-faint); }
+  .fm-cuse .cq-btn { flex: 1 1 100%; }
+  .fm-btracks { padding: 4px 12px 12px; }
+  .fm-btracks .fm-tracks { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</helmet>
+
+<div class="cq-app" style="min-height: 100vh;">
+  <div class="cq-mockbar" aria-label="Mock-up states">
+    <span class="cq-mockbar__label">Mock-up · b · One row per album</span>
+    <sc-for list="{{ chips }}" as="c" hint-placeholder-count="8">
+      <button type="button" class="cq-mockchip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button>
+    </sc-for>
+  </div>
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand fm-brand" style="padding: 0 12px;"><img class="fm-logo" src="{{ logo }}" alt="" width="28" height="28"><span>curator</span></div>
+      <button type="button" class="fm-libbtn"><strong>Music</strong><span>12 albums · Home players</span></button>
+      <nav class="cq-navlist">
+        <sc-for list="{{ nav }}" as="n" hint-placeholder-count="8">
+          <button type="button" class="cq-navitem {{ n.cls }}">{{ n.label }}<sc-if value="{{ n.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ n.count }}</span></sc-if></button>
+        </sc-for>
+      </nav>
+    </aside>
+
+    <div style="min-width: 0; display: flex; flex-direction: column;">
+      <header class="cq-mtop">
+        <div class="cq-brand fm-brand"><img class="fm-logo" src="{{ logo }}" alt="" width="28" height="28"></div>
+        <button type="button" class="fm-topname">Music <small>· Library</small></button>
+        <button type="button" class="cq-btn cq-btn--quiet">Menu</button>
+      </header>
+      <div class="fm-wait" role="region" aria-label="Waiting for you">
+        <span class="fm-waitlabel">Waiting for you</span>
+        <button type="button" class="fm-pill"><span class="fm-sico is-xs" style="--st: #e0a758;"><img src="{{ reviewIcon }}" alt=""></span><b>{{ toReview }}</b> to review</button>
+        <button type="button" class="fm-pill"><span class="fm-sico is-xs" style="--st: #7ed6bc;"><img src="{{ applyIcon }}" alt=""></span><b>{{ toApply }}</b> <span class="fm-ready">ready </span>to apply</button>
+      </div>
+
+      <main class="cq-page" style="max-width: 1240px;">
+        <div class="fm-tabs" role="tablist" aria-label="Library views">
+          <button type="button" class="fm-tab" role="tab">Albums</button>
+          <button type="button" class="fm-tab" role="tab">Artists</button>
+          <button type="button" class="fm-tab is-on" role="tab" aria-selected="true">Folders</button>
+        </div>
+        <div class="cq-stack" style="gap: 4px;">
+          <h1 class="cq-h1">Folders and matches</h1>
+          <p class="cq-sub" style="margin: 0;">How the curator grouped Music’s 14 folders into albums, which release each one matched, and where its files will go. Open an album to see the other releases it could be, and pick another. Audio files that fit no track stay where they are. Nothing moves until you apply.</p>
+        </div>
+        <div class="fm-legend" aria-label="Show only">
+          <sc-for list="{{ legend }}" as="l" hint-placeholder-count="8">
+            <button type="button" class="fm-lchip {{ l.cls }}" style="--st: {{ l.color }};" onClick="{{ l.pick }}"><span class="fm-sico is-xs"><img src="{{ l.src }}" alt=""></span>{{ l.label }}<b>{{ l.count }}</b></button>
+          </sc-for>
+        </div>
+
+        <div class="fm-bhead" aria-hidden="true"><span>On disk</span><span>Match</span><span>Release on MusicBrainz</span><span></span><span>Where it goes</span></div>
+        <div class="fm-blist">
+          <sc-for list="{{ rows }}" as="r" hint-placeholder-count="6">
+            <div class="fm-brow {{ r.cls }}" style="--st: {{ r.color }};">
+              <button type="button" class="fm-bmain" style="--n: {{ r.n }};" aria-expanded="{{ r.expanded }}" onClick="{{ r.pick }}">
+                <span class="fm-bdisk {{ r.diskCls }}">
+                  <sc-for list="{{ r.folders }}" as="f" hint-placeholder-count="1">
+                    <span class="fm-bfolder"><img src="{{ folderIcon }}" alt="" width="18" height="18"><span><strong>{{ f.name }}</strong><small>{{ f.parent }} · {{ f.files }}</small></span></span>
+                  </sc-for>
+                </span>
+                <sc-for list="{{ r.matches }}" as="m" hint-placeholder-count="1">
+                  <span class="fm-bmatch">
+                    <span class="fm-bto1"><span class="fm-ring" style="background: conic-gradient(var(--st) 0 {{ m.pct }}, var(--track) {{ m.pct }} 100%);"><span>{{ m.score }}</span></span></span>
+                    <span class="fm-brel"><span class="fm-sico is-sm"><img src="{{ m.src }}" alt=""></span><span><strong>{{ m.title }}</strong><small>{{ m.line }}</small></span></span>
+                    <span class="fm-bto2"><img src="{{ arrowIcon }}" alt="" width="20" height="20"></span>
+                    <span class="fm-bdest {{ m.destCls }}"><small class="fm-onlyphone">Where it goes</small>{{ m.to }}</span>
+                  </span>
+                </sc-for>
+              </button>
+              <sc-if value="{{ r.needs }}" hint-placeholder-val="{{ false }}">
+                <div class="fm-bnote">
+                  <span class="fm-stlabel">{{ r.label }}</span>
+                  <span>{{ r.note }}</span>
+                  <span class="fm-bacts"><sc-for list="{{ r.acts }}" as="ac" hint-placeholder-count="2"><button type="button" class="cq-btn {{ ac.cls }}" onClick="{{ ac.go }}">{{ ac.label }}</button></sc-for></span>
+                </div>
+              </sc-if>
+              <sc-if value="{{ r.open }}" hint-placeholder-val="{{ false }}">
+                <sc-if value="{{ r.hasCands }}" hint-placeholder-val="{{ true }}">
+                  <div class="fm-bcands">
+                    <sc-for list="{{ r.cands }}" as="cb" hint-placeholder-count="1">
+                      <div class="fm-cblock">
+                        <div class="fm-cbhead"><span>{{ cb.label }}</span><b>{{ cb.count }}</b></div>
+                        <div class="fm-clist" role="radiogroup" aria-label="{{ cb.label }}">
+                          <sc-for list="{{ cb.list }}" as="c" hint-placeholder-count="3">
+                            <button type="button" class="fm-cand {{ c.cls }}" role="radio" aria-checked="{{ c.checked }}" onClick="{{ c.pick }}">
+                              <span class="fm-cdot" aria-hidden="true"></span>
+                              <span class="fm-ring is-sm" style="background: conic-gradient(var(--st) 0 {{ c.pct }}, var(--track) {{ c.pct }} 100%);"><span>{{ c.score }}</span></span>
+                              <span class="fm-ctext">
+                                <span class="fm-ctop"><strong>{{ c.title }}</strong><sc-if value="{{ c.best }}" hint-placeholder-val="{{ false }}"><span class="cq-badge">Best fit</span></sc-if><sc-if value="{{ c.inUse }}" hint-placeholder-val="{{ false }}"><span class="fm-inuse">{{ c.inUseSays }}</span></sc-if></span>
+                                <small>{{ c.meta }}</small>
+                                <sc-if value="{{ c.tie }}" hint-placeholder-val="{{ false }}"><small class="fm-tie">As close as the best</small></sc-if>
+                              </span>
+                              <span class="cq-facts">
+                                <span class="cq-quiet">Fingerprints</span><span>{{ c.fp }}</span>
+                                <span class="cq-quiet">Track order</span><span class="{{ c.orderCls }}">{{ c.order }}</span>
+                                <span class="cq-quiet">Differs in</span><span>{{ c.diffs }}</span>
+                              </span>
+                            </button>
+                          </sc-for>
+                        </div>
+                        <sc-if value="{{ cb.canUse }}" hint-placeholder-val="{{ false }}">
+                          <div class="fm-cuse"><span>{{ cb.useSays }}</span><button type="button" class="cq-btn cq-btn--primary" onClick="{{ cb.use }}">Use this release</button></div>
+                        </sc-if>
+                      </div>
+                    </sc-for>
+                  </div>
+                </sc-if>
+                <div class="fm-btracks">
+                  <div class="fm-tracks">
+                    <sc-for list="{{ discs }}" as="d" hint-placeholder-count="1">
+                      <sc-if value="{{ d.show }}" hint-placeholder-val="{{ false }}"><span class="fm-dischead">{{ d.label }}</span></sc-if>
+                      <sc-for list="{{ d.rows }}" as="t" hint-placeholder-count="4">
+                        <div class="fm-track {{ t.cls }}">
+                          <span class="fm-tn">{{ t.n }}</span>
+                          <span class="fm-tt"><span>{{ t.title }}</span><small>{{ t.file }}</small></span>
+                          <sc-if value="{{ t.hasMeter }}" hint-placeholder-val="{{ true }}"><span class="fm-meter {{ t.lv }}" role="img" aria-label="{{ t.levelSays }}" title="{{ t.levelSays }}"><i></i><i></i><i></i><i></i><i></i></span></sc-if>
+                          <sc-if value="{{ t.missing }}" hint-placeholder-val="{{ false }}"><span class="fm-flag">No file</span></sc-if>
+                          <sc-if value="{{ t.stays }}" hint-placeholder-val="{{ false }}"><span class="fm-flag is-stay">Stays</span></sc-if>
+                          <sc-if value="{{ t.goes }}" hint-placeholder-val="{{ false }}"><span class="fm-flag is-goes">Moves</span></sc-if>
+                        </div>
+                      </sc-for>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-if>
+            </div>
+          </sc-for>
+        </div>
+      </main>
+    </div>
+  </div>
+</div>
+</x-dc>
+
+<script type="text/x-dc" data-dc-script data-props='{"option":{"editor":"enum","options":["haul","quiet","north","field","low","pap","gar","echo","reh","salt","city"],"default":"haul"},"$preview":{"width":1280,"height":1500}}'>
+const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe3c9"/><stop offset="1" stop-color="#3fae8f"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#t)"/><circle cx="56" cy="62" r="34" fill="#fff"/><circle cx="56" cy="62" r="11" fill="#123038"/><circle cx="56" cy="62" r="3.5" fill="#fff"/><path d="M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z" fill="#123038"/><circle cx="78" cy="88" r="3.5" fill="#8fe3c9"/></svg>';
+const LOGO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_SVG);
+// How an album came out: colour and words, always shown together.
+const ST = {
+  sure: ['#7ed6bc', 'Sure'],
+  picked: ['#7ed6bc', 'Picked by you'],
+  joined: ['#9fb4e8', 'Discs joined'],
+  clash: ['#f2a48f', 'Same new folder'],
+  split: ['#c8a2d8', 'In two folders'],
+  mixed: ['#e79ac6', 'Two albums in one folder'],
+  unsure: ['#e0a758', 'To review'],
+  none: ['#b0bcc4', 'No match']
+};
+// Line drawings on a 24 grid.
+const P = {
+  sure: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
+  picked: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
+  joined: '<path d="M4 6.5h4.5l4 5.5h7.5"/><path d="M4 17.5h4.5l4-5.5"/><path d="M17 9l3 3-3 3"/>',
+  clash: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 10.3v3.2"/><path d="M12 16.2v.1"/>',
+  split: '<path d="M3 8a2 2 0 0 1 2-2h3l1.5 1.5H10V18H5a2 2 0 0 1-2-2z"/><path d="M14 7.5h1.5L17 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5z"/>',
+  mixed: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><circle cx="9.3" cy="13.4" r="2.3"/><circle cx="15.2" cy="13.4" r="2.3"/>',
+  unsure: '<path d="M4.5 18.5V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2h-9z"/><path d="M10 8.8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2"/><path d="M12 13.6v.1"/>',
+  none: '<circle cx="12" cy="12" r="8.5"/><path d="M6.2 6.2l11.6 11.6"/>',
+  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  disc: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/>',
+  arrow: '<path d="M4 12h15"/><path d="M14 7l5 5-5 5"/>',
+  review: '<path d="M4.5 18.5V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2h-9z"/><path d="M10 8.8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2"/><path d="M12 13.6v.1"/>',
+  apply: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>'
+};
+const QUIET = '#93a3ad';
+const svg = (paths, color) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`);
+const stIcon = (st) => svg(P[st], ST[st][0]);
+const FOLDER = svg(P.folder, QUIET);
+
+// The made-up library: each folder's parent, name and number of audio files.
+const FOLDERS = {
+  haul: ['Downloads', 'New music', 14],
+  quiet: ['Paper Boats', 'Quiet Hours', 11],
+  north: ['Harbour Lights', 'North Pier', 9],
+  low1: ['Harbour Lights', 'Low Tide/CD1', 9],
+  low2: ['Harbour Lights', 'Low Tide/CD2', 8],
+  pap: ['Example Duo', 'Paper Lanterns', 12],
+  papmp3: ['Example Duo', 'Paper Lanterns (MP3)', 12],
+  gar: ['Made-up Band', 'Garage Tapes', 7],
+  garx: ['Downloads', 'Garage Tapes extras', 3],
+  salt: ['Harbour Lights', 'Salt and Sea', 10],
+  city: ['Night Shift', 'City Lights', 11],
+  field: ['Mock Orchestra', 'Field Notes', 14],
+  echo: ['The Hollows', 'Echo Valley', 10],
+  reh: ['Unsorted', 'Rehearsal 3', 5]
+};
+// The albums the curator makes of them, the release each matched (m: more than one), and where it would go.
+const ALBUMS = [
+  { id: 'haul', f: ['haul'], st: 'mixed', off: 15,
+    m: [
+      { t: 'Wire and Wood', ar: 'Tin Roof', y: 2017, sc: 96, tr: '9 of 9 tracks', to: 'Tin Roof/2017 - Wire and Wood' },
+      { t: 'Open Road', ar: 'Kite Season', y: 2020, sc: 96, tr: 'EP · 4 of 4 tracks', to: 'Kite Season/2020 - Open Road' }
+    ],
+    note: 'This folder holds two albums: 9 files are Wire and Wood, 4 are Open Road, so each goes to its own folder. voice memo.m4a fits neither and stays here.',
+    acts: ['Match as one album'] },
+  { id: 'quiet', f: ['quiet'], t: 'Quiet Hours', ar: 'Paper Boats', y: 2021, n: 9, sc: 99, st: 'sure', off: 16, tr: '9 of 9 tracks', to: 'Paper Boats/2021 - Quiet Hours', fx: { quiet: '11 files · 2 of North Pier' },
+    strays: true, noteLabel: '2 files of North Pier',
+    note: 'Its folder also holds tracks 4 and 9 of North Pier. They go to North Pier’s folder when North Pier is applied.',
+    acts: ['Leave them here'] },
+  { id: 'north', f: ['north', 'quiet'], t: 'North Pier', ar: 'Harbour Lights', y: 2014, n: 11, sc: 97, st: 'split', off: 5, tr: '11 of 11 tracks · 2 in another album’s folder', to: 'Harbour Lights/2014 - North Pier', fx: { quiet: '2 of its 11 files' },
+    note: 'Tracks 4 and 9 are in Paper Boats/Quiet Hours, among another album’s files. They come here too, so the whole album ends up in one folder.',
+    acts: ['Leave them there'] },
+  { id: 'low', f: ['low1', 'low2'], t: 'Low Tide', ar: 'Harbour Lights', y: 2014, n: 17, discs: 2, sc: 97, st: 'joined', off: 10, tr: '17 of 17 tracks · from 2 folders', to: 'Harbour Lights/2014 - Low Tide', note: 'CD1 and CD2 hold the two discs of one release, so they are matched as one album and end up in one folder.', acts: ['Match each folder on its own'] },
+  { id: 'pap', f: ['pap'], t: 'Paper Lanterns', ar: 'Example Duo', y: 2012, n: 12, sc: 96, st: 'clash', off: 3, tr: '12 of 12 tracks', to: 'Example Duo/2012 - Paper Lanterns', note: 'Paper Lanterns (MP3) matched the same release too. Only this copy moves, as it is lossless; the MP3 copy stays where it is. That’s how Same new folder is set, in Settings → Profiles.', acts: ['Change in Settings'] },
+  { id: 'papmp3', f: ['papmp3'], t: 'Paper Lanterns', ar: 'Example Duo', y: 2012, n: 12, sc: 96, st: 'clash', off: 3, tr: '12 of 12 tracks', to: 'Example Duo/2012 - Paper Lanterns', stays: true, note: 'Paper Lanterns, a lossless copy, matched the same release. That copy moves; this one stays where it is, with its names and tags. That’s how Same new folder is set, in Settings → Profiles.', acts: ['Change in Settings'] },
+  { id: 'gar', f: ['gar', 'garx'], t: 'Garage Tapes', ar: 'Made-up Band', y: 2019, n: 10, sc: 96, st: 'split', off: 20, tr: '10 of 10 tracks · from 2 folders', to: 'Made-up Band/2019 - Garage Tapes', note: 'Its 10 tracks are in two folders: 1 to 7 in Made-up Band, 8 to 10 in Downloads. Put together, the whole album ends up in one folder.', acts: ['Put together', 'Leave in two folders'] },
+  { id: 'salt', f: ['salt'], t: 'Salt and Sea', ar: 'Harbour Lights', y: 2010, n: 10, sc: 98, st: 'sure', off: 0, tr: '10 of 10 tracks', to: 'Harbour Lights/2010 - Salt and Sea', note: '', acts: [] },
+  { id: 'city', f: ['city'], t: 'City Lights', ar: 'Night Shift', y: 2018, n: 11, sc: 81, st: 'unsure', off: 12, tr: '11 of 11 tracks · or the Deluxe edition', note: 'Two editions fit as well as each other: City Lights and City Lights (Deluxe). It waits for you in Review.', acts: ['Open in Review'] },
+  { id: 'field', f: ['field'], t: 'Field Notes', ar: 'Mock Orchestra', y: 2015, n: 12, sc: 90, st: 'unsure', off: 16, tr: '12 of 12 tracks · 2 files on no track', note: 'interview.mp3 and hidden track.flac fit no track of the release; they stay where they are when the album moves. It waits for you in Review.', acts: ['Open in Review'] },
+  { id: 'echo', f: ['echo'], t: 'Echo Valley', ar: 'The Hollows', y: 2016, n: 11, sc: 92, st: 'unsure', off: 14, tr: '10 of 11 tracks', note: 'Track 7, Riverbed, has no file; the other 10 match. It waits for you in Review.', acts: ['Open in Review'] },
+  { id: 'reh', f: ['reh'], t: 'Rehearsal 3', ar: 'Unsorted', st: 'none', off: 25, tr: '', note: 'Nothing on MusicBrainz looks like it, by its tags or by its sound.', acts: ['Search by hand', 'Edit'] }
+];
+const AL = Object.fromEntries(ALBUMS.map((a) => [a.id, a]));
+const moves = (a) => a.st !== 'unsure' && a.st !== 'none';
+const destOf = (a) => (a.st === 'none' ? 'Stays where it is' : 'Stays where it is until you review it');
+const matchesOf = (a) => a.m || [{ t: a.t, ar: a.ar, y: a.y, sc: a.sc, tr: a.tr, to: a.to }];
+// The releases the match found for each album (for New music, for each of its two), best first:
+// title, year, region, tracks, score, files whose fingerprint matches, files renumbered, what differs.
+const C = (t, y, c, n, sc, fp, moved, diffs, more) => ({ t, y, c, n, sc, fp, moved, diffs, ...(more || {}) });
+const CANDS = {
+  'haul:0': [C('Wire and Wood', 2017, 'Europe', 9, 96, 9, 0, 'lengths'), C('Wire and Wood', 2017, 'United States', 9, 95, 9, 0, 'country, lengths'), C('Wire and Wood (Deluxe)', 2018, 'Worldwide', 12, 84, 9, 0, 'missing tracks, edition')],
+  'haul:1': [C('Open Road', 2020, 'Worldwide', 4, 96, 4, 0, 'lengths'), C('Open Road', 2021, 'United Kingdom', 5, 86, 4, 0, 'missing tracks, year, country')],
+  'quiet:0': [C('Quiet Hours', 2021, 'Europe', 9, 99, 9, 0, 'unmatched files'), C('Quiet Hours', 2021, 'Japan', 10, 93, 9, 0, 'missing tracks, country, unmatched files'), C('Quiet Hours', 2022, 'Worldwide', 9, 90, 9, 0, 'year, format, unmatched files')],
+  'north:0': [C('North Pier', 2014, 'Europe', 11, 97, 11, 0, 'lengths'), C('North Pier', 2014, 'United States', 11, 96, 11, 0, 'country, lengths'), C('North Pier (Remastered)', 2020, 'Worldwide', 13, 85, 7, 0, 'missing tracks, recordings, year, edition')],
+  'low:0': [C('Low Tide', 2014, 'Europe', 17, 97, 17, 0, 'lengths'), C('Low Tide', 2015, 'Japan', 18, 90, 17, 0, 'missing tracks, year, country')],
+  'pap:0': [C('Paper Lanterns', 2012, 'Europe', 12, 96, 12, 0, 'lengths'), C('Paper Lanterns', 2012, 'Germany', 12, 95, 12, 0, 'country, lengths'), C('Paper Lanterns (Anniversary Edition)', 2022, 'Worldwide', 14, 86, 12, 2, 'missing tracks, year, edition')],
+  'papmp3:0': [C('Paper Lanterns', 2012, 'Europe', 12, 96, 12, 0, 'lengths'), C('Paper Lanterns', 2012, 'Germany', 12, 95, 12, 0, 'country, lengths'), C('Paper Lanterns (Anniversary Edition)', 2022, 'Worldwide', 14, 85, 12, 2, 'missing tracks, year, edition')],
+  'gar:0': [C('Garage Tapes', 2019, 'Worldwide', 10, 96, 10, 0, 'lengths'), C('Garage Tapes (Demos)', 2018, 'Worldwide', 7, 76, 7, 0, 'unmatched files, year, edition')],
+  'salt:0': [C('Salt and Sea', 2010, 'Europe', 10, 98, 10, 0, 'nothing'), C('Salt and Sea', 2010, 'Canada', 10, 97, 10, 0, 'country'), C('Salt and Sea', 2016, 'Worldwide', 12, 88, 10, 0, 'missing tracks, year'), C('Salt and Sea (Live)', 2012, 'Europe', 10, 71, 2, 3, 'recordings, lengths, edition')],
+  'city:0': [C('City Lights', 2018, 'Worldwide', 11, 81, 9, 0, 'track titles, lengths'), C('City Lights (Deluxe)', 2018, 'Worldwide', 15, 81, 9, 2, 'missing tracks, track titles, edition', { tie: true }), C('City Lights', 2018, 'Japan', 12, 74, 9, 0, 'missing tracks, country, track titles')],
+  'field:0': [C('Field Notes', 2015, 'Europe', 12, 90, 12, 0, 'unmatched files'), C('Field Notes', 2015, 'United Kingdom', 12, 89, 12, 0, 'country, unmatched files'), C('Field Notes (Expanded)', 2017, 'Worldwide', 15, 82, 12, 0, 'missing tracks, year, edition, unmatched files')],
+  'echo:0': [C('Echo Valley', 2016, 'Europe', 11, 92, 10, 0, 'missing tracks'), C('Echo Valley', 2016, 'United States', 10, 90, 10, 0, 'country, track titles'), C('Echo Valley (Live)', 2017, 'Worldwide', 11, 70, 3, 4, 'recordings, lengths, edition, missing tracks')]
+};
+// Files of each album (or each of New music's two) that a release's tracks are matched against.
+const FILES = { 'haul:0': 9, 'haul:1': 4, 'quiet:0': 9, 'north:0': 11, 'low:0': 17, 'pap:0': 12, 'papmp3:0': 12, 'gar:0': 10, 'salt:0': 10, 'city:0': 11, 'field:0': 12, 'echo:0': 10 };
+const destFor = (ar, c) => `${ar}/${c.y} - ${c.t}`;
+
+const TITLES = ['First Light', 'Low Water', 'North Wind', 'Lantern', 'Harbour Wall', 'Salt Wind', 'Grey Water', 'Driftwood', 'Gull Song', 'Undertow', 'Fog Bell', 'Seawall', 'Ebb', 'Shoreline', 'Sandbar', 'Night Ferry', 'Last Boat', 'Tidepool', 'Breakwater', 'Lighthouse', 'Lowlands', 'Paper Moon', 'Slow Hands', 'Static', 'Open Road', 'Wire', 'Afterglow', 'Small Hours', 'Daybreak', 'Copper'];
+const LV = { 5: 'Exact match', 4: 'Close match', 3: 'Fair match', 2: 'Poor match', 1: 'Very poor match' };
+const title = (off, k) => TITLES[(off + k) % TITLES.length];
+const fname = (k, t, ext) => `${String(k + 1).padStart(2, '0')} ${t.toLowerCase()}${ext}`;
+const level = (a, k) => (a.id === 'city' ? (k % 2 ? 4 : 3) : (k * 7 + a.off) % 5 === 0 ? 4 : 5);
+const row = (n, t, file, lv, more) => ({ n: String(n), title: t, file, missing: false, stays: false, goes: false, hasMeter: true, lv: 'lv' + lv, levelSays: LV[lv] || '', cls: '', ...(more || {}) });
+const stay = (name, why) => row('', name, why, 0, { hasMeter: false, stays: true, cls: 'is-stay' });
+const goes = (name, why) => row('', name, why, 0, { hasMeter: false, goes: true, cls: 'is-stay' });
+const tracks = (a, off, n, ext) => Array.from({ length: n }, (_, k) => row(k + 1, title(off, k), fname(k, title(off, k), ext), level(a, k)));
+const group = (label, rows) => ({ label, show: true, rows });
+// North Pier's tracks 4 and 9 sit in Quiet Hours' folder.
+const AWAY = [3, 8];
+// A release other than the one matched: its tracks against the same files. Tracks it has
+// beyond the files have no file; files beyond its tracks fit no track and stay (0072).
+function onRelease(rows, c, idx) {
+  if (!idx) return rows;
+  const have = rows.filter((t) => !t.missing);
+  const drop = (lv, k) => (c.sc < 80 ? Math.max(lv - 2, 2) : k % 3 === 1 && lv > 3 ? lv - 1 : lv);
+  const kept = have.slice(0, c.n).map((t, k) => {
+    const lv = drop(Number(t.lv.slice(2)), k);
+    return { ...t, n: String(k + 1), lv: 'lv' + lv, levelSays: LV[lv] };
+  });
+  const extra = Array.from({ length: Math.max(c.n - have.length, 0) }, (_, j) => row(have.length + j + 1, title(c.y, j), 'Only on this release', 0, { missing: true, hasMeter: false, cls: 'is-missing' }));
+  const left = have.slice(c.n).map((t) => stay(t.file, 'Fits no track of this release'));
+  return [...kept, ...extra, ...left];
+}
+const ofIts = (c, files) => `${Math.min(files, c.n)} of its ${c.n} tracks`;
+// An album's tracks on the release in view, each with its file, then the files that stay where they are.
+function discsOf(id, viewOf) {
+  const a = AL[id];
+  if (a.st === 'none') return [];
+  const on = (mi) => CANDS[id + ':' + mi][viewOf(mi)];
+  if (id === 'haul') {
+    const w = on(0), o = on(1);
+    return [
+      group(`${w.t} · ${ofIts(w, 9)}`, onRelease(tracks(a, 15, 9, '.flac'), w, viewOf(0))),
+      group(`${o.t} · ${ofIts(o, 4)}`, onRelease(tracks({ id: 'open', off: 24 }, 24, 4, '.mp3'), o, viewOf(1))),
+      group('On no track · stays in Downloads/New music', [stay('voice memo.m4a', 'Fits neither release')])
+    ];
+  }
+  if (id === 'low') {
+    const c = on(0);
+    const cd2 = Array.from({ length: 8 }, (_, k) => row(k + 1, title(a.off, 9 + k), fname(k, title(a.off, 9 + k), '.flac'), level(a, 9 + k)));
+    return [
+      group('CD 1 · from Low Tide/CD1', Array.from({ length: 9 }, (_, k) => row(k + 1, title(a.off, k), fname(k, title(a.off, k), '.flac'), level(a, k)))),
+      group('CD 2 · from Low Tide/CD2', onRelease(cd2, { ...c, n: c.n - 9 }, viewOf(0)))
+    ];
+  }
+  if (id === 'quiet') {
+    const north = AL.north, c = on(0);
+    return [
+      group(`Quiet Hours · ${ofIts(c, 9)}`, onRelease(tracks(a, a.off, 9, '.flac'), c, viewOf(0))),
+      group('Tracks of North Pier · they go to its folder', AWAY.map((k) => goes(fname(k, title(north.off, k), '.flac'), `Track ${k + 1} of North Pier · to ${north.to}`)))
+    ];
+  }
+  const c = on(0);
+  const ext = id === 'papmp3' ? '.mp3' : '.flac';
+  const rows = Array.from({ length: a.n }, (_, k) => {
+    const t = title(a.off, k);
+    if (id === 'echo' && k === 6) return row(7, 'Riverbed', 'No file in Echo Valley', 0, { missing: true, hasMeter: false, cls: 'is-missing' });
+    if (id === 'gar' && k >= 7) return row(k + 1, t, 'Downloads/Garage Tapes extras/' + fname(k, t, ext), 4, { cls: 'is-away' });
+    if (id === 'north' && AWAY.includes(k)) return row(k + 1, t, 'Paper Boats/Quiet Hours/' + fname(k, t, ext), 5, { cls: 'is-away' });
+    if (id === 'north') return row(k + 1, t, fname(k - AWAY.filter((j) => j < k).length, t, ext), level(a, k));
+    return row(k + 1, t, fname(k, t, ext), level(a, k));
+  });
+  const out = [group(`Your files on this release · ${ofIts(c, FILES[id + ':0'])}`, onRelease(rows, c, viewOf(0)))];
+  if (id === 'field') out.push(group('On no track · they stay in Mock Orchestra/Field Notes', [stay('interview.mp3', 'Fits no track of Field Notes'), stay('hidden track.flac', 'Fits no track of Field Notes')]));
+  return out;
+}
+
+const NAV = [['home', 'Home'], ['actions', 'Actions'], ['library', 'Library'], ['review', 'Review'], ['preview', 'Preview'], ['jobs', 'Jobs'], ['settings', 'Settings'], ['plugins', 'Plugins']];
+// Salt and Sea and City Lights open with their state's filter on, so their row is near the top.
+const PRESET_FILTER = { salt: 'sure', city: 'unsure' };
+const PRESETS = [['salt', 'Salt and Sea · its candidates'], ['city', 'City Lights · two editions as close'], ['haul', 'New music · two albums in one folder'], ['quiet', 'Quiet Hours · 2 tracks of North Pier'], ['field', 'Field Notes · 2 files on no track'], ['low', 'Low Tide · two disc folders'], ['pap', 'Paper Lanterns · twice'], ['gar', 'Garage Tapes · two folders'], ['echo', 'Echo Valley · a track missing'], ['reh', 'Rehearsal 3 · no match']];
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    // used: the release picked with Use this release, per album (and per release of New music); view: the one shown.
+    this.state = { sel: props.option || 'haul', bOpen: true, filter: PRESET_FILTER[props.option] || '', used: {}, view: {} };
+  }
+  renderVals() {
+    const s = this.state;
+    const pick = (id) => () => this.setState({ sel: id, bOpen: s.sel === id ? !s.bOpen : true });
+    const key = (id, mi) => id + ':' + mi;
+    // An album to review uses no release until you pick one; the others use the best fit.
+    const usedOf = (x, mi) => (key(x.id, mi) in s.used ? s.used[key(x.id, mi)] : x.st === 'unsure' ? -1 : 0);
+    const viewOf = (x) => (mi) => (key(x.id, mi) in s.view ? s.view[key(x.id, mi)] : Math.max(usedOf(x, mi), 0));
+    const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([j]) => j !== k));
+    const undo = (x) => () => this.setState({ used: without(s.used, key(x.id, 0)), view: without(s.view, key(x.id, 0)) });
+    // Picked by you: an album to review with a release picked, or a sure one on another release than the best fit.
+    const picked = (x) => !x.strays && ((x.st === 'unsure' && usedOf(x, 0) >= 0) || (x.st === 'sure' && usedOf(x, 0) > 0));
+    const stOf = (x) => (picked(x) ? 'picked' : x.st);
+    const counts = {};
+    ALBUMS.forEach((x) => { counts[stOf(x)] = (counts[stOf(x)] || 0) + 1; });
+    const legend = Object.keys(ST).filter((st) => counts[st]).map((st) => ({
+      label: ST[st][1], color: ST[st][0], src: stIcon(st), count: String(counts[st]),
+      cls: s.filter === st ? 'is-on' : '',
+      pick: () => this.setState({ filter: s.filter === st ? '' : st })
+    }));
+    legend.unshift({ label: 'All', color: '#7ed6bc', src: FOLDER, count: String(ALBUMS.length), cls: s.filter ? '' : 'is-on', pick: () => this.setState({ filter: '' }) });
+    const nothing = () => {};
+    const rows = ALBUMS.filter((x) => !s.filter || stOf(x) === s.filter || x.st === s.filter).map((x) => {
+      const open = s.bOpen && s.sel === x.id;
+      const st = stOf(x);
+      const none = x.st === 'none';
+      const ms = matchesOf(x);
+      const view = viewOf(x);
+      // The release each line shows: the one in use, or for an album to review, its best fit.
+      const shown = ms.map((m, mi) => {
+        const u = usedOf(x, mi);
+        const list = CANDS[key(x.id, mi)];
+        if (!list || u < 0 || (u === 0 && x.st !== 'unsure')) return { ...m, mine: false };
+        const c = list[u];
+        return { t: c.t, ar: m.ar, y: c.y, c: c.c, sc: c.sc, tr: `${c.c} · ${ofIts(c, FILES[key(x.id, mi)])}`, to: destFor(m.ar, c), mine: true };
+      });
+      const moving = moves(x) || picked(x);
+      const first = shown[0];
+      const pickNote = picked(x) && (x.st === 'unsure'
+        ? `You picked ${first.t}, ${first.c} ${first.y}. It no longer waits in Review: when you apply, its tags follow this release and its files go to ${first.to}.${x.id === 'field' ? ' interview.mp3 and hidden track.flac still stay where they are.' : ''}`
+        : `You picked ${first.t}, ${first.c} ${first.y}, over the best fit. When you apply, its tags follow this release and its files go to ${first.to}.`);
+      const acts = picked(x) ? [{ label: 'Undo', cls: 'cq-btn--quiet', go: undo(x) }]
+        : x.acts.map((l, i) => ({ label: l, cls: i === 0 && !['Change in Settings', 'Match each folder on its own', 'Match as one album', 'Leave them here', 'Leave them there'].includes(l) ? 'cq-btn--primary' : 'cq-btn--quiet', go: nothing }));
+      const cands = ms.map((m, mi) => {
+        const list = CANDS[key(x.id, mi)];
+        if (!list) return null;
+        const u = usedOf(x, mi), v = view(mi), files = FILES[key(x.id, mi)];
+        const c = list[v];
+        return {
+          label: x.m ? `Candidates for the ${files} files of ${m.t}` : 'Candidates', count: String(list.length),
+          list: list.map((c, i) => ({
+            title: c.t, meta: `${m.ar} · ${c.y} · ${c.c} · ${c.n} tracks`,
+            score: c.sc + '%', pct: c.sc + '%',
+            fp: `${c.fp} of the ${files} files AcoustID knows match`,
+            order: c.moved ? `${c.moved} files renumbered` : 'same as the files', orderCls: c.moved ? 'cq-warn' : '',
+            diffs: c.diffs, best: i === 0, tie: !!c.tie,
+            inUse: i === u, inUseSays: i === 0 && x.st !== 'unsure' ? 'Matched' : 'Your pick',
+            checked: i === v ? 'true' : 'false', cls: i === v ? 'is-sel' : '',
+            pick: () => this.setState({ view: { ...s.view, [key(x.id, mi)]: i } })
+          })),
+          canUse: v !== u,
+          useSays: u < 0 ? `It waits in Review until a release is picked. With this one, its files go to ${destFor(m.ar, c)}.` : `With this release, its files go to ${destFor(m.ar, c)}.`,
+          use: () => this.setState({ used: { ...s.used, [key(x.id, mi)]: v } })
+        };
+      }).filter(Boolean);
+      return {
+        color: ST[st][0], label: picked(x) ? ST.picked[1] : x.noteLabel || ST[st][1], n: String(ms.length),
+        folders: x.f.map((f) => ({ name: FOLDERS[f][1], parent: FOLDERS[f][0], files: (x.fx && x.fx[f]) || `${FOLDERS[f][2]} files` })),
+        diskCls: x.f.length > 1 ? 'is-many' : '',
+        matches: shown.map((m) => ({
+          score: m.sc ? m.sc + '%' : '—', pct: (m.sc || 0) + '%',
+          src: none ? stIcon('none') : svg(P.disc, ST[st][0]),
+          title: none ? 'No release found' : m.t,
+          line: none ? 'by its tags or by its sound' : `${m.mine ? 'Your pick · ' : ''}${m.ar} · ${m.y}${x.discs ? ' · 2 CDs' : ''} · ${m.tr}`,
+          to: x.stays ? 'Stays where it is' : moving ? m.to : destOf(x), destCls: x.stays || !moving ? 'fm-stay' : ''
+        })),
+        needs: st !== 'sure' || !!x.strays, note: pickNote || x.note, acts,
+        hasCands: cands.length > 0, cands,
+        open, expanded: open ? 'true' : 'false', cls: open ? 'is-open' : '', pick: pick(x.id)
+      };
+    });
+    const sel = ALBUMS.find((x) => x.id === s.sel);
+    const toReview = ALBUMS.filter((x) => stOf(x) === 'unsure').length;
+    return {
+      logo: LOGO, folderIcon: FOLDER, arrowIcon: svg(P.arrow, QUIET),
+      reviewIcon: svg(P.review, '#e0a758'), applyIcon: svg(P.apply, '#7ed6bc'),
+      toReview: String(toReview), toApply: String(7 + 3 - toReview),
+      chips: PRESETS.map(([id, label]) => ({ label, cls: s.sel === id ? 'is-on' : '', go: () => this.setState({ sel: id, bOpen: true, filter: PRESET_FILTER[id] || '' }) })),
+      nav: NAV.map(([id, label]) => ({ label, cls: id === 'library' ? 'is-on' : '', hasCount: id === 'review' || id === 'preview', count: id === 'review' ? String(toReview) : String(7 + 3 - toReview) })),
+      legend, rows, discs: discsOf(s.sel, viewOf(sel))
+    };
+  }
+}
+</script>
+</body>
+</html>
