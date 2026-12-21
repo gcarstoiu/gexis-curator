@@ -13,6 +13,7 @@
   import { match, loadDetail, loadProposals, pickRelease, skipAlbum, differs, lastMatch, region, settings, loadSettings, score, needed } from '../lib/matching.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import AlbumDetail from './review/AlbumDetail.svelte';
+  import { choosePair } from '../lib/folders.svelte.js';
 
   // What AcoustID said of each file (rc.13 findings: every file is fingerprinted; the ones
   // it has no confident answer for were shown as "not checked").
@@ -83,6 +84,7 @@
 
   /** @param {import('../lib/matching.svelte.js').Summary} a */
   function why(a) {
+    if (waits(a)) return { text: `Same new folder as ${leaf(a.pair?.with?.[0] ?? '')}`, warn: false };
     if (a.state === 'failed') return { text: /busy|HTTP (429|503)|couldn’t be reached/.test(a.error ?? '') ? 'A service was busy' : 'A source failed', warn: true };
     if (a.state === 'working') return { text: 'Looking up the release', warn: false };
     if (!a.top) return { text: 'No candidate found', warn: true };
@@ -94,6 +96,8 @@
 
   /** @param {import('../lib/matching.svelte.js').Summary} a */
   function note(a) {
+    if (waits(a))
+      return `${joined((a.pair?.with ?? []).map(leaf), 'and')} matched the same release, so both would be renamed into one folder, ${a.to?.[0] ?? 'its new one'}. Same new folder is set to Wait for you: choose what happens to the two.`;
     if (a.state === 'failed') return `${a.error ?? 'An outside service didn’t answer'}. The album is tried again in the next match.`;
     if (a.state === 'working') return 'The release you chose is being looked up. The album moves to the preview once it is found.';
     if (!a.top) return `${joined(sources, 'and')} found no release for these files. Paste a link to the right release, or skip the album.`;
@@ -238,8 +242,31 @@
     retrying = true;
   }
 
+  // Waiting with a copy bound for the same folder, for the user to choose (decision 0075).
+  /** @param {any} a */
+  const waits = (a) => a?.pair?.how === 'wait';
+  /** @param {string} path */
+  const leaf = (path) => path.split('/').pop() ?? path;
+  /** @param {string} how */
+  async function choose(how) {
+    if (!album) return;
+    const result = await choosePair(album.id, how);
+    if (!isOk(result.status)) {
+      failed(result, 'That wasn’t kept');
+      return;
+    }
+    await loadProposals();
+    say('Chosen for the two · Library → Folders says where each goes');
+  }
+
   const actions = $derived(
-    album?.state === 'failed'
+    waits(album)
+      ? [
+          { label: 'Leave one where it is', cls: 'cq-btn--primary', go: () => choose('leave') },
+          { label: 'Keep them apart', cls: 'cq-btn--quiet', go: () => choose('apart') },
+          { label: 'Put them together', cls: 'cq-btn--quiet', go: () => choose('together') },
+        ]
+      : album?.state === 'failed'
       ? [
           { label: 'Retry now', cls: 'cq-btn--primary', go: retry },
           { label: 'Skip', cls: 'cq-btn--ghost', go: skip },

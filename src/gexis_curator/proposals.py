@@ -43,7 +43,7 @@ from .body import (
     refuse,
     why_held,
 )
-from .checks import describe
+from .checks import LOSSLESS, describe
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
 from .library import Libraries, disc_groups
@@ -63,6 +63,10 @@ THRESHOLD_KEY = "match.threshold"
 # as the match ends (0041).
 SURE = ("preview", "apply")
 SURE_KEY = "match.sure"
+# Two albums that would be renamed into one folder, copies of one release (decision 0075):
+# leave one where it is (the default), keep them apart, wait for the user, or put them together.
+SAME = ("leave", "apart", "wait", "together")
+SAME_KEY = "match.same_folder"
 # Why a match takes an album, in the order a plan names them: "again" for albums the user
 # chose to match again, from the Library page (Phase 12).
 REASONS = ("new", "changed", "failed", "skipped", "again")
@@ -72,6 +76,7 @@ IN_PREVIEW = ("sure", "picked", "edited")
 # The states whose chosen release a change of players reshapes: not yet applied.
 RESHAPED = ("sure", "picked", "edited", "up to date")
 DONE = (
+    "left",
     "sure",
     "picked",
     "up to date",
@@ -564,6 +569,134 @@ class MatchService:
             out[folder] = {"extra": paths, "release": by[folder]["release"], "heard": heard}
         return out
 
+    def pairs(self, library: int) -> None:
+        """Copies of one release that would be renamed into one folder (decision 0075), as
+        the library's profile says, or as the user chose for them: the better copy moves
+        and the other is left where it is (leave), the other gets a folder named after its
+        format (apart), both wait in Review (wait), or both go in (together). The better
+        copy: one written there already, else lossless, else the higher bit rate. What a
+        pair changed is put back first, so a copy no longer paired waits as it did."""
+        store = self.store(library)
+        mode = SAME[0] if store is None else store.get(SAME_KEY, SAME[0])
+        members: list[dict[str, Any]] = []
+        for b in self.proposals.briefs(library):
+            detail = b["detail"]
+            kept = b["state"] in ("sure", "picked", "left", "applied", "up to date")
+            if not kept and not (b["state"] == "review" and detail.get("pair")):
+                continue
+            full = self.proposals.get(b["id"]) or {}
+            chosen = detail.get("pair_chosen") or full.get("chosen")
+            if not chosen or not chosen.get("release"):
+                continue
+            to = destinations(_part(chosen, 0))
+            used: dict[str, Any] = next(
+                (c for c in full.get("candidates") or [] if c["release"] == chosen["release"]), {}
+            )
+            members.append(
+                {
+                    "id": b["id"],
+                    "folder": b["folder"],
+                    "state": detail.get("pair_was") or b["state"],
+                    "chosen": chosen,
+                    "detail": {k: v for k, v in detail.items() if not k.startswith("pair")},
+                    "choice": detail.get("pair_choice"),
+                    "written": b["state"] in ("applied", "up to date"),
+                    "where": (to[0] if to and to[0] is not None else b["folder"]).casefold(),
+                    "tracks": {
+                        (f.get("disc") or 1, f.get("track")) for f in used.get("files") or []
+                    },
+                    "paired": any(k.startswith("pair") for k in detail),
+                }
+            )
+        groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for m in members:
+            groups.setdefault((m["where"], m["chosen"]["release"]), []).append(m)
+        settled: set[int] = set()
+        for group in groups.values():
+            # Copies hold the same tracks; discs of one release don't (decision 0076).
+            copies = [
+                m for m in group if any(m is not o and m["tracks"] & o["tracks"] for o in group)
+            ]
+            if len(copies) < 2 or all(m["written"] for m in copies):
+                continue
+            self._pair(library, copies, mode)
+            settled.update(m["id"] for m in copies)
+        for m in members:
+            if m["paired"] and m["id"] not in settled and not m["written"]:
+                self.proposals.restore(m["id"], m["state"], m["chosen"], m["detail"])
+
+    def _pair(self, library: int, copies: list[dict[str, Any]], mode: str) -> None:
+        choice = next((m["choice"] for m in copies if m["choice"]), None) or mode
+        quality = {m["id"]: self._quality(library, m) for m in copies}
+        ranked = sorted(copies, key=lambda m: (not m["written"], *quality[m["id"]]))
+        best = ranked[0]
+        for m in copies:
+            if m["written"]:
+                continue
+            others = [o["folder"] for o in copies if o is not m]
+            pair = {"with": others, "how": choice, "best": m is best, "mode": mode}
+            detail = {**m["detail"], "pair": pair, "pair_was": m["state"]}
+            if m["choice"]:
+                detail["pair_choice"] = m["choice"]
+            chosen, state = m["chosen"], m["state"]
+            if choice == "wait":
+                state = "review"
+            elif m is not best and choice == "leave":
+                state = "left"
+            elif m is not best and choice in ("apart", "together"):
+                detail["pair_chosen"] = chosen
+                chosen = self._moved_apart(library, m, best, ranked, choice)
+            self.proposals.restore(m["id"], state, chosen, detail)
+
+    def _quality(self, library: int, m: dict[str, Any]) -> tuple[int, int]:
+        """Lossless first, then the higher bit rate: lower sorts first."""
+        album = self.libraries.album(library, m["folder"]) or {}
+        files = [f for f in album.get("files") or [] if not f.get("error")]
+        lossless = bool(files) and all(
+            str(f.get("format") or "").upper() in LOSSLESS for f in files
+        )
+        rates = [int((f.get("extra") or {}).get("bitrate") or 0) for f in files]
+        return (0 if lossless else 1, -(sum(rates) // max(len(rates), 1)))
+
+    def _moved_apart(
+        self,
+        library: int,
+        m: dict[str, Any],
+        best: dict[str, Any],
+        ranked: list[dict[str, Any]],
+        choice: str,
+    ) -> dict[str, Any]:
+        """A copy's changes kept apart (its folder named after its format, else numbered) or
+        put together (its file names numbered where the better copy's would clash)."""
+        album = self.libraries.album(library, m["folder"]) or {}
+        formats = sorted({str(f.get("format") or "").upper() for f in album.get("files") or []})
+        theirs = self.libraries.album(library, best["folder"]) or {}
+        best_formats = {str(f.get("format") or "").upper() for f in theirs.get("files") or []}
+        place = ranked.index(m) + 1
+        mark = (
+            f" ({formats[0]})"
+            if len(formats) == 1 and formats[0] and formats[0] not in best_formats
+            else f" ({place})"
+        )
+        taken = {
+            c["path"]["to"].casefold() for c in best["chosen"].get("changes") or [] if c.get("path")
+        }
+        changes = []
+        for change in m["chosen"].get("changes") or []:
+            path = change.get("path")
+            if not path:
+                changes.append(change)
+                continue
+            folder, _, name = path["to"].rpartition("/")
+            if choice == "apart":
+                to = f"{folder}{mark}/{name}" if folder else f"{name}"
+            else:
+                stem, dot, ext = name.rpartition(".")
+                clash = path["to"].casefold() in taken
+                to = f"{folder}/{stem} ({place}).{ext}" if clash and dot else path["to"]
+            changes.append({**change, "path": {**path, "to": to}})
+        return {**m["chosen"], "changes": changes}
+
     def album_of(self, library: int) -> dict[str, str]:
         """Each disc folder joined into an album, and that album's folder (0076)."""
         return {p: album for album, pieces in self.libraries.discs(library).items() for p in pieces}
@@ -727,6 +860,17 @@ def match_hooks(service: MatchService) -> Hooks:
         return {"state": state}
 
     return Hooks(prepare=prepare, record=record)
+
+
+def same_folder(service: MatchService) -> Callable[[Any, dict[str, Any]], None]:
+    """Told of each finished job: once a match or a pick ends, copies of one release that
+    would be renamed into one folder follow Same new folder (decision 0075)."""
+
+    def finished(_scheduler: Any, job: dict[str, Any]) -> None:
+        if job["kind"] in ("match", "pick") and job["params"].get("library") is not None:
+            service.pairs(int(job["params"]["library"]))
+
+    return finished
 
 
 def gather(service: MatchService) -> Callable[[Any, dict[str, Any]], None]:
@@ -1001,6 +1145,8 @@ def _summary(proposal: dict[str, Any], names: dict[str, Any]) -> dict[str, Any]:
         "files": named.get("files", 0),
         **proposal["brief"],
         "error": proposal["detail"].get("error") or proposal["detail"].get("pick_error"),
+        # Waiting with a copy bound for the same folder (decision 0075).
+        "pair": proposal["detail"].get("pair"),
     }
 
 
@@ -1091,14 +1237,17 @@ async def show_matching(request: web.Request) -> web.Response:
         return refuse("not found", NO_PROFILE, 404)
     threshold = THRESHOLD if store is None else float(store.get(THRESHOLD_KEY, THRESHOLD))
     sure = SURE[0] if store is None else store.get(SURE_KEY, SURE[0])
-    return web.json_response({"threshold": threshold, "sure": sure})
+    same = SAME[0] if store is None else store.get(SAME_KEY, SAME[0])
+    return web.json_response({"threshold": threshold, "sure": sure, "same": same})
 
 
 async def change_matching(request: web.Request) -> web.Response:
     """Change the threshold, what sure matches do, or both; used from the next match."""
     service = request.app[MATCH_KEY]
     body = await read_json(
-        request, {"threshold": object, "sure": str}, optional=("threshold", "sure")
+        request,
+        {"threshold": object, "sure": str, "same": str},
+        optional=("threshold", "sure", "same"),
     )
     if service.settings is None:
         return refuse(
@@ -1117,6 +1266,8 @@ async def change_matching(request: web.Request) -> web.Response:
             )
     if "sure" in body and body["sure"] not in SURE:
         return refuse("sure", UNEXPECTED, 422)
+    if "same" in body and body["same"] not in SAME:
+        return refuse("same", UNEXPECTED, 422)
     store = asked(service.settings, request.query)
     if store is None:
         return refuse("not found", NO_PROFILE, 404)
@@ -1124,6 +1275,12 @@ async def change_matching(request: web.Request) -> web.Response:
         store.put(THRESHOLD_KEY, round(float(body["threshold"]), 3))
     if "sure" in body:
         store.put(SURE_KEY, body["sure"])
+    if "same" in body:
+        store.put(SAME_KEY, body["same"])
+        # Albums waiting now follow it at once (decision 0075).
+        for library in service.libraries.all(counts=False):
+            if service.settings.of_library(library["id"]) is not None:
+                service.pairs(library["id"])
     return await show_matching(request)
 
 
@@ -1206,6 +1363,9 @@ async def folder_matches(request: web.Request) -> web.Response:
                     for part in brief.get("parts") or []
                 ],
                 "whole": folder in whole,
+                # Copies of one release bound for one folder (decision 0075).
+                "pair": detail.get("pair"),
+                "chose": bool(detail.get("pair_choice")),
             }
         )
     at = {r["folder"]: r for r in rows}
@@ -1352,6 +1512,31 @@ async def undo_pick(request: web.Request) -> web.Response:
         return refuse("state", "that album has no release picked to undo. Reload the page.", 409)
     detail = {k: v for k, v in found["detail"].items() if k not in ("before_pick", "pick_error")}
     service.proposals.restore(found["id"], before["state"], before["chosen"], detail)
+    service.pairs(found["library"])
+    return web.json_response({"proposal": service.proposals.get(found["id"])})
+
+
+async def choose_pair(request: web.Request) -> web.Response:
+    """What happens to two copies of one release bound for one folder, chosen for them while
+    Same new folder waits for the user (decision 0075); "wait" undoes the choice."""
+    service = request.app[MATCH_KEY]
+    body = await read_json(request, {"how": str})
+    found = service.proposals.get(int(request.match_info["pid"]))
+    if found is None:
+        return refuse("not found", NO_PROPOSAL, 404)
+    pair = found["detail"].get("pair")
+    if body["how"] not in SAME or not pair or pair.get("mode") != "wait":
+        return refuse("pair", UNEXPECTED, 422)
+    library = found["library"]
+    for b in service.proposals.briefs(library):
+        if b["id"] == found["id"] or b["folder"] in pair["with"]:
+            detail = dict(b["detail"])
+            if body["how"] == "wait":
+                detail.pop("pair_choice", None)
+            else:
+                detail["pair_choice"] = body["how"]
+            service.proposals.set_state(b["id"], b["state"], detail)
+    service.pairs(library)
     return web.json_response({"proposal": service.proposals.get(found["id"])})
 
 
@@ -1391,5 +1576,6 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get(r"/api/proposals/{pid:\d+}", show_proposal)
     app.router.add_post(r"/api/proposals/{pid:\d+}/pick", pick_candidate)
     app.router.add_post(r"/api/proposals/{pid:\d+}/unpick", undo_pick)
+    app.router.add_post(r"/api/proposals/{pid:\d+}/pair", choose_pair)
     app.router.add_post(r"/api/proposals/{pid:\d+}/skip", skip_album)
     app.router.add_post(r"/api/proposals/{pid:\d+}/review", back_to_review)

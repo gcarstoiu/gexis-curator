@@ -67,7 +67,15 @@ from .notify import NOTIFY_KEY, Notifications, Results
 from .outside import CLIENT_KEY, new_client
 from .players import PLAYERS_KEY, PlayerService
 from .plugins import PLUGINS_KEY, PluginService, PluginStore
-from .proposals import MATCH_KEY, MatchService, Proposals, gather, match_hooks, pick_hooks
+from .proposals import (
+    MATCH_KEY,
+    MatchService,
+    Proposals,
+    gather,
+    match_hooks,
+    pick_hooks,
+    same_folder,
+)
 from .settings import Settings
 from .slots import SlotServer
 from .undo import UndoStore
@@ -334,6 +342,7 @@ def create_app(
             hooks,
             calls,
             [
+                same_folder(app[MATCH_KEY]),
                 gather(app[MATCH_KEY]),
                 apply_sure(app[APPLY_KEY]),
                 app[NOTIFY_KEY].finished,

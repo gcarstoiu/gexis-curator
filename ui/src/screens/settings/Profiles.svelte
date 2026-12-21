@@ -13,12 +13,13 @@
   import { needed, DEFAULT_PERCENT } from '../../lib/matching.svelte.js';
   import { typesLine } from '../../lib/artists.svelte.js';
   import { TEMPLATE, example } from '../../lib/names.js';
-  import { SURE, TOPICS, SOURCE_NAMES, LEVELS } from './mock.js';
+  import { SURE, SAME, TOPICS, SOURCE_NAMES, LEVELS } from './mock.js';
   import ModeSheet from './ModeSheet.svelte';
   import SeveralSheet from './SeveralSheet.svelte';
   import Id3Sheet from './Id3Sheet.svelte';
   import NamesSheet from './NamesSheet.svelte';
   import ThresholdSheet from './ThresholdSheet.svelte';
+  import SameFolderSheet from './SameFolderSheet.svelte';
   import SureSheet from './SureSheet.svelte';
   import SourcesSheet from './SourcesSheet.svelte';
   import LyricsSheet from './LyricsSheet.svelte';
@@ -33,7 +34,7 @@
   // On a wide screen the first profile shows until another is picked; on a phone the list
   // shows until one is (Profiles.dc.html).
   let picked = $state(false);
-  /** @type {'' | 'mode' | 'several' | 'id3' | 'names' | 'threshold' | 'sure' | 'lyrics' | 'sound' | 'types' | 'rename' | 'copy' | 'remove' | `source:${string}`} */
+  /** @type {'' | 'mode' | 'several' | 'id3' | 'names' | 'threshold' | 'same' | 'sure' | 'lyrics' | 'sound' | 'types' | 'rename' | 'copy' | 'remove' | `source:${string}`} */
   let sheet = $state('');
   let saving = $state(false);
   let keyed = $state(/** @type {Record<string, boolean>} */ ({ fanart: false, theaudiodb: false }));
@@ -177,6 +178,14 @@
           marks="N"
           onTap={() => (sheet = 'names')}
         />
+        <SettingRow
+          type="choice"
+          label="Same new folder"
+          value={pick(SAME, shown.same ?? 'leave')[1]}
+          note={`${(shown.same ?? 'leave') === 'leave' ? 'The default. ' : ''}When two albums match one release, such as a FLAC and an MP3 copy. ${pick(SAME, shown.same ?? 'leave')[2]}`}
+          marks="N"
+          onTap={() => (sheet = 'same')}
+        />
 
         <SettingRow type="group" label="Matching" accent="var(--group-display)" />
         <SettingRow
@@ -234,6 +243,8 @@
     <Id3Sheet profile={shown} close={() => (sheet = '')} />
   {:else if sheet === 'names'}
     <NamesSheet profile={shown} close={() => (sheet = '')} />
+  {:else if sheet === 'same'}
+    <SameFolderSheet profile={shown} close={() => (sheet = '')} />
   {:else if sheet === 'threshold'}
     <ThresholdSheet profile={shown} close={() => (sheet = '')} />
   {:else if sheet === 'sure'}

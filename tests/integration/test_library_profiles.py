@@ -258,7 +258,7 @@ async def test_a_library_works_with_its_profile_s_settings(
     changed = await client.post(
         f"/api/matching?profile={other}", json={"threshold": 0.1, "sure": "apply"}
     )
-    assert await changed.json() == {"threshold": 0.1, "sure": "apply"}
+    assert await changed.json() == {"threshold": 0.1, "sure": "apply", "same": "leave"}
     assert (await client.post(f"/api/lyrics?profile={other}", json={"on": True})).status == 200
     sound = await client.post(f"/api/sound?profile={other}", json={"sure": "any"})
     assert (await sound.json())["settings"]["sure"] == "any"

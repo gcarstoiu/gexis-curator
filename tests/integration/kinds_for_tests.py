@@ -107,6 +107,17 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         missing = [{"track": 2, "disc": 1, "title": "Two", "length": 1.0, "recording": "rec-2"}]
         lacking = {**_candidate("north", 0.2), "missing_tracks": 1, "missing": missing}
         return {**seen, "state": "review", "candidates": [lacking, _candidate("north-b", 0.3)]}
+    # Two copies of one release bound for one folder (decision 0075): a FLAC and an MP3.
+    if subject in ("Lanterns", "Lanterns MP3"):
+        ext = ".mp3" if subject.endswith("MP3") else ".flac"
+        found = {**_candidate("lanterns", 0.01), "files": [{"file": f"01{ext}", "track": 1}]}
+        change = {
+            "file": f"01{ext}",
+            "tags": [],
+            "path": {"from": f"{subject}/01{ext}", "to": f"Duo/2012 - Lanterns/01 Star{ext}"},
+        }
+        chosen = {"release": "lanterns", "cover": None, "changes": [change]}
+        return {**seen, "state": "sure", "candidates": [found], "chosen": chosen}
     # A folder holding two albums (decision 0077): Mixed's two files are two releases.
     if subject == "Mixed":
         one, two = _candidate("mixed-a", 0.01), _candidate("mixed-b", 0.02)

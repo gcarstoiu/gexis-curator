@@ -9,7 +9,9 @@
   import { untrack } from 'svelte';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { isOk } from '../../lib/api.js';
-  import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne } from '../../lib/folders.svelte.js';
+  import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair } from '../../lib/folders.svelte.js';
+  import { go } from '../../lib/router.svelte.js';
+  import { settingsView } from '../../lib/library.svelte.js';
   import { match, loadDetail, pickRelease, region, differs, score, needed } from '../../lib/matching.svelte.js';
   import { TEMPLATE, pathFor } from '../../lib/names.js';
 
@@ -30,6 +32,8 @@
     joined: ['#9fb4e8', 'Discs joined', 'joined'],
     split: ['#c8a2d8', 'In two folders', 'split'],
     mixed: ['#e79ac6', 'Two albums in one folder', 'mixed'],
+    clash: ['#f2a48f', 'Same new folder', 'clash'],
+    left: ['#93a3ad', 'Left as it is', 'tidy'],
     edited: ['#7ed6bc', 'Edited by you', 'sure'],
     unsure: ['#e0a758', 'To review', 'unsure'],
     none: ['#b0bcc4', 'No match', 'none'],
@@ -45,6 +49,7 @@
     joined: '<path d="M4 6.5h4.5l4 5.5h7.5"/><path d="M4 17.5h4.5l4-5.5"/><path d="M17 9l3 3-3 3"/>',
     split: '<path d="M3 8a2 2 0 0 1 2-2h3l1.5 1.5H10V18H5a2 2 0 0 1-2-2z"/><path d="M14 7.5h1.5L17 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5z"/>',
     mixed: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><circle cx="9.3" cy="13.4" r="2.3"/><circle cx="15.2" cy="13.4" r="2.3"/>',
+    clash: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 10.3v3.2"/><path d="M12 16.2v.1"/>',
     unsure: '<path d="M4.5 18.5V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2h-9z"/><path d="M10 8.8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2"/><path d="M12 13.6v.1"/>',
     none: '<circle cx="12" cy="12" r="8.5"/><path d="M6.2 6.2l11.6 11.6"/>',
     new: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2.6 3"/>',
@@ -69,6 +74,7 @@
     if (r.state === 'new') return 'new';
     if (r.state === 'review') return r.release ? 'unsure' : 'none';
     if (r.state === 'empty') return 'none';
+    if (r.state === 'left') return 'left';
     if (r.state === 'up to date' || r.state === 'applied') return 'tidy';
     if (r.state === 'editing' || r.state === 'applying') return 'busy';
     return ST[r.state] ? r.state : 'none';
@@ -97,8 +103,11 @@
         const given = r.gives.length ? r.gives.map((g) => g.file) : [];
         const stays = r.extra.filter((name) => !given.includes(name));
         const two = r.parts.length > 0;
+        // Copies of one release bound for one folder (decision 0075).
+        const pair = r.pair && !['tidy', 'busy', 'working'].includes(stateOf(r)) ? r.pair : null;
         const st =
-          two && stateOf(r) === 'sure' ? 'mixed'
+          pair ? 'clash'
+          : two && stateOf(r) === 'sure' ? 'mixed'
           : away.length && ['sure', 'picked'].includes(stateOf(r)) ? (stateOf(r) === 'picked' ? 'picked' : 'split')
           : joined && stateOf(r) === 'sure' && !stays.length ? 'joined'
           : stateOf(r);
@@ -114,10 +123,12 @@
           : own ? [r.artist, r.year ?? '', st === 'edited' ? 'edited by you' : count(r.files, 'track')].filter(Boolean).join(' · ')
           : !c ? ''
           : [mine ? 'Your pick' : '', c.artist, c.year ?? '', mine ? region(c.country) : '', joined ? `${r.pieces.length} discs` : '', tracks, joined ? `from ${r.pieces.length} folders` : ''].filter(Boolean).join(' · ');
-        const goes = ['sure', 'joined', 'split', 'mixed', 'picked', 'edited', 'busy', 'working'].includes(st) && r.to.length;
+        const pairStays = !!pair && (r.state === 'left' || pair.how === 'wait');
+        const goes = (['sure', 'joined', 'split', 'mixed', 'picked', 'edited', 'busy', 'working'].includes(st) || (st === 'clash' && !pairStays)) && r.to.length;
         const to =
           st === 'tidy' ? 'Already there'
           : goes && st !== 'working' ? r.to[0]
+          : st === 'clash' && pair?.how === 'wait' ? 'Stays where it is until you choose'
           : st === 'unsure' ? 'Stays where it is until you review it'
           : st === 'new' ? 'Stays where it is until it is identified'
           : st === 'failed' ? 'Stays where it is until it is looked up'
@@ -127,7 +138,34 @@
         let acts = [];
         let note = '';
         let label = ST[st][1];
-        if (st === 'mixed') {
+        if (st === 'clash' && pair) {
+          const other = listed(pair.with.map(leaf));
+          const lossless = (/** @type {string[]} */ f) => f.length > 0 && f.every((x) => ['FLAC', 'ALAC', 'WAV', 'AIFF', 'APE', 'WV', 'DSF'].includes(x.toUpperCase()));
+          const theirs = folders.rows.find((x) => x.folder === pair.with[0])?.formats ?? [];
+          const why = lossless(r.formats) && !lossless(theirs) ? ', as it is lossless' : '';
+          const says = /** @type {Record<string, string>} */ ({
+            wait: `${other} matched the same release, so both would be renamed into one folder. Same new folder is set to Wait for you: choose what happens to the two.`,
+            leave: pair.best
+              ? `${other} matched the same release too. Only this copy moves${why}; the other stays where it is.`
+              : `${other}${lossless(theirs) && !lossless(r.formats) ? ', a lossless copy,' : ''} matched the same release. That copy moves; this one stays where it is, with its names and tags.`,
+            apart: pair.best ? `${other} matched the same release too, so it gets a folder of its own.` : `${other} matched the same release too, so this copy gets a folder of its own, named after its format.`,
+            together: `${other} matched the same release too. Both go into this folder, with every track twice.`,
+          });
+          note = says[pair.how] ?? says.leave;
+          if (pair.how === 'wait') {
+            acts = [
+              { label: 'Leave one where it is', cls: 'cq-btn--primary', go: () => pairChoice(/** @type {number} */ (r.proposal), 'leave') },
+              { label: 'Keep them apart', cls: 'cq-btn--quiet', go: () => pairChoice(/** @type {number} */ (r.proposal), 'apart') },
+              { label: 'Put them together', cls: 'cq-btn--quiet', go: () => pairChoice(/** @type {number} */ (r.proposal), 'together') },
+            ];
+          } else if (pair.mode === 'wait' && r.chose) {
+            note += ' You chose this for the two.';
+            acts = [{ label: 'Undo', cls: 'cq-btn--quiet', go: () => pairChoice(/** @type {number} */ (r.proposal), 'wait') }];
+          } else {
+            note += ' That’s how Same new folder is set, in Settings → Profiles.';
+            acts = [{ label: 'Change in Settings', cls: 'cq-btn--quiet', go: () => ((settingsView.tab = 'profiles'), go('settings')) }];
+          }
+        } else if (st === 'mixed') {
           const first = `${r.mapped} files are ${c?.title ?? 'one album'}`;
           const others = r.parts.map((p) => `${p.mapped} ${p.mapped === 1 ? 'is' : 'are'} ${p.release.title}`);
           note = `This folder holds ${r.parts.length + 1} albums: ${listed([first, ...others])}, ${r.whole ? 'though, as you chose, it is one album once it is matched again' : 'so each goes to its own folder'}.${stays.length ? ` ${listed(stays)} ${stays.length === 1 ? 'fits' : 'fit'} neither and ${stays.length === 1 ? 'stays' : 'stay'} here.` : ''}`;
@@ -277,6 +315,16 @@
     const numbers = list.map((x) => x.track).filter((n) => n != null).map(String);
     return numbers.length ? `${numbers.length === 1 ? 'Track' : 'Tracks'} ${listed(numbers)}` : count(list.length, 'track');
   };
+
+  /** What happens to two copies bound for one folder (0075). @param {number} pid @param {string} how */
+  async function pairChoice(pid, how) {
+    const result = await choosePair(pid, how);
+    if (!isOk(result.status)) {
+      failed(result, 'That wasn’t kept');
+      return;
+    }
+    say(how === 'wait' ? 'Undone · both wait in Review for you to choose' : 'Chosen for the two · Library → Folders says where each goes');
+  }
 
   /** A folder holding two albums matched as one, or split again (0077); the match sheet
    *  then says what matching it takes. @param {string} folder @param {boolean} on */
