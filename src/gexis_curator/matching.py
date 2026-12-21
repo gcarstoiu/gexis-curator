@@ -511,6 +511,8 @@ def describe(match: Any, recordings: Mapping[str, list[str] | None]) -> dict[str
                 "disc": track.medium,
                 "title": track.title,
                 "length": round(float(track.length), 1) if track.length else None,
+                # Its recording, which a file elsewhere may be heard as (decision 0078).
+                "recording": track.track_id,
             }
             for track in sorted(match.extra_tracks, key=lambda t: t.index or 0)
         ],
@@ -653,11 +655,17 @@ def changes(
             tags = profiles.reshaped({"tags": tags, "credit": credit}, forms or {}, v23, every)[
                 "tags"
             ]
-        old_path = f"{folder}/{name}" if folder else name
+        # A track found in another album's folder (decision 0078): named by its folder.
+        elsewhere = item.get("curator_folder")
+        if elsewhere is not None:
+            old_path, name = name, name.rsplit("/", 1)[-1]
+        else:
+            old_path = f"{folder}/{name}" if folder else name
         new_path = path_for(template, after, os.path.splitext(name)[1].lower())
         out.append(
             {
                 "file": name,
+                **({"folder": elsewhere} if elsewhere is not None else {}),
                 "tags": tags,
                 "path": {"from": old_path, "to": new_path} if new_path != old_path else None,
                 # What its name is made from, so a new template renames it without asking.
@@ -764,14 +772,24 @@ def _credit(item: Any, after: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 def _items(
-    root: Path, folder: str, skip: Sequence[str] = (), pieces: Sequence[str] = ()
+    root: Path,
+    folder: str,
+    skip: Sequence[str] = (),
+    pieces: Sequence[str] = (),
+    extra: Sequence[str] = (),
 ) -> list[Any]:
     """The album's files as beets reads them, less those left as they are (Phase 12). An
     album of disc folders (pieces, decision 0076) is read from each, every file named
-    from the album's folder."""
+    from the album's folder. Its tracks found in other folders (extra, decision 0078)
+    come too, named by their place in the library."""
     from beets.library import Item
 
     found = []
+    for path in extra:
+        item = Item.from_path(str(root / path))
+        item["curator_name"] = path
+        item["curator_folder"] = path.rsplit("/", 1)[0] if "/" in path else ""
+        found.append(item)
     for piece in pieces or [""]:
         here = root / folder / piece if piece else root / folder
         for name in sorted(os.listdir(here)):
@@ -831,16 +849,31 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     from beets.autotag.match import tag_album
 
     setup(slots, params["user_agent"], params.get("sources", ()), params.get("musicbrainz"))
-    items = _items(Path(params["root"]), subject, params.get("skip", ()), params.get("pieces", ()))
+    items = _items(
+        Path(params["root"]),
+        subject,
+        params.get("skip", ()),
+        params.get("pieces", ()),
+        params.get("extra", ()),
+    )
     if not items:
         return {"state": "empty", "candidates": []}
     recordings = _recordings(items, params)
     threshold = float(params["threshold"])
     try:
-        with _asking(first=True), _hearing(recordings):
-            found = list(tag_album(Source.from_items(items)).candidates)
+        if params.get("release"):
+            # With its tracks from other folders, on the release it was matched to (0078).
+            with _asking(first=None), _hearing(recordings):
+                found = list(
+                    tag_album(Source.from_items(items), search_ids=[params["release"]]).candidates
+                )
+        else:
+            with _asking(first=True), _hearing(recordings):
+                found = list(tag_album(Source.from_items(items)).candidates)
         # Other sources are asked only when MusicBrainz has no sure match.
-        if not (found and sure(describe(found[0], recordings), threshold)):
+        if not params.get("release") and not (
+            found and sure(describe(found[0], recordings), threshold)
+        ):
             with _asking(first=False) as others, _hearing(recordings):
                 if others:
                     found += list(tag_album(Source.from_items(items)).candidates)

@@ -327,3 +327,26 @@ def test_an_album_of_disc_folders_goes_into_one_folder_and_comes_back(tmp_path: 
     done = [{**r, "id": n} for n, r in records]
     assert {o["outcome"] for o in applying.undo_records(done, {})} == {"undone"}
     assert snapshot(tmp_path) == before
+
+
+def test_a_track_from_another_albums_folder_goes_with_its_album(tmp_path: Path) -> None:
+    """Decision 0078: a change naming another folder takes the file from there; that
+    folder and its own files stay."""
+    album(tmp_path)
+    other = tmp_path / "Quiet"
+    other.mkdir()
+    shutil.copyfile(AUDIO / "silence.mp3", other / "n2.mp3")
+    shutil.copyfile(AUDIO / "silence.flac", other / "own.flac")
+    p = params(tmp_path)
+    p["changes"].append(
+        {
+            "file": "n2.mp3",
+            "folder": "Quiet",
+            "tags": [],
+            "path": {"from": "Quiet/n2.mp3", "to": "New/n2.mp3"},
+        }
+    )
+    result = applying.apply_album("Old", p, Slots())  # type: ignore[arg-type]
+    assert result["state"] == "applied", result
+    assert (tmp_path / "New" / "n2.mp3").is_file()
+    assert sorted(x.name for x in other.iterdir()) == ["own.flac"]

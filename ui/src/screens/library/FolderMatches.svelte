@@ -9,7 +9,7 @@
   import { untrack } from 'svelte';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { isOk } from '../../lib/api.js';
-  import { folders, loadFolders, undoPick, discsApart } from '../../lib/folders.svelte.js';
+  import { folders, loadFolders, undoPick, discsApart, leaveTracks } from '../../lib/folders.svelte.js';
   import { match, loadDetail, pickRelease, region, differs, score, needed } from '../../lib/matching.svelte.js';
   import { TEMPLATE, pathFor } from '../../lib/names.js';
 
@@ -28,6 +28,7 @@
     sure: ['#7ed6bc', 'Sure', 'sure'],
     picked: ['#7ed6bc', 'Picked by you', 'sure'],
     joined: ['#9fb4e8', 'Discs joined', 'joined'],
+    split: ['#c8a2d8', 'In two folders', 'split'],
     edited: ['#7ed6bc', 'Edited by you', 'sure'],
     unsure: ['#e0a758', 'To review', 'unsure'],
     none: ['#b0bcc4', 'No match', 'none'],
@@ -41,6 +42,7 @@
   const ICONS = /** @type {Record<string, string>} */ ({
     sure: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
     joined: '<path d="M4 6.5h4.5l4 5.5h7.5"/><path d="M4 17.5h4.5l4-5.5"/><path d="M17 9l3 3-3 3"/>',
+    split: '<path d="M3 8a2 2 0 0 1 2-2h3l1.5 1.5H10V18H5a2 2 0 0 1-2-2z"/><path d="M14 7.5h1.5L17 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5z"/>',
     unsure: '<path d="M4.5 18.5V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2h-9z"/><path d="M10 8.8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2"/><path d="M12 13.6v.1"/>',
     none: '<circle cx="12" cy="12" r="8.5"/><path d="M6.2 6.2l11.6 11.6"/>',
     new: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2.6 3"/>',
@@ -88,7 +90,11 @@
       .filter((r) => !only || only.has(r.folder) || r.pieces.some((p) => only.has(p)))
       .map((r) => {
         const joined = r.pieces.length > 1;
-        const st = joined && stateOf(r) === 'sure' && !r.extra.length ? 'joined' : stateOf(r);
+        // Its tracks in other albums' folders, and other albums' tracks in its own (0078).
+        const away = [...new Set(r.pulls.map((p) => p.folder))];
+        const given = r.gives.length ? r.gives.map((g) => g.file) : [];
+        const stays = r.extra.filter((name) => !given.includes(name));
+        const st = away.length && ['sure', 'picked'].includes(stateOf(r)) ? (stateOf(r) === 'picked' ? 'picked' : 'split') : joined && stateOf(r) === 'sure' && !stays.length ? 'joined' : stateOf(r);
         const c = r.release;
         const mine = st === 'picked';
         const shownScore = c && !['none', 'new'].includes(st) ? score(c.distance) : null;
@@ -101,7 +107,7 @@
           : own ? [r.artist, r.year ?? '', st === 'edited' ? 'edited by you' : count(r.files, 'track')].filter(Boolean).join(' · ')
           : !c ? ''
           : [mine ? 'Your pick' : '', c.artist, c.year ?? '', mine ? region(c.country) : '', joined ? `${r.pieces.length} discs` : '', tracks, joined ? `from ${r.pieces.length} folders` : ''].filter(Boolean).join(' · ');
-        const goes = ['sure', 'joined', 'picked', 'edited', 'busy', 'working'].includes(st) && r.to.length;
+        const goes = ['sure', 'joined', 'split', 'picked', 'edited', 'busy', 'working'].includes(st) && r.to.length;
         const to =
           st === 'tidy' ? 'Already there'
           : goes && st !== 'working' ? r.to[0]
@@ -114,8 +120,22 @@
         let acts = [];
         let note = '';
         let label = ST[st][1];
-        if (st === 'joined') {
+        if (st === 'split' && r.leave) {
+          note = `${tracksOf(r.pulls)} ${r.pulls.length === 1 ? 'is' : 'are'} in ${listed(away)}, among another album’s files. As you chose, ${r.pulls.length === 1 ? 'it stays' : 'they stay'} there once the album is matched again.`;
+        } else if (st === 'split') {
+          note = `${tracksOf(r.pulls)} ${r.pulls.length === 1 ? 'is' : 'are'} in ${listed(away)}, among another album’s files. ${r.pulls.length === 1 ? 'It comes' : 'They come'} here too, so the whole album ends up in one folder.`;
+          acts = [{ label: 'Leave them there', cls: 'cq-btn--quiet', go: () => leave(r.folder, true) }];
+        } else if (st === 'joined') {
           note = `${listed(r.pieces.map(leaf))} hold the discs of one release, so they are matched as one album and end up in one folder.`;
+        } else if (['sure', 'picked'].includes(st) && r.gives.length) {
+          const to = r.gives[0];
+          label = `${count(r.gives.length, 'file')} of ${to.title}`;
+          const leftHere = folders.rows.find((x) => x.folder === to.to)?.leave;
+          const then = leftHere
+            ? `As you chose, ${r.gives.length === 1 ? 'it stays' : 'they stay'} here once ${to.title} is matched again.`
+            : `${r.gives.length === 1 ? 'It goes' : 'They go'} to ${to.title}’s folder when ${to.title} is applied.`;
+          note = `Its folder also holds ${tracksOf(r.gives).toLowerCase()} of ${to.title}. ${then}${stays.length ? ` ${listed(stays)} ${stays.length === 1 ? 'fits' : 'fit'} no track and ${stays.length === 1 ? 'stays' : 'stay'} where ${stays.length === 1 ? 'it is' : 'they are'}.` : ''}`;
+          acts = leftHere ? [] : [{ label: 'Leave them here', cls: 'cq-btn--quiet', go: () => leave(to.to, true) }];
         } else if (st === 'sure' && r.extra.length) {
           label = `${count(r.extra.length, 'file')} ${r.extra.length === 1 ? 'stays' : 'stay'} here`;
           note = `${listed(r.extra)} ${r.extra.length === 1 ? 'fits' : 'fit'} no track of the release; ${r.extra.length === 1 ? 'it stays' : 'they stay'} where ${r.extra.length === 1 ? 'it is' : 'they are'} when the album moves.`;
@@ -148,7 +168,12 @@
         if (joined && free) {
           acts = [...acts, { label: 'Match each folder on its own', cls: 'cq-btn--quiet', go: () => apart(r.folder, true) }];
           if (!note) note = `${listed(r.pieces.map(leaf))} hold the discs of one release, so they are matched as one album.`;
-        } else if (r.apart && free) {
+        }
+        if (r.leave && free) {
+          acts = [...acts, { label: 'Move them here', cls: 'cq-btn--quiet', go: () => leave(r.folder, false) }];
+          if (st !== 'split') note = `${note ? note + ' ' : ''}As you chose, its tracks in other albums’ folders stay where they are.`;
+        }
+        if (r.apart && free && !joined) {
           acts = [...acts, { label: 'Join the discs again', cls: 'cq-btn--quiet', go: () => apart(/** @type {string} */ (r.apart), false) }];
           note = `${note ? note + ' ' : ''}As you chose, it is an album of its own, though it holds one disc of the album in ${leaf(r.apart)}.`;
         }
@@ -167,9 +192,16 @@
           line,
           to,
           destCls: goes && st !== 'working' ? '' : 'fm-stay',
-          folders: joined
-            ? r.pieces.map((p, i) => ({ name: `${leaf(r.folder)}/${leaf(p)}`, parent: parent(r.folder), files: r.piece_files[i] ?? 0 }))
-            : [{ name: leaf(r.folder), parent: parent(r.folder), files: r.files }],
+          folders: [
+            ...(joined
+              ? r.pieces.map((p, i) => ({ name: `${leaf(r.folder)}/${leaf(p)}`, parent: parent(r.folder), says: count(r.piece_files[i] ?? 0, 'file') }))
+              : [{ name: leaf(r.folder), parent: parent(r.folder), says: count(r.files, 'file') + (r.gives.length ? ` · ${r.gives.length} of ${r.gives[0].title}` : '') }]),
+            ...away.map((f) => {
+              const n = r.pulls.filter((p) => p.folder === f).length;
+              const there = folders.rows.find((x) => x.folder === f);
+              return { name: leaf(f), parent: parent(f), says: there ? `${n} of its ${count(there.files, 'file')}` : count(n, 'file') };
+            }),
+          ],
           open: openFolder === r.folder,
         };
       }),
@@ -210,6 +242,24 @@
   }
   /** @param {string} folder */
   const rowId = (folder) => `fm-${[...folder].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7).toString(36)}`;
+
+  /** The tracks named in a note: Track 4, or Tracks 4 and 9. @param {{ track: number | null }[]} list */
+  const tracksOf = (list) => {
+    const numbers = list.map((x) => x.track).filter((n) => n != null).map(String);
+    return numbers.length ? `${numbers.length === 1 ? 'Track' : 'Tracks'} ${listed(numbers)}` : count(list.length, 'track');
+  };
+
+  /** An album's tracks in other folders left where they are, or gathered again (0078); the
+   *  match sheet then says what matching it takes. @param {string} folder @param {boolean} on */
+  async function leave(folder, on) {
+    const result = await leaveTracks(folder, on);
+    if (!isOk(result.status)) {
+      failed(result, 'That wasn’t kept');
+      return;
+    }
+    say(on ? 'They stay where they are · match the album again to leave them out' : 'They go with their album · match it again to gather them');
+    matchFolders(result.data.folders);
+  }
 
   /** Disc folders matched each on its own, or joined again; the match sheet then says
    *  what matching them takes. @param {string} folder @param {boolean} on */
@@ -278,7 +328,7 @@
     const groups = [];
     if (c) {
       const tracks = [
-        ...(c.files ?? []).map((/** @type {any} */ f) => ({ key: `${f.disc ?? 1}.${f.track}`, disc: f.disc ?? 1, n: f.track, title: f.title ?? '', file: f.file, level: level(f), missing: false })),
+        ...(c.files ?? []).map((/** @type {any} */ f) => ({ key: `${f.disc ?? 1}.${f.track}`, disc: f.disc ?? 1, n: f.track, title: f.title ?? '', file: f.file, level: level(f), missing: false, away: r.pulls.some((p) => `${p.folder}/${p.file}` === f.file) })),
         ...(c.missing ?? []).map((/** @type {any} */ t) => ({ key: `${t.disc ?? 1}.${t.track}`, disc: t.disc ?? 1, n: t.track, title: t.title ?? '', file: 'Only on this release', level: 0, missing: true })),
       ].sort((x, y) => x.disc - y.disc || x.n - y.n);
       const discs = new Set(tracks.map((t) => t.disc)).size > 1;
@@ -290,7 +340,10 @@
       // Matched before the folders view, a candidate counts its missing tracks only.
       if (!(c.missing ?? []).length && c.missing_tracks) groups[groups.length - 1].rows.push({ key: 'more', disc: 0, n: '', title: `${count(c.missing_tracks, 'track')} of this release`, file: 'No file', level: 0, missing: true });
       const extra = /** @type {string[]} */ (c.extra_files ?? []);
-      if (extra.length) groups.push({ label: `On no track · ${extra.length === 1 ? 'it stays' : 'they stay'} in ${r.folder}`, rows: extra.map((name) => ({ key: name, disc: 0, n: '', title: name, file: 'Fits no track of this release', level: 0, stays: true })) });
+      const gone = r.gives.filter((g) => extra.includes(g.file));
+      const left = extra.filter((name) => !gone.some((g) => g.file === name));
+      if (gone.length) groups.push({ label: `Tracks of ${gone[0].title} · they go to its folder`, rows: gone.map((g) => ({ key: g.file, disc: 0, n: '', title: g.file, file: `${g.track ? `Track ${g.track} of ${g.title}` : g.title} · to ${g.into}`, level: 0, goes: true })) });
+      if (left.length) groups.push({ label: `On no track · ${left.length === 1 ? 'it stays' : 'they stay'} in ${r.folder}`, rows: left.map((name) => ({ key: name, disc: 0, n: '', title: name, file: 'Fits no track of this release', level: 0, stays: true })) });
     }
     return {
       loading: false,
@@ -359,7 +412,7 @@
               {#each x.folders as f, fi (fi)}
                 <span class="fm-bfolder">
                   <svg class="fm-fico" viewBox="0 0 24 24" aria-hidden="true">{@html icon('folder')}</svg>
-                  <span><strong>{f.name}</strong><small>{f.parent} · {count(f.files, 'file')}</small></span>
+                  <span><strong>{f.name}</strong><small>{f.parent} · {f.says}</small></span>
                 </span>
               {/each}
             </span>
@@ -424,13 +477,14 @@
                     {#each o.groups as g, gi (gi)}
                       <span class="fm-dischead">{g.label}</span>
                       {#each g.rows as t, ti (ti)}
-                        <div class="fm-track {t.missing ? 'is-missing' : ''} {t.stays ? 'is-stay' : ''}">
+                        <div class="fm-track {t.missing ? 'is-missing' : ''} {t.stays || t.goes ? 'is-stay' : ''} {t.away ? 'is-away' : ''}">
                           <span class="fm-tn">{t.n}</span>
                           <span class="fm-tt"><span>{t.title}</span><small>{t.file}</small></span>
                           {#if t.level}
                             <span class="fm-meter lv{t.level}" role="img" aria-label={LEVELS[t.level]} title={LEVELS[t.level]}><i></i><i></i><i></i><i></i><i></i></span>
                           {:else if t.missing}<span class="fm-flag">No file</span>
-                          {:else if t.stays}<span class="fm-flag is-stay">Stays</span>{/if}
+                          {:else if t.stays}<span class="fm-flag is-stay">Stays</span>
+                          {:else if t.goes}<span class="fm-flag is-goes">Moves</span>{/if}
                         </div>
                       {/each}
                     {/each}
@@ -474,6 +528,8 @@
   .fm-track.is-missing .fm-tt small { color: #e0a758; font-family: inherit; font-size: 13px; }
   .fm-flag { font: 700 12px var(--font-mono); padding: 2px 8px; border-radius: var(--r-pill); border: 1px solid rgba(224, 167, 88, 0.5); color: #e0a758; white-space: nowrap; }
   .fm-flag.is-stay { border-color: var(--line-strong); color: var(--ink-muted); }
+  .fm-flag.is-goes { border-color: rgba(200, 162, 216, 0.5); color: #c8a2d8; }
+  .fm-track.is-away .fm-tt small { color: #c8a2d8; }
   .fm-track.is-stay .fm-tt span { font: 13px var(--font-mono); }
   .fm-track.is-stay .fm-tt small { font-family: var(--font-ui); font-size: 13px; color: var(--ink-quiet); }
   .fm-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }

@@ -433,3 +433,42 @@ async def test_disc_folders_are_matched_as_one_album_unless_chosen_apart(
         "/api/libraries/1/hints", json={"folder": "Sure", "hint": "apart", "on": True}
     )
     assert bad.status == 422
+
+
+async def test_tracks_in_another_albums_folder_are_gathered_into_it(client: Client) -> None:
+    """Decision 0078: after a match, a file on no track of its folder's release, heard as a
+    track another album has no file for, joins that album, matched again on its release;
+    both rows say so. Left there, the next match leaves it."""
+    library = (await (await client.get("/api/libraries")).json())["libraries"][0]
+    music = Path(library["folder"])
+    make(music / "North" / "01.mp3", title="tmp", album="North")
+    make(music / "Quiet" / "01.mp3", title="tmp", album="Quiet")
+    make(music / "Quiet" / "n2.mp3", title="Two", album="North")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    shown = by_folder(await proposals(client))
+    assert shown["North"]["state"] == "sure"
+    detail = (await (await client.get(f"/api/proposals/{shown['North']['id']}")).json())["proposal"]
+    assert [c["release"] for c in detail["candidates"]] == ["north", "north-b"]
+    assert detail["chosen"]["changes"][-1]["folder"] == "Quiet"
+    rows = await folder_rows(client)
+    assert rows["North"]["pulls"] == [{"folder": "Quiet", "file": "n2.mp3", "track": 2}]
+    assert rows["Quiet"]["gives"] == [
+        {"to": "North", "title": "North", "file": "n2.mp3", "track": 2, "into": "North"}
+    ]
+    # Leave them there: the next match of North leaves them.
+    left = await client.post(
+        "/api/libraries/1/hints", json={"folder": "North", "hint": "leave", "on": True}
+    )
+    assert await answered(left) == {"folders": ["North"]}
+    await client.post("/api/libraries/1/match", json={"folders": ["North"]})
+    await idle(client)
+    rows = await folder_rows(client)
+    assert (rows["North"]["state"], rows["North"]["pulls"], rows["North"]["leave"]) == (
+        "review",
+        [],
+        True,
+    )
+    assert rows["Quiet"]["gives"] == []
