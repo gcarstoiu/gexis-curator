@@ -13,7 +13,8 @@ import { loadProposals } from './matching.svelte.js';
  *   proposal: number | null, state: string, release: Shown | null, candidates: boolean, to: string[], mapped: number,
  *   extra: string[], error: string | null, undo: boolean, pieces: string[], piece_files: number[], apart: string | null,
  *   pulls: { folder: string, file: string, track: number | null }[],
- *   gives: { to: string, title: string, file: string, track: number | null, into: string }[], leave: boolean }} FolderRow
+ *   gives: { to: string, title: string, file: string, track: number | null, into: string }[], leave: boolean,
+ *   parts: { release: Shown, to: string[], mapped: number }[], whole: boolean }} FolderRow
  */
 
 export const folders = $state({
@@ -42,6 +43,14 @@ export async function loadFolders() {
 export async function discsApart(folder, on) {
   const result = await api(`/api/libraries/${current()?.id ?? 0}/hints`, { folder, hint: 'apart', on });
   await Promise.all([loadFolders(), loadProposals()]);
+  return result;
+}
+
+/** A folder holding two albums matched as one (on), or split again (decision 0077): the
+ *  album to match again comes back. @param {string} folder @param {boolean} on */
+export async function asOne(folder, on) {
+  const result = await api(`/api/libraries/${current()?.id ?? 0}/hints`, { folder, hint: 'whole', on });
+  await loadFolders();
   return result;
 }
 

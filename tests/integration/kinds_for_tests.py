@@ -107,6 +107,22 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         missing = [{"track": 2, "disc": 1, "title": "Two", "length": 1.0, "recording": "rec-2"}]
         lacking = {**_candidate("north", 0.2), "missing_tracks": 1, "missing": missing}
         return {**seen, "state": "review", "candidates": [lacking, _candidate("north-b", 0.3)]}
+    # A folder holding two albums (decision 0077): Mixed's two files are two releases.
+    if subject == "Mixed":
+        one, two = _candidate("mixed-a", 0.01), _candidate("mixed-b", 0.02)
+        chosen = {
+            "release": "mixed-a",
+            "cover": None,
+            "changes": [
+                {"file": "01.mp3", "tags": [], "path": {"from": "Mixed/01.mp3", "to": "A/01.mp3"}},
+                {"file": "02.mp3", "tags": [], "path": {"from": "Mixed/02.mp3", "to": "B/02.mp3"}},
+            ],
+            "parts": [
+                {"release": "mixed-a", "cover": None, "files": ["01.mp3"], "candidates": [one]},
+                {"release": "mixed-b", "cover": None, "files": ["02.mp3"], "candidates": [two]},
+            ],
+        }
+        return {**seen, "state": "sure", "candidates": [one], "chosen": chosen}
     if subject == "Quiet":
         found = {**_candidate("quiet", 0.01), "extra_files": ["n2.mp3"]}
         return {
@@ -129,11 +145,14 @@ def fake_pick(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> di
     release = params["release"]
     if release.startswith("00000000"):
         return {"state": "not found", "release": release}
-    return {
-        "state": "picked",
-        "candidate": _candidate(release, 0.2),
-        "chosen": _chosen(release, changed=True),
-    }
+    chosen = _chosen(release, changed=True)
+    if params.get("only"):
+        # One album of a folder holding two: its files only.
+        chosen["changes"] = [
+            {"file": f, "tags": [], "path": {"from": f"{subject}/{f}", "to": f"C/{f}"}}
+            for f in params["only"]
+        ]
+    return {"state": "picked", "candidate": _candidate(release, 0.2), "chosen": chosen}
 
 
 def fake_artist(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:

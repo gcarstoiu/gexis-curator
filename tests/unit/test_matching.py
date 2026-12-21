@@ -742,3 +742,63 @@ def test_tracks_in_another_albums_folder_are_found_by_sound_or_by_tags() -> None
     }
     # Left where they are, as the user chose.
     assert strays([{**north, "leave": True}, quiet]) == {}
+
+
+def test_a_folder_of_two_albums_is_split_only_when_both_are_sure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Decision 0077: the files the best release leaves over, matched on their own; both
+    sure, each album goes to its own folder; the second not sure, nothing is split."""
+    import os
+
+    os.environ["BEETSDIR"] = str(tmp_path / "beets")
+    from beets.autotag.distance import Distance
+    from beets.autotag.hooks import AlbumInfo, TrackInfo
+    from beets.autotag.match import AlbumMatch
+    from beets.library import Item
+
+    def release(rel: str, title: str, names: list[str]) -> AlbumInfo:
+        tracks = [
+            TrackInfo(title=n, track_id=f"{rel}-{i}", index=i + 1, length=1.0, artist="A")
+            for i, n in enumerate(names)
+        ]
+        return AlbumInfo(tracks=tracks, album=title, album_id=rel, artist="A", year=2020)
+
+    def files(names: list[str]) -> list[Item]:
+        return [
+            Item(path=str(tmp_path / f"{n}.mp3").encode(), title=n, track=i + 1, artist="A")
+            for i, n in enumerate(names)
+        ]
+
+    wire, road = release("wire", "Wire", ["W1", "W2"]), release("road", "Road", ["R1", "R2"])
+    mine, left = files(["W1", "W2"]), files(["R1", "R2"])
+    first = AlbumMatch(Distance(), wire, dict(zip(mine, wire.tracks, strict=True)), left, [])
+    far = Distance()
+    far.add("tracks", 1.0)
+    answers = {"road": Distance()}
+
+    class Found:
+        def __init__(self, candidates: list[Any]) -> None:
+            self.candidates = candidates
+
+    def tag_album(source: Any, search_ids: list[str] | None = None) -> Found:
+        if search_ids:
+            return Found([AlbumMatch(Distance(), wire, dict(zip(mine, wire.tracks, strict=True)))])
+        return Found([AlbumMatch(answers["road"], road, dict(zip(left, road.tracks, strict=True)))])
+
+    monkeypatch.setattr("beets.autotag.match.tag_album", tag_album)
+    monkeypatch.setitem(matching._ready, "sources", [])
+    params = {"template": "%albumartist%/%album%/%track% %title%", "covers": False}
+    two = matching._two_albums(first, {}, params, "New music", 0.04)
+    assert two is not None and two["state"] == "sure"
+    parts = two["chosen"]["parts"]
+    assert [(p["release"], p["files"]) for p in parts] == [
+        ("wire", ["W1.mp3", "W2.mp3"]),
+        ("road", ["R1.mp3", "R2.mp3"]),
+    ]
+    assert {c["path"]["to"].rsplit("/", 1)[0] for c in two["chosen"]["changes"]} == {
+        "A/Wire",
+        "A/Road",
+    }
+    answers["road"] = far
+    assert matching._two_albums(first, {}, params, "New music", 0.04) is None

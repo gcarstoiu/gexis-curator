@@ -350,3 +350,37 @@ def test_a_track_from_another_albums_folder_goes_with_its_album(tmp_path: Path) 
     assert result["state"] == "applied", result
     assert (tmp_path / "New" / "n2.mp3").is_file()
     assert sorted(x.name for x in other.iterdir()) == ["own.flac"]
+
+
+def test_a_folder_of_two_albums_is_written_into_two_folders_and_put_back(
+    tmp_path: Path,
+) -> None:
+    """Decision 0077: each album into its own folder, the folder's other files with the
+    first, an audio file on neither's tracks left where it is; Put back undoes it all."""
+    album(tmp_path)
+    shutil.copyfile(AUDIO / "silence.mp3", tmp_path / "Old" / "memo.mp3")
+    (tmp_path / "Old" / "booklet.pdf").write_bytes(b"%PDF")
+    before = snapshot(tmp_path)
+    p = params(tmp_path)
+    p["changes"][2]["path"]["to"] = "Road/ccc.ogg"
+    p["parts"] = [
+        {"release": "wire", "cover": None, "files": ["a.mp3", "b.flac"]},
+        {"release": "road", "cover": None, "files": ["c.ogg"]},
+    ]
+    slots = Slots()
+    result = applying.apply_album("Old", p, slots)  # type: ignore[arg-type]
+    assert result["state"] == "applied", result
+    assert result["to"] == "New"
+    assert [(a["to"], [f["name"] for f in a["files"]]) for a in result["also_to"]] == [
+        ("Road", ["ccc.ogg"])
+    ]
+    assert sorted(x.name for x in (tmp_path / "New").iterdir()) == [
+        "aaa.mp3",
+        "bbb.flac",
+        "booklet.pdf",
+    ]
+    assert sorted(x.name for x in (tmp_path / "Old").iterdir()) == ["memo.mp3"]
+    records = sorted(slots.records.items(), reverse=True)
+    done = [{**r, "id": n} for n, r in records]
+    assert {o["outcome"] for o in applying.undo_records(done, {})} == {"undone"}
+    assert snapshot(tmp_path) == before

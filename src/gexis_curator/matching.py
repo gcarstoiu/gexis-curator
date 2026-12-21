@@ -888,12 +888,76 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         "recordings": sum(1 for r in recordings.values() if r),
         "heard": recordings,
     }
+    if matches and not params.get("release") and not params.get("whole"):
+        two = _two_albums(matches[0], recordings, params, subject, threshold)
+        if two is not None:
+            # The first album's other releases stay among its candidates.
+            first = two["candidates"][0]["release"]
+            two["candidates"] += [c for c in candidates if c["release"] != first]
+            return {**result, **two}
     if candidates and sure(candidates[0], threshold):
         result["state"] = "sure"
         result["chosen"] = _proposal(matches[0], recordings, params, subject)
     else:
         result["state"] = "review"
     return result
+
+
+# A folder's files a release leaves over make a second album only when there are this many:
+# a voice memo or an interview alone isn't one, and each look costs a lookup (0077).
+SECOND_ALBUM = 2
+
+
+def _two_albums(
+    first: Any,
+    recordings: Mapping[str, list[str] | None],
+    params: Mapping[str, Any],
+    subject: str,
+    threshold: float,
+) -> dict[str, Any] | None:
+    """A folder holding two albums (decision 0077): the files the best release leaves over,
+    matched on their own. Only when both parts are sure enough on their own is the folder
+    split, each part to its own folder; files that fit neither stay where they are."""
+    from beets.autotag import Source
+    from beets.autotag.match import tag_album
+
+    left = list(first.extra_items)
+    if len(left) < SECOND_ALBUM:
+        return None
+    try:
+        with _asking(first=True), _hearing(recordings):
+            second = sorted(
+                tag_album(Source.from_items(left)).candidates, key=lambda m: float(m.distance)
+            )[:5]
+        if not second or not sure(describe(second[0], recordings), threshold):
+            return None
+        own = [item for item in first.mapping]
+        with _asking(first=None), _hearing(recordings):
+            alone = list(
+                tag_album(Source.from_items(own), search_ids=[first.info.album_id]).candidates
+            )
+    except Exception as error:
+        raise Failed(f"{type(error).__name__}: {error}") from error
+    if not alone or not sure(describe(alone[0], recordings), threshold):
+        return None
+    parts = [
+        (alone[0], [describe(alone[0], recordings)]),
+        (second[0], [describe(m, recordings) for m in second]),
+    ]
+    chosen: dict[str, Any] = {"release": parts[0][1][0]["release"], "changes": [], "parts": []}
+    for match, candidates in parts:
+        made = _proposal(match, recordings, params, subject)
+        chosen["changes"] += made["changes"]
+        chosen["parts"].append(
+            {
+                "release": made["release"],
+                "cover": made["cover"],
+                "files": [c["file"] for c in made["changes"]],
+                "candidates": candidates,
+            }
+        )
+    chosen["cover"] = chosen["parts"][0]["cover"]
+    return {"state": "sure", "candidates": parts[0][1], "chosen": chosen}
 
 
 def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
@@ -904,6 +968,10 @@ def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
 
     setup(slots, params["user_agent"], params.get("sources", ()), params.get("musicbrainz"))
     items = _items(Path(params["root"]), subject, params.get("skip", ()), params.get("pieces", ()))
+    if params.get("only"):
+        # One album of a folder holding two (decision 0077): its files only.
+        only = set(params["only"])
+        items = [item for item in items if _name(item) in only]
     recordings = _recordings(items, params)
     try:
         with _asking(first=None), _hearing(recordings):

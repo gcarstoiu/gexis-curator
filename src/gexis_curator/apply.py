@@ -185,6 +185,15 @@ def apply_hooks(service: ApplyService) -> Hooks:
             "user_agent": USER_AGENT,
             # An album of disc folders (decision 0076): their names inside the album's folder.
             "pieces": [p.rsplit("/", 1)[-1] for p in album.get("pieces") or []],
+            # A folder holding two albums (decision 0077): each one's release, cover and files.
+            "parts": [
+                {
+                    "release": part["release"],
+                    "cover": None if kept else _cover(part.get("cover"), service.covers()),
+                    "files": part["files"],
+                }
+                for part in found["chosen"].get("parts") or []
+            ],
         }
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
@@ -224,6 +233,11 @@ def apply_hooks(service: ApplyService) -> Hooks:
                 cover_file(detail["names"]),
                 [f"{folder}/{p}" if folder else p for p in detail.get("pieces") or []],
             )
+            # The other albums of a folder holding two come in as just read (decision 0077).
+            for other in detail.get("also_to") or []:
+                if "files" in other:
+                    to, files = other["to"], other["files"]
+                    service.libraries.moved(library, to, to, files, cover_file(other["names"]))
             # The curator's own writing is no change a later run should match again.
             seen = service.libraries.signature(library, detail["to"])
             if chosen.get("aside") or chosen.get("together") is not None:

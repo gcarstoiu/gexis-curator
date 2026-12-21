@@ -9,7 +9,7 @@
   import { untrack } from 'svelte';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { isOk } from '../../lib/api.js';
-  import { folders, loadFolders, undoPick, discsApart, leaveTracks } from '../../lib/folders.svelte.js';
+  import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne } from '../../lib/folders.svelte.js';
   import { match, loadDetail, pickRelease, region, differs, score, needed } from '../../lib/matching.svelte.js';
   import { TEMPLATE, pathFor } from '../../lib/names.js';
 
@@ -29,6 +29,7 @@
     picked: ['#7ed6bc', 'Picked by you', 'sure'],
     joined: ['#9fb4e8', 'Discs joined', 'joined'],
     split: ['#c8a2d8', 'In two folders', 'split'],
+    mixed: ['#e79ac6', 'Two albums in one folder', 'mixed'],
     edited: ['#7ed6bc', 'Edited by you', 'sure'],
     unsure: ['#e0a758', 'To review', 'unsure'],
     none: ['#b0bcc4', 'No match', 'none'],
@@ -43,6 +44,7 @@
     sure: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
     joined: '<path d="M4 6.5h4.5l4 5.5h7.5"/><path d="M4 17.5h4.5l4-5.5"/><path d="M17 9l3 3-3 3"/>',
     split: '<path d="M3 8a2 2 0 0 1 2-2h3l1.5 1.5H10V18H5a2 2 0 0 1-2-2z"/><path d="M14 7.5h1.5L17 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5z"/>',
+    mixed: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><circle cx="9.3" cy="13.4" r="2.3"/><circle cx="15.2" cy="13.4" r="2.3"/>',
     unsure: '<path d="M4.5 18.5V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2h-9z"/><path d="M10 8.8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2"/><path d="M12 13.6v.1"/>',
     none: '<circle cx="12" cy="12" r="8.5"/><path d="M6.2 6.2l11.6 11.6"/>',
     new: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2.6 3"/>',
@@ -94,7 +96,12 @@
         const away = [...new Set(r.pulls.map((p) => p.folder))];
         const given = r.gives.length ? r.gives.map((g) => g.file) : [];
         const stays = r.extra.filter((name) => !given.includes(name));
-        const st = away.length && ['sure', 'picked'].includes(stateOf(r)) ? (stateOf(r) === 'picked' ? 'picked' : 'split') : joined && stateOf(r) === 'sure' && !stays.length ? 'joined' : stateOf(r);
+        const two = r.parts.length > 0;
+        const st =
+          two && stateOf(r) === 'sure' ? 'mixed'
+          : away.length && ['sure', 'picked'].includes(stateOf(r)) ? (stateOf(r) === 'picked' ? 'picked' : 'split')
+          : joined && stateOf(r) === 'sure' && !stays.length ? 'joined'
+          : stateOf(r);
         const c = r.release;
         const mine = st === 'picked';
         const shownScore = c && !['none', 'new'].includes(st) ? score(c.distance) : null;
@@ -107,7 +114,7 @@
           : own ? [r.artist, r.year ?? '', st === 'edited' ? 'edited by you' : count(r.files, 'track')].filter(Boolean).join(' · ')
           : !c ? ''
           : [mine ? 'Your pick' : '', c.artist, c.year ?? '', mine ? region(c.country) : '', joined ? `${r.pieces.length} discs` : '', tracks, joined ? `from ${r.pieces.length} folders` : ''].filter(Boolean).join(' · ');
-        const goes = ['sure', 'joined', 'split', 'picked', 'edited', 'busy', 'working'].includes(st) && r.to.length;
+        const goes = ['sure', 'joined', 'split', 'mixed', 'picked', 'edited', 'busy', 'working'].includes(st) && r.to.length;
         const to =
           st === 'tidy' ? 'Already there'
           : goes && st !== 'working' ? r.to[0]
@@ -120,7 +127,12 @@
         let acts = [];
         let note = '';
         let label = ST[st][1];
-        if (st === 'split' && r.leave) {
+        if (st === 'mixed') {
+          const first = `${r.mapped} files are ${c?.title ?? 'one album'}`;
+          const others = r.parts.map((p) => `${p.mapped} ${p.mapped === 1 ? 'is' : 'are'} ${p.release.title}`);
+          note = `This folder holds ${r.parts.length + 1} albums: ${listed([first, ...others])}, ${r.whole ? 'though, as you chose, it is one album once it is matched again' : 'so each goes to its own folder'}.${stays.length ? ` ${listed(stays)} ${stays.length === 1 ? 'fits' : 'fit'} neither and ${stays.length === 1 ? 'stays' : 'stay'} here.` : ''}`;
+          if (!r.whole) acts = [{ label: 'Match as one album', cls: 'cq-btn--quiet', go: () => one(r.folder, true) }];
+        } else if (st === 'split' && r.leave) {
           note = `${tracksOf(r.pulls)} ${r.pulls.length === 1 ? 'is' : 'are'} in ${listed(away)}, among another album’s files. As you chose, ${r.pulls.length === 1 ? 'it stays' : 'they stay'} there once the album is matched again.`;
         } else if (st === 'split') {
           note = `${tracksOf(r.pulls)} ${r.pulls.length === 1 ? 'is' : 'are'} in ${listed(away)}, among another album’s files. ${r.pulls.length === 1 ? 'It comes' : 'They come'} here too, so the whole album ends up in one folder.`;
@@ -169,6 +181,10 @@
           acts = [...acts, { label: 'Match each folder on its own', cls: 'cq-btn--quiet', go: () => apart(r.folder, true) }];
           if (!note) note = `${listed(r.pieces.map(leaf))} hold the discs of one release, so they are matched as one album.`;
         }
+        if (r.whole && free) {
+          acts = [...acts, { label: 'Split into two albums', cls: 'cq-btn--quiet', go: () => one(r.folder, false) }];
+          if (st !== 'mixed') note = `${note ? note + ' ' : ''}As you chose, it is matched as one album.`;
+        }
         if (r.leave && free) {
           acts = [...acts, { label: 'Move them here', cls: 'cq-btn--quiet', go: () => leave(r.folder, false) }];
           if (st !== 'split') note = `${note ? note + ' ' : ''}As you chose, its tracks in other albums’ folders stay where they are.`;
@@ -186,12 +202,25 @@
           note,
           acts,
           needs: !!note,
-          scoreText: shownScore === null ? '—' : `${shownScore}%`,
-          pct: shownScore ?? 0,
-          title: st === 'none' ? 'No release found' : st === 'new' ? 'Not identified yet' : (c?.title ?? (own ? r.title || leaf(r.folder) : 'No release found')),
-          line,
-          to,
-          destCls: goes && st !== 'working' ? '' : 'fm-stay',
+          lines: [
+            {
+              scoreText: shownScore === null ? '—' : `${shownScore}%`,
+              pct: shownScore ?? 0,
+              title: st === 'none' ? 'No release found' : st === 'new' ? 'Not identified yet' : (c?.title ?? (own ? r.title || leaf(r.folder) : 'No release found')),
+              line: two && c ? [c.artist, c.year ?? '', `${r.mapped} of ${c.tracks} tracks`].filter(Boolean).join(' · ') : line,
+              to,
+              destCls: goes && st !== 'working' ? '' : 'fm-stay',
+            },
+            // The other albums of a folder holding two (decision 0077).
+            ...r.parts.map((p) => ({
+              scoreText: `${score(p.release.distance)}%`,
+              pct: score(p.release.distance),
+              title: p.release.title,
+              line: [p.release.artist, p.release.year ?? '', `${p.mapped} of ${p.release.tracks} tracks`].filter(Boolean).join(' · '),
+              to: p.to[0] ?? 'Stays where it is',
+              destCls: p.to.length ? '' : 'fm-stay',
+            })),
+          ],
           folders: [
             ...(joined
               ? r.pieces.map((p, i) => ({ name: `${leaf(r.folder)}/${leaf(p)}`, parent: parent(r.folder), says: count(r.piece_files[i] ?? 0, 'file') }))
@@ -249,6 +278,18 @@
     return numbers.length ? `${numbers.length === 1 ? 'Track' : 'Tracks'} ${listed(numbers)}` : count(list.length, 'track');
   };
 
+  /** A folder holding two albums matched as one, or split again (0077); the match sheet
+   *  then says what matching it takes. @param {string} folder @param {boolean} on */
+  async function one(folder, on) {
+    const result = await asOne(folder, on);
+    if (!isOk(result.status)) {
+      failed(result, 'That wasn’t kept');
+      return;
+    }
+    say(on ? 'It is one album from its next match · match it again to see what it is' : 'Its albums are split from its next match · match it again to see them');
+    matchFolders(result.data.folders);
+  }
+
   /** An album's tracks in other folders left where they are, or gathered again (0078); the
    *  match sheet then says what matching it takes. @param {string} folder @param {boolean} on */
   async function leave(folder, on) {
@@ -291,77 +332,83 @@
     return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : library.name;
   }
 
-  /** The opened row's candidates, and the tracks of the one in view. @param {FolderRow} r */
+  /** The opened row's candidates, and the tracks of the one in view: for a folder holding
+   *  two albums, of each (decision 0077). @param {FolderRow} r */
   function opened(r) {
     const d = r.proposal != null ? match.details[r.proposal] : null;
     const p = d?.proposal;
-    if (!p) return { loading: r.proposal != null, cands: [], groups: [], canUse: false, useSays: '', use: () => {}, label: '' };
-    const cands = /** @type {any[]} */ (p.candidates ?? []);
-    const used = p.chosen ? cands.findIndex((c) => c.release === p.chosen.release) : -1;
-    const v = Math.min(viewing[r.folder] ?? Math.max(used, 0), Math.max(cands.length - 1, 0));
-    const c = cands[v];
-    const best = cands[0];
-    const elsewhere = (/** @type {any} */ x) => (x.source ?? MB) !== MB;
-    const list = cands.map((x, i) => {
-      const moved = (x.files ?? []).filter((/** @type {any} */ f) => f.file_track && f.file_track !== f.track).length;
-      return {
-        title: x.title ?? '',
-        meta: [x.artist, x.year ?? 'no year', region(x.country) || '–', `${x.tracks} tracks`].filter(Boolean).join(' · '),
-        scoreText: `${score(x.distance)}%`,
-        pct: score(x.distance),
-        best: i === 0,
-        tie: i > 0 && Number(x.distance) - Number(best.distance) < TIE,
-        inUse: i === used,
-        inUseSays: i === used && p.state === 'picked' ? 'Your pick' : 'Matched',
-        fp: elsewhere(x) ? 'can’t be compared: they name MusicBrainz recordings' : x.acoustid?.files ? `${x.acoustid.agree} of the ${x.acoustid.files} files AcoustID knows match` : (x.files ?? []).length && (x.files ?? []).every((/** @type {any} */ f) => f.fingerprint === 'off') ? 'AcoustID not set up' : 'AcoustID knows none of these files',
-        order: moved === 0 ? 'same as the files' : `${count(moved, 'file')} renumbered`,
-        orderCls: moved ? 'cq-warn' : '',
-        diffs: differs(x.penalties ?? {}),
-        sel: i === v,
-        pick: () => (viewing = { ...viewing, [r.folder]: i }),
-      };
-    });
+    if (!p) return { loading: r.proposal != null, blocks: [], groups: [] };
+    const parts = /** @type {any[]} */ (p.chosen?.parts ?? []);
     const busy = ['working', 'editing', 'applying', 'edited', 'up to date', 'applied'].includes(p.state);
-    const canUse = !!c && v !== used && !busy;
-    const useSays = !c ? '' : used < 0 ? `It waits in Review until a release is picked. With this one, its files go to ${folderFor(c)}.` : `With this release, its files go to ${folderFor(c)}.`;
     /** @type {{ label: string, rows: any[] }[]} */
     const groups = [];
-    if (c) {
-      const tracks = [
-        ...(c.files ?? []).map((/** @type {any} */ f) => ({ key: `${f.disc ?? 1}.${f.track}`, disc: f.disc ?? 1, n: f.track, title: f.title ?? '', file: f.file, level: level(f), missing: false, away: r.pulls.some((p) => `${p.folder}/${p.file}` === f.file) })),
-        ...(c.missing ?? []).map((/** @type {any} */ t) => ({ key: `${t.disc ?? 1}.${t.track}`, disc: t.disc ?? 1, n: t.track, title: t.title ?? '', file: 'Only on this release', level: 0, missing: true })),
-      ].sort((x, y) => x.disc - y.disc || x.n - y.n);
-      const discs = new Set(tracks.map((t) => t.disc)).size > 1;
-      if (discs) {
-        for (const disc of [...new Set(tracks.map((t) => t.disc))]) groups.push({ label: `CD ${disc}`, rows: tracks.filter((t) => t.disc === disc) });
-      } else {
-        groups.push({ label: `Your files on this release · ${c.files?.length ?? 0} of its ${c.tracks} tracks`, rows: tracks });
-      }
-      // Matched before the folders view, a candidate counts its missing tracks only.
-      if (!(c.missing ?? []).length && c.missing_tracks) groups[groups.length - 1].rows.push({ key: 'more', disc: 0, n: '', title: `${count(c.missing_tracks, 'track')} of this release`, file: 'No file', level: 0, missing: true });
-      const extra = /** @type {string[]} */ (c.extra_files ?? []);
-      const gone = r.gives.filter((g) => extra.includes(g.file));
-      const left = extra.filter((name) => !gone.some((g) => g.file === name));
-      if (gone.length) groups.push({ label: `Tracks of ${gone[0].title} · they go to its folder`, rows: gone.map((g) => ({ key: g.file, disc: 0, n: '', title: g.file, file: `${g.track ? `Track ${g.track} of ${g.title}` : g.title} · to ${g.into}`, level: 0, goes: true })) });
-      if (left.length) groups.push({ label: `On no track · ${left.length === 1 ? 'it stays' : 'they stay'} in ${r.folder}`, rows: left.map((name) => ({ key: name, disc: 0, n: '', title: name, file: 'Fits no track of this release', level: 0, stays: true })) });
-    }
-    return {
-      loading: false,
-      label: 'Candidates',
-      cands: list,
-      groups,
-      canUse,
-      useSays,
-      use: async () => {
-        const result = await pickRelease(/** @type {number} */ (r.proposal), c.release);
-        if (!isOk(result.status)) {
-          failed(result, 'The release wasn’t picked');
-          return;
+    const blocks = (parts.length ? parts : [null]).map((part, n) => {
+      const cands = /** @type {any[]} */ (part ? part.candidates ?? [] : p.candidates ?? []);
+      const usedRelease = part ? part.release : p.chosen?.release;
+      const used = usedRelease ? cands.findIndex((c) => c.release === usedRelease) : -1;
+      const key = n ? `${r.folder}#${n}` : r.folder;
+      const v = Math.min(viewing[key] ?? Math.max(used, 0), Math.max(cands.length - 1, 0));
+      const c = cands[v];
+      const best = cands[0];
+      const elsewhere = (/** @type {any} */ x) => (x.source ?? MB) !== MB;
+      const list = cands.map((x, i) => {
+        const moved = (x.files ?? []).filter((/** @type {any} */ f) => f.file_track && f.file_track !== f.track).length;
+        return {
+          title: x.title ?? '',
+          meta: [x.artist, x.year ?? 'no year', region(x.country) || '–', `${x.tracks} tracks`].filter(Boolean).join(' · '),
+          scoreText: `${score(x.distance)}%`,
+          pct: score(x.distance),
+          best: i === 0,
+          tie: i > 0 && Number(x.distance) - Number(best.distance) < TIE,
+          inUse: i === used,
+          inUseSays: i === used && p.state === 'picked' ? 'Your pick' : 'Matched',
+          fp: elsewhere(x) ? 'can’t be compared: they name MusicBrainz recordings' : x.acoustid?.files ? `${x.acoustid.agree} of the ${x.acoustid.files} files AcoustID knows match` : (x.files ?? []).length && (x.files ?? []).every((/** @type {any} */ f) => f.fingerprint === 'off') ? 'AcoustID not set up' : 'AcoustID knows none of these files',
+          order: moved === 0 ? 'same as the files' : `${count(moved, 'file')} renumbered`,
+          orderCls: moved ? 'cq-warn' : '',
+          diffs: differs(x.penalties ?? {}),
+          sel: i === v,
+          pick: () => (viewing = { ...viewing, [key]: i }),
+        };
+      });
+      if (c) {
+        const tracks = [
+          ...(c.files ?? []).map((/** @type {any} */ f) => ({ disc: f.disc ?? 1, n: f.track, title: f.title ?? '', file: f.file, level: level(f), missing: false, away: r.pulls.some((x) => `${x.folder}/${x.file}` === f.file) })),
+          ...(c.missing ?? []).map((/** @type {any} */ t) => ({ disc: t.disc ?? 1, n: t.track, title: t.title ?? '', file: 'Only on this release', level: 0, missing: true })),
+        ].sort((x, y) => x.disc - y.disc || x.n - y.n);
+        const discs = new Set(tracks.map((t) => t.disc)).size > 1;
+        const head = parts.length ? `${c.title} · ${c.files?.length ?? 0} of its ${c.tracks} tracks` : `Your files on this release · ${c.files?.length ?? 0} of its ${c.tracks} tracks`;
+        if (discs) {
+          for (const disc of [...new Set(tracks.map((t) => t.disc))]) groups.push({ label: `CD ${disc}`, rows: tracks.filter((t) => t.disc === disc) });
+        } else {
+          groups.push({ label: head, rows: tracks });
         }
-        await loadFolders();
-        say(`${c.title} · being looked up; its row follows once it is found`);
-      },
-    };
+        // Matched before the folders view, a candidate counts its missing tracks only.
+        if (!(c.missing ?? []).length && c.missing_tracks) groups[groups.length - 1].rows.push({ disc: 0, n: '', title: `${count(c.missing_tracks, 'track')} of this release`, file: 'No file', level: 0, missing: true });
+      }
+      return {
+        label: parts.length ? `Candidates for the ${count(part.files.length, 'file')} of ${(cands.find((x) => x.release === usedRelease) ?? best)?.title ?? ''}` : 'Candidates',
+        cands: list,
+        canUse: !!c && v !== used && !busy,
+        useSays: !c ? '' : used < 0 ? `It waits in Review until a release is picked. With this one, its files go to ${folderFor(c)}.` : `With this release, its files go to ${folderFor(c)}.`,
+        use: async () => {
+          const result = await pickRelease(/** @type {number} */ (r.proposal), c.release, n);
+          if (!isOk(result.status)) {
+            failed(result, 'The release wasn’t picked');
+            return;
+          }
+          await loadFolders();
+          say(`${c.title} · being looked up; its row follows once it is found`);
+        },
+        extra: /** @type {string[]} */ (c?.extra_files ?? []),
+      };
+    });
+    // The folder's files on no track: those another album takes, and those that stay.
+    const extra = [...new Set(parts.length ? r.extra : blocks[0].extra)];
+    const gone = r.gives.filter((g) => extra.includes(g.file));
+    const left = extra.filter((name) => !gone.some((g) => g.file === name));
+    if (gone.length) groups.push({ label: `Tracks of ${gone[0].title} · they go to its folder`, rows: gone.map((g) => ({ disc: 0, n: '', title: g.file, file: `${g.track ? `Track ${g.track} of ${g.title}` : g.title} · to ${g.into}`, level: 0, goes: true })) });
+    if (left.length) groups.push({ label: `On no track · ${left.length === 1 ? 'it stays' : 'they stay'} in ${r.folder}`, rows: left.map((name) => ({ disc: 0, n: '', title: name, file: parts.length ? 'Fits neither album' : 'Fits no track of this release', level: 0, stays: true })) });
+    return { loading: false, blocks, groups };
   }
 
   /** How well a file fits its track, in five steps: its fingerprint first, then its title and length. @param {any} f */
@@ -407,7 +454,7 @@
       {#each listedRows as x (x.r.folder)}
         {@const o = x.open ? opened(x.r) : null}
         <div class="fm-brow {x.open ? 'is-open' : ''}" style="--st: {x.color};" id={rowId(x.r.folder)}>
-          <button type="button" class="fm-bmain" style="--n: 1;" aria-expanded={x.open ? 'true' : 'false'} onclick={() => toggle(x.r.folder)}>
+          <button type="button" class="fm-bmain" style="--n: {x.lines.length};" aria-expanded={x.open ? 'true' : 'false'} onclick={() => toggle(x.r.folder)}>
             <span class="fm-bdisk {x.folders.length > 1 ? 'is-many' : ''}">
               {#each x.folders as f, fi (fi)}
                 <span class="fm-bfolder">
@@ -416,15 +463,17 @@
                 </span>
               {/each}
             </span>
-            <span class="fm-bmatch">
-              <span class="fm-bto1"><span class="fm-ring" style="background: conic-gradient(var(--st) 0 {x.pct}%, var(--track) {x.pct}% 100%);"><span>{x.scoreText}</span></span></span>
-              <span class="fm-brel">
-                <span class="fm-sico is-sm"><svg viewBox="0 0 24 24" aria-hidden="true" style="stroke: var(--st);">{@html icon(['none', 'new'].includes(x.st) ? x.icon : 'disc')}</svg></span>
-                <span><strong>{x.title}</strong><small>{x.line}</small></span>
+            {#each x.lines as m, mi (mi)}
+              <span class="fm-bmatch">
+                <span class="fm-bto1"><span class="fm-ring" style="background: conic-gradient(var(--st) 0 {m.pct}%, var(--track) {m.pct}% 100%);"><span>{m.scoreText}</span></span></span>
+                <span class="fm-brel">
+                  <span class="fm-sico is-sm"><svg viewBox="0 0 24 24" aria-hidden="true" style="stroke: var(--st);">{@html icon(['none', 'new'].includes(x.st) ? x.icon : 'disc')}</svg></span>
+                  <span><strong>{m.title}</strong><small>{m.line}</small></span>
+                </span>
+                <span class="fm-bto2"><svg class="fm-arrow" viewBox="0 0 24 24" aria-hidden="true">{@html icon('arrow')}</svg></span>
+                <span class="fm-bdest {m.destCls}"><small class="fm-onlyphone">Where it goes</small>{m.to}</span>
               </span>
-              <span class="fm-bto2"><svg class="fm-arrow" viewBox="0 0 24 24" aria-hidden="true">{@html icon('arrow')}</svg></span>
-              <span class="fm-bdest {x.destCls}"><small class="fm-onlyphone">Where it goes</small>{x.to}</span>
-            </span>
+            {/each}
           </button>
           {#if x.needs}
             <div class="fm-bnote">
@@ -441,34 +490,38 @@
             {#if o.loading}
               <p class="cq-hint fm-pad">Reading what the match found…</p>
             {:else}
-              {#if o.cands.length}
+              {#if o.blocks.some((bl) => bl.cands.length)}
                 <div class="fm-bcands">
-                  <div class="fm-cblock">
-                    <div class="fm-cbhead"><span>{o.label}</span><b>{o.cands.length}</b></div>
-                    <div class="fm-clist" role="radiogroup" aria-label={o.label}>
-                      {#each o.cands as c, i (i)}
-                        <button type="button" class="fm-cand {c.sel ? 'is-sel' : ''}" role="radio" aria-checked={c.sel ? 'true' : 'false'} onclick={c.pick}>
-                          <span class="fm-cdot" aria-hidden="true"></span>
-                          <span class="fm-ring is-sm" style="background: conic-gradient(var(--st) 0 {c.pct}%, var(--track) {c.pct}% 100%);"><span>{c.scoreText}</span></span>
-                          <span class="fm-ctext">
-                            <span class="fm-ctop"
-                              ><strong>{c.title}</strong>{#if c.best}<span class="cq-badge">Best fit</span>{/if}{#if c.inUse}<span class="fm-inuse">{c.inUseSays}</span>{/if}</span
-                            >
-                            <small>{c.meta}</small>
-                            {#if c.tie}<small class="fm-tie">As close as the best</small>{/if}
-                          </span>
-                          <span class="cq-facts">
-                            <span class="cq-quiet">Fingerprints</span><span>{c.fp}</span>
-                            <span class="cq-quiet">Track order</span><span class={c.orderCls}>{c.order}</span>
-                            <span class="cq-quiet">Differs in</span><span>{c.diffs}</span>
-                          </span>
-                        </button>
-                      {/each}
-                    </div>
-                    {#if o.canUse}
-                      <div class="fm-cuse"><span>{o.useSays}</span><button type="button" class="cq-btn cq-btn--primary" onclick={o.use}>Use this release</button></div>
+                  {#each o.blocks as bl, bi (bi)}
+                    {#if bl.cands.length}
+                      <div class="fm-cblock">
+                        <div class="fm-cbhead"><span>{bl.label}</span><b>{bl.cands.length}</b></div>
+                        <div class="fm-clist" role="radiogroup" aria-label={bl.label}>
+                          {#each bl.cands as c, i (i)}
+                            <button type="button" class="fm-cand {c.sel ? 'is-sel' : ''}" role="radio" aria-checked={c.sel ? 'true' : 'false'} onclick={c.pick}>
+                              <span class="fm-cdot" aria-hidden="true"></span>
+                              <span class="fm-ring is-sm" style="background: conic-gradient(var(--st) 0 {c.pct}%, var(--track) {c.pct}% 100%);"><span>{c.scoreText}</span></span>
+                              <span class="fm-ctext">
+                                <span class="fm-ctop"
+                                  ><strong>{c.title}</strong>{#if c.best}<span class="cq-badge">Best fit</span>{/if}{#if c.inUse}<span class="fm-inuse">{c.inUseSays}</span>{/if}</span
+                                >
+                                <small>{c.meta}</small>
+                                {#if c.tie}<small class="fm-tie">As close as the best</small>{/if}
+                              </span>
+                              <span class="cq-facts">
+                                <span class="cq-quiet">Fingerprints</span><span>{c.fp}</span>
+                                <span class="cq-quiet">Track order</span><span class={c.orderCls}>{c.order}</span>
+                                <span class="cq-quiet">Differs in</span><span>{c.diffs}</span>
+                              </span>
+                            </button>
+                          {/each}
+                        </div>
+                        {#if bl.canUse}
+                          <div class="fm-cuse"><span>{bl.useSays}</span><button type="button" class="cq-btn cq-btn--primary" onclick={bl.use}>Use this release</button></div>
+                        {/if}
+                      </div>
                     {/if}
-                  </div>
+                  {/each}
                 </div>
               {/if}
               {#if o.groups.length}
@@ -552,6 +605,7 @@
   .fm-bmain { width: 100%; row-gap: 12px; padding: 12px 16px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; align-items: center; }
   .fm-bdisk { grid-column: 1; grid-row: 1 / span var(--n); align-self: center; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-left: 10px; border-left: 2px solid transparent; }
   .fm-bdisk.is-many { border-left-color: var(--st); }
+  .fm-bmatch + .fm-bmatch { padding-top: 12px; border-top: 1px dashed var(--line-strong); }
   .fm-bmatch { grid-column: 2 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; }
   .fm-bfolder { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
   .fm-bfolder strong { display: block; font-size: 15px; overflow-wrap: anywhere; }
