@@ -438,6 +438,13 @@
       <p class="cq-sub" style="margin: 0;">This page lists what the check reads from the library’s files. Check the library first: it only reads, and writes nothing.</p>
       <button type="button" class="cq-btn cq-btn--primary" onclick={() => (asking = true)}>Check the library</button>
     </div>
+  {:else if albums.loaded && identified.length === 0}
+    <!-- Library holds the albums identified (decision 0079). -->
+    <div class="cq-empty">
+      <h2 class="cq-h2" style="margin: 0;">No album identified yet</h2>
+      <p class="cq-sub" style="margin: 0;">Identify holds every folder the check found. Use a release there, or add an album you edited by hand, and it shows here.</p>
+      <button type="button" class="cq-btn cq-btn--primary" onclick={() => go('identify')}>Open Identify</button>
+    </div>
   {:else if albums.loaded}
     <div class="lb-body {album ? 'is-open' : ''}">
       <div class="lb-browse">

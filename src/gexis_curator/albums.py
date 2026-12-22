@@ -54,11 +54,20 @@ def listed(
     # Whether each album's files name a release: with its state, where it is shown (0079).
     releases = service.named_releases(library)
     lyrics, sound = lyrics or {}, sound or {}
+    # An album of disc folders is one album (decisions 0076, 0079), listed by the folder
+    # holding its discs, its cover and what was found for it its first disc's.
+    discs = service.libraries.discs(library)
+    units = {f: s for f, s in named.items() if f not in album_of}
+    for unit in discs:
+        album = service.libraries.album(library, unit)
+        if album and album["files"]:
+            units[unit] = describe(album)
     out = []
-    for folder, summary in sorted(named.items()):
-        cover, added = covers.get(folder, (None, None))
-        brief = briefs.get(album_of.get(folder, folder))
-        look = lyrics.get(folder)
+    for folder, summary in sorted(units.items()):
+        first = (discs.get(folder) or [folder])[0]
+        cover, added = covers.get(first, (None, None))
+        brief = briefs.get(folder)
+        look = lyrics.get(first)
         said = look.get("tracks") if look else None
         # Its tracks without lyrics, by where they stand (rc.10 findings); kept apart from
         # the summary, which lists their names.
@@ -78,13 +87,13 @@ def listed(
                 "added": added,
                 "state": brief["state"] if brief else None,
                 "proposal": brief["id"] if brief else None,
-                "place": place(brief, releases.get(album_of.get(folder, folder), False)),
+                "place": place(brief, releases.get(folder, False)),
                 # Whether matching found any release for it: "No release found" if not.
                 "found": bool(brief and brief["brief"].get("top")),
                 "looked": (
                     {"state": look["state"], "instrumental": look["instrumental"]} if look else None
                 ),
-                "analysed": sound.get(folder),
+                "analysed": sound.get(first),
                 "written": brief["updated"] if brief and brief["state"] == "applied" else None,
             }
         )
@@ -565,10 +574,15 @@ async def album_cover(request: web.Request) -> web.StreamResponse:
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     folder = request.query.get("folder", "")
+    covers = service.libraries.covers(library["id"])
+    # An album of disc folders (decision 0076): the first disc's cover, else its embedded one.
+    pieces = service.libraries.discs(library["id"]).get(folder)
+    if pieces:
+        folder = next((p for p in pieces if covers.get(p, (None, None))[0]), pieces[0])
     path = _folder(service, library, folder)
     if path is None or not path.is_dir():
         return refuse("not found", NO_ALBUM, 404)
-    cover, _added = service.libraries.covers(library["id"])[folder]
+    cover, _added = covers[folder]
     headers = {"Cache-Control": "private, max-age=300"}
     if cover and (path / cover).is_file():
         return web.FileResponse(path / cover, headers=headers)

@@ -89,10 +89,12 @@
       fail([{ head: `${name} didn’t start.`, text: why(result).text }], why(result).ref);
       return;
     }
+    // Worded before closing: once closed, the sheet's props are gone (LESSONS, 2026-12-19).
+    const said = `Started: ${name.toLowerCase()} · ${action === 'artists' ? count(artists.length, 'artist') : count(albums.length, 'album')} · what it finds waits in the preview`;
     await pokeJobs();
     close();
     started?.();
-    say(`Started: ${name.toLowerCase()} · ${action === 'artists' ? count(artists.length, 'artist') : count(albums.length, 'album')} · what it finds waits in the preview`);
+    say(said);
   }
 </script>
 
