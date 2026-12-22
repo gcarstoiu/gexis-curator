@@ -422,6 +422,10 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .lb-m { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
 .lb-mono { font-family: var(--font-mono); font-size: 12px; }
 .lb-why { font-size: 13px; color: var(--accent-lms); overflow-wrap: anywhere; }
+/* What an album could use, as Library's actions' icons (decision 0079). */
+.lb-needs { display: flex; flex-wrap: wrap; gap: 4px; }
+.lb-need { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; }
+.lb-need svg { width: 13px; height: 13px; display: block; }
 .lb-tag { align-self: flex-start; display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); font: 600 11px var(--font-mono); letter-spacing: 0.02em; color: var(--ink-muted); white-space: nowrap; }
 .lb-tag.is-warn { color: var(--accent-warn); border-color: rgba(224, 167, 88, 0.45); }
 .lb-tag.is-ok { color: var(--accent-lms); border-color: rgba(126, 214, 188, 0.45); }

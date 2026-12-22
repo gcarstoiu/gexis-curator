@@ -36,7 +36,16 @@ from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
 from .library import AUDIO, SERVICE_KEY, resolve
 from .lrc import is_synced
-from .matching import DATE_PARTS, FIELDS, NAMING, dates_of, path_for
+from .matching import (
+    DATE_PARTS,
+    FIELDS,
+    MUSICBRAINZ,
+    NAMING,
+    Failed,
+    choose_cover,
+    dates_of,
+    path_for,
+)
 from .proposals import IN_PREVIEW, MATCH_KEY, TEMPLATE, MatchService
 from .slots import SlotClient
 from .tags import (
@@ -220,7 +229,23 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             "state": "refused",
             "reason": "Two tracks would get the same name. Give each a number or a title.",
         }
-    return {"state": "edited", "changes": changes}
+    if not params.get("find_cover"):
+        return {"state": "edited", "changes": changes}
+    # Covers, in Library (decision 0079): the album's front cover from the first of the
+    # user's sources that has one, by the release its files name.
+    wanted = params.get("cover_for")
+    if not wanted:
+        return {
+            "state": "refused",
+            "reason": "Its files name no MusicBrainz release, which covers are found by.",
+        }
+    try:
+        found = choose_cover(wanted, params)
+    except Failed as error:
+        return {"state": "refused", "reason": f"{error}. Try again later."}
+    if found is None:
+        return {"state": "refused", "reason": "None of your cover sources has one for its release."}
+    return {"state": "edited", "changes": changes, "cover_found": found}
 
 
 # How the fields a name is made from are called in a refusal.
@@ -257,6 +282,27 @@ def _fields(params: Mapping[str, Any]) -> list[str]:
     return sorted(edited)
 
 
+def _cover_search(service: MatchService, library: dict[str, Any], folder: str) -> dict[str, Any]:
+    """What Covers looks a cover up by (decision 0079): the MusicBrainz release and release
+    group the album's files name, and the user's sources in order, with their keys."""
+    album = service.libraries.album(library["id"], folder) or {}
+    tags: dict[str, Any] = next(
+        (f["tags"] for f in album.get("files", []) if (f.get("tags") or {}).get("mb_albumid")),
+        {},
+    )
+    match = service.params(library, folder)
+    wanted = (
+        {
+            "source": MUSICBRAINZ,
+            "release": tags["mb_albumid"],
+            "release_group": tags.get("mb_releasegroupid"),
+        }
+        if tags.get("mb_albumid")
+        else None
+    )
+    return {"cover_for": wanted, "cover_order": match["cover_order"], "keys": match["keys"]}
+
+
 def edit_hooks(service: MatchService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.get(job["params"]["library"])
@@ -278,6 +324,7 @@ def edit_hooks(service: MatchService) -> Hooks:
             "template": landing.get("template") or TEMPLATE,
             # The edit goes on top of what already waits in the preview for the album.
             "base": waiting["changes"] if waiting else None,
+            **(_cover_search(service, library, folder) if job["params"].get("find_cover") else {}),
         }
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
@@ -313,11 +360,13 @@ def edit_hooks(service: MatchService) -> Hooks:
             why = "None of the tags ticked is in its files."
             _restore(service, found, why)
             return {"state": "no old tags", "reason": why}
+        found_cover = detail.get("cover_found") if outcome == "done" else None
         if (
             outcome != "done"
             or detail.get("state") != "edited"
             or not (
                 cover
+                or found_cover
                 or any(
                     c["tags"] or c["path"] or c.get("sidecars") or c.get("drop") for c in changes
                 )
@@ -333,8 +382,9 @@ def edit_hooks(service: MatchService) -> Hooks:
         chosen = {
             "release": (waiting or {}).get("release"),
             "changes": changes,
-            # A cover chosen by hand replaces one the Cover Art Archive would give.
-            "cover": None if cover else (waiting or {}).get("cover"),
+            # A cover chosen by hand replaces one the Cover Art Archive would give; one found
+            # by Covers (decision 0079) replaces what waited.
+            "cover": found_cover or (None if cover else (waiting or {}).get("cover")),
             "cover_path": cover or (waiting or {}).get("cover_path"),
             "by_hand": sorted(set((waiting or {}).get("by_hand") or []) | set(_fields(params))),
         }
@@ -458,8 +508,9 @@ async def edit_albums(request: web.Request) -> web.Response:
             "clean": list,
             "keep": list,
             "write": bool,
+            "find_cover": bool,
         },
-        optional=("tracks", "cover", "rename", "clean", "keep", "write"),
+        optional=("tracks", "cover", "rename", "clean", "keep", "write", "find_cover"),
     )
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
@@ -506,7 +557,8 @@ async def edit_albums(request: web.Request) -> web.Response:
         return refuse("clean", UNEXPECTED, 422)
     if len(clean) > 500 or len(keep or []) > 500:
         return refuse("clean", UNEXPECTED, 422)
-    if not (album or tracks or cover or rename or clean):
+    find_cover = bool(body.get("find_cover"))
+    if not (album or tracks or cover or rename or clean or find_cover):
         return refuse("nothing", "nothing was changed, so there is nothing to save.", 422)
     # The folders the index holds, and the albums of disc folders (decision 0076).
     known = set(service.libraries.folders(library["id"])) | set(service.albums(library["id"]))
@@ -562,6 +614,8 @@ async def edit_albums(request: web.Request) -> web.Response:
     if write:
         # Written as soon as it is worked out, every name kept (edits_written).
         params.update(write=True, keep_names=True)
+    if find_cover:
+        params["find_cover"] = True
     if clean:
         params["clean"] = sorted(set(clean))
     if keep is not None and service.settings is not None:
