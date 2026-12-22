@@ -290,3 +290,21 @@ async def test_one_album_asked_for_now_runs_whatever_the_schedule(client: Client
     assert found is not None and found["state"] == "edited"
     assert (await client.post("/api/sound", json={"when": "any"})).status == 200
     await idle(client)
+
+
+async def test_an_album_discarded_from_a_run_is_left_as_it_was(client: Client) -> None:
+    """Decision 0081: Discard for one album of a Sound run leaves it as it was, the others
+    still waiting with the run."""
+    started = await client.post("/api/libraries/1/sound", json={"folders": ["Two", "Three"]})
+    job = (await started.json())["job"]["id"]
+    await idle(client)
+    shown = (await (await client.get("/api/libraries/1/proposals")).json())["proposals"]
+    rows = {p["folder"]: p for p in shown if p["state"] == "edited"}
+    assert {f: (r["job"], r["action"]) for f, r in rows.items()} == {
+        "Two": (job, "sound"),
+        "Three": (job, "sound"),
+    }
+    out = await client.post("/api/libraries/1/unedit", json={"proposals": [rows["Two"]["id"]]})
+    assert (await out.json()) == {"discarded": 1}
+    shown = (await (await client.get("/api/libraries/1/proposals")).json())["proposals"]
+    assert {p["folder"] for p in shown if p["state"] == "edited"} == {"Three"}

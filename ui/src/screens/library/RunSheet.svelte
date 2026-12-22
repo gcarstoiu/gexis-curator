@@ -6,7 +6,7 @@
      then Write writes the ticked ones and Discard leaves them all as they were. Closed before
      writing, the run waits on Library as a chip that opens this again. -->
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, fail, why } from '../../lib/toast.svelte.js';
   import { current, lib, pokeJobs } from '../../lib/library.svelte.js';
@@ -43,13 +43,38 @@
   const live = $derived(key ? (runs().find((r) => r.key === key) ?? (action === 'artists' ? runs().find((r) => r.key === 'artists') : null) ?? null) : null);
   // Between Start and the job list showing it: finding.
   let starting = $state(false);
-  const phase = $derived(!key ? 'ask' : live ? live.state : starting ? 'finding' : 'gone');
+  // Its job ended: what it found is read again before the sheet says it found nothing,
+  // as the job list can tell of the end before the albums are read (walk, 22 December).
+  const jobId = $derived(key.startsWith('job:') ? Number(key.slice(4)) : null);
+  const ended = $derived(jobId !== null && lib.jobs.some((j) => j.id === jobId && !['running', 'queued', 'paused'].includes(j.state)));
+  let reread = $state(false);
+  $effect(() => {
+    if (ended && !live && !reread)
+      untrack(async () => {
+        await Promise.all([loadProposals(), loadAlbums(), loadArtists()]);
+        reread = true;
+      });
+  });
+  const phase = $derived(!key ? 'ask' : live ? live.state : starting || (ended && !reread) ? 'finding' : ended ? 'empty' : 'gone');
   $effect(() => {
     if (live && starting) starting = false;
   });
-  // Written or discarded elsewhere: nothing left to show.
+  // Written or discarded elsewhere, with no job to tell of: nothing left to show.
   $effect(() => {
     if (phase === 'gone' && !busy) close();
+  });
+  // Found nothing to write: why, from its job's albums.
+  let nothing = $state('');
+  $effect(() => {
+    if (phase !== 'empty' || jobId === null) return;
+    untrack(async () => {
+      const { status, data } = await api(`/api/jobs/${jobId}/units`);
+      const units = isOk(status) ? /** @type {any[]} */ (data.units ?? []) : [];
+      const why = [...new Set(units.map((u) => (u.state === 'failed' ? u.error : u.result?.reason)).filter(Boolean))];
+      nothing = units.length
+        ? `${name} found nothing to write for ${count(units.length, unit)}.${why.length ? ` ${why.slice(0, 3).join(' ')}` : ''}`
+        : `${name} found nothing to write.`;
+    });
   });
 
   // ---- Start: for which albums, what it changes, what it asks, how long
@@ -146,10 +171,10 @@
   const items = $derived.by(() => {
     if (!live || live.state !== 'ready') return [];
     if (live.action === 'artists')
-      return live.artists.map((a) => ({ id: `a:${a.id}`, title: a.name, sub: waitingOf(a).map((t) => (t === 'bio' ? 'biography' : t)).join(', '), img: pictureUrl(a), round: true, ref: a }));
+      return live.artists.map((a) => ({ id: `a:${a.id}`, title: a.name, sub: waitingOf(a).map((t) => (t === 'bio' ? 'biography' : t)).join(', '), img: pictureUrl(a), round: true, ref: a, error: a.detail?.write_error ?? '' }));
     return live.proposals.map((p) => {
       const album = albumStore.list.find((x) => x.folder === p.folder);
-      return { id: `p:${p.id}`, title: p.title, sub: [p.artist, summary(p)].filter(Boolean).join(' · '), img: album ? coverUrl(album) : null, round: false, ref: p };
+      return { id: `p:${p.id}`, title: p.title, sub: [p.artist, summary(p)].filter(Boolean).join(' · '), img: album ? coverUrl(album) : null, round: false, ref: p, error: p.error ?? '' };
     });
   });
   const ticked = $derived(items.filter((i) => !off.has(i.id)));
@@ -327,6 +352,11 @@
         <button type="button" class="cq-btn cq-btn--ghost" disabled={!live?.job} onclick={stop}>Stop</button>
         <button type="button" class="cq-btn cq-btn--quiet" onclick={close}>Close</button>
       </div>
+    {:else if phase === 'empty'}
+      <p class="cq-sub" style="margin: 0;">{nothing || 'Reading what it found…'}</p>
+      <div class="cq-actions" style="justify-content: flex-end;">
+        <button type="button" class="cq-btn cq-btn--primary" onclick={close}>Close</button>
+      </div>
     {:else if phase === 'ready'}
       <p class="cq-sub" style="margin: 0;">Found for {count(items.length, unit)}. Nothing is written yet: open {items.length === 1 ? 'it' : `an ${unit}`} to see its changes{items.length === 1 ? '' : `, untick one to leave it as it is`}.</p>
       {#if failures.length}
@@ -346,7 +376,7 @@
               <button type="button" class="cq-check {on ? 'is-on' : ''}" aria-label="Tick {item.title}" onclick={() => tick(item)}><span class="cq-check__box"></span></button>
               <button type="button" class="rs-text" aria-expanded={opened} onclick={() => toggle(item)}>
                 <span class="rs-thumb {item.img ? '' : 'is-none'} {item.round ? 'is-round' : ''}">{#if item.img}<img src={item.img} alt="" />{/if}</span>
-                <span class="rs-gtext"><strong>{item.title}</strong><span>{item.sub}</span></span>
+                <span class="rs-gtext"><strong>{item.title}</strong><span>{item.sub}</span>{#if item.error}<span class="rs-err">Not written: {item.error.replace(/\.$/, '')}.</span>{/if}</span>
                 <span class="rs-chev" aria-hidden="true"></span>
               </button>
             </div>
@@ -411,6 +441,7 @@
   .rs-gtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .rs-gtext strong { font-size: 15px; overflow-wrap: anywhere; }
   .rs-gtext > span { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+  .rs-gtext > .rs-err { color: var(--accent-warn); }
   .rs-chev { width: 8px; height: 8px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); margin: 0 8px 4px; }
   [aria-expanded='true'] > .rs-chev { transform: rotate(225deg); margin: 4px 8px 0; }
   .rs-detail { display: flex; flex-direction: column; gap: 8px; padding: 2px 16px 16px 100px; }

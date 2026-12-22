@@ -1258,7 +1258,10 @@ def _summary(proposal: dict[str, Any], names: dict[str, Any]) -> dict[str, Any]:
         "artist": named.get("artist") or "",
         "files": named.get("files", 0),
         **proposal["brief"],
-        "error": proposal["detail"].get("error") or proposal["detail"].get("pick_error"),
+        # Why it wasn't found or picked, or why writing it was refused (decision 0081).
+        "error": proposal["detail"].get("error")
+        or proposal["detail"].get("pick_error")
+        or proposal["detail"].get("apply_error"),
         # Waiting with a copy bound for the same folder (decision 0075).
         "pair": proposal["detail"].get("pair"),
     }
