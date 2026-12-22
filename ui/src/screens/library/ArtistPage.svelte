@@ -47,7 +47,7 @@
   /** @param {Album} a */
   const readable = (a) => a.files - a.unreadable;
   const stats = $derived([
-    ['Matched', own.filter((a) => a.matched).length],
+    ['Identified', own.filter((a) => a.matched).length],
     ['Covers', own.filter((a) => a.cover_file || a.embedded).length],
     ['Lyrics', own.filter((a) => a.read && (a.lyrics?.synced ?? 0) + (a.lyrics?.plain ?? 0) === readable(a)).length],
     ['Sound analysed', own.filter((a) => a.analysed != null).length],

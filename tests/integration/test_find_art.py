@@ -432,7 +432,7 @@ async def test_a_cover_chosen_from_the_panel_is_written_at_once(
         "/api/libraries/1/album/art/write", json={"folder": FOLDER, "id": fan[0]["id"]}
     )
     assert busy.status == 409
-    assert (await busy.json())["message"] == "that album is being applied now: see Jobs."
+    assert (await busy.json())["message"] == "that album is being written now: see Jobs."
 
 
 async def test_one_cover_file_even_when_the_cover_is_the_same(

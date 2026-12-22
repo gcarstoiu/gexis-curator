@@ -219,7 +219,7 @@ async def test_albums_that_cant_be_looked_up_again_say_why(setup: tuple[Client, 
     refused = await client.post("/api/libraries/1/lyrics", json={"folders": ["Album"]})
     assert (refused.status, (await refused.json())["message"]) == (
         422,
-        "1 album waits in Review: choose a release there, or skip, first.",
+        "1 album waits in Identify: pick a release there, or skip, first.",
     )
 
 

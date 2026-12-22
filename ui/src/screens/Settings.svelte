@@ -144,14 +144,14 @@
   {#if tab === 'matching'}
     <!-- Matching's settings (K-Threshold.dc.html, K-Sure.dc.html; decision 0041). -->
     <div class="cq-card" style="gap: 8px;">
-      <SettingRow type="group" label="Matching" accent="var(--group-display)" />
+      <SettingRow type="group" label="Identify" accent="var(--group-display)" />
       {#if mirror}
         <SettingRow type="readonly" label="Gap between MusicBrainz requests" value="None" note="Your mirror is asked as fast as it answers. Set in Services and keys." marks="N" />
       {:else}
         <SettingRow type="number" label="Gap between MusicBrainz requests" value="2 s" note="Never below 1 s, MusicBrainz’s limit. Leaves room for other tools on the same connection." marks="R" />
       {/if}
     </div>
-    <p class="cq-hint">How close a match must be to be chosen without asking, and what sure matches do, are set in each profile, in Profiles.</p>
+    <p class="cq-hint">How close a release must come to be sure, and what a sure release waits for, are set in each profile, in Profiles.</p>
   {/if}
 
   {#if tab === 'sound'}

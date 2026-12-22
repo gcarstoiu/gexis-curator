@@ -138,7 +138,7 @@ export function when(iso) {
   return `${date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
 }
 
-const DOING = /** @type {Record<string, string>} */ ({ match: 'Matching', apply: 'Applying', undo: 'Putting back' });
+const DOING = /** @type {Record<string, string>} */ ({ match: 'Identifying', apply: 'Writing', undo: 'Putting back' });
 
 /** A running match, apply or undo, as the shell shows it; else the check's progress. */
 export function activity() {

@@ -290,7 +290,7 @@ export function healthFields(ctx) {
 export const GROUPS = [
   ['The album', ['artist', 'albumartist', 'title', 'genre', 'year', 'folder', 'format', 'quality', 'tracks', 'added', 'old']],
   ['The sound', ['rate', 'depth', 'bitrate', 'tempo', 'key', 'mood']],
-  ['What the curator did', ['matched', 'cover', 'lyrics', 'sound', 'picture', 'written']],
+  ['What the curator did', ['cover', 'lyrics', 'sound', 'picture', 'written']],
 ];
 
 /** @param {string} id @param {Context} ctx */

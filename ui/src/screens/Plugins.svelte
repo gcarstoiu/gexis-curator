@@ -17,7 +17,7 @@
   // The built-ins' notes, as drawn; the profiles are one row with no switch (canvas version 55).
   const NOTES = /** @type {Record<string, string>} */ (Object.fromEntries(BUILT.map(([id, , , note]) => [id, note])));
   const OFF = /** @type {Record<string, string>} */ ({
-    musicbrainz: 'Matching can’t run without it.',
+    musicbrainz: 'Folders can’t be identified without it.',
     acoustid: 'Fingerprints aren’t looked up.',
     caa: 'Albums keep the covers their files have.',
   });

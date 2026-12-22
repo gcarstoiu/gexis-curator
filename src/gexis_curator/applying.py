@@ -199,7 +199,7 @@ class Album:
 
 
 def _again(edited: bool) -> str:
-    return "was edited. Edit it again." if edited else "was matched. Match it again."
+    return "was edited. Edit it again." if edited else "was identified. Identify it again."
 
 
 def _plan(

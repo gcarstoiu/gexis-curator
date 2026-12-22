@@ -44,7 +44,7 @@
       <h2 style="min-width: 0;" id="sf-title" class="cq-h2">Same new folder</h2>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
-    <p class="cq-sub" style="margin: 0;">For {profile.name}. When two albums match the same release, such as a FLAC and an MP3 copy of one album, both would be renamed into one folder. What happens to them when you apply:</p>
+    <p class="cq-sub" style="margin: 0;">For {profile.name}. When two folders are identified as the same release, such as a FLAC and an MP3 copy of one album, both would be renamed into one folder. What happens to them when you apply:</p>
     <div class="cq-stack" role="radiogroup" aria-label="Same new folder" style="gap: 10px;">
       {#each SAME as [id, title, note] (id)}
         {@const on = id === draft}

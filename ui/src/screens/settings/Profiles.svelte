@@ -182,25 +182,25 @@
           type="choice"
           label="Same new folder"
           value={pick(SAME, shown.same ?? 'leave')[1]}
-          note={`${(shown.same ?? 'leave') === 'leave' ? 'The default. ' : ''}When two albums match one release, such as a FLAC and an MP3 copy. ${pick(SAME, shown.same ?? 'leave')[2]}`}
+          note={`${(shown.same ?? 'leave') === 'leave' ? 'The default. ' : ''}When two folders are identified as one release, such as a FLAC and an MP3 copy. ${pick(SAME, shown.same ?? 'leave')[2]}`}
           marks="N"
           onTap={() => (sheet = 'same')}
         />
 
-        <SettingRow type="group" label="Matching" accent="var(--group-display)" />
+        <SettingRow type="group" label="Identify" accent="var(--group-display)" />
         <SettingRow
           type="choice"
           label="Sure enough at"
           value={`${needed(shown.threshold)}% or more`}
           note={needed(shown.threshold) < DEFAULT_PERCENT
-            ? `Lower than the default ${DEFAULT_PERCENT}%: more albums are chosen without asking, and more of them may be wrong.`
+            ? `Lower than the default ${DEFAULT_PERCENT}%: more folders are sure, and more of those may be the wrong release.`
             : needed(shown.threshold) > DEFAULT_PERCENT
-              ? `Stricter than the default ${DEFAULT_PERCENT}%: more albums wait in Review.`
-              : 'The default. A lower score sends fewer albums to Review, and more wrong ones through.'}
+              ? `Stricter than the default ${DEFAULT_PERCENT}%: you pick the release for more folders.`
+              : 'The default. A lower score asks you to pick for fewer folders, and lets more wrong releases through.'}
           marks="N"
           onTap={() => (sheet = 'threshold')}
         />
-        <SettingRow type="choice" label="Matches that are sure enough" value={pick(SURE, shown.sure)[1]} note={pick(SURE, shown.sure)[3]} marks="N" onTap={() => (sheet = 'sure')} />
+        <SettingRow type="choice" label="Releases that are sure enough" value={pick(SURE, shown.sure)[1]} note={pick(SURE, shown.sure)[3]} marks="N" onTap={() => (sheet = 'sure')} />
 
         <SettingRow type="group" label="Look-ups" accent="var(--group-enrich)" />
         {#each TOPICS as [id, label, note] (id)}
