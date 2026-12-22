@@ -20,7 +20,7 @@ import re
 import sqlite3
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -660,6 +660,10 @@ class Scheduler:
             key = keys[i] = f"{library}#{i}"
             while self.jobs.state(number) == "running":
                 pace = self.paces[job["kind"]]()
+                if job["params"].get("now"):
+                    # One album asked for from its page (0079): now, one at a time, at the
+                    # user's priority, whatever the schedule says.
+                    pace = replace(pace, at=1, now=True, until=None)
                 if self.jobs.next_unit(number, taken) is None:
                     if not taken:
                         return  # nothing left, and no lane is on a unit

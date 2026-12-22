@@ -422,6 +422,15 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .lb-m { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
 .lb-mono { font-family: var(--font-mono); font-size: 12px; }
 .lb-why { font-size: 13px; color: var(--accent-lms); overflow-wrap: anywhere; }
+/* For this album, in an album's panel (decision 0079; IdentLibAC.dc.html). */
+.lb-acts { display: flex; flex-direction: column; gap: 6px; }
+.lb-act { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--bg-panel); }
+.lb-act strong { display: block; font-size: 14px; }
+.lb-act span { font-size: 13px; color: #e0a758; }
+.lb-act.is-done span { color: var(--ink-quiet); }
+.lb-act .cq-btn { min-height: 36px; padding: 0 10px; font-size: 14px; }
+.lb-actico { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; }
+.lb-actico svg { width: 18px; height: 18px; display: block; }
 /* What an album could use, as Library's actions' icons (decision 0079). */
 .lb-needs { display: flex; flex-wrap: wrap; gap: 4px; }
 .lb-need { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; }

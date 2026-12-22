@@ -88,6 +88,8 @@ def listed(
                 "state": brief["state"] if brief else None,
                 "proposal": brief["id"] if brief else None,
                 "place": place(brief, releases.get(folder, False)),
+                # Disc folders it is in, which Rename puts in one (decision 0079).
+                "discs": len(discs.get(folder) or []),
                 # Whether matching found any release for it: "No release found" if not.
                 "found": bool(brief and brief["brief"].get("top")),
                 "looked": (
