@@ -405,7 +405,7 @@
       {#each t.moved.slice(0, 50) as u (u.seq)}
         <div class="jb-line"><strong>{albumName(u.result?.to || u.subject)}</strong><span>{u.result?.to ? `now in /${u.result.to}/` : written(u)}</span></div>
       {/each}
-      {#if t.moved.length > 50}<p class="cq-hint" style="margin: 0;">And {t.moved.length - 50} more, listed in Apply sure matches below.</p>{/if}
+      {#if t.moved.length > 50}<p class="cq-hint" style="margin: 0;">And {t.moved.length - 50} more, listed in Write sure releases below.</p>{/if}
     </div>
   {/if}
   {#if t.review.length}

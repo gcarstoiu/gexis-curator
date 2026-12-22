@@ -38,10 +38,10 @@
 <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="sm-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
-      <h2 style="min-width: 0;" id="sm-title" class="cq-h2">Matches that are sure enough</h2>
+      <h2 style="min-width: 0;" id="sm-title" class="cq-h2">Releases that are sure enough</h2>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
-    <div class="cq-stack" role="radiogroup" aria-label="Matches that are sure enough" style="gap: 10px;">
+    <div class="cq-stack" role="radiogroup" aria-label="Releases that are sure enough" style="gap: 10px;">
       {#each SURE as [id, title, note] (id)}
         {@const on = id === profile.sure}
         <button type="button" role="radio" aria-checked={on ? 'true' : 'false'} class="cq-choice {on ? 'is-on' : ''}" disabled={busy} onclick={() => pick(id)}
