@@ -837,7 +837,12 @@ class Libraries:
         }
         # Names kept before the Library's filters (decision 0053), or before its lyrics
         # filters (rc.10 findings), lack what they read: worked out again.
-        missing = [f for f, named in found.items() if named is None or "unlyriced" not in named]
+        # Nor what Rename's count reads of an album credited to several artists (rc.19).
+        missing = [
+            f
+            for f, named in found.items()
+            if named is None or "unlyriced" not in named or "albumartists" not in named
+        ]
         if missing:
             # Many at once (after a scan) are read in one pass of the index.
             albums = (

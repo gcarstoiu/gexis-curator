@@ -25,7 +25,7 @@
   import ActionPanel from './library/ActionPanel.svelte';
   import BulkActionSheet from './library/BulkActionSheet.svelte';
   import OneActionSheet from './library/OneActionSheet.svelte';
-  import { COLOR, ACTIONS, icon, couldUse } from '../lib/actions.js';
+  import { COLOR, ACTIONS, icon, couldUse, waiting } from '../lib/actions.js';
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import ArtistGrid from './library/ArtistGrid.svelte';
   import ArtistPage from './library/ArtistPage.svelte';
@@ -382,6 +382,7 @@
       else if (id === 'rename' && (a.strays ?? 0) > 0) says = `${a.strays === 1 ? '1 of its tracks is' : `${a.strays} of its tracks are`} in another album’s folder; Rename brings ${a.strays === 1 ? 'it' : 'them'} here`;
       else if (id === 'rename' && (a.split ?? 0) > 0) says = 'Its folder holds another album too; Rename puts each in its own folder';
       if (id === 'clean' && !a.old_read) says = 'Its old tags aren’t read yet';
+      if (waiting(a, id)) says = 'Found, waiting in the preview';
       if (id === 'covers') go = () => (findingCover = a);
       if (id === 'lyrics' && !lyrics.on) [says, go] = ['Turned off in the library’s profile', null];
       else if (id === 'lyrics' && a.looked && a.looked.instrumental >= a.files) [says, go] = ['Instrumental: none needed', null];
@@ -391,7 +392,7 @@
         if (a.artist && !mbid) says = 'Its files name no MusicBrainz artist';
       }
       const off = busy || (waits && !['covers', 'artists'].includes(id));
-      return { id, label, says, done: !miss || go === null, btn, go, off };
+      return { id, label, says, done: (!miss && !waiting(a, id)) || go === null, btn, go, off };
     });
   });
   const ownWaits = $derived(album?.state === 'edited');

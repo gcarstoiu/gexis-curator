@@ -21,10 +21,11 @@ from .lrc import held
 from .slots import SlotClient
 from .tags import old_tags
 
-# A file read before version 2 lacks what the Library's filters ask (decision 0053), and
-# before version 3 its tempo, key and moods as values, its bit rate and the names of the
-# tags other programs left (decision 0056): the next check reads it once more.
-READ_VERSION = 3
+# A file read before version 2 lacks what the Library's filters ask (decision 0053), before
+# version 3 its tempo, key and moods as values, its bit rate and the names of the tags other
+# programs left (decision 0056), and before version 4 the album artists it credits, which
+# Library's Rename count reads (rc.19 findings): the next check reads it once more.
+READ_VERSION = 4
 
 # The tags the index keeps, by mediafile's names.
 FIELDS = (
@@ -62,6 +63,9 @@ def read_file(path: Path) -> dict[str, Any]:
         value = getattr(media, field)
         if value not in (None, ""):
             tags[field] = value
+    credited = _credited(media)
+    if len(credited) > 1:
+        tags["albumartists"] = credited
     images = media.images or []
     entry.update(
         format=media.type,
@@ -73,6 +77,19 @@ def read_file(path: Path) -> dict[str, Any]:
         read_v=READ_VERSION,
     )
     return entry
+
+
+def _credited(media: MediaFile) -> list[str]:
+    """The album artists a file credits, as Rename reads them (matching.path_for, decision
+    0062): its album artists' list, else its album artist's several values."""
+    listed = [str(a) for a in media.albumartists or [] if a]
+    if listed:
+        return listed
+    try:
+        family = several.FAMILY[type(media.mgfile).__name__]
+        return several.read_opened(media.mgfile, family).get("albumartist") or []
+    except KeyError, ValueError:
+        return []
 
 
 def _extra(path: Path, media: MediaFile) -> dict[str, Any]:
