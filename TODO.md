@@ -56,7 +56,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 ## Claude
 
 - [x] Name the audio files that fit no track on the album's row, and say they stay where they are (0072), in the folders view George picks: Library → Folders (0073).
-- [ ] Identify and Library apart (0079): Library with identified albums only and its panel acting on the albums shown or selected; one album's actions shown and written at once; Rename gathering tracks from other folders and splitting a folder holding two; the wiki's guide pages for Identify, Library and Preview.
+- [ ] Identify and Library apart (0079): one album's actions shown and written at once; Rename gathering tracks from other folders and splitting a folder holding two; the wiki's guide pages for Identify, Library and Preview.
+- [ ] Library's search by track title or file name maps hits by folder: for an album of disc folders, listed by the folder holding its discs (0079), a hit in a disc's file isn't shown yet.
 - [ ] A search by name for a folder with no match (drawn as Search by name, 0079): built as Paste a release link, which the service had; a search is a new look-up, for George's review.
 - [ ] Same new folder (0075) with Use writing tags only (0079): two copies of one release clash only at Rename now; check the pair's choices still follow there.
 - [ ] Settings a profile could hold later (0070, George's choice to leave them for now): the album cover (embedded, cover.jpg or both), whether credits, works and movements are filled, which old tags Look up starts with ticked.

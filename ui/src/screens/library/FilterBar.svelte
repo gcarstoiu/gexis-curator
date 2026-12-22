@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The Library's filter (Filters.dc.html, canvas version 127; decision 0053): the saved
      filters' menu, each condition as a chip that opens to change it, + Add a condition,
-     Save as… and Clear, then how many albums it shows and Actions for these… -->
+     Save as… and Clear, then how many albums it shows; the panel below acts on them (decision 0079). -->
 <script>
   import { onMount } from 'svelte';
   import { isOk } from '../../lib/api.js';
@@ -13,8 +13,8 @@
 
   /** @typedef {import('../../lib/filters.svelte.js').Cond} Cond */
   /** @type {{ albums: import('../../lib/albums.svelte.js').Album[], ctx: import('../../lib/filters.svelte.js').Context,
-   *   shown: number, look: () => void }} */
-  let { albums, ctx, shown, look } = $props();
+   *   shown: number }} */
+  let { albums, ctx, shown } = $props();
   let menu = $state(false);
   /** @type {{ index: number | null } | null} */
   let editing = $state(null);
@@ -96,7 +96,6 @@
 </div>
 <div class="fb-result">
   <span class="fb-count">{filter.conds.length ? `${shown.toLocaleString('en-GB')} of ${albums.length.toLocaleString('en-GB')} albums` : `${albums.length.toLocaleString('en-GB')} albums`}</span>
-  {#if shown}<button type="button" class="cq-btn cq-btn--primary" onclick={look}>{filter.conds.length ? `Actions for these ${shown.toLocaleString('en-GB')}…` : `Actions for all ${shown.toLocaleString('en-GB')}…`}</button>{/if}
 </div>
 
 {#if editing}
@@ -129,7 +128,4 @@
   .fb-spacer { flex: 1 1 auto; }
   .fb-result { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between; }
   .fb-count { font: 600 14px var(--font-mono); color: var(--ink-body); }
-  @media (max-width: 640px) {
-    .fb-result .cq-btn { flex: 1 1 auto; }
-  }
 </style>

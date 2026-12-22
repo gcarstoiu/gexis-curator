@@ -23,6 +23,10 @@
   import { releaseFacts, LABELS, audioLine, loudnessLine, showDate } from '../lib/tags.js';
   import { shownLyrics } from '../lib/lyrics.svelte.js';
   import FilterBar from './library/FilterBar.svelte';
+  import ActionPanel from './library/ActionPanel.svelte';
+  import BulkActionSheet from './library/BulkActionSheet.svelte';
+  import { COLOR, ACTIONS, icon, couldUse } from '../lib/actions.js';
+  import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import ArtistGrid from './library/ArtistGrid.svelte';
   import ArtistPage from './library/ArtistPage.svelte';
   import { artists as artistInfo, loadArtists } from '../lib/artists.svelte.js';
@@ -65,7 +69,12 @@
   /** @type {Record<string, boolean>} */
   let broken = $state({});
 
-  onMount(loadAlbums);
+  onMount(() => {
+    loadAlbums();
+    loadLyrics();
+  });
+  // One of Library's actions for several albums, open (decision 0079).
+  let acting = $state(/** @type {{ id: string, albums: Album[] } | null} */ (null));
   // Again when another library is shown, a check finishes, or a proposal changes.
   const check = $derived(latestCheck());
   // A cover written by hand shows once its job ends (decision 0064).
@@ -117,7 +126,9 @@
     if (text.includes(want)) return '';
     return found[a.folder] ?? null;
   }
-  const searched = $derived(albums.list.filter((a) => why(a) !== null));
+  // Library holds the albums identified (decision 0079); Identify holds the rest.
+  const identified = $derived(albums.list.filter((a) => (a.place ?? 'library') === 'library'));
+  const searched = $derived(identified.filter((a) => why(a) !== null));
   // The time Added is counted from, moved on once a minute while the page is open, so a
   // filter of the last few minutes keeps up (decision 0055).
   let clock = $state(Date.now());
@@ -147,6 +158,9 @@
     };
     return { sections, titles, picture, now: clock };
   });
+  // What Library's actions read of each album: the library's names, whether lyrics are on,
+  // each artist's picture (decision 0079).
+  const needCtx = $derived({ template: library?.template, lyricsOn: lyrics.on, picture: ctx.picture });
   /** @param {string} x @param {string} y */
   const text = (x, y) => (x === '' ? (y === '' ? 0 : 1) : y === '' ? -1 : x.localeCompare(y, undefined, { sensitivity: 'base' }));
   const ORDER = /** @type {Record<string, (x: Album, y: Album) => number>} */ ({
@@ -212,13 +226,13 @@
   function meta(a) {
     return [a.artist || 'No artist tag', a.year].filter(Boolean).join(' · ');
   }
-  const artists = $derived(new Set(albums.list.filter((a) => a.artist && a.artist !== 'Various Artists').map((a) => a.artist)).size);
+  const artists = $derived(new Set(identified.filter((a) => a.artist && a.artist !== 'Various Artists').map((a) => a.artist)).size);
   const checkedAt = $derived(check?.finished ?? lib.report?.created ?? null);
   const unchecked = $derived(albums.loaded && albums.list.length === 0 && !checkedAt);
   const headline = $derived(
     [
       library?.name ?? '',
-      albums.list.length ? `${count(albums.list.length, 'album')} by ${count(artists, 'artist')}` : '',
+      identified.length ? `${count(identified.length, 'album')} by ${count(artists, 'artist')}, each identified` : 'no album identified yet',
       checkedAt ? `as read by the check on ${when(checkedAt)}` : 'not checked yet',
     ]
       .filter(Boolean)
@@ -394,6 +408,10 @@
   }
 </script>
 
+{#snippet needsOf(/** @type {Album} */ a)}
+  {@const list = ACTIONS.filter(([id]) => couldUse(a, id, needCtx))}
+  {#if list.length}<span class="lb-needs">{#each list as [id, label, lacks] (id)}<span class="lb-need" style="background: {COLOR[id]}26;" title="{label}: {lacks}">{@html icon(id)}<span class="cq-visually-hidden">{label}: {lacks}</span></span>{/each}</span>{/if}
+{/snippet}
 {#snippet cover(/** @type {Album} */ a, /** @type {string} */ none)}
   {@const url = broken[a.folder] ? null : coverUrl(a)}
   <span class="lb-cover {url ? '' : 'is-none'}"
@@ -419,6 +437,13 @@
       <h2 class="cq-h2" style="margin: 0;">Nothing to show yet</h2>
       <p class="cq-sub" style="margin: 0;">This page lists what the check reads from the library’s files. Check the library first: it only reads, and writes nothing.</p>
       <button type="button" class="cq-btn cq-btn--primary" onclick={() => (asking = true)}>Check the library</button>
+    </div>
+  {:else if albums.loaded && identified.length === 0}
+    <!-- Library holds the albums identified (decision 0079). -->
+    <div class="cq-empty">
+      <h2 class="cq-h2" style="margin: 0;">No album identified yet</h2>
+      <p class="cq-sub" style="margin: 0;">Identify holds every folder the check found. Use a release there, or add an album you edited by hand, and it shows here.</p>
+      <button type="button" class="cq-btn cq-btn--primary" onclick={() => go('identify')}>Open Identify</button>
     </div>
   {:else if albums.loaded}
     <div class="lb-body {album ? 'is-open' : ''}">
@@ -454,10 +479,26 @@
           </div>
           {/if}
           {#if !(view === 'artists' && artistOpen)}
-            <FilterBar albums={searched} {ctx} shown={shown.length} look={() => (lookingUp = { folders: shown.map((a) => a.folder) })} />
+            <FilterBar albums={searched} {ctx} shown={shown.length} />
           {/if}
           {#if want}<p class="cq-hint" style="margin: 0;">{count(shown.length, 'album')} for “{q.trim()}”</p>{/if}
         </div>
+
+        <!-- One place to act on several albums (decision 0079): the albums shown, or those selected. -->
+        {#if !(view === 'artists' && artistOpen) && (shown.length || picking)}
+          <ActionPanel
+            albums={picking ? identified.filter((a) => picked.includes(a.folder)) : shown}
+            selecting={picking}
+            filtered={!!want || filter.conds.length > 0}
+            shown={shown.length}
+            {allShown}
+            ctx={needCtx}
+            open={(id, list) => (acting = { id, albums: list })}
+            {toggleAll}
+            together={() => (together = [...picked])}
+            done={togglePicking}
+          />
+        {/if}
 
         {#if shown.length === 0 && !(view === 'artists' && artistOpen)}
           <div class="cq-empty" style="margin: 24px auto;">
@@ -497,14 +538,13 @@
             {#if layout === 'covers'}
               <div class="lb-grid">
                 {#each g.items as a (a.folder)}
-                  {@const tag = status(a)}
                   {@const w = why(a)}
                   <button type="button" class="lb-card {picking ? (picked.includes(a.folder) ? 'is-picked' : '') : sel === a.folder ? 'is-sel' : ''}" aria-pressed={picking ? (picked.includes(a.folder) ? 'true' : 'false') : undefined} onclick={() => tap(a)}>
                     {@render cover(a, 'No cover')}
                     <span class="lb-t">{a.title}</span>
                     <span class="lb-m">{meta(a)}</span>
                     {#if w}<span class="lb-why">{w}</span>{/if}
-                    {#if tag}<span class="lb-tag {tag.cls}">{tag.tag}</span>{/if}
+                    {@render needsOf(a)}
                   </button>
                 {/each}
               </div>
@@ -515,16 +555,15 @@
                   <button type="button" class={sort === 'album' ? 'is-on' : ''} onclick={() => headSort('album')}>Album</button>
                   <button type="button" class={sort === 'artist' ? 'is-on' : ''} onclick={() => headSort('artist')}>Artist</button>
                   <button type="button" class={sort === 'new' || sort === 'old' ? 'is-on' : ''} onclick={() => headSort('new')}>Year</button>
-                  <span>Genre</span><span>Tracks</span><span>Length</span><span>State</span>
+                  <span>Genre</span><span>Tracks</span><span>Length</span><span>Could use</span>
                 </div>
                 {#each g.items as a (a.folder)}
-                  {@const tag = status(a)}
                   {@const w = why(a)}
                   <button type="button" class="lb-row {picking ? (picked.includes(a.folder) ? 'is-picked' : '') : sel === a.folder ? 'is-sel' : ''}" aria-pressed={picking ? (picked.includes(a.folder) ? 'true' : 'false') : undefined} onclick={() => tap(a)}>
                     {@render cover(a, 'None')}
                     <span class="lb-cell">
                       <span class="lb-t">{a.title}</span>
-                      <span class="lb-mob"><span class="lb-m">{meta(a)}</span>{#if tag}<span class="lb-tag {tag.cls}">{tag.tag}</span>{/if}</span>
+                      <span class="lb-mob"><span class="lb-m">{meta(a)}</span>{@render needsOf(a)}</span>
                       {#if w}<span class="lb-why">{w}</span>{/if}
                     </span>
                     <span class="lb-c">{a.artist || 'No artist tag'}</span>
@@ -532,7 +571,7 @@
                     <span class="lb-c">{a.genre || '—'}</span>
                     <span class="lb-c lb-num">{a.files}</span>
                     <span class="lb-c lb-num">{minutes(a.seconds) || '—'}</span>
-                    <span class="lb-c">{#if tag}<span class="lb-tag {tag.cls}">{tag.tag}</span>{/if}</span>
+                    <span class="lb-c">{@render needsOf(a)}</span>
                   </button>
                 {/each}
               </div>
@@ -543,16 +582,6 @@
           <div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost" onclick={() => (cap += STEP)}>Show {Math.min(more, STEP)} more · {count(more, 'album')} not shown yet</button></div>
         {/if}
 
-        {#if picking}
-          <div class="lb-pickbar" role="region" aria-label="Selected albums">
-            <span class="cq-label">{picked.length ? `${count(picked.length, 'album')} selected` : 'No albums selected yet'}</span>
-            <div class="cq-row" style="gap: 10px; flex-wrap: wrap;">
-              <button type="button" class="cq-btn cq-btn--quiet" onclick={toggleAll}>{allShown ? 'Select none' : `Select all ${shown.length} shown`}</button>
-              <button type="button" class="cq-btn cq-btn--ghost" disabled={!picked.length} onclick={() => (lookingUp = { folders: [...picked] })}>Actions…</button>
-              <button type="button" class="cq-btn cq-btn--primary" disabled={!picked.length} onclick={() => (together = [...picked])}>Edit together</button>
-            </div>
-          </div>
-        {/if}
       </div>
 
       {#if album}
@@ -679,6 +708,9 @@
 {/if}
 {#if matchingNew && library}
   <MatchSheet library={library.id} close={() => (matchingNew = false)} />
+{/if}
+{#if acting}
+  <BulkActionSheet action={acting.id} albums={acting.albums} close={() => (acting = null)} started={() => ((picking = false), (picked = []))} />
 {/if}
 {#if newLibrary.open}
   <NewLibrarySheet close={() => (newLibrary.open = false)} />

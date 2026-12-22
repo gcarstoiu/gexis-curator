@@ -70,7 +70,6 @@ function sinceTest(a, c, ctx) {
 }
 /** @param {Cond} c */
 const sinceWords = (c) => spans(c).map((one) => (one.how === 'before' ? `more than ${spanWords(one.amount ?? 0, one.unit ?? 'days')} ago` : `in the last ${spanWords(one.amount ?? 0, one.unit ?? 'days')}`)).join(' or ');
-const PREVIEW = ['sure', 'picked', 'edited'];
 /** @param {string} x */
 const low = (x) => (x ?? '').toLocaleLowerCase();
 /** @param {string} folder */
@@ -210,18 +209,6 @@ export const FIELDS = [
     ]),
   },
   { id: 'added', label: 'Added', kind: 'since', note: 'When the check first found the album.', test: sinceTest },
-  {
-    id: 'matched',
-    label: 'Matched',
-    note: 'What matching made of the album.',
-    ...chips([
-      ['matched', 'Matched', (a) => a.matched],
-      ['unmatched', 'Not matched', (a) => !a.matched],
-      ['review', 'Waiting in Review', (a) => a.state === 'review' && a.found],
-      ['preview', 'Waiting in the preview', (a) => PREVIEW.includes(a.state ?? '')],
-      ['none', 'No release found', (a) => a.state === 'review' && !a.found],
-    ]),
-  },
   {
     id: 'cover',
     label: 'Cover',

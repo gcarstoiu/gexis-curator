@@ -413,12 +413,13 @@ async def test_disc_folders_are_matched_as_one_album_unless_chosen_apart(
     assert "Low" in shown and not {"Low/CD1", "Low/CD2"} & set(shown)
     rows = await folder_rows(client)
     assert (rows["Low"]["pieces"], rows["Low"]["piece_files"]) == (["Low/CD1", "Low/CD2"], [1, 1])
-    # The Library page's disc folders follow their album's proposal.
+    # The album list shows the album once, with its proposal (decision 0079).
     albums = {
         a["folder"]: a
         for a in (await (await client.get("/api/libraries/1/albums")).json())["albums"]
     }
-    assert albums["Low/CD1"]["proposal"] == albums["Low/CD2"]["proposal"] == shown["Low"]["id"]
+    assert albums["Low"]["proposal"] == shown["Low"]["id"]
+    assert not {"Low/CD1", "Low/CD2"} & set(albums)
     # Match each folder on its own: what was found for the album goes; the discs are new.
     apart = await answered(
         await client.post(

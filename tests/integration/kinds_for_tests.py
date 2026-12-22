@@ -259,3 +259,21 @@ def watch_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
         "candidates": [_candidate(release, 0.01)],
         "chosen": {"release": release, "changes": changes, "cover": None},
     }
+
+
+def fake_cover_edit(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """Stands in for editing.edit_album finding a cover (decision 0079): one is found only
+    when it is given the release and release group the album's files name."""
+    wanted = {"source": "MusicBrainz", "release": "rel-9", "release_group": "group-9"}
+    if params.get("cover_for") != wanted:
+        return {"state": "refused", "reason": f"looked up by {params.get('cover_for')}"}
+    return {
+        "state": "edited",
+        "changes": [{"file": "01.mp3", "tags": [], "path": None, "names": {}}],
+        "cover_found": {
+            "source": "caa",
+            "url": "https://coverartarchive.org/x.jpg",
+            "thumbnail": "",
+        },
+        "given": {"cover_for": params.get("cover_for"), "order": params.get("cover_order")},
+    }
