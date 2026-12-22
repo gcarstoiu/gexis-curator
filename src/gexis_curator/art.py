@@ -296,9 +296,10 @@ def _cover_sources(
         elif sid in KEYED and not keys.get(KEYED[sid]):
             state, note = "no key", "no key: add one in Settings → Services and keys"
         elif sid == "caa" and not (release or group):
-            state, note = "no id", "the album has no MusicBrainz release yet: match it first"
+            state, note = "no id", "the album has no MusicBrainz release yet: identify it first"
         elif sid != "caa" and not group:
-            state, note = "no id", "the album has no MusicBrainz release group yet: match it first"
+            state = "no id"
+            note = "the album has no MusicBrainz release group yet: identify it first"
         out.append({"id": sid, "name": NAMES[sid], "state": state, "note": note})
     out.append({"id": "here", "name": NAMES["here"], "state": "ready", "note": ""})
     return out

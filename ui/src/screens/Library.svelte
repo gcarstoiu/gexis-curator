@@ -9,7 +9,6 @@
 <script>
   import { onMount, untrack } from 'svelte';
   import CheckSheet from './shared/CheckSheet.svelte';
-  import LookUpSheet from './shared/LookUpSheet.svelte';
   import MatchSheet from './shared/MatchSheet.svelte';
   import EditSheet from './shared/EditSheet.svelte';
   import BulkEditSheet from './shared/BulkEditSheet.svelte';
@@ -25,6 +24,7 @@
   import FilterBar from './library/FilterBar.svelte';
   import ActionPanel from './library/ActionPanel.svelte';
   import BulkActionSheet from './library/BulkActionSheet.svelte';
+  import OneActionSheet from './library/OneActionSheet.svelte';
   import { COLOR, ACTIONS, icon, couldUse } from '../lib/actions.js';
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import ArtistGrid from './library/ArtistGrid.svelte';
@@ -57,10 +57,11 @@
   let found = $state({});
   /** @type {string[] | null} */
   let matching = $state(null);
-  // Look-ups for chosen albums (rc.6 findings): the folders the sheet is for.
-  let lookingUp = $state(/** @type {{ folders: string[], artist?: string } | null} */ (null));
   // Find a cover… for the album shown (decision 0063).
   let findingCover = $state(/** @type {Album | null} */ (null));
+  // Find a picture… for the shown album's artist, and the album's other actions (0079).
+  let findingPicture = $state(/** @type {{ name: string, mbid: string } | null} */ (null));
+  let oneAct = $state(/** @type {{ action: 'rename' | 'clean' | 'sound' | 'lyrics', album: Album } | null} */ (null));
   let asking = $state(false);
   /** @type {{ folder: string, browse: boolean, track?: string } | null} */
   let editing = $state(null);
@@ -347,15 +348,51 @@
     if (!a) return [];
     const again = { label: a.matched || a.state ? 'Identify again' : 'Identify', go: () => (matching = [a.folder]) };
     const edit = { label: 'Edit', go: () => (editing = { folder: a.folder, browse: false }) };
-    const look = { label: 'Actions…', go: () => (lookingUp = { folders: [a.folder] }) };
-    const find = { label: 'Find a cover…', go: () => (findingCover = a) };
     if (['working', 'editing', 'applying'].includes(a.state ?? '')) return [];
-    if (a.state === 'edited') return [{ label: 'Open the preview', go: () => open('preview', a) }, edit, look, find];
+    if (a.state === 'edited') return [{ label: 'Open the preview', go: () => open('preview', a) }, edit];
     // What was found for it waits in Identify (decision 0079).
     if (['sure', 'picked', 'review'].includes(a.state ?? '')) return [{ label: 'Open Identify', go: () => go('identify') }, edit];
-    if (a.matched || a.state === 'review') return [edit, again, look, find];
-    return [again, edit, look, find];
+    return [edit, again];
   });
+  // For this album (decision 0079; IdentLibAC.dc.html): each action, what the album has of
+  // it, and its button; each shows what it finds and writes it when the user says.
+  const SAYS = /** @type {Record<string, [string, string, string]>} */ ({
+    rename: ['Named differently from the library’s pattern', 'Named by the library’s pattern', 'Rename…'],
+    covers: ['No front cover yet', 'Has a front cover', 'Find a cover…'],
+    clean: ['Old tags left by other programs', 'No old tags left', 'Clean up…'],
+    sound: ['Not analysed yet', 'Analysed', 'Analyse…'],
+    lyrics: ['Not looked up yet', 'Looked up for every track', 'Find lyrics…'],
+    artists: ['has no picture yet', 'has a picture', 'Find a picture…'],
+  });
+  const ownActs = $derived.by(() => {
+    const a = album;
+    if (!a) return [];
+    const busy = ['working', 'editing', 'applying'].includes(a.state ?? '');
+    // Changes waiting in the preview are applied or put back first: these write at once.
+    const waits = a.state === 'edited';
+    const who = a.artist ? byName.get(a.artist.toLocaleLowerCase()) : null;
+    const mbid = who?.mbid || a.mbartist || '';
+    return ACTIONS.map(([id, label]) => {
+      const miss = couldUse(a, id, needCtx);
+      let [no, yes, btn] = SAYS[id];
+      let says = miss ? no : yes;
+      /** @type {(() => void) | null} */
+      let go = () => (oneAct = { action: /** @type {'rename' | 'clean' | 'sound' | 'lyrics'} */ (id), album: a });
+      if (id === 'rename' && miss && (a.discs ?? 0) > 1) says = `In ${a.discs} disc folders; Rename puts them in one`;
+      if (id === 'clean' && !a.old_read) says = 'Its old tags aren’t read yet';
+      if (id === 'covers') go = () => (findingCover = a);
+      if (id === 'lyrics' && !lyrics.on) [says, go] = ['Turned off in the library’s profile', null];
+      else if (id === 'lyrics' && a.looked && a.looked.instrumental >= a.files) [says, go] = ['Instrumental: none needed', null];
+      if (id === 'artists') {
+        says = a.artist ? `${a.artist} ${miss ? no : yes}` : 'No artist tag';
+        go = a.artist && mbid ? () => (findingPicture = { name: a.artist, mbid }) : null;
+        if (a.artist && !mbid) says = 'Its files name no MusicBrainz artist';
+      }
+      const off = busy || (waits && !['covers', 'artists'].includes(id));
+      return { id, label, says, done: !miss || go === null, btn, go, off };
+    });
+  });
+  const ownWaits = $derived(album?.state === 'edited');
   /** @param {'preview'} page @param {Album} a */
   function open(page, a) {
     match.focus = a.proposal;
@@ -522,7 +559,6 @@
               {sel}
               back={() => (artistOpen = null)}
               openAlbum={(folder) => (sel = folder)}
-              lookUp={(folders) => (lookingUp = { folders, artist: artistOpen ?? undefined })}
               select={(folders) => selectThese(folders)}
             />
           {:else}
@@ -598,8 +634,8 @@
             <span class="cq-hint">{[album.year, album.genre, count(album.files, 'track'), minutes(album.seconds), album.formats.join(', ')].filter(Boolean).join(' · ')}</span>
           </div>
           <div class="cq-stack" style="gap: 6px;">
-            <span class="lb-tag {said ? said.cls : 'is-ok'}">{said ? said.tag : 'Matched'}</span>
-            <span class="cq-hint">{said ? said.line : 'Its files name a MusicBrainz release.'}</span>
+            <span class="lb-tag {said?.cls}">{said?.tag}</span>
+            <span class="cq-hint">{said?.line}</span>
             {#if album.unreadable}<span class="cq-hint cq-warn">{count(album.unreadable, 'file')} can’t be read.</span>{/if}
           </div>
           {#if actions.length}
@@ -607,11 +643,21 @@
               {#each actions as b, i (b.label)}
                 <button type="button" class="cq-btn {i === 0 ? 'cq-btn--primary' : 'cq-btn--ghost'}" onclick={b.go}>{b.label}</button>
               {/each}
-              {#if !url && !['working', 'editing', 'applying'].includes(album.state ?? '')}
-                <button type="button" class="cq-btn cq-btn--quiet" onclick={() => album && (editing = { folder: album.folder, browse: true })}>Add a cover</button>
-              {/if}
             </div>
           {/if}
+          <div class="cq-stack" style="gap: 8px;">
+            <span class="gx-label">For this album</span>
+            <div class="lb-acts">
+              {#each ownActs as p (p.id)}
+                <div class="lb-act {p.done ? 'is-done' : ''}">
+                  <span class="lb-actico" style="background: {COLOR[p.id]}26;">{@html icon(p.id)}</span>
+                  <div><strong>{p.label}</strong><span>{p.says}</span></div>
+                  {#if p.go}<button type="button" class="cq-btn cq-btn--quiet" disabled={p.off} onclick={p.go}>{p.btn}</button>{/if}
+                </div>
+              {/each}
+            </div>
+            <p class="cq-hint" style="margin: 0;">{ownWaits ? 'Changes for this album wait in the preview: apply them or put them back there first. Covers and pictures are written at once.' : 'Each shows what it finds for this album, and writes it when you say so, without the preview. Jobs can put it back.'}</p>
+          </div>
           {#if release && release.folder === album.folder && (release.facts.length || release.release)}
             <div class="lb-release">
               <span class="gx-label">Release</span>
@@ -700,8 +746,11 @@
   />
 {/if}
 
-{#if lookingUp}
-  <LookUpSheet folders={lookingUp.folders} artist={lookingUp.artist} close={() => (lookingUp = null)} started={() => ((picking = false), (picked = []))} />
+{#if findingPicture}
+  <FindArtSheet kind="artist" mbid={findingPicture.mbid} name={findingPicture.name} sub="Every service asked at once · it is written into the artist’s folder" close={() => (findingPicture = null)} done={loadArtists} />
+{/if}
+{#if oneAct}
+  <OneActionSheet action={oneAct.action} album={oneAct.album} close={() => ((oneAct = null), loadAlbums())} />
 {/if}
 {#if matching && library}
   <MatchSheet library={library.id} folders={matching} close={() => (matching = null)} started={() => ((picking = false), (picked = []))} />

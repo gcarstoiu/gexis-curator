@@ -232,6 +232,7 @@ async def test_an_album_of_disc_folders_is_edited_where_its_files_are(
     listed = await albums(client)
     assert "Tide" in listed and not any(f.startswith("Tide/") for f in listed)
     assert (listed["Tide"]["files"], listed["Tide"]["place"]) == (2, "identify")
+    assert listed["Tide"]["discs"] == 2
     detail = await (await client.get("/api/libraries/1/album?folder=Tide")).json()
     assert (detail["title"], [f["name"] for f in detail["files"]]) == (
         "Tide",

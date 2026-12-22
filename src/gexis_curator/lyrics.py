@@ -401,7 +401,7 @@ async def library_lyrics(request: web.Request) -> web.Response:
 
 async def find_lyrics(request: web.Request) -> web.Response:
     service = request.app[LYRICS_KEY]
-    body = await read_json(request, {"folders": list}, optional=("folders",))
+    body = await read_json(request, {"folders": list, "now": bool}, optional=("folders", "now"))
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
@@ -412,7 +412,9 @@ async def find_lyrics(request: web.Request) -> web.Response:
             "in Settings → Profiles.",
             409,
         )
-    running = service.running(library["id"])
+    # One album from its page (0079): on the user's queue, not behind a look-up under way.
+    now = bool(body.get("now")) and len(body.get("folders") or []) == 1
+    running = None if now else service.running(library["id"])
     if "folders" in body:
         # Chosen albums are looked up again, joining a look-up in progress (rc.6 findings).
         folders = service.picked(library["id"], body["folders"])
@@ -439,6 +441,9 @@ async def find_lyrics(request: web.Request) -> web.Response:
     if running:
         service.jobs.append(running["id"], folders)
         job = running["id"]
+    elif now:
+        params = {"library": library["id"], "now": True}
+        job = service.jobs.add(f"{library['id']}:you", "lyrics", folders, params)
     else:
         job = service.jobs.add(
             f"{library['id']}:lyrics", "lyrics", folders, {"library": library["id"]}

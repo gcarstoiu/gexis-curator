@@ -266,3 +266,27 @@ async def test_albums_that_cant_be_analysed_again_say_why(client: Client) -> Non
             "1 album isn’t in the library as the last check read it: run Check again.",
         },
     )
+
+
+async def test_one_album_asked_for_now_runs_whatever_the_schedule(client: Client) -> None:
+    """Decision 0079: one album's Analyse… in its panel runs at once, on the user's queue,
+    beside a run held by its hours, and what it finds waits for its sheet to write."""
+    assert (await client.post("/api/sound", json={"when": "paused"})).status == 200
+    held = await (await client.post("/api/libraries/1/sound", json={"folders": ["One"]})).json()
+    started = await client.post("/api/libraries/1/sound", json={"folders": ["Two"], "now": True})
+    assert started.status == 202
+    job = (await started.json())["job"]
+    assert job["id"] != held["job"]["id"] and job["library"] == "1:you"
+    for _ in range(200):
+        now = client.app[JOBS_KEY].get(job["id"])
+        if now is not None and now["state"] == "finished":
+            break
+        await asyncio.sleep(0.05)
+    finished = client.app[JOBS_KEY].get(job["id"])
+    assert finished is not None and finished["units"]["done"] == 1
+    held_now = client.app[JOBS_KEY].get(held["job"]["id"])
+    assert held_now is not None and held_now["units"]["done"] == 0
+    found = client.app[MATCH_KEY].proposals.find(1, "Two")
+    assert found is not None and found["state"] == "edited"
+    assert (await client.post("/api/sound", json={"when": "any"})).status == 200
+    await idle(client)

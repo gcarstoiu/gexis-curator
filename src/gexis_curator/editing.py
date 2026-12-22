@@ -192,7 +192,7 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             return {
                 "state": "refused",
                 "reason": f"{name} has no {_either(lacking)}, which its names are made from. "
-                "Match or edit the album first.",
+                "Edit the album first, or identify it again.",
             }
         old = f"{subject}/{name}" if subject else name
         new = path_for(template, made, os.path.splitext(name)[1].lower()) if rename else old

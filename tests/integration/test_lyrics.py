@@ -221,3 +221,25 @@ async def test_albums_that_cant_be_looked_up_again_say_why(setup: tuple[Client, 
         422,
         "1 album waits in Review: choose a release there, or skip, first.",
     )
+
+
+async def test_one_album_asked_for_now_is_looked_up_on_its_own(
+    setup: tuple[Client, Lrclib],
+) -> None:
+    """Decision 0079: one album's Find lyrics… in its panel runs on the user's queue, not
+    appended to a look-up of the library under way."""
+    client, _lrclib = setup
+    await client.post("/api/lyrics?profile=1", json={"on": True})
+    asked = await client.post("/api/libraries/1/lyrics", json={"folders": ["Album"], "now": True})
+    assert asked.status == 202
+    job = (await asked.json())["job"]
+    assert job["library"] == "1:you" and job["params"]["now"] is True
+    await idle(client)
+    found = client.app[MATCH_KEY].proposals.find(1, "Album")
+    assert found is not None and found["state"] == "edited"
+    # With several albums, "now" is ignored: they go to the library's own look-up.
+    several = await client.post(
+        "/api/libraries/1/lyrics", json={"folders": ["Album", "Album"], "now": True}
+    )
+    assert (await several.json())["job"]["library"] == "1:lyrics"
+    await idle(client)

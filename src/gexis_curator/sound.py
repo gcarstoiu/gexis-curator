@@ -424,11 +424,13 @@ async def analyse(request: web.Request) -> web.Response:
     """Start the analysis of every album that wants one; or, with folders, of those albums
     again, joining the run in progress if there is one (George's rc.6 findings)."""
     service = request.app[SOUND_KEY]
-    body = await read_json(request, {"folders": list}, optional=("folders",))
+    body = await read_json(request, {"folders": list, "now": bool}, optional=("folders", "now"))
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    running = service.running(library["id"])
+    # One album from its page (0079): on the user's queue, now, whatever the schedule.
+    now = bool(body.get("now")) and len(body.get("folders") or []) == 1
+    running = None if now else service.running(library["id"])
     if "folders" in body:
         folders = service.picked(library["id"], body["folders"])
     else:
@@ -454,6 +456,9 @@ async def analyse(request: web.Request) -> web.Response:
     if running:
         service.jobs.append(running["id"], folders)
         job = running["id"]
+    elif now:
+        params = {"library": library["id"], "now": True}
+        job = service.jobs.add(f"{library['id']}:you", "sound", folders, params)
     else:
         job = service.jobs.add(
             f"{library['id']}:sound", "sound", folders, {"library": library["id"]}
