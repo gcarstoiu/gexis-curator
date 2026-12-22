@@ -9,7 +9,9 @@
   import MatchSheet from './shared/MatchSheet.svelte';
   import LookUpSheet from './shared/LookUpSheet.svelte';
   import RecipeSheet from './actions/RecipeSheet.svelte';
+  import { api, isOk } from '../lib/api.js';
   import { say } from '../lib/toast.svelte.js';
+  import { match } from '../lib/matching.svelte.js';
   import { current, latestCheck, checkLibrary, when } from '../lib/library.svelte.js';
   import { albums, loadAlbums } from '../lib/albums.svelte.js';
   import { artists, loadArtists } from '../lib/artists.svelte.js';
@@ -25,11 +27,25 @@
     untrack(() => (loadAlbums(), loadArtists()));
   });
   const check = $derived(latestCheck());
+  // What Identify takes now, as its sheet and Home count it: albums not matched before,
+  // changed since, or left by a busy service.
+  let plan = $state(/** @type {{ checked: boolean, albums: number, reasons: Record<string, number> } | null} */ (null));
+  $effect(() => {
+    const id = library?.id;
+    void check?.finished;
+    void match.proposals;
+    if (!id) return;
+    untrack(async () => {
+      const { status, data } = await api(`/api/libraries/${id}/match/plan`);
+      if (isOk(status) && current()?.id === id) plan = /** @type {any} */ (data);
+    });
+  });
 
   /** @param {number} n @param {string} one @param {string} [many] */
   const count = (n, one, many) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : (many ?? one + 's')}`;
   const all = $derived(albums.list.map((a) => a.folder));
-  // Not matched yet, without a front cover, not analysed, lyrics not looked for.
+  // Not matched yet (what Rename takes in Tidy new music without Identify), without a front
+  // cover, not analysed, lyrics not looked for.
   const fresh = $derived(albums.list.filter((a) => !a.state).map((a) => a.folder));
   const bare = $derived(albums.list.filter((a) => !a.cover_file && !a.embedded).map((a) => a.folder));
   const unheard = $derived(albums.list.filter((a) => !a.analysed).length);
@@ -41,7 +57,7 @@
   const says = $derived(
     /** @type {Record<string, string>} */ ({
       check: checked ? `Checked ${when(checked)}` : 'Not checked yet',
-      identify: fresh.length ? `${count(fresh.length, 'album')} to identify` : 'None to identify',
+      identify: !plan ? '' : !plan.checked ? 'Check the library first' : plan.albums ? `${count(plan.albums, 'album')} to identify` : 'None to identify',
       rename: 'By this library’s names',
       covers: bare.length ? `${count(bare.length, 'album')} without a cover` : 'Every album has one',
       clean: 'Tags other programs left',
@@ -52,7 +68,7 @@
   );
   const recipeSays = $derived(
     /** @type {Record<string, string>} */ ({
-      new: count(fresh.length, 'album'),
+      new: !plan ? '' : plan.checked ? count(plan.albums, 'album') : 'Check the library first',
       rename: count(all.length, 'album'),
       pretty: `${count(bare.length, 'album')} · ${count(faceless, 'artist')}`,
       extras: count(all.length, 'album'),
@@ -112,7 +128,7 @@
 </div>
 
 {#if sheet.startsWith('recipe:')}
-  <RecipeSheet recipe={sheet.slice(7)} folders={{ all, fresh, bare }} close={() => (sheet = '')} />
+  <RecipeSheet recipe={sheet.slice(7)} folders={{ all, fresh, bare }} {plan} close={() => (sheet = '')} />
 {:else if sheet === 'tool:check'}
   <CheckSheet go={checkNow} close={() => (sheet = '')} />
 {:else if sheet === 'tool:identify' && library}

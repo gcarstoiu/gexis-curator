@@ -277,6 +277,21 @@ export function tagRows(changes) {
 // Matching's settings (decision 0041): the distance below which a match is chosen without
 // asking, and whether sure matches wait in the preview or are applied when a match ends.
 // Shown as a score, 100 × (1 − distance) (decision 0074): 0.04 is 96%, the highest, 0.25, is 75%.
+// Why a match of new music takes each album, from its plan's reasons.
+const MATCH_WHY = /** @type {Record<string, string>} */ ({
+  new: 'not matched before',
+  changed: 'changed since they were matched',
+  failed: 'a busy service couldn’t finish',
+  skipped: 'skipped in review',
+  again: 'chosen to match again',
+});
+/** @param {Record<string, number>} reasons */
+export const matchReasons = (reasons) =>
+  Object.entries(reasons)
+    .filter(([, n]) => n > 0)
+    .map(([reason, n]) => `${n} ${MATCH_WHY[reason]}`)
+    .join(', ');
+
 export const DEFAULT_THRESHOLD = 0.04;
 export const DEFAULT_PERCENT = 96;
 export const LOWEST_PERCENT = 75;
