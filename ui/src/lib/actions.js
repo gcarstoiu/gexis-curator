@@ -48,7 +48,8 @@ export function namedFolder(a, template) {
  * @param {{ template?: string | null, lyricsOn: boolean, picture: (name: string) => string }} ctx
  */
 export function couldUse(a, id, ctx) {
-  if (id === 'rename') return namedFolder(a, ctx.template) !== a.folder;
+  // Its disc folders, its tracks in other folders and a second album in its folder too.
+  if (id === 'rename') return namedFolder(a, ctx.template) !== a.folder || (a.discs ?? 0) > 1 || (a.strays ?? 0) > 0 || (a.split ?? 0) > 0;
   if (id === 'covers') return !a.cover_file && !a.embedded;
   if (id === 'clean') return !!a.old_read && (a.old ?? 0) > 0;
   if (id === 'sound') return a.analysed == null;

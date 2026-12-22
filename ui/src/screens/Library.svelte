@@ -379,6 +379,8 @@
       /** @type {(() => void) | null} */
       let go = () => (oneAct = { action: /** @type {'rename' | 'clean' | 'sound' | 'lyrics'} */ (id), album: a });
       if (id === 'rename' && miss && (a.discs ?? 0) > 1) says = `In ${a.discs} disc folders; Rename puts them in one`;
+      else if (id === 'rename' && (a.strays ?? 0) > 0) says = `${a.strays === 1 ? '1 of its tracks is' : `${a.strays} of its tracks are`} in another album’s folder; Rename brings ${a.strays === 1 ? 'it' : 'them'} here`;
+      else if (id === 'rename' && (a.split ?? 0) > 0) says = 'Its folder holds another album too; Rename puts each in its own folder';
       if (id === 'clean' && !a.old_read) says = 'Its old tags aren’t read yet';
       if (id === 'covers') go = () => (findingCover = a);
       if (id === 'lyrics' && !lyrics.on) [says, go] = ['Turned off in the library’s profile', null];

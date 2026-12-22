@@ -508,11 +508,18 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     if not copy:
         out["files"] = _audio(new)
         out["names"] = sorted(os.listdir(new))
+    root_path = Path(params["root"])
     if stays:
         # Each other folder written in, read again: disc folders, another album's folder.
-        root_path = Path(params["root"])
         others = sorted({p["dest"].parent for p in plan} - {new})
         out["read"] = [{"folder": _folder_of(root_path, f), "files": _audio(f)} for f in others]
+    elif not copy:
+        # The other albums' folders its tracks came from (decision 0078), read again.
+        came = sorted({p["source"].parent for p in plan} - {here, new, *pieces})
+        if came:
+            out["read"] = [
+                {"folder": _folder_of(root_path, f), "files": _audio(f)} for f in came if f.is_dir()
+            ]
     if move:
         out["mode"] = "move"
     return out

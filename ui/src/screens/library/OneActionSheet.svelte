@@ -38,6 +38,8 @@
   let said = $state('');
   let job = $state(/** @type {number | null} */ (null));
   let proposal = $state(/** @type {number | null} */ (null));
+  // Rename: files that fit no track of the album, which stay where they are (0072).
+  let left = $state(0);
   /** @type {{ head: string[], rows: { a: string, b: string, c: string, cls?: string }[], more: string, lead: string }} */
   let found = $state({ head: [], rows: [], more: '', lead: '' });
 
@@ -131,6 +133,7 @@
       await loadAlbums();
       return;
     }
+    left = Number(result.left ?? 0);
     await loadAlbums();
     proposal = albums.list.find((a) => a.folder === folder)?.proposal ?? null;
     if (proposal === null) return failed('What it found couldn’t be read. Try again.');
@@ -145,22 +148,38 @@
     if (action === 'rename') {
       const { status, data } = await api(`/api/proposals/${proposal}`);
       if (!isOk(status)) return failed('What it found couldn’t be read. Try again.');
-      const changes = /** @type {{ file: string, path: { from: string, to: string } | null }[]} */ (data.proposal?.chosen?.changes ?? []);
+      const changes = /** @type {{ file: string, folder?: string, path: { from: string, to: string } | null }[]} */ (data.proposal?.chosen?.changes ?? []);
+      /** @param {string} p */
+      const dir = (p) => p.split('/').slice(0, -1).join('/');
       const moved = changes.filter((c) => c.path);
-      const named = moved.filter((c) => c.file.split('/').pop() !== c.path?.to.split('/').pop());
-      const parts = [...new Set(changes.map((c) => (c.file.includes('/') ? c.file.slice(0, c.file.indexOf('/')) : '')))];
-      const into = moved.length ? moved[0].path?.to.split('/').slice(0, -1).join('/') ?? folder : folder;
-      const before = parts.filter(Boolean).length > 1 ? parts.map((p) => `${folder}/${p}`) : [folder];
+      // Files whose own names change, the tracks from other folders first (decision 0078).
+      const named = moved.filter((c) => c.folder || c.file.split('/').pop() !== c.path?.to.split('/').pop()).sort((x, y) => Number(!!y.folder) - Number(!!x.folder));
+      const discs = [...new Set(changes.filter((c) => !c.folder && c.file.includes('/')).map((c) => `${folder}/${dir(c.file)}`))];
+      const strays = changes.filter((c) => c.folder);
+      const before = [...new Set([...(discs.length ? discs : [folder]), ...strays.map((c) => c.folder ?? '')])];
+      const afterAll = [...new Set(moved.map((c) => dir(c.path?.to ?? '')))];
+      const after = afterAll.length ? afterAll : [folder];
+      const stay = left === 1 ? ' One file fits no track of it and stays where it is.' : left > 1 ? ` ${left} files fit no track of it and stay where they are.` : '';
       found = {
-        lead: before.length > 1
-          ? `Its ${count(files, 'file')} are in ${count(before.length, 'folder')}. Rename puts them in one folder and names them by the library’s pattern. No tag is touched.`
-          : named.length
-            ? 'Folder and file names, by the library’s pattern. No tag is touched.'
-            : 'Its folder’s name, by the library’s pattern. Its files keep their names, and no tag is touched.',
+        lead:
+          (after.length > 1
+            ? `Its folder holds ${after.length} albums. Rename puts each in its own folder, named by the library’s pattern. No tag is touched.`
+            : strays.length
+              ? `${strays.length === 1 ? 'One of its tracks is' : `${strays.length} of its tracks are`} in another album’s folder. Rename brings ${strays.length === 1 ? 'it' : 'them'} to its folder and names its files by the library’s pattern. No tag is touched.`
+              : discs.length > 1
+                ? `Its ${count(files, 'file')} are in ${count(discs.length, 'folder')}. Rename puts them in one folder and names them by the library’s pattern. No tag is touched.`
+                : named.length
+                  ? 'Folder and file names, by the library’s pattern. No tag is touched.'
+                  : 'Its folder’s name, by the library’s pattern. Its files keep their names, and no tag is touched.') + stay,
         head: ['', 'Now', 'After'],
         rows: [
-          ...before.map((b, i) => ({ a: i ? '' : before.length > 1 ? 'Folders' : 'Folder', b, c: i ? '↳ the same folder' : into, cls: i ? 'is-same' : '' })),
-          ...named.slice(0, 3).map((c, i) => ({ a: i ? '' : 'Files', b: c.file, c: c.path?.to.split('/').pop() ?? '' })),
+          ...Array.from({ length: Math.max(before.length, after.length) }, (_, i) => ({
+            a: i ? '' : before.length > 1 || after.length > 1 ? 'Folders' : 'Folder',
+            b: before[i] ?? '',
+            c: after[i] ?? (after.length === 1 ? '↳ the same folder' : ''),
+            cls: i && after.length === 1 ? 'is-same' : '',
+          })),
+          ...named.slice(0, 3).map((c, i) => ({ a: i ? '' : 'Files', b: c.folder ? `${c.folder}/${c.file}` : c.file, c: c.path?.to.split('/').pop() ?? '' })),
         ],
         more: named.length > 3 ? `and ${count(named.length - 3, 'file')} more, named the same way` : '',
       };

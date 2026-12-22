@@ -292,8 +292,10 @@ def sound_hooks(service: SoundService) -> Hooks:
             service.sound.keep(library, folder, "waiting", sound)
             return {"state": "waiting"}
         waiting = found["chosen"] if found and found["state"] in IN_PREVIEW else None
+        # The release Use wrote stays the album's, which keeps it in Library (0079).
+        kept = found["chosen"] if found and found["state"] == "applied" else None
         chosen = {
-            "release": (waiting or {}).get("release"),
+            "release": (waiting or {}).get("release") or (kept or {}).get("release"),
             "changes": changes,
             "cover": (waiting or {}).get("cover"),
             "cover_path": (waiting or {}).get("cover_path"),
