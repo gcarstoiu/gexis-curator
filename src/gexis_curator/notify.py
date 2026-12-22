@@ -70,21 +70,25 @@ def message(
         listed = _plural(found, "finding")
         body = f"{name}: {_plural(albums, 'album')} checked; the health report lists {listed}."
     elif event == "match":
-        title = "Matching finished"
-        # Sure matches wait in the preview, or are being applied (decision 0041).
-        sure = "being applied" if job.get("params", {}).get("apply") else "ready in the preview"
+        title = "Identifying finished"
+        # Sure releases wait in Identify for Use, or are being written (decisions 0041, 0079).
+        sure = (
+            "sure and being written"
+            if job.get("params", {}).get("apply")
+            else "sure and waiting for Use"
+        )
         parts = [
             f"{states.get('sure', 0)} {sure}",
-            f"{states.get('review', 0)} waiting for review",
+            f"{states.get('review', 0)} waiting for a release to be picked",
         ]
         if states.get("failed"):
             parts.append(f"{states['failed']} to try again")
         body = f"{name}: {', '.join(parts)}."
     elif event == "apply":
-        title = "Changes applied"
+        title = "Changes written"
         body = f"{name}: {_plural(states.get('applied', 0), 'album')} written"
         left = states.get("not applied", 0) + states.get("failed", 0)
-        body += f", {left} not applied." if left else "."
+        body += f", {left} not written." if left else "."
     else:
         title = "Changes put back"
         back = states.get("undone", 0) + states.get("partly undone", 0)
