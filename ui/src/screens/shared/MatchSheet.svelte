@@ -61,7 +61,7 @@
       lines: [
         `${why[0].toUpperCase()}${why.slice(1)}.`,
         plan.applies
-          ? `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. A release sure enough has its tags written as soon as identifying ends, without the preview; the others wait in Identify for a release to be picked.${folders ? ' What was found for them before is replaced.' : ''}`
+          ? `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. A release sure enough has its tags written as soon as identifying ends; the others wait in Identify for a release to be picked.${folders ? ' What was found for them before is replaced.' : ''}`
           : `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. Nothing is written: what is found waits in Identify, for you to use a release.${folders ? ' What was found for them before is replaced.' : ''}`,
       ],
       note: `${pace} You can pause it on Jobs; it carries on after a restart.${plan.applies ? ' Each album written can be put back from Jobs.' : ''}`,

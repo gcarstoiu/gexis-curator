@@ -102,7 +102,7 @@
     document.getElementById('report-' + section)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
-  // What applying the preview would bring, for the to-dos.
+  // What writing what was found would bring, for the to-dos.
   const sections = $derived(Object.fromEntries((report?.sections ?? []).map((x) => [x.section, x])));
   /** @param {string} id */
   const flagged = (id) => new Set((sections[id]?.findings ?? []).map((f) => f.album));
@@ -320,11 +320,11 @@
       : [],
   );
 
-  // What to do: what waits in the preview and in review, what a match would take, and the
+  // What to do: what waits to be written and in Identify, what a match would take, and the
   // findings only a person can fix.
   const todos = $derived.by(() => {
     const c = match.counts;
-    // Waiting for you (decision 0079): what Library's actions found waits in the preview;
+    // Waiting for you (decision 0079): what Library's actions found waits to be written (0081);
     // a release sure enough, or to pick, waits in Identify.
     const ready = c.edited ?? 0;
     const usable = (c.sure ?? 0) + (c.picked ?? 0);
@@ -349,7 +349,7 @@
     if (usable) items.push({ n: usable, title: usable === 1 ? 'album sure of its release' : 'albums sure of their release', meta: 'Use writes the release’s tags into their files; the albums then move to Library.', action: 'Identify', primary: true, go: () => go('identify') });
     if (ready) {
       const gains = [gainIds ? `identifies ${count(gainIds, 'album')}` : '', gainCovers ? `adds ${count(gainCovers, 'cover')}` : ''].filter(Boolean).join(' and ');
-      items.push({ n: ready, title: ready === 1 ? 'album ready to apply' : 'albums ready to apply', meta: `${gains ? gains[0].toUpperCase() + gains.slice(1) + '. ' : ''}What Library’s actions found. Nothing is written until you apply.`, action: 'Open the preview', primary: !usable, go: () => go('preview') });
+      items.push({ n: ready, title: ready === 1 ? 'album ready to write' : 'albums ready to write', meta: `${gains ? gains[0].toUpperCase() + gains.slice(1) + '. ' : ''}What Library’s actions found, in the sheet that started each. Nothing is written until you write it.`, action: 'Open Library', primary: !usable, go: () => go('library') });
     }
     if (review) items.push({ n: review, title: review === 1 ? 'album needs a release picked' : 'albums need a release picked', meta: 'No release was close enough to choose without asking.', action: 'Identify', primary: false, go: () => go('identify') });
     if (c.failed) items.push({ n: c.failed, title: c.failed === 1 ? 'album to try again' : 'albums to try again', meta: 'A service was busy or couldn’t be reached.', action: 'Identify', primary: false, go: () => go('identify') });
@@ -365,15 +365,15 @@
     if (split.length) items.push({ n: split.length, title: split.length === 1 ? 'album split across folders' : 'albums split across folders', meta: split.slice(0, 2).map((f) => report?.albums[f.album]?.title ?? f.album).join(', '), action: 'Show', primary: false, go: () => show('split') });
     // Artist pictures and biographies (Phase 15): found and waiting, or still to look up.
     const found = artists.list.filter((a) => a.state === 'found' && a.folder).length;
-    if (found) items.push({ n: found, title: found === 1 ? 'artist’s picture and biography ready to write' : 'artists’ pictures and biographies ready to write', meta: 'Found and waiting in the preview, with their credits. Nothing is written until you apply.', action: 'Open the preview', primary: false, go: () => go('preview') });
+    if (found) items.push({ n: found, title: found === 1 ? 'artist’s picture and biography ready to write' : 'artists’ pictures and biographies ready to write', meta: 'Found, with their credits. Nothing is written until you write them, on Library.', action: 'Open Library', primary: false, go: () => go('library') });
     const missing = artists.plan?.artists ?? 0;
-    if (missing) items.push({ n: missing, title: missing === 1 ? 'album artist without a picture or biography' : 'album artists without a picture or biography', meta: 'Looked up from your sources, in order, then waiting in the preview.', action: 'Find them', primary: false, go: () => (sheet = 'artists') });
+    if (missing) items.push({ n: missing, title: missing === 1 ? 'album artist without a picture or biography' : 'album artists without a picture or biography', meta: 'Looked up from your sources, in order, then shown for you to check and write.', action: 'Find them', primary: false, go: () => (sheet = 'artists') });
     // The sound analysis (Phase 16): albums whose tempo, key, moods and styles aren't worked out.
     const unanalysed = sound.job ? 0 : (sound.albums ?? 0);
-    if (unanalysed) items.push({ n: unanalysed, title: unanalysed === 1 ? 'album not analysed' : 'albums not analysed', meta: 'Tempo, key, moods and styles from the sound, waiting in the preview before anything is written.', action: 'Analyse', primary: false, go: () => (sheet = 'analyse') });
+    if (unanalysed) items.push({ n: unanalysed, title: unanalysed === 1 ? 'album not analysed' : 'albums not analysed', meta: 'Tempo, key, moods and styles from the sound, shown for you to check before anything is written.', action: 'Analyse', primary: false, go: () => (sheet = 'analyse') });
     // Lyrics (Phase 17), only while they are on: tracks of albums not looked up yet.
     const unlooked = lyrics.on && !lyrics.job ? lyrics.tracks : 0;
-    if (unlooked) items.push({ n: unlooked, title: unlooked === 1 ? 'track not looked up for lyrics' : 'tracks not looked up for lyrics', meta: 'Looked up on LRCLIB, synced where they exist, then waiting in the preview.', action: 'Find lyrics', primary: false, go: () => (sheet = 'lyrics') });
+    if (unlooked) items.push({ n: unlooked, title: unlooked === 1 ? 'track not looked up for lyrics' : 'tracks not looked up for lyrics', meta: 'Looked up on LRCLIB, synced where they exist, then shown for you to check and write.', action: 'Find lyrics', primary: false, go: () => (sheet = 'lyrics') });
     const broken = sections.unreadable?.findings ?? [];
     if (broken.length) items.push({ n: broken.length, title: broken.length === 1 ? 'file that can’t be read' : 'files that can’t be read', meta: 'Set it aside, or leave it as it is.', action: 'Show', primary: false, go: () => show('unreadable') });
     return items;

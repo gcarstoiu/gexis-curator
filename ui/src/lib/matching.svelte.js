@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Matching's proposals, for Identify and the preview (Phase 5; decision 0079).
+// Matching's proposals, for Identify and Library's check and write (Phase 5; decisions 0079, 0081).
 import { api, isOk } from './api.js';
 import { lib, current, whenJobsEnd } from './library.svelte.js';
 import { idleWait } from './live.svelte.js';
@@ -14,7 +14,8 @@ import { LABELS } from './tags.js';
  *   chosen: { release: string, source?: string, title: string, artist: string, year: number | null, distance: number,
  *   acoustid: { files: number, agree: number } } | null, changed_files: number,
  *   cover: boolean, sound?: boolean, lyrics?: boolean, error: string | null,
- *   pair?: { with: string[], how: string, best: boolean, mode: string } | null, to?: (string | null)[] }} Summary
+ *   pair?: { with: string[], how: string, best: boolean, mode: string } | null, to?: (string | null)[],
+ *   job?: number | null, action?: string, alone?: boolean }} Summary
  */
 
 export const match = $state({
@@ -25,7 +26,7 @@ export const match = $state({
   counts: {},
   /** @type {Record<number, any>} */
   details: {},
-  /** An album to open when Review or the preview opens next (from the Library page). @type {number | null} */
+  /** An album to open when Identify opens next (from the Library page). @type {number | null} */
   focus: null,
   /** What still runs on each album folder: the sound analysis, the lyrics look-up (0066). @type {Record<string, string[]>} */
   running: {},
@@ -195,7 +196,7 @@ export function differs(penalties) {
   return names.length ? names.join(', ') : 'nothing';
 }
 
-// The fields a proposal changes, as the preview names them.
+// The fields a proposal changes, as the check-and-write sheets name them.
 export const FIELD_NAMES = /** @type {Record<string, string>} */ ({
   title: 'Title', artist: 'Artist', artists: 'Artists', artist_sort: 'Artist sort', album: 'Album',
   albumartist: 'Album artist', albumartists: 'Album artists', albumartist_sort: 'Album artist sort',
@@ -221,7 +222,7 @@ const PER_FILE = new Set([
 const DATE_PARTS = /** @type {Record<string, string[]>} */ ({ date: ['year', 'month', 'day'], original: ['original_year', 'original_month', 'original_day'] });
 
 /**
- * A tag's value as the preview shows it: several values joined with a dot, so they read
+ * A tag's value as the check-and-write sheets show it: several values joined with a dot, so they read
  * apart from one value such as "A; B"; a flag as yes or no. @param {any} value
  */
 function shown(value) {
@@ -232,7 +233,7 @@ function shown(value) {
 }
 
 /**
- * A proposal's tag changes as the preview lists them: a change made to every file once,
+ * A proposal's tag changes as the check-and-write sheets list them: a change made to every file once,
  * as "album" or "all N"; the rest per track.
  * @param {{ file: string, tags: { field: string, from: any, to: any }[], drop?: string[], dates?: Record<string, [string | null, string | null]> }[]} changes
  */

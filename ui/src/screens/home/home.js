@@ -72,7 +72,7 @@ export function change(j) {
   }
   if (j.kind === 'artists') {
     const found = o.found ?? 0;
-    return { title: `Looked up ${count(j.units.total, 'artist')}`, meta: `${found} with a picture or biography, waiting in the preview · nothing written`, write: false };
+    return { title: `Looked up ${count(j.units.total, 'artist')}`, meta: `${found} with a picture or biography, found · nothing written yet`, write: false };
   }
   if (j.kind === 'artist-files') {
     const n = (o.written ?? 0) + (o.removed ?? 0);
@@ -83,7 +83,7 @@ export function change(j) {
   if (j.kind === 'edit' && j.params?.clean && !j.params?.rename) {
     // Look up's old tags (decision 0056).
     const parts = [
-      o.edited ? `${albums(o.edited)} to clear, waiting in the preview` : '',
+      o.edited ? `${albums(o.edited)} to clear, found · not written yet` : '',
       o['no old tags'] ? `${o['no old tags']} without the tags ticked` : '',
       (o['not edited'] ?? 0) + j.units.failed ? `${(o['not edited'] ?? 0) + j.units.failed} left as they are: busy, or can’t be read` : '',
     ].filter(Boolean);
@@ -92,7 +92,7 @@ export function change(j) {
   if (j.kind === 'edit' && j.params?.rename) {
     // Look up's new file and folder names (decision 0055).
     const parts = [
-      o.edited ? `${albums(o.edited)} to rename, waiting in the preview` : '',
+      o.edited ? `${albums(o.edited)} to rename, found · not written yet` : '',
       o['already named'] ? `${o['already named']} already named so` : '',
       (o['not edited'] ?? 0) + j.units.failed ? `${(o['not edited'] ?? 0) + j.units.failed} left as they are: tags missing, or busy` : '',
     ].filter(Boolean);
@@ -103,7 +103,7 @@ export function change(j) {
     const what = [...fields, ...(j.params?.cover ? ['cover'] : []), ...(Object.keys(j.params?.tracks ?? {}).length ? ['tracks'] : [])];
     return {
       title: j.units.total === 1 ? 'You edited an album' : `You edited ${j.units.total} albums together`,
-      meta: `${what.length ? what.join(', ') + ' · ' : ''}went to the preview`,
+      meta: `${what.length ? what.join(', ') + ' · ' : ''}found · not written yet`,
       write: false,
     };
   }

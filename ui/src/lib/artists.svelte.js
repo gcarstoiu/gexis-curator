@@ -14,13 +14,13 @@ import { loadProfiles, profileQuery } from './profiles.svelte.js';
  * @typedef {'picture' | 'background' | 'bio'} Topic
  */
 
-/** What can wait in the preview for an artist, each on its own (decision 0064). */
+/** What can wait to be written for an artist, each on its own (decision 0064). */
 export const TOPICS = /** @type {Topic[]} */ (['picture', 'background', 'bio']);
 /** The files each writes into the artist's folder. */
 export const TOPIC_FILES = /** @type {Record<Topic, string[]>} */ ({ picture: ['folder.jpg', 'artist.jpg'], background: ['fanart.jpg'], bio: ['artist.nfo'] });
 
-/** What of an artist still waits in the preview: its own list, or every topic found while
- * it is in the preview, for one kept before decision 0064. @param {Artist} a */
+/** What of an artist still waits to be written: its own list, or every topic found while
+ * it waits, for one kept before decision 0064. @param {Artist} a */
 export function waitingOf(a) {
   const d = a.detail ?? {};
   if (d.waiting) return TOPICS.filter((t) => d.waiting?.includes(t) && d[t]);
@@ -58,7 +58,7 @@ export const lookUp = () => act(`/api/libraries/${current()?.id}/artists/look-up
 export const writeArtists = (ids, topics) => act(`/api/libraries/${current()?.id}/artists/apply`, { ...(ids ? { artists: ids } : {}), ...(topics ? { topics } : {}) });
 /** @param {number[]} [ids] */
 export const putBackArtists = (ids) => act(`/api/libraries/${current()?.id}/artists/put-back`, ids ? { artists: ids } : {});
-/** Out of the preview: all that waits, or only the topics named. @param {number} id @param {Topic[]} [topics] */
+/** Not to be written: all that waits, or only the topics named. @param {number} id @param {Topic[]} [topics] */
 export const dismiss = (id, topics) => act(`/api/artists/${id}/dismiss`, topics ? { topics } : {});
 /** @param {number} id */
 export const lookUpAgain = (id) => act(`/api/artists/${id}/again`);

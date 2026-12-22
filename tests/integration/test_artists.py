@@ -106,7 +106,7 @@ async def test_artists_their_folders_and_what_is_looked_up(client: Client) -> No
         {
             "error": "nothing",
             "message": "every artist with a folder of its own has its picture and biography "
-            "already, or waits in the preview.",
+            "already, or has them waiting to be written.",
         },
     )
 

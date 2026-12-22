@@ -3,7 +3,7 @@
      161): every service asked at once, what they offer in one grid, largest first, each with
      its size, service and kind; chips narrow it to one service; a service still answering says
      so, and one without its key, switched off or refusing says why. The choice is written at
-     once, as the button says (decision 0064; canvas version 165): Jobs can undo a cover, and an artist's page put back its files. In
+     once, as the button says (decision 0064; canvas version 165): the album's Changes can undo a cover, and an artist's page put back its files. In
      Edit, the cover chosen goes back to Edit instead, saved with its other changes. -->
 <script>
   import { onMount } from 'svelte';
@@ -106,14 +106,14 @@
   const footNote = $derived(
     cover
       ? pick
-        ? pickNote || 'It goes into Edit with your other changes; nothing is written until the preview is applied.'
-        : `Written now into the album’s ${files ? `${files} ${files === 1 ? 'file' : 'files'}` : 'files'} and its cover file. Jobs can undo it.`
+        ? pickNote || 'It goes into Edit with your other changes; nothing is written until you save.'
+        : `Written now into the album’s ${files ? `${files} ${files === 1 ? 'file' : 'files'}` : 'files'} and its cover file. The album’s Changes can undo it.`
       : `Written now into ${name}’s folder as ${topic === 'picture' ? 'folder.jpg and artist.jpg' : 'fanart.jpg'}. Put back, on the artist’s page, removes it.`,
   );
 
   /** A job started to write what was chosen: said, and Jobs shows it at once. */
   async function writing() {
-    say(`Writing the ${what}${cover ? ' · Jobs can undo it' : ''}`);
+    say(`Writing the ${what}${cover ? ' · its Changes can undo it' : ''}`);
     await pokeJobs();
     done?.();
     close();

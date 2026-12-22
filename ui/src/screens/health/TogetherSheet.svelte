@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Put an album split across folders together (design/screens/K-ByHand.dc.html, canvas
-     version 77; decision 0040). Nothing moves now: the other folders' files wait in the
-     preview to move into the one chosen, and Put back returns them. -->
+     version 77; decision 0040): the other folders' files move into the one chosen, written
+     at once as the sheet says (decision 0081), and the album's Changes can undo it. -->
 <script>
   import { onMount } from 'svelte';
+  import { writeWaiting } from './write.js';
   import { api, isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
   import { current } from '../../lib/library.svelte.js';
@@ -29,7 +30,7 @@
   let fault = $state('');
   const FAULTS = /** @type {Record<string, string>} */ ({
     busy: 'One of its folders is being looked up or written now. Try again once that has finished.',
-    preview: 'One of its folders waits in the preview with other changes. Apply them or remove them from the preview first.',
+    preview: 'What an action found for one of its folders waits to be written, on Library. Write or discard it first.',
     folders: 'One of its folders has moved since the last check. Check the library again.',
     copy: 'A clean copy never moves its originals: identified as the same release, the parts land in one folder of the copy.',
   });
@@ -43,8 +44,7 @@
       fault = sentence(result, FAULTS[result.data.error] ?? 'It couldn’t be put together. Try again.');
       return;
     }
-    await Promise.all([loadProposals(), loadAlbums()]);
-    say(`${title} waits in the preview to be put together · nothing moves until it is applied`);
+    await writeWaiting(folders.filter((f) => f !== target), `Putting ${title} together`);
     close();
   }
 </script>
@@ -55,7 +55,7 @@
 <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="tg-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 14px;">
     <h2 id="tg-title" class="cq-h2">Put {title} together?</h2>
-    <p class="cq-sub" style="margin: 0;">It is in {folders.length} folders. Its files move into one when the preview is applied; nothing moves now.</p>
+    <p class="cq-sub" style="margin: 0;">It is in {folders.length} folders. Put together moves its files into the one chosen, now; the album’s Changes can undo it.</p>
     <span class="cq-label">Into</span>
     <div class="cq-stack" role="radiogroup" aria-label="Into" style="gap: 10px;">
       {#each parts as p (p.folder)}
@@ -69,7 +69,7 @@
     <p class="cq-hint" style="margin: 0;">Two files with the same name are both kept: the second gets “ (2)”. A folder emptied by the move is removed only if nothing else is in it.</p>
     {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
     <div class="cq-row">
-      <button type="button" class="cq-btn cq-btn--primary" disabled={busy} onclick={add}>Add to the preview</button>
+      <button type="button" class="cq-btn cq-btn--primary" disabled={busy} onclick={add}>Put together</button>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
     </div>
   </div>

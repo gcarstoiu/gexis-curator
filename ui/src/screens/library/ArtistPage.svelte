@@ -97,7 +97,7 @@
     if (!who) return null;
     if (!who.folder) return { text: 'no folder of its own', cls: '' };
     if (who.has.some((f) => f === 'folder.jpg' || f === 'artist.jpg') && who.state !== 'found') return { text: 'picture in its folder', cls: 'cq-chip--ok' };
-    if (who.state === 'found') return { text: 'waiting in the preview', cls: '' };
+    if (who.state === 'found') return { text: 'found, not written yet', cls: '' };
     if (who.state === 'writing') return { text: 'being written', cls: 'cq-chip--ok' };
     if (who.state === 'nothing') return { text: 'no picture found', cls: '' };
     if (who.state === 'failed') return { text: 'look-up failed', cls: 'cq-chip--warn' };
@@ -142,7 +142,7 @@
         {#if mbid}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (finding = true)}>Find a picture…</button>{/if}
         <!-- What the curator wrote can be put back while something else of it still waits (0064). -->
         {#if who && who.state !== 'writing' && (who.detail?.written ?? []).length}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Put back</button>{/if}
-        {#if who?.state === 'found'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('preview')}>Open the preview</button>{/if}
+        {#if who?.state === 'found'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Check and write</button>{/if}
       </div>
       {#if !mbid}<p class="cq-hint" style="margin: 0;">Its facts, picture and the rest of its discography need its MusicBrainz artist, which none of its albums’ files name yet: Identify again on one of them finds it.</p>{/if}
     </div>
@@ -228,7 +228,7 @@
 {#if asking && who}
   <ConfirmSheet
     title={`Put back ${name}’s files?`}
-    lines={[`Removes what the curator wrote into ${who.folder}/: ${(who.detail?.written ?? []).map((f) => f.name).join(', ')}.`, 'A file changed since it was written is kept. What the look-up found waits in the preview again; a picture chosen by hand is gone.']}
+    lines={[`Removes what the curator wrote into ${who.folder}/: ${(who.detail?.written ?? []).map((f) => f.name).join(', ')}.`, 'A file changed since it was written is kept. What the look-up found waits to be written again, on Library; a picture chosen by hand is gone.']}
     confirm="Put back"
     go={putBack}
     close={() => (asking = false)}

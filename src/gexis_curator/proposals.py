@@ -1245,6 +1245,10 @@ def run_action(job: Mapping[str, Any] | None, brief: Mapping[str, Any]) -> tuple
         return "sound", alone
     if brief.get("lyrics"):
         return "lyrics", alone
+    # Found by a job that isn't one of the actions, as before decision 0079: files moving
+    # make it a rename.
+    if brief.get("to"):
+        return "rename", alone
     return "edit", alone
 
 
@@ -1258,7 +1262,10 @@ def _summary(proposal: dict[str, Any], names: dict[str, Any]) -> dict[str, Any]:
         "artist": named.get("artist") or "",
         "files": named.get("files", 0),
         **proposal["brief"],
-        "error": proposal["detail"].get("error") or proposal["detail"].get("pick_error"),
+        # Why it wasn't found or picked, or why writing it was refused (decision 0081).
+        "error": proposal["detail"].get("error")
+        or proposal["detail"].get("pick_error")
+        or proposal["detail"].get("apply_error"),
         # Waiting with a copy bound for the same folder (decision 0075).
         "pair": proposal["detail"].get("pair"),
     }
@@ -1700,7 +1707,7 @@ def _not_back(state: str) -> str:
     if state == "applied":
         return "that album has been applied: put it back from Jobs first."
     if state in ("edited", "editing"):
-        return "that album has an edit in the preview: remove the edit first."
+        return "that album has changes waiting to be written: write or discard them first."
     return album_is(state)
 
 

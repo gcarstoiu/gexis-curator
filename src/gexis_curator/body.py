@@ -21,7 +21,7 @@ NO_ALBUM = (
     "read. Reload the page."
 )
 NO_PROPOSAL = (
-    "that album no longer waits in Identify or the preview: something else changed it. "
+    "that album no longer waits in Identify or to be written: something else changed it. "
     "Reload the page."
 )
 NO_JOB = "that job isn’t there any more. Reload the page."
@@ -34,7 +34,7 @@ NO_FOLDER = "that folder can’t be found. It may have been moved, removed or un
 _WHERE = {
     "sure": "waits in Identify for Use",
     "picked": "waits in Identify for Use",
-    "edited": "waits in the preview",
+    "edited": "has changes waiting to be written, on Library",
     "review": "waits in Identify: pick its release there first",
     "working": "is being looked up in Identify: wait for it to finish",
     "failed": "waits in Identify: no answer came when it was identified",

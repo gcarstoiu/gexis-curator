@@ -40,7 +40,7 @@
       return;
     }
     close();
-    say('New names saved' + (result.reshaped ? ` · ${result.reshaped === 1 ? '1 album' : result.reshaped + ' albums'} in the preview updated` : ''));
+    say('New names saved' + (result.reshaped ? ` · ${result.reshaped === 1 ? '1 album' : result.reshaped + ' albums'} waiting to be written updated` : ''));
   }
 </script>
 
@@ -72,7 +72,7 @@
     <p id="names-say" class={fault ? 'cq-fielderr' : 'cq-sub'} role={fault ? 'alert' : undefined} style="margin: 0;">
       {#if fault}{fault}{:else}Gives <span class="cq-path">{example}</span>{/if}
     </p>
-    <p class="cq-hint" style="margin: 0;">Folders take album fields only, so an album stays in one folder. In a folder, %albumartist% is the first credited artist: an album by X presents Y goes in X’s folder, its tags keeping the whole credit. On an album of several discs, a name without %disc% starts with the disc: 2-01 Title. Albums waiting in the preview take the new names; albums already written keep theirs.</p>
+    <p class="cq-hint" style="margin: 0;">Folders take album fields only, so an album stays in one folder. In a folder, %albumartist% is the first credited artist: an album by X presents Y goes in X’s folder, its tags keeping the whole credit. On an album of several discs, a name without %disc% starts with the disc: 2-01 Title. Albums whose new names wait to be written take the new names; albums already written keep theirs.</p>
     <div class="cq-row">
       <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !!fault || unchanged} onclick={save}>Save the names</button>
       <button type="button" class="cq-btn cq-btn--ghost" disabled={draft.trim() === TEMPLATE} onclick={() => ((draft = TEMPLATE), (sent = ''))}>Back to the default</button>

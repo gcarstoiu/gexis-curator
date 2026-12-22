@@ -86,9 +86,9 @@ const EDIT_FAULTS = /** @type {Record<string, string>} */ ({
 
 /**
  * Send an edit, then wait while the library's worker works it out from the files: each
- * album either waits in the preview, or says why it can't be edited.
+ * album either waits to be written, or says why it can't be edited.
  * @param {{ folders: string[], album: Record<string, any>, tracks?: Record<string, any>, cover?: any }} body
- * @returns {Promise<{ ok: boolean, reason: string, edited: number, refused: string[] }>}
+ * @returns {Promise<{ ok: boolean, reason: string, edited: number, refused: string[], job?: number }>}
  */
 export async function sendEdit(body) {
   const library = current();
@@ -103,7 +103,7 @@ export async function sendEdit(body) {
     const units = /** @type {{ state: string, result: any, error: string | null }[]} */ (got.data.units);
     if (units.some((u) => u.state !== 'done' && u.state !== 'failed')) continue;
     const refused = units.filter((u) => u.state === 'failed' || u.result?.state !== 'edited').map((u) => u.result?.reason ?? u.error ?? 'It couldn’t be edited.');
-    return { ok: refused.length === 0, reason: refused[0] ?? '', edited: units.length - refused.length, refused };
+    return { ok: refused.length === 0, reason: refused[0] ?? '', edited: units.length - refused.length, refused, job: /** @type {number} */ (data.job.id) };
   }
   return { ok: false, reason: 'Working out the changes is taking long. Its result will show on Jobs.', edited: 0, refused: [] };
 }
@@ -114,8 +114,9 @@ export async function sendEdit(body) {
  * @returns {{ tag: string, cls: string, line: string } | null}
  */
 export function status(a) {
-  if (a.state === 'edited') return { tag: 'In the preview', cls: 'is-ok', line: 'Your edits wait in the preview. Nothing is written until it’s applied.' };
-  if (PREVIEW.includes(a.state ?? '')) return { tag: 'In the preview', cls: 'is-ok', line: 'Its changes wait in the preview. Nothing is written until it’s applied.' };
+  // What an action found waits in its sheet on Library (decision 0081); a sure release waits in Identify.
+  if (a.state === 'edited') return { tag: 'Found, not written', cls: 'is-ok', line: 'What an action found for it waits to be written: check and write it in its sheet, on Library.' };
+  if (PREVIEW.includes(a.state ?? '')) return { tag: 'Waiting in Identify', cls: 'is-ok', line: 'Its release waits for Use in Identify. Nothing is written until then.' };
   if (a.state === 'applying') return { tag: 'Being written', cls: '', line: 'Its changes are being written now.' };
   if (a.state === 'working') return { tag: 'Being looked up', cls: '', line: 'The release you chose is being looked up.' };
   if (a.state === 'editing') return { tag: 'Being worked out', cls: '', line: 'Your edit is being worked out from its files.' };

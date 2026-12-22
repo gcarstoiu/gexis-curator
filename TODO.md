@@ -24,6 +24,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Decide how the AcoustID application key reaches the image: Claude added it as an Actions secret, 15 December 2026.
 - [x] Check and merge the Phase 3 pull request #12 (part 3: keys and the User-Agent): merged 15 December 2026.
 - [ ] Connect a real AcoustID account on the preview (the one step of part 3 only George can run); asked in the Phase 3 report.
+- [ ] Review Claude's calls in [0081](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0081-check-and-write-where-it-started) (check and write where an action started), listed on its page.
 - [ ] Read the Phase 3 to 9 reports and confirm or reverse the calls Claude made in George's place ([0029](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0029-claude-merges-and-carries-on)); they are listed in HANDOFF.md, and Phase 9's three in [0030](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0030-a-plugin-catalogue).
 - [x] Merge gexis-curator-plugins pull request #5 as admin: merged 16 December 2026.
 - [x] Make a Discogs personal access token and save it on R2D2: done 16 December 2026.
@@ -55,6 +56,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 
 ## Claude
 
+- [ ] Albums with two artists (0080): each artist with their own picture, biography and page; per album, which artist leads; per artist, which picture and biography; artist.jpg + artist.nfo in the album's folder. Drawn on the canvas page "Albums with two artists"; built after 0081.
 - [x] Name the audio files that fit no track on the album's row, and say they stay where they are (0072), in the folders view George picks: Library → Folders (0073).
 - [ ] The Notifications plugin (gexis-curator-notify) still labels its setting After matching, and the catalogue's summary says matching: a plugin release and a catalogue pull request, which needs George's admin merge.
 - [ ] Library's search by track title or file name maps hits by folder: for an album of disc folders, listed by the folder holding its discs (0079), a hit in a disc's file isn't shown yet.
@@ -69,7 +71,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Old tags in Ogg, Opus and APEv2 files go by the FLAC results (Finding 014 checked FLAC and MP3 only); names only foobar2000 writes weren't checked (its page refused the fetch).
 - [x] From George's diagnostics, 18 December 2026: sound results held while lyrics or an apply touched the album are proposed by themselves once the album is free; a pick reuses its match's AcoustID answers.
 - [x] The preview says what still runs on its albums, with Wait in the Apply sheets (0066): built.
-- [ ] See the preview's note with a sound analysis running and its time left, on a setup with Essentia (rc.14 on George's server).
+- [x] See the preview's note with a sound analysis running and its time left: the preview is gone (0081); a run's sheet shows its progress until the analysis ends.
 - [x] More of what MusicBrainz gives, steps 1 and 2 (0067, Finding 015): built.
 - [ ] Show the new credits (conductor, performers, producer, engineer, mixer, work, movement) in Edit and the album's tags; draw it first.
 - [ ] A refresh from MusicBrainz for albums matched before 0067, without matching them again (George to decide).

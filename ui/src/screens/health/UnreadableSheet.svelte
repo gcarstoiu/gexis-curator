@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- A file that can't be read (design/screens/K-ByHand.dc.html, canvas version 77; decision
-     0040): moved aside once the preview is applied, which Put back returns; or left as it is
-     and no longer flagged, which matching and editing then skip. -->
+     0040): moved aside at once, as this sheet says (decision 0081), which the album's Changes can undo; or
+     left as it is and no longer flagged, which identifying and editing then skip. -->
 <script>
   import { onMount } from 'svelte';
   import { api } from '../../lib/api.js';
+  import { writeWaiting } from './write.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
   import { current, loadReport } from '../../lib/library.svelte.js';
   import { loadProposals } from '../../lib/matching.svelte.js';
@@ -25,7 +26,7 @@
   let fault = $state('');
   const FAULTS = /** @type {Record<string, string>} */ ({
     busy: 'The album is being looked up or written now. Try again once that has finished.',
-    preview: 'The album waits in the preview with other changes. Apply them or remove them from the preview first.',
+    preview: 'What an action found for the album waits to be written, on Library. Write or discard it first.',
     file: 'The file has changed since the last check. Check the library again.',
     copy: 'A clean copy never moves its originals; the file can only be left as it is.',
   });
@@ -42,8 +43,13 @@
       fault = sentence(result, FAULTS[result.data.error] ?? 'That couldn’t be done. Try again.');
       return;
     }
-    await Promise.all([loadReport(), loadProposals(), loadAlbums()]);
-    say(aside ? `${name} waits in the preview to be set aside · nothing moves until it is applied` : `${name} is left as it is and no longer flagged`);
+    if (aside) {
+      await writeWaiting([folder], `Moving ${name} aside`);
+      await loadReport();
+    } else {
+      await Promise.all([loadReport(), loadProposals(), loadAlbums()]);
+      say(`${name} is left as it is and no longer flagged`);
+    }
     close();
   }
 </script>
@@ -61,7 +67,7 @@
           ><strong>Move it aside</strong><span class="cq-hint"
             >{copy
               ? 'Not in a library that builds a clean copy: its originals are never moved.'
-              : `Into .set-aside, a hidden folder in ${library?.folder ?? 'the library'}, after the preview. The curator no longer sees it, and Put back returns it.`}</span
+              : `Into .set-aside, a hidden folder in ${library?.folder ?? 'the library'}, now. The curator no longer sees it, and the album’s Changes can undo it.`}</span
           ></span
         ></button
       >
@@ -73,7 +79,7 @@
     </div>
     {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
     <div class="cq-row">
-      <button type="button" class="cq-btn cq-btn--primary" disabled={busy} onclick={add}>{picked === 'aside' ? 'Add to the preview' : 'Leave it'}</button>
+      <button type="button" class="cq-btn cq-btn--primary" disabled={busy} onclick={add}>{picked === 'aside' ? 'Move it aside' : 'Leave it'}</button>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
     </div>
   </div>

@@ -81,7 +81,7 @@
           <li>Until then it stays where it is, shown as Incoming for {library.name} in the library picker. So does an album already in {library.name} under the same name: it is never merged.</li>
         </ol>
       {:else if was?.folder}
-        <p class="cq-sub" style="margin: 0;">Saved, {was.folder} is no longer watched. Albums still there stay as they are; what waits for them in Identify and the preview is dropped.</p>
+        <p class="cq-sub" style="margin: 0;">Saved, {was.folder} is no longer watched. Albums still there stay as they are; what waits for them in Identify, or to be written, is dropped.</p>
       {/if}
       {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
       <div class="cq-row">

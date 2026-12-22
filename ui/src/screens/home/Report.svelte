@@ -85,7 +85,8 @@
       return { label: 'Open Identify', go: () => go('identify') };
     }
     if (section === 'unmatched' && a.state === 'edited') {
-      return { label: 'Open the preview', go: () => ((match.focus = a.proposal), go('preview')) };
+      // What an action found for it waits in that action's sheet, on Library (0081).
+      return { label: 'Open Library', go: () => go('library') };
     }
     return { label: 'Edit', go: () => (editing = { folder: a.folder, browse: false }) };
   }

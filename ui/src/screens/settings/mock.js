@@ -50,7 +50,7 @@ export const PRIORITY = [
   ['normal', 'Normal', 'As important as everything else: faster, and the server is busier while it runs.'],
 ];
 export const LEVELS = [
-  ['sure', 'Sure', 'Only values the analysis is confident about are written; the others wait in the preview, in grey.'],
+  ['sure', 'Sure', 'Only values the analysis is confident about are written; the others are shown in grey and not written.'],
   ['fairly', 'Fairly sure', 'More values are written, and more of them may be wrong.'],
   ['any', 'Every value', 'Everything found is written, including values that are likely to be wrong.'],
 ];

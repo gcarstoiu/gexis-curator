@@ -3,7 +3,7 @@
 // back button work. The service answers every such path with the screens
 // (src/gexis_curator/app.py).
 
-/** @typedef {'home' | 'identify' | 'library' | 'preview' | 'jobs' | 'health' | 'settings' | 'plugins' | 'start' | 'login'} Page */
+/** @typedef {'home' | 'identify' | 'library' | 'jobs' | 'health' | 'settings' | 'plugins' | 'start' | 'login'} Page */
 
 /** @type {[Page, string, string][]} id, name in the menu, path */
 export const PAGES = [
@@ -12,7 +12,6 @@ export const PAGES = [
   ['identify', 'Identify', '/identify'],
   // The albums identified (Phase 12, decision 0040; 0079).
   ['library', 'Library', '/library'],
-  ['preview', 'Preview', '/preview'],
   ['jobs', 'Jobs', '/jobs'],
   ['settings', 'Settings', '/settings'],
   ['plugins', 'Plugins', '/plugins'],
@@ -28,7 +27,8 @@ const OUTSIDE = [
 
 // Addresses of pages that went (decision 0079): Review's albums are in Identify now, and
 // the Actions page's actions in Identify and Library.
-const MOVED = /** @type {Record<string, Page>} */ ({ '/review': 'identify', '/actions': 'home' });
+// Pages that went: Review, Actions (decision 0079) and the preview (0081).
+const MOVED = /** @type {Record<string, Page>} */ ({ '/review': 'identify', '/actions': 'home', '/preview': 'library' });
 
 /** @param {string} path @returns {Page} */
 function pageAt(path) {

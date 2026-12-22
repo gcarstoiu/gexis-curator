@@ -705,8 +705,8 @@ def _wait(
 # What _free's answers mean, in words (decision 0061).
 FREE_SAID = {
     "busy": "an album here is being looked up, edited or applied now. Wait for it to finish.",
-    "preview": "an album here waits in the preview with other changes. Apply them, or remove "
-    "them from the preview, first.",
+    "preview": "what an action found for an album here waits to be written, on Library. Write "
+    "or discard it first.",
 }
 
 
@@ -859,7 +859,7 @@ async def take_back(request: web.Request) -> web.Response:
     if found["state"] != "edited":
         return refuse(
             "state",
-            "that album has no edit waiting in the preview any more. Reload the page.",
+            "that album has no changes waiting to be written any more. Reload the page.",
             409,
             state=found["state"],
         )
