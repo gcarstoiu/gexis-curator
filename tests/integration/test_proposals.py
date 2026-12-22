@@ -261,9 +261,11 @@ async def test_a_match_keeps_the_settings_it_started_with(client: Client) -> Non
     assert client.app[MATCH_KEY].params(library, "Sure")["threshold"] == 0.2
 
 
-async def test_sure_matches_wait_in_the_preview_unless_set_to_be_applied(
+async def test_sure_matches_wait_for_use_unless_set_to_be_written(
     client: Client, tmp_path: Path
 ) -> None:
+    """Decision 0079: a sure album waits in Identify for Use; set to be written when the
+    match ends (0041), its tags are, as Use writes them."""
     await client.post("/api/libraries/1/match", json={})
     await idle(client)
     jobs = client.app[JOBS_KEY]
@@ -280,7 +282,12 @@ async def test_sure_matches_wait_in_the_preview_unless_set_to_be_applied(
     assert match["params"]["apply"] is True
     await idle(client)
     [applied] = [j for j in jobs.all() if j["kind"] == "apply"]
-    assert applied["params"] == {"library": 1, "albums": 1, "after": match["id"]}
+    assert applied["params"] == {
+        "library": 1,
+        "albums": 1,
+        "after": match["id"],
+        "tags_only": True,
+    }
     assert [u["subject"] for u in jobs.results(applied["id"])] == ["Sure"]
     shown = by_folder(await proposals(client))
     assert shown["Hard"]["state"] == "review"

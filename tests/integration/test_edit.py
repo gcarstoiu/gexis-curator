@@ -128,11 +128,13 @@ async def test_an_edit_waits_in_the_preview_then_is_written_and_put_back(
         for p in (music / "Garage Tapes").iterdir()
         if p.is_file()
     }
+    # Renamed as asked: an edit alone renames nothing (decision 0079).
     status, _data = await edit(
         client,
         folders=["Garage Tapes"],
         album={"albumartist": "Made-up Band", "year": "2019", "genre": "Rock"},
         tracks={"01 intro.mp3": {"title": "Intro"}, "02 untitled.flac": {"title": "Bus Stop"}},
+        rename=True,
     )
     assert status == 202
     found = proposal(client, "Garage Tapes")
@@ -189,6 +191,24 @@ async def test_an_edit_waits_in_the_preview_then_is_written_and_put_back(
     } == before
     back = proposal(client, "Garage Tapes")
     assert back is not None and back["state"] == "edited" and "hand" not in back["detail"]
+
+
+async def test_an_edit_alone_renames_nothing(client: Client, tmp_path: Path) -> None:
+    """Decision 0079: names follow the library's only through Rename, so an edit of what
+    they are made from changes the tags and leaves every file where it is."""
+    status, _data = await edit(
+        client,
+        folders=["Garage Tapes"],
+        album={"albumartist": "Made-up Band", "year": "2019"},
+        tracks={"01 intro.mp3": {"title": "Intro"}},
+    )
+    assert status == 202
+    found = proposal(client, "Garage Tapes")
+    assert found is not None and found["state"] == "edited"
+    assert all(c["path"] is None for c in found["chosen"]["changes"])
+    assert (await client.post(f"/api/proposals/{found['id']}/apply", json={})).status == 202
+    await idle(client)
+    assert tags(tmp_path / "music" / "Garage Tapes" / "01 intro.mp3")["title"] == "Intro"
 
 
 async def test_an_edit_goes_on_top_of_a_match_waiting_in_the_preview(client: Client) -> None:
@@ -290,7 +310,12 @@ def test_two_tracks_never_get_one_name(tmp_path: Path) -> None:
     same = {"track": 1, "title": "Same"}
     result = edit_album(
         "A",
-        {"root": str(tmp_path), "album": {}, "tracks": {"x.mp3": same, "y.mp3": same}},
+        {
+            "root": str(tmp_path),
+            "album": {"albumartist": "Band", "album": "A", "year": 2020},
+            "tracks": {"x.mp3": same, "y.mp3": same},
+            "rename": True,
+        },
         None,  # type: ignore[arg-type]
     )
     assert result == {
@@ -396,6 +421,7 @@ async def test_a_match_after_an_edit_keeps_what_was_edited(client: Client, tmp_p
         folders=["Garage Tapes"],
         album={"genre": "Rock"},
         tracks={"01 intro.mp3": {"title": "Intro"}},
+        rename=True,
     )
     found = proposal(client, "Garage Tapes")
     assert found is not None

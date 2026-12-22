@@ -107,19 +107,22 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     tracks: dict[str, dict[str, Any]] = dict(params.get("tracks") or {})
     base = {c["file"]: c for c in params.get("base") or []}
     names = _audio(here, params.get("skip", ()))
+    # An album of disc folders (decision 0076): each disc's files, named from the album's
+    # folder (CD1/01 Star.flac), as matching and applying name them.
+    for piece in params.get("pieces") or []:
+        if (here / piece).is_dir():
+            names += [f"{piece}/{name}" for name in _audio(here / piece)]
     gone = sorted(set(tracks) - set(names))
     if gone:
         return {"state": "refused", "reason": f"{gone[0]} is gone since the album was opened."}
     template = str(params.get("template") or TEMPLATE)
-    # Names follow the library's when the edit changes what they are made from, or the
-    # match it goes on top of renames the album; never for a genre or a cover alone. Then
-    # every file is renamed, so the album stays in one folder.
-    edited = set(album).union(*(set(t) for t in tracks.values()))
-    # Only the fields the library's template uses: a label or a month edited where the
-    # names don't show it renames nothing (Phase 14).
-    used = set(re.findall(r"%(\w+)%", template)) & set(NAMING)
+    # Names follow the library's when Rename asks for them, or a rename already waits for
+    # the album; an edit alone never renames (decision 0079: Rename is Library's action).
+    # Then every file is renamed, so the album stays in one folder. An edit written at once
+    # (keep_names) leaves every name as it is, the waiting rename's too.
     asked = bool(params.get("rename"))
-    rename = asked or bool(edited & used) or any(c.get("path") for c in base.values())
+    waiting_rename = any(c.get("path") for c in base.values())
+    rename = asked or (waiting_rename and not params.get("keep_names"))
     # Tags other programs left, ticked to be cleared (decision 0056), with those cleared
     # by what already waits for the album.
     clean = [str(n) for n in params.get("clean") or []]
@@ -266,6 +269,11 @@ def edit_hooks(service: MatchService) -> Hooks:
         return {
             **job["params"],
             "skip": sorted(service.libraries.ignored(library["id"]).get(folder, set())),
+            # Its disc folders, by their names inside the album's folder (decision 0076).
+            "pieces": [
+                p.rsplit("/", 1)[-1]
+                for p in service.libraries.discs(library["id"]).get(folder) or []
+            ],
             "root": library["folder"],
             "template": landing.get("template") or TEMPLATE,
             # The edit goes on top of what already waits in the preview for the album.
@@ -449,8 +457,9 @@ async def edit_albums(request: web.Request) -> web.Response:
             "rename": bool,
             "clean": list,
             "keep": list,
+            "write": bool,
         },
-        optional=("tracks", "cover", "rename", "clean", "keep"),
+        optional=("tracks", "cover", "rename", "clean", "keep", "write"),
     )
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
@@ -509,6 +518,17 @@ async def edit_albums(request: web.Request) -> web.Response:
             "last check read it: moved or removed since. Run Check again, then edit.",
             422,
         )
+    # Written at once (decision 0079): one album edited in Identify or in Library.
+    write = bool(body.get("write"))
+    if write and (len(folders) != 1 or rename or clean):
+        return refuse("write", UNEXPECTED, 422)
+    waiting = [
+        f
+        for f, p in found.items()
+        if write and p and p["state"] in IN_PREVIEW and service.place_of(p) == "library"
+    ]
+    if waiting:
+        return refuse("preview", FREE_SAID["preview"], 409, folder=waiting[0])
     busy = [f for f, p in found.items() if p and p["state"] in ("working", "editing", "applying")]
     if busy:
         return refuse(
@@ -538,6 +558,9 @@ async def edit_albums(request: web.Request) -> web.Response:
     }
     if rename:
         params["rename"] = True
+    if write:
+        # Written as soon as it is worked out, every name kept (edits_written).
+        params.update(write=True, keep_names=True)
     if clean:
         params["clean"] = sorted(set(clean))
     if keep is not None and service.settings is not None:

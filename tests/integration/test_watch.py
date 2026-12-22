@@ -180,10 +180,10 @@ async def test_an_album_is_taken_once_settled_matched_moved_and_put_back(
     assert jobs["match"]["params"]["group"] == jobs["scan"]["id"]
     found = proposals.find(2, "New Album")
     assert found is not None
-    # Nothing written yet: it waits in the preview, in the watched folder.
+    # Nothing written yet: it waits in Identify for Use, in the watched folder (0079).
     assert sums(share / "incoming" / "New Album") == before
 
-    assert (await client.post(f"/api/proposals/{found['id']}/apply", json={})).status == 202
+    assert (await client.post(f"/api/proposals/{found['id']}/use", json={})).status == 202
     await idle(client)
     new = share / "music" / "Band" / "2020 - New Album"
     assert sorted(os.listdir(new)) == ["01 Song 1.mp3", "02 Song 2.flac", "front.jpg"]
@@ -275,7 +275,7 @@ async def test_an_album_already_in_the_library_stays_where_it_is(
     await until(lambda: (proposals.find(2, "Twice") or {}).get("state") == "sure")
     found = proposals.find(2, "Twice")
     assert found is not None
-    assert (await client.post(f"/api/proposals/{found['id']}/apply", json={})).status == 202
+    assert (await client.post(f"/api/proposals/{found['id']}/use", json={})).status == 202
     await idle(client)
     after = proposals.find(2, "Twice")
     assert after is not None and after["state"] == "sure"
