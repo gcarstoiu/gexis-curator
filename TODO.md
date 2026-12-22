@@ -56,7 +56,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 ## Claude
 
 - [x] Name the audio files that fit no track on the album's row, and say they stay where they are (0072), in the folders view George picks: Library → Folders (0073).
-- [ ] Identify and Library apart (0079): the wiki's guide pages for Identify, Library and Preview.
+- [ ] The Notifications plugin (gexis-curator-notify) still labels its setting After matching, and the catalogue's summary says matching: a plugin release and a catalogue pull request, which needs George's admin merge.
 - [ ] Library's search by track title or file name maps hits by folder: for an album of disc folders, listed by the folder holding its discs (0079), a hit in a disc's file isn't shown yet.
 - [ ] A search by name for a folder with no match (drawn as Search by name, 0079): built as Paste a release link, which the service had; a search is a new look-up, for George's review.
 - [ ] Same new folder (0075) with Use writing tags only (0079): two copies of one release clash only at Rename now; check the pair's choices still follow there.

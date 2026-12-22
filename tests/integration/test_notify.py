@@ -140,9 +140,12 @@ async def test_a_finished_match_is_told_to_switched_on_notifiers(
     await client.post("/api/libraries/1/match", json={})
     await idle(client)
     [said] = sent(tmp_path)
-    assert said["event"] == "match" and said["title"] == "Matching finished"
+    assert said["event"] == "match" and said["title"] == "Identifying finished"
     # The second match took only the album MusicBrainz was too busy for (Phase 8).
-    assert said["body"] == "Music: 0 ready in the preview, 0 waiting for review, 1 to try again."
+    assert (
+        said["body"] == "Music: 0 sure and waiting for Use, 0 waiting for a release to be picked, "
+        "1 to try again."
+    )
     # Nothing about notifications shows on the Jobs page.
     kinds = {job["kind"] for job in client.app[JOBS_KEY].all()}
     assert "notify" not in kinds
@@ -161,15 +164,20 @@ def test_messages_are_worded_by_the_curator() -> None:
     )
     assert match == {
         "event": "match",
-        "title": "Matching finished",
-        "body": "Music: 2 ready in the preview, 1 waiting for review, 1 to try again.",
+        "title": "Identifying finished",
+        "body": "Music: 2 sure and waiting for Use, 1 waiting for a release to be picked, "
+        "1 to try again.",
         "library": "Music",
     }
     # A match whose sure matches are applied when it ends says so (decision 0041).
     applying = notify.message(
         {"kind": "match", "library": "1", "params": {"apply": True}}, library, units("sure")
     )
-    assert applying and applying["body"] == "Music: 1 being applied, 0 waiting for review."
+    assert (
+        applying
+        and applying["body"]
+        == "Music: 1 sure and being written, 0 waiting for a release to be picked."
+    )
     applied = notify.message({"kind": "apply", "library": "1"}, library, units("applied"))
     assert applied and applied["body"] == "Music: 1 album written."
     check = notify.message(
