@@ -1661,7 +1661,7 @@ async def choose_pair(request: web.Request) -> web.Response:
 def _not_back(state: str) -> str:
     """Why an album can’t go back to Review, from where it stands."""
     if state in ("review", "failed", "working"):
-        return "that album is in Review already."
+        return "that album is in Identify already."
     if state == "applied":
         return "that album has been applied: put it back from Jobs first."
     if state in ("edited", "editing"):

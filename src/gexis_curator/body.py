@@ -21,7 +21,7 @@ NO_ALBUM = (
     "read. Reload the page."
 )
 NO_PROPOSAL = (
-    "that album no longer waits in Review or the preview: something else changed it. "
+    "that album no longer waits in Identify or the preview: something else changed it. "
     "Reload the page."
 )
 NO_JOB = "that job isn’t there any more. Reload the page."
@@ -32,15 +32,15 @@ NO_FOLDER = "that folder can’t be found. It may have been moved, removed or un
 
 # Where an album stands, as the rest of a sentence about "that album".
 _WHERE = {
-    "sure": "waits in the preview",
-    "picked": "waits in the preview",
+    "sure": "waits in Identify for Use",
+    "picked": "waits in Identify for Use",
     "edited": "waits in the preview",
-    "review": "waits in Review: choose its release there first",
-    "working": "is being looked up in Review: wait for it to finish",
-    "failed": "waits in Review: matching got no answer for it",
-    "skipped": "was skipped in Review",
-    "applying": "is being applied now: see Jobs",
-    "applied": "has been applied already",
+    "review": "waits in Identify: pick its release there first",
+    "working": "is being looked up in Identify: wait for it to finish",
+    "failed": "waits in Identify: no answer came when it was identified",
+    "skipped": "was skipped in Identify",
+    "applying": "is being written now: see Jobs",
+    "applied": "has been written already",
     "editing": "is being edited now: wait for it to finish",
     "up to date": "is up to date already: nothing would change",
     "empty": "has no tracks the curator can read",
@@ -115,7 +115,7 @@ def why_held(
     parts = []
     if review:
         parts.append(
-            f"{one(review, 'album waits', 'albums wait')} in Review: choose a release there, "
+            f"{one(review, 'album waits', 'albums wait')} in Identify: pick a release there, "
             "or skip, first"
         )
     if busy:

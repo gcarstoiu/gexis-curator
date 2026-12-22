@@ -20,7 +20,7 @@ import { change } from '../screens/home/home.js';
 /** The job whose report the Jobs page opens on, as the drop-down's Report sets it. */
 export const jobsView = $state({ focus: /** @type {number | null} */ (null) });
 
-const NAMES = /** @type {Record<string, string>} */ ({ names: 'New names', clean: 'Old tags', scan: 'Check', report: 'Health report', match: 'Match', pick: 'Look-up', edit: 'Edit', artists: 'Artist look-up', 'artist-files': 'Artist files', apply: 'Apply', undo: 'Undo', sound: 'Sound analysis', models: 'Mood and style models', lyrics: 'Lyrics look-up' });
+const NAMES = /** @type {Record<string, string>} */ ({ names: 'New names', clean: 'Old tags', scan: 'Check', report: 'Health report', match: 'Identify', pick: 'Look-up', edit: 'Edit', artists: 'Artist look-up', 'artist-files': 'Artist files', apply: 'Apply', undo: 'Undo', sound: 'Sound analysis', models: 'Mood and style models', lyrics: 'Lyrics look-up' });
 // The sound analysis, the lyrics look-up and the models' download run beside a library's
 // other jobs (Phase 16).
 export const BESIDE = ['sound', 'models', 'lyrics'];
@@ -72,7 +72,7 @@ export function jobName(j, bare = false) {
   // A cover chosen by hand is written by an apply of its own (decision 0064).
   // Results kept while their album was busy, proposed by a run of their own once it was free.
   const held = j.params?.held ? (j.kind === 'lyrics' ? 'Lyrics that waited' : j.kind === 'sound' ? 'Sound results that waited' : null) : null;
-  const label = held ?? (j.kind === 'apply' && j.params?.cover_only ? 'Write a cover' : j.kind === 'apply' && j.params?.after ? 'Apply sure matches' : NAMES[kind] ?? j.kind);
+  const label = held ?? (j.kind === 'apply' && j.params?.cover_only ? 'Write a cover' : j.kind === 'apply' && j.params?.after ? 'Write sure releases' : NAMES[kind] ?? j.kind);
   if (bare || j.kind === 'models') return label;
   // A watched folder's jobs say which folder; with several libraries, each job says whose it is.
   const watched = watchedOf(j.library);
@@ -289,10 +289,10 @@ export function groupLine(g) {
   if (g.state !== 'done' && g.now) return `${jobName(g.now, true)} · ${liveLine(g.now)}`;
   const c = chain(g);
   if (c.match) {
-    const parts = g.watched ? [`${albumsN(c.came)} came in`, c.written ? `${c.written} moved into ${c.into}` : ''] : [`${albumsN(c.matched)} matched`, c.written ? `${c.written} written` : ''];
+    const parts = g.watched ? [`${albumsN(c.came)} came in`, c.written ? `${c.written} moved into ${c.into}` : ''] : [`${albumsN(c.matched)} identified`, c.written ? `${c.written} written` : ''];
     parts.push(
-      c.waiting ? `${c.waiting} sure, waiting in the preview` : '',
-      c.review ? `${c.review} ${c.review === 1 ? 'waits' : 'wait'} in Review` : '',
+      c.waiting ? `${c.waiting} sure, waiting for Use` : '',
+      c.review ? `${c.review} ${c.review === 1 ? 'waits' : 'wait'} for a release to be picked` : '',
       !g.watched && c.current ? `${c.current} up to date` : '',
       c.retry ? `${c.retry} to try again` : '',
       c.notApplied ? `${c.notApplied} not applied` : '',

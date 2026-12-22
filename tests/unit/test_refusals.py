@@ -84,7 +84,7 @@ def test_why_chosen_albums_cant_be_looked_up() -> None:
     known = {"A/One", "A/Two", "A/Three"}
     said = why_held(proposals, known, ["A/One", "A/Two", "A/Gone"])
     assert said == (
-        "1 album waits in Review: choose a release there, or skip, first; "
+        "1 album waits in Identify: pick a release there, or skip, first; "
         "1 album is being looked up, applied or edited now: wait for that to finish; "
         "1 album isn’t in the library as the last check read it: run Check again."
     )
@@ -97,7 +97,7 @@ def test_why_chosen_albums_cant_be_looked_up() -> None:
         {"B/1", "B/2"},
         ["B/1", "B/2"],
     )
-    assert two.startswith("2 albums wait in Review")
+    assert two.startswith("2 albums wait in Identify")
 
 
 def _artist(

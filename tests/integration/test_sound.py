@@ -262,7 +262,7 @@ async def test_albums_that_cant_be_analysed_again_say_why(client: Client) -> Non
         422,
         {
             "error": "nothing",
-            "message": "1 album waits in Review: choose a release there, or skip, first; "
+            "message": "1 album waits in Identify: pick a release there, or skip, first; "
             "1 album isn’t in the library as the last check read it: run Check again.",
         },
     )

@@ -414,7 +414,7 @@
       {#each t.review.slice(0, 50) as u (u.seq)}
         <div class="jb-line"><strong>{titled(u.subject)}</strong><span>no candidate sure enough</span></div>
       {/each}
-      {#if t.review.length > 50}<p class="cq-hint" style="margin: 0;">And {t.review.length - 50} more, in Review.</p>{/if}
+      {#if t.review.length > 50}<p class="cq-hint" style="margin: 0;">And {t.review.length - 50} more, in Identify.</p>{/if}
     </div>
   {/if}
   {#if t.notApplied.length}

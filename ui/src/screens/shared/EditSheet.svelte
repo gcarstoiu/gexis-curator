@@ -379,7 +379,7 @@
           {:else}
             <p class="cq-hint">No MusicBrainz identifiers in these files, or not the same in all of them.</p>
           {/if}
-          <p class="cq-hint">A mistyped identifier would point every player and later match at another release, so they change only by choosing one: Match again, or paste a release link in Review.</p>
+          <p class="cq-hint">A mistyped identifier would point every player and later match at another release, so they change only by choosing one in Identify: Identify again, or paste a release link.</p>
           {#if ids.release}<a class="lb-release" style="color: var(--accent-lms); font-weight: 600; font-size: 14px;" href={'https://musicbrainz.org/release/' + ids.release} target="_blank" rel="noopener noreferrer">Open the release on MusicBrainz ↗</a>{/if}
         </div>
       {/if}

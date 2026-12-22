@@ -658,7 +658,7 @@
                 </div>
               {/each}
             </div>
-            <p class="cq-hint" style="margin: 0;">{ownWaits ? 'Changes for this album wait in the preview: apply them or put them back there first. Covers and pictures are written at once.' : 'Each shows what it finds for this album, and writes it when you say so, without the preview. Jobs can put it back.'}</p>
+            <p class="cq-hint" style="margin: 0;">{ownWaits ? 'Changes for this album wait in the preview: apply them, or remove them from the preview, first. Covers and pictures are written at once.' : 'Each shows what it finds for this album, and writes it when you say so, without the preview. Jobs can undo it.'}</p>
           </div>
           {#if release && release.folder === album.folder && (release.facts.length || release.release)}
             <div class="lb-release">

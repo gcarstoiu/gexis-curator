@@ -19,9 +19,9 @@
   const TITLES = /** @type {Record<string, string>} */ ({
     scan: 'Checking the library',
     report: 'Writing the health report',
-    match: 'Matching',
+    match: 'Identifying folders',
     pick: 'Looking up a release',
-    apply: 'Applying the preview',
+    apply: 'Writing albums',
     undo: 'Putting albums back',
     edit: 'Working out an edit',
     artists: 'Looking up artists',

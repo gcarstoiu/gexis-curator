@@ -75,13 +75,13 @@
         </div>
         <span class="gx-label">What happens to a new album</span>
         <ol class="wf-steps">
-          <li>Once its files have stopped changing for 2 minutes, it is checked and matched, like any album of {library.name}.</li>
-          <li>A sure match waits in the preview, or is applied, as the library’s profile says. The others wait in Review.</li>
-          <li>Applied, it is tagged and moved into {library.folder} by {library.name}’s names, {library.template || TEMPLATE}. The emptied folder is removed.</li>
+          <li>Once its files have stopped changing for 2 minutes, it is checked and identified, like any folder of {library.name}.</li>
+          <li>A sure release waits in Identify for Use, or is written when identifying ends, as the library’s profile says. For the others, you pick the release in Identify.</li>
+          <li>Written, it is tagged and moved into {library.folder} by {library.name}’s names, {library.template || TEMPLATE}. The emptied folder is removed.</li>
           <li>Until then it stays where it is, shown as Incoming for {library.name} in the library picker. So does an album already in {library.name} under the same name: it is never merged.</li>
         </ol>
       {:else if was?.folder}
-        <p class="cq-sub" style="margin: 0;">Saved, {was.folder} is no longer watched. Albums still there stay as they are; what waits for them in the preview and Review is dropped.</p>
+        <p class="cq-sub" style="margin: 0;">Saved, {was.folder} is no longer watched. Albums still there stay as they are; what waits for them in Identify and the preview is dropped.</p>
       {/if}
       {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
       <div class="cq-row">

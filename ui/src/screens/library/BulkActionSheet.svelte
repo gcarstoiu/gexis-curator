@@ -68,7 +68,7 @@
       ['Changes', changes],
       ['Asks', asks],
       ['Takes', takes],
-      ['Then', 'What it finds waits in the preview until you apply it. Each album can be put back from Jobs once applied.'],
+      ['Then', 'What it finds waits in the preview until you apply it. Jobs can undo each album once applied.'],
     ];
   });
   const ready = $derived(!busy && albums.length > 0 && (action !== 'clean' || clearing.length > 0));

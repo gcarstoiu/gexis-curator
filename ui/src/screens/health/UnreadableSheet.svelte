@@ -67,7 +67,7 @@
       >
       <button type="button" role="radio" aria-checked={picked === 'leave' ? 'true' : 'false'} class="cq-choice {picked === 'leave' ? 'is-on' : ''}" onclick={() => (choice = 'leave')}
         ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"
-          ><strong>Leave it, and stop flagging it</strong><span class="cq-hint">Nothing changes on disk. The report lists it under “Albums with files left as they are”, and matching and editing skip it.</span></span
+          ><strong>Leave it, and stop flagging it</strong><span class="cq-hint">Nothing changes on disk. The report lists it under “Albums with files left as they are”, and identifying and editing skip it.</span></span
         ></button
       >
     </div>

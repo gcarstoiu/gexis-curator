@@ -4,7 +4,7 @@
 export const TABS = [
   ['libraries', 'Libraries'],
   ['profiles', 'Profiles'],
-  ['matching', 'Matching'],
+  ['matching', 'Identify'],
   ['sound', 'Sound'],
   ['keys', 'Services and keys'],
   ['undo', 'Undo'],
@@ -23,7 +23,7 @@ export const SURE = [
 export const SAME = [
   ['leave', 'Leave one where it is', 'The better copy moves: lossless first, then the higher bit rate. The other keeps its folder, names and tags.'],
   ['apart', 'Keep them apart', 'The second copy gets a folder of its own, named after its format, such as 2012 - Paper Lanterns (MP3).'],
-  ['wait', 'Wait for you', 'Neither moves until you choose what happens to the two; both wait in Review.'],
+  ['wait', 'Wait for you', 'Neither moves until you choose what happens to the two; both wait in Identify.'],
   ['together', 'Put them together', 'Both go into one folder, and players show every track twice.'],
 ];
 
