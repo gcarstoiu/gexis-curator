@@ -234,12 +234,12 @@ class Proposals:
         """Every proposal of a library as the lists show it, from its kept summary; one
         written before the summary was kept gets it now."""
         rows = self.conn.execute(
-            "SELECT id, folder, state, detail, brief, updated FROM proposals"
+            "SELECT id, folder, state, detail, brief, updated, job_id FROM proposals"
             " WHERE library_id = ? ORDER BY folder",
             (library,),
         ).fetchall()
         out = []
-        for pid, folder, state, detail, brief, updated in rows:
+        for pid, folder, state, detail, brief, updated, job in rows:
             if brief is None or json.loads(brief).get("v") != BRIEF_V:
                 full = self.get(pid) or {}
                 made = _brief(full.get("candidates") or [], full.get("chosen"))
@@ -256,6 +256,7 @@ class Proposals:
                     "detail": json.loads(detail) if detail else {},
                     "brief": made,
                     "updated": updated,
+                    "job": job,
                 }
             )
         return out
@@ -1224,6 +1225,29 @@ def destinations(chosen: Any) -> list[str | None]:
     return sorted(counted, key=lambda w: -counted[w])
 
 
+def run_action(job: Mapping[str, Any] | None, brief: Mapping[str, Any]) -> tuple[str, bool]:
+    """Which of Library's actions found an album's waiting changes (decision 0081), from
+    its job, else from what waits; and whether it was asked for that one album alone."""
+    params = (job or {}).get("params") or {}
+    kind = (job or {}).get("kind")
+    alone = bool(params.get("now"))
+    if kind in ("sound", "lyrics"):
+        return str(kind), alone
+    if kind == "edit":
+        if params.get("rename"):
+            return "rename", alone
+        if params.get("clean"):
+            return "clean", alone
+        if params.get("find_cover"):
+            return "covers", alone
+        return "edit", alone
+    if brief.get("sound"):
+        return "sound", alone
+    if brief.get("lyrics"):
+        return "lyrics", alone
+    return "edit", alone
+
+
 def _summary(proposal: dict[str, Any], names: dict[str, Any]) -> dict[str, Any]:
     named = names.get(proposal["folder"], {})
     return {
@@ -1391,7 +1415,18 @@ async def list_proposals(request: web.Request) -> web.Response:
         identify = await asyncio.to_thread(service.to_identify, library["id"], changed)
         return web.json_response({"counts": counts, "changed": changed, "identify": identify})
     names = service.libraries.named(library["id"])
-    shown = [_summary(p, names) for p in service.proposals.briefs(library["id"])]
+    briefs = service.proposals.briefs(library["id"])
+    shown = [_summary(p, names) for p in briefs]
+    # What found an album's waiting changes, and which action that was (decision 0081):
+    # Library groups them by it, as the sheet that started it.
+    jobs: dict[int, dict[str, Any] | None] = {}
+    for row, p in zip(shown, briefs, strict=True):
+        if p["state"] == "edited":
+            job = p.get("job")
+            if job is not None and job not in jobs:
+                jobs[job] = service.jobs.get(job)
+            row["job"] = job
+            row["action"], row["alone"] = run_action(jobs.get(job) if job else None, p["brief"])
     # What still runs on these albums, which the preview says before applying (0066).
     running = service.jobs.pending_subjects([f"{library['id']}:sound", f"{library['id']}:lyrics"])
     identify = await asyncio.to_thread(service.to_identify, library["id"], changed)

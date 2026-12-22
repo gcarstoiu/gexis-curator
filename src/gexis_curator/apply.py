@@ -8,7 +8,8 @@ records over through the slot socket ('undo.keep', 'undo.written') before each c
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import asyncio
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -155,8 +156,82 @@ def _cover_written(
         "state": "applied",
         "mode": "inplace",
         "cover_only": True,
+        "what": "covers",
         **{k: detail.get(k) for k in keep},
     }
+
+
+def written_what(chosen: Mapping[str, Any], tags_only: bool) -> str:
+    """Which of the curator's actions an apply wrote, from what was chosen (decision 0081)."""
+    changes = chosen.get("changes") or []
+    if tags_only:
+        return "identify"
+    if chosen.get("aside"):
+        return "aside"
+    if chosen.get("together") is not None:
+        return "together"
+    if chosen.get("sound"):
+        return "sound"
+    if chosen.get("lyrics"):
+        return "lyrics"
+    if chosen.get("by_hand"):
+        return "edit"
+    if any(c.get("path") for c in changes):
+        return "rename"
+    if any(c.get("drop") for c in changes):
+        return "clean"
+    if chosen.get("cover") or chosen.get("cover_path"):
+        return "covers"
+    if chosen.get("release"):
+        return "identify"
+    return "changes"
+
+
+def album_history(service: ApplyService, library: int, folder: str) -> list[dict[str, Any]]:
+    """What was written to an album that can still be undone, newest first (decision
+    0081): each apply's job, what it wrote, when, and the folder its undo records name,
+    followed back through the renames that moved the album since."""
+    kept = service.undo.albums(library)
+    names = {folder}
+    out = []
+    for job in sorted({j for j, _ in kept}, reverse=True):
+        for unit in service.jobs.results(job):
+            result = unit["result"] or {}
+            subject, to = unit["subject"], result.get("to")
+            if subject not in names and not (to and to in names):
+                continue
+            if (job, subject) in kept:
+                out.append(
+                    {
+                        "job": job,
+                        "folder": subject,
+                        "what": result.get("what") or _guessed(result),
+                        "when": kept[(job, subject)],
+                    }
+                )
+            names.add(subject)
+    return out
+
+
+def _guessed(result: Mapping[str, Any]) -> str:
+    """What an apply from before 0081 wrote, from its counts."""
+    if result.get("cover_only"):
+        return "covers"
+    if result.get("renamed"):
+        return "rename"
+    return "changes"
+
+
+async def album_changes(request: web.Request) -> web.Response:
+    service = request.app[APPLY_KEY]
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return refuse("not found", NO_LIBRARY, 404)
+    folder = request.query.get("folder")
+    if not folder:
+        return refuse("folder", UNEXPECTED, 422)
+    changes = await asyncio.to_thread(album_history, service, library["id"], folder)
+    return web.json_response({"changes": changes})
 
 
 def queue_cover(service: ApplyService, library: dict[str, Any], folder: str, path: str) -> int:
@@ -329,6 +404,8 @@ def apply_hooks(service: ApplyService) -> Hooks:
         return {
             "state": "applied",
             "mode": how,
+            # What was written, for the album's Changes (decision 0081).
+            "what": written_what(chosen, bool(tags)),
             **{k: detail.get(k) for k in keep},
             **together,
             **moved,
@@ -721,5 +798,6 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/libraries/{id:\d+}/use", use_many)
     app.router.add_post(r"/api/proposals/{pid:\d+}/add", add_to_library)
     app.router.add_post(r"/api/jobs/{job:\d+}/undo", undo_job)
+    app.router.add_get(r"/api/libraries/{id:\d+}/album/changes", album_changes)
     app.router.add_get("/api/undo", undo_space)
     app.router.add_post("/api/undo/clear", clear_undo)
