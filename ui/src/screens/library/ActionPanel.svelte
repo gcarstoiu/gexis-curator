@@ -6,7 +6,7 @@
      preview. While selecting, the panel stays in view: under the bars on a computer, above
      Waiting for you on a phone, with a count on each action. -->
 <script>
-  import { ACTIONS, COLOR, icon, couldUse } from '../../lib/actions.js';
+  import { ACTIONS, COLOR, icon, couldUse, waiting } from '../../lib/actions.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
   /** @type {{ albums: Album[], selecting: boolean, filtered: boolean, shown: number, allShown: boolean,
@@ -33,6 +33,8 @@
     ACTIONS.map(([id, label, lacks]) => {
       const need = albums.filter((a) => couldUse(a, id, ctx));
       const k = id === 'artists' ? new Set(need.map((a) => a.artist)).size : need.length;
+      // Found but not written yet: in the preview, not done (rc.19 findings).
+      const held = albums.filter((a) => waiting(a, id)).length;
       const silent = id === 'lyrics' && !ctx.lyricsOn;
       const off = none || silent || k === 0;
       const says = none
@@ -40,7 +42,9 @@
         : silent
           ? 'Turned off in the library’s profile'
           : k === 0
-            ? 'All done'
+            ? held
+              ? `${held} waiting in the preview`
+              : 'All done'
             : id === 'artists'
               ? `${count(k, 'artist')} without a picture`
               : `${k} ${lacks}`;

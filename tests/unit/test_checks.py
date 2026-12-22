@@ -316,6 +316,11 @@ def test_what_the_librarys_filters_read_of_an_album() -> None:
     assert shown["quality"] == "hi-res" and shown["read"] is True
     assert shown["lyrics"] == {"synced": 1, "plain": 0} and shown["bpm"] == 1
     assert shown["artists"] == ["B"] and shown["mbartist"] == "m"
+    assert shown["albumartists"] == []
+    # Credited to several album artists by most of its files (rc.19 findings, 0062).
+    both["files"][0]["tags"]["albumartists"] = ["Tin Roof", "Kite Season"]
+    both["files"][1]["tags"] = {"albumartists": ["Tin Roof", "Kite Season"]}
+    assert describe(both)["albumartists"] == ["Tin Roof", "Kite Season"]
     both["files"][1]["extra"]["bitdepth"] = 16
     assert describe(both)["quality"] == "lossless"
     both["files"][1] = file("2.mp3")

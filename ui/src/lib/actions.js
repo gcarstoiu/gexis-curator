@@ -35,7 +35,10 @@ export const icon = (id) =>
 
 /** The folder an album's names would give it, by the library's pattern. @param {import('./albums.svelte.js').Album} a @param {string | null | undefined} template */
 export function namedFolder(a, template) {
-  const fields = { albumartist: a.albumartist || a.artist, artist: a.artist, album: a.title, year: a.year ?? '', original_year: a.year ?? '', genre: a.genre, track: '1', title: 'x', disc: '1' };
+  // An album credited to several artists is filed under the first, as Rename files it
+  // (matching.path_for, decision 0062).
+  const credited = a.albumartists ?? [];
+  const fields = { albumartist: credited.length > 1 ? credited[0] : a.albumartist || a.artist, artist: a.artist, album: a.title, year: a.year ?? '', original_year: a.year ?? '', genre: a.genre, track: '1', title: 'x', disc: '1' };
   const path = pathFor(template || TEMPLATE, fields, '.flac');
   return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
 }
@@ -55,5 +58,18 @@ export function couldUse(a, id, ctx) {
   if (id === 'sound') return a.analysed == null;
   if (id === 'lyrics') return ctx.lyricsOn && (!a.looked || (a.words?.notlooked ?? 0) > 0);
   if (id === 'artists') return !!a.artist && ctx.picture(a.artist) === 'none';
+  return false;
+}
+
+/**
+ * Whether what an action found for an album waits in the preview, not yet written: the
+ * sound analysis's values, or lyrics found for its tracks (rc.19 findings: such an album
+ * isn't done).
+ * @param {import('./albums.svelte.js').Album} a @param {string} id
+ */
+export function waiting(a, id) {
+  if (a.state !== 'edited') return false;
+  if (id === 'sound') return a.analysed === 'proposed';
+  if (id === 'lyrics') return (a.words?.waiting ?? 0) > 0;
   return false;
 }

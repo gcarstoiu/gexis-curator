@@ -417,8 +417,13 @@ def _for_filters(files: list[Mapping[str, Any]], formats: list[str]) -> dict[str
         int(e.get("bitdepth") or 0) > 16 or int(e.get("samplerate") or 0) > 48000 for e in known
     )
     artists = sorted({str(f["tags"]["artist"]) for f in files if f["tags"].get("artist")})
+    # The album artists most of its files credit, when they credit several (decision 0062).
+    credits = Counter(
+        tuple(f["tags"]["albumartists"]) for f in files if f["tags"].get("albumartists")
+    )
     return {
         "albumartist": _common(_tags({"files": files}, "albumartist")) or "",
+        "albumartists": list(credits.most_common(1)[0][0]) if credits else [],
         "artists": artists[:30],
         "mbartist": _common(_tags({"files": files}, "mb_albumartistid")) or "",
         "releasegroup": _common(_tags({"files": files}, "mb_releasegroupid")) or "",
