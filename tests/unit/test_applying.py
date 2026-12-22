@@ -443,9 +443,8 @@ def test_use_of_an_album_of_disc_folders_reads_each_disc_folder(tmp_path: Path) 
         {"file": f"{disc}/01.mp3", "tags": [{"field": "disc", "from": None, "to": n}], "path": None}
         for n, disc in enumerate(("CD1", "CD2"), 1)
     ]
-    result = applying.apply_album(
-        "Album", params(tmp_path, changes=changes, tags_only=True), Slots()
-    )  # type: ignore[arg-type]
+    slots: Any = Slots()
+    result = applying.apply_album("Album", params(tmp_path, changes=changes, tags_only=True), slots)
     assert result["state"] == "applied", result
     assert MediaFile(str(tmp_path / "Album" / "CD2" / "01.mp3")).disc == 2
     assert [r["folder"] for r in result["read"]] == ["Album/CD1", "Album/CD2"]

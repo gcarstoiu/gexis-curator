@@ -22,7 +22,7 @@ from aiohttp import ClientError, ClientSession, web
 from mediafile import ImageType, MediaFile, UnreadableFileError
 
 from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
-from .checks import LOSSLESS, band, shown
+from .checks import LOSSLESS, band, describe, shown
 from .library import AUDIO
 from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, MatchService, place
@@ -164,7 +164,8 @@ async def show_album(request: web.Request) -> web.Response:
     album = service.libraries.album(library["id"], folder)
     if album is None:
         return refuse("not found", NO_ALBUM, 404)
-    named = shown(service.libraries.named(library["id"]).get(folder, {}))
+    # An album of disc folders (decision 0076) has no summary of its own: worked out here.
+    named = shown(service.libraries.named(library["id"]).get(folder) or describe(album))
     cover, added = service.libraries.covers(library["id"]).get(folder, (None, None))
     # A disc folder joined into an album has that album's proposal (decision 0076).
     found = service.proposals.find(

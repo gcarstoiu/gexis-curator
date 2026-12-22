@@ -508,7 +508,8 @@ async def edit_albums(request: web.Request) -> web.Response:
         return refuse("clean", UNEXPECTED, 422)
     if not (album or tracks or cover or rename or clean):
         return refuse("nothing", "nothing was changed, so there is nothing to save.", 422)
-    known = set(service.libraries.folders(library["id"]))
+    # The folders the index holds, and the albums of disc folders (decision 0076).
+    known = set(service.libraries.folders(library["id"])) | set(service.albums(library["id"]))
     found = {f: service.proposals.find(library["id"], f) for f in folders}
     unknown = sum(1 for f in folders if f not in known)
     if unknown:

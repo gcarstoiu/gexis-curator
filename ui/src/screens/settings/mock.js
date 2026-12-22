@@ -15,8 +15,8 @@ export const TABS = [
 // What a match that is sure enough does (K-Sure.dc.html): id, title, what it means, and
 // the Settings row's value and note while it is chosen.
 export const SURE = [
-  ['preview', 'Wait in the preview', 'Shown with every other change before anything is written. One action applies them all.', 'Chosen without asking, and written only when you apply the preview.'],
-  ['apply', 'Apply when matching ends', 'Written without being shown first. A wrong release is written before anyone sees it; each album can still be put back from Jobs.', 'Written without a preview as soon as a match ends. Each album can be put back from Jobs.'],
+  ['preview', 'Wait for Use', 'Shown in Identify, the folder beside the release, before anything is written. Use writes its tags.', 'Chosen without asking, and written only when you use them in Identify.'],
+  ['apply', 'Write when identifying ends', 'Their tags are written without being shown first. A wrong release is written before anyone sees it; each album can still be put back from Jobs.', 'Their tags are written as soon as identifying ends. Each album can be put back from Jobs.'],
 ];
 
 // Same new folder (decision 0075), as the whole-app prototype words it: id, title, what it does.

@@ -106,7 +106,7 @@
   const sections = $derived(Object.fromEntries((report?.sections ?? []).map((x) => [x.section, x])));
   /** @param {string} id */
   const flagged = (id) => new Set((sections[id]?.findings ?? []).map((f) => f.album));
-  const waitingToApply = $derived(match.proposals.filter((p) => ['sure', 'picked', 'edited'].includes(p.state)));
+  const waitingToApply = $derived(match.proposals.filter((p) => p.state === 'edited'));
   const gainIds = $derived.by(() => {
     const without = flagged('unmatched');
     return waitingToApply.filter((p) => p.release && (p.chosen?.source ?? 'MusicBrainz') === 'MusicBrainz' && without.has(p.folder)).length;
@@ -324,39 +324,43 @@
   // findings only a person can fix.
   const todos = $derived.by(() => {
     const c = match.counts;
-    const ready = (c.sure ?? 0) + (c.picked ?? 0) + (c.edited ?? 0);
+    // Waiting for you (decision 0079): what Library's actions found waits in the preview;
+    // a release sure enough, or to pick, waits in Identify.
+    const ready = c.edited ?? 0;
+    const usable = (c.sure ?? 0) + (c.picked ?? 0);
     const review = (c.review ?? 0) + (c.working ?? 0);
     const items = [];
-    const inReady = incoming ? (incoming.sure ?? 0) + (incoming.picked ?? 0) + (incoming.edited ?? 0) : 0;
-    const inReview = incoming ? (incoming.review ?? 0) + (incoming.working ?? 0) + (incoming.failed ?? 0) : 0;
-    if (library?.watch?.library && inReady + inReview) {
+    const inUse = incoming ? (incoming.sure ?? 0) + (incoming.picked ?? 0) : 0;
+    const inPick = incoming ? (incoming.review ?? 0) + (incoming.working ?? 0) + (incoming.failed ?? 0) : 0;
+    if (library?.watch?.library && inUse + inPick) {
       const watched = library.watch.library;
       items.push({
-        n: inReady + inReview,
-        title: inReady + inReview === 1 ? `new album in ${library.watch.folder}` : `new albums in ${library.watch.folder}`,
-        meta: `${[inReady ? `${inReady} ready in the preview` : '', inReview ? `${inReview} waiting in Review` : ''].filter(Boolean).join(', ')}. Applied, ${inReady + inReview === 1 ? 'it moves' : 'they move'} into ${library.name}.`,
+        n: inUse + inPick,
+        title: inUse + inPick === 1 ? `new album in ${library.watch.folder}` : `new albums in ${library.watch.folder}`,
+        meta: `${[inUse ? `${inUse} sure of ${inUse === 1 ? 'its' : 'their'} release` : '', inPick ? `${inPick} to pick a release for` : ''].filter(Boolean).join(', ')}. Used, ${inUse + inPick === 1 ? 'it moves' : 'they move'} into ${library.name}.`,
         action: 'Show them',
         primary: false,
         go: () => {
           showLibrary(watched);
-          go(inReady ? 'preview' : 'review');
+          go('identify');
         },
       });
     }
+    if (usable) items.push({ n: usable, title: usable === 1 ? 'album sure of its release' : 'albums sure of their release', meta: 'Use writes the release’s tags into their files; the albums then move to Library.', action: 'Identify', primary: true, go: () => go('identify') });
     if (ready) {
       const gains = [gainIds ? `identifies ${count(gainIds, 'album')}` : '', gainCovers ? `adds ${count(gainCovers, 'cover')}` : ''].filter(Boolean).join(' and ');
-      items.push({ n: ready, title: ready === 1 ? 'album ready to apply' : 'albums ready to apply', meta: `${gains ? gains[0].toUpperCase() + gains.slice(1) + '. ' : ''}Nothing is written until you apply.`, action: 'Open the preview', primary: true, go: () => go('preview') });
+      items.push({ n: ready, title: ready === 1 ? 'album ready to apply' : 'albums ready to apply', meta: `${gains ? gains[0].toUpperCase() + gains.slice(1) + '. ' : ''}What Library’s actions found. Nothing is written until you apply.`, action: 'Open the preview', primary: !usable, go: () => go('preview') });
     }
-    if (review) items.push({ n: review, title: review === 1 ? 'album waits for review' : 'albums wait for review', meta: 'No release was close enough to choose without asking.', action: 'Review', primary: false, go: () => go('review') });
-    if (c.failed) items.push({ n: c.failed, title: c.failed === 1 ? 'album to try again' : 'albums to try again', meta: 'A service was busy or couldn’t be reached.', action: 'Review', primary: false, go: () => go('review') });
+    if (review) items.push({ n: review, title: review === 1 ? 'album needs a release picked' : 'albums need a release picked', meta: 'No release was close enough to choose without asking.', action: 'Identify', primary: false, go: () => go('identify') });
+    if (c.failed) items.push({ n: c.failed, title: c.failed === 1 ? 'album to try again' : 'albums to try again', meta: 'A service was busy or couldn’t be reached.', action: 'Identify', primary: false, go: () => go('identify') });
     const fresh = (plan?.reasons?.new ?? 0) + (plan?.reasons?.changed ?? 0);
     if (plan?.checked && fresh) {
       const changed = plan.reasons.changed ?? 0;
       const why = [plan.reasons.new ? `${plan.reasons.new} new` : '', changed ? `${changed} changed since ${changed === 1 ? 'it was' : 'they were'} matched` : ''].filter(Boolean).join(', ');
-      items.push({ n: fresh, title: fresh === 1 ? 'album not matched yet' : 'albums not matched yet', meta: `${why[0].toUpperCase()}${why.slice(1)}.`, action: 'Match', primary: false, go: () => (sheet = 'match') });
+      items.push({ n: fresh, title: fresh === 1 ? 'album not identified yet' : 'albums not identified yet', meta: `${why[0].toUpperCase()}${why.slice(1)}.`, action: 'Identify', primary: false, go: () => (sheet = 'match') });
     }
     const untagged = sections.untagged?.findings.length ?? 0;
-    if (untagged) items.push({ n: untagged, title: untagged === 1 ? 'album without any tags' : 'albums without any tags', meta: 'Edit them, or match them if a release can be found.', action: 'Show', primary: false, go: () => show('untagged') });
+    if (untagged) items.push({ n: untagged, title: untagged === 1 ? 'album without any tags' : 'albums without any tags', meta: 'Edit them, or identify them if a release can be found.', action: 'Show', primary: false, go: () => show('untagged') });
     const split = sections.split?.findings ?? [];
     if (split.length) items.push({ n: split.length, title: split.length === 1 ? 'album split across folders' : 'albums split across folders', meta: split.slice(0, 2).map((f) => report?.albums[f.album]?.title ?? f.album).join(', '), action: 'Show', primary: false, go: () => show('split') });
     // Artist pictures and biographies (Phase 15): found and waiting, or still to look up.
@@ -396,8 +400,8 @@
     </div>
     <div class="cq-row ho-pagehead-acts">
       <button type="button" class="cq-btn cq-btn--quiet" disabled={!!check?.active} onclick={() => (sheet = 'check')}>{report ? 'Check again' : 'Check the library'}</button>
-      <!-- What would you like to do? opens Actions (decision 0071). -->
-      <button type="button" class="cq-btn cq-btn--primary" onclick={() => go('actions')}>What would you like to do?</button>
+      <!-- Identify, where new music starts (decision 0079). -->
+      <button type="button" class="cq-btn cq-btn--primary" onclick={() => go('identify')}>Open Identify</button>
     </div>
   </div>
 

@@ -240,8 +240,10 @@ def _plan(
     dests = [p["dest"] for p in plan]
     if len(set(dests)) != len(dests):
         raise Refused("Two files would get the same name. Nothing was written.")
-    # A folder holding two albums (several, decision 0077) goes into one folder each.
-    if not copy and not several and len({d.parent for d in dests}) > 1:
+    # A folder holding two albums (several, decision 0077) goes into one folder each. Files
+    # that keep their names stay where they are, an album's disc folders too (0076, 0079).
+    renamed = any(change["path"] for change in changes)
+    if not copy and not several and renamed and len({d.parent for d in dests}) > 1:
         raise Refused("The naming template puts the album’s files in several folders.")
     if move and dests and os.path.lexists(dests[0].parent):
         where = dests[0].parent.relative_to(target).as_posix()
@@ -469,9 +471,12 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     # Putting folders together only moves files: no cover is saved over the folder's own.
     keep_cover = None if cover or params.get("moves_only") else _embedded(plan)
     album = Album(subject, params, slots)
+    # Nothing renamed, in place (decision 0079: an edit written at once): the album stays in
+    # its folder, its disc folders and its tracks in other folders where they are.
+    stays = not (copy or move) and all(p["dest"] == p["source"] for p in plan)
     try:
         counts = _write(album, plan, cover, bool(params.get("id3v23")), copy)
-        new = plan[0]["dest"].parent if plan else here
+        new = here if stays or not plan else plan[0]["dest"].parent
         # An album of disc folders (decision 0076): each one's covers and booklets go too,
         # before the album's folder, which would otherwise carry them as subfolders.
         pieces = [here / piece for piece in params.get("pieces") or []]
@@ -494,7 +499,7 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     out: dict[str, Any] = {
         "state": "applied",
         "from": subject,
-        **({"pieces": list(params["pieces"])} if params.get("pieces") else {}),
+        **({"pieces": list(params["pieces"])} if params.get("pieces") and not stays else {}),
         "to": new.relative_to(target).as_posix() if new != target else "",
         "cover": name,
         "cover_note": note,
@@ -503,6 +508,11 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     if not copy:
         out["files"] = _audio(new)
         out["names"] = sorted(os.listdir(new))
+    if stays:
+        # Each other folder written in, read again: disc folders, another album's folder.
+        root_path = Path(params["root"])
+        others = sorted({p["dest"].parent for p in plan} - {new})
+        out["read"] = [{"folder": _folder_of(root_path, f), "files": _audio(f)} for f in others]
     if move:
         out["mode"] = "move"
     return out
@@ -947,13 +957,13 @@ def undo_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     results = undo_records(params["records"], params["images"])
     out: dict[str, Any] = {"results": results}
     if params.get("root") and params.get("read") is not None:
-        # Use wrote tags only (decision 0079): the folders it wrote in, read again.
+        # Use, or an edit renaming nothing (decision 0079): the folders it wrote in.
         root = Path(params["root"])
         out["read"] = [
             {"folder": f, "files": _audio(root / f) if (root / f).is_dir() else []}
             for f in params["read"]
         ]
-    elif params.get("root"):
+    if params.get("root"):
         folder = Path(params["root"]) / subject
         out["files"] = _audio(folder) if folder.is_dir() else []
         out["names"] = sorted(os.listdir(folder)) if folder.is_dir() else []

@@ -187,7 +187,7 @@ async def test_an_edit_written_at_once_waits_for_what_the_preview_holds(client: 
     """A Library album with changes waiting in the preview isn't edited and written at once
     over them: the user applies or removes them first."""
     service = client.app[MATCH_KEY]
-    chosen = {
+    chosen: dict[str, Any] = {
         "release": "rel",
         "changes": [{"file": "01.mp3", "tags": [], "path": None}],
         "cover": None,
@@ -199,7 +199,7 @@ async def test_an_edit_written_at_once_waits_for_what_the_preview_holds(client: 
     assert (response.status, (await answered(response))["error"]) == (409, "preview")
 
 
-async def test_use_waits_behind_a_check_or_a_job_holding_the_album(client: Client) -> None:
+async def test_use_waits_only_behind_a_job_holding_the_album(client: Client) -> None:
     service = client.app[APPLY_KEY]
     library = service.libraries.get(1)
     assert library is not None
@@ -210,8 +210,49 @@ async def test_use_waits_behind_a_check_or_a_job_holding_the_album(client: Clien
     jobs.set_state(match, "paused")
     assert service.write_queue(library, ["Sure"]) == "1"
     assert service.write_queue(library, ["Hard"]) == "1:you"
+    # A check waiting there doesn't hold it: it reads each file before or after the write.
     scan = jobs.add("1", "scan", [""], {"library": 1})
     jobs.set_state(scan, "paused")
-    assert service.write_queue(library, ["Hard"]) == "1"
+    assert service.write_queue(library, ["Hard"]) == "1:you"
     for job in (match, scan):
         jobs.set_state(job, "cancelled")
+
+
+async def test_an_album_of_disc_folders_is_edited_where_its_files_are(
+    client: Client, tmp_path: Path
+) -> None:
+    """Decision 0076's disc folders are one album: its detail lists each disc's files from
+    the album's folder, and an edit written at once leaves them in their disc folders."""
+    music = tmp_path / "music"
+    for disc in ("CD1", "CD2"):
+        make(music / "Tide" / disc / "01.mp3", title="tmp", album="Tide")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    detail = await (await client.get("/api/libraries/1/album?folder=Tide")).json()
+    assert (detail["title"], [f["name"] for f in detail["files"]]) == (
+        "Tide",
+        ["CD1/01.mp3", "CD2/01.mp3"],
+    )
+    tags = await (await client.get("/api/libraries/1/album/tags?folder=Tide")).json()
+    assert [f["name"] for f in tags["files"]] == ["CD1/01.mp3", "CD2/01.mp3"]
+    body = {"folders": ["Tide"], "album": {"genre": "Folk"}, "write": True}
+    response = await client.post("/api/libraries/1/edit", json=body)
+    assert response.status == 202, await response.text()
+    await idle(client)
+    assert MediaFile(str(music / "Tide" / "CD2" / "01.mp3")).genre == "Folk"
+    assert sorted(p.name for p in (music / "Tide").iterdir()) == ["CD1", "CD2"]
+    # The album stays where it is, edited by hand, its disc folders still in the index.
+    found = proposal(client, "Tide")
+    assert found["state"] == "applied"
+    row = (await rows(client))["Tide"]
+    assert (row["place"], row["hand"], row["pieces"]) == (
+        "identify",
+        True,
+        ["Tide/CD1", "Tide/CD2"],
+    )
+    # Put back: the tag as it was, the album as it was found.
+    job = found["detail"]["applied_by"]
+    assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
+    await idle(client)
+    assert MediaFile(str(music / "Tide" / "CD2" / "01.mp3")).genre is None
+    assert (await rows(client))["Tide"]["pieces"] == ["Tide/CD1", "Tide/CD2"]

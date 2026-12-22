@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- What a match that is sure enough does, as drawn on the design canvas (K-Sure.dc.html,
-     version 94; decision 0041): wait in the preview, the default, or be applied as soon
-     as the match ends. -->
+<!-- What a release sure enough does, as drawn on the design canvas (K-Sure.dc.html, version
+     94; decisions 0041, 0079): wait in Identify for Use, the default, or have its tags written
+     as soon as identifying ends. -->
 <script>
   import { onMount } from 'svelte';
   import { isOk } from '../../lib/api.js';
@@ -28,7 +28,7 @@
     busy = false;
     close();
     if (!isOk(result.status)) failed(result, 'The choice wasn’t saved');
-    else say(id === 'apply' ? 'Sure matches are applied when a match ends · from the next match' : 'Sure matches wait in the preview');
+    else say(id === 'apply' ? 'Sure releases are written when identifying ends · from the next time' : 'Sure releases wait for Use in Identify');
   }
 </script>
 
@@ -49,6 +49,6 @@
         >
       {/each}
     </div>
-    <p class="cq-hint" style="margin: 0;">Albums picked in review or edited by hand always wait in the preview. Albums waiting there now stay until they are applied.</p>
+    <p class="cq-hint" style="margin: 0;">A release picked in Identify is written when you use it. Albums waiting in Identify now stay until they are used.</p>
   </div>
 </div>

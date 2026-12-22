@@ -79,11 +79,12 @@
     const a = known.get(f.album);
     if (!a || !EDITABLE.includes(section) || ['working', 'editing', 'applying'].includes(a.state ?? '')) return null;
     if (section === 'artwork') return { label: 'Add a cover', go: () => (editing = { folder: a.folder, browse: true }) };
-    if (section === 'unmatched' && !a.state) return { label: 'Match it', go: () => (matching = [a.folder]) };
-    if (section === 'unmatched' && a.state === 'review' && a.found) {
-      return { label: 'Open in Review', go: () => ((match.focus = a.proposal), go('review')) };
+    if (section === 'unmatched' && !a.state) return { label: 'Identify', go: () => (matching = [a.folder]) };
+    // What was found for it waits in Identify, a release to use or to pick (decision 0079).
+    if (section === 'unmatched' && ['sure', 'picked', 'review'].includes(a.state ?? '')) {
+      return { label: 'Open Identify', go: () => go('identify') };
     }
-    if (section === 'unmatched' && ['sure', 'picked', 'edited'].includes(a.state ?? '')) {
+    if (section === 'unmatched' && a.state === 'edited') {
       return { label: 'Open the preview', go: () => ((match.focus = a.proposal), go('preview')) };
     }
     return { label: 'Edit', go: () => (editing = { folder: a.folder, browse: false }) };

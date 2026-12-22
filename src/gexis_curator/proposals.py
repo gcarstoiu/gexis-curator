@@ -1394,8 +1394,15 @@ async def list_proposals(request: web.Request) -> web.Response:
     shown = [_summary(p, names) for p in service.proposals.briefs(library["id"])]
     # What still runs on these albums, which the preview says before applying (0066).
     running = service.jobs.pending_subjects([f"{library['id']}:sound", f"{library['id']}:lyrics"])
+    identify = await asyncio.to_thread(service.to_identify, library["id"], changed)
     return web.json_response(
-        {"counts": counts, "changed": changed, "proposals": shown, "running": running}
+        {
+            "counts": counts,
+            "changed": changed,
+            "proposals": shown,
+            "running": running,
+            "identify": identify,
+        }
     )
 
 

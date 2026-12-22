@@ -304,7 +304,10 @@ def read_file(path: Path) -> dict[str, Any]:
 
 
 def read_album(here: Path, names: list[str]) -> list[dict[str, Any]]:
-    """Every file of an album, read where it is now; a file gone since is left out."""
+    """Every file of an album, read where it is now, named as asked (a disc folder's as
+    CD1/01 Star.flac, decision 0076); a file gone since is left out."""
     return [
-        read_file(here / n) for n in names if (here / n).is_file() and not os.path.islink(here / n)
+        {**read_file(here / n), "name": n}
+        for n in names
+        if (here / n).is_file() and not os.path.islink(here / n)
     ]

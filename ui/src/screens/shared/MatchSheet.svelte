@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Match new music, said before it starts (George, 16 December 2026): how many albums
-     and why, which services, and roughly how long, from the service's plan. With folders,
-     the albums chosen on the Library page, matched again (Phase 12). -->
+<!-- Identify, said before it starts (George, 16 December 2026): how many folders and why,
+     which services, and roughly how long, from the service's plan. With folders, the ones
+     chosen in Identify or Library (decision 0079). -->
 <script>
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
@@ -34,11 +34,11 @@
   }
 
   const sheet = $derived.by(() => {
-    if (!plan) return { title: 'Match new music?', lines: ['Working out which albums to match…'], note: '', ready: false };
+    if (!plan) return { title: 'Identify?', lines: ['Working out which folders to identify…'], note: '', ready: false };
     if (!plan.checked) {
       return {
         title: 'Check the library first',
-        lines: ['Matching takes the albums a check finds, and this library hasn’t been checked yet.', 'A check only reads each file’s tags, covers and folder. It changes no file.'],
+        lines: ['Identify takes the folders a check finds, and this library hasn’t been checked yet.', 'A check only reads each file’s tags, covers and folder. It changes no file.'],
         note: '',
         ready: true,
         confirm: 'Check the library',
@@ -47,8 +47,8 @@
     }
     if (plan.albums === 0) {
       return folders
-        ? { title: 'Nothing to match', lines: ['The albums chosen are being looked up or written now. Try again once that has finished.'], note: '', ready: false }
-        : { title: 'Nothing to match', lines: ['Every album the check found is matched already. New, changed or skipped albums are matched next time.'], note: '', ready: false };
+        ? { title: 'Nothing to identify', lines: ['The folders chosen are being looked up or written now. Try again once that has finished.'], note: '', ready: false }
+        : { title: 'Nothing to identify', lines: ['Every folder the check found is identified already. New or changed folders are taken next time.'], note: '', ready: false };
     }
     const why = matchReasons(plan.reasons);
     const sources = plan.sources.length > 1 ? `${plan.sources[0]}, then ${plan.sources.slice(1).join(' and ')} when it isn’t sure` : plan.sources[0];
@@ -57,16 +57,16 @@
       ? 'Your mirror sets the pace.'
       : `About ${duration(plan.seconds)} ${plan.basis === 'last' ? 'at the pace of the last match' : 'at the public MusicBrainz’s pace, longer while it is busy'}.`;
     return {
-      title: folders ? `Match ${count(plan.albums, 'album')} again?` : `Match ${count(plan.albums, 'album')}?`,
+      title: `Identify ${count(plan.albums, 'folder')}?`,
       lines: [
         `${why[0].toUpperCase()}${why.slice(1)}.`,
         plan.applies
-          ? `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. Sure matches are written as soon as matching ends, without a preview; the others wait in review.${folders ? ' What they wait with now is replaced.' : ''}`
-          : `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. Nothing is written: sure matches wait in the preview, the others in review.${folders ? ' What they wait with now is replaced.' : ''}`,
+          ? `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. A release sure enough has its tags written as soon as identifying ends, without the preview; the others wait in Identify for a release to be picked.${folders ? ' What was found for them before is replaced.' : ''}`
+          : `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. Nothing is written: what is found waits in Identify, for you to use a release.${folders ? ' What was found for them before is replaced.' : ''}`,
       ],
       note: `${pace} You can pause it on Jobs; it carries on after a restart.${plan.applies ? ' Each album written can be put back from Jobs.' : ''}`,
       ready: true,
-      confirm: 'Start matching',
+      confirm: 'Identify',
       go: start,
     };
   });
@@ -77,10 +77,10 @@
 
   async function start() {
     const result = await matchNew(folders);
-    if (isOk(result.status)) say(plan?.applies ? 'Matching started · sure matches are written when it ends' : 'Matching started · nothing is written until you apply');
-    else failed(result, 'Matching didn’t start');
+    if (isOk(result.status)) say(plan?.applies ? 'Identifying · sure releases are written when it ends · progress in Jobs' : 'Identifying · nothing is written until you use a release · progress in Jobs');
+    else failed(result, 'Identifying didn’t start');
     if (isOk(result.status)) started?.();
   }
 </script>
 
-<ConfirmSheet title={sheet.title} lines={sheet.lines} note={sheet.note} confirm={sheet.confirm ?? 'Start matching'} ready={sheet.ready} go={sheet.go ?? start} {close} />
+<ConfirmSheet title={sheet.title} lines={sheet.lines} note={sheet.note} confirm={sheet.confirm ?? 'Identify'} ready={sheet.ready} go={sheet.go ?? start} {close} />

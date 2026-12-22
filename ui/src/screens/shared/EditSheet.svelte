@@ -2,9 +2,9 @@
 <!-- Edit an album by hand (design/screens/K-ByHand.dc.html and Library.dc.html, canvas
      versions 77 to 83; decision 0040), with every tag since Phase 14 (EveryTag.dc.html, canvas
      version 100; decision 0042): its fields, its release, each track's fields, and what is
-     shown but not edited. Nothing is written here: the changes are worked out from the files
-     by the library's worker and wait in the preview, like a match's, and can be put back
-     once applied. -->
+     shown but not edited. The changes are worked out from the files by the library's worker
+     and written at once, one album's, without the preview (decision 0079), or, from the
+     preview, added to what waits there. They can be put back from Jobs. -->
 <script>
   import { onMount, tick } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
@@ -12,13 +12,14 @@
   import { current } from '../../lib/library.svelte.js';
   import { loadProposals, region } from '../../lib/matching.svelte.js';
   import { loadAlbums, loadAlbum, loadTags, coverUrl, sendEdit } from '../../lib/albums.svelte.js';
-  import { TEMPLATE, pathFor } from '../../lib/names.js';
-  import { TOP, RELEASE, MORE, ALBUM, ROW, TRACK_MORE, TRACK, NUMBERS, LABELS, WIDE, parseDate, showDate, usedBy, audioLine, loudnessLine, shared } from '../../lib/tags.js';
+  import { TOP, RELEASE, MORE, ALBUM, ROW, TRACK_MORE, TRACK, NUMBERS, LABELS, WIDE, parseDate, showDate, audioLine, loudnessLine, shared } from '../../lib/tags.js';
   import Explorer from './Explorer.svelte';
   import FindArtSheet from './FindArtSheet.svelte';
 
-  /** @type {{ folder: string, close: () => void, browse?: boolean, track?: string }} */
-  let { folder, close, browse = false, track = undefined } = $props();
+  /** identify: a folder in Identify, which stays there until it is added to Library;
+   *  toPreview: opened from the preview, where the edit joins what waits.
+   *  @type {{ folder: string, close: () => void, browse?: boolean, track?: string, identify?: boolean, toPreview?: boolean }} */
+  let { folder, close, browse = false, track = undefined, identify = false, toPreview = false } = $props();
   // Tempo, key, moods and lyrics sit in each track's row (George's rc.9 findings, decision
   // 0056); All tags opens the rest.
   const SOUND = ['bpm', 'initial_key', 'mood', 'lyrics'];
@@ -184,25 +185,6 @@
   }
   const badDate = $derived(Object.entries(drafts).find(([, v]) => v !== null && !parseDate(v))?.[0] ?? null);
 
-  // Names change only when the edit touches a field the library's names are made from.
-  const used = $derived(usedBy(library?.template ?? TEMPLATE));
-  const renames = $derived([...Object.keys(albumChanges), ...Object.values(trackChanges).flatMap((t) => Object.keys(t))].some((k) => used.includes(k)));
-  const firstPath = $derived.by(() => {
-    const name = names[0];
-    if (!name || !detail) return '';
-    /** @type {Record<string, string>} */
-    const fields = {
-      ...Object.fromEntries(ALBUM.map((k) => [k, album[k] || (start.mixed[k] ? start.tracks[name]?.[k] ?? '' : '')])),
-      ...tracks[name],
-    };
-    // As the service names it: without an album artist, the album's most common track artist.
-    if (!fields.albumartist) {
-      const seen = new Map();
-      for (const t of Object.values(tracks)) if (t.artist) seen.set(t.artist, (seen.get(t.artist) ?? 0) + 1);
-      fields.albumartist = [...seen.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))[0]?.[0] ?? '';
-    }
-    return pathFor(library?.template ?? TEMPLATE, fields, name.slice(name.lastIndexOf('.')).toLowerCase());
-  });
   const matched = $derived(!!detail?.matched);
   // Files left as they are don't count: the worker skips them.
   const unreadable = $derived((detail?.files ?? []).filter((f) => f.error && !f.ignored).map((f) => f.name));
@@ -277,6 +259,8 @@
       album: albumChanges,
       tracks: trackChanges,
       cover: cover ? (cover.upload ? { upload: cover.upload } : { path: cover.path }) : null,
+      // One album's edit is written at once (decision 0079); from the preview, it waits there.
+      ...(toPreview ? {} : { write: true }),
     };
     const result = await sendEdit(body);
     busy = false;
@@ -285,7 +269,11 @@
       return;
     }
     await Promise.all([loadAlbums(), loadProposals()]);
-    say(`${detail.title} is in the preview with ${changed === 1 ? '1 change' : changed + ' changes'} · nothing is written until the preview is applied`);
+    say(
+      toPreview
+        ? `${detail.title} is in the preview with ${changed === 1 ? '1 change' : changed + ' changes'} · nothing is written until the preview is applied`
+        : `Writing ${changed === 1 ? '1 change' : changed + ' changes'} to ${detail.title} · progress in Jobs`,
+    );
     close();
   }
 </script>
@@ -298,7 +286,13 @@
     <div class="cq-row" style="justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap;">
       <div class="cq-stack" style="gap: 4px; min-width: 0;">
         <h2 id="ed-title" class="cq-h2" style="margin: 0; overflow-wrap: anywhere;">Edit {detail?.title ?? ''}</h2>
-        <p class="cq-sub" style="margin: 0;">Nothing is written here: the changes go to the preview, like a match’s, and can be put back after they’re applied.</p>
+        <p class="cq-sub" style="margin: 0;">
+          {toPreview
+            ? 'Nothing is written here: the changes join what waits in the preview, and can be put back after they’re applied.'
+            : identify
+              ? 'Every tag, by hand. Save writes them into its files now, without the preview; the folder stays in Identify, marked Edited, until you add it to Library. Jobs can undo it.'
+              : 'Save writes the changes into its files now, without the preview. Jobs can undo it.'}
+        </p>
       </div>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
@@ -493,9 +487,7 @@
         <FindArtSheet kind="cover" folder={detail.folder} name={detail.title || detail.folder} now={nowCover} pick={(c) => (cover = c)} close={() => (finding = false)} />
       {/if}
 
-      <p class="cq-sub" style="margin: 0;">
-        {#if renames}Names: gives <span class="cq-path">{firstPath}</span>, by the library’s folder and file names.{:else}Names stay as they are; they follow the library’s folder and file names once a field those names are made from changes.{/if}
-      </p>
+      <p class="cq-sub" style="margin: 0;">Names stay as they are: Rename, in Library, names the folder and files by the library’s pattern.</p>
     {/if}
     {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
 
@@ -503,7 +495,7 @@
       <span class="cq-hint">{busy ? 'Working out the changes from the files…' : changed === 0 ? 'No changes yet' : `${changed === 1 ? '1 change' : changed + ' changes'}, marked in teal`}</span>
       <div class="cq-row" style="gap: 10px;">
         <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
-        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !changed || !detail || unreadable.length > 0 || !!badDate} onclick={add}>Add to the preview</button>
+        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !changed || !detail || unreadable.length > 0 || !!badDate} onclick={add}>{toPreview ? 'Add to the preview' : 'Save'}</button>
       </div>
     </div>
   </div>

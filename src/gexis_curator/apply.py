@@ -75,11 +75,11 @@ class ApplyService:
 
     def write_queue(self, library: dict[str, Any], folders: list[str]) -> str:
         """The queue Use's writing goes on (decision 0079): the one picks take, beside a long
-        match, so the user isn't kept waiting; the library's own when a check runs there or
-        one of these albums still waits there, so files are never read and written at once."""
+        match or the check that follows each write, so the user isn't kept waiting; the
+        library's own when one of these albums still waits there, matched or written. A check
+        beside it reads each file whole, before or after: files are written to a copy and
+        swapped in, and the check after the write reads them again."""
         own = str(library["id"])
-        if any(kind == "scan" for kind, _state in self.jobs.pending(own)):
-            return own
         if set(folders) & set(self.jobs.pending_subjects([own])):
             return own
         return f"{own}:you"
@@ -275,6 +275,9 @@ def apply_hooks(service: ApplyService) -> Hooks:
                 service.libraries.keep(library, read["folder"], read["files"])
             seen = service.libraries.signature(library, folder)
         elif "files" in detail:  # in place: the album's folder is now its new one
+            # Other folders it wrote in without moving anything, read again (decision 0079).
+            for read in detail.get("read") or []:
+                service.libraries.keep(library, read["folder"], read["files"])
             service.libraries.moved(
                 library,
                 folder,
@@ -321,8 +324,8 @@ def apply_hooks(service: ApplyService) -> Hooks:
         how = "move" if into is not None else "inplace" if "files" in detail or tags else "copy"
         together = {"together": chosen["together"]} if chosen.get("together") is not None else {}
         moved = {"into": into} if into is not None else {}
-        # The folders Use wrote in, which Put back reads again (decision 0079).
-        read = {"read": [r["folder"] for r in detail.get("read") or []]} if tags else {}
+        # The folders Use, or an edit renaming nothing, wrote in: Put back reads them again.
+        read = {"read": [r["folder"] for r in detail.get("read") or []]} if "read" in detail else {}
         return {
             "state": "applied",
             "mode": how,

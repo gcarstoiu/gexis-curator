@@ -1,0 +1,720 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Identify, as the design canvas draws it (design/screens/IdentLibAC.dc.html, canvas version
+     212; decision 0079): every folder of the library's folder, one row each, the folder on the
+     left and what it is identified as on the right, filtered by state. A row opens on the
+     releases it could be and the chosen one's tracks beside the folder's files. Use writes a
+     release's tags at once, as a job, without the preview; the album then moves to Library.
+     A folder with no match is edited by hand and added to Library when the user says. How
+     folders make albums (disc folders, two albums in one folder, tracks in another album's
+     folder, copies of one release: 0075 to 0078) is said in each row, as Library's Folders
+     view said it (0073). -->
+<script>
+  import { onMount, untrack } from 'svelte';
+  import { api, isOk } from '../lib/api.js';
+  import { say, failed } from '../lib/toast.svelte.js';
+  import { go } from '../lib/router.svelte.js';
+  import { lib, current, latestCheck, when, settingsView } from '../lib/library.svelte.js';
+  import { albums } from '../lib/albums.svelte.js';
+  import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair } from '../lib/folders.svelte.js';
+  import { match, loadDetail, loadProposals, region, differs, score, needed } from '../lib/matching.svelte.js';
+  import CheckSheet from './shared/CheckSheet.svelte';
+  import MatchSheet from './shared/MatchSheet.svelte';
+  import EditSheet from './shared/EditSheet.svelte';
+  import ConfirmSheet from './shared/ConfirmSheet.svelte';
+  import { checkLibrary } from '../lib/library.svelte.js';
+
+  /** @typedef {import('../lib/folders.svelte.js').FolderRow} FolderRow */
+
+  const library = $derived(current());
+  const check = $derived(latestCheck());
+  onMount(() => {
+    loadFolders();
+  });
+  // Read again when another library is shown, a check ends, or a proposal changes.
+  $effect(() => {
+    void library?.id;
+    void check?.finished;
+    void match.proposals;
+    void match.counts;
+    untrack(loadFolders);
+  });
+
+  const MB = 'MusicBrainz';
+  const TIE = 0.002;
+  // Each state: its colour, its words, the icon of its row, and the chip it counts under.
+  const ST = /** @type {Record<string, { color: string, says: string, icon: string, cat: string }>} */ ({
+    new: { color: '#8fc4d8', says: 'Not identified yet', icon: 'new', cat: 'new' },
+    looking: { color: '#9fb4e8', says: 'Identifying…', icon: 'busy', cat: 'new' },
+    sure: { color: '#7ed6bc', says: 'Sure', icon: 'sure', cat: 'sure' },
+    picked: { color: '#7ed6bc', says: 'Picked by you', icon: 'sure', cat: 'sure' },
+    pick: { color: '#e0a758', says: 'Pick a release', icon: 'pick', cat: 'pick' },
+    clash: { color: '#f2a48f', says: 'Same release twice', icon: 'pick', cat: 'pick' },
+    left: { color: '#93a3ad', says: 'A copy, left as it is', icon: 'pick', cat: 'pick' },
+    none: { color: '#b0bcc4', says: 'No match', icon: 'none', cat: 'none' },
+    failed: { color: '#f2a48f', says: 'Look-up failed', icon: 'none', cat: 'none' },
+    working: { color: '#9fb4e8', says: 'Looking up the release…', icon: 'busy', cat: 'busy' },
+    writing: { color: '#9fb4e8', says: 'Writing tags…', icon: 'busy', cat: 'busy' },
+    editing: { color: '#9fb4e8', says: 'Working out the edit…', icon: 'busy', cat: 'busy' },
+    waiting: { color: '#9fb4e8', says: 'Changes wait in the preview', icon: 'busy', cat: 'new' },
+    edited: { color: '#c8a2d8', says: 'Edited · not on MusicBrainz', icon: 'edited', cat: 'edited' },
+    done: { color: '#93a3ad', says: 'In Library', icon: 'done', cat: 'done' },
+  });
+  const ICONS = /** @type {Record<string, string>} */ ({
+    sure: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
+    pick: '<path d="M4.5 18.5V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2h-9z"/><path d="M10 8.8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2"/><path d="M12 13.6v.1"/>',
+    none: '<circle cx="12" cy="12" r="8.5"/><path d="M6.2 6.2l11.6 11.6"/>',
+    new: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2.6 3"/>',
+    busy: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2.6 3"/><path d="M12 7.5V12l3 2"/>',
+    edited: '<path d="M5 19l1.2-4.2L15.6 5.4a1.9 1.9 0 0 1 2.7 0l.3.3a1.9 1.9 0 0 1 0 2.7L9.2 17.8z"/><path d="M13.8 7.2l3 3"/>',
+    done: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M9 13.2l2 2 4-4"/>',
+  });
+  // The chips, in the design's order.
+  const CHIPS = /** @type {[string, string, string][]} */ ([
+    ['todo', 'To do', '#93a3ad'],
+    ['new', 'Not identified', '#8fc4d8'],
+    ['sure', 'Sure', '#7ed6bc'],
+    ['pick', 'Pick a release', '#e0a758'],
+    ['none', 'No match', '#b0bcc4'],
+    ['edited', 'Edited', '#c8a2d8'],
+    ['done', 'In Library', '#93a3ad'],
+  ]);
+  const LEVELS = ['', 'Very poor match', 'Poor match', 'Fair match', 'Close match', 'Exact match'];
+
+  /** @param {number} n @param {string} one @param {string} [many] */
+  const count = (n, one, many) => `${n} ${n === 1 ? one : (many ?? one + 's')}`;
+  /** @param {string[]} names */
+  const listed = (names) => (names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+  /** @param {string} path */
+  const leaf = (path) => path.split('/').pop() || library?.name || '';
+  /** @param {string} path */
+  const parent = (path) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+
+  /** What a row shows, from its proposal's state. @param {FolderRow} r */
+  function stateOf(r) {
+    if (r.place === 'library') return 'done';
+    if (r.state === 'new') return 'new';
+    if (r.hand) return 'edited';
+    if (r.state === 'sure' || r.state === 'picked') return r.pair && r.pair.how === 'wait' ? 'clash' : r.state;
+    if (r.state === 'review') return r.release ? 'pick' : 'none';
+    if (r.state === 'empty' || r.state === 'skipped') return 'none';
+    if (r.state === 'failed') return 'failed';
+    if (r.state === 'left') return 'left';
+    if (r.state === 'working') return 'working';
+    if (r.state === 'applying') return 'writing';
+    if (r.state === 'editing') return 'editing';
+    // Changes made to it before it was identified, waiting in the preview (from before 0079).
+    if (r.state === 'edited') return 'waiting';
+    return 'none';
+  }
+
+  /** Why an album needs a release picked, from what its best fit says. @param {FolderRow} r */
+  function why(r) {
+    const c = r.release;
+    if (!c) return '';
+    const parts = [`The best fit scores ${score(c.distance)}%; sure enough is ${needed(folders.threshold)}% or more.`];
+    if ((c.source ?? MB) === MB && c.acoustid?.files && c.acoustid.agree < c.acoustid.files) parts.push(`Fingerprints disagree on ${count(c.acoustid.files - c.acoustid.agree, 'file')}.`);
+    if (c.missing_tracks) parts.push(`${c.missing_tracks} of its tracks ${c.missing_tracks === 1 ? 'has' : 'have'} no file.`);
+    if (r.extra.length) parts.push(`${listed(r.extra)} ${r.extra.length === 1 ? 'fits' : 'fit'} no track of it.`);
+    return parts.join(' ');
+  }
+
+  /** A release in one line: title, artist, year, format. @param {any} c */
+  const releaseLine = (c) => [c.title, c.artist, c.year ?? '', c.media ?? ''].filter(Boolean).join(' · ');
+  /** The album's own tags, in one line. @param {FolderRow} r */
+  const ownLine = (r) => [r.artist, r.title, r.year ?? ''].filter(Boolean).join(' · ');
+
+  const rows = $derived(
+    folders.rows.map((r) => {
+      const st = stateOf(r);
+      const c = r.release;
+      const joined = r.pieces.length > 1;
+      const away = [...new Set(r.pulls.map((p) => p.folder))];
+      const two = r.parts.length > 0;
+      const stSays =
+        st === 'sure' && c ? `Sure · ${score(c.distance)}%`
+        : st === 'picked' && c ? `Picked by you · ${score(c.distance)}%`
+        : st === 'pick' && c ? `Pick a release · best ${score(c.distance)}%`
+        : ST[st].says;
+      const relSays =
+        st === 'new' ? (r.title || r.artist ? `Its tags say ${ownLine(r)}` : 'Its files carry no album tags')
+        : st === 'none' ? (r.state === 'empty' ? 'None of its files can be read or matched' : 'Nothing on MusicBrainz looks like it, by its tags or by its sound')
+        : st === 'failed' ? (r.error ? r.error.replace(/\.$/, '') : 'A service didn’t answer')
+        : st === 'edited' || st === 'done' || st === 'waiting' ? (c ? releaseLine(c) : ownLine(r))
+        : st === 'pick' ? why(r).split('. ')[0].replace(/\.$/, '')
+        : c ? releaseLine(c) + (two ? ` · and ${count(r.parts.length, 'other album')}` : '')
+        : ownLine(r);
+      // What the row says of how its folders make an album.
+      const notes = [];
+      if (joined) notes.push(`${listed(r.pieces.map(leaf))} hold the discs of one release, so they are one album. They stay as they are until Rename in Library puts them in one folder.`);
+      if (away.length && !r.leave) notes.push(`${count(r.pulls.length, 'track')} ${r.pulls.length === 1 ? 'is' : 'are'} in ${listed(away)}, among another album’s files. ${r.pulls.length === 1 ? 'It stays' : 'They stay'} there until Rename in Library puts the album in one folder.`);
+      if (two) {
+        const first = `${r.mapped} files are ${c?.title ?? 'one album'}`;
+        const others = r.parts.map((p) => `${p.mapped} ${p.mapped === 1 ? 'is' : 'are'} ${p.release.title}`);
+        notes.push(`This folder holds ${r.parts.length + 1} albums: ${listed([first, ...others])}. Use writes each one’s tags; Rename in Library puts each in its own folder.`);
+      }
+      if (r.gives.length) notes.push(`Its folder also holds ${count(r.gives.length, 'track')} of ${r.gives[0].title}, which ${r.gives.length === 1 ? 'goes' : 'go'} to that album when it is renamed.`);
+      const stays = r.extra.filter((name) => !r.gives.some((g) => g.file === name));
+      if (stays.length && ['sure', 'picked', 'pick'].includes(st)) notes.push(`${listed(stays)} ${stays.length === 1 ? 'fits' : 'fit'} no track of the release and ${stays.length === 1 ? 'stays' : 'stay'} where ${stays.length === 1 ? 'it is' : 'they are'}.`);
+      const pathSays = [
+        joined ? `${r.folder} · ${r.pieces.map(leaf).join(' + ')}` : r.folder,
+        ...away,
+        count(r.files, 'file'),
+        joined ? 'disc folders of one release' : away.length ? `its tracks are in ${count(away.length + 1, 'folder')}` : '',
+      ].filter(Boolean).join(' · ');
+      return { r, st, cat: ST[st].cat, color: ST[st].color, icon: ST[st].icon, stSays, relSays, notes, pathSays, name: joined ? leaf(r.folder) : leaf(r.folder) || library?.name || '' };
+    }),
+  );
+
+  let filter = $state('todo');
+  const counts = $derived.by(() => {
+    /** @type {Record<string, number>} */
+    const out = { todo: 0, done: 0 };
+    for (const x of rows) {
+      out[x.cat] = (out[x.cat] ?? 0) + 1;
+      if (x.cat !== 'done') out.todo += 1;
+    }
+    // Identifying while a match runs counts with the folders not identified yet.
+    out.new = (out.new ?? 0) + (out.busy ?? 0);
+    return out;
+  });
+  const shown = $derived(rows.filter((x) => (filter === 'todo' ? x.cat !== 'done' : filter === 'new' ? x.cat === 'new' || x.cat === 'busy' : x.cat === filter)));
+  const unchecked = $derived(!check && folders.loaded && folders.rows.length === 0);
+
+  // The row open, and the candidate in view in each of its blocks.
+  let openFolder = $state(/** @type {string | null} */ (null));
+  /** @type {Record<string, number>} */
+  let viewing = $state({});
+  /** @param {string} folder */
+  function toggle(folder) {
+    if (openFolder === folder) {
+      openFolder = null;
+      return;
+    }
+    openFolder = folder;
+    const r = folders.rows.find((x) => x.folder === folder);
+    if (r?.proposal != null) loadDetail(r.proposal);
+  }
+  /** @param {string} folder */
+  const rowId = (folder) => `id-${[...folder].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7).toString(36)}`;
+
+  // Ticked rows, and what can be done to them together.
+  let ticked = $state(/** @type {string[]} */ ([]));
+  const tickable = $derived(shown.filter((x) => ['new', 'sure', 'picked', 'edited', 'failed', 'none'].includes(x.st)));
+  const allOn = $derived(tickable.length > 0 && tickable.every((x) => ticked.includes(x.r.folder)));
+  const tickedRows = $derived(rows.filter((x) => ticked.includes(x.r.folder) && x.cat !== 'done' && x.cat !== 'busy'));
+  const bulk = $derived.by(() => {
+    const sure = tickedRows.filter((x) => (x.st === 'sure' || x.st === 'picked') && x.r.proposal != null);
+    const fresh = tickedRows.filter((x) => ['new', 'failed', 'none'].includes(x.st));
+    const edited = tickedRows.filter((x) => x.st === 'edited');
+    const picks = tickedRows.filter((x) => x.st === 'pick' || x.st === 'clash');
+    return { sure, fresh, edited, picks };
+  });
+  /** @param {string} folder */
+  function tick(folder) {
+    ticked = ticked.includes(folder) ? ticked.filter((f) => f !== folder) : [...ticked, folder];
+  }
+
+  let asking = $state(false);
+  /** @type {string[] | null} */
+  let identifying = $state(null);
+  /** @type {string | null} */
+  let editing = $state(null);
+  let usingMany = $state(false);
+  /** @type {FolderRow | null} */
+  let linking = $state(null);
+  let link = $state('');
+  let linkBad = $state(false);
+
+  /** Use: the release in use, or another one picked here, written at once. @param {FolderRow} r @param {string | null} [release] @param {number} [part] */
+  async function use(r, release = null, part = 0) {
+    if (r.proposal == null) return;
+    const body = release ? (part ? { release, part } : { release }) : {};
+    const result = await api(`/api/proposals/${r.proposal}/use`, body);
+    if (!isOk(result.status)) {
+      failed(result, 'Its tags weren’t written');
+      return;
+    }
+    const title = release ? 'the release you picked' : (r.release?.title ?? leaf(r.folder));
+    say(release ? `Looking up ${title}, then writing its tags · progress in Jobs` : `Writing the tags of ${title} to its ${count(r.files, 'file')} · progress in Jobs`);
+    ticked = ticked.filter((f) => f !== r.folder);
+    await Promise.all([loadFolders(), loadProposals()]);
+  }
+  async function useMany() {
+    const ids = bulk.sure.map((x) => /** @type {number} */ (x.r.proposal));
+    const result = await api(`/api/libraries/${library?.id ?? 0}/use`, { proposals: ids });
+    usingMany = false;
+    if (!isOk(result.status)) {
+      failed(result, 'Their tags weren’t written');
+      return;
+    }
+    say(`Writing the tags of ${count(result.data.albums ?? ids.length, 'album')} · progress in Jobs`);
+    ticked = [];
+    await Promise.all([loadFolders(), loadProposals()]);
+  }
+  /** @param {FolderRow} r */
+  async function addToLibrary(r) {
+    if (r.proposal == null) return;
+    const result = await api(`/api/proposals/${r.proposal}/add`, {});
+    if (!isOk(result.status)) {
+      failed(result, 'It wasn’t added to Library');
+      return;
+    }
+    say(`${r.title || leaf(r.folder)} is in Library now`);
+    ticked = ticked.filter((f) => f !== r.folder);
+    await loadFolders();
+  }
+  async function addMany() {
+    for (const x of bulk.edited) await addToLibrary(x.r);
+  }
+  async function lookUp() {
+    if (!linking || linking.proposal == null) return;
+    const result = await api(`/api/proposals/${linking.proposal}/pick`, { release: link });
+    if (result.status === 422) {
+      linkBad = true;
+      return;
+    }
+    if (!isOk(result.status)) {
+      failed(result, 'The release wasn’t looked up');
+      return;
+    }
+    const folder = linking.folder;
+    linking = null;
+    link = '';
+    linkBad = false;
+    openFolder = folder;
+    say('Looking it up · it shows among the releases it could be, to use');
+    await Promise.all([loadFolders(), loadProposals()]);
+  }
+  async function checkNow() {
+    if (await checkLibrary()) say('Checking the library · it reads every file and changes nothing');
+  }
+  /** @param {number} pid */
+  async function undo(pid) {
+    const result = await undoPick(pid);
+    if (!isOk(result.status)) failed(result, 'The pick wasn’t undone');
+    else say('Undone · the album uses the release it was matched to');
+  }
+  /** @param {number} pid @param {string} how */
+  async function pairChoice(pid, how) {
+    const result = await choosePair(pid, how);
+    if (!isOk(result.status)) failed(result, 'That wasn’t kept');
+    else say(how === 'wait' ? 'Undone · both wait for you to choose' : 'Chosen for the two');
+  }
+  /** @param {string} folder @param {boolean} on */
+  async function apart(folder, on) {
+    const result = await discsApart(folder, on);
+    if (!isOk(result.status)) {
+      failed(result, on ? 'The discs weren’t set apart' : 'The discs weren’t joined');
+      return;
+    }
+    openFolder = null;
+    say(on ? 'Each disc folder is an album of its own now · identify them to see what they are' : 'The discs are one album again · identify it to see what it is');
+    identifying = result.data.folders;
+  }
+  /** @param {string} folder @param {boolean} on */
+  async function leave(folder, on) {
+    const result = await leaveTracks(folder, on);
+    if (!isOk(result.status)) {
+      failed(result, 'That wasn’t kept');
+      return;
+    }
+    say(on ? 'They stay where they are · identify the album again to leave them out' : 'They go with their album · identify it again to gather them');
+    identifying = result.data.folders;
+  }
+  /** @param {string} folder @param {boolean} on */
+  async function one(folder, on) {
+    const result = await asOne(folder, on);
+    if (!isOk(result.status)) {
+      failed(result, 'That wasn’t kept');
+      return;
+    }
+    say(on ? 'It is one album from now · identify it again to see what it is' : 'Its albums are split from now · identify it again to see them');
+    identifying = result.data.folders;
+  }
+
+  /** How well a file fits its track, in five steps: its fingerprint first, then its title and length. @param {any} f */
+  function level(f) {
+    if (f.fingerprint === 'matches') return 5;
+    if (f.fingerprint === 'differs') return 1;
+    const plain = (/** @type {string | null} */ s) => (s ?? '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    const same = !!f.file_title && plain(f.file_title) === plain(f.title);
+    const off = f.file_length && f.length ? Math.abs(f.file_length - f.length) : 99;
+    if (same && off <= 2) return 5;
+    if (same && off <= 5) return 4;
+    if (same || off <= 2) return 3;
+    if (off <= 10) return 2;
+    return 1;
+  }
+
+  /** The opened row: the releases it could be, the one in view's tracks beside the folder's
+   *  files, and what can be done. @param {typeof rows[number]} x */
+  function opened(x) {
+    const r = x.r;
+    const d = r.proposal != null ? match.details[r.proposal] : null;
+    const p = d?.proposal;
+    if (r.proposal != null && !p) return { loading: true, blocks: [], tracks: [], tracksLabel: '' };
+    if (!p) return { loading: false, blocks: [], tracks: [], tracksLabel: '' };
+    const parts = /** @type {any[]} */ (p.chosen?.parts ?? []);
+    const busy = ['working', 'editing', 'applying', 'applied', 'up to date'].includes(p.state);
+    /** @type {{ n: string, title: string, file: string, level: number, missing?: boolean, stays?: boolean, away?: boolean }[]} */
+    let tracks = [];
+    let tracksLabel = '';
+    const blocks = (parts.length ? parts : [null]).map((part, n) => {
+      const cands = /** @type {any[]} */ (part ? (part.candidates ?? []) : (p.candidates ?? []));
+      const usedRelease = part ? part.release : p.chosen?.release;
+      const used = usedRelease ? cands.findIndex((c) => c.release === usedRelease) : -1;
+      const key = n ? `${r.folder}#${n}` : r.folder;
+      const v = Math.min(viewing[key] ?? Math.max(used, 0), Math.max(cands.length - 1, 0));
+      const c = cands[v];
+      const best = cands[0];
+      const list = cands.map((cand, i) => {
+        const elsewhere = (cand.source ?? MB) !== MB;
+        const fp = elsewhere ? '' : cand.acoustid?.files ? `Fingerprints agree on ${cand.acoustid.agree} of ${cand.acoustid.files}` : '';
+        const missing = cand.missing_tracks ? `${count(cand.missing_tracks, 'track')} with no file` : '';
+        const diff = differs(cand.penalties ?? {});
+        return {
+          pct: `${score(cand.distance)}%`,
+          color: score(cand.distance) >= needed(folders.threshold) ? '#7ed6bc' : score(cand.distance) >= 85 ? '#b9d98c' : '#e0a758',
+          title: cand.title ?? '',
+          meta: [cand.artist, cand.year ?? 'no year', region(cand.country) || '', cand.media ?? '', `${cand.tracks} tracks`, elsewhere ? cand.source : ''].filter(Boolean).join(' · '),
+          says: [fp, missing, diff && diff !== '—' ? `differs in: ${diff}` : '', i > 0 && Number(cand.distance) - Number(best.distance) < TIE ? 'as close as the best' : ''].filter(Boolean).join(' · '),
+          sel: i === v,
+          inUse: i === used,
+          pick: () => (viewing = { ...viewing, [key]: i }),
+        };
+      });
+      if (c && n === 0) {
+        tracksLabel = `${c.title}: its tracks and the folder’s files`;
+        tracks = [
+          ...(c.files ?? []).map((/** @type {any} */ f) => ({ disc: f.disc ?? 1, n: String(f.track ?? ''), title: f.title ?? '', file: f.file, level: level(f), away: r.pulls.some((x) => `${x.folder}/${x.file}` === f.file) })),
+          ...(c.missing ?? []).map((/** @type {any} */ t) => ({ disc: t.disc ?? 1, n: String(t.track ?? ''), title: t.title ?? '', file: 'No file', level: 0, missing: true })),
+        ].sort((a, b) => a.disc - b.disc || Number(a.n) - Number(b.n));
+        if (!(c.missing ?? []).length && c.missing_tracks) tracks.push({ n: '', title: `${count(c.missing_tracks, 'track')} of this release`, file: 'No file', level: 0, missing: true });
+        for (const name of c.extra_files ?? []) tracks.push({ n: '', title: name, file: 'Fits no track · stays where it is', level: 0, stays: true });
+      }
+      return {
+        label: parts.length ? `Releases the ${count(part.files.length, 'file')} of ${(cands.find((x) => x.release === usedRelease) ?? best)?.title ?? ''} could be` : 'Releases it could be',
+        cands: list,
+        chosen: c,
+        part: n,
+        canUse: !!c && !busy && (v !== used || ['sure', 'picked', 'review'].includes(p.state)),
+        other: !!c && v !== used,
+      };
+    });
+    return { loading: false, blocks, tracks, tracksLabel };
+  }
+
+  /** The note and buttons of an opened row. @param {typeof rows[number]} x @param {ReturnType<typeof opened>} o */
+  function body(x, o) {
+    const r = x.r;
+    /** @type {{ label: string, cls: string, go: () => void }[]} */
+    const acts = [];
+    let note = '';
+    const first = o.blocks[0];
+    const c = first?.chosen;
+    if (['sure', 'picked', 'pick'].includes(x.st) && c) {
+      note = `Use writes ${c.title}’s tags to the folder’s ${count(r.files, 'file')} now, without the preview, and the album moves to Library. Names, cover and the rest are done there. Jobs can undo it.`;
+      for (const bl of o.blocks) {
+        if (!bl.canUse || !bl.chosen) continue;
+        acts.push({ label: `Use ${bl.chosen.title}`, cls: 'cq-btn--primary', go: () => use(r, bl.other || x.st === 'pick' ? bl.chosen.release : null, bl.part) });
+        if (!r.parts.length) break;
+      }
+      acts.push({ label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
+      if (x.st === 'picked' && r.undo && r.proposal != null) acts.push({ label: 'Undo the pick', cls: 'cq-btn--ghost', go: () => undo(/** @type {number} */ (r.proposal)) });
+    } else if (x.st === 'new') {
+      note = `${x.relSays}. Identify looks it up on MusicBrainz and AcoustID; what it finds shows here.`;
+      acts.push({ label: 'Identify', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) }, { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
+    } else if (x.st === 'none' || x.st === 'failed') {
+      note = x.st === 'failed' ? `The last look-up failed${r.error ? `: ${r.error.replace(/\.$/, '')}` : ''}. Identify tries again.` : `${x.relSays}. Edit its tags yourself, every field; the folder stays here until you add it to Library. Or paste the link of the release it is.`;
+      if (x.st === 'failed') acts.push({ label: 'Identify', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) });
+      acts.push({ label: 'Edit', cls: x.st === 'failed' ? 'cq-btn--ghost' : 'cq-btn--primary', go: () => (editing = r.folder) });
+      if (r.proposal != null) acts.push({ label: 'Paste a release link', cls: 'cq-btn--ghost', go: () => ((linking = r), (link = ''), (linkBad = false)) });
+    } else if (x.st === 'edited') {
+      note = `Its tags were written by hand: ${x.relSays}. It stays here until you add it to Library.`;
+      acts.push({ label: 'Add to Library', cls: 'cq-btn--primary', go: () => addToLibrary(r) }, { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
+    } else if (x.st === 'clash' && r.pair) {
+      note = `${listed(r.pair.with.map(leaf))} matched the same release, so both would be renamed into one folder. Same new folder is set to Wait for you: choose what happens to the two.`;
+      acts.push(
+        { label: 'Leave one where it is', cls: 'cq-btn--primary', go: () => pairChoice(/** @type {number} */ (r.proposal), 'leave') },
+        { label: 'Keep them apart', cls: 'cq-btn--quiet', go: () => pairChoice(/** @type {number} */ (r.proposal), 'apart') },
+        { label: 'Put them together', cls: 'cq-btn--quiet', go: () => pairChoice(/** @type {number} */ (r.proposal), 'together') },
+      );
+    } else if (x.st === 'left') {
+      note = r.pair ? `${listed(r.pair.with.map(leaf))} matched the same release, and that copy is the one used. This one stays as it is.` : 'Another copy of this release is the one used. This one stays as it is.';
+      if (r.pair?.mode === 'wait' && r.chose) acts.push({ label: 'Undo', cls: 'cq-btn--quiet', go: () => pairChoice(/** @type {number} */ (r.proposal), 'wait') });
+      else acts.push({ label: 'Change in Settings', cls: 'cq-btn--quiet', go: () => ((settingsView.tab = 'profiles'), go('settings')) });
+    } else if (x.st === 'working') {
+      note = 'The release you picked is being looked up; its tags are written next.';
+    } else if (x.st === 'writing') {
+      note = 'Its tags are being written now. Progress in Jobs.';
+    } else if (x.st === 'editing') {
+      note = 'Its edit is being worked out, then written.';
+    } else if (x.st === 'waiting') {
+      note = 'Changes made to it wait in the preview. Apply them there, or remove them, then identify it.';
+      acts.push({ label: 'Open the preview', cls: 'cq-btn--quiet', go: () => go('preview') });
+    } else if (x.st === 'done') {
+      note = 'Its tags are written. Names, cover and the rest are in Library.';
+      acts.push({ label: 'Open in Library', cls: 'cq-btn--ghost', go: () => openInLibrary(r) });
+    }
+    // How folders make albums, as the user chose (0076 to 0078).
+    const free = !['working', 'writing', 'editing', 'done'].includes(x.st);
+    if (r.pieces.length > 1 && free) acts.push({ label: 'Identify each folder on its own', cls: 'cq-btn--ghost', go: () => apart(r.folder, true) });
+    if (r.apart && free && r.pieces.length <= 1) acts.push({ label: 'Join the discs again', cls: 'cq-btn--ghost', go: () => apart(/** @type {string} */ (r.apart), false) });
+    if (r.pulls.length && free) acts.push(r.leave ? { label: 'Move them here', cls: 'cq-btn--ghost', go: () => leave(r.folder, false) } : { label: 'Leave them there', cls: 'cq-btn--ghost', go: () => leave(r.folder, true) });
+    if (r.parts.length && free && !r.whole) acts.push({ label: 'Identify as one album', cls: 'cq-btn--ghost', go: () => one(r.folder, true) });
+    if (r.whole && free) acts.push({ label: 'Split into two albums', cls: 'cq-btn--ghost', go: () => one(r.folder, false) });
+    return { note, acts };
+  }
+
+  /** The row's own button, in the closed row. @param {typeof rows[number]} x */
+  function main(x) {
+    const r = x.r;
+    if (x.st === 'new' || x.st === 'failed') return { label: 'Identify', cls: 'cq-btn--quiet', go: () => (identifying = [r.folder]) };
+    if ((x.st === 'sure' || x.st === 'picked') && r.release) return { label: 'Use', cls: 'cq-btn--primary', go: () => use(r) };
+    if (x.st === 'pick' || x.st === 'clash' || x.st === 'left') return { label: openFolder === r.folder ? 'Close' : x.st === 'pick' ? 'Pick a release' : 'Choose', cls: 'cq-btn--quiet', go: () => toggle(r.folder) };
+    if (x.st === 'none') return { label: 'Edit', cls: 'cq-btn--quiet', go: () => (editing = r.folder) };
+    if (x.st === 'edited') return { label: 'Add to Library', cls: 'cq-btn--primary', go: () => addToLibrary(r) };
+    if (x.st === 'done') return { label: 'Open in Library', cls: 'cq-btn--ghost', go: () => openInLibrary(r) };
+    if (x.st === 'waiting') return { label: 'Open the preview', cls: 'cq-btn--ghost', go: () => go('preview') };
+    return null;
+  }
+  /** @param {FolderRow} r */
+  function openInLibrary(r) {
+    albums.open = r.folder;
+    go('library');
+  }
+  const checkedSays = $derived(check ? `Checked ${when(check.finished)}${counts.new ? ` · ${count(counts.new, 'folder')} not identified` : ''}` : 'Not checked yet');
+</script>
+
+<div class="cq-page" style="max-width: none;">
+  <div class="cq-pagehead">
+    <div class="cq-stack" style="gap: 4px; min-width: 0;">
+      <h1 class="cq-h1">Identify</h1>
+      <p class="cq-sub" style="margin: 0;">
+        Every folder in {library?.name ?? 'the library'}, and the release it is. Use a release and its tags are written to the folder’s files at once; the album then moves to Library.
+      </p>
+    </div>
+    <div class="id-checked"><span>{checkedSays}</span><button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Check again</button></div>
+  </div>
+
+  {#if unchecked}
+    <div class="cq-empty">
+      <h2 class="cq-h2" style="margin: 0;">Nothing to identify yet</h2>
+      <p class="cq-sub" style="margin: 0;">This page lists the folders a check finds in the library. Check the library first: it only reads, and writes nothing.</p>
+      <button type="button" class="cq-btn cq-btn--primary" onclick={() => (asking = true)}>Check the library</button>
+    </div>
+  {:else}
+    <div class="id-chips" role="group" aria-label="Show">
+      {#each CHIPS as [id, label, color] (id)}
+        {#if id === 'todo' || counts[id]}
+          <button type="button" class="id-chip {filter === id ? 'is-on' : ''}" style="--st: {color};" aria-pressed={filter === id ? 'true' : 'false'} onclick={() => ((filter = id), (openFolder = null))}
+            ><i></i>{label} <b>{counts[id] ?? 0}</b></button
+          >
+        {/if}
+      {/each}
+    </div>
+
+    {#if shown.length === 0}
+      <div class="cq-empty" style="margin: 12px auto;">
+        <h2 class="cq-h2" style="margin: 0;">{filter === 'todo' ? 'Every folder is identified' : 'No folder here'}</h2>
+        <p class="cq-sub" style="margin: 0;">{filter === 'todo' ? 'Every album is in Library. Folders added later show here after the next check.' : 'Choose another state above.'}</p>
+        {#if filter === 'todo'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Open Library</button>{/if}
+      </div>
+    {:else}
+      <div class="id-list">
+        <div class="id-head">
+          <button type="button" class="cq-check {allOn ? 'is-on' : ''}" aria-label="Tick every folder shown" onclick={() => (ticked = allOn ? [] : tickable.map((x) => x.r.folder))}><span class="cq-check__box"></span></button>
+          <span>Folder</span><span>Identified as</span><span></span>
+        </div>
+        {#each shown as x (x.r.folder)}
+          {@const isOpen = openFolder === x.r.folder}
+          {@const b = main(x)}
+          {@const canTick = tickable.includes(x)}
+          <div class="id-row {isOpen ? 'is-open' : ''}" style="--st: {x.color};" id={rowId(x.r.folder)}>
+            <div class="id-main">
+              <button type="button" class="cq-check {ticked.includes(x.r.folder) ? 'is-on' : ''} {canTick ? '' : 'is-none'}" aria-label="Tick {x.name}" disabled={!canTick} onclick={() => tick(x.r.folder)}><span class="cq-check__box"></span></button>
+              <button type="button" class="id-text" aria-expanded={isOpen ? 'true' : 'false'} onclick={() => toggle(x.r.folder)}>
+                <span class="id-sico"><svg viewBox="0 0 24 24" aria-hidden="true">{@html ICONS[x.icon]}</svg></span>
+                <span class="id-name"><strong>{x.name}</strong><span class="cq-path">{x.pathSays}</span></span>
+              </button>
+              <div class="id-rel"><span class="id-st">{x.stSays}</span><span>{x.relSays}</span></div>
+              <div class="id-act">{#if b}<button type="button" class="cq-btn {b.cls}" onclick={b.go}>{b.label}</button>{/if}</div>
+            </div>
+            {#if isOpen}
+              {@const o = opened(x)}
+              {@const bd = body(x, o)}
+              <div class="id-body">
+                {#if o.loading}
+                  <p class="cq-hint">Reading what was found…</p>
+                {:else}
+                  {#each o.blocks as bl (bl.part)}
+                    {#if bl.cands.length}
+                      <span class="gx-label">{bl.label}</span>
+                      <div class="id-cands" role="radiogroup" aria-label={bl.label}>
+                        {#each bl.cands as c, ci (ci)}
+                          <button type="button" role="radio" aria-checked={c.sel ? 'true' : 'false'} class="id-cand {c.sel ? 'is-on' : ''}" style="--st: {c.color};" onclick={c.pick}>
+                            <span class="id-pct">{c.pct}</span>
+                            <strong>{c.title}{#if c.inUse}<span class="id-inuse">In use</span>{/if}</strong>
+                            <span>{c.meta}</span>
+                            {#if c.says}<em>{c.says}</em>{/if}
+                          </button>
+                        {/each}
+                      </div>
+                    {/if}
+                  {/each}
+                  {#if o.tracks.length}
+                    <span class="gx-label">{o.tracksLabel}</span>
+                    <div class="id-tracks" role="table" aria-label={o.tracksLabel}>
+                      <div class="id-trk is-head" role="row"><span role="columnheader">#</span><span role="columnheader">Track</span><span role="columnheader" class="id-fcol">File</span><span role="columnheader"></span></div>
+                      {#each o.tracks as t, ti (ti)}
+                        <div class="id-trk {t.missing ? 'is-miss' : ''} {t.stays ? 'is-stray' : ''} {t.away ? 'is-away' : ''}" role="row">
+                          <span role="cell">{t.n}</span>
+                          <span role="cell">{t.title}<small class="id-fin">{t.file}</small></span>
+                          <small role="cell" class="id-fcol">{t.file}</small>
+                          <span role="cell">{#if t.level}<span class="id-meter lv{t.level}" role="img" aria-label={LEVELS[t.level]} title={LEVELS[t.level]}><i></i><i></i><i></i><i></i><i></i></span>{/if}</span>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                  {#each x.notes as n, ni (ni)}<p class="cq-hint">{n}</p>{/each}
+                  {#if bd.note}<p class="cq-hint">{bd.note}</p>{/if}
+                  {#if bd.acts.length}
+                    <div class="id-bodyacts">
+                      {#each bd.acts as a, ai (ai)}<button type="button" class="cq-btn {a.cls}" onclick={a.go}>{a.label}</button>{/each}
+                    </div>
+                  {/if}
+                {/if}
+              </div>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    {#if tickedRows.length}
+      <div class="id-bulk" role="region" aria-label="Ticked folders">
+        <span><b>{tickedRows.length}</b> ticked{bulk.picks.length ? ` · ${bulk.picks.length === 1 ? '1 needs' : `${bulk.picks.length} need`} a release picked on its own` : ''}</span>
+        {#if bulk.sure.length}<button type="button" class="cq-btn cq-btn--primary" onclick={() => (usingMany = true)}>Use {count(bulk.sure.length, 'sure release')}</button>{/if}
+        {#if bulk.fresh.length}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (identifying = bulk.fresh.map((x) => x.r.folder))}>Identify {count(bulk.fresh.length, 'folder')}</button>{/if}
+        {#if bulk.edited.length}<button type="button" class="cq-btn cq-btn--quiet" onclick={addMany}>Add {bulk.edited.length} to Library</button>{/if}
+        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (ticked = [])}>Clear</button>
+      </div>
+    {/if}
+  {/if}
+</div>
+
+{#if asking}
+  <CheckSheet go={checkNow} close={() => (asking = false)} />
+{/if}
+{#if identifying && library}
+  <MatchSheet library={library.id} folders={identifying} close={() => (identifying = null)} started={() => (ticked = [])} />
+{/if}
+{#if editing}
+  <EditSheet folder={editing} identify={true} close={() => ((editing = null), loadFolders())} />
+{/if}
+{#if usingMany}
+  <ConfirmSheet
+    title="Use {count(bulk.sure.length, 'sure release')}?"
+    lines={[
+      `Their tags are written into their files now, without the preview: ${listed(bulk.sure.slice(0, 3).map((x) => x.r.release?.title ?? leaf(x.r.folder)))}${bulk.sure.length > 3 ? ` and ${bulk.sure.length - 3} more` : ''}.`,
+      'Names, covers and the rest are done in Library. Jobs can undo it.',
+    ]}
+    note=""
+    confirm="Use them"
+    ready={true}
+    go={useMany}
+    close={() => (usingMany = false)}
+  />
+{/if}
+{#if linking}
+  <button type="button" class="cq-scrim" aria-label="Cancel" onclick={() => (linking = null)}></button>
+  <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="id-link-title">
+    <h2 class="cq-h2" id="id-link-title">The release it is</h2>
+    <p class="cq-sub" style="margin: 0;">Paste the address of the release’s page. It is looked up and shown among the releases {leaf(linking.folder)} could be, with the same checks as the others; nothing is written until you use it.</p>
+    <label class="cq-label" for="id-link-input">Release address</label>
+    <input id="id-link-input" class="cq-input {linkBad ? 'is-bad' : ''}" type="url" placeholder="https://musicbrainz.org/release/…" aria-invalid={linkBad ? 'true' : 'false'} aria-describedby="id-link-err" bind:value={link} />
+    {#if linkBad}<p id="id-link-err" class="cq-fielderr" role="alert">That isn’t the address of a release.</p>{/if}
+    <div class="cq-actions" style="justify-content: flex-end;">
+      <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (linking = null)}>Cancel</button>
+      <button type="button" class="cq-btn cq-btn--primary" onclick={lookUp}>Look up</button>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .id-checked { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14px; color: var(--ink-quiet); }
+  .id-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .id-chip { --st: #93a3ad; display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+  .id-chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--st); flex: none; }
+  .id-chip b { font: 700 13px var(--font-mono); color: var(--ink-muted); }
+  .id-chip.is-on { border-color: var(--st); box-shadow: inset 0 0 0 1px var(--st); background: var(--fill-raised); }
+  .id-list { display: flex; flex-direction: column; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); overflow: hidden; }
+  .id-head, .id-main { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.05fr) 176px; gap: 12px; align-items: center; padding: 6px 16px 6px 8px; }
+  .id-head { border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-quiet); }
+  .id-row { --st: #93a3ad; border-bottom: 1px solid var(--line); }
+  .id-row:last-child { border-bottom: 0; }
+  .id-row.is-open { background: color-mix(in srgb, var(--st) 6%, transparent); }
+  .id-main .cq-check.is-none { visibility: hidden; }
+  .id-text { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 4px 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .id-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .id-name strong { font-size: 16px; overflow-wrap: anywhere; }
+  .id-name .cq-path { font-size: 13px; overflow-wrap: anywhere; }
+  .id-sico { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: color-mix(in srgb, var(--st) 16%, transparent); }
+  .id-sico svg { width: 19px; height: 19px; display: block; fill: none; stroke: var(--st); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .id-rel { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; }
+  .id-rel > span:last-child { color: var(--ink-body); overflow-wrap: anywhere; }
+  .id-st { color: var(--st); font-weight: 700; font-size: 14px; }
+  .id-act { display: flex; justify-content: flex-end; }
+  .id-act .cq-btn { min-height: 40px; padding: 0 14px; font-size: 15px; }
+  .id-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 18px 106px; }
+  .id-body .cq-hint { margin: 0; }
+  .id-cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .id-cand { --st: #7ed6bc; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--bg-panel); color: var(--ink); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+  .id-cand.is-on { border-color: var(--accent-lms); box-shadow: inset 0 0 0 1px var(--accent-lms); }
+  .id-cand .id-pct { font: 700 20px var(--font-mono); color: var(--st); }
+  .id-cand strong { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 15px; overflow-wrap: anywhere; }
+  .id-cand span { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+  .id-cand em { font-style: normal; font-size: 13px; color: var(--ink-body); overflow-wrap: anywhere; }
+  .id-inuse { font: 700 11px var(--font-mono) !important; letter-spacing: var(--track-pill); text-transform: uppercase; color: var(--accent-lms) !important; border: 1px solid rgba(126, 214, 188, 0.5); border-radius: var(--r-pill); padding: 1px 8px; }
+  .id-tracks { display: flex; flex-direction: column; padding: 4px 12px; border-radius: var(--r-lg); background: rgba(8, 12, 16, 0.3); }
+  .id-trk { display: grid; grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr) 30px; gap: 10px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line-faint); font-size: 14px; }
+  .id-trk:last-child { border-bottom: 0; }
+  .id-trk.is-head { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-quiet); }
+  .id-trk > span:first-child { font: 13px var(--font-mono); color: var(--ink-quiet); text-align: right; }
+  .id-trk small { font: 12px var(--font-mono); color: var(--ink-quiet); overflow-wrap: anywhere; }
+  .id-fin { display: none; }
+  .id-trk.is-miss small { color: var(--accent-warn); font-family: inherit; font-size: 13px; }
+  .id-trk.is-stray > span:nth-child(2) { color: var(--ink-muted); }
+  .id-trk.is-away small { color: #c8a2d8; }
+  .id-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }
+  .id-meter i { width: 4px; border-radius: 1px; background: var(--track); }
+  .id-meter i:nth-child(1) { height: 6px; }
+  .id-meter i:nth-child(2) { height: 8px; }
+  .id-meter i:nth-child(3) { height: 11px; }
+  .id-meter i:nth-child(4) { height: 13px; }
+  .id-meter i:nth-child(5) { height: 16px; }
+  .id-meter.lv5 i { background: #7ed6bc; }
+  .id-meter.lv4 i:nth-child(-n + 4) { background: #b9d98c; }
+  .id-meter.lv3 i:nth-child(-n + 3) { background: #e0a758; }
+  .id-meter.lv2 i:nth-child(-n + 2) { background: #f2a48f; }
+  .id-meter.lv1 i:nth-child(1) { background: #f08a7a; }
+  .id-bodyacts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .id-bulk { position: sticky; bottom: 16px; z-index: 8; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px 10px 18px; border-radius: var(--r-xl); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); }
+  .id-bulk > span { font-size: 15px; margin-right: auto; }
+  .id-bulk b { font: 700 15px var(--font-mono); }
+  .id-bulk .cq-btn { min-height: 42px; padding: 0 14px; font-size: 15px; }
+  @media (max-width: 640px) {
+    .id-head { display: none; }
+    .id-main { grid-template-columns: 40px minmax(0, 1fr); gap: 6px 10px; padding: 8px 12px 10px 4px; }
+    .id-rel, .id-act { grid-column: 2; }
+    .id-act { justify-content: flex-start; }
+    .id-body { padding: 0 12px 14px; }
+    .id-bulk { bottom: 72px; padding: 10px 12px; }
+    .id-bulk > span { flex: 1 1 100%; }
+    .id-bulk .cq-btn { flex: 1 1 auto; white-space: nowrap; }
+    .id-trk { grid-template-columns: 22px minmax(0, 1fr) 30px; }
+    .id-fcol { display: none; }
+    .id-fin { display: block; }
+    .id-bodyacts .cq-btn { flex: 1 1 100%; }
+  }
+</style>
