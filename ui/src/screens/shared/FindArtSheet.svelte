@@ -4,12 +4,15 @@
      its size, service and kind; chips narrow it to one service; a service still answering says
      so, and one without its key, switched off or refusing says why. The choice is written at
      once, as the button says (decision 0064; canvas version 165): the album's Changes can undo a cover, and an artist's page put back its files. In
-     Edit, the cover chosen goes back to Edit instead, saved with its other changes. -->
+     Edit, the cover chosen goes back to Edit instead, saved with its other changes. Given an
+     artist's biographies, it is the artist's Change (decision 0080; canvas version 216): the
+     pictures, then the biographies found, one ticked each, saved together. -->
 <script>
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { current, pokeJobs } from '../../lib/library.svelte.js';
   import { say, failed, why } from '../../lib/toast.svelte.js';
+  import { pickBio } from '../../lib/artists.svelte.js';
 
   /**
    * @typedef {{ id: string, url: string, width: number, height: number, bytes: number, png?: boolean,
@@ -19,8 +22,15 @@
    */
 
   /** @type {{ kind: 'cover' | 'artist', name: string, sub?: string, folder?: string, mbid?: string, files?: number,
-   *   now?: string | null, pick?: (cover: Picked) => void, pickNote?: string, heading?: string, close: () => void, done?: () => void }} */
-  let { kind, name, sub = '', folder = '', mbid = '', files = 0, now = null, pick, pickNote = '', heading = '', close, done } = $props();
+   *   now?: string | null, pick?: (cover: Picked) => void, pickNote?: string, heading?: string, close: () => void, done?: () => void,
+   *   bios?: import('../../lib/artists.svelte.js').Bio[] | null, bioNow?: string }} */
+  let { kind, name, sub = '', folder = '', mbid = '', files = 0, now = null, pick, pickNote = '', heading = '', close, done, bios = null, bioNow = '' } = $props();
+  // The artist's Change: its biographies too, saved with the picture (decision 0080).
+  const choosing = $derived(kind === 'artist' && bios !== null);
+  let bio = $state('');
+  $effect.pre(() => {
+    if (!bio) bio = bioNow;
+  });
 
   const library = current()?.id;
   let topic = $state(/** @type {'picture' | 'background'} */ ('picture'));
@@ -102,13 +112,13 @@
   const selected = $derived(found.find((c) => c.id === chosen) ?? null);
   const title = $derived(heading ? heading : cover ? `Find a cover for ${name}` : topic === 'picture' ? `Find a picture of ${name}` : `Find a background for ${name}`);
   // From Edit the cover goes back to Edit; elsewhere what is chosen is written at once (0064).
-  const useLabel = $derived(cover ? (pick ? 'Use this cover' : 'Write this cover') : topic === 'picture' ? 'Write this picture' : 'Write this background');
+  const useLabel = $derived(choosing ? 'Save' : cover ? (pick ? 'Use this cover' : 'Write this cover') : topic === 'picture' ? 'Write this picture' : 'Write this background');
   const footNote = $derived(
     cover
       ? pick
         ? pickNote || 'It goes into Edit with your other changes; nothing is written until you save.'
         : `Written now into the album’s ${files ? `${files} ${files === 1 ? 'file' : 'files'}` : 'files'} and its cover file. The album’s Changes can undo it.`
-      : `Written now into ${name}’s folder as ${topic === 'picture' ? 'folder.jpg and artist.jpg' : 'fanart.jpg'}. Put back, on the artist’s page, removes it.`,
+      : pickNote || `Written now into ${name}’s folder as ${topic === 'picture' ? 'folder.jpg and artist.jpg' : 'fanart.jpg'}. Put back, on the artist’s page, removes it.`,
   );
 
   /** A job started to write what was chosen: said, and Jobs shows it at once. */
@@ -120,6 +130,7 @@
   }
 
   async function use() {
+    if (choosing) return save();
     if (!selected || busy) return;
     busy = true;
     if (cover && pick) {
@@ -142,6 +153,33 @@
       return;
     }
     await writing();
+  }
+
+  /** The artist's Change: the picture ticked, and the biography, each only when changed. */
+  async function save() {
+    if (busy) return;
+    busy = true;
+    if (bio && bio !== bioNow) {
+      const result = await pickBio(mbid, bio);
+      if (!isOk(result.status)) {
+        busy = false;
+        failed(result, 'The biography wasn’t changed');
+        return;
+      }
+    }
+    if (selected) {
+      const result = await api(`${base}/choose`, { mbid, topic: 'picture', id: selected.id });
+      if (!isOk(result.status)) {
+        busy = false;
+        failed(result, 'The picture wasn’t changed');
+        return;
+      }
+    }
+    busy = false;
+    say(`${name}: ${[selected ? 'picture' : '', bio !== bioNow ? 'biography' : ''].filter(Boolean).join(' and ') || 'nothing'} changed`);
+    await pokeJobs();
+    done?.();
+    close();
   }
 
   async function upload() {
@@ -197,7 +235,9 @@
     <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
   </div>
 
-  {#if !cover}
+  {#if choosing}
+    <div class="ta-sechead"><h3>Picture</h3><span>{found.length ? `${found.length} found, largest first` : asking.length ? 'asking…' : 'none found'}</span></div>
+  {:else if !cover}
     <div class="cq-seg" role="tablist" aria-label="Kind" style="align-self: flex-start;">
       {#each [['picture', 'Picture'], ['background', 'Background']] as [id, text] (id)}
         <button
@@ -247,12 +287,31 @@
     <p class="cq-hint" style="margin: 0;">No service has {cover ? 'a cover for this album' : topic === 'picture' ? 'a picture of this artist' : 'a background for this artist'}. Upload one instead.</p>
   {/if}
 
+  {#if choosing && bios}
+    <section class="ta-sec" aria-label="Biographies found">
+      <div class="ta-sechead"><h3>Biography</h3><span>{bios.length} found</span></div>
+      {#if bios.length}
+        <div class="cq-stack" role="radiogroup" aria-label="Biographies" style="gap: 8px;">
+          {#each bios as b (b.source)}
+            <button type="button" role="radio" aria-checked={bio === b.source ? 'true' : 'false'} class="cq-choice ta-bio {bio === b.source ? 'is-on' : ''}" onclick={() => (bio = b.source)}>
+              <span class="cq-radio"></span>
+              <span class="ta-text"><strong>{b.source} <small>{b.licence}</small></strong><span class="ta-lines">{b.text}</span></span>
+              {#if b.source === bioNow}<span class="ta-badge">Now</span>{/if}
+            </button>
+          {/each}
+        </div>
+      {:else}
+        <p class="cq-hint" style="margin: 0;">No biography was found yet: Find them, on Home, looks for one.</p>
+      {/if}
+    </section>
+  {/if}
+
   <div class="fa-foot">
     <p class="cq-hint">{footNote}</p>
     <div class="cq-row" style="gap: 8px;">
       <input bind:this={picker} type="file" accept={cover ? 'image/jpeg,image/png' : 'image/jpeg'} hidden onchange={upload} />
       <button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={() => picker?.click()}>Upload one</button>
-      <button type="button" class="cq-btn cq-btn--primary" disabled={!selected || busy} onclick={use}>{useLabel}</button>
+      <button type="button" class="cq-btn cq-btn--primary" disabled={(choosing ? !selected && bio === bioNow : !selected) || busy} onclick={use}>{useLabel}</button>
     </div>
   </div>
 </div>
