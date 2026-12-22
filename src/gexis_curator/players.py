@@ -257,7 +257,7 @@ SHARED = (
     "Change it in Settings → Profiles."
 )
 BUSY = (
-    "a match, look-up, apply or undo of this library is under way, and it reads these settings "
+    "identifying, a look-up, writing or an undo of this library is under way, and it reads these settings "
     "as it runs. Change them once it has finished: see Jobs."
 )
 NAMES_SAID = {

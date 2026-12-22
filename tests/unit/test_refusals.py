@@ -114,7 +114,7 @@ def test_why_no_artist_can_be_looked_up_each_condition() -> None:
     # An artist whose folder holds another's albums, or albums not matched yet.
     shared = [_artist("a", ["Mixed/One"], None)]
     assert why_none(shared, ["Mixed/One"]) == (
-        "1 artist shares its folder with other artists’ albums or albums not matched yet, and "
+        "1 artist shares its folder with other artists’ albums or albums not identified yet, and "
         "pictures are written into a folder of the artist’s own."
     )
     # An artist whose albums are in two folders.

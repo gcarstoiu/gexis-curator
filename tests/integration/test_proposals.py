@@ -145,8 +145,8 @@ async def test_a_second_match_while_one_runs_says_why(client: Client) -> None:
     assert (again.status, data["error"], data["message"]) == (
         409,
         "running",
-        "a match of this library is already under way. It carries on in Jobs; start again "
-        "once it ends.",
+        "this library's folders are being identified already. It carries on in Jobs; start "
+        "again once it ends.",
     )
     await idle(client)
 

@@ -86,7 +86,7 @@
     </div>
     <p class="cq-hint" style="margin: 0;">A field marked Mixed differs between the albums; left empty, each keeps its own. A new album artist or year also renames their folders, by the library’s names.</p>
     {#if matched}
-      <p class="cq-hint" style="margin: 0;">Some of them were matched to MusicBrainz releases. What you change here stays changed: matching them again later doesn’t put the releases’ values back.</p>
+      <p class="cq-hint" style="margin: 0;">Some of them are identified as MusicBrainz releases. What you change here stays changed: identifying them again later doesn’t put the releases’ values back.</p>
     {/if}
     {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
     <div class="ed-foot">

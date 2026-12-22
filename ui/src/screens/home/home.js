@@ -46,12 +46,12 @@ export function change(j) {
   if (j.kind === 'scan') return { title: `Checked ${albums(j.units.done)}`, meta: 'Read every file · nothing written', write: false };
   if (j.kind === 'match') {
     const parts = [
-      o.sure ? `${o.sure} sure, ${j.params?.apply ? 'applied when it ended' : 'waiting in the preview'}` : '',
-      o.review ? `${o.review} for review` : '',
+      o.sure ? `${o.sure} sure, ${j.params?.apply ? 'written when it ended' : 'waiting for Use'}` : '',
+      o.review ? `${o.review} to pick a release for` : '',
       o['up to date'] ? `${o['up to date']} up to date` : '',
       j.units.failed ? `${j.units.failed} to try again` : '',
     ].filter(Boolean);
-    return { title: `Matched ${albums(j.units.total)}`, meta: parts.join(' · ') || 'Nothing found', write: false };
+    return { title: `Identified ${albums(j.units.total)}`, meta: parts.join(' · ') || 'Nothing found', write: false };
   }
   if (j.kind === 'apply') {
     const done = o.applied ?? 0;
@@ -61,14 +61,14 @@ export function change(j) {
       return { title: done ? 'Wrote a cover chosen by hand' : 'A cover chosen by hand wasn’t written', meta: done ? 'It can be put back from Jobs' : 'See Jobs for why', write: true };
     }
     return {
-      title: j.params?.after ? `Applied ${albums(done)} matched without asking` : `Applied ${albums(done)}`,
-      meta: `Each can be put back from Jobs${left ? ` · ${left} not applied` : ''}`,
+      title: j.params?.after ? `Wrote ${albums(done)} sure when identifying ended` : `Wrote ${albums(done)}`,
+      meta: `Each can be put back from Jobs${left ? ` · ${left} not written` : ''}`,
       write: true,
     };
   }
   if (j.kind === 'undo') {
     const back = (o.undone ?? 0) + (o['partly undone'] ?? 0);
-    return { title: `Put back ${albums(back)}`, meta: 'As they were before they were applied', write: true };
+    return { title: `Put back ${albums(back)}`, meta: 'As they were before they were written', write: true };
   }
   if (j.kind === 'artists') {
     const found = o.found ?? 0;
