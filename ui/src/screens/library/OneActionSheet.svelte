@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- One of an opened album's actions (decision 0079; design/screens/IdentLibAC.dc.html, canvas
      version 212): it works out what it would change for this album, shows it, and writes it
-     when the user says; Jobs can undo it. Clean up lists the old tags
+     when the user says; the album's Changes can undo it. Clean up lists the old tags
      first and removes those ticked. -->
 <script>
   import { onMount, onDestroy } from 'svelte';
@@ -222,7 +222,7 @@
     proposal = null;
     await pokeJobs();
     close();
-    say(`${what} · Jobs can undo it`);
+    say(`${what} · its Changes can undo it`);
   }
 
   // Closed before writing: what it found is put back, and a job still working is stopped.
@@ -278,7 +278,7 @@
     {/if}
 
     {#if phase === 'asking' || phase === 'shown'}
-      <p class="cq-hint" style="margin: 0;">Written now. Jobs can undo it.</p>
+      <p class="cq-hint" style="margin: 0;">Written now. The album’s Changes can undo it.</p>
     {/if}
     <div class="cq-actions" style="justify-content: flex-end;">
       {#if phase === 'asking'}

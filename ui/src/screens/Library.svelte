@@ -25,9 +25,8 @@
   import FilterBar from './library/FilterBar.svelte';
   import ActionPanel from './library/ActionPanel.svelte';
   import RunSheet from './library/RunSheet.svelte';
-  import ConfirmSheet from './shared/ConfirmSheet.svelte';
+  import AlbumChanges from './shared/AlbumChanges.svelte';
   import { runs, runOf } from '../lib/runs.svelte.js';
-  import { undoJob } from '../lib/applying.svelte.js';
   import OneActionSheet from './library/OneActionSheet.svelte';
   import { COLOR, ACTIONS, icon, couldUse } from '../lib/actions.js';
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
@@ -411,55 +410,6 @@
   const ownWaits = $derived(album?.state === 'edited' ? (runOf(album.folder)?.action ?? 'edit') : '');
   const NAMES = /** @type {Record<string, string>} */ ({ ...Object.fromEntries(ACTIONS.map(([id, label]) => [id, label])), edit: 'Edit together' });
 
-  // The album's Changes (decision 0081): what was written to it, newest first, while undo
-  // records are kept; each with Undo, which asks first.
-  const WHAT = /** @type {Record<string, [string, string]>} */ ({
-    identify: ['identify', 'Identify · tags from MusicBrainz'],
-    rename: ['rename', 'Rename · folder and file names'],
-    covers: ['covers', 'Covers · front cover'],
-    clean: ['clean', 'Clean up · old tags removed'],
-    sound: ['sound', 'Sound · tempo, key and moods'],
-    lyrics: ['lyrics', 'Lyrics'],
-    edit: ['apply', 'Edit · tags by hand'],
-    together: ['rename', 'Put together · files moved in'],
-    aside: ['clean', 'Set aside · a file moved out'],
-    changes: ['apply', 'Changes written'],
-  });
-  let changes = $state(/** @type {{ job: number, folder: string, what: string, when: string }[]} */ ([]));
-  let undoing = $state(/** @type {{ job: number, folder: string, what: string, when: string } | null} */ (null));
-  async function loadChanges() {
-    const a = album;
-    const library = current();
-    if (!a || !library) return;
-    const { status, data } = await api(`/api/libraries/${library.id}/album/changes?${new URLSearchParams({ folder: a.folder })}`);
-    if (a === album) changes = isOk(status) ? data.changes : [];
-  }
-  $effect(() => {
-    const a = album;
-    changes = [];
-    if (a) untrack(() => loadChanges());
-  });
-  /** @param {string} iso */
-  const whenOf = (iso) => {
-    const d = new Date(iso);
-    const today = new Date();
-    const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    if (d.toDateString() === today.toDateString()) return `Today ${time}`;
-    const y = new Date(today);
-    y.setDate(today.getDate() - 1);
-    if (d.toDateString() === y.toDateString()) return `Yesterday ${time}`;
-    return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
-  };
-  async function undoChange() {
-    const c = undoing;
-    undoing = null;
-    if (!c || !album) return;
-    const title = album.title;
-    const result = await undoJob(c.job, c.folder);
-    if (isOk(result.status)) say(`Undoing ${(WHAT[c.what] ?? WHAT.changes)[1].split(' · ')[0].toLowerCase()} for ${title} · Jobs shows it`);
-    else failed(result, `${title} wasn’t put back`);
-    loadChanges();
-  }
   function byArtist() {
     if (!album) return;
     view = 'artists';
@@ -730,26 +680,9 @@
                 </div>
               {/each}
             </div>
-            <p class="cq-hint" style="margin: 0;">{ownWaits ? `What ${NAMES[ownWaits] ?? 'an action'} found for this album waits to be written: write or discard it first. Covers and pictures are written at once.` : 'Each shows what it finds for this album, and writes it when you say so. Jobs can undo it.'}</p>
+            <p class="cq-hint" style="margin: 0;">{ownWaits ? `What ${NAMES[ownWaits] ?? 'an action'} found for this album waits to be written: write or discard it first. Covers and pictures are written at once.` : 'Each shows what it finds for this album, and writes it when you say so. Changes, below, can undo it.'}</p>
           </div>
-          <div class="cq-stack" style="gap: 8px;">
-            <span class="gx-label">Changes</span>
-            {#if changes.length}
-              <div class="lb-acts">
-                {#each changes as c (`${c.job}:${c.folder}`)}
-                  {@const w = WHAT[c.what] ?? WHAT.changes}
-                  <div class="lb-act is-done">
-                    <span class="lb-actico" style="background: {COLOR[w[0]]}26;">{@html icon(w[0])}</span>
-                    <div><strong>{w[1]}</strong><span>{whenOf(c.when)}</span></div>
-                    <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (undoing = c)}>Undo</button>
-                  </div>
-                {/each}
-              </div>
-              <p class="cq-hint" style="margin: 0;">What was written to this album, newest first, while it can still be undone. Undo asks first.</p>
-            {:else}
-              <p class="cq-hint" style="margin: 0;">Nothing written to this album can be undone.</p>
-            {/if}
-          </div>
+          <AlbumChanges folder={album.folder} title={album.title} />
           {#if release && release.folder === album.folder && (release.facts.length || release.release)}
             <div class="lb-release">
               <span class="gx-label">Release</span>
@@ -849,16 +782,6 @@
 {/if}
 {#if matchingNew && library}
   <MatchSheet library={library.id} close={() => (matchingNew = false)} />
-{/if}
-{#if undoing}
-  {@const w = WHAT[undoing.what] ?? WHAT.changes}
-  <ConfirmSheet
-    title="Undo {w[1].split(' · ')[0]} for {album?.title ?? 'this album'}?"
-    lines={[`Its files get back what they had before ${whenOf(undoing.when).replace(/^Today /, 'today at ').replace(/^Yesterday /, 'yesterday at ')}.`, 'A file changed since then is left as it is, and Jobs says which.']}
-    confirm="Undo"
-    go={undoChange}
-    close={() => (undoing = null)}
-  />
 {/if}
 {#if acting}
   <RunSheet action={acting.id} albums={acting.albums} run={acting.run} close={() => ((acting = null), (picking = false), (picked = []))} />

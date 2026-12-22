@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- A file that can't be read (design/screens/K-ByHand.dc.html, canvas version 77; decision
-     0040): moved aside at once, as this sheet says (decision 0081), which Jobs can undo; or
+     0040): moved aside at once, as this sheet says (decision 0081), which the album's Changes can undo; or
      left as it is and no longer flagged, which identifying and editing then skip. -->
 <script>
   import { onMount } from 'svelte';
@@ -67,7 +67,7 @@
           ><strong>Move it aside</strong><span class="cq-hint"
             >{copy
               ? 'Not in a library that builds a clean copy: its originals are never moved.'
-              : `Into .set-aside, a hidden folder in ${library?.folder ?? 'the library'}, now. The curator no longer sees it, and Jobs can undo it.`}</span
+              : `Into .set-aside, a hidden folder in ${library?.folder ?? 'the library'}, now. The curator no longer sees it, and the album’s Changes can undo it.`}</span
           ></span
         ></button
       >

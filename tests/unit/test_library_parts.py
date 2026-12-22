@@ -181,3 +181,16 @@ def test_disc_folders_inside_an_album_folder_make_one_album() -> None:
     assert "Band/Box" not in disc_groups(folders, apart=["Band/Box"])
     # Disc folders in the library's own folder stay albums of their own.
     assert disc_groups(["CD1", "CD2"]) == {}
+
+
+def test_a_runs_action_comes_from_its_job_else_from_what_waits() -> None:
+    """Decision 0081: a run is named after the action that found it; one found by a job
+    that isn't an action, as before decision 0079, is a rename when its files move."""
+    from gexis_curator.proposals import run_action
+
+    rename = {"kind": "edit", "params": {"rename": True}}
+    assert run_action(rename, {}) == ("rename", False)
+    assert run_action({"kind": "sound", "params": {"now": True}}, {}) == ("sound", True)
+    assert run_action({"kind": "report", "params": {}}, {"to": [["A/B", 3]]}) == ("rename", False)
+    assert run_action({"kind": "report", "params": {}}, {"to": None}) == ("edit", False)
+    assert run_action(None, {"lyrics": True}) == ("lyrics", False)

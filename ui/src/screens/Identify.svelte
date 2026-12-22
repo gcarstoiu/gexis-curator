@@ -21,6 +21,7 @@
   import MatchSheet from './shared/MatchSheet.svelte';
   import EditSheet from './shared/EditSheet.svelte';
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
+  import AlbumChanges from './shared/AlbumChanges.svelte';
   import { checkLibrary } from '../lib/library.svelte.js';
 
   /** @typedef {import('../lib/folders.svelte.js').FolderRow} FolderRow */
@@ -413,7 +414,7 @@
     const first = o.blocks[0];
     const c = first?.chosen;
     if (['sure', 'picked', 'pick'].includes(x.st) && c) {
-      note = `Use writes ${c.title}’s tags to the folder’s ${count(r.files, 'file')} now, and the album moves to Library. Names, cover and the rest are done there. Jobs can undo it.`;
+      note = `Use writes ${c.title}’s tags to the folder’s ${count(r.files, 'file')} now, and the album moves to Library. Names, cover and the rest are done there, and its Changes can undo it.`;
       for (const bl of o.blocks) {
         if (!bl.canUse || !bl.chosen) continue;
         acts.push({ label: `Use ${bl.chosen.title}`, cls: 'cq-btn--primary', go: () => use(r, bl.other || x.st === 'pick' ? bl.chosen.release : null, bl.part) });
@@ -578,6 +579,7 @@
                   {/if}
                   {#each x.notes as n, ni (ni)}<p class="cq-hint">{n}</p>{/each}
                   {#if bd.note}<p class="cq-hint">{bd.note}</p>{/if}
+                  <AlbumChanges folder={x.r.folder} title={x.name} quiet={true} />
                   {#if bd.acts.length}
                     <div class="id-bodyacts">
                       {#each bd.acts as a, ai (ai)}<button type="button" class="cq-btn {a.cls}" onclick={a.go}>{a.label}</button>{/each}
@@ -617,7 +619,7 @@
     title="Use {count(bulk.sure.length, 'sure release')}?"
     lines={[
       `Their tags are written into their files now: ${listed(bulk.sure.slice(0, 3).map((x) => x.r.release?.title ?? leaf(x.r.folder)))}${bulk.sure.length > 3 ? ` and ${bulk.sure.length - 3} more` : ''}.`,
-      'Names, covers and the rest are done in Library. Jobs can undo it.',
+      'Names, covers and the rest are done in Library, where each album’s Changes can undo it.',
     ]}
     note=""
     confirm="Use them"

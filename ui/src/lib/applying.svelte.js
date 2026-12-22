@@ -3,6 +3,7 @@
 import { api, isOk } from './api.js';
 import { lib, current } from './library.svelte.js';
 import { loadProposals } from './matching.svelte.js';
+import { fail } from './toast.svelte.js';
 
 /** @typedef {{ seq: number, subject: string, state: string, result: Record<string, any> | null, error: string | null }} Unit */
 
@@ -44,7 +45,31 @@ export async function applyAlbum(id) {
 export async function undoJob(job, folder) {
   const result = await api(`/api/jobs/${job}/undo`, folder === undefined ? {} : { folder });
   await Promise.all([loadUndo(), polled()]);
+  const started = result.data?.job?.id;
+  if (isOk(result.status) && typeof started === 'number') void whatWasLeft(started);
   return result;
+}
+
+/**
+ * Once an undo ends, the files it left as they are, changed since they were written, are
+ * named in a message that stays: Jobs no longer lists what finished (decision 0081).
+ * @param {number} job
+ */
+async function whatWasLeft(job) {
+  for (let i = 0; i < 400; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const units = await jobUnits(job);
+    const open = units.some((u) => ['pending', 'running'].includes(u.state));
+    if (open && lib.jobs.some((j) => j.id === job && ['queued', 'running', 'paused'].includes(j.state))) continue;
+    if (open && i < 3) continue;
+    const lines = units.flatMap((u) => {
+      const notes = u.state === 'failed' ? [u.error] : /** @type {string[]} */ (u.result?.left ?? []);
+      const text = notes.filter(Boolean).join(' ');
+      return text ? [{ head: `${albumName(u.subject)}, put back in part:`, text }] : [];
+    });
+    if (lines.length) fail(lines);
+    return;
+  }
 }
 
 export async function clearUndo() {

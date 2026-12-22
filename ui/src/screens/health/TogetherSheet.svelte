@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Put an album split across folders together (design/screens/K-ByHand.dc.html, canvas
      version 77; decision 0040): the other folders' files move into the one chosen, written
-     at once as the sheet says (decision 0081), and Jobs can undo it. -->
+     at once as the sheet says (decision 0081), and the album's Changes can undo it. -->
 <script>
   import { onMount } from 'svelte';
   import { writeWaiting } from './write.js';
@@ -55,7 +55,7 @@
 <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="tg-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 14px;">
     <h2 id="tg-title" class="cq-h2">Put {title} together?</h2>
-    <p class="cq-sub" style="margin: 0;">It is in {folders.length} folders. Put together moves its files into the one chosen, now; Jobs can undo it.</p>
+    <p class="cq-sub" style="margin: 0;">It is in {folders.length} folders. Put together moves its files into the one chosen, now; the album’s Changes can undo it.</p>
     <span class="cq-label">Into</span>
     <div class="cq-stack" role="radiogroup" aria-label="Into" style="gap: 10px;">
       {#each parts as p (p.folder)}

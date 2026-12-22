@@ -282,8 +282,8 @@
         <h2 id="ed-title" class="cq-h2" style="margin: 0; overflow-wrap: anywhere;">Edit {detail?.title ?? ''}</h2>
         <p class="cq-sub" style="margin: 0;">
           {identify
-            ? 'Every tag, by hand. Save writes them into its files now; the folder stays in Identify, marked Edited, until you add it to Library. Jobs can undo it.'
-            : 'Save writes the changes into its files now. Jobs can undo it.'}
+            ? 'Every tag, by hand. Save writes them into its files now; the folder stays in Identify, marked Edited, until you add it to Library. Its Changes, on its row, can undo it.'
+            : 'Save writes the changes into its files now. The album’s Changes can undo it.'}
         </p>
       </div>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>

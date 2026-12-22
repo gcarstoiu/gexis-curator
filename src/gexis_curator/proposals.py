@@ -1245,6 +1245,10 @@ def run_action(job: Mapping[str, Any] | None, brief: Mapping[str, Any]) -> tuple
         return "sound", alone
     if brief.get("lyrics"):
         return "lyrics", alone
+    # Found by a job that isn't one of the actions, as before decision 0079: files moving
+    # make it a rename.
+    if brief.get("to"):
+        return "rename", alone
     return "edit", alone
 
 

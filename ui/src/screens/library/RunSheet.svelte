@@ -55,6 +55,12 @@
         reread = true;
       });
   });
+  // A sound analysis held by its hours, set in Settings → Sound (decision 0047), says so.
+  const held = $derived.by(() => {
+    const j = jobId === null ? null : lib.jobs.find((x) => x.id === jobId);
+    if (!j || j.waiting === undefined) return '';
+    return j.waiting ? `Waits until ${j.waiting}, as set in Settings → Sound` : 'Paused in Settings → Sound';
+  });
   const phase = $derived(!key ? 'ask' : live ? live.state : starting || (ended && !reread) ? 'finding' : ended ? 'empty' : 'gone');
   $effect(() => {
     if (live && starting) starting = false;
@@ -346,6 +352,7 @@
       <div class="rs-busy" role="status">
         <strong>{live?.paused ? 'Paused · ' : ''}{live && live.total ? `Finding · ${live.done} of ${count(live.total, unit)}` : 'Starting…'}</strong>
         <div class="rs-bar"><i style="width: {pct}%;"></i></div>
+        {#if held}<span class="cq-hint">{held}.</span>{/if}
         <span class="cq-hint">You can close this: it carries on, and waits on Library until you write it. Nothing is written yet.</span>
       </div>
       <div class="cq-actions" style="justify-content: flex-end;">
