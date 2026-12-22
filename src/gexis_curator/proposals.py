@@ -1255,7 +1255,7 @@ async def start_match(request: web.Request) -> web.Response:
     if not any(p.id == "musicbrainz" and service.plugins.on(p) for p in service.plugins.scan()[0]):
         return refuse(
             "no source",
-            "the MusicBrainz plugin is switched off, so nothing can be matched. Switch it on "
+            "the MusicBrainz plugin is switched off, so nothing can be identified. Switch it on "
             "in Plugins.",
             409,
         )
@@ -1267,7 +1267,7 @@ async def start_match(request: web.Request) -> web.Response:
     if busy:
         return refuse(
             "running",
-            "a match of this library is already under way. It carries on in Jobs; start "
+            "this library's folders are being identified already. It carries on in Jobs; start "
             "again once it ends.",
             409,
             job=busy[0]["id"],
@@ -1347,7 +1347,7 @@ async def change_matching(request: web.Request) -> web.Response:
     )
     if service.settings is None:
         return refuse(
-            "not found", "the matching settings can’t be changed just now. Try again.", 404
+            "not found", "the Identify settings can’t be changed just now. Try again.", 404
         )
     if "threshold" in body:
         value = body["threshold"]

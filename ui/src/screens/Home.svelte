@@ -356,7 +356,7 @@
     const fresh = (plan?.reasons?.new ?? 0) + (plan?.reasons?.changed ?? 0);
     if (plan?.checked && fresh) {
       const changed = plan.reasons.changed ?? 0;
-      const why = [plan.reasons.new ? `${plan.reasons.new} new` : '', changed ? `${changed} changed since ${changed === 1 ? 'it was' : 'they were'} matched` : ''].filter(Boolean).join(', ');
+      const why = [plan.reasons.new ? `${plan.reasons.new} new` : '', changed ? `${changed} changed since ${changed === 1 ? 'it was' : 'they were'} identified` : ''].filter(Boolean).join(', ');
       items.push({ n: fresh, title: fresh === 1 ? 'album not identified yet' : 'albums not identified yet', meta: `${why[0].toUpperCase()}${why.slice(1)}.`, action: 'Identify', primary: false, go: () => (sheet = 'match') });
     }
     const untagged = sections.untagged?.findings.length ?? 0;

@@ -292,7 +292,7 @@
   async function undo(pid) {
     const result = await undoPick(pid);
     if (!isOk(result.status)) failed(result, 'The pick wasn’t undone');
-    else say('Undone · the album uses the release it was matched to');
+    else say('Undone · the album uses the release it was identified as');
   }
   /** @param {number} pid @param {string} how */
   async function pairChoice(pid, how) {

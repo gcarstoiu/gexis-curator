@@ -148,7 +148,7 @@ def why_none(every: list[dict[str, Any]], chosen: list[str]) -> str:
     if shared:
         parts.append(
             f"{_count(shared, 'artist shares its folder', 'artists share their folders')} with "
-            "other artists’ albums or albums not matched yet, and pictures are written into a "
+            "other artists’ albums or albums not identified yet, and pictures are written into a "
             "folder of the artist’s own"
         )
     if spread:

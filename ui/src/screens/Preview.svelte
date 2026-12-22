@@ -218,7 +218,7 @@
       ? a.release
         ? `Edited by you, on a match · ${pct(a.dist)} · fingerprints ${prints(a)}`
         : 'Edited by you · no release'
-      : `${a.picked ? 'Chosen by you' : 'Matched with confidence'} · ${pct(a.dist)} · fingerprints ${prints(a)}`;
+      : `${a.picked ? 'Chosen by you' : 'Sure of its release'} · ${pct(a.dist)} · fingerprints ${prints(a)}`;
 
   // The open album's changes, as the preview shows them.
   const dr = $derived.by(() => {
