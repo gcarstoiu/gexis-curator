@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import sqlite3
 import stat
+import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -94,3 +96,40 @@ def test_database_from_a_newer_curator_is_refused(tmp_path: Path) -> None:
     conn.close()
     with pytest.raises(RuntimeError, match="newer version"):
         open_database(tmp_path / "curator.db")
+
+
+def test_reads_in_another_thread_get_every_row(tmp_path: Path) -> None:
+    # The Library page reads its albums in a worker thread while Folders reads on the
+    # service's thread: over one connection, each got part of the other's rows.
+    conn = open_database(tmp_path / "curator.db")
+    tables = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+    short: list[int] = []
+
+    def reads() -> None:
+        for _ in range(3000):
+            rows = conn.execute("SELECT name FROM sqlite_master WHERE type = ?", ("table",))
+            got = rows.fetchall()
+            if got != tables:
+                short.append(len(got))
+
+    other = threading.Thread(target=reads)
+    other.start()
+    reads()
+    other.join()
+    assert not short
+    # The other thread's connection is set up alike, sees what this one wrote, and closes
+    # with it.
+    seen: list[Any] = []
+    conn.execute("INSERT INTO settings (key, value) VALUES ('probe', '1')")
+    worker = threading.Thread(
+        target=lambda: seen.extend(
+            [
+                conn.execute("PRAGMA foreign_keys").fetchone()[0],
+                conn.execute("SELECT value FROM settings WHERE key = 'probe'").fetchone()[0],
+            ]
+        )
+    )
+    worker.start()
+    worker.join()
+    assert seen == [1, "1"]
+    conn.close()
