@@ -150,6 +150,15 @@ class UndoStore:
         ).fetchall()
         return {job: {"albums": albums} for job, albums in rows}
 
+    def albums(self, library: int) -> dict[tuple[int, str], str]:
+        """Each job and album folder that can still be put back, with when it was written."""
+        rows = self.conn.execute(
+            "SELECT job_id, folder, MIN(created) FROM undo WHERE library_id = ?"
+            " AND state IN ('kept', 'written') GROUP BY job_id, folder",
+            (library,),
+        ).fetchall()
+        return {(int(job), str(folder)): str(created) for job, folder, created in rows}
+
     def space(self) -> dict[str, int]:
         """What undo holds on disk: the records' bytes and the images', and how many
         albums can still be put back."""

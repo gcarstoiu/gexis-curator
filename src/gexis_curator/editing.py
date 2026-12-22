@@ -568,8 +568,9 @@ async def edit_albums(request: web.Request) -> web.Response:
             "keep": list,
             "write": bool,
             "find_cover": bool,
+            "now": bool,
         },
-        optional=("tracks", "cover", "rename", "clean", "keep", "write", "find_cover"),
+        optional=("tracks", "cover", "rename", "clean", "keep", "write", "find_cover", "now"),
     )
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
@@ -675,6 +676,9 @@ async def edit_albums(request: web.Request) -> web.Response:
         params.update(write=True, keep_names=True)
     if find_cover:
         params["find_cover"] = True
+    if body.get("now") and len(folders) == 1:
+        # One album, from its panel: shown in its own sheet, not as a run on Library (0081).
+        params["now"] = True
     if clean:
         params["clean"] = sorted(set(clean))
     if keep is not None and service.settings is not None:
@@ -863,6 +867,26 @@ async def take_back(request: web.Request) -> web.Response:
     return web.json_response({"proposal": service.proposals.get(found["id"])})
 
 
+async def take_back_many(request: web.Request) -> web.Response:
+    """Discard what a run found (decision 0081): each album as it was before it. Albums
+    whose changes no longer wait are left as they are."""
+    service = request.app[MATCH_KEY]
+    body = await read_json(request, {"proposals": list})
+    library = service.libraries.get(int(request.match_info["id"]))
+    if library is None:
+        return refuse("not found", NO_LIBRARY, 404)
+    ids = body["proposals"]
+    if not ids or len(ids) > 5000 or not all(isinstance(i, int) for i in ids):
+        return refuse("proposals", UNEXPECTED, 422)
+    done = 0
+    for pid in dict.fromkeys(ids):
+        found = service.proposals.get(pid)
+        if found and found["library"] == library["id"] and found["state"] == "edited":
+            _restore(service, found, None)
+            done += 1
+    return web.json_response({"discarded": done})
+
+
 async def upload_cover(request: web.Request) -> web.Response:
     """A cover from this device: a JPEG or PNG, kept in /config until the undo records go."""
     if request.content_type not in ("image/jpeg", "image/png"):
@@ -923,6 +947,7 @@ UPLOADS_KEY = web.AppKey("uploads", Path)
 def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/libraries/{id:\d+}/edit", edit_albums)
     app.router.add_post(r"/api/proposals/{pid:\d+}/unedit", take_back)
+    app.router.add_post(r"/api/libraries/{id:\d+}/unedit", take_back_many)
     app.router.add_post(r"/api/libraries/{id:\d+}/leave", leave_file)
     app.router.add_post(r"/api/libraries/{id:\d+}/aside", set_aside)
     app.router.add_post(r"/api/libraries/{id:\d+}/together", put_together)
