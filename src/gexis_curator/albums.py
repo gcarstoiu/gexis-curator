@@ -67,6 +67,7 @@ def listed(
         first = (discs.get(folder) or [folder])[0]
         cover, added = covers.get(first, (None, None))
         brief = briefs.get(folder)
+        used = bool(brief and brief["state"] == "applied" and brief["detail"].get("tags_only"))
         look = lyrics.get(first)
         said = look.get("tracks") if look else None
         # Its tracks without lyrics, by where they stand (rc.10 findings); kept apart from
@@ -88,8 +89,13 @@ def listed(
                 "state": brief["state"] if brief else None,
                 "proposal": brief["id"] if brief else None,
                 "place": place(brief, releases.get(folder, False)),
-                # Disc folders it is in, which Rename puts in one (decision 0079).
+                # Disc folders it is in, which Rename puts in one (decision 0079); and, Use
+                # having written its tags only, its tracks in other albums' folders, which
+                # Rename brings to it, and the other albums its folder holds, which Rename
+                # puts in their own (0077, 0078).
                 "discs": len(discs.get(folder) or []),
+                "strays": len((brief or {}).get("brief", {}).get("pulls") or []) if used else 0,
+                "split": len((brief or {}).get("brief", {}).get("parts") or []) if used else 0,
                 # Whether matching found any release for it: "No release found" if not.
                 "found": bool(brief and brief["brief"].get("top")),
                 "looked": (

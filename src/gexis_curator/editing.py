@@ -115,6 +115,7 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     album: dict[str, Any] = dict(params.get("album") or {})
     tracks: dict[str, dict[str, Any]] = dict(params.get("tracks") or {})
     base = {c["file"]: c for c in params.get("base") or []}
+    root = Path(params["root"])
     names = _audio(here, params.get("skip", ()))
     # An album of disc folders (decision 0076): each disc's files, named from the album's
     # folder (CD1/01 Star.flac), as matching and applying name them.
@@ -124,6 +125,23 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     gone = sorted(set(tracks) - set(names))
     if gone:
         return {"state": "refused", "reason": f"{gone[0]} is gone since the album was opened."}
+    # Rename does what Use left (decision 0079): files that fit no track stay where they are
+    # (0072), and with a folder holding two albums, those that fit neither (0077); the
+    # album's tracks in other albums' folders come to it (0078), unless named like its own.
+    where: dict[str, str] = {}
+    left: set[str] = set()
+    if params.get("rename"):
+        left = set(params.get("left") or [])
+        parts = params.get("parts") or []
+        if parts:
+            parted = {f for part in parts for f in part}
+            left |= {n for n in names if n not in parted}
+        names = [n for n in names if n not in left]
+        for stray in params.get("strays") or []:
+            folder, name = str(stray["folder"]), str(stray["file"])
+            if name not in names and (root / folder / name).is_file():
+                names.append(name)
+                where[name] = folder
     template = str(params.get("template") or TEMPLATE)
     # Names follow the library's when Rename asks for them, or a rename already waits for
     # the album; an edit alone never renames (decision 0079: Rename is Library's action).
@@ -138,7 +156,7 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     drops: dict[str, list[str]] = {}
     read: list[tuple[str, dict[str, Any], dict[str, Any], dict[str, Any]]] = []
     for name in names:
-        path = here / name
+        path = root / where[name] / name if name in where else here / name
         try:
             media = MediaFile(str(path))
         except (FileTypeError, UnreadableFileError, OSError) as error:
@@ -194,7 +212,7 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
                 "reason": f"{name} has no {_either(lacking)}, which its names are made from. "
                 "Edit the album first, or identify it again.",
             }
-        old = f"{subject}/{name}" if subject else name
+        old = f"{where[name]}/{name}" if name in where else f"{subject}/{name}" if subject else name
         new = path_for(template, made, os.path.splitext(name)[1].lower()) if rename else old
         change: dict[str, Any] = {
             "file": name,
@@ -202,6 +220,9 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             "path": {"from": old, "to": new} if new != old else None,
             "names": made,
         }
+        # A track in another album's folder comes from there (decision 0078).
+        if name in where:
+            change["folder"] = where[name]
         # A date that changes, whole, for the preview (decision 0067).
         dates = dates_of(now, {f: _none(after[f]) for f in now}, {t["field"] for t in tags})
         if dates:
@@ -223,14 +244,21 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         if drops.get(name):
             change["drop"] = drops[name]
         changes.append(change)
-    targets = [c["path"]["to"] if c["path"] else f"{subject}/{c['file']}" for c in changes]
+    targets = [
+        c["path"]["to"] if c["path"] else f"{c.get('folder', subject)}/{c['file']}" for c in changes
+    ]
     if len(set(targets)) != len(targets):
         return {
             "state": "refused",
             "reason": "Two tracks would get the same name. Give each a number or a title.",
         }
     if not params.get("find_cover"):
-        return {"state": "edited", "changes": changes}
+        return {
+            "state": "edited",
+            "changes": changes,
+            "left": len(left) if asked else 0,
+            "split": bool(asked and params.get("parts")),
+        }
     # Covers, in Library (decision 0079): the album's front cover from the first of the
     # user's sources that has one, by the release its files name.
     wanted = params.get("cover_for")
@@ -282,6 +310,26 @@ def _fields(params: Mapping[str, Any]) -> list[str]:
     return sorted(edited)
 
 
+def _left_by_use(found: Mapping[str, Any], before: Mapping[str, Any]) -> dict[str, Any]:
+    """What Use left for Rename (decision 0079), from the release it wrote: the album's
+    tracks in other albums' folders (0078), a folder holding two albums' files of each
+    (0077), and the files on no track of its release, which stay (0072)."""
+    used = before.get("chosen") if before.get("state") == "applied" else None
+    if not used or not (found.get("detail") or {}).get("tags_only"):
+        return {}
+    strays = [
+        {"folder": c["folder"], "file": c["file"]}
+        for c in used.get("changes") or []
+        if "folder" in c
+    ]
+    parts = [list(part.get("files") or []) for part in used.get("parts") or []]
+    release: dict[str, Any] = next(
+        (c for c in found.get("candidates") or [] if c.get("release") == used.get("release")), {}
+    )
+    left = [] if parts else list(release.get("extra_files") or [])
+    return {"strays": strays, "parts": parts, "left": left}
+
+
 def _cover_search(service: MatchService, library: dict[str, Any], folder: str) -> dict[str, Any]:
     """What Covers looks a cover up by (decision 0079): the MusicBrainz release and release
     group the album's files name, and the user's sources in order, with their keys."""
@@ -325,6 +373,7 @@ def edit_hooks(service: MatchService) -> Hooks:
             # The edit goes on top of what already waits in the preview for the album.
             "base": waiting["changes"] if waiting else None,
             **(_cover_search(service, library, folder) if job["params"].get("find_cover") else {}),
+            **(_left_by_use(found, before) if job["params"].get("rename") else {}),
         }
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
@@ -379,9 +428,18 @@ def edit_hooks(service: MatchService) -> Hooks:
             )
             _restore(service, found, why)
             return {"state": "not edited", "reason": why}
+        # A folder holding two albums, renamed (decision 0077): each goes to its own folder.
+        used = before.get("chosen") if before.get("state") == "applied" else None
+        parts = [
+            {"release": part["release"], "files": part["files"], "cover": None}
+            for part in ((used or {}).get("parts") or [])
+            if params.get("rename") and outcome == "done" and detail.get("split")
+        ]
         chosen = {
-            "release": (waiting or {}).get("release"),
+            # The release Use wrote stays the album's, which keeps it in Library (0079).
+            "release": (waiting or {}).get("release") or (used or {}).get("release"),
             "changes": changes,
+            **({"parts": parts} if parts else {}),
             # A cover chosen by hand replaces one the Cover Art Archive would give; one found
             # by Covers (decision 0079) replaces what waited.
             "cover": found_cover or (None if cover else (waiting or {}).get("cover")),
@@ -400,6 +458,7 @@ def edit_hooks(service: MatchService) -> Hooks:
             "state": "edited",
             "files": sum(1 for c in changes if c["tags"] or c["path"] or c.get("drop")),
             "cleared": sum(1 for c in changes if c.get("drop")),
+            "left": detail.get("left", 0),
         }
 
     return Hooks(prepare=prepare, record=record)

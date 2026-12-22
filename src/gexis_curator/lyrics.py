@@ -330,9 +330,11 @@ def lyrics_hooks(service: LyricsService) -> Hooks:
             service.lyrics.keep(library, folder, "waiting", tracks)
             return {"state": "waiting"}
         waiting = found["chosen"] if found and found["state"] in IN_PREVIEW else None
+        # The release Use wrote stays the album's, which keeps it in Library (0079).
+        kept = found["chosen"] if found and found["state"] == "applied" else None
         chosen = {
             **(waiting or {}),
-            "release": (waiting or {}).get("release"),
+            "release": (waiting or {}).get("release") or (kept or {}).get("release"),
             "changes": changes,
             "by_hand": (waiting or {}).get("by_hand") or [],
             "lyrics": True,

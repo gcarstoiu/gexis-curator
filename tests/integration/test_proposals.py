@@ -594,3 +594,106 @@ async def test_a_recipe_can_leave_covers_and_names_out_of_a_match(client: Client
     assert "covers" not in params and "names" not in params
     bad = await client.post("/api/libraries/1/match", json={"covers": "no"})
     assert bad.status == 400
+
+
+def tagged(path: Path, album: str, track: int, title: str) -> None:
+    """A file's tags as Use writes them from its release: album, artist, year, track."""
+    media = MediaFile(str(path))
+    media.album, media.albumartist, media.artist = album, "A", "A"
+    media.year, media.track, media.title = 2009, track, title
+    media.save()
+
+
+async def renamed(client: Client, folder: str) -> dict[str, Any]:
+    """Library's Rename for one album, then written at once (decision 0079)."""
+    started = await client.post(
+        "/api/libraries/1/edit", json={"folders": [folder], "album": {}, "rename": True}
+    )
+    job = (await answered(started))["job"]
+    await idle(client)
+    [unit] = client.app[JOBS_KEY].results(job["id"])
+    found = client.app[MATCH_KEY].proposals.find(1, folder)
+    assert found is not None and found["state"] == "edited", unit
+    applying = await client.post(f"/api/proposals/{found['id']}/apply?now=1", json={})
+    assert applying.status == 202
+    await idle(client)
+    return found
+
+
+async def test_rename_brings_an_albums_tracks_from_another_albums_folder(
+    client: Client,
+) -> None:
+    """Decisions 0078 and 0079: Use writes North's tags where its files are, n2.mp3 in
+    Quiet's folder too; Rename then brings n2.mp3 to North's folder, and Quiet's folder,
+    which keeps its own track, is read again."""
+    library = (await (await client.get("/api/libraries")).json())["libraries"][0]
+    music = Path(library["folder"])
+    make(music / "North" / "01.mp3", title="tmp", album="North")
+    make(music / "Quiet" / "01.mp3", title="tmp", album="Quiet")
+    make(music / "Quiet" / "n2.mp3", title="Two", album="North")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    north = by_folder(await proposals(client))["North"]
+    await answered(await client.post(f"/api/proposals/{north['id']}/use", json={}))
+    await idle(client)
+    assert (music / "Quiet" / "n2.mp3").is_file()
+    tagged(music / "North" / "01.mp3", "North", 1, "One")
+    tagged(music / "Quiet" / "n2.mp3", "North", 2, "Two")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    listed = {a["folder"]: a for a in (await albums_of(client))}
+    assert listed["North"]["strays"] == 1
+    edited = await renamed(client, "North")
+    moved = [c for c in edited["chosen"]["changes"] if c.get("folder")]
+    assert [(c["file"], c["folder"]) for c in moved] == [("n2.mp3", "Quiet")]
+    album = music / "A" / "2009 - North"
+    assert sorted(p.name for p in album.iterdir() if p.suffix == ".mp3") == [
+        "01 One.mp3",
+        "02 Two.mp3",
+    ]
+    assert not (music / "Quiet" / "n2.mp3").exists() and (music / "Quiet" / "01.mp3").is_file()
+    index = client.app[MATCH_KEY].libraries.folders(1)
+    assert "A/2009 - North" in index and "Quiet" in index
+    # Its files name no release here: the release Use wrote keeps it in Library.
+    listed = {a["folder"]: a for a in await albums_of(client)}
+    assert listed["A/2009 - North"]["place"] == "library"
+    assert listed["A/2009 - North"]["strays"] == 0
+
+
+async def test_rename_puts_each_album_of_a_folder_in_its_own(
+    client: Client,
+) -> None:
+    """Decisions 0077 and 0079: Use writes each album's tags in Mixed's folder; Rename puts
+    each album in its own folder, and a file that fits neither stays where it is."""
+    library = (await (await client.get("/api/libraries")).json())["libraries"][0]
+    music = Path(library["folder"])
+    for name in ("01.mp3", "02.mp3"):
+        make(music / "Mixed" / name, title="tmp", album="Mixed")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    mixed = by_folder(await proposals(client))["Mixed"]
+    await answered(await client.post(f"/api/proposals/{mixed['id']}/use", json={}))
+    await idle(client)
+    tagged(music / "Mixed" / "01.mp3", "Mixed A", 1, "One")
+    tagged(music / "Mixed" / "02.mp3", "Mixed B", 1, "Two")
+    make(music / "Mixed" / "memo.mp3", title="")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    assert {a["folder"]: a for a in await albums_of(client)}["Mixed"]["split"] == 1
+    edited = await renamed(client, "Mixed")
+    assert [p["files"] for p in edited["chosen"]["parts"]] == [["01.mp3"], ["02.mp3"]]
+    assert "memo.mp3" not in {c["file"] for c in edited["chosen"]["changes"]}
+    assert (music / "A" / "2009 - Mixed A" / "01 One.mp3").is_file()
+    assert (music / "A" / "2009 - Mixed B" / "01 Two.mp3").is_file()
+    assert (music / "Mixed" / "memo.mp3").is_file()
+
+
+async def albums_of(client: Client) -> list[dict[str, Any]]:
+    listed: list[dict[str, Any]] = (await (await client.get("/api/libraries/1/albums")).json())[
+        "albums"
+    ]
+    return listed
