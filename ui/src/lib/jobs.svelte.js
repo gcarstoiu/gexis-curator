@@ -134,7 +134,8 @@ export function outcome(j) {
   if (j.kind === 'sound' || j.kind === 'lyrics') {
     const what = j.kind === 'sound' ? 'tempo, key or moods' : 'lyrics';
     const parts = [`${units(j.units.done, j.kind)} ${j.kind === 'sound' ? 'analysed' : 'looked up'}`];
-    if (o.proposed) parts.push(`${o.proposed} with ${what} waiting in the preview`);
+    // One album asked for from its panel shows what was found in its own sheet (0079).
+    if (o.proposed) parts.push(j.params?.now ? `${what} found for its album` : `${o.proposed} with ${what} waiting in the preview`);
     if (o.nothing) parts.push(`${o.nothing} with nothing to add`);
     return parts.join(' · ') + failed;
   }
