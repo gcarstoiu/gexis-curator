@@ -6,10 +6,10 @@ A match job runs over every album not matched yet, and those a busy service
 made fail before. Each album's proposal keeps its ranked candidates and why,
 and its state:
 
-- sure: chosen without asking, waiting in the preview (decision 0021), or applied as
-  soon as the match ends where the setting says so (decision 0041)
+- sure: chosen without asking, waiting in Identify for the user to use it (decision 0079),
+  or its tags written as soon as the match ends where the setting says so (decision 0041)
 - review: waiting for the user to pick, paste a link or skip
-- picked: chosen by the user, waiting in the preview
+- picked: chosen by the user; its tags are written next (Use, decision 0079)
 - up to date: its tags already are what the chosen release gives
 - skipped, failed (a service didn't answer; tried again next time), empty
 - working: a pick or a pasted link is being looked up
@@ -20,6 +20,7 @@ long match, and its requests count as ones the user waits for.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import os
@@ -27,6 +28,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -73,6 +75,50 @@ REASONS = ("new", "changed", "failed", "skipped", "again")
 # The naming template as the approved design shows it (a library profile, Settings → Profiles).
 TEMPLATE = "%albumartist%/%year% - %album%/%track% %title%"
 IN_PREVIEW = ("sure", "picked", "edited")
+# What the Preview page holds and applies: what Library's actions found (decision 0079).
+PREVIEWED = ("edited",)
+# The states whose release Use writes (decision 0079).
+USABLE = ("sure", "picked", "edited")
+# Where an album is shown (decision 0079): Identify holds the albums not identified yet,
+# Library the rest. These states keep an album in Identify: what a match found waits there
+# for Use, a pick or a match is under way, or nothing was found.
+IDENTIFYING = ("sure", "review", "picked", "working", "skipped", "failed", "empty", "left")
+
+
+def place(found: Mapping[str, Any] | None, matched: bool) -> str:
+    """'identify' or 'library' for an album: its proposal (None if it was never matched)
+    and whether its files name a MusicBrainz release. While an album is written, it stays
+    where it was when the writing was asked for; while it is edited, where it was before."""
+    if found is None:
+        return "library" if matched else "identify"
+    state, detail = found["state"], found.get("detail") or {}
+    if state in IDENTIFYING:
+        return "identify"
+    if state == "applying":
+        at = detail.get("at")
+        if at in ("identify", "library"):
+            return str(at)
+        return "identify" if detail.get("was") in IDENTIFYING else "library"
+    if state in ("editing", "edited"):
+        before = detail.get("pre_edit") or {}
+        rest = {k: v for k, v in detail.items() if k != "pre_edit"}
+        if before.get("state") in (None, "editing", "edited"):
+            # No proposal before, or an edit on top of another: what it was is unknown.
+            chosen = before.get("chosen") or found.get("chosen") or found.get("brief") or {}
+            known = matched or chosen.get("release") or rest.get("added")
+            return "library" if known else "identify"
+        was = {"state": before["state"], "chosen": before.get("chosen"), "detail": rest}
+        return place(was, matched)
+    if state == "applied":
+        # A proposal in full, or as the lists keep it (its brief).
+        release = (found.get("chosen") or {}).get("release") or (found.get("brief") or {}).get(
+            "release"
+        )
+        # Written by hand with no release: it stays in Identify until the user adds it.
+        return "library" if release or detail.get("added") or matched else "identify"
+    return "library"
+
+
 # The states whose chosen release a change of players reshapes: not yet applied.
 RESHAPED = ("sure", "picked", "edited", "up to date")
 DONE = (
@@ -99,6 +145,11 @@ def _now() -> str:
 
 
 _LINK = re.compile(r"https?://\S{1,300}")
+
+
+NOT_A_RELEASE = (
+    "that isn’t a MusicBrainz release, or a link to one such as https://musicbrainz.org/release/…."
+)
 
 
 def release_id(text: str, candidates: Sequence[Mapping[str, Any]] = ()) -> str | None:
@@ -423,6 +474,8 @@ class MatchService:
     server: Callable[[], dict[str, Any] | None] = lambda: None
     # Matching's own settings (decision 0041); without them, the defaults.
     settings: Settings | None = None
+    # How many albums each library's Identify holds, with the mark it was worked out at.
+    _identify: dict[int, tuple[str, int]] = dataclass_field(default_factory=dict)
 
     def store(self, library: int) -> Settings | None:
         """The settings a library's matches follow: its profile's (decision 0070)."""
@@ -696,6 +749,40 @@ class MatchService:
                 to = f"{folder}/{stem} ({place}).{ext}" if clash and dot else path["to"]
             changes.append({**change, "path": {**path, "to": to}})
         return {**m["chosen"], "changes": changes}
+
+    def named_releases(self, library: int) -> dict[str, bool]:
+        """Whether each album's files name a MusicBrainz release, by the album's folder; an
+        album of disc folders when every disc's do (decision 0076)."""
+        flags = self.libraries.releases(library)
+        discs = self.libraries.discs(library)
+        return {
+            folder: all(flags.get(p, False) for p in discs.get(folder) or [folder])
+            for folder in self.albums(library)
+        }
+
+    def place_of(self, found: Mapping[str, Any]) -> str:
+        """Where one album is shown now (decision 0079), its files' state read from the index."""
+        library, folder = int(found["library"]), str(found["folder"])
+        pieces = self.libraries.discs(library).get(folder) or [folder]
+        return place(found, self.libraries.matched(library, pieces))
+
+    def places(self, library: int) -> dict[str, str]:
+        """Where each album of the library is shown, by its folder (decision 0079)."""
+        briefs = {p["folder"]: p for p in self.proposals.briefs(library)}
+        return {
+            folder: place(briefs.get(folder), named)
+            for folder, named in self.named_releases(library).items()
+        }
+
+    def to_identify(self, library: int, changed: str) -> int:
+        """How many albums Identify holds, for Waiting for you: worked out again only when a
+        proposal, a folder or a summary has changed since (the screens ask often)."""
+        key = f"{changed}#{self.libraries.summed(library)}"
+        kept = self._identify.get(library)
+        if kept is None or kept[0] != key:
+            kept = (key, sum(1 for p in self.places(library).values() if p == "identify"))
+            self._identify[library] = kept
+        return kept[1]
 
     def album_of(self, library: int) -> dict[str, str]:
         """Each disc folder joined into an album, and that album's folder (0076)."""
@@ -1300,13 +1387,22 @@ async def list_proposals(request: web.Request) -> web.Response:
         return refuse("not found", NO_LIBRARY, 404)
     counts, changed = service.proposals.counts(library["id"])
     if request.query.get("counts"):
-        return web.json_response({"counts": counts, "changed": changed})
+        # How many albums Identify holds, for Waiting for you (decision 0079).
+        identify = await asyncio.to_thread(service.to_identify, library["id"], changed)
+        return web.json_response({"counts": counts, "changed": changed, "identify": identify})
     names = service.libraries.named(library["id"])
     shown = [_summary(p, names) for p in service.proposals.briefs(library["id"])]
     # What still runs on these albums, which the preview says before applying (0066).
     running = service.jobs.pending_subjects([f"{library['id']}:sound", f"{library['id']}:lyrics"])
+    identify = await asyncio.to_thread(service.to_identify, library["id"], changed)
     return web.json_response(
-        {"counts": counts, "changed": changed, "proposals": shown, "running": running}
+        {
+            "counts": counts,
+            "changed": changed,
+            "proposals": shown,
+            "running": running,
+            "identify": identify,
+        }
     )
 
 
@@ -1329,6 +1425,8 @@ async def folder_matches(request: web.Request) -> web.Response:
     }
     leave = service.libraries.hinted(library["id"], "leave")
     whole = service.libraries.hinted(library["id"], "whole")
+    # Whether each album's files name a release: with its state, where it is shown (0079).
+    releases = service.named_releases(library["id"])
     rows = []
     for folder in sorted(service.albums(library["id"]), key=lambda f: f.casefold()):
         pieces = discs.get(folder) or []
@@ -1351,12 +1449,21 @@ async def folder_matches(request: web.Request) -> web.Response:
                 "formats": named.get("formats") or [],
                 "proposal": found["id"] if found else None,
                 "state": found["state"] if found else "new",
+                # Identify or Library, and an album written by hand with no release, which
+                # stays in Identify until the user adds it (decision 0079).
+                "place": place(found, releases.get(folder, False)),
+                "hand": bool(found and found["state"] == "applied" and not brief.get("release")),
+                "named": releases.get(folder, False),
                 "release": brief.get("chosen") or brief.get("top"),
                 "candidates": bool(brief.get("top")),
                 "to": [folder if w is None else w for w in brief.get("to") or []],
                 "mapped": brief.get("mapped", 0),
                 "extra": brief.get("extra") or [],
-                "error": detail.get("error") or detail.get("pick_error"),
+                # Why it wasn't found, picked, written or edited, the last time it was tried.
+                "error": detail.get("error")
+                or detail.get("pick_error")
+                or detail.get("apply_error")
+                or detail.get("edit_error"),
                 "undo": bool(detail.get("before_pick")),
                 # An album of disc folders: its discs; a disc matched on its own: its album's.
                 "pieces": pieces,
@@ -1446,9 +1553,15 @@ async def show_proposal(request: web.Request) -> web.Response:
     )
 
 
-def _queue_pick(
-    request: web.Request, service: MatchService, found: dict[str, Any], release: str, part: int = 0
+def queue_pick(
+    request: web.Request,
+    service: MatchService,
+    found: dict[str, Any],
+    release: str,
+    part: int = 0,
+    use: bool = False,
 ) -> web.Response:
+    """Look up a release for an album; use: written as soon as it is found (decision 0079)."""
     library = service.libraries.get(found["library"])
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
@@ -1462,6 +1575,7 @@ def _queue_pick(
         "library": library["id"],
         "root": library["folder"],
         "release": release,
+        **({"use": True} if use else {}),
     }
     parts = (found["chosen"] or {}).get("parts") or []
     if parts:
@@ -1487,15 +1601,10 @@ async def pick_candidate(request: web.Request) -> web.Response:
     candidates = parts[part]["candidates"] if part else found["candidates"]
     release = release_id(body["release"], candidates)
     if release is None:
-        return refuse(
-            "link",
-            "that isn’t a MusicBrainz release, or a link to one such as "
-            "https://musicbrainz.org/release/….",
-            422,
-        )
+        return refuse("link", NOT_A_RELEASE, 422)
     if found["state"] == "working":
         return refuse("working", album_is("working"), 409)
-    return _queue_pick(request, service, found, release, part)
+    return queue_pick(request, service, found, release, part)
 
 
 async def skip_album(request: web.Request) -> web.Response:

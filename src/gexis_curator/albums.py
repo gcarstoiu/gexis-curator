@@ -22,10 +22,10 @@ from aiohttp import ClientError, ClientSession, web
 from mediafile import ImageType, MediaFile, UnreadableFileError
 
 from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
-from .checks import LOSSLESS, band, shown
+from .checks import LOSSLESS, band, describe, shown
 from .library import AUDIO
 from .outside import CLIENT_KEY
-from .proposals import MATCH_KEY, MatchService
+from .proposals import MATCH_KEY, MatchService, place
 from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_by, read_file, shown_over
 
 # A search lists at most this many albums found by a track title or file name.
@@ -51,6 +51,8 @@ def listed(
     briefs = {p["folder"]: p for p in service.proposals.briefs(library)}
     # A disc folder joined into an album has that album's proposal (decision 0076).
     album_of = service.album_of(library)
+    # Whether each album's files name a release: with its state, where it is shown (0079).
+    releases = service.named_releases(library)
     lyrics, sound = lyrics or {}, sound or {}
     out = []
     for folder, summary in sorted(named.items()):
@@ -76,6 +78,7 @@ def listed(
                 "added": added,
                 "state": brief["state"] if brief else None,
                 "proposal": brief["id"] if brief else None,
+                "place": place(brief, releases.get(album_of.get(folder, folder), False)),
                 # Whether matching found any release for it: "No release found" if not.
                 "found": bool(brief and brief["brief"].get("top")),
                 "looked": (
@@ -161,7 +164,8 @@ async def show_album(request: web.Request) -> web.Response:
     album = service.libraries.album(library["id"], folder)
     if album is None:
         return refuse("not found", NO_ALBUM, 404)
-    named = shown(service.libraries.named(library["id"]).get(folder, {}))
+    # An album of disc folders (decision 0076) has no summary of its own: worked out here.
+    named = shown(service.libraries.named(library["id"]).get(folder) or describe(album))
     cover, added = service.libraries.covers(library["id"]).get(folder, (None, None))
     # A disc folder joined into an album has that album's proposal (decision 0076).
     found = service.proposals.find(

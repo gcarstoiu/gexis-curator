@@ -128,6 +128,13 @@ async def test_the_players_on_offer(aiohttp_client: ClientMaker, tmp_path: Path)
     ]
 
 
+async def use_all(client: Client) -> dict[str, Any]:
+    """Use every album's release, as Identify does (decision 0079): its tags written."""
+    ids = [p["id"] for p in client.app[MATCH_KEY].proposals.all(1)]
+    response = await client.post("/api/libraries/1/use", json={"proposals": ids})
+    return dict(await response.json())
+
+
 async def test_a_built_in_profile_stays_on(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
     client, _music = await setup(aiohttp_client, tmp_path, ["lyrion"])
     assert (await client.post("/api/plugins/plex/switch", json={"on": False})).status == 409
@@ -139,7 +146,7 @@ async def test_lyrion_gets_each_artist_apart_and_undo_puts_it_back(
     client, music = await setup(aiohttp_client, tmp_path, ["gexis-player", "lyrion"])
     before = snapshot(music)
     assert artists(client) == {"01.flac": APART, "02.m4a": "Tryad; Joana Smith", "03.mp3": APART}
-    job = (await (await client.post("/api/libraries/1/apply", json={})).json())["job"]["id"]
+    job = (await use_all(client))["job"]["id"]
     await idle(client)
     piano = music / "Piano"
     assert several.read(piano / "01.flac")["artist"] == APART
@@ -161,7 +168,7 @@ async def test_favouring_plex_reshapes_the_preview_without_asking_again(
     assert response["reshaped"] == 1
     assert response["library"]["several"]["favour"] == "plex"
     assert set(artists(client).values()) == {PRINTED}
-    await client.post("/api/libraries/1/apply", json={})
+    await use_all(client)
     await idle(client)
     assert several.read(music / "Piano" / "01.flac")["artist"] == [PRINTED]
 
@@ -187,7 +194,7 @@ async def test_id3v2_3_writes_what_lyrion_splits(
     response = await client.post("/api/libraries/1/id3", json={"id3": "2.3"})
     assert (await response.json())["library"]["id3"] == "2.3"
     assert artists(client)["03.mp3"] == "Tryad; Joana Smith"
-    await client.post("/api/libraries/1/apply", json={})
+    await use_all(client)
     await idle(client)
     mp3 = music / "Piano" / "03.mp3"
     assert mutagen.id3.ID3(str(mp3)).version[:2] == (2, 3)  # type: ignore[no-untyped-call]
@@ -199,7 +206,7 @@ async def test_a_file_changed_since_the_match_is_caught_with_several_values(
 ) -> None:
     client, music = await setup(aiohttp_client, tmp_path, ["plex"], now=APART)
     several.write(music / "Piano" / "01.flac", {"artist": ["Tryad", "Someone"]}, v23=False)
-    await client.post("/api/libraries/1/apply", json={})
+    await use_all(client)
     await idle(client)
     assert (await listed(client))["Piano"]["state"] == "sure"
     assert several.read(music / "Piano" / "01.flac")["artist"] == ["Tryad", "Someone"]

@@ -16,9 +16,8 @@
   import { api } from './lib/api.js';
   import { session } from './lib/session.svelte.js';
   import Home from './screens/Home.svelte';
-  import Actions from './screens/Actions.svelte';
+  import Identify from './screens/Identify.svelte';
   import Library from './screens/Library.svelte';
-  import Review from './screens/Review.svelte';
   import Preview from './screens/Preview.svelte';
   import Jobs from './screens/Jobs.svelte';
   import Settings from './screens/Settings.svelte';
@@ -83,12 +82,14 @@
   });
   const now = $derived(activity());
   const live = $derived(!!now?.running);
-  const waiting = $derived((match.counts.review ?? 0) + (match.counts.working ?? 0) + (match.counts.failed ?? 0));
-  const ready = $derived((match.counts.sure ?? 0) + (match.counts.picked ?? 0) + (match.counts.edited ?? 0));
+  // Waiting for you (decision 0079): the albums Identify holds, and what Library's actions
+  // found, which waits in the preview.
+  const waiting = $derived(match.identify ?? 0);
+  const ready = $derived(match.counts.edited ?? 0);
   const pageName = $derived((PAGES.find(([id]) => id === route.page) ?? PAGES[0])[1]);
-  // The bar's icons: Review's and Apply's, as the Actions page draws them.
+  // The bar's icons: Identify's and Apply's, as the design draws them.
   const WAIT_ICON = {
-    review: '<svg viewBox="0 0 24 24" fill="none" stroke="#e0a758" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 18.5V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2h-9z"/><path d="M10 8.8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2"/><path d="M12 13.6v.1"/></svg>',
+    identify: '<svg viewBox="0 0 24 24" fill="none" stroke="#7ed6bc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 17.5c1-1.6 1.5-3.4 1.5-5.5a4 4 0 0 1 8 0c0 2.6-.5 5-1.6 7"/><path d="M12 12c0 3-.8 5.7-2.3 8"/><path d="M4.5 14c.3-.7.5-1.4.5-2a7 7 0 0 1 12.6-4.2"/><path d="M19 11.2c.1.3.1.5.1.8 0 1.7-.2 3.3-.6 4.8"/></svg>',
     apply: '<svg viewBox="0 0 24 24" fill="none" stroke="#7ed6bc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/></svg>',
   };
 
@@ -141,7 +142,7 @@
   <nav class="cq-navlist">
     {#each PAGES as [id, label] (id)}
       <button type="button" class="cq-navitem {route.page === id || (id === 'home' && route.page === 'health') ? 'is-on' : ''}" onclick={() => open(id)}
-        >{label}{#if id === 'review' && waiting}<span class="cq-count">{waiting}</span>{:else if id === 'preview' && ready}<span
+        >{label}{#if id === 'identify' && waiting}<span class="cq-count">{waiting}</span>{:else if id === 'preview' && ready}<span
             class="cq-count">{ready}</span
           >{/if}{#if id === 'jobs' && live}<span class="cq-livedot" aria-hidden="true"></span>{/if}</button
       >
@@ -178,14 +179,14 @@
           <JobsMenu place="top" />
           <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (menuOpen = true)}>Menu</button>
         </header>
-        <!-- Waiting for you, on every page (decision 0071): under the top bar on a computer,
-             at the bottom of the screen on a phone, within reach of a thumb. -->
+        <!-- Waiting for you, on every page (decisions 0071, 0079): under the top bar on a
+             computer, at the bottom of the screen on a phone, within reach of a thumb. -->
         {#if waiting || ready}
           <div class="ap-wait" role="region" aria-label="Waiting for you">
             <span class="ap-waitlabel">Waiting for you</span>
             {#if waiting}
-              <button type="button" class="ap-pill" onclick={() => go('review')}
-                ><span class="ap-pico" style="background: #e0a75826;">{@html WAIT_ICON.review}</span><b>{waiting}</b><span>to review</span></button
+              <button type="button" class="ap-pill" onclick={() => go('identify')}
+                ><span class="ap-pico" style="background: #7ed6bc26;">{@html WAIT_ICON.identify}</span><b>{waiting}</b><span>to identify</span></button
               >
             {/if}
             {#if ready}
@@ -211,9 +212,8 @@
         {/if}
 
         {#if route.page === 'home' || route.page === 'health'}<Home report={route.page === 'health'} />
-        {:else if route.page === 'actions'}<Actions />
+        {:else if route.page === 'identify'}<Identify />
         {:else if route.page === 'library'}<Library />
-        {:else if route.page === 'review'}<Review />
         {:else if route.page === 'preview'}<Preview />
         {:else if route.page === 'jobs'}<Jobs />
         {:else if route.page === 'settings'}<Settings />

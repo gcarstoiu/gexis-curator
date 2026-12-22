@@ -91,7 +91,7 @@
   /** @param {number} id */
   const failedUnits = (id) => (units[id] ?? []).filter((u) => u.state === 'failed');
 
-  /** Open the preview or Review on a job's own library: a watched folder's albums are its own. @param {Job} j @param {'preview' | 'review'} page */
+  /** Open the preview or Identify on a job's own library: a watched folder's albums are its own. @param {Job} j @param {'preview' | 'identify'} page */
   function openFor(j, page) {
     const id = Number(String(j.library).split(':')[0]);
     if (id && id !== current()?.id && lib.libraries.some((l) => l.id === id)) showLibrary(id);
@@ -139,7 +139,7 @@
     }
     if (j.kind === 'artists') return { lead: `${sofar}${change(j)?.meta ?? ''}`, tiles: [{ num: o.found ?? 0, label: 'with a picture or biography' }, { num: o.nothing ?? 0, label: 'with nothing found' }, ...failed] };
     if (j.kind === 'artist-files') return { lead: change(j)?.title ?? '', tiles: [{ num: (o.written ?? 0) + (o.removed ?? 0), label: j.params?.action === 'remove' ? 'artists put back' : 'artists written' }, ...(o.refused ? [{ num: o.refused, label: 'refused', warn: true }] : []), ...failed] };
-    if (j.kind === 'edit') return { lead: `${sofar}${change(j)?.meta ?? ''}`, tiles: [{ num: o.edited ?? 0, label: 'waiting in the preview' }, ...failed] };
+    if (j.kind === 'edit') return { lead: `${sofar}${change(j)?.meta ?? ''}`, tiles: [{ num: o.edited ?? 0, label: j.params?.write ? 'written next' : 'waiting in the preview' }, ...failed] };
     if (j.kind === 'models') return { lead: j.units.failed ? 'Some files couldn’t be downloaded.' : 'The mood and style models are downloaded.', tiles: failed };
     return { lead: outcome(j), tiles: failed };
   }
@@ -153,16 +153,16 @@
     const c = chain(g);
     const sofar = g.state !== 'done' ? 'So far. ' : '';
     const folder = g.watched?.folder ?? '';
-    const sure = c.apply ? (g.watched ? ` Those matched with confidence were tagged and moved into ${c.into}.` : ' Those matched with confidence were applied when it ended, as the library’s profile says.') : c.waiting ? ' Those matched with confidence wait in the preview, as the library’s profile says.' : '';
+    const sure = c.apply ? (g.watched ? ` Those sure of their release were tagged and moved into ${c.into}.` : ' Those sure of their release had their tags written when it ended, as the library’s profile says.') : c.waiting ? ' Those sure of their release wait in Identify for Use.' : '';
     const lead = g.watched
-      ? `${sofar}New albums in ${folder}, checked and matched on MusicBrainz.${sure}${c.review || c.retry || c.notApplied || c.waiting ? ` The others stay in ${folder}.` : ''}`
-      : `${sofar}Albums matched on MusicBrainz.${sure} Nothing else is written until the preview is applied.`;
+      ? `${sofar}New albums in ${folder}, checked and identified on MusicBrainz.${sure}${c.review || c.retry || c.notApplied || c.waiting ? ` The others stay in ${folder}.` : ''}`
+      : `${sofar}Folders identified on MusicBrainz.${sure} Nothing else is written until you use a release.`;
     /** @type {{ num: number, label: string, hint?: string, warn?: boolean }[]} */
     const tiles = [
-      g.watched ? { num: c.came, label: 'came in' } : { num: c.matched, label: 'matched' },
-      ...(c.apply ? [{ num: c.written, label: g.watched ? `moved into ${c.into}` : 'written', hint: 'tags, covers and names' }] : []),
-      ...(c.waiting ? [{ num: c.waiting, label: 'sure, in the preview', hint: 'written when it is applied' }] : []),
-      { num: c.review, label: 'wait in Review', hint: 'no candidate sure enough' },
+      g.watched ? { num: c.came, label: 'came in' } : { num: c.matched, label: 'identified' },
+      ...(c.apply ? [{ num: c.written, label: g.watched ? `moved into ${c.into}` : 'written', hint: g.watched ? 'tags, covers and names' : 'their tags' }] : []),
+      ...(c.waiting ? [{ num: c.waiting, label: 'sure, in Identify', hint: 'written when you use them' }] : []),
+      { num: c.review, label: 'to pick a release', hint: 'no candidate sure enough' },
       ...(!g.watched && c.current ? [{ num: c.current, label: 'already up to date' }] : []),
       ...(c.retry ? [{ num: c.retry, label: 'to try again', hint: 'no answer; tried again in the next match', warn: true }] : []),
       ...(c.notApplied ? [{ num: c.notApplied, label: 'not applied', hint: 'nothing written to them', warn: true }] : []),
@@ -314,7 +314,7 @@
       <p class="jb-lead">The preview written to the files: tags, covers and names. The undo record keeps what each file had.</p>
       {@render tiles([
         { num: count(j.id, 'applied'), label: `${count(j.id, 'applied') === 1 ? 'album' : 'albums'} written`, hint: 'tags, covers and names' },
-        { num: not, label: 'not applied', hint: 'nothing written to them; they stay in the preview', warn: not > 0 },
+        { num: not, label: 'not applied', hint: j.params?.tags_only ? 'nothing written to them; they stay in Identify' : 'nothing written to them; they stay in the preview', warn: not > 0 },
         { num: (units[j.id] ?? []).filter((u) => u.result?.cover).length, label: 'covers saved' },
       ])}
     {/if}
@@ -345,10 +345,10 @@
     {#if undo.jobs[j.id]}{@const n = undo.jobs[j.id]?.albums ?? count(j.id, 'applied')}<p class="cq-hint" style="margin: 0;">Undo puts {n === 1 ? 'the album’s files' : `the ${plural(n)}’ files`} back as they were before this job: tags, covers and names. It asks first.</p>{/if}
   {:else if j.kind === 'match'}
     {@const skipped = failedUnits(j.id)}
-    <p class="jb-lead">New albums matched on MusicBrainz. Nothing is written until the preview is applied.</p>
+    <p class="jb-lead">Folders identified on MusicBrainz. Nothing is written until you use a release in Identify.</p>
     {@render tiles([
-      { num: count(j.id, 'sure') + count(j.id, 'picked'), label: 'ready in the preview', hint: 'matched with confidence, or chosen by you' },
-      { num: count(j.id, 'review'), label: 'wait in Review', hint: 'no candidate sure enough' },
+      { num: count(j.id, 'sure') + count(j.id, 'picked'), label: 'sure, in Identify', hint: 'written when you use them' },
+      { num: count(j.id, 'review'), label: 'to pick a release', hint: 'no candidate sure enough' },
       { num: count(j.id, 'up to date'), label: 'already up to date' },
       ...(skipped.length ? [{ num: skipped.length, label: 'no answer', hint: 'tried again in the next match', warn: true }] : []),
     ])}
@@ -362,8 +362,7 @@
       </div>
     {/if}
     <div class="cq-row jb-acts">
-      <button type="button" class="cq-btn cq-btn--quiet" onclick={() => openFor(j, 'preview')}>Open the preview</button>
-      <button type="button" class="cq-btn cq-btn--ghost" onclick={() => openFor(j, 'review')}>Open Review</button>
+      <button type="button" class="cq-btn cq-btn--quiet" onclick={() => openFor(j, 'identify')}>Open Identify</button>
     </div>
   {:else}
     {@const r = summary(j)}
@@ -411,7 +410,7 @@
   {/if}
   {#if t.review.length}
     <div class="jb-lines">
-      <p class="jb-label">Wait in Review</p>
+      <p class="jb-label">To pick a release, in Identify</p>
       {#each t.review.slice(0, 50) as u (u.seq)}
         <div class="jb-line"><strong>{titled(u.subject)}</strong><span>no candidate sure enough</span></div>
       {/each}
@@ -436,8 +435,7 @@
     </div>
   {/if}
   <div class="cq-row jb-acts">
-    {#if t.c.review}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => openFor(anchor, 'review')}>Open Review</button>{/if}
-    {#if t.c.waiting || t.c.notApplied}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => openFor(anchor, 'preview')}>Open the preview</button>{/if}
+    {#if t.c.review || t.c.waiting || t.c.notApplied}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => openFor(anchor, 'identify')}>Open Identify</button>{/if}
     {#if t.c.apply && undo.jobs[t.c.apply.id]}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => t.c.apply && askBack(t.c.apply)}>Undo</button>{/if}
   </div>
   {#if t.c.apply && undo.jobs[t.c.apply.id]}{@const n = undo.jobs[t.c.apply.id]?.albums ?? t.c.written}<p class="cq-hint" style="margin: 0;">Undo puts {n === 1 ? 'the album’s files' : `the ${plural(n)}’ files`} back as they were before they were applied: tags, covers and names{g.watched ? `, in ${g.watched.folder}` : ''}. It asks first.</p>{/if}

@@ -92,7 +92,7 @@ async def setup(
     await client.post("/api/libraries/1/scan", json={})
     await idle(client)
     chosen = {"release": "rel-1", "changes": proposal_changes("Mixed"), "cover": None}
-    client.app[MATCH_KEY].proposals.keep(1, "Mixed", "sure", [], chosen, {}, None)
+    client.app[MATCH_KEY].proposals.keep(1, "Mixed", "edited", [], chosen, {}, None)
     return client, music
 
 
@@ -182,7 +182,7 @@ async def test_apply_then_undo_gives_every_file_back(
     assert snapshot(music) == before  # byte for byte, under the old names
     assert not (music / "Band").exists()
     listed = await (await client.get("/api/libraries/1/proposals")).json()
-    assert [(p["folder"], p["state"]) for p in listed["proposals"]] == [("Mixed", "sure")]
+    assert [(p["folder"], p["state"]) for p in listed["proposals"]] == [("Mixed", "edited")]
     assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 409
     # What was put back is forgotten, its images too.
     assert await (await client.get("/api/undo")).json() == {"bytes": 0, "albums": 0, "jobs": {}}
@@ -261,7 +261,7 @@ async def test_a_file_changed_since_the_match_stops_the_album(
     said = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
     assert any(f"Job {job} (apply)" in m and "not applied: c.ogg changed since" in m for m in said)
     listed = await (await client.get("/api/libraries/1/proposals")).json()
-    assert listed["proposals"][0]["state"] == "sure"
+    assert listed["proposals"][0]["state"] == "edited"
 
 
 async def test_undo_leaves_a_file_changed_after_it_was_written(
@@ -340,7 +340,8 @@ async def test_a_copy_in_another_library_follows_its_settings(
 
 
 def named(client: Client) -> None:
-    """The sure album as a match now keeps it: each file with what its name is made from."""
+    """The album waiting in the preview (decision 0079: a Library action's), each file with
+    what its name is made from."""
     found = client.app[MATCH_KEY].proposals.all(1)[0]
     changes = [
         {
@@ -356,7 +357,7 @@ def named(client: Client) -> None:
         for number, c in enumerate(found["chosen"]["changes"], 1)
     ]
     chosen = {**found["chosen"], "changes": changes}
-    client.app[MATCH_KEY].proposals.keep(1, "Mixed", "sure", [], chosen, {}, None)
+    client.app[MATCH_KEY].proposals.keep(1, "Mixed", "edited", [], chosen, {}, None)
 
 
 async def paths(client: Client) -> list[str]:
@@ -490,7 +491,7 @@ async def test_with_the_cover_art_archive_off_no_cover_is_fetched(
     proposals = client.app[MATCH_KEY].proposals
     found = proposals.all(1)[0]
     chosen = {**found["chosen"], "cover": {"url": "https://coverartarchive.org/x"}}
-    proposals.keep(1, "Mixed", "sure", [], chosen, {}, None)
+    proposals.keep(1, "Mixed", "edited", [], chosen, {}, None)
     assert (await client.post("/api/plugins/caa/switch", json={"on": False})).status == 200
     library = client.app[MATCH_KEY].libraries.get(1)
     assert library is not None

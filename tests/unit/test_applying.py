@@ -384,3 +384,67 @@ def test_a_folder_of_two_albums_is_written_into_two_folders_and_put_back(
     done = [{**r, "id": n} for n, r in records]
     assert {o["outcome"] for o in applying.undo_records(done, {})} == {"undone"}
     assert snapshot(tmp_path) == before
+
+
+def test_use_writes_the_tags_only_each_file_where_it_is(tmp_path: Path) -> None:
+    """Decision 0079: Use writes the release's tags; names, folders and covers are Library's.
+    A track in another album's folder (0078) is written there, and each folder written in is
+    read again for the index."""
+    album(tmp_path)
+    other = tmp_path / "Other"
+    other.mkdir()
+    shutil.copyfile(AUDIO / "silence.mp3", other / "d.mp3")
+    MediaFile(str(other / "d.mp3")).save()
+    changes = [{**c, "path": None} for c in params(tmp_path)["changes"]]
+    changes.append(
+        {
+            "file": "d.mp3",
+            "folder": "Other",
+            "tags": [{"field": "title", "from": None, "to": "ddd"}],
+            "path": None,
+        }
+    )
+    slots = Slots()
+    result = applying.apply_album("Old", params(tmp_path, changes=changes, tags_only=True), slots)  # type: ignore[arg-type]
+    assert result["state"] == "applied", result
+    assert (result["to"], result["tags_only"], result["renamed"]) == ("Old", True, 0)
+    assert sorted(p.name for p in (tmp_path / "Old").iterdir()) == sorted(NAMES)
+    assert MediaFile(str(tmp_path / "Old" / "a.mp3")).title == "aaa"
+    assert MediaFile(str(other / "d.mp3")).title == "ddd"
+    assert [(r["folder"], sorted(f["name"] for f in r["files"])) for r in result["read"]] == [
+        ("Old", sorted(NAMES)),
+        ("Other", ["d.mp3"]),
+    ]
+    # Put back: the tags as they were, and the same folders read again.
+    records = [{**r, "id": n} for n, r in sorted(slots.records.items(), reverse=True)]
+    back = applying.undo_album(
+        "Old",
+        {
+            "records": records,
+            "images": {},
+            "root": str(tmp_path),
+            "read": ["Old", "Other"],
+        },
+        slots,  # type: ignore[arg-type]
+    )
+    assert all(r["outcome"] == "undone" for r in back["results"]), back
+    assert MediaFile(str(tmp_path / "Old" / "a.mp3")).title == "a"
+    assert MediaFile(str(other / "d.mp3")).title is None
+    assert [r["folder"] for r in back["read"]] == ["Old", "Other"]
+
+
+def test_use_of_an_album_of_disc_folders_reads_each_disc_folder(tmp_path: Path) -> None:
+    """Decision 0076's disc folders keep their files until Rename (0079): Use writes each
+    where it is, and reads each disc folder again."""
+    for disc in ("CD1", "CD2"):
+        (tmp_path / "Album" / disc).mkdir(parents=True)
+        shutil.copyfile(AUDIO / "silence.mp3", tmp_path / "Album" / disc / "01.mp3")
+    changes = [
+        {"file": f"{disc}/01.mp3", "tags": [{"field": "disc", "from": None, "to": n}], "path": None}
+        for n, disc in enumerate(("CD1", "CD2"), 1)
+    ]
+    slots: Any = Slots()
+    result = applying.apply_album("Album", params(tmp_path, changes=changes, tags_only=True), slots)
+    assert result["state"] == "applied", result
+    assert MediaFile(str(tmp_path / "Album" / "CD2" / "01.mp3")).disc == 2
+    assert [r["folder"] for r in result["read"]] == ["Album/CD1", "Album/CD2"]

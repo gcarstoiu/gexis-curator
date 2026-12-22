@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Ports design/screens/Preview.dc.html. -->
+<!-- Ports design/screens/Preview.dc.html. Since decision 0079 it holds what Library's
+     actions found for several albums; a release used in Identify is written at once. -->
 <script>
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import { onMount, untrack } from 'svelte';
@@ -52,7 +53,7 @@
 
   const left = $derived(
     match.proposals
-      .filter((p) => p.state === 'sure' || p.state === 'picked' || p.state === 'edited')
+      .filter((p) => p.state === 'edited')
       .map((p) => ({
         id: p.id,
         title: p.title,
@@ -326,18 +327,6 @@
     if (isOk(result.status)) say(`${title} is out of the preview · it waits as it did before`);
     else failed(result, `${title} wasn’t taken out of the preview`);
   }
-  async function backToReview() {
-    if (!curA) return;
-    const result = await api(`/api/proposals/${curA.id}/review`, {});
-    await loadProposals();
-    if (!isOk(result.status)) {
-      failed(result, 'It didn’t go back to Review');
-      return;
-    }
-    view = 'list';
-    go('review');
-    say('Opened in review · pick another release there');
-  }
 </script>
 
 <div class="cq-page">
@@ -360,8 +349,11 @@
   {#if left.length === 0}
     <div class="cq-empty">
       <h2 class="cq-h2">Nothing in the preview</h2>
-      <p class="cq-sub">Every change was written, and the undo record keeps what each file had before.</p>
-      <button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('jobs')}>See the job report</button>
+      <p class="cq-sub">What Library’s actions find for several albums waits here until you apply it. Every change so far was written, and the undo record keeps what each file had before.</p>
+      <div class="cq-row" style="justify-content: center;">
+        <button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Open Library</button>
+        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('jobs')}>See the job report</button>
+      </div>
     </div>
   {/if}
 
@@ -381,7 +373,6 @@
             <button type="button" role="tab" aria-selected={sort === id} class={sort === id ? 'is-on' : ''} onclick={() => (sort = id)}>{label}</button>
           {/each}
         </div>
-        <p class="cq-hint">100% is a perfect match. At {needed(settings.threshold)}% or more, an album is sure enough to be chosen without asking.</p>
       </div>
 
       <div class="cq-plist" role="list" aria-label="Albums in the preview">
@@ -595,7 +586,7 @@
           <button type="button" class="cq-btn cq-btn--ghost" onclick={() => curA && (editing = curA.folder)}>Edit again</button>
           <button type="button" class="cq-btn cq-btn--ghost" onclick={takeBack}>Remove the edit</button>
         {:else}
-          <button type="button" class="cq-btn cq-btn--ghost" onclick={backToReview}>Choose another release</button>
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={takeBack}>Remove from the preview</button>
         {/if}
       </div>
     </div>
@@ -627,7 +618,7 @@
 {/if}
 
 {#if editing}
-  <EditSheet folder={editing} close={() => ((editing = null), curA && loadDetail(curA.id))} />
+  <EditSheet folder={editing} toPreview={true} close={() => ((editing = null), curA && loadDetail(curA.id))} />
 {/if}
 {#if findingCover && curA && detail?.proposal}
   <FindArtSheet

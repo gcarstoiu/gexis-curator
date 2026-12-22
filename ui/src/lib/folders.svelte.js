@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Library → Folders (decision 0073): every album of the library shown, by its folder, with
-// the release it uses or would use, where its files go, and the files that stay.
+// Every album of the library by its folder (decisions 0073, 0079): the release it uses or
+// would use, where it is shown (Identify or Library), its folders and the files that stay.
 import { api, isOk } from './api.js';
 import { current } from './library.svelte.js';
 import { loadProposals } from './matching.svelte.js';
@@ -10,7 +10,8 @@ import { loadProposals } from './matching.svelte.js';
  *   acoustid: { files: number, agree: number }, country?: string | null, tracks?: number, media?: string | null,
  *   missing_tracks?: number }} Shown
  * @typedef {{ folder: string, title: string, artist: string, year: number | null, files: number, formats: string[],
- *   proposal: number | null, state: string, release: Shown | null, candidates: boolean, to: string[], mapped: number,
+ *   proposal: number | null, state: string, place: 'identify' | 'library', hand: boolean, named: boolean,
+ *   release: Shown | null, candidates: boolean, to: string[], mapped: number,
  *   extra: string[], error: string | null, undo: boolean, pieces: string[], piece_files: number[], apart: string | null,
  *   pulls: { folder: string, file: string, track: number | null }[],
  *   gives: { to: string, title: string, file: string, track: number | null, into: string }[], leave: boolean,

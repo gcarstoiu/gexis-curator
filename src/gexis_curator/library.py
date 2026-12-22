@@ -853,6 +853,45 @@ class Libraries:
             found.update(fresh)
         return {folder: named for folder, named in found.items() if named is not None}
 
+    def releases(self, library: int) -> dict[str, bool]:
+        """Whether each folder's files all name a MusicBrainz release, read from the kept
+        summaries without loading them whole (decision 0079); folders not summed up yet are
+        first."""
+        query = (
+            "SELECT folder, named IS NULL, json_extract(named, '$.matched') FROM folders"
+            " WHERE library_id = ?"
+        )
+        rows = self.conn.execute(query, (library,)).fetchall()
+        if any(missing for _, missing, _ in rows):
+            self.named(library)
+            rows = self.conn.execute(query, (library,)).fetchall()
+        return {str(folder): bool(matched) for folder, _, matched in rows}
+
+    def summed(self, library: int) -> str:
+        """A mark that changes when the library's folders or their summaries do."""
+        row = self.conn.execute(
+            "SELECT COUNT(*), COUNT(named), TOTAL(length(named)) FROM folders WHERE library_id = ?",
+            (library,),
+        ).fetchone()
+        return "|".join(str(v) for v in row)
+
+    def matched(self, library: int, folders: Sequence[str]) -> bool:
+        """Whether every file of these folders names a MusicBrainz release, from their kept
+        summaries (decision 0079): one album, or the disc folders it is made of."""
+        if not folders:
+            return False
+        for folder in folders:
+            row = self.conn.execute(
+                "SELECT named FROM folders WHERE library_id = ? AND folder = ?", (library, folder)
+            ).fetchone()
+            named = json.loads(row[0]) if row and row[0] else None
+            if named is None:
+                album = self.album(library, folder)
+                named = describe(album) if album else {}
+            if not named.get("matched"):
+                return False
+        return True
+
     def covers(self, library: int) -> dict[str, tuple[str | None, str | None]]:
         """Each album folder's cover file and when it first came in."""
         return {

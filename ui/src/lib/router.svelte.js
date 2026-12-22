@@ -3,16 +3,15 @@
 // back button work. The service answers every such path with the screens
 // (src/gexis_curator/app.py).
 
-/** @typedef {'home' | 'actions' | 'library' | 'review' | 'preview' | 'jobs' | 'health' | 'settings' | 'plugins' | 'start' | 'login'} Page */
+/** @typedef {'home' | 'identify' | 'library' | 'preview' | 'jobs' | 'health' | 'settings' | 'plugins' | 'start' | 'login'} Page */
 
 /** @type {[Page, string, string][]} id, name in the menu, path */
 export const PAGES = [
   ['home', 'Home', '/'],
-  // What would you like to do? Recipes, then one action at a time (decision 0071).
-  ['actions', 'Actions', '/actions'],
-  // Every album of the library shown (Phase 12, decision 0040).
+  // Every folder of the library's folder, and the release it is (decision 0079).
+  ['identify', 'Identify', '/identify'],
+  // The albums identified (Phase 12, decision 0040; 0079).
   ['library', 'Library', '/library'],
-  ['review', 'Review', '/review'],
   ['preview', 'Preview', '/preview'],
   ['jobs', 'Jobs', '/jobs'],
   ['settings', 'Settings', '/settings'],
@@ -27,14 +26,25 @@ const OUTSIDE = [
   ['login', 'Log in', '/login'],
 ];
 
+// Addresses of pages that went (decision 0079): Review's albums are in Identify now, and
+// the Actions page's actions in Identify and Library.
+const MOVED = /** @type {Record<string, Page>} */ ({ '/review': 'identify', '/actions': 'home' });
+
 /** @param {string} path @returns {Page} */
 function pageAt(path) {
   const clean = path.length > 1 ? path.replace(/\/+$/, '') : path;
+  if (MOVED[clean]) return MOVED[clean];
   const found = [...PAGES, ...OUTSIDE].find(([, , p]) => p === clean);
   return found ? found[0] : 'home';
 }
 
 export const route = $state({ page: pageAt(location.pathname) });
+// An address that moved shows the page's own.
+{
+  const moved = MOVED[location.pathname.replace(/\/+$/, '')];
+  const path = moved && [...PAGES, ...OUTSIDE].find(([id]) => id === moved)?.[2];
+  if (path) history.replaceState(null, '', path);
+}
 
 /** Show a screen. @param {Page} page */
 export function go(page) {

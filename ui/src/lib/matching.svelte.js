@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Matching's proposals for the review queue and the preview (Phase 5).
+// Matching's proposals, for Identify and the preview (Phase 5; decision 0079).
 import { api, isOk } from './api.js';
 import { lib, current, whenJobsEnd } from './library.svelte.js';
 import { idleWait } from './live.svelte.js';
@@ -29,6 +29,8 @@ export const match = $state({
   focus: null,
   /** What still runs on each album folder: the sound analysis, the lyrics look-up (0066). @type {Record<string, string[]>} */
   running: {},
+  /** How many albums Identify holds (decision 0079), for Waiting for you. */
+  identify: 0,
 });
 
 // The list's mark when last loaded, and when: while a run goes on, the list is loaded
@@ -43,6 +45,7 @@ export async function loadProposals() {
   if (isOk(status)) {
     match.proposals = data.proposals;
     match.counts = data.counts;
+    match.identify = data.identify ?? 0;
     match.running = data.running ?? {};
     changed = data.changed;
     loadedAt = Date.now();
@@ -98,8 +101,9 @@ export async function skipAlbum(id) {
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
-// The pages that show the list itself; the others need only its counts.
-const LISTS = ['preview', 'review', 'jobs'];
+// The pages that show the list itself, or read again when it changes; the others need only
+// its counts.
+const LISTS = ['preview', 'identify', 'jobs'];
 
 /**
  * Keep the proposals current: while a match, pick, apply or undo runs, the counts every
@@ -121,6 +125,7 @@ export function follow() {
     const { status, data } = await api(`/api/libraries/${library.id}/proposals?counts=1`);
     if (!isOk(status)) return;
     match.counts = data.counts;
+    match.identify = data.identify ?? 0;
     const wait = match.proposals.length > 1000 ? 10000 : 0;
     if (LISTS.includes(route.page) && data.changed !== changed && Date.now() - loadedAt >= wait) await loadProposals();
   };
@@ -145,6 +150,7 @@ export async function refresh() {
   const { status, data } = await api(`/api/libraries/${library.id}/proposals?counts=1`);
   if (!isOk(status) || current()?.id !== library.id) return;
   match.counts = data.counts;
+  match.identify = data.identify ?? 0;
   if (!LISTS.includes(route.page) || data.changed === changed) return;
   const wait = (match.proposals.length > 1000 ? 10000 : 0) - (Date.now() - loadedAt);
   clearTimeout(later);
@@ -275,15 +281,15 @@ export function tagRows(changes) {
 }
 
 // Matching's settings (decision 0041): the distance below which a match is chosen without
-// asking, and whether sure matches wait in the preview or are applied when a match ends.
+// asking, and whether a sure release waits for Use or is written when a match ends (0079).
 // Shown as a score, 100 × (1 − distance) (decision 0074): 0.04 is 96%, the highest, 0.25, is 75%.
 // Why a match of new music takes each album, from its plan's reasons.
 const MATCH_WHY = /** @type {Record<string, string>} */ ({
-  new: 'not matched before',
-  changed: 'changed since they were matched',
+  new: 'not identified before',
+  changed: 'changed since they were identified',
   failed: 'a busy service couldn’t finish',
-  skipped: 'skipped in review',
-  again: 'chosen to match again',
+  skipped: 'skipped before',
+  again: 'chosen to identify again',
 });
 /** @param {Record<string, number>} reasons */
 export const matchReasons = (reasons) =>

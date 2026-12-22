@@ -41,7 +41,15 @@ from . import (
 )
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .albums import add_routes as add_album_routes
-from .apply import APPLY_KEY, ApplyService, apply_hooks, apply_sure, undo_hooks
+from .apply import (
+    APPLY_KEY,
+    ApplyService,
+    apply_hooks,
+    apply_sure,
+    edits_written,
+    undo_hooks,
+    use_picked,
+)
 from .body import refuse
 from .breach import seen_in_breach
 from .catalogue import CATALOGUE_KEY, Catalogue, Installs
@@ -345,6 +353,8 @@ def create_app(
                 same_folder(app[MATCH_KEY]),
                 gather(app[MATCH_KEY]),
                 apply_sure(app[APPLY_KEY]),
+                use_picked(app[APPLY_KEY]),
+                edits_written(app[APPLY_KEY]),
                 app[NOTIFY_KEY].finished,
                 sound.models_finished(app[sound.SOUND_KEY]),
                 watch.finished(app[watch.WATCH_KEY]),
