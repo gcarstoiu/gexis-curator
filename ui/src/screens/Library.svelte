@@ -634,8 +634,8 @@
             <span class="cq-hint">{[album.year, album.genre, count(album.files, 'track'), minutes(album.seconds), album.formats.join(', ')].filter(Boolean).join(' · ')}</span>
           </div>
           <div class="cq-stack" style="gap: 6px;">
-            <span class="lb-tag {said ? said.cls : 'is-ok'}">{said ? said.tag : 'Matched'}</span>
-            <span class="cq-hint">{said ? said.line : 'Its files name a MusicBrainz release.'}</span>
+            <span class="lb-tag {said?.cls}">{said?.tag}</span>
+            <span class="cq-hint">{said?.line}</span>
             {#if album.unreadable}<span class="cq-hint cq-warn">{count(album.unreadable, 'file')} can’t be read.</span>{/if}
           </div>
           {#if actions.length}

@@ -119,15 +119,17 @@ export function status(a) {
   if (a.state === 'applying') return { tag: 'Being written', cls: '', line: 'Its changes are being written now.' };
   if (a.state === 'working') return { tag: 'Being looked up', cls: '', line: 'The release you chose is being looked up.' };
   if (a.state === 'editing') return { tag: 'Being worked out', cls: '', line: 'Your edit is being worked out from its files.' };
+  // What identifying it again found waits in Identify (decision 0079).
   if (a.state === 'review') {
     return a.found
-      ? { tag: 'Waiting in Review', cls: 'is-warn', line: 'Matching wasn’t sure which release it is; the choice waits in Review.' }
-      : { tag: 'No release found', cls: 'is-warn', line: 'Matching found no release for it. A release link can be pasted in Review.' };
+      ? { tag: 'Waiting in Identify', cls: 'is-warn', line: 'Identifying it again wasn’t sure which release it is: the choice waits in Identify.' }
+      : { tag: 'No release found', cls: 'is-warn', line: 'Identifying it again found no release. A release link can be pasted in Identify.' };
   }
-  if (a.state === 'skipped') return { tag: 'Skipped in Review', cls: '', line: 'It was skipped in Review; the next match asks again.' };
-  if (a.state === 'failed') return { tag: 'Not matched yet', cls: '', line: 'A busy service couldn’t finish it; the next match tries again.' };
-  if (a.matched) return null;
-  return { tag: 'Not matched yet', cls: '', line: 'Its files don’t name a MusicBrainz release yet.' };
+  if (a.state === 'skipped') return { tag: 'Skipped in Identify', cls: '', line: 'It was skipped in Identify.' };
+  if (a.state === 'failed') return { tag: 'Not identified again', cls: '', line: 'A busy service couldn’t finish identifying it again. Try again later.' };
+  if (a.matched) return { tag: 'Identified', cls: 'is-ok', line: 'Its files name a MusicBrainz release.' };
+  // In Library without a release: edited by hand, and added by the user (decision 0079).
+  return { tag: 'Edited', cls: 'is-hand', line: 'Its tags were written by hand.' };
 }
 
 /**

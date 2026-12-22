@@ -22,6 +22,11 @@
 
   /** @param {number} n @param {string} one @param {string} [many] */
   const count = (n, one, many) => `${n} ${n === 1 ? one : (many ?? one + 's')}`;
+  /** A track as the design names it, "3 Title", from the album's files as read; else its file. @param {string} file */
+  const track = (file) => {
+    const t = albums.details[folder]?.files.find((f) => f.name === file)?.tags;
+    return t?.title ? `${t.track ? `${t.track} ` : ''}${t.title}` : file;
+  };
   // svelte-ignore state_referenced_locally
   const name = (ACTIONS.find(([id]) => id === action) ?? [action, action])[1];
   // svelte-ignore state_referenced_locally
@@ -140,19 +145,24 @@
     if (action === 'rename') {
       const { status, data } = await api(`/api/proposals/${proposal}`);
       if (!isOk(status)) return failed('What it found couldn’t be read. Try again.');
-      const changes = /** @type {{ file: string, path: { from: string, to: string } | null }[]} */ (data.chosen?.changes ?? []);
+      const changes = /** @type {{ file: string, path: { from: string, to: string } | null }[]} */ (data.proposal?.chosen?.changes ?? []);
       const moved = changes.filter((c) => c.path);
+      const named = moved.filter((c) => c.file.split('/').pop() !== c.path?.to.split('/').pop());
       const parts = [...new Set(changes.map((c) => (c.file.includes('/') ? c.file.slice(0, c.file.indexOf('/')) : '')))];
       const into = moved.length ? moved[0].path?.to.split('/').slice(0, -1).join('/') ?? folder : folder;
       const before = parts.filter(Boolean).length > 1 ? parts.map((p) => `${folder}/${p}`) : [folder];
       found = {
-        lead: before.length > 1 ? `Its ${count(files, 'file')} are in ${count(before.length, 'folder')}. Rename puts them in one folder and names them by the library’s pattern. No tag is touched.` : 'Folder and file names, by the library’s pattern. No tag is touched.',
+        lead: before.length > 1
+          ? `Its ${count(files, 'file')} are in ${count(before.length, 'folder')}. Rename puts them in one folder and names them by the library’s pattern. No tag is touched.`
+          : named.length
+            ? 'Folder and file names, by the library’s pattern. No tag is touched.'
+            : 'Its folder’s name, by the library’s pattern. Its files keep their names, and no tag is touched.',
         head: ['', 'Now', 'After'],
         rows: [
           ...before.map((b, i) => ({ a: i ? '' : before.length > 1 ? 'Folders' : 'Folder', b, c: i ? '↳ the same folder' : into, cls: i ? 'is-same' : '' })),
-          ...moved.slice(0, 3).map((c, i) => ({ a: i ? '' : 'Files', b: c.file, c: c.path?.to.split('/').pop() ?? '' })),
+          ...named.slice(0, 3).map((c, i) => ({ a: i ? '' : 'Files', b: c.file, c: c.path?.to.split('/').pop() ?? '' })),
         ],
-        more: moved.length > 3 ? `and ${count(moved.length - 3, 'file')} more, named the same way` : '',
+        more: named.length > 3 ? `and ${count(named.length - 3, 'file')} more, named the same way` : '',
       };
     } else if (action === 'sound') {
       const got = await albumSound(library, folder);
@@ -160,7 +170,7 @@
       found = {
         lead: `Worked out here from the music of its ${count(files, 'file')}. No outside service.`,
         head: ['Track', 'Tempo and key', 'Moods'],
-        rows: tracks.slice(0, 4).map((t) => (t.skipped ? { a: t.file, b: t.skipped === 'long' ? 'Longer than 40 minutes: not analysed' : 'Couldn’t be analysed', c: '' } : { a: t.file, b: `${t.bpm} BPM · ${t.key}`, c: t.moods.length ? t.moods.map((/** @type {{ name: string }} */ m) => m.name).join(', ') : got.models ? 'no mood' : 'moods need the models' })),
+        rows: tracks.slice(0, 4).map((t) => (t.skipped ? { a: track(t.file), b: t.skipped === 'long' ? 'Longer than 40 minutes: not analysed' : 'Couldn’t be analysed', c: '' } : { a: track(t.file), b: `${t.bpm} BPM · ${t.key}`, c: t.moods.length ? t.moods.map((/** @type {{ name: string }} */ m) => m.name).join(', ') : got.models ? 'no mood' : 'moods need the models' })),
         more: tracks.length > 4 ? `and ${count(tracks.length - 4, 'track')} more` : '',
       };
     } else {
@@ -170,7 +180,7 @@
       found = {
         lead: `Looked up on LRCLIB for its ${count(tracks.length, 'track')}: ${added.length} found, ${tracks.filter(([, t]) => t.state === 'synced').length} of them synced.`,
         head: ['Track', 'Found', ''],
-        rows: tracks.slice(0, 6).map(([file, t]) => ({ a: file, b: LOOKED[t.state] ?? t.state, c: '', cls: ['synced', 'plain'].includes(t.state) ? '' : 'is-quiet' })),
+        rows: tracks.slice(0, 6).map(([file, t]) => ({ a: track(file), b: LOOKED[t.state] ?? t.state, c: '', cls: ['synced', 'plain'].includes(t.state) ? '' : 'is-quiet' })),
         more: tracks.length > 6 ? `and ${count(tracks.length - 6, 'track')} more` : '',
       };
     }
@@ -205,7 +215,7 @@
   }
   onDestroy(() => {
     if (phase === 'working' && job !== null && !ended) api(`/api/jobs/${job}/cancel`, {}).then(() => pokeJobs());
-    else if (phase === 'shown' && proposal !== null) api(`/api/proposals/${proposal}/unedit`, {}).then(() => loadAlbums());
+    else if (phase !== 'writing' && proposal !== null) api(`/api/proposals/${proposal}/unedit`, {}).then(() => loadAlbums());
   });
 </script>
 
@@ -237,7 +247,7 @@
       <div class="oa-busy" role="status"><span class="oa-spin" aria-hidden="true"></span><span>{phase === 'writing' ? 'Starting to write…' : working}</span></div>
     {:else if phase === 'shown'}
       <p class="cq-sub" style="margin: 0;">{found.lead}</p>
-      <div class="oa-table" role="table" aria-label={name}>
+      <div class="oa-table {action === 'rename' ? '' : 'is-tracks'}" role="table" aria-label={name}>
         <div class="oa-row is-head" role="row">{#each found.head as h, i (i)}<span role="columnheader">{h}</span>{/each}</div>
         {#each found.rows as r, i (i)}
           <div class="oa-row {r.cls ?? ''}" role="row"><span role="cell" class="oa-a">{r.a}</span><span role="cell" class="oa-b">{r.b}</span><span role="cell" class="oa-c">{r.c}</span></div>
@@ -281,13 +291,14 @@
   @media (prefers-reduced-motion: reduce) { .oa-spin { animation: none; } }
   .oa-table { display: flex; flex-direction: column; border: 1px solid var(--line-strong); border-radius: var(--r-md); overflow: hidden; }
   .oa-row { display: grid; grid-template-columns: minmax(70px, 0.6fr) minmax(0, 1.2fr) minmax(0, 1.2fr); gap: 12px; padding: 8px 12px; font-size: 14px; border-top: 1px solid var(--line-soft, var(--line-strong)); }
+  .is-tracks .oa-row { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr); }
   .oa-row.is-head { border-top: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-quiet); }
   .oa-row span { min-width: 0; overflow-wrap: anywhere; }
   .oa-a { color: var(--ink-quiet); }
   .oa-c { color: var(--accent-lms); }
   .oa-row.is-same .oa-c, .oa-row.is-quiet .oa-b { color: var(--ink-quiet); }
   @media (max-width: 640px) {
-    .oa-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    .oa-row, .is-tracks .oa-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
     .oa-row.is-head { display: none; }
   }
 </style>

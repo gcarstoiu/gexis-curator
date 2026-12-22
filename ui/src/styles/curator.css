@@ -438,6 +438,7 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .lb-tag { align-self: flex-start; display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); font: 600 11px var(--font-mono); letter-spacing: 0.02em; color: var(--ink-muted); white-space: nowrap; }
 .lb-tag.is-warn { color: var(--accent-warn); border-color: rgba(224, 167, 88, 0.45); }
 .lb-tag.is-ok { color: var(--accent-lms); border-color: rgba(126, 214, 188, 0.45); }
+.lb-tag.is-hand { color: #c8a2d8; border-color: rgba(200, 162, 216, 0.45); }
 .lb-rows { display: flex; flex-direction: column; }
 .lb-row { display: grid; grid-template-columns: 44px minmax(0, 2.2fr) minmax(0, 1.5fr) 52px minmax(0, 1fr) 54px 60px minmax(0, 1.3fr); gap: 12px; align-items: center; width: 100%; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink-body); text-align: left; cursor: pointer; font-size: 14px; }
 .lb-row.is-head { cursor: default; border-bottom-color: var(--line-strong); padding-top: 0; }
