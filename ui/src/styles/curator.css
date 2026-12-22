@@ -695,3 +695,37 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .ai-files { display: flex; flex-direction: column; gap: 4px; font: 13px var(--font-mono); color: var(--ink-body); }
 .ai-files span::before { content: "+ "; color: var(--accent-lms); }
 @media (max-width: 999px) { .ai-cols { grid-template-columns: minmax(0, 1fr); } }
+/* An album credited to several artists (decision 0080; TwoArtists.dc.html, canvas version 216). */
+.ta-face { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; box-sizing: border-box; object-fit: cover; font: 700 12px var(--font-mono); letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.88); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.ta-credits { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ta-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; max-width: 100%; padding: 3px 14px 3px 3px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; box-sizing: border-box; overflow-wrap: anywhere; text-align: left; }
+.ta-chip:hover { border-color: var(--accent-lms); }
+.ta-amp { color: var(--ink-quiet); font-size: 15px; }
+.ta-shown { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--bg-panel); }
+.ta-shown .ta-face { width: 40px; height: 40px; font-size: 13px; }
+.ta-shown strong { display: block; font-size: 15px; overflow-wrap: anywhere; }
+.ta-shown small { display: block; font-size: 13px; color: var(--ink-quiet); }
+.ta-shown small.ta-lbl { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.ta-small { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.ta-hint { margin: 0; font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.ta-defaults { display: flex; flex-direction: column; gap: 8px; max-width: 620px; }
+.ta-def { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 10px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--bg-panel); }
+.ta-def strong { display: block; font-size: 14px; }
+.ta-def span.ta-src { display: block; font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.ta-doc { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: rgba(159, 180, 232, 0.15); color: #9fb4e8; font: 700 13px var(--font-mono); }
+.ta-opt { align-items: center; color: var(--ink); font: inherit; }
+.ta-opt .cq-radio { margin-top: 0; }
+.ta-opt .ta-face { width: 44px; height: 44px; font-size: 14px; }
+.ta-opt .ta-text, .ta-bio .ta-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; text-align: left; }
+.ta-opt .ta-text strong { font-size: 16px; }
+.ta-opt .ta-text span { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+.ta-sec { display: flex; flex-direction: column; gap: 10px; }
+.ta-sechead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.ta-sechead h3 { margin: 0; font-size: 17px; }
+.ta-sechead span { font-size: 14px; color: var(--ink-quiet); }
+.ta-bio { align-items: flex-start; color: var(--ink); font: inherit; }
+.ta-bio .ta-text { gap: 4px; }
+.ta-bio .ta-text strong { font-size: 15px; }
+.ta-bio .ta-text small { font-size: 13px; font-weight: 400; color: var(--ink-quiet); }
+.ta-bio .ta-lines { font-size: 14px; line-height: 1.45; color: var(--ink-body); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ta-badge { flex: none; align-self: flex-start; display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: var(--r-pill); background: var(--accent-lms); color: var(--ink-on-accent); font: 700 12px var(--font-ui); }

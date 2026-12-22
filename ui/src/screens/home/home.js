@@ -80,6 +80,13 @@ export function change(j) {
       ? { title: n === 1 ? 'Put back one artist’s files' : `Put back ${n} artists’ files`, meta: 'Removed what the curator wrote, where it was unchanged', write: true }
       : { title: `Wrote pictures and biographies for ${count(n, 'artist')}`, meta: 'Into each artist’s own folder · each can be put back', write: true };
   }
+  if (j.kind === 'album-artist') {
+    // Albums credited to several artists: the one shown with each (decision 0080).
+    const n = (o.written ?? 0) + (o.removed ?? 0);
+    return j.params?.action === 'remove'
+      ? { title: `Put back the artist files of ${count(n, 'album')}`, meta: 'Removed what the curator wrote, where it was unchanged', write: true }
+      : { title: `Wrote the artist shown with ${count(n, 'album')}`, meta: 'artist.jpg and artist.nfo in each album’s folder · each can be put back, on the artist’s page', write: true };
+  }
   if (j.kind === 'edit' && j.params?.clean && !j.params?.rename) {
     // Look up's old tags (decision 0056).
     const parts = [

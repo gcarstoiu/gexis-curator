@@ -20,14 +20,14 @@ import { change } from '../screens/home/home.js';
 /** The job whose report the Jobs page opens on, as the drop-down's Report sets it. */
 export const jobsView = $state({ focus: /** @type {number | null} */ (null) });
 
-const NAMES = /** @type {Record<string, string>} */ ({ names: 'New names', clean: 'Old tags', scan: 'Check', report: 'Health report', match: 'Identify', pick: 'Look-up', edit: 'Edit', artists: 'Artist look-up', 'artist-files': 'Artist files', apply: 'Apply', undo: 'Undo', sound: 'Sound analysis', models: 'Mood and style models', lyrics: 'Lyrics look-up' });
+const NAMES = /** @type {Record<string, string>} */ ({ names: 'New names', clean: 'Old tags', scan: 'Check', report: 'Health report', match: 'Identify', pick: 'Look-up', edit: 'Edit', artists: 'Artist look-up', 'artist-files': 'Artist files', 'album-artist': 'Artist files in albums', apply: 'Apply', undo: 'Undo', sound: 'Sound analysis', models: 'Mood and style models', lyrics: 'Lyrics look-up' });
 // The sound analysis, the lyrics look-up and the models' download run beside a library's
 // other jobs (Phase 16).
 export const BESIDE = ['sound', 'models', 'lyrics'];
 // A check, a match, an apply and putting back carry on from the next album when resumed;
 // they are paused, never cancelled, as the Jobs page always offered.
 const PAUSE_ONLY = ['scan', 'match', 'apply', 'undo'];
-const UNIT = /** @type {Record<string, [string, string]>} */ ({ artists: ['artist', 'artists'], 'artist-files': ['artist', 'artists'], models: ['file', 'files'] });
+const UNIT = /** @type {Record<string, [string, string]>} */ ({ artists: ['artist', 'artists'], 'artist-files': ['artist', 'artists'], 'album-artist': ['album', 'albums'], models: ['file', 'files'] });
 // What a running job does to the files, as the Jobs page said it.
 const DOING = /** @type {Record<string, string>} */ ({ scan: 'nothing is changed', match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was', sound: 'nothing is written until you write it', models: 'from essentia.upf.edu', lyrics: 'nothing is written until you write it', artists: 'nothing is written until you write it' });
 const LIVE = ['running', 'paused', 'queued'];

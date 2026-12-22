@@ -26,11 +26,12 @@
     edit: 'Working out an edit',
     artists: 'Looking up artists',
     'artist-files': 'Writing artist files',
+    'album-artist': 'Writing artist files into albums',
     sound: 'Analysing the sound',
     models: 'Mood and style models',
     lyrics: 'Looking up lyrics',
   });
-  const UNIT = /** @type {Record<string, [string, string]>} */ ({ artists: ['artist', 'artists'], 'artist-files': ['artist', 'artists'], models: ['file', 'files'] });
+  const UNIT = /** @type {Record<string, [string, string]>} */ ({ artists: ['artist', 'artists'], 'artist-files': ['artist', 'artists'], 'album-artist': ['album', 'albums'], models: ['file', 'files'] });
 
   /** @param {number} seconds */
   function left(seconds) {

@@ -14,7 +14,7 @@
   import { go } from '../../lib/router.svelte.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { coverUrl } from '../../lib/albums.svelte.js';
-  import { artistPicture, credits, factsLine, putBackArtists, discography, releaseTypes, loadReleaseTypes, listed, loadArtists } from '../../lib/artists.svelte.js';
+  import { artistPicture, credits, factsLine, putBackArtists, discography, releaseTypes, loadReleaseTypes, listed, loadArtists, creditedNames, initials, shade } from '../../lib/artists.svelte.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
   /** @type {{ name: string, albums: Album[], who?: import('../../lib/artists.svelte.js').Artist, sel: string | null,
@@ -24,11 +24,13 @@
   let singles = $state(false);
   let typesOpen = $state(false);
   let finding = $state(false);
+  // Change: the picture and biography shown for the artist, among those found (decision 0080).
+  let changing = $state(false);
   onMount(() => {
     if (!releaseTypes.loaded) loadReleaseTypes();
   });
   // A picture written, or put back, shows here once its job ends (decision 0064).
-  const filesEnded = $derived(lib.jobs.filter((j) => j.kind === 'artist-files' && !['queued', 'running', 'paused'].includes(j.state)).length);
+  const filesEnded = $derived(lib.jobs.filter((j) => ['artist-files', 'album-artist'].includes(j.kind) && !['queued', 'running', 'paused'].includes(j.state)).length);
   let seenEnded = -1;
   $effect(() => {
     const ended = filesEnded;
@@ -39,8 +41,31 @@
   let broken = $state({});
   let picBroken = $state(false);
 
-  const own = $derived(albums.filter((a) => (a.artist || 'No artist tag') === name).sort((x, y) => (x.year ?? 9999) - (y.year ?? 9999) || x.title.localeCompare(y.title)));
-  const on = $derived(albums.filter((a) => (a.artist || '') !== name && (a.artists ?? []).includes(name)));
+  // Its albums, and those credited to it with other artists (decision 0080).
+  const own = $derived(albums.filter((a) => creditedNames(a, 'No artist tag').includes(name)).sort((x, y) => (x.year ?? 9999) - (y.year ?? 9999) || x.title.localeCompare(y.title)));
+  const on = $derived(albums.filter((a) => !creditedNames(a).includes(name) && (a.artists ?? []).includes(name)));
+  /** The other artists an album is credited to. @param {Album} a */
+  const withOthers = (a) => creditedNames(a).filter((n) => n !== name);
+  /** @param {string[]} items */
+  const andList = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : (items[0] ?? ''));
+  // The albums shown with it, into whose folders its picture and biography go (0080).
+  const shownWith = $derived((who?.shown ?? []).map((f) => albums.find((a) => a.folder === f)?.title ?? f));
+  const picSays = $derived.by(() => {
+    const p = who?.detail?.picture;
+    if (!p) return 'none found yet';
+    return ['from ' + p.source, p.width && p.height ? `${p.width} × ${p.height}` : '', p.licence].filter(Boolean).join(' · ');
+  });
+  const bioSays = $derived(who?.detail?.bio ? ['from ' + who.detail.bio.source, who.detail.bio.licence].filter(Boolean).join(' · ') : 'none found yet');
+  const kept = $derived(
+    who?.folder
+      ? `Kept in the curator, and written into ${name}’s own folder, ${who.folder}${shownWith.length ? `, and into the folder of ${andList(shownWith)}, shown with ${name}` : ''}. Put back removes what was written.`
+      : `Kept in the curator: ${name} has no folder of its own. ${shownWith.length ? `Its picture and biography are also written into the folder of ${andList(shownWith)}, shown with ${name}. Put back removes them.` : `Its picture and biography go into an album’s folder only when the album is shown with ${name}; none is yet.`}`,
+  );
+  const foot = $derived(
+    who?.folder
+      ? `Kept in the curator, and written into ${name}’s own folder${shownWith.length ? ` and the folder of ${andList(shownWith)}` : ''}. Put back, on this page, removes it.`
+      : `Kept in the curator: ${name} has no folder of its own.${shownWith.length ? ` Also written into the folder of ${andList(shownWith)}, shown with ${name}. Put back, on this page, removes it.` : ` Written into an album’s folder only when the album is shown with ${name}.`}`,
+  );
   const mbid = $derived(who?.mbid || own.map((a) => a.mbartist).find((m) => m) || '');
   const pic = $derived(who && !picBroken ? artistPicture(who) : null);
 
@@ -137,11 +162,26 @@
       {/if}
       {#if who?.detail?.bio}<p class="ap-bio">{who.detail.bio.text}</p>{/if}
       {#if who?.detail}<p class="ap-credit">{credits(who)}</p>{/if}
+      {#if mbid && (who?.folder || (who?.shared ?? []).length)}
+        <div class="ta-defaults" role="group" aria-label="Shown for {name}">
+          <div class="ta-def">
+            {#if pic}<img class="ta-face" src={pic} alt="" onerror={() => (picBroken = true)} />{:else}<span class="ta-face" style="background: {shade(name)};" aria-hidden="true">{initials(name)}</span>{/if}
+            <span><strong>Picture</strong><span class="ta-src">{picSays}</span></span>
+            <button type="button" class="cq-btn cq-btn--quiet ta-small" disabled={who?.state === 'writing'} onclick={() => (changing = true)}>Change</button>
+          </div>
+          <div class="ta-def">
+            <span class="ta-doc" aria-hidden="true">Bio</span>
+            <span><strong>Biography</strong><span class="ta-src">{bioSays}</span></span>
+            <button type="button" class="cq-btn cq-btn--quiet ta-small" disabled={who?.state === 'writing'} onclick={() => (changing = true)}>Change</button>
+          </div>
+          <p class="ta-hint">{kept}</p>
+        </div>
+      {/if}
       <div class="cq-row" style="gap: 10px; flex-wrap: wrap;">
         <button type="button" class="cq-btn cq-btn--primary" disabled={!own.length} onclick={() => select(own.map((a) => a.folder))}>Select albums</button>
         {#if mbid}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (finding = true)}>Find a picture…</button>{/if}
         <!-- What the curator wrote can be put back while something else of it still waits (0064). -->
-        {#if who && who.state !== 'writing' && (who.detail?.written ?? []).length}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Put back</button>{/if}
+        {#if who && who.state !== 'writing' && ((who.detail?.written ?? []).length || (who.wrote ?? []).length)}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Put back</button>{/if}
         {#if who?.state === 'found'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Check and write</button>{/if}
       </div>
       {#if !mbid}<p class="cq-hint" style="margin: 0;">Its facts, picture and the rest of its discography need its MusicBrainz artist, which none of its albums’ files name yet: Identify again on one of them finds it.</p>{/if}
@@ -167,7 +207,7 @@
           <button type="button" class="ap-card {sel === a.folder ? 'is-sel' : ''}" onclick={() => openAlbum(a.folder)}>
             {#if url}<img class="ap-cover" src={url} alt="" loading="lazy" onerror={() => (broken = { ...broken, [a.folder]: true })} />{:else}<span class="ap-cover is-none">{code(a.title) || 'No cover'}</span>{/if}
             <span class="ap-t">{a.title}</span>
-            <span class="ap-m">{a.year ?? 'No year'}</span>
+            <span class="ap-m">{a.year ?? 'No year'}{withOthers(a).length ? ` · with ${withOthers(a).join(' & ')}` : ''}</span>
           </button>
         {/each}
       </div>
@@ -220,6 +260,21 @@
   <ReleaseTypesSheet groups={others} close={() => (typesOpen = false)} />
 {/if}
 
+{#if changing}
+  <FindArtSheet
+    kind="artist"
+    {mbid}
+    {name}
+    heading="Picture and biography of {name}"
+    sub="Every service asked at once · the ones ticked are shown for {name} everywhere"
+    now={pic}
+    bios={who?.detail?.bios ?? (who?.detail?.bio ? [who.detail.bio] : [])}
+    bioNow={who?.detail?.bio?.source ?? ''}
+    pickNote={foot}
+    close={() => (changing = false)}
+    done={loadArtists}
+  />
+{/if}
 {#if finding}
   <!-- Every service's pictures and backgrounds (decision 0063). -->
   <FindArtSheet kind="artist" {mbid} {name} sub="Every service asked at once · it is written into the artist’s folder" now={pic} close={() => (finding = false)} done={loadArtists} />

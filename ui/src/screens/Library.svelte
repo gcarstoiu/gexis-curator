@@ -26,13 +26,14 @@
   import ActionPanel from './library/ActionPanel.svelte';
   import RunSheet from './library/RunSheet.svelte';
   import AlbumChanges from './shared/AlbumChanges.svelte';
+  import AlbumArtists from './library/AlbumArtists.svelte';
   import { runs, runOf } from '../lib/runs.svelte.js';
   import OneActionSheet from './library/OneActionSheet.svelte';
   import { COLOR, ACTIONS, icon, couldUse } from '../lib/actions.js';
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import ArtistGrid from './library/ArtistGrid.svelte';
   import ArtistPage from './library/ArtistPage.svelte';
-  import { artists as artistInfo, loadArtists } from '../lib/artists.svelte.js';
+  import { artists as artistInfo, loadArtists, creditsOf } from '../lib/artists.svelte.js';
   import { filter, applied } from '../lib/filters.svelte.js';
 
   /** @typedef {import('../lib/albums.svelte.js').Album} Album */
@@ -410,12 +411,14 @@
   const ownWaits = $derived(album?.state === 'edited' ? (runOf(album.folder)?.action ?? 'edit') : '');
   const NAMES = /** @type {Record<string, string>} */ ({ ...Object.fromEntries(ACTIONS.map(([id, label]) => [id, label])), edit: 'Edit together' });
 
-  function byArtist() {
+  /** The artist's page: the album's, or one of those it is credited to (decision 0080). @param {string} [name] */
+  function byArtist(name) {
     if (!album) return;
     view = 'artists';
-    artistOpen = album.artist;
+    artistOpen = name ?? album.artist;
     if (matchMedia('(max-width: 999px)').matches) sel = null;
   }
+  const credited = $derived(album ? creditsOf(album.folder) : []);
   /** Select an artist's albums, from its page. @param {string[]} folders */
   function selectThese(folders) {
     q = artistOpen ?? '';
@@ -654,7 +657,7 @@
               <h2 class="cq-h2" style="margin: 0; overflow-wrap: anywhere;">{album.title}</h2>
               <button type="button" class="cq-btn cq-btn--ghost lb-close" onclick={() => (sel = null)}>Close</button>
             </div>
-            {#if album.artist}<button type="button" class="lb-artistlink" onclick={byArtist}>{album.artist}</button>{:else}<span class="cq-hint">No artist tag</span>{/if}
+            {#if credited.length > 1}<AlbumArtists folder={album.folder} title={album.title} part="credits" open={byArtist} />{:else if album.artist}<button type="button" class="lb-artistlink" onclick={() => byArtist()}>{album.artist}</button>{:else}<span class="cq-hint">No artist tag</span>{/if}
             <span class="cq-hint">{[album.year, album.genre, count(album.files, 'track'), minutes(album.seconds), album.formats.join(', ')].filter(Boolean).join(' · ')}</span>
           </div>
           <div class="cq-stack" style="gap: 6px;">
@@ -662,6 +665,7 @@
             <span class="cq-hint">{said?.line}</span>
             {#if album.unreadable}<span class="cq-hint cq-warn">{count(album.unreadable, 'file')} can’t be read.</span>{/if}
           </div>
+          {#if credited.length > 1}<AlbumArtists folder={album.folder} title={album.title} part="shown" open={byArtist} />{/if}
           {#if actions.length}
             <div class="cq-actions">
               {#each actions as b, i (b.label)}
@@ -697,6 +701,7 @@
           <div class="cq-stack" style="gap: 4px;">
             <span class="gx-label">Folder</span>
             <span class="cq-path" style="overflow-wrap: anywhere;">{detail?.path ?? album.folder}</span>
+            {#if credited.length > 1}<span class="ta-hint">Filed under {credited[0].name || 'the first credited artist'}, the first credited artist.</span>{/if}
             <button type="button" class="lb-artistlink" onclick={() => go('identify')}>Its folder and what it is identified as, in Identify ›</button>
           </div>
           {#if soundLine.audio}

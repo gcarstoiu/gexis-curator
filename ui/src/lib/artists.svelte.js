@@ -7,10 +7,14 @@ import { loadProfiles, profileQuery } from './profiles.svelte.js';
 
 /**
  * @typedef {{ staged: string, source: string, page: string, author: string, licence: string, width?: number, height?: number }} Found
- * @typedef {{ mbid: string, name: string, folder: string | null, albums: string[], has: string[], id: number | null,
+ * @typedef {{ text: string, source: string, page: string, licence: string }} Bio
+ * @typedef {{ mbid: string, name: string, folder: string | null, albums: string[], shared?: string[], shown?: string[], wrote?: string[],
+ *   has: string[], id: number | null,
  *   state: string | null, detail: { facts?: Record<string, string>, picture?: Found, background?: Found,
- *   bio?: { text: string, source: string, page: string, licence: string }, written?: { name: string }[], skipped?: string[],
+ *   bio?: Bio, bios?: Bio[], written?: { name: string }[], skipped?: string[],
  *   write_error?: string | null, changed_since?: string[], waiting?: Topic[] } | null }} Artist
+ * @typedef {{ release: string, credits: { mbid: string, name: string }[], shown: string, picked: boolean,
+ *   written: { name: string, mbid: string }[] }} Shared
  * @typedef {'picture' | 'background' | 'bio'} Topic
  */
 
@@ -33,13 +37,18 @@ export const artists = $state({
   list: [],
   /** @type {any} */
   plan: null,
+  /** Albums credited to several artists, by folder, with the one shown with each (decision 0080). @type {Record<string, Shared>} */
+  albums: {},
 });
 
 export async function loadArtists() {
   const library = current();
   if (!library) return;
   const [listed, plan] = await Promise.all([api(`/api/libraries/${library.id}/artists`), api(`/api/libraries/${library.id}/artists/plan`)]);
-  if (isOk(listed.status)) artists.list = listed.data.artists;
+  if (isOk(listed.status)) {
+    artists.list = listed.data.artists;
+    artists.albums = listed.data.albums ?? {};
+  }
   if (isOk(plan.status)) artists.plan = plan.data;
   artists.loaded = true;
 }
@@ -62,6 +71,30 @@ export const putBackArtists = (ids) => act(`/api/libraries/${current()?.id}/arti
 export const dismiss = (id, topics) => act(`/api/artists/${id}/dismiss`, topics ? { topics } : {});
 /** @param {number} id */
 export const lookUpAgain = (id) => act(`/api/artists/${id}/again`);
+/** The artist shown with an album credited to several (decision 0080). @param {string} folder @param {string} mbid */
+export const pickAlbumArtist = (folder, mbid) => act(`/api/libraries/${current()?.id}/album/artist`, { folder, mbid });
+/** The biography shown for an artist, among those found (decision 0080). @param {string} mbid @param {string} source */
+export const pickBio = (mbid, source) => act(`/api/libraries/${current()?.id}/artists/bio`, { mbid, source });
+
+/** The artists an album is credited to, in order, when several (decision 0080). @param {string} folder */
+export const creditsOf = (folder) => artists.albums[folder]?.credits ?? [];
+
+/** The album artists an album is credited to, by name: each, when several (decision 0080),
+ * else its album artist. @param {{ artist?: string, albumartists?: string[] }} a @param {string} [none] */
+export const creditedNames = (a, none = '') => ((a.albumartists?.length ?? 0) > 1 ? /** @type {string[]} */ (a.albumartists) : [a.artist || none]);
+
+/** Initials for an artist without a picture (the Artists view, decision 0053). @param {string} name */
+export const initials = (name) =>
+  name
+    .split(/\s+/)
+    .filter((w) => w && !/^(the|a|an)$/i.test(w))
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toLocaleUpperCase() || '?';
+const SHADES = ['#2f5566', '#6b4a7a', '#7a6a3a', '#3a6b5a', '#7a3f3a', '#3d4f7d', '#5d6b3a', '#46607a'];
+/** The colour behind an artist's initials, the same each time. @param {string} name */
+export const shade = (name) => SHADES[[...name].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % SHADES.length];
 
 /** @param {Artist} a @param {'picture' | 'background'} [kind] */
 export const pictureUrl = (a, kind = 'picture') => (a.id && a.detail?.[kind]?.staged ? `/api/artists/${a.id}/${kind}?v=${a.detail[kind].staged.slice(0, 8)}` : null);

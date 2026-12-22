@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The Library's Artists view (Filters.dc.html, canvas version 127; decision 0053): each album
      artist with its picture, else its initials, and how many albums it has here. With a
-     filter on, only artists with an album it shows. -->
+     filter on, only artists with an album it shows. An album credited to several artists
+     counts under each (decision 0080). -->
 <script>
-  import { artistPicture } from '../../lib/artists.svelte.js';
+  import { artistPicture, initials, shade, creditedNames } from '../../lib/artists.svelte.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
   /** @type {{ albums: Album[], byName: Map<string, import('../../lib/artists.svelte.js').Artist>, open: (name: string) => void }} */
@@ -14,14 +15,20 @@
 
   const NONE = 'No artist tag';
   const list = $derived.by(() => {
-    /** @type {Map<string, { name: string, n: number, added: string }>} */
+    /** @type {Map<string, { name: string, n: number, added: string, shared: number, with: Set<string> }>} */
     const map = new Map();
     for (const a of albums) {
-      const name = a.artist || NONE;
-      const e = map.get(name) ?? { name, n: 0, added: '' };
-      e.n += 1;
-      if ((a.added ?? '') > e.added) e.added = a.added ?? '';
-      map.set(name, e);
+      const names = creditedNames(a, NONE);
+      for (const name of names) {
+        const e = map.get(name) ?? { name, n: 0, added: '', shared: 0, with: new Set() };
+        e.n += 1;
+        if (names.length > 1) {
+          e.shared += 1;
+          for (const other of names) if (other !== name) e.with.add(other);
+        }
+        if ((a.added ?? '') > e.added) e.added = a.added ?? '';
+        map.set(name, e);
+      }
     }
     const all = [...map.values()];
     /** @param {{ name: string }} x @param {{ name: string }} y */
@@ -30,18 +37,6 @@
     if (sort === 'added') return all.sort((x, y) => y.added.localeCompare(x.added) || byText(x, y));
     return all.sort(byText);
   });
-  /** @param {string} name */
-  const initials = (name) =>
-    name
-      .split(/\s+/)
-      .filter((w) => w && !/^(the|a|an)$/i.test(w))
-      .map((w) => w[0])
-      .join('')
-      .slice(0, 2)
-      .toLocaleUpperCase() || '?';
-  const SHADES = ['#2f5566', '#6b4a7a', '#7a6a3a', '#3a6b5a', '#7a3f3a', '#3d4f7d', '#5d6b3a', '#46607a'];
-  /** @param {string} name */
-  const shade = (name) => SHADES[[...name].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % SHADES.length];
 </script>
 
 <div class="ag-head">
@@ -66,7 +61,7 @@
         <span class="ag-pic is-none" style="background: radial-gradient(circle at 35% 30%, {shade(e.name)}, #14232c);" aria-hidden="true">{e.name === NONE ? '?' : initials(e.name)}</span>
       {/if}
       <span class="ag-name">{e.name}</span>
-      <span class="ag-meta">{e.n} {e.n === 1 ? 'album' : 'albums'}</span>
+      <span class="ag-meta">{e.n} {e.n === 1 ? 'album' : 'albums'}{e.shared && e.shared === e.n ? `, with ${[...e.with].join(' & ')}` : ''}</span>
     </button>
   {/each}
 </div>
