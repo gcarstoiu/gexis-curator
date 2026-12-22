@@ -8,11 +8,13 @@
   import { api, isOk } from '../../lib/api.js';
   import { say, fail, why } from '../../lib/toast.svelte.js';
   import { current, pokeJobs, checkLibrary } from '../../lib/library.svelte.js';
+  import { matchReasons } from '../../lib/matching.svelte.js';
   import { go } from '../../lib/router.svelte.js';
   import { COLOR, PATHS, RECIPES, STEP_NOTE, TOOLS } from './actions.js';
 
-  /** @type {{ recipe: string, folders: { all: string[], fresh: string[], bare: string[] }, close: () => void }} */
-  let { recipe, folders, close } = $props();
+  /** @type {{ recipe: string, folders: { all: string[], fresh: string[], bare: string[] },
+   *   plan: { checked: boolean, albums: number, reasons: Record<string, number> } | null, close: () => void }} */
+  let { recipe, folders, plan, close } = $props();
   // svelte-ignore state_referenced_locally
   const r = RECIPES.find(([id]) => id === recipe) ?? RECIPES[0];
   let on = $state(/** @type {Record<string, boolean>} */ (Object.fromEntries(r[3].map((id) => [id, true]))));
@@ -25,9 +27,18 @@
   const count = (n, one) => `${n} ${n === 1 ? one : one + 's'}`;
   const name = (/** @type {string} */ id) => (TOOLS.find(([t]) => t === id) ?? [id, id])[1];
   // Which albums each step takes, said before it starts (decision 0035).
+  // Tidy new music takes what Identify would (its sheet's plan): nothing to start before a
+  // check, or once every album is matched.
+  const idle = $derived(recipe === 'new' && !(plan?.checked && plan.albums));
   const lead = $derived(
     recipe === 'new'
-      ? `For the ${count(folders.fresh.length, 'album')} not identified yet. Untick a step to leave it out.`
+      ? !plan
+        ? 'Working out which albums are new…'
+        : !plan.checked
+          ? 'Check the library first: Identify takes the albums a check finds, and this library hasn’t been checked yet.'
+          : !plan.albums
+            ? 'Every album the check found is matched already. New or changed albums are taken next time.'
+            : `For ${count(plan.albums, 'album')}: ${matchReasons(plan.reasons)}. Untick a step to leave it out.`
       : recipe === 'pretty'
         ? `Covers for the ${count(folders.bare.length, 'album')} without one, and pictures for the artists. Untick a step to leave it out.`
         : `For all ${count(folders.all.length, 'album')}. Untick a step to leave it out.`,
@@ -35,8 +46,9 @@
   const steps = $derived(r[3].filter((id) => on[id]));
 
   async function start() {
-    if (busy || !steps.length) return;
+    if (busy || idle || !steps.length) return;
     busy = true;
+    let started = 0;
     const library = current()?.id;
     /** @type {{ title: string, result: { status: number, data: Record<string, any> } }[]} */
     const refused = [];
@@ -44,6 +56,7 @@
     const post = async (title, path, body) => {
       const result = await api(`/api/libraries/${library}/${path}`, body);
       if (!isOk(result.status)) refused.push({ title, result });
+      else started += 1;
     };
     if (recipe === 'new' && (on.identify || on.covers)) {
       // Matching proposes the release, the cover and the names together; left out, they aren't.
@@ -58,7 +71,10 @@
     }
     if (on.sound) await post('sound', 'sound', { folders: folders.all });
     if (on.lyrics) await post('lyrics', 'lyrics', { folders: folders.all });
-    if (on.check && !(await checkLibrary())) refused.push({ title: 'check', result: { status: 409, data: { message: 'a check of this library is already under way.' } } });
+    if (on.check) {
+      if (await checkLibrary()) started += 1;
+      else refused.push({ title: 'check', result: { status: 409, data: { message: 'a check of this library is already under way.' } } });
+    }
     if (on.clean) {
       // The old tags a player uses stay, but for those it shows over the curator's (0065).
       const read = await api(`/api/libraries/${library}/old-tags`, { folders: folders.all });
@@ -73,6 +89,10 @@
     busy = false;
     await pokeJobs();
     close();
+    if (!refused.length && !started) {
+      say('Nothing to start: no album needs these steps now');
+      return;
+    }
     if (!refused.length) {
       say(`Started: ${r[1].toLowerCase()} · progress in Jobs`);
       go('jobs');
@@ -107,7 +127,7 @@
     </div>
     <p class="cq-hint" style="margin: 0;">Everything found waits in the preview; albums it isn’t sure of wait in Review.</p>
     <div class="cq-row">
-      <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !steps.length} onclick={start}>{steps.length ? `Start · ${count(steps.length, 'step')}` : 'Choose a step'}</button>
+      <button type="button" class="cq-btn cq-btn--primary" disabled={busy || idle || !steps.length} onclick={start}>{steps.length ? `Start · ${count(steps.length, 'step')}` : 'Choose a step'}</button>
     </div>
   </div>
 </div>

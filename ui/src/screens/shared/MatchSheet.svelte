@@ -6,7 +6,7 @@
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
-  import { matchNew } from '../../lib/matching.svelte.js';
+  import { matchNew, matchReasons } from '../../lib/matching.svelte.js';
   import { checkLibrary } from '../../lib/library.svelte.js';
   import ConfirmSheet from './ConfirmSheet.svelte';
 
@@ -22,13 +22,6 @@
 
   /** @param {number} n @param {string} one @param {string} [many] */
   const count = (n, one, many) => `${n} ${n === 1 ? one : (many ?? one + 's')}`;
-  const WHY = /** @type {Record<string, string>} */ ({
-    new: 'not matched before',
-    changed: 'changed since they were matched',
-    failed: 'a busy service couldn’t finish',
-    skipped: 'skipped in review',
-    again: 'chosen to match again',
-  });
 
   /** @param {number} seconds */
   function duration(seconds) {
@@ -57,10 +50,7 @@
         ? { title: 'Nothing to match', lines: ['The albums chosen are being looked up or written now. Try again once that has finished.'], note: '', ready: false }
         : { title: 'Nothing to match', lines: ['Every album the check found is matched already. New, changed or skipped albums are matched next time.'], note: '', ready: false };
     }
-    const why = Object.entries(plan.reasons)
-      .filter(([, n]) => /** @type {number} */ (n) > 0)
-      .map(([reason, n]) => `${n} ${WHY[reason]}`)
-      .join(', ');
+    const why = matchReasons(plan.reasons);
     const sources = plan.sources.length > 1 ? `${plan.sources[0]}, then ${plan.sources.slice(1).join(' and ')} when it isn’t sure` : plan.sources[0];
     const where = plan.mirror ? `${sources} (your mirror)` : sources;
     const pace = plan.seconds === null
