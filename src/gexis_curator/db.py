@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 SCHEMA: list[list[str]] = [
     # 1: logins (decision 0027). Only a hash of each login's token is kept.
@@ -320,9 +323,58 @@ SCHEMA: list[list[str]] = [
 ]
 
 
+class SharedConnection(sqlite3.Connection):
+    """The service's connection, for the thread that opened it. A request that reads in
+    a worker thread (asyncio.to_thread) can run while another reads on the service's
+    thread; sharing one connection, they share its statements, and each gets part of
+    the other's rows or an error. Another thread gets a connection of its own to the
+    same file, set up alike."""
+
+    def __init__(self, database: Path, **kwargs: Any) -> None:
+        super().__init__(database, **kwargs)
+        self._database, self._kwargs = database, kwargs
+        self._owner = threading.get_ident()
+        self._local = threading.local()
+        self._lock = threading.Lock()
+        self._others: list[sqlite3.Connection] = []
+
+    def _theirs(self) -> sqlite3.Connection | None:
+        if threading.get_ident() == self._owner:
+            return None
+        conn: sqlite3.Connection | None = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(self._database, **self._kwargs)
+            conn.execute("PRAGMA foreign_keys = ON")
+            self._local.conn = conn
+            with self._lock:
+                self._others.append(conn)
+        return conn
+
+    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
+        theirs = self._theirs()
+        if theirs is not None:
+            return theirs.execute(sql, parameters)
+        return super().execute(sql, parameters)
+
+    def executemany(self, sql: str, parameters: Iterable[Any], /) -> sqlite3.Cursor:
+        theirs = self._theirs()
+        if theirs is not None:
+            return theirs.executemany(sql, parameters)
+        return super().executemany(sql, parameters)
+
+    def close(self) -> None:
+        with self._lock:
+            others, self._others = self._others, []
+        for conn in others:
+            conn.close()
+        super().close()
+
+
 def open_database(path: Path) -> sqlite3.Connection:
     """Open the database, creating or upgrading it to the current schema."""
-    conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+    conn = sqlite3.connect(
+        path, isolation_level=None, check_same_thread=False, factory=SharedConnection
+    )
     # It holds logins and keys: readable by the service's user only, whatever the umask.
     # SQLite gives its -wal and -shm files the same permissions.
     os.chmod(path, 0o600)
