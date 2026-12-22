@@ -57,6 +57,9 @@ PICTURES = ("folder.jpg", "artist.jpg")
 BACKGROUND = "fanart.jpg"
 NFO = "artist.nfo"
 FILES = (*PICTURES, BACKGROUND, NFO)
+# Into the folder of an album credited to several artists, for the one shown with it: no
+# folder.jpg, which many players read as the album's cover (decision 0080).
+ALBUM_FILES = ("artist.jpg", NFO)
 
 
 def _has(root: Path, entries: list[tuple[str, dict[str, Any]]]) -> dict[str, list[str]]:
@@ -76,13 +79,14 @@ def looked(detail: Mapping[str, Any] | None) -> bool:
 
 def wanted_of(listed: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Artists to look up: with a folder of their own, and a picture or artist.nfo
-    missing there; those already looked up and written, or looked up without a result, are
-    left. One whose picture or background was written by hand, and never looked up, is
-    looked up for what it lacks (decision 0064)."""
+    missing there, or credited on an album with other artists, each shown with their own
+    picture (decision 0080); those already looked up and written, or looked up without a
+    result, are left. One whose picture or background was written by hand, and never looked
+    up, is looked up for what it lacks (decision 0064)."""
     return [
         a
         for a in listed
-        if a["folder"] is not None
+        if (a["folder"] is not None or a.get("shared"))
         and not (set(PICTURES) <= set(a["has"]) and NFO in a["has"])
         and (
             a["state"] not in ("found", "written", "writing", "dismissed")
@@ -131,7 +135,7 @@ def why_none(every: list[dict[str, Any]], chosen: list[str]) -> str:
     no_id = sum(
         1 for f in picked if f not in known and not any(f == a["folder"] for a in of if a["folder"])
     )
-    homeless = [a for a in of if a["folder"] is None]
+    homeless = [a for a in of if a["folder"] is None and not a.get("shared")]
     spread = sum(
         1
         for a in homeless
@@ -450,6 +454,9 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
         return None
 
     shown: dict[str, Any] = {"facts": facts}
+    # Every source's biography is kept, for the user to choose the one shown (decision
+    # 0080); the first in the user's order is shown until then.
+    bios: list[dict[str, Any]] = []
     for topic, get in (("picture", picture), ("background", background), ("bio", biography)):
         for source in order.get("biography" if topic == "bio" else topic, []):
             try:
@@ -457,9 +464,14 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
             except Failed as error:
                 errors.append(str(error))
                 got = None
-            if got:
+            if got and topic == "bio":
+                bios.append(got)
+                shown.setdefault("bio", got)
+            elif got:
                 shown[topic] = got
                 break
+    if bios:
+        shown["bios"] = bios
     # A background alone waits in the preview too (decision 0064).
     if not (shown.get("picture") or shown.get("background") or shown.get("bio")):
         if errors:
@@ -490,22 +502,17 @@ def _new_file(target: Path, data: bytes) -> str | None:
 def artist_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
     """An artist-files unit: write an artist's files into its folder, or remove those the
     curator wrote there, each only while it is still what was written."""
+    # An artist with no folder of its own (decision 0080): its picture and biography are kept
+    # in the curator, and written only into the albums shown with it (album_files).
+    if not str(params.get("folder") or ""):
+        if params["action"] == "remove":
+            return {"state": "removed", "removed": [], "kept": []}
+        return {"state": "written", "written": [], "skipped": []}
     here = Path(params["root"]) / str(params["folder"])
     if not here.is_dir():
         return {"state": "refused", "reason": f"{params['folder']} isn't there any more."}
     if params["action"] == "remove":
-        removed, kept = [], []
-        for file in params.get("written") or []:
-            path = here / file["name"]
-            try:
-                same = hashlib.sha256(path.read_bytes()).hexdigest() == file["sha256"]
-            except OSError:
-                continue
-            if same:
-                path.unlink()
-                removed.append(file["name"])
-            else:
-                kept.append(file["name"])
+        removed, kept = _removed(here, params.get("written") or [])
         return {"state": "removed", "removed": removed, "kept": kept}
     staging = Path(params["staging"])
     plan: list[tuple[str, bytes]] = []
@@ -525,25 +532,82 @@ def artist_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) ->
         plan += [(f, data) for f in PICTURES] if name == "picture" else [(BACKGROUND, data)]
     if params.get("nfo"):
         plan.append((NFO, str(params["nfo"]).encode()))
-    # A file the curator wrote before, still as it wrote it, gives way to a new choice (decision
-    # 0063); any other file there, the user's own, is never replaced.
-    ours = {str(w["name"]): str(w["sha256"]) for w in params.get("written") or []}
+    written, skipped = _write_plan(here, plan, params.get("written") or [])
+    return {"state": "written", "written": written, "skipped": skipped}
+
+
+def _same(path: Path, sha256: str) -> bool:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest() == sha256
+    except OSError:
+        return False
+
+
+def _write_plan(
+    here: Path, plan: list[tuple[str, bytes]], earlier: list[Mapping[str, Any]]
+) -> tuple[list[dict[str, str]], list[str]]:
+    """Write each planned file into a folder. A file the curator wrote before, still as it
+    wrote it, gives way to a new choice (decision 0063); any other file there, the user's
+    own, is never replaced."""
+    ours = {str(w["name"]): str(w["sha256"]) for w in earlier}
     written, skipped = [], []
     for name, data in plan:
         target = here / name
-        if name in ours and target.is_file():
-            try:
-                unchanged = hashlib.sha256(target.read_bytes()).hexdigest() == ours[name]
-            except OSError:
-                unchanged = False
-            if unchanged and hashlib.sha256(data).hexdigest() != ours[name]:
-                target.unlink()
-        digest = _new_file(target, data)
-        if digest:
-            written.append({"name": name, "sha256": digest})
+        digest = hashlib.sha256(data).hexdigest()
+        if name in ours and target.is_file() and _same(target, ours[name]):
+            if digest == ours[name]:
+                # Already what is to be written: it stays, and is written for this choice.
+                written.append({"name": name, "sha256": digest})
+                continue
+            target.unlink()
+        made = _new_file(target, data)
+        if made:
+            written.append({"name": name, "sha256": made})
         else:
             skipped.append(name)
-    return {"state": "written", "written": written, "skipped": skipped}
+    return written, skipped
+
+
+def _removed(here: Path, earlier: list[Mapping[str, Any]]) -> tuple[list[str], list[str]]:
+    """Remove the files the curator wrote into a folder, each only while still as written."""
+    removed, kept = [], []
+    for file in earlier:
+        path = here / str(file["name"])
+        if not path.is_file():
+            continue
+        if _same(path, str(file["sha256"])):
+            path.unlink()
+            removed.append(str(file["name"]))
+        else:
+            kept.append(str(file["name"]))
+    return removed, kept
+
+
+def album_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """An album-artist unit (decision 0080): into the folder of an album credited to several
+    artists, the picture and biography of the artist shown with it, as artist.jpg and
+    artist.nfo; or those the curator wrote there removed. Either only while each file is
+    still as the curator wrote it, never over the user's own."""
+    here = Path(params["root"]) / subject
+    if not subject or not here.is_dir():
+        return {"state": "refused", "reason": f"{subject} isn't there any more."}
+    earlier = list(params.get("written") or [])
+    if params["action"] == "remove":
+        removed, kept = _removed(here, earlier)
+        return {"state": "removed", "removed": removed, "kept": kept}
+    plan: list[tuple[str, bytes]] = []
+    if params.get("picture"):
+        try:
+            plan.append(("artist.jpg", (Path(params["staging"]) / params["picture"]).read_bytes()))
+        except OSError:
+            return {"state": "refused", "reason": "The picture found is gone; look it up again."}
+    if params.get("nfo"):
+        plan.append((NFO, str(params["nfo"]).encode()))
+    # What the curator wrote there for another artist, with nothing to take its place, goes.
+    planned = {name for name, _ in plan}
+    removed, _ = _removed(here, [w for w in earlier if w["name"] not in planned])
+    written, skipped = _write_plan(here, plan, earlier)
+    return {"state": "written", "written": written, "skipped": skipped, "removed": removed}
 
 
 def nfo(detail: Mapping[str, Any], mbid: str) -> str:
@@ -650,6 +714,33 @@ class Artists:
         )
         self.changed(self._of(artist))
 
+    def albums(self, library: int) -> dict[str, dict[str, Any]]:
+        """Albums credited to several artists, by release (schema 25): the artist picked to
+        show with each (None: the first credited), and what was written for it."""
+        rows = self.conn.execute(
+            "SELECT release, mbid, written FROM album_artists WHERE library_id = ?", (library,)
+        ).fetchall()
+        return {r: {"mbid": m, "written": json.loads(w)} for r, m, w in rows}
+
+    def pick(self, library: int, release: str, mbid: str) -> None:
+        self.conn.execute(
+            "INSERT INTO album_artists (library_id, release, mbid, updated) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (library_id, release) DO UPDATE SET"
+            " mbid = excluded.mbid, updated = excluded.updated",
+            (library, release, mbid, _now()),
+        )
+        self.changed(library)
+
+    def wrote(self, library: int, release: str, written: list[dict[str, Any]]) -> None:
+        self.conn.execute(
+            "INSERT INTO album_artists (library_id, release, written, updated)"
+            " VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (library_id, release) DO UPDATE SET"
+            " written = excluded.written, updated = excluded.updated",
+            (library, release, json.dumps(written), _now()),
+        )
+        self.changed(library)
+
     def forget(self, artist: int) -> None:
         library = self._of(artist)
         self.conn.execute("DELETE FROM artists WHERE id = ?", (artist,))
@@ -676,27 +767,59 @@ class Artists:
 VARIOUS_ARTISTS = "89ad4ac3-39f7-470e-963a-56509c546377"
 
 
+def credits(album: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """The album artists an album credits, each as (MusicBrainz artist, name), in order:
+    every one its files list when they list several and agree (decision 0080), else the one
+    MusicBrainz artist every readable file names."""
+    tags = [f["tags"] for f in album["files"] if not f.get("error")]
+    names = [str(t.get("albumartist") or "") for t in tags if t.get("albumartist")]
+    common = max(set(names), key=names.count) if names else ""
+    several = {tuple(t.get("mbartists") or ()) for t in tags}
+    if len(several) == 1 and len(ids := list(next(iter(several)))) > 1:
+        listed = {tuple(t.get("albumartists") or ()) for t in tags}
+        each = list(next(iter(listed))) if len(listed) == 1 else []
+        if len(each) != len(ids):
+            each = [common] + [""] * (len(ids) - 1)
+        return list(zip(ids, each, strict=True))
+    single = {str(t.get("mb_albumartistid") or "") for t in tags}
+    mbid = single.pop() if len(single) == 1 else ""
+    return [(mbid, common)] if mbid else []
+
+
+def release_of(album: Mapping[str, Any]) -> str:
+    """The MusicBrainz release an album's files name, when they all name one."""
+    found = {str(f["tags"].get("mb_albumid") or "") for f in album["files"] if not f.get("error")}
+    return found.pop() if len(found) == 1 else ""
+
+
 def album_artists(albums: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Each album artist with a MusicBrainz artist: its name, its albums, and its own folder,
-    the one folder of the library holding its albums and no one else's (None without one)."""
+    """Each album artist with a MusicBrainz artist: its name, its albums, those credited to
+    other artists too ("shared", decision 0080), and its own folder, the one folder of the
+    library holding the albums filed under it and no one else's (None without one). An album
+    credited to several artists is filed under the first (decision 0062): only its folder
+    counts for the first, and it is listed under each."""
     by_artist: dict[str, dict[str, Any]] = {}
     by_parent: dict[str, set[str]] = defaultdict(set)
     for album in albums:
-        tags = [f["tags"] for f in album["files"] if not f.get("error")]
-        ids = {str(t.get("mb_albumartistid") or "") for t in tags}
+        credited = credits(album)
         parent = str(PurePosixPath(album["folder"]).parent)
         parent = "" if parent == "." else parent
-        mbid = ids.pop() if len(ids) == 1 else ""
-        by_parent[parent].add(mbid)
-        if not mbid or mbid == VARIOUS_ARTISTS:
+        owner = credited[0][0] if credited else ""
+        by_parent[parent].add(owner)
+        if not owner or owner == VARIOUS_ARTISTS:
             continue
-        names = [str(t.get("albumartist") or "") for t in tags if t.get("albumartist")]
-        entry = by_artist.setdefault(
-            mbid, {"mbid": mbid, "name": "", "albums": [], "parents": set()}
-        )
-        entry["name"] = entry["name"] or (max(set(names), key=names.count) if names else "")
-        entry["albums"].append(album["folder"])
-        entry["parents"].add(parent)
+        for n, (mbid, name) in enumerate(credited):
+            if mbid == VARIOUS_ARTISTS:
+                continue
+            entry = by_artist.setdefault(
+                mbid, {"mbid": mbid, "name": "", "albums": [], "shared": [], "parents": set()}
+            )
+            entry["name"] = entry["name"] or name
+            entry["albums"].append(album["folder"])
+            if len(credited) > 1:
+                entry["shared"].append(album["folder"])
+            if n == 0:
+                entry["parents"].add(parent)
     out = {}
     for mbid, entry in by_artist.items():
         parents = entry.pop("parents")
@@ -704,6 +827,23 @@ def album_artists(albums: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         entry["folder"] = only if only and by_parent[only] == {mbid} else None
         out[mbid] = entry
     return out
+
+
+def several(albums: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The albums credited to several artists (decision 0080), by folder: their release and
+    their artists in order."""
+    out = {}
+    for album in albums:
+        credited = credits(album)
+        if len(credited) > 1:
+            out[album["folder"]] = {"release": release_of(album), "credits": credited}
+    return out
+
+
+def shown_of(credited: list[tuple[str, str]], picked: str | None) -> str:
+    """The artist shown with an album: the one the user picked, else the first credited."""
+    ids = [m for m, _ in credited]
+    return picked if picked in ids else (ids[0] if ids else "")
 
 
 @dataclass
@@ -743,11 +883,47 @@ class ArtistService:
     def _entries(
         self, library: dict[str, Any]
     ) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, Any]]:
-        entries = sorted(
-            album_artists(self.libraries.albums(library["id"])).items(),
-            key=lambda kv: kv[1]["name"].casefold(),
-        )
-        return entries, self.artists.all(library["id"])
+        albums = self.libraries.albums(library["id"])
+        found = self.artists.all(library["id"])
+        artists = album_artists(albums)
+        # Each artist named by the look-up when its albums' files didn't name it.
+        for mbid, entry in artists.items():
+            if not entry["name"] and mbid in found:
+                entry["name"] = str((found[mbid]["detail"].get("facts") or {}).get("name") or "")
+        shown = self.shown(library["id"], albums)
+        for folder, album in shown.items():
+            with_it = artists.get(album["shown"])
+            if with_it is not None:
+                with_it.setdefault("shown", []).append(folder)
+            for w in album["written"]:
+                if w.get("mbid") in artists:
+                    wrote = artists[w["mbid"]].setdefault("wrote", [])
+                    if folder not in wrote:
+                        wrote.append(folder)
+        entries = sorted(artists.items(), key=lambda kv: kv[1]["name"].casefold())
+        return entries, found
+
+    def shown(
+        self, library: int, albums: list[dict[str, Any]] | None = None
+    ) -> dict[str, dict[str, Any]]:
+        """Each album credited to several artists (decision 0080), by folder: its release,
+        its artists, the one shown with it, whether the user picked it, and what the curator
+        wrote into its folder for that artist."""
+        rows = self.artists.albums(library)
+        out = {}
+        for folder, album in several(
+            self.libraries.albums(library) if albums is None else albums
+        ).items():
+            row = rows.get(album["release"]) or {}
+            written = [w for w in row.get("written") or [] if w.get("folder") == folder]
+            out[folder] = {
+                "release": album["release"],
+                "credits": [{"mbid": m, "name": n} for m, n in album["credits"]],
+                "shown": shown_of(album["credits"], row.get("mbid")),
+                "picked": bool(row.get("mbid")),
+                "written": written,
+            }
+        return out
 
     @staticmethod
     def _merged(
@@ -760,6 +936,8 @@ class ArtistService:
             kept = found.get(mbid)
             out.append(
                 {
+                    "shown": [],
+                    "wrote": [],
                     **entry,
                     "has": has.get(entry["folder"] or "", []),
                     "id": kept["id"] if kept else None,
@@ -830,6 +1008,11 @@ def artist_hooks(service: ArtistService) -> Hooks:
             if prior.get(carried):
                 kept[carried] = prior[carried]
         kept["waiting"] = [t for t in TOPICS if detail.get(t) and t not in mine]
+        if not (album_artists(service.libraries.albums(library)).get(mbid) or {}).get("folder"):
+            # No folder of its own (decision 0080): kept in the curator, and only what goes
+            # into the albums shown with it waits to be written there.
+            shown = any(a["shown"] == mbid for a in service.shown(library).values())
+            kept["waiting"] = [t for t in kept["waiting"] if t != "background"] if shown else []
         state = str(detail.get("state", "nothing"))
         if mine:
             state = "found" if kept["waiting"] else "written"
@@ -899,6 +1082,15 @@ def file_hooks(service: ArtistService) -> Hooks:
             )
             # What else waits stays in the preview (decision 0064).
             service.artists.set(found["id"], "found" if left else "written", kept)
+            # And the albums shown with it get its picture and biography (decision 0080).
+            library = int(job["params"]["library"])
+            shown = service.shown(library)
+            queue_albums(
+                service,
+                library,
+                [f for f, a in shown.items() if a["shown"] == found["mbid"]],
+                "write",
+            )
         else:
             # Put back: what the look-up found waits in the preview again; what was chosen
             # by hand is gone, not offered again (decision 0064).
@@ -914,6 +1106,19 @@ def file_hooks(service: ArtistService) -> Hooks:
                 by_hand=[],
             )
             service.artists.set(found["id"], "found" if left else "nothing", kept)
+            # And what was written for it into albums shown with it (decision 0080).
+            library = int(job["params"]["library"])
+            shown = service.shown(library)
+            queue_albums(
+                service,
+                library,
+                [
+                    f
+                    for f, a in shown.items()
+                    if any(w.get("mbid") == found["mbid"] for w in a["written"])
+                ],
+                "remove",
+            )
         return detail
 
     return Hooks(prepare=prepare, record=record)
@@ -925,6 +1130,75 @@ def _topics(job: Mapping[str, Any], detail: Mapping[str, Any]) -> list[str]:
     if isinstance(named, list):
         return [t for t in TOPICS if t in named and detail.get(t)]
     return waiting(detail, "found")
+
+
+def album_hooks(service: ArtistService) -> Hooks:
+    """Writing the picture and biography of the artist shown with an album credited to
+    several artists into its folder, or removing them (decision 0080): a unit an album."""
+
+    def place(job: Mapping[str, Any], folder: str) -> tuple[int, str, list[tuple[str, str]]]:
+        library = int(job["params"]["library"])
+        album = service.libraries.album(library, folder)
+        if not album:
+            return library, "", []
+        return library, release_of(album), credits(album)
+
+    def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
+        library_id, release, credited = place(job, folder)
+        library = service.libraries.get(library_id)
+        if library is None or not release or len(credited) < 2:
+            return {"root": "/nonexistent", "action": "none"}
+        row = service.artists.albums(library_id).get(release) or {}
+        mbid = shown_of(credited, row.get("mbid"))
+        detail = (service.artists.all(library_id).get(mbid) or {}).get("detail") or {}
+        writing = job["params"]["action"] == "write"
+        return {
+            "root": library["folder"],
+            "staging": str(service.staging),
+            "action": job["params"]["action"],
+            "written": [w for w in row.get("written") or [] if w.get("folder") == folder],
+            "picture": (detail.get("picture") or {}).get("staged") if writing else None,
+            "nfo": nfo(detail, mbid) if writing and detail.get("bio") else None,
+            "mbid": mbid,
+        }
+
+    def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
+        library, release, credited = place(job, folder)
+        if not release or outcome != "done" or not isinstance(detail, dict):
+            return detail
+        if detail.get("state") not in ("written", "removed"):
+            return detail
+        row = service.artists.albums(library).get(release) or {}
+        mbid = shown_of(credited, row.get("mbid"))
+        others = [w for w in row.get("written") or [] if w.get("folder") != folder]
+        here = [w for w in row.get("written") or [] if w.get("folder") == folder]
+        gone = set(detail.get("removed") or [])
+        if detail["state"] == "written":
+            new = {str(w["name"]) for w in detail["written"]}
+            # A file left over from before, not written again, stays the curator's.
+            kept = [w for w in here if w["name"] not in new and w["name"] not in gone]
+            mine = [{**w, "folder": folder, "mbid": mbid} for w in detail["written"]]
+            service.artists.wrote(library, release, others + kept + mine)
+        else:
+            service.artists.wrote(library, release, others)
+        return detail
+
+    return Hooks(prepare=prepare, record=record)
+
+
+def queue_albums(
+    service: ArtistService, library: int, folders: list[str], action: str
+) -> int | None:
+    """A job writing into these albums' folders the artist shown with each, or removing
+    what was written there (decision 0080)."""
+    if not folders:
+        return None
+    return service.jobs.add(
+        str(library),
+        "album-artist",
+        sorted(set(folders)),
+        {"library": library, "action": action, "albums": len(set(folders))},
+    )
 
 
 def queue_files(
@@ -985,7 +1259,7 @@ def _chosen(
         for a in service.states(library)
         if a["id"] is not None
         and a["state"] == state
-        and a["folder"]
+        and (a["folder"] or a["shown"])
         and (wanted is None or a["id"] in wanted)
     ]
 
@@ -1039,8 +1313,7 @@ async def put_back_artists(request: web.Request) -> web.Response:
         for a in service.states(library)
         if a["id"] is not None
         and a["state"] in ("written", "found", "dismissed")
-        and (a.get("detail") or {}).get("written")
-        and a["folder"]
+        and (((a.get("detail") or {}).get("written") and a["folder"]) or a["wrote"])
         and (wanted is None or a["id"] in wanted)
     ]
     if not ids:
@@ -1098,7 +1371,71 @@ async def list_artists(request: web.Request) -> web.Response:
     service, library = _library(request)
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    return web.json_response({"artists": await service.listed_now(library)})
+    listed = await service.listed_now(library)
+    # And each album credited to several artists, with the one shown with it (0080).
+    shown = await asyncio.to_thread(service.shown, library["id"])
+    return web.json_response({"artists": listed, "albums": shown})
+
+
+async def pick_album_artist(request: web.Request) -> web.Response:
+    """The artist shown with an album credited to several (decision 0080): picked, and their
+    picture and biography written into its folders in place of the other's."""
+    service, library = _library(request)
+    body = await read_json(request, {"folder": str, "mbid": str})
+    if library is None:
+        return refuse("not found", NO_LIBRARY, 404)
+    shown = service.shown(library["id"])
+    album = shown.get(body["folder"])
+    if album is None or body["mbid"] not in [c["mbid"] for c in album["credits"]]:
+        return refuse("not found", "that album isn’t credited to that artist.", 404)
+    if not album["release"]:
+        return refuse("release", "that album’s files name no one release: identify it first.", 409)
+    service.artists.pick(library["id"], album["release"], body["mbid"])
+    folders = [f for f, a in shown.items() if a["release"] == album["release"]]
+    kept = (service.artists.all(library["id"]).get(body["mbid"]) or {}).get("detail") or {}
+    has = bool(kept.get("picture") or kept.get("bio"))
+    written = any(a["written"] for f, a in shown.items() if f in folders)
+    job = queue_albums(service, library["id"], folders, "write") if has or written else None
+    if job is not None and SCHEDULER_KEY in request.app:
+        request.app[SCHEDULER_KEY].poke()
+    return web.json_response(
+        {"job": service.jobs.get(job) if job is not None else None, "found": has}
+    )
+
+
+async def pick_bio(request: web.Request) -> web.Response:
+    """The biography shown for an artist, chosen from those found (decision 0080): written
+    at once where its biography was written, else shown when it is."""
+    service, library = _library(request)
+    body = await read_json(request, {"mbid": str, "source": str})
+    if library is None:
+        return refuse("not found", NO_LIBRARY, 404)
+    kept = service.artists.all(library["id"]).get(body["mbid"])
+    bios = ((kept or {}).get("detail") or {}).get("bios") or []
+    chosen = next((b for b in bios if b.get("source") == body["source"]), None)
+    if kept is None or chosen is None:
+        return refuse("not found", "that biography isn’t among those found.", 404)
+    if kept["state"] == "writing":
+        return refuse(
+            "state", "that artist’s files are being written now: wait for it to finish.", 409
+        )
+    detail = {**kept["detail"], "bio": chosen, "write_error": None}
+    # Written already, into its folder or an album's: written again at once. Waiting to be
+    # written, or never written anywhere: it is what will be written.
+    in_albums = any(
+        any(w.get("mbid") == body["mbid"] and w.get("name") == NFO for w in a["written"])
+        for a in service.shown(library["id"]).values()
+    )
+    if "bio" in waiting(detail, kept["state"]) or not (
+        "bio" in written_topics(detail) or in_albums
+    ):
+        service.artists.set(kept["id"], kept["state"], detail)
+        return web.json_response({"job": None})
+    service.artists.set(kept["id"], "writing", detail)
+    job = queue_files(service, library, [int(kept["id"])], "write", ["bio"])
+    if SCHEDULER_KEY in request.app:
+        request.app[SCHEDULER_KEY].poke()
+    return web.json_response({"job": service.jobs.get(job)}, status=202)
 
 
 async def artists_plan(request: web.Request) -> web.Response:
@@ -1138,12 +1475,18 @@ async def look_up_artists(request: web.Request) -> web.Response:
     if "folders" in body:
         # The artists of the albums the user chose, looked up again (rc.6 findings).
         chosen = [f for f in body["folders"] if isinstance(f, str)]
+        # And each artist credited with others on a chosen album (decision 0080).
         wanted = [
             a
             for a in every
-            if a["folder"] is not None
-            and a["state"] != "writing"
-            and any(f == a["folder"] or f.startswith(a["folder"] + "/") for f in chosen)
+            if a["state"] != "writing"
+            and (
+                (
+                    a["folder"] is not None
+                    and any(f == a["folder"] or f.startswith(a["folder"] + "/") for f in chosen)
+                )
+                or set(chosen) & set(a.get("shared") or [])
+            )
         ]
     else:
         wanted = wanted_of(every)
@@ -1368,5 +1711,7 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/look-up", look_up_artists)
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/apply", apply_artists)
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/put-back", put_back_artists)
+    app.router.add_post(r"/api/libraries/{id:\d+}/artists/bio", pick_bio)
+    app.router.add_post(r"/api/libraries/{id:\d+}/album/artist", pick_album_artist)
     app.router.add_post(r"/api/artists/{artist:\d+}/{action:dismiss|again}", change_artist)
     app.router.add_get(r"/api/artists/{artist:\d+}/{kind:[a-z]+}", artist_picture)

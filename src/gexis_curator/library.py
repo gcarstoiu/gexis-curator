@@ -837,11 +837,15 @@ class Libraries:
         }
         # Names kept before the Library's filters (decision 0053), or before its lyrics
         # filters (rc.10 findings), lack what they read: worked out again.
-        # Nor what Rename's count reads of an album credited to several artists (rc.19).
+        # Nor what Rename's count reads of an album credited to several artists (rc.19),
+        # nor their MusicBrainz artists (decision 0080).
         missing = [
             f
             for f, named in found.items()
-            if named is None or "unlyriced" not in named or "albumartists" not in named
+            if named is None
+            or "unlyriced" not in named
+            or "albumartists" not in named
+            or "mbartists" not in named
         ]
         if missing:
             # Many at once (after a scan) are read in one pass of the index.
@@ -1214,6 +1218,7 @@ _WROTE = {
     "apply": ("applied",),
     "undo": ("undone", "partly undone"),
     "artist-files": ("written", "removed"),
+    "album-artist": ("written", "removed"),
 }
 
 

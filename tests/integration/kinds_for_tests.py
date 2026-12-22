@@ -191,7 +191,16 @@ def fake_artist(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
             "licence": "CC BY-SA 4.0",
         }
         facts = {"name": "Band", "type": "Group", "begin": "2001"}
-        return {"state": "found", "facts": facts, "picture": picture, "bio": bio, "given": given}
+        # Every source's biography is kept (decision 0080).
+        other = {"text": "Another made-up life.", "source": "TheAudioDB", "page": "", "licence": ""}
+        return {
+            "state": "found",
+            "facts": facts,
+            "picture": picture,
+            "bio": bio,
+            "bios": [bio, other],
+            "given": given,
+        }
     return {"state": "nothing", "facts": {"name": "Other"}, "given": given}
 
 

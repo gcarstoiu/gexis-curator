@@ -421,9 +421,12 @@ def _for_filters(files: list[Mapping[str, Any]], formats: list[str]) -> dict[str
     credits = Counter(
         tuple(f["tags"]["albumartists"]) for f in files if f["tags"].get("albumartists")
     )
+    # And their MusicBrainz artists, in the same order (decision 0080).
+    ids = Counter(tuple(f["tags"]["mbartists"]) for f in files if f["tags"].get("mbartists"))
     return {
         "albumartist": _common(_tags({"files": files}, "albumartist")) or "",
         "albumartists": list(credits.most_common(1)[0][0]) if credits else [],
+        "mbartists": list(ids.most_common(1)[0][0]) if ids else [],
         "artists": artists[:30],
         "mbartist": _common(_tags({"files": files}, "mb_albumartistid")) or "",
         "releasegroup": _common(_tags({"files": files}, "mb_releasegroupid")) or "",

@@ -824,7 +824,7 @@ async def choose_artist(request: web.Request) -> web.Response:
         return found
     if body["topic"] not in TOPICS:
         return refuse("topic", UNEXPECTED, 422)
-    if found["entry"]["folder"] is None:
+    if found["entry"]["folder"] is None and not found["entry"].get("shared"):
         return refuse(
             "folder",
             "this artist has no folder of its own holding only its albums, where its pictures "
@@ -862,7 +862,7 @@ async def upload_artist(request: web.Request) -> web.Response:
     topic = request.query.get("topic", "")
     if topic not in TOPICS:
         return refuse("topic", UNEXPECTED, 422)
-    if found["entry"]["folder"] is None:
+    if found["entry"]["folder"] is None and not found["entry"].get("shared"):
         return refuse(
             "folder",
             "this artist has no folder of its own holding only its albums, where its pictures "
