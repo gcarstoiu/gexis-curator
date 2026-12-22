@@ -49,6 +49,7 @@ KINDS: Mapping[str, str] = {
     # Phase 15: an album artist's picture, background and biography.
     "artists": "gexis_curator.artists:look_up",
     "artist-files": "gexis_curator.artists:artist_files",
+    "album-artist": "gexis_curator.artists:album_files",
     # Phase 10: a message, through one notifier; a unit outside any job (Scheduler.call).
     "notify": "gexis_curator.notify:send_unit",
     # Phase 16: an album's tempo, key, moods and styles; MTG's models, downloaded.

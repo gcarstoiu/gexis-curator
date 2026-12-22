@@ -320,6 +320,18 @@ SCHEMA: list[list[str]] = [
             PRIMARY KEY (library_id, folder, hint)
         )""",
     ],
+    # 25: albums credited to several artists (decision 0080), by release: the artist the user
+    # picked to show with it, and the files written into its folders for that artist.
+    [
+        """CREATE TABLE album_artists (
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            release TEXT NOT NULL,
+            mbid TEXT,
+            written TEXT NOT NULL DEFAULT '[]',
+            updated TEXT NOT NULL,
+            PRIMARY KEY (library_id, release)
+        )""",
+    ],
 ]
 
 

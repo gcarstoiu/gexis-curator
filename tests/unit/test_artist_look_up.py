@@ -342,3 +342,35 @@ def test_an_artist_s_folder_holds_its_albums_and_no_one_else_s() -> None:
         "Band/2001 - One",
         "Band/2003 - Two",
     ]
+
+
+def test_an_album_with_several_artists_is_listed_under_each() -> None:
+    """Decision 0080: filed under the first credited artist (0062), so only its folder counts
+    for the first; the others keep their own folder, and are listed with it."""
+    duets = {
+        "folder": "Roof/2019 - Duets",
+        "files": [
+            {
+                "tags": {
+                    "mb_albumartistid": "a",
+                    "albumartist": "Roof & Kite",
+                    "albumartists": ["Roof", "Kite"],
+                    "mbartists": ["a", "k"],
+                    "mb_albumid": "r",
+                }
+            }
+        ],
+    }
+    found = artists.album_artists(
+        [album("Roof/2017 - Alone", "a", "Roof"), duets, album("Kite/2021 - Paper", "k", "Kite")]
+    )
+    assert found["a"]["folder"] == "Roof" and found["k"]["folder"] == "Kite"
+    assert found["a"]["name"] == "Roof" and found["k"]["name"] == "Kite"
+    assert found["k"]["albums"] == ["Roof/2019 - Duets", "Kite/2021 - Paper"]
+    assert found["k"]["shared"] == ["Roof/2019 - Duets"] == found["a"]["shared"]
+    assert artists.several([duets]) == {
+        "Roof/2019 - Duets": {"release": "r", "credits": [("a", "Roof"), ("k", "Kite")]}
+    }
+    assert artists.shown_of([("a", "Roof"), ("k", "Kite")], None) == "a"
+    assert artists.shown_of([("a", "Roof"), ("k", "Kite")], "k") == "k"
+    assert artists.shown_of([("a", "Roof"), ("k", "Kite")], "gone") == "a"

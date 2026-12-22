@@ -294,6 +294,7 @@ def create_app(
         "edit": edit_hooks(app[MATCH_KEY]),
         "artists": artists.artist_hooks(app[artists.ARTISTS_KEY]),
         "artist-files": artists.file_hooks(app[artists.ARTISTS_KEY]),
+        "album-artist": artists.album_hooks(app[artists.ARTISTS_KEY]),
     }
     undo = UndoStore(conn, config.config_dir / "undo-images")
     # Covers uploaded from a browser, kept until the undo records are cleared (Phase 12).

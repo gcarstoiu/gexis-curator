@@ -24,8 +24,9 @@ from .tags import old_tags
 # A file read before version 2 lacks what the Library's filters ask (decision 0053), before
 # version 3 its tempo, key and moods as values, its bit rate and the names of the tags other
 # programs left (decision 0056), and before version 4 the album artists it credits, which
-# Library's Rename count reads (rc.19 findings): the next check reads it once more.
-READ_VERSION = 4
+# Library's Rename count reads (rc.19 findings), and before version 5 their MusicBrainz
+# artists, each shown with their own picture (decision 0080): the next check reads it once more.
+READ_VERSION = 5
 
 # The tags the index keeps, by mediafile's names.
 FIELDS = (
@@ -66,6 +67,9 @@ def read_file(path: Path) -> dict[str, Any]:
     credited = _credited(media)
     if len(credited) > 1:
         tags["albumartists"] = credited
+    ids = [str(i) for i in media.mb_albumartistids or [] if i]
+    if len(ids) > 1:
+        tags["mbartists"] = ids
     images = media.images or []
     entry.update(
         format=media.type,

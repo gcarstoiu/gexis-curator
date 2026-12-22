@@ -54,6 +54,11 @@ def test_the_album_artists_a_file_credits(tmp_path: Path) -> None:
         media.albumartists = ["Tin Roof", "Kite Season"]
         media.save()
         assert read_file(path)["tags"]["albumartists"] == ["Tin Roof", "Kite Season"]
+        # Read version 5 (decision 0080): their MusicBrainz artists, in the same order.
+        assert "mbartists" not in read_file(path)["tags"]
+        media.mb_albumartistids = ["a1", "k2"]
+        media.save()
+        assert read_file(path)["tags"]["mbartists"] == ["a1", "k2"]
     several_values = tmp_path / "02.flac"
     shutil.copyfile(AUDIO / "silence.flac", several_values)
     several.write(several_values, {"albumartist": ["Tin Roof", "Kite Season"]}, False)
