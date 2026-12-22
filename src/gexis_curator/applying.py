@@ -427,7 +427,7 @@ def set_aside(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dic
 def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """An apply unit: write one album's chosen changes, in place or as a clean copy."""
     if params.get("gone"):
-        return {"state": "refused", "reason": "The album is no longer in the preview."}
+        return {"state": "refused", "reason": "The album no longer waits to be written."}
     if params.get("aside"):
         return set_aside(subject, params, slots)
     root, target = Path(params["root"]), Path(params["target"])

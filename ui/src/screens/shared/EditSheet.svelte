@@ -3,8 +3,7 @@
      versions 77 to 83; decision 0040), with every tag since Phase 14 (EveryTag.dc.html, canvas
      version 100; decision 0042): its fields, its release, each track's fields, and what is
      shown but not edited. The changes are worked out from the files by the library's worker
-     and written at once, one album's, without the preview (decision 0079), or, from the
-     preview, added to what waits there. They can be put back from Jobs. -->
+     and written at once, one album's (decisions 0079, 0081). They can be put back from Jobs. -->
 <script>
   import { onMount, tick } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
@@ -16,10 +15,9 @@
   import Explorer from './Explorer.svelte';
   import FindArtSheet from './FindArtSheet.svelte';
 
-  /** identify: a folder in Identify, which stays there until it is added to Library;
-   *  toPreview: opened from the preview, where the edit joins what waits.
-   *  @type {{ folder: string, close: () => void, browse?: boolean, track?: string, identify?: boolean, toPreview?: boolean }} */
-  let { folder, close, browse = false, track = undefined, identify = false, toPreview = false } = $props();
+  /** identify: a folder in Identify, which stays there until it is added to Library.
+   *  @type {{ folder: string, close: () => void, browse?: boolean, track?: string, identify?: boolean }} */
+  let { folder, close, browse = false, track = undefined, identify = false } = $props();
   // Tempo, key, moods and lyrics sit in each track's row (George's rc.9 findings, decision
   // 0056); All tags opens the rest.
   const SOUND = ['bpm', 'initial_key', 'mood', 'lyrics'];
@@ -55,7 +53,7 @@
   let detail = $state(/** @type {import('../../lib/albums.svelte.js').Detail | null} */ (null));
   let proposed = $state(/** @type {Record<string, Record<string, any>>} */ ({}));
   let loaded = $state(false);
-  // What the fields start at: the files' tags, or what waits in the preview for them.
+  // What the fields start at: the files' tags, or what waits to be written for them.
   let start = $state(/** @type {{ album: Record<string, string>, mixed: Record<string, boolean>, tracks: Record<string, Record<string, string>> }} */ ({ album: {}, mixed: {}, tracks: {} }));
   let album = $state(/** @type {Record<string, string>} */ ({}));
   let tracks = $state(/** @type {Record<string, Record<string, string>>} */ ({}));
@@ -88,7 +86,7 @@
       return;
     }
     detail = /** @type {import('../../lib/albums.svelte.js').Detail} */ (data);
-    // An album waiting in the preview is edited as it will be once applied.
+    // An album whose changes wait to be written is edited as it will be once written.
     if (data.proposal && ['sure', 'picked', 'edited'].includes(data.proposal.state)) {
       const { status, data: full } = await api(`/api/proposals/${data.proposal.id}`);
       if (isOk(status) && full.proposal.chosen) {
@@ -259,8 +257,8 @@
       album: albumChanges,
       tracks: trackChanges,
       cover: cover ? (cover.upload ? { upload: cover.upload } : { path: cover.path }) : null,
-      // One album's edit is written at once (decision 0079); from the preview, it waits there.
-      ...(toPreview ? {} : { write: true }),
+      // One album's edit is written at once (decisions 0079, 0081).
+      write: true,
     };
     const result = await sendEdit(body);
     busy = false;
@@ -269,11 +267,7 @@
       return;
     }
     await Promise.all([loadAlbums(), loadProposals()]);
-    say(
-      toPreview
-        ? `${detail.title} is in the preview with ${changed === 1 ? '1 change' : changed + ' changes'} · nothing is written until the preview is applied`
-        : `Writing ${changed === 1 ? '1 change' : changed + ' changes'} to ${detail.title} · progress in Jobs`,
-    );
+    say(`Writing ${changed === 1 ? '1 change' : changed + ' changes'} to ${detail.title} · progress in Jobs`);
     close();
   }
 </script>
@@ -287,11 +281,9 @@
       <div class="cq-stack" style="gap: 4px; min-width: 0;">
         <h2 id="ed-title" class="cq-h2" style="margin: 0; overflow-wrap: anywhere;">Edit {detail?.title ?? ''}</h2>
         <p class="cq-sub" style="margin: 0;">
-          {toPreview
-            ? 'Nothing is written here: the changes join what waits in the preview, and can be put back after they’re applied.'
-            : identify
-              ? 'Every tag, by hand. Save writes them into its files now, without the preview; the folder stays in Identify, marked Edited, until you add it to Library. Jobs can undo it.'
-              : 'Save writes the changes into its files now, without the preview. Jobs can undo it.'}
+          {identify
+            ? 'Every tag, by hand. Save writes them into its files now; the folder stays in Identify, marked Edited, until you add it to Library. Jobs can undo it.'
+            : 'Save writes the changes into its files now. Jobs can undo it.'}
         </p>
       </div>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
@@ -495,7 +487,7 @@
       <span class="cq-hint">{busy ? 'Working out the changes from the files…' : changed === 0 ? 'No changes yet' : `${changed === 1 ? '1 change' : changed + ' changes'}, marked in teal`}</span>
       <div class="cq-row" style="gap: 10px;">
         <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
-        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !changed || !detail || unreadable.length > 0 || !!badDate} onclick={add}>{toPreview ? 'Add to the preview' : 'Save'}</button>
+        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !changed || !detail || unreadable.length > 0 || !!badDate} onclick={add}>Save</button>
       </div>
     </div>
   </div>

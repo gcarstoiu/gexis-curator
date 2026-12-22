@@ -42,7 +42,7 @@
       <div class="cq-flow__end">
         <span class="gx-label">{copy ? 'Originals' : 'The files'}</span>
         <span class="cq-path cq-after">{library.folder}</span>
-        <span class="cq-hint">{copy ? 'Read only from now on. Never written to again.' : 'Tidied where they are, after a preview.'}</span>
+        <span class="cq-hint">{copy ? 'Read only from now on. Never written to again.' : 'Tidied where they are, once you have checked the changes.'}</span>
       </div>
       {#if copy}
         <span class="cq-flow__arrow" aria-hidden="true">→</span>

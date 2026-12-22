@@ -26,19 +26,15 @@
   /** @typedef {import('../lib/applying.svelte.js').Unit} Unit */
 
   const groups = $derived(jobGroups());
-  // Finished groups shown, 20 at a time.
-  let shownDone = $state(20);
-  const sections = $derived.by(() => {
-    const done = groups.done.slice(0, shownDone);
-    return [
+  // Only what runs and what waits to run (decision 0081): what was written is in each
+  // album's Changes, in Library, with Undo.
+  const sections = $derived(
+    [
       { id: 'now', label: 'Now', items: groups.live },
       { id: 'next', label: 'Up next', items: groups.waiting },
-      { id: 'today', label: 'Today', items: done.filter((g) => day(g.end) === 'today') },
-      { id: 'yesterday', label: 'Yesterday', items: done.filter((g) => day(g.end) === 'yesterday') },
-      { id: 'earlier', label: 'Earlier', items: done.filter((g) => day(g.end) === 'earlier') },
-    ].filter((s) => s.items.length);
-  });
-  const everyGroup = $derived([...groups.live, ...groups.waiting, ...groups.done]);
+    ].filter((s) => s.items.length),
+  );
+  const everyGroup = $derived([...groups.live, ...groups.waiting]);
   const watching = $derived(watchLine());
 
   // One group open at a time, and within it one of its jobs' own reports.
@@ -57,8 +53,6 @@
       jobsView.focus = null;
       const group = everyGroup.find((g) => g.id === focus || g.jobs.some((j) => j.id === focus));
       if (!group) return;
-      const at = groups.done.indexOf(group);
-      if (at >= shownDone) shownDone = at + 1;
       open = group.id;
       step = null;
       await tick();
@@ -91,7 +85,7 @@
   /** @param {number} id */
   const failedUnits = (id) => (units[id] ?? []).filter((u) => u.state === 'failed');
 
-  /** Open the preview or Identify on a job's own library: a watched folder's albums are its own. @param {Job} j @param {'preview' | 'identify'} page */
+  /** Open Library or Identify on a job's own library: a watched folder's albums are its own. @param {Job} j @param {'library' | 'identify'} page */
   function openFor(j, page) {
     const id = Number(String(j.library).split(':')[0]);
     if (id && id !== current()?.id && lib.libraries.some((l) => l.id === id)) showLibrary(id);
@@ -122,9 +116,9 @@
     if (j.kind === 'sound' || j.kind === 'lyrics') {
       const what = j.kind === 'sound' ? 'Tempo, key and moods' : 'Lyrics';
       return {
-        lead: `${sofar}${what} wait in the preview, and are written to the files when it is applied.`,
+        lead: `${sofar}${what} wait on Library, in its sheet, until you write them.`,
         tiles: [
-          { num: o.proposed ?? 0, label: 'waiting in the preview', hint: j.kind === 'sound' ? 'albums with tempo, key or moods to add' : 'albums with lyrics to add' },
+          { num: o.proposed ?? 0, label: 'found, not written yet', hint: j.kind === 'sound' ? 'albums with tempo, key or moods to add' : 'albums with lyrics to add' },
           { num: o.nothing ?? 0, label: 'with nothing to add' },
           ...(o.waiting ? [{ num: o.waiting, label: 'busy', hint: 'changed or in use: taken up by the next run' }] : []),
           ...failed,
@@ -139,7 +133,7 @@
     }
     if (j.kind === 'artists') return { lead: `${sofar}${change(j)?.meta ?? ''}`, tiles: [{ num: o.found ?? 0, label: 'with a picture or biography' }, { num: o.nothing ?? 0, label: 'with nothing found' }, ...failed] };
     if (j.kind === 'artist-files') return { lead: change(j)?.title ?? '', tiles: [{ num: (o.written ?? 0) + (o.removed ?? 0), label: j.params?.action === 'remove' ? 'artists put back' : 'artists written' }, ...(o.refused ? [{ num: o.refused, label: 'refused', warn: true }] : []), ...failed] };
-    if (j.kind === 'edit') return { lead: `${sofar}${change(j)?.meta ?? ''}`, tiles: [{ num: o.edited ?? 0, label: j.params?.write ? 'written next' : 'waiting in the preview' }, ...failed] };
+    if (j.kind === 'edit') return { lead: `${sofar}${change(j)?.meta ?? ''}`, tiles: [{ num: o.edited ?? 0, label: j.params?.write ? 'written next' : 'found, not written yet' }, ...failed] };
     if (j.kind === 'models') return { lead: j.units.failed ? 'Some files couldn’t be downloaded.' : 'The mood and style models are downloaded.', tiles: failed };
     return { lead: outcome(j), tiles: failed };
   }
@@ -311,10 +305,10 @@
         ...(not ? [{ num: not, label: 'not written', hint: 'listed below, with why', warn: true }] : []),
       ])}
     {:else}
-      <p class="jb-lead">The preview written to the files: tags, covers and names. The undo record keeps what each file had.</p>
+      <p class="jb-lead">What was checked, written to the files: tags, covers and names. The undo record keeps what each file had.</p>
       {@render tiles([
         { num: count(j.id, 'applied'), label: `${count(j.id, 'applied') === 1 ? 'album' : 'albums'} written`, hint: 'tags, covers and names' },
-        { num: not, label: 'not applied', hint: j.params?.tags_only ? 'nothing written to them; they stay in Identify' : 'nothing written to them; they stay in the preview', warn: not > 0 },
+        { num: not, label: 'not applied', hint: j.params?.tags_only ? 'nothing written to them; they stay in Identify' : 'nothing written to them; they wait on Library', warn: not > 0 },
         { num: (units[j.id] ?? []).filter((u) => u.result?.cover).length, label: 'covers saved' },
       ])}
     {/if}
@@ -340,7 +334,7 @@
     </div>
     <div class="cq-row jb-acts">
       {#if undo.jobs[j.id]}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => askBack(j)}>Undo</button>{/if}
-      {#if not}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => openFor(j, 'preview')}>Open the preview</button>{/if}
+      {#if not}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => openFor(j, 'library')}>Open Library</button>{/if}
     </div>
     {#if undo.jobs[j.id]}{@const n = undo.jobs[j.id]?.albums ?? count(j.id, 'applied')}<p class="cq-hint" style="margin: 0;">Undo puts {n === 1 ? 'the album’s files' : `the ${plural(n)}’ files`} back as they were before this job: tags, covers and names. It asks first.</p>{/if}
   {:else if j.kind === 'match'}
@@ -388,7 +382,7 @@
     {/if}
     <div class="cq-row jb-acts">
       {#if latestScan(j) && j.state === 'finished'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('health')}>Open the health report</button>{/if}
-      {#if ['sound', 'lyrics', 'artists', 'edit'].includes(j.kind) && (j.outcomes?.proposed || j.outcomes?.found || j.outcomes?.edited)}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => openFor(j, 'preview')}>Open the preview</button>{/if}
+      {#if ['sound', 'lyrics', 'artists', 'edit'].includes(j.kind) && (j.outcomes?.proposed || j.outcomes?.found || j.outcomes?.edited)}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => openFor(j, 'library')}>Open Library</button>{/if}
     </div>
   {/if}
 {/snippet}
@@ -445,8 +439,8 @@
   <div class="cq-pagehead">
     <div style="min-width: 0;">
       <span class="gx-label">Jobs</span>
-      <h1 class="cq-h1">What runs and what it did</h1>
-      <p class="cq-hint" style="margin: 4px 0 0;">Each group is one thing started, by you or by a watched folder, with every job it took. A group opens one report for all of them.</p>
+      <h1 class="cq-h1">What runs now</h1>
+      <p class="cq-hint" style="margin: 4px 0 0;">Each group is one thing started, by you or by a watched folder, with every job it takes. Finished jobs aren’t listed: what was written is in each album’s Changes, in Library, with Undo.</p>
     </div>
     {#if watching}
       <p class="jb-watch"><span class="jb-dot is-run"></span><span>Watching <span class="cq-path">{watching.folder}</span> {watching.every}</span></p>
@@ -455,8 +449,8 @@
 
   {#if lib.jobsLoaded && !sections.length}
     <section class="cq-card">
-      <h2 class="cq-h2">No job yet</h2>
-      <p class="cq-hint" style="margin: 0;">Checks, matches and look-ups show here while they run, then with their reports.</p>
+      <h2 class="cq-h2">Nothing runs now</h2>
+      <p class="cq-hint" style="margin: 0;">Checks, identifying, look-ups and writing show here while they run.</p>
     </section>
   {/if}
 
@@ -538,9 +532,6 @@
         </div>
       </div>
     {/each}
-    {#if groups.done.length > shownDone}
-      <button type="button" class="cq-btn cq-btn--ghost" style="align-self: flex-start;" onclick={() => (shownDone += 20)}>Show {Math.min(20, groups.done.length - shownDone)} more</button>
-    {/if}
   </section>
 </div>
 

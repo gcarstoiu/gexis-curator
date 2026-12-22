@@ -2,7 +2,11 @@
 // The one-line message at the bottom of the screen, as in the design's shell; and an error's,
 // which stays until it is closed (decision 0061; ErrorToasts.dc.html, canvas version 158).
 
-export const toast = $state({ text: '' });
+export const toast = $state({
+  text: '',
+  /** A button beside the message, such as Undo right after writing (decision 0081). @type {{ label: string, go: () => void } | null} */
+  action: /** @type {{ label: string, go: () => void } | null} */ (null),
+});
 
 /** @typedef {{ head: string, text: string }} Line */
 
@@ -19,17 +23,21 @@ let timer;
 
 /**
  * Show a message for 2.8 seconds, as the design does, and a longer one for longer: a second
- * more for every 20 characters past 50, at most 8 seconds (rc.11 findings).
- * @param {string} text
+ * more for every 20 characters past 50, at most 8 seconds (rc.11 findings); with a button
+ * beside it, longer.
+ * @param {string} text @param {{ label: string, go: () => void } | null} [action]
  */
-export function say(text) {
+export function say(text, action = null) {
   toast.text = text;
+  toast.action = action;
   clearTimeout(timer);
   timer = setTimeout(
     () => {
       toast.text = '';
+      toast.action = null;
     },
-    Math.min(8000, 2800 + Math.max(0, text.length - 50) * 50),
+    // A message with a button stays long enough to reach it.
+    Math.min(action ? 10000 : 8000, (action ? 6000 : 2800) + Math.max(0, text.length - 50) * 50),
   );
 }
 

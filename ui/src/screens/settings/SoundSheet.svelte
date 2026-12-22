@@ -127,7 +127,7 @@
         {/each}
       </div>
       {#if what === 'sure'}
-        <p class="cq-hint" style="margin: 0;">A tempo or key already in a file is kept. Albums already in the preview keep what they have.</p>
+        <p class="cq-hint" style="margin: 0;">A tempo or key already in a file is kept. Albums whose results wait to be written keep what they have.</p>
       {/if}
     {:else}
       <p class="cq-sub" style="margin: 0;">Moods and about 400 styles come from the Music Technology Group’s models. They aren’t part of the curator: you download them once, from essentia.upf.edu.</p>

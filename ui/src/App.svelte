@@ -18,7 +18,6 @@
   import Home from './screens/Home.svelte';
   import Identify from './screens/Identify.svelte';
   import Library from './screens/Library.svelte';
-  import Preview from './screens/Preview.svelte';
   import Jobs from './screens/Jobs.svelte';
   import Settings from './screens/Settings.svelte';
   import Plugins from './screens/Plugins.svelte';
@@ -83,7 +82,7 @@
   const now = $derived(activity());
   const live = $derived(!!now?.running);
   // Waiting for you (decision 0079): the albums Identify holds, and what Library's actions
-  // found, which waits in the preview.
+  // found, which waits to be written (decision 0081).
   const waiting = $derived(match.identify ?? 0);
   const ready = $derived(match.counts.edited ?? 0);
   const pageName = $derived((PAGES.find(([id]) => id === route.page) ?? PAGES[0])[1]);
@@ -142,9 +141,7 @@
   <nav class="cq-navlist">
     {#each PAGES as [id, label] (id)}
       <button type="button" class="cq-navitem {route.page === id || (id === 'home' && route.page === 'health') ? 'is-on' : ''}" onclick={() => open(id)}
-        >{label}{#if id === 'identify' && waiting}<span class="cq-count">{waiting}</span>{:else if id === 'preview' && ready}<span
-            class="cq-count">{ready}</span
-          >{/if}{#if id === 'jobs' && live}<span class="cq-livedot" aria-hidden="true"></span>{/if}</button
+        >{label}{#if id === 'identify' && waiting}<span class="cq-count">{waiting}</span>{/if}{#if id === 'jobs' && live}<span class="cq-livedot" aria-hidden="true"></span>{/if}</button
       >
     {/each}
   </nav>
@@ -190,8 +187,9 @@
               >
             {/if}
             {#if ready}
-              <button type="button" class="ap-pill" onclick={() => go('preview')}
-                ><span class="ap-pico" style="background: #7ed6bc26;">{@html WAIT_ICON.apply}</span><b>{ready}</b><span><span class="ap-ready">ready</span> to apply</span></button
+              <!-- What Library's actions found waits in the sheet that started it (decision 0081). -->
+              <button type="button" class="ap-pill" onclick={() => go('library')}
+                ><span class="ap-pico" style="background: #7ed6bc26;">{@html WAIT_ICON.apply}</span><b>{ready}</b><span><span class="ap-ready">ready</span> to write</span></button
               >
             {/if}
           </div>
@@ -214,7 +212,6 @@
         {#if route.page === 'home' || route.page === 'health'}<Home report={route.page === 'health'} />
         {:else if route.page === 'identify'}<Identify />
         {:else if route.page === 'library'}<Library />
-        {:else if route.page === 'preview'}<Preview />
         {:else if route.page === 'jobs'}<Jobs />
         {:else if route.page === 'settings'}<Settings />
         {:else if route.page === 'plugins'}<Plugins />
@@ -227,7 +224,7 @@
 
   <div class="cq-toasts">
     {#if toast.text}
-      <div class="cq-toast" role="status">{toast.text}</div>
+      <div class="cq-toast" role="status">{toast.text}{#if toast.action}{@const act = toast.action}<button type="button" class="ap-toastbtn" onclick={() => ((toast.text = ''), (toast.action = null), act.go())}>{act.label}</button>{/if}</div>
     {/if}
     {#if failure.lines.length}
       <div class="cq-errtoast" role="alert">

@@ -315,7 +315,7 @@
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Players</span><span class="cq-li__title">{sumPlayer}</span></div></div>
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Fingerprints</span><span class="cq-li__title">{sumKey}</span></div></div>
           </div>
-          <p class="cq-hint" style="margin: 0;">Checking the library only reads: each file’s tags, covers and folder, for the health report. It changes nothing. Nothing is ever written until you have seen a preview and applied it. You can check it later from Home.</p>
+          <p class="cq-hint" style="margin: 0;">Checking the library only reads: each file’s tags, covers and folder, for the health report. It changes nothing. Nothing is ever written until you have seen what changes. You can check it later from Home.</p>
           {#if libraryFault}<p class="cq-fielderr" role="alert">{libraryFault}</p>{/if}
         </div>
       {/if}

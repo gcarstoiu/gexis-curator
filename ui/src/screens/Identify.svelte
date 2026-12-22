@@ -3,7 +3,7 @@
      212; decision 0079): every folder of the library's folder, one row each, the folder on the
      left and what it is identified as on the right, filtered by state. A row opens on the
      releases it could be and the chosen one's tracks beside the folder's files. Use writes a
-     release's tags at once, as a job, without the preview; the album then moves to Library.
+     release's tags at once, as a job; the album then moves to Library.
      A folder with no match is edited by hand and added to Library when the user says. How
      folders make albums (disc folders, two albums in one folder, tracks in another album's
      folder, copies of one release: 0075 to 0078) is said in each row, as Library's Folders
@@ -55,7 +55,7 @@
     working: { color: '#9fb4e8', says: 'Looking up the release…', icon: 'busy', cat: 'busy' },
     writing: { color: '#9fb4e8', says: 'Writing tags…', icon: 'busy', cat: 'busy' },
     editing: { color: '#9fb4e8', says: 'Working out the edit…', icon: 'busy', cat: 'busy' },
-    waiting: { color: '#9fb4e8', says: 'Changes wait in the preview', icon: 'busy', cat: 'new' },
+    waiting: { color: '#9fb4e8', says: 'Found, not written yet', icon: 'busy', cat: 'new' },
     edited: { color: '#c8a2d8', says: 'Edited · not on MusicBrainz', icon: 'edited', cat: 'edited' },
     done: { color: '#93a3ad', says: 'In Library', icon: 'done', cat: 'done' },
   });
@@ -102,7 +102,7 @@
     if (r.state === 'working') return 'working';
     if (r.state === 'applying') return 'writing';
     if (r.state === 'editing') return 'editing';
-    // Changes made to it before it was identified, waiting in the preview (from before 0079).
+    // Changes made to it before it was identified, waiting to be written (from before 0079).
     if (r.state === 'edited') return 'waiting';
     return 'none';
   }
@@ -413,7 +413,7 @@
     const first = o.blocks[0];
     const c = first?.chosen;
     if (['sure', 'picked', 'pick'].includes(x.st) && c) {
-      note = `Use writes ${c.title}’s tags to the folder’s ${count(r.files, 'file')} now, without the preview, and the album moves to Library. Names, cover and the rest are done there. Jobs can undo it.`;
+      note = `Use writes ${c.title}’s tags to the folder’s ${count(r.files, 'file')} now, and the album moves to Library. Names, cover and the rest are done there. Jobs can undo it.`;
       for (const bl of o.blocks) {
         if (!bl.canUse || !bl.chosen) continue;
         acts.push({ label: `Use ${bl.chosen.title}`, cls: 'cq-btn--primary', go: () => use(r, bl.other || x.st === 'pick' ? bl.chosen.release : null, bl.part) });
@@ -450,8 +450,8 @@
     } else if (x.st === 'editing') {
       note = 'Its edit is being worked out, then written.';
     } else if (x.st === 'waiting') {
-      note = 'Changes made to it wait in the preview. Apply them there, or remove them, then identify it.';
-      acts.push({ label: 'Open the preview', cls: 'cq-btn--quiet', go: () => go('preview') });
+      note = 'What an action found for it waits to be written, on Library. Write or discard it there, then identify it.';
+      acts.push({ label: 'Open Library', cls: 'cq-btn--quiet', go: () => go('library') });
     } else if (x.st === 'done') {
       note = 'Its tags are written. Names, cover and the rest are in Library.';
       acts.push({ label: 'Open in Library', cls: 'cq-btn--ghost', go: () => openInLibrary(r) });
@@ -475,7 +475,7 @@
     if (x.st === 'none') return { label: 'Edit', cls: 'cq-btn--quiet', go: () => (editing = r.folder) };
     if (x.st === 'edited') return { label: 'Add to Library', cls: 'cq-btn--primary', go: () => addToLibrary(r) };
     if (x.st === 'done') return { label: 'Open in Library', cls: 'cq-btn--ghost', go: () => openInLibrary(r) };
-    if (x.st === 'waiting') return { label: 'Open the preview', cls: 'cq-btn--ghost', go: () => go('preview') };
+    if (x.st === 'waiting') return { label: 'Open Library', cls: 'cq-btn--ghost', go: () => go('library') };
     return null;
   }
   /** @param {FolderRow} r */
@@ -616,7 +616,7 @@
   <ConfirmSheet
     title="Use {count(bulk.sure.length, 'sure release')}?"
     lines={[
-      `Their tags are written into their files now, without the preview: ${listed(bulk.sure.slice(0, 3).map((x) => x.r.release?.title ?? leaf(x.r.folder)))}${bulk.sure.length > 3 ? ` and ${bulk.sure.length - 3} more` : ''}.`,
+      `Their tags are written into their files now: ${listed(bulk.sure.slice(0, 3).map((x) => x.r.release?.title ?? leaf(x.r.folder)))}${bulk.sure.length > 3 ? ` and ${bulk.sure.length - 3} more` : ''}.`,
       'Names, covers and the rest are done in Library. Jobs can undo it.',
     ]}
     note=""

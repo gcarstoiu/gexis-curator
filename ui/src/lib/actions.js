@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Library's actions (decision 0079), as the design canvas draws them (IdentLibAC.dc.html):
 // each one's icon and colour, its name, and which albums could use it. One album's actions
-// show what they find and write it at once; several albums' wait in the preview.
+// show what they find and write it at once; several albums' are checked and written in their sheet (0081).
 import { pathFor, TEMPLATE } from './names.js';
 
 /** @type {Record<string, string>} */
@@ -58,18 +58,5 @@ export function couldUse(a, id, ctx) {
   if (id === 'sound') return a.analysed == null;
   if (id === 'lyrics') return ctx.lyricsOn && (!a.looked || (a.words?.notlooked ?? 0) > 0);
   if (id === 'artists') return !!a.artist && ctx.picture(a.artist) === 'none';
-  return false;
-}
-
-/**
- * Whether what an action found for an album waits in the preview, not yet written: the
- * sound analysis's values, or lyrics found for its tracks (rc.19 findings: such an album
- * isn't done).
- * @param {import('./albums.svelte.js').Album} a @param {string} id
- */
-export function waiting(a, id) {
-  if (a.state !== 'edited') return false;
-  if (id === 'sound') return a.analysed === 'proposed';
-  if (id === 'lyrics') return (a.words?.waiting ?? 0) > 0;
   return false;
 }

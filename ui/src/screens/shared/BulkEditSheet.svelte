@@ -8,7 +8,7 @@
   import { loadProposals } from '../../lib/matching.svelte.js';
   import { albums, loadAlbums, sendEdit } from '../../lib/albums.svelte.js';
 
-  /** @type {{ folders: string[], close: () => void, done?: () => void }} */
+  /** @type {{ folders: string[], close: () => void, done?: (job: number | null) => void }} */
   let { folders, close, done } = $props();
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
@@ -45,12 +45,10 @@
     }
     if (result.refused.length) {
       // Some albums couldn't take the edit: said until closed, with why (decision 0061).
-      fail([
-        { head: 'In the preview:', text: `${count(result.edited, 'album', 'albums')}. Nothing is written until the preview is applied.` },
-        { head: `${count(result.refused.length, 'album wasn’t', 'albums weren’t')} edited:`, text: result.refused[0] },
-      ]);
-    } else say(`${count(result.edited, 'album is', 'albums are')} in the preview · nothing is written until the preview is applied`);
-    done?.();
+      fail([{ head: `${count(result.refused.length, 'album wasn’t', 'albums weren’t')} edited:`, text: result.refused[0] }]);
+    }
+    // What was worked out opens to check and write, as Library's actions do (decision 0081).
+    done?.(result.job ?? null);
     close();
   }
 </script>
@@ -63,7 +61,7 @@
     <div class="cq-row" style="justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap;">
       <div class="cq-stack" style="gap: 4px;">
         <h2 id="bk-title" class="cq-h2" style="margin: 0;">Edit {count(folders.length, 'album')}</h2>
-        <p class="cq-sub" style="margin: 0;">Only what you change here changes; everything else stays as each album has it. Nothing is written here: the changes go to the preview, and can be put back after they’re applied.</p>
+        <p class="cq-sub" style="margin: 0;">Only what you change here changes; everything else stays as each album has it. The changes are worked out next, for you to check and write.</p>
       </div>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
@@ -93,7 +91,7 @@
       <span class="cq-hint">{busy ? 'Working out the changes from the files…' : n === 0 ? 'No changes yet' : `${count(n, 'field')} on ${count(folders.length, 'album')}, marked in teal`}</span>
       <div class="cq-row" style="gap: 10px;">
         <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
-        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !n} onclick={add}>Add to the preview</button>
+        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !n} onclick={add}>Work out the changes</button>
       </div>
     </div>
   </div>

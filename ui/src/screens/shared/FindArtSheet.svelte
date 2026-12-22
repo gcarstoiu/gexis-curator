@@ -106,7 +106,7 @@
   const footNote = $derived(
     cover
       ? pick
-        ? pickNote || 'It goes into Edit with your other changes; nothing is written until the preview is applied.'
+        ? pickNote || 'It goes into Edit with your other changes; nothing is written until you save.'
         : `Written now into the album’s ${files ? `${files} ${files === 1 ? 'file' : 'files'}` : 'files'} and its cover file. Jobs can undo it.`
       : `Written now into ${name}’s folder as ${topic === 'picture' ? 'folder.jpg and artist.jpg' : 'fanart.jpg'}. Put back, on the artist’s page, removes it.`,
   );

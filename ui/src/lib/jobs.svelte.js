@@ -29,7 +29,7 @@ export const BESIDE = ['sound', 'models', 'lyrics'];
 const PAUSE_ONLY = ['scan', 'match', 'apply', 'undo'];
 const UNIT = /** @type {Record<string, [string, string]>} */ ({ artists: ['artist', 'artists'], 'artist-files': ['artist', 'artists'], models: ['file', 'files'] });
 // What a running job does to the files, as the Jobs page said it.
-const DOING = /** @type {Record<string, string>} */ ({ scan: 'nothing is changed', match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was', sound: 'nothing is written until you apply the preview', models: 'from essentia.upf.edu', lyrics: 'nothing is written until you apply the preview', artists: 'nothing is written until you apply the preview' });
+const DOING = /** @type {Record<string, string>} */ ({ scan: 'nothing is changed', match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was', sound: 'nothing is written until you write it', models: 'from essentia.upf.edu', lyrics: 'nothing is written until you write it', artists: 'nothing is written until you write it' });
 const LIVE = ['running', 'paused', 'queued'];
 
 /** @param {number} n @param {string} kind */
@@ -135,7 +135,7 @@ export function outcome(j) {
     const what = j.kind === 'sound' ? 'tempo, key or moods' : 'lyrics';
     const parts = [`${units(j.units.done, j.kind)} ${j.kind === 'sound' ? 'analysed' : 'looked up'}`];
     // One album asked for from its panel shows what was found in its own sheet (0079).
-    if (o.proposed) parts.push(j.params?.now ? `${what} found for its album` : `${o.proposed} with ${what} waiting in the preview`);
+    if (o.proposed) parts.push(j.params?.now ? `${what} found for its album` : `${o.proposed} with ${what} found, not written yet`);
     if (o.nothing) parts.push(`${o.nothing} with nothing to add`);
     return parts.join(' · ') + failed;
   }
@@ -274,7 +274,7 @@ export function chain(g) {
     came: scan ? scan.units.total : (match?.units.total ?? 0),
     matched: match?.units.total ?? 0,
     written: ao.applied ?? 0,
-    // Sure matches no apply followed: they wait in the preview, as the library’s profile says.
+    // Sure releases no apply followed: they wait in Identify for Use, as the library’s profile says.
     waiting: apply ? 0 : sure,
     review: mo.review ?? 0,
     current: mo['up to date'] ?? 0,

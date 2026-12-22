@@ -3,15 +3,16 @@
      canvas version 212): what the albums shown could use, after search and filter, or, while
      albums are selected, the selected ones; its heading says which. Each action takes only the
      albums that need it, and its sheet says first what it does; what it finds waits in the
-     preview. While selecting, the panel stays in view: under the bars on a computer, above
+     sheet that started it (decision 0081). While selecting, the panel stays in view: under the bars on a computer, above
      Waiting for you on a phone, with a count on each action. -->
 <script>
-  import { ACTIONS, COLOR, icon, couldUse, waiting } from '../../lib/actions.js';
+  import { ACTIONS, COLOR, icon, couldUse } from '../../lib/actions.js';
+  import { runs } from '../../lib/runs.svelte.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
   /** @type {{ albums: Album[], selecting: boolean, filtered: boolean, shown: number, allShown: boolean,
    *   ctx: { template?: string | null, lyricsOn: boolean, picture: (name: string) => string },
-   *   open: (id: string, albums: Album[]) => void, toggleAll: () => void, together: () => void, done: () => void }} */
+   *   open: (id: string, albums: Album[], run: string) => void, toggleAll: () => void, together: () => void, done: () => void }} */
   let { albums, selecting, filtered, shown, allShown, ctx, open, toggleAll, together, done } = $props();
 
   /** @param {number} n @param {string} one @param {string} [many] */
@@ -26,29 +27,32 @@
   );
   const lead = $derived(
     selecting
-      ? 'Each acts on the selected albums that need it. What it finds waits in the preview until you apply it.'
-      : `Each acts on the albums ${filtered ? 'shown' : 'here'} that need it. What it finds waits in the preview until you apply it. To act on a few, select them; on one, open it.`,
+      ? 'Each acts on the selected albums that need it. What it finds shows in its sheet, and nothing is written until you say Write.'
+      : `Each acts on the albums ${filtered ? 'shown' : 'here'} that need it. What it finds shows in its sheet, and nothing is written until you say Write. To act on a few, select them; on one, open it.`,
   );
   const tiles = $derived(
     ACTIONS.map(([id, label, lacks]) => {
-      const need = albums.filter((a) => couldUse(a, id, ctx));
+      // An action that runs, or whose finds wait to be written, opens that run (0081).
+      const run = runs().find((r) => r.action === id && r.state === 'finding') ?? runs().find((r) => r.action === id) ?? null;
+      const waits = new Set(albums.filter((a) => a.state === 'edited').map((a) => a.folder));
+      const need = albums.filter((a) => couldUse(a, id, ctx) && !waits.has(a.folder));
       const k = id === 'artists' ? new Set(need.map((a) => a.artist)).size : need.length;
-      // Found but not written yet: in the preview, not done (rc.19 findings).
-      const held = albums.filter((a) => waiting(a, id)).length;
       const silent = id === 'lyrics' && !ctx.lyricsOn;
-      const off = none || silent || k === 0;
-      const says = none
+      const off = !run && (none || silent || k === 0);
+      const says = run
+        ? run.state === 'finding'
+          ? `${run.paused ? 'Paused' : 'Finding'} · ${run.done} of ${run.total}`
+          : `${run.total} found · not written`
+        : none
         ? 'Select albums first'
         : silent
           ? 'Turned off in the library’s profile'
           : k === 0
-            ? held
-              ? `${held} waiting in the preview`
-              : 'All done'
+            ? 'All done'
             : id === 'artists'
               ? `${count(k, 'artist')} without a picture`
               : `${k} ${lacks}`;
-      return { id, label, says, off, k, need };
+      return { id, label, says, off, k, need, run: run?.key ?? '' };
     }),
   );
 </script>
@@ -65,7 +69,7 @@
   <p class="lp-lead">{lead}</p>
   <div class="lp-tiles">
     {#each tiles as t (t.id)}
-      <button type="button" class="lp-tile" disabled={t.off} aria-label="{t.label}: {t.says}" onclick={() => open(t.id, t.need)}>
+      <button type="button" class="lp-tile {t.run ? 'is-busy' : ''}" disabled={t.off} aria-label="{t.label}: {t.says}" onclick={() => open(t.id, t.need, t.run)}>
         <span class="lp-ico" style="background: {COLOR[t.id]}26;">{@html icon(t.id)}</span>
         <span class="lp-tt"><strong>{t.label}</strong><small>{t.says}</small></span>
         {#if selecting && !t.off}<b class="lp-n" aria-hidden="true">{t.k}</b>{/if}
@@ -84,6 +88,8 @@
   .lp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
   .lp-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
   .lp-tile:disabled { background: transparent; border-style: dashed; cursor: default; }
+  .lp-tile.is-busy { border-color: rgba(126, 214, 188, 0.45); }
+  .lp-tile.is-busy small { color: var(--accent-lms); }
   .lp-tile:disabled .lp-ico { opacity: 0.5; }
   .lp-ico { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; }
   .lp-ico :global(svg) { width: 18px; height: 18px; display: block; }

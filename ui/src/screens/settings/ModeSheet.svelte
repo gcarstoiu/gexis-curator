@@ -35,8 +35,8 @@
       : !users.length
         ? 'No library uses this profile yet.'
         : picked === 'copy'
-          ? 'Albums waiting in the preview are worked out again to be copied, with no new look-ups. The originals are never written to again.'
-          : 'Albums waiting in the preview are worked out again to be changed where they are, with no new look-ups.',
+          ? 'Albums whose changes wait to be written are worked out again to be copied, with no new look-ups. The originals are never written to again.'
+          : 'Albums whose changes wait to be written are worked out again to be changed where they are, with no new look-ups.',
   );
   const FAULTS = /** @type {Record<string, string>} */ ({
     busy: 'A job of a library that uses this profile is under way. Change this once it has finished.',
@@ -56,7 +56,7 @@
       fault = result.library ? `${result.library}: ${said}` : said;
       return;
     }
-    say(how + (result.reshaped ? ` · ${result.reshaped === 1 ? '1 album' : result.reshaped + ' albums'} in the preview updated` : ''));
+    say(how + (result.reshaped ? ` · ${result.reshaped === 1 ? '1 album' : result.reshaped + ' albums'} waiting to be written updated` : ''));
     close();
   }
 </script>

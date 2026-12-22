@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Analyse the albums' sound, said before it starts (SoundAnalysis.dc.html, canvas version
      121; decision 0047): how many, what is worked out where, how long at the user's
-     settings, and that nothing is written until the preview is applied. -->
+     settings, and that nothing is written until it is checked and written (decision 0081). -->
 <script>
   import ConfirmSheet from './ConfirmSheet.svelte';
   import { isOk } from '../../lib/api.js';
@@ -22,7 +22,7 @@
     const when = s.when === 'between' ? `between ${s.from} and ${s.until}` : (WHEN.find(([id]) => id === s.when)?.[1] ?? '').toLowerCase();
     return [
       `Each track’s tempo and key${models ? ', and its moods and styles,' : ''} worked out from the sound on this server. Nothing is sent anywhere.`,
-      'Nothing is written: what is found waits in the preview. Styles are added to the genres; a tempo or key already in a file is kept, and one the analysis isn’t sure of is shown, not written.',
+      'Nothing is written: what is found shows on Library, for you to check and write. Styles are added to the genres; a tempo or key already in a file is kept, and one the analysis isn’t sure of is shown, not written.',
       long
         ? `It takes ${long} at your settings (${when}, ${s.at} ${s.at === 1 ? 'album' : 'albums'} at once); slower processors take longer. It pauses and carries on by itself, and after a restart.`
         : 'The analysis is paused in Settings → Sound: it starts once you choose when it runs.',
@@ -31,7 +31,7 @@
   });
   async function go() {
     const result = await analyse();
-    if (isOk(result.status)) say('Analysing · nothing is written until you apply the preview');
+    if (isOk(result.status)) say('Analysing · what is found shows on Library, for you to check and write');
     else failed(result, 'The analysis didn’t start');
   }
 </script>

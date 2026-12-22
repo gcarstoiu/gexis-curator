@@ -1700,7 +1700,7 @@ def _not_back(state: str) -> str:
     if state == "applied":
         return "that album has been applied: put it back from Jobs first."
     if state in ("edited", "editing"):
-        return "that album has an edit in the preview: remove the edit first."
+        return "that album has changes waiting to be written: write or discard them first."
     return album_is(state)
 
 

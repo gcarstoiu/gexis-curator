@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What changed, from the service the moment it does (rc.13 findings: the menu learnt of
-// jobs and of what waits in the preview only when it next asked, up to 20 seconds later).
+// jobs and of what waits to be written only when it next asked, up to 20 seconds later).
 // One stream while logged in; each event names a kind and at most a library's number, and
 // the screens read again what it says changed. The browser reopens a dropped stream itself.
 import { profiles, loadProfiles } from './profiles.svelte.js';

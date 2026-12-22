@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Applying the preview and undoing it (Phase 6), as the canvas draws them (version 53).
+// Writing what was checked, and undoing it (Phase 6; decision 0081).
 import { api, isOk } from './api.js';
 import { lib, current } from './library.svelte.js';
 import { loadProposals } from './matching.svelte.js';
@@ -24,7 +24,7 @@ async function polled() {
   if (isOk(status)) lib.jobs = data.jobs;
 }
 
-/** Apply these albums from the preview. @param {number[]} ids */
+/** Write these albums' waiting changes. @param {number[]} ids */
 export async function applyAlbums(ids) {
   const library = current();
   if (!library) return { status: 0, data: {} };

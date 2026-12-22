@@ -546,9 +546,9 @@ def _nothing(service: ApplyService, library: dict[str, Any]) -> str:
     if applying:
         return (
             f"{applying} {'album is' if applying == 1 else 'albums are'} being applied already: "
-            "see Jobs. Nothing else chosen waits in the preview."
+            "see Jobs. Nothing else chosen waits to be written."
         )
-    return "nothing chosen waits in the preview. Reload the page: it may have changed."
+    return "nothing chosen waits to be written. Reload the page: it may have changed."
 
 
 def apply_sure(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], None]:

@@ -31,7 +31,7 @@
     const reshaped = await setId3(profile, id);
     busy = false;
     close();
-    if (reshaped !== null) say('MP3s written as ' + title + (reshaped ? ` · ${reshaped === 1 ? '1 album' : reshaped + ' albums'} in the preview updated` : ''));
+    if (reshaped !== null) say('MP3s written as ' + title + (reshaped ? ` · ${reshaped === 1 ? '1 album' : reshaped + ' albums'} waiting to be written updated` : ''));
   }
 </script>
 
@@ -52,6 +52,6 @@
         >
       {/each}
     </div>
-    <p class="cq-hint">MP3s are written in this version from the next change on. Albums waiting in the preview change at once.</p>
+    <p class="cq-hint">MP3s are written in this version from the next change on. Albums whose changes wait to be written change at once.</p>
   </div>
 </div>

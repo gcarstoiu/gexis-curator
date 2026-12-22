@@ -18,7 +18,7 @@
     const out = [
       `The album artists of this library with a MusicBrainz artist, a folder of their own, and no picture or artist.nfo there yet.${plan.without_folder ? ` ${plan.without_folder} more have no folder of their own and are left out until their albums are in one.` : ''}`,
       `Each is looked up on MusicBrainz${plan.mirror ? ' (your mirror)' : ''}, then: picture from ${names(plan.order.picture)}; background from ${names(plan.order.background)}; biography from ${names(plan.order.biography)}.`,
-      'Nothing is written: what is found waits in the preview, with its source and licence.',
+      'Nothing is written: what is found shows on Library, with its source and licence, for you to check and write.',
     ];
     return out;
   });

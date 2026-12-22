@@ -33,7 +33,7 @@ async function reread() {
 /**
  * Saves a profile's players and the one it favours; null favours the first ticked.
  * @param {Profile} profile @param {string[]} ids @param {string | null} favour @param {string} [what] what didn’t happen, said when refused
- * @returns {Promise<number | null>} how many albums in the preview changed, or null if refused
+ * @returns {Promise<number | null>} how many albums waiting to be written changed, or null if refused
  */
 export async function setPlayers(profile, ids, favour, what = 'The players weren’t saved') {
   const result = await api(`/api/profiles/${profile.id}/players`, { players: ids, favour });

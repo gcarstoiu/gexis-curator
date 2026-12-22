@@ -1013,7 +1013,7 @@ async def apply_artists(request: web.Request) -> web.Response:
     if not ids:
         return refuse(
             "nothing",
-            "nothing chosen waits in the preview: it was written or removed since the page "
+            "nothing chosen waits to be written: it was written or removed since the page "
             "was read. Reload the page.",
             409,
         )
@@ -1152,7 +1152,7 @@ async def look_up_artists(request: web.Request) -> web.Response:
             why_none(every, [f for f in body["folders"] if isinstance(f, str)])
             if "folders" in body
             else "every artist with a folder of its own has its picture and biography already, "
-            "or waits in the preview."
+            "or has them waiting to be written."
         )
         return refuse("nothing", said, 409)
     job = service.jobs.add(

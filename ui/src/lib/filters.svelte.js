@@ -257,7 +257,7 @@ export const FIELDS = [
     note: 'The album artist’s picture, in its own folder.',
     ...chips([
       ['saved', 'Saved', (a, ctx) => ctx.picture(a.artist) === 'saved'],
-      ['found', 'Waiting in the preview', (a, ctx) => ctx.picture(a.artist) === 'found'],
+      ['found', 'Found, not written yet', (a, ctx) => ctx.picture(a.artist) === 'found'],
       ['none', 'None', (a, ctx) => ctx.picture(a.artist) === 'none'],
       ['nofolder', 'No folder of its own', (a, ctx) => ctx.picture(a.artist) === 'nofolder'],
     ]),
