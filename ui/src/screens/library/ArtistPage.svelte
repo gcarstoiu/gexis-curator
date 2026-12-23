@@ -283,7 +283,7 @@
 {#if asking && who}
   <ConfirmSheet
     title={`Put back ${name}’s files?`}
-    lines={[`Removes what the curator wrote into ${who.folder}/: ${(who.detail?.written ?? []).map((f) => f.name).join(', ')}.`, 'A file changed since it was written is kept. What the look-up found waits to be written again, on Library; a picture chosen by hand is gone.']}
+    lines={[`Removes what the curator wrote into ${who.folder}/: ${(who.detail?.written ?? []).map((f) => f.name).join(', ')}.`, 'A file changed since it was written is kept. Nothing found waits to be written again: Artist pictures looks the artist up again when it next runs.']}
     confirm="Put back"
     go={putBack}
     close={() => (asking = false)}

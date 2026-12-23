@@ -182,7 +182,8 @@ async def test_apply_then_undo_gives_every_file_back(
     assert snapshot(music) == before  # byte for byte, under the old names
     assert not (music / "Band").exists()
     listed = await (await client.get("/api/libraries/1/proposals")).json()
-    assert [(p["folder"], p["state"]) for p in listed["proposals"]] == [("Mixed", "edited")]
+    # Nothing waits to be written again (decision 0082): it had no proposal before its edit.
+    assert listed["proposals"] == []
     assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 409
     # What was put back is forgotten, its images too.
     assert await (await client.get("/api/undo")).json() == {"bytes": 0, "albums": 0, "jobs": {}}

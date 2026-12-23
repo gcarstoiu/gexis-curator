@@ -378,12 +378,19 @@ def apply_hooks(service: ApplyService) -> Hooks:
             # Fields edited by hand stay edited when the album is matched again (0040).
             by_hand = (found.get("chosen") or {}).get("by_hand") or []
             hand = sorted(set(found["detail"].get("hand") or []) | set(by_hand))
+            # What the album was before the action found this, for Undo (decision 0082).
+            before = _before_edit(found) if was == "edited" else None
             service.proposals.move(
                 found["id"],
                 detail["to"] if "files" in detail else folder,
                 "applied",
                 {
-                    **{k: v for k, v in found["detail"].items() if k != "pre_edit"},
+                    **{
+                        k: v
+                        for k, v in found["detail"].items()
+                        if k not in ("pre_edit", "before_edit")
+                    },
+                    **({"before_edit": before} if was == "edited" else {}),
                     "apply_error": None,
                     "applied_by": job["id"],
                     "from": folder,
@@ -415,6 +422,40 @@ def apply_hooks(service: ApplyService) -> Hooks:
         }
 
     return Hooks(prepare=prepare, record=record)
+
+
+# An apply from before decision 0082 kept no record of the album before its edit.
+_UNKNOWN: dict[str, Any] = {}
+
+
+def _before_edit(found: Mapping[str, Any]) -> dict[str, Any] | None:
+    """An edited album's state before the action found its changes, with the one detail
+    the apply replaces that the album needs back (Use's tags only); None if it had none."""
+    pre = found["detail"].get("pre_edit")
+    if not pre:
+        return None
+    return {**pre, "tags_only": bool(found["detail"].get("tags_only"))}
+
+
+def _as_before(
+    proposals: Proposals,
+    found: Mapping[str, Any],
+    before: dict[str, Any] | None,
+    back: dict[str, Any],
+) -> None:
+    """An undone album as it was before the action found its changes (decision 0082): its
+    proposal as it was then, or none if it had none. Written before 0082, the state then
+    isn't known: identified if a release was written, else none."""
+    if before is _UNKNOWN:
+        chosen = found.get("chosen") or {}
+        before = {"state": "applied", "chosen": chosen} if chosen.get("release") else None
+    if before is None:
+        proposals.forget(found["id"])
+        return
+    detail = {k: v for k, v in back.items() if k not in ("tags_only", "edit_error")}
+    if before.get("tags_only"):
+        detail["tags_only"] = True
+    proposals.restore(found["id"], before["state"], before.get("chosen"), detail)
 
 
 def undo_hooks(service: ApplyService) -> Hooks:
@@ -477,11 +518,15 @@ def undo_hooks(service: ApplyService) -> Hooks:
             if "files" in detail or detail.get("read") is not None:
                 back["seen"] = service.libraries.signature(library, folder)
             was = back.pop("was", "sure")
+            before = back.pop("before_edit", _UNKNOWN)
             service.proposals.move(found["id"], folder, was, back, library=library)
-            # Sound values or lyrics it wrote are gone, and don't wait to be written again:
-            # offered again by the next run (rc.20 findings).
-            if was not in WAITS:
-                found_again(service.proposals.conn, library, folder, found["chosen"])
+            if was in WAITS:
+                # Nothing the action found waits to be written again: the album is as it
+                # was before (decision 0082).
+                _as_before(service.proposals, found, before, back)
+            # Sound values or lyrics it wrote are gone: offered again by the next run (rc.20
+            # findings).
+            found_again(service.proposals.conn, library, folder, found["chosen"])
         elif cover_only and found and "files" in detail and found["detail"].get("seen"):
             seen = service.libraries.signature(library, folder)
             service.proposals.set_state(

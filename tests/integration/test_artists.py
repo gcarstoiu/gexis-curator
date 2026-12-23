@@ -208,7 +208,11 @@ async def test_found_artists_are_written_never_over_a_file_and_put_back(
     assert (band / "artist.nfo").read_text() == "edited by the user"
     assert (band / "artist.jpg").read_bytes() == b"the user's own"
     again = (await listed(client))[BAND]
-    assert again["state"] == "found" and again["detail"]["changed_since"] == ["artist.nfo"]
+    # Nothing found waits to be written again (decision 0082): looked up again next time.
+    assert again["state"] == "undone" and again["detail"]["changed_since"] == ["artist.nfo"]
+    assert again["detail"]["waiting"] == []
+    plan = await (await client.get("/api/libraries/1/artists/plan")).json()
+    assert plan["artists"] == 1
 
 
 async def test_an_artist_is_removed_from_the_preview_or_looked_up_again(client: Client) -> None:
