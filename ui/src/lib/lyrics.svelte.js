@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Lyrics from LRCLIB (Phase 17; decisions 0048, 0049; Lyrics.dc.html, canvas version 124):
-// off until the user turns them on; each library's albums to look up.
+// off until the user turns them on, by the library's profile.
 import { api, isOk } from './api.js';
-import { current, pokeJobs } from './library.svelte.js';
+import { current } from './library.svelte.js';
 
 export const lyrics = $state({
   on: false,
   loaded: false,
-  albums: 0,
-  tracks: 0,
-  job: /** @type {any} */ (null),
 });
 
 export async function loadLyrics() {
@@ -18,18 +15,8 @@ export async function loadLyrics() {
   const plan = library ? await api(`/api/libraries/${library.id}/lyrics`) : null;
   if (plan && isOk(plan.status)) {
     lyrics.on = plan.data.on;
-    lyrics.albums = plan.data.albums;
-    lyrics.tracks = plan.data.tracks;
-    lyrics.job = plan.data.job;
   }
   lyrics.loaded = true;
-}
-
-export async function findLyrics() {
-  const { status, data } = await api(`/api/libraries/${current()?.id}/lyrics`, {});
-  await loadLyrics();
-  await pokeJobs();
-  return { status, data };
 }
 
 /** One album's look-up, for its Lyrics tab. @param {number} library @param {string} folder */

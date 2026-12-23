@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The sound analysis (Phase 16; decisions 0045 to 0047; SoundAnalysis.dc.html, canvas
-// version 121): its settings, MTG's models, and each library's albums to analyse.
+// version 121): its settings and MTG's models. Each library's albums to analyse are Library's
+// (decision 0079).
 import { api, isOk } from './api.js';
-import { current, pokeJobs } from './library.svelte.js';
+import { pokeJobs } from './library.svelte.js';
 
 export const sound = $state({
   loaded: false,
@@ -12,9 +13,6 @@ export const sound = $state({
   models: 'missing',
   /** How far the models' download has got, while it runs. */
   download: /** @type {{ files: number, of: number, bytes: number, total: number } | null} */ (null),
-  /** For the library shown: albums an analysis would take, and the run in progress. */
-  albums: /** @type {number | null} */ (null),
-  job: /** @type {any} */ (null),
 });
 
 export async function loadSound() {
@@ -32,24 +30,6 @@ export async function saveSound(changes) {
   const result = await api('/api/sound', changes);
   if (isOk(result.status)) sound.settings = result.data.settings;
   return result;
-}
-
-export async function loadLibrarySound() {
-  const library = current();
-  if (!library) return;
-  const { status, data } = await api(`/api/libraries/${library.id}/sound`);
-  if (!isOk(status)) return;
-  sound.albums = data.albums;
-  sound.job = data.job;
-  sound.models = data.models;
-}
-
-export async function analyse() {
-  const library = current();
-  const { status, data } = await api(`/api/libraries/${library?.id}/sound`, {});
-  await loadLibrarySound();
-  await pokeJobs();
-  return { status, data };
 }
 
 export async function getModels() {

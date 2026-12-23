@@ -6,7 +6,7 @@
      sheet that started it (decision 0081). While selecting, the panel stays in view: under the bars on a computer, above
      Waiting for you on a phone, with a count on each action. -->
 <script>
-  import { ACTIONS, COLOR, icon, couldUse, unpictured } from '../../lib/actions.js';
+  import { ACTIONS, COLOR, icon, standing } from '../../lib/actions.js';
   import { runs } from '../../lib/runs.svelte.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
@@ -31,29 +31,11 @@
       : `Each acts on the albums ${filtered ? 'shown' : 'here'} that need it. What it finds shows in its sheet, and nothing is written until you say Write. To act on a few, select them; on one, open it.`,
   );
   const tiles = $derived(
-    ACTIONS.map(([id, label, lacks]) => {
+    ACTIONS.map(([id, label]) => {
       // An action that runs, or whose finds wait to be written, opens that run (0081).
-      const run = runs().find((r) => r.action === id && r.state === 'finding') ?? runs().find((r) => r.action === id) ?? null;
-      const waits = new Set(albums.filter((a) => a.state === 'edited').map((a) => a.folder));
-      const need = albums.filter((a) => couldUse(a, id, ctx) && !waits.has(a.folder));
-      // Artists counted one by one, also those of an album credited to several (rc.20 findings).
-      const k = id === 'artists' ? new Set(need.flatMap((a) => unpictured(a, ctx))).size : need.length;
-      const silent = id === 'lyrics' && !ctx.lyricsOn;
+      const { run, need, k, silent, says } = standing(id, albums, ctx, runs());
       const off = !run && (none || silent || k === 0);
-      const says = run
-        ? run.state === 'finding'
-          ? `${run.paused ? 'Paused' : 'Finding'} · ${run.done} of ${run.total}`
-          : `${run.total} found · not written`
-        : none
-        ? 'Select albums first'
-        : silent
-          ? 'Turned off in the library’s profile'
-          : k === 0
-            ? 'All done'
-            : id === 'artists'
-              ? `${count(k, 'artist')} without a picture`
-              : `${k} ${lacks}`;
-      return { id, label, says, off, k, need, run: run?.key ?? '' };
+      return { id, label, says: !run && none ? 'Select albums first' : says, off, k, need, run: run?.key ?? '' };
     }),
   );
 </script>

@@ -10,17 +10,15 @@
   import { api, isOk } from '../lib/api.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
   import { lib, current, latestCheck, checkLibrary, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
-  import { match } from '../lib/matching.svelte.js';
   import { size } from '../lib/applying.svelte.js';
-  import MatchSheet from './shared/MatchSheet.svelte';
   import CheckSheet from './shared/CheckSheet.svelte';
-  import ArtistsSheet from './shared/ArtistsSheet.svelte';
-  import AnalyseSheet from './shared/AnalyseSheet.svelte';
   import RunningNow from './shared/RunningNow.svelte';
-  import FindLyricsSheet from './shared/FindLyricsSheet.svelte';
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
-  import { sound, loadSound, loadLibrarySound } from '../lib/sound.svelte.js';
-  import { artists, loadArtists } from '../lib/artists.svelte.js';
+  import { artists, loadArtists, pictureIn } from '../lib/artists.svelte.js';
+  import { albums, loadAlbums } from '../lib/albums.svelte.js';
+  import { folders, loadFolders, identifyCounts } from '../lib/folders.svelte.js';
+  import { ACTIONS, COLOR, icon, standing } from '../lib/actions.js';
+  import { runs } from '../lib/runs.svelte.js';
   import Report from './home/Report.svelte';
   import { count } from './home/home.js';
   import { filter, khz } from '../lib/filters.svelte.js';
@@ -28,7 +26,7 @@
   /** @type {{ report?: boolean }} */
   let { report: atReport = false } = $props();
 
-  let sheet = $state(/** @type {'' | 'match' | 'check' | 'artists' | 'analyse' | 'lyrics'} */ (''));
+  let sheet = $state(/** @type {'' | 'check'} */ (''));
   /** Which checks of the report are open. @type {Record<string, boolean>} */
   let open = $state({});
 
@@ -37,23 +35,19 @@
   const check = $derived(latestCheck());
   const report = $derived(lib.report);
 
-  // What a match would take, and what isn't about albums: the AcoustID key, plugin
-  // updates and undo's space. Asked again when a job ends.
-  /** @type {any} */
-  let plan = $state(null);
+  // What Identify and Library count (decision 0083), and what isn't about albums: the
+  // AcoustID key, plugin updates and undo's space. Asked again when a job ends.
   /** @type {Record<string, number> | null} */
   let incoming = $state(null);
   /** @type {{ title: string, meta: string, page: 'settings' | 'plugins', action: string }[]} */
   let upkeep = $state([]);
   async function loadAside() {
     if (!library) return;
-    const [planned, keys, plugins, undo] = await Promise.all([
-      api(`/api/libraries/${library.id}/match/plan`),
+    const [keys, plugins, undo] = await Promise.all([
       api('/api/keys'),
       api('/api/plugins'),
       api('/api/undo'),
     ]);
-    if (isOk(planned.status)) plan = planned.data;
     // Albums that came into the watched folder (decision 0056): what waits for them.
     const watched = library.watch?.library;
     if (watched) {
@@ -62,8 +56,8 @@
     } else incoming = null;
     loadFacts();
     loadArtists();
-    loadSound();
-    loadLibrarySound();
+    loadAlbums();
+    loadFolders();
     loadLyrics();
     /** @type {{ title: string, meta: string, page: 'settings' | 'plugins', action: string }[]} */
     const items = [];
@@ -102,19 +96,8 @@
     document.getElementById('report-' + section)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
-  // What writing what was found would bring, for the to-dos.
+  // The report's checks by name, for the to-dos only a person can fix.
   const sections = $derived(Object.fromEntries((report?.sections ?? []).map((x) => [x.section, x])));
-  /** @param {string} id */
-  const flagged = (id) => new Set((sections[id]?.findings ?? []).map((f) => f.album));
-  const waitingToApply = $derived(match.proposals.filter((p) => p.state === 'edited'));
-  const gainIds = $derived.by(() => {
-    const without = flagged('unmatched');
-    return waitingToApply.filter((p) => p.release && (p.chosen?.source ?? 'MusicBrainz') === 'MusicBrainz' && without.has(p.folder)).length;
-  });
-  const gainCovers = $derived.by(() => {
-    const without = flagged('artwork');
-    return waitingToApply.filter((p) => p.cover && without.has(p.folder)).length;
-  });
 
   /** The albums the report lists under any check. */
   const flaggedAll = $derived(new Set((report?.sections ?? []).flatMap((x) => x.findings.map((f) => f.album))));
@@ -320,15 +303,41 @@
       : [],
   );
 
-  // What to do: what waits to be written and in Identify, what a match would take, and the
-  // findings only a person can fix.
+  // To do (decision 0083): first how many albums Identify holds, as its chips count them;
+  // then, of the albums identified, what each of Library's actions could do, as its tile
+  // there says it; then new albums in the watched folder, and what only a person can fix.
+  const idCounts = $derived(library && folders.library === library.id ? identifyCounts(folders.rows) : null);
+  const toIdentify = $derived.by(() => {
+    const c = idCounts;
+    if (!c) return null;
+    const parts = [
+      c.sure ? `${c.sure} sure of ${c.sure === 1 ? 'its' : 'their'} release, for Use` : '',
+      c.pick ? `${c.pick} to pick a release for` : '',
+      c.none ? `${c.none} with no match` : '',
+      c.edited ? `${c.edited} edited by hand` : '',
+      c.new ? `${c.new} not identified yet` : '',
+    ].filter(Boolean);
+    return { n: c.todo, meta: parts.length ? `${parts.join(' · ')}.` : '' };
+  });
+  const identified = $derived(library && albums.library === library.id ? albums.list.filter((a) => (a.place ?? 'library') === 'library') : []);
+  const byName = $derived(new Map(artists.list.map((a) => [a.name.toLocaleLowerCase(), a])));
+  const needCtx = $derived({ template: library?.template, lyricsOn: lyrics.on, picture: pictureIn(byName) });
+  const actions = $derived(
+    library && albums.library === library.id
+      ? ACTIONS.map(([id, label]) => {
+          const s = standing(id, identified, needCtx, runs());
+          return { id, label, says: s.says, on: !!s.run || (!s.silent && s.k > 0), busy: !!s.run };
+        })
+      : [],
+  );
+  // Shown once both lists are read and the library has folders.
+  const standingShown = $derived(!!toIdentify && actions.length > 0 && (folders.rows.length > 0 || identified.length > 0));
+  /** Library, with one action's sheet open for every album that needs it. @param {string} id */
+  function act(id) {
+    albums.act = id;
+    go('library');
+  }
   const todos = $derived.by(() => {
-    const c = match.counts;
-    // Waiting for you (decision 0079): what Library's actions found waits to be written (0081);
-    // a release sure enough, or to pick, waits in Identify.
-    const ready = c.edited ?? 0;
-    const usable = (c.sure ?? 0) + (c.picked ?? 0);
-    const review = (c.review ?? 0) + (c.working ?? 0);
     const items = [];
     const inUse = incoming ? (incoming.sure ?? 0) + (incoming.picked ?? 0) : 0;
     const inPick = incoming ? (incoming.review ?? 0) + (incoming.working ?? 0) + (incoming.failed ?? 0) : 0;
@@ -338,46 +347,22 @@
         n: inUse + inPick,
         title: inUse + inPick === 1 ? `new album in ${library.watch.folder}` : `new albums in ${library.watch.folder}`,
         meta: `${[inUse ? `${inUse} sure of ${inUse === 1 ? 'its' : 'their'} release` : '', inPick ? `${inPick} to pick a release for` : ''].filter(Boolean).join(', ')}. Used, ${inUse + inPick === 1 ? 'it moves' : 'they move'} into ${library.name}.`,
-        action: 'Show them',
-        primary: false,
+        dot: 'is-match',
         go: () => {
           showLibrary(watched);
           go('identify');
         },
       });
     }
-    if (usable) items.push({ n: usable, title: usable === 1 ? 'album sure of its release' : 'albums sure of their release', meta: 'Use writes the release’s tags into their files; the albums then move to Library.', action: 'Identify', primary: true, go: () => go('identify') });
-    if (ready) {
-      const gains = [gainIds ? `identifies ${count(gainIds, 'album')}` : '', gainCovers ? `adds ${count(gainCovers, 'cover')}` : ''].filter(Boolean).join(' and ');
-      items.push({ n: ready, title: ready === 1 ? 'album ready to write' : 'albums ready to write', meta: `${gains ? gains[0].toUpperCase() + gains.slice(1) + '. ' : ''}What Library’s actions found, in the sheet that started each. Nothing is written until you write it.`, action: 'Open Library', primary: !usable, go: () => go('library') });
-    }
-    if (review) items.push({ n: review, title: review === 1 ? 'album needs a release picked' : 'albums need a release picked', meta: 'No release was close enough to choose without asking.', action: 'Identify', primary: false, go: () => go('identify') });
-    if (c.failed) items.push({ n: c.failed, title: c.failed === 1 ? 'album to try again' : 'albums to try again', meta: 'A service was busy or couldn’t be reached.', action: 'Identify', primary: false, go: () => go('identify') });
-    const fresh = (plan?.reasons?.new ?? 0) + (plan?.reasons?.changed ?? 0);
-    if (plan?.checked && fresh) {
-      const changed = plan.reasons.changed ?? 0;
-      const why = [plan.reasons.new ? `${plan.reasons.new} new` : '', changed ? `${changed} changed since ${changed === 1 ? 'it was' : 'they were'} identified` : ''].filter(Boolean).join(', ');
-      items.push({ n: fresh, title: fresh === 1 ? 'album not identified yet' : 'albums not identified yet', meta: `${why[0].toUpperCase()}${why.slice(1)}.`, action: 'Identify', primary: false, go: () => (sheet = 'match') });
-    }
     const untagged = sections.untagged?.findings.length ?? 0;
-    if (untagged) items.push({ n: untagged, title: untagged === 1 ? 'album without any tags' : 'albums without any tags', meta: 'Edit them, or identify them if a release can be found.', action: 'Show', primary: false, go: () => show('untagged') });
+    if (untagged) items.push({ n: untagged, title: untagged === 1 ? 'album without any tags' : 'albums without any tags', meta: 'Edit them, or identify them if a release can be found.', dot: 'is-warn', go: () => show('untagged') });
     const split = sections.split?.findings ?? [];
-    if (split.length) items.push({ n: split.length, title: split.length === 1 ? 'album split across folders' : 'albums split across folders', meta: split.slice(0, 2).map((f) => report?.albums[f.album]?.title ?? f.album).join(', '), action: 'Show', primary: false, go: () => show('split') });
-    // Artist pictures and biographies (Phase 15): found and waiting, or still to look up.
-    const found = artists.list.filter((a) => a.state === 'found' && a.folder).length;
-    if (found) items.push({ n: found, title: found === 1 ? 'artist’s picture and biography ready to write' : 'artists’ pictures and biographies ready to write', meta: 'Found, with their credits. Nothing is written until you write them, on Library.', action: 'Open Library', primary: false, go: () => go('library') });
-    const missing = artists.plan?.artists ?? 0;
-    if (missing) items.push({ n: missing, title: missing === 1 ? 'album artist without a picture or biography' : 'album artists without a picture or biography', meta: 'Looked up from your sources, in order, then shown for you to check and write.', action: 'Find them', primary: false, go: () => (sheet = 'artists') });
-    // The sound analysis (Phase 16): albums whose tempo, key, moods and styles aren't worked out.
-    const unanalysed = sound.job ? 0 : (sound.albums ?? 0);
-    if (unanalysed) items.push({ n: unanalysed, title: unanalysed === 1 ? 'album not analysed' : 'albums not analysed', meta: 'Tempo, key, moods and styles from the sound, shown for you to check before anything is written.', action: 'Analyse', primary: false, go: () => (sheet = 'analyse') });
-    // Lyrics (Phase 17), only while they are on: tracks of albums not looked up yet.
-    const unlooked = lyrics.on && !lyrics.job ? lyrics.tracks : 0;
-    if (unlooked) items.push({ n: unlooked, title: unlooked === 1 ? 'track not looked up for lyrics' : 'tracks not looked up for lyrics', meta: 'Looked up on LRCLIB, synced where they exist, then shown for you to check and write.', action: 'Find lyrics', primary: false, go: () => (sheet = 'lyrics') });
+    if (split.length) items.push({ n: split.length, title: split.length === 1 ? 'album split across folders' : 'albums split across folders', meta: split.slice(0, 2).map((f) => report?.albums[f.album]?.title ?? f.album).join(', '), dot: 'is-warn', go: () => show('split') });
     const broken = sections.unreadable?.findings ?? [];
-    if (broken.length) items.push({ n: broken.length, title: broken.length === 1 ? 'file that can’t be read' : 'files that can’t be read', meta: 'Set it aside, or leave it as it is.', action: 'Show', primary: false, go: () => show('unreadable') });
+    if (broken.length) items.push({ n: broken.length, title: broken.length === 1 ? 'file that can’t be read' : 'files that can’t be read', meta: 'Set it aside, or leave it as it is.', dot: 'is-warn', go: () => show('unreadable') });
     return items;
   });
+  const due = $derived((toIdentify?.n ? 1 : 0) + actions.filter((a) => a.on).length + todos.length + upkeep.length);
 
 
   async function checkNow() {
@@ -501,23 +486,57 @@
       </section>
 
       <section class="cq-card" aria-label="To do">
-        <SectionLabel count={todos.length + upkeep.length}>To do</SectionLabel>
-        {#if todos.length || upkeep.length}
+        <SectionLabel count={due}>To do</SectionLabel>
+        {#if standingShown && toIdentify}
+          <!-- Identify first, then what each of Library's actions could do (decision 0083). -->
+          {#if toIdentify.n}
+            <button type="button" class="hc-id" onclick={() => go('identify')}>
+              <span class="ho-num">{fmt(toIdentify.n)}</span>
+              <span class="hc-todo__main"><span class="hc-todo__title">{toIdentify.n === 1 ? 'album to identify' : 'albums to identify'}</span><span class="hc-todo__meta">{toIdentify.meta}</span></span>
+              <span class="hc-chev" aria-hidden="true"></span>
+            </button>
+          {:else}
+            <div class="hc-id is-off">
+              <span class="ho-num">0</span>
+              <span class="hc-todo__main"><span class="hc-todo__title">Nothing to identify</span><span class="hc-todo__meta">Every album is in Library. New folders show up in Identify after the next check.</span></span>
+            </div>
+          {/if}
+          <p class="hc-sub">Of the {count(identified.length, 'album')} identified</p>
           <div>
+            {#each actions as a (a.id)}
+              {#if a.on}
+                <button type="button" class="hc-todo {a.busy ? 'is-busy' : ''}" aria-label="{a.label}: {a.says}" onclick={() => act(a.id)}>
+                  <span class="hc-ico" style="background: {COLOR[a.id]}26;">{@html icon(a.id)}</span>
+                  <span class="hc-todo__main"><span class="hc-todo__title">{a.label}</span><span class="hc-todo__meta">{a.says}</span></span>
+                  <span class="hc-chev" aria-hidden="true"></span>
+                </button>
+              {:else}
+                <div class="hc-todo is-off">
+                  <span class="hc-ico" style="background: {COLOR[a.id]}26;">{@html icon(a.id)}</span>
+                  <span class="hc-todo__main"><span class="hc-todo__title">{a.label}</span><span class="hc-todo__meta">{a.says}</span></span>
+                </div>
+              {/if}
+            {/each}
+          </div>
+        {/if}
+        {#if todos.length || upkeep.length}
+          <div class={standingShown ? 'hc-other' : ''}>
             {#each todos as t (t.title)}
               <button type="button" class="hc-todo" onclick={t.go}>
-                <span class="ho-num">{t.n}</span>
-                <span class="hc-todo__main"><span class="hc-todo__title">{t.title}</span><span class="hc-todo__meta">{t.meta}</span></span>
+                <span class="ho-dot {t.dot} hc-dot"></span>
+                <span class="hc-todo__main"><span class="hc-todo__title">{t.n} {t.title}</span><span class="hc-todo__meta">{t.meta}</span></span>
+                <span class="hc-chev" aria-hidden="true"></span>
               </button>
             {/each}
             {#each upkeep as u (u.title)}
               <button type="button" class="hc-todo" onclick={() => go(u.page)}>
-                <span class="ho-dot is-upkeep" style="margin: 0 6px;"></span>
+                <span class="ho-dot is-upkeep hc-dot"></span>
                 <span class="hc-todo__main"><span class="hc-todo__title">{u.title}</span><span class="hc-todo__meta">{u.meta}</span></span>
+                <span class="hc-chev" aria-hidden="true"></span>
               </button>
             {/each}
           </div>
-        {:else}
+        {:else if !standingShown}
           <p class="cq-hint" style="margin: 0;">Nothing waits for you{report ? '' : ' yet'}.</p>
         {/if}
       </section>
@@ -557,16 +576,8 @@
   </div>
 </div>
 
-{#if sheet === 'match' && library}
-  <MatchSheet library={library.id} close={() => (sheet = '')} />
-{:else if sheet === 'check'}
+{#if sheet === 'check'}
   <CheckSheet go={checkNow} close={() => (sheet = '')} />
-{:else if sheet === 'artists'}
-  <ArtistsSheet close={() => (sheet = '')} />
-{:else if sheet === 'analyse'}
-  <AnalyseSheet close={() => (sheet = '')} />
-{:else if sheet === 'lyrics'}
-  <FindLyricsSheet close={() => (sheet = '')} />
 {/if}
 
 <style>
@@ -622,9 +633,22 @@
   .hc-spoke b { font: 600 11px var(--font-mono); color: var(--ink-quiet); }
   .hc-stack { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; }
   .hc-stack i { display: block; height: 100%; }
-  .hc-todo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: center; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .hc-todo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; width: 100%; min-height: 56px; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; box-sizing: border-box; }
   .hc-todo:last-child { border-bottom: 0; }
-  .hc-todo .ho-num { font-size: 18px; }
+  .hc-todo.is-off { cursor: default; }
+  .hc-todo.is-off .hc-ico { opacity: 0.5; }
+  .hc-todo.is-off .hc-todo__title { font-weight: 500; color: var(--ink-muted); }
+  .hc-todo.is-busy .hc-todo__meta { color: var(--accent-lms); }
+  .hc-ico { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; }
+  .hc-ico :global(svg) { width: 18px; height: 18px; display: block; }
+  .hc-dot { margin: 0 11px; }
+  .hc-chev { width: 7px; height: 7px; margin-right: 4px; border-right: 2px solid var(--ink-quiet); border-top: 2px solid var(--ink-quiet); transform: rotate(45deg); }
+  .hc-id { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; width: 100%; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: rgba(126, 214, 188, 0.07); color: inherit; font: inherit; text-align: left; cursor: pointer; box-sizing: border-box; }
+  .hc-id.is-off { background: transparent; border-style: dashed; cursor: default; }
+  .hc-id .ho-num { min-width: 0; font-size: 26px; text-align: left; }
+  .hc-id.is-off .ho-num { color: var(--ink-quiet); }
+  .hc-sub { margin: 8px 0 -2px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-quiet); }
+  .hc-other { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--line-strong); }
   .hc-todo__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .hc-todo__title { font-weight: 600; overflow-wrap: anywhere; }
   .hc-todo__meta { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }

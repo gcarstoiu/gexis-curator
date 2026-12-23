@@ -24,6 +24,7 @@
   import { shownLyrics } from '../lib/lyrics.svelte.js';
   import FilterBar from './library/FilterBar.svelte';
   import ActionPanel from './library/ActionPanel.svelte';
+  import { standing } from '../lib/actions.js';
   import RunSheet from './library/RunSheet.svelte';
   import AlbumChanges from './shared/AlbumChanges.svelte';
   import AlbumArtists from './library/AlbumArtists.svelte';
@@ -33,7 +34,7 @@
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import ArtistGrid from './library/ArtistGrid.svelte';
   import ArtistPage from './library/ArtistPage.svelte';
-  import { artists as artistInfo, loadArtists, creditsOf } from '../lib/artists.svelte.js';
+  import { artists as artistInfo, loadArtists, creditsOf, pictureIn } from '../lib/artists.svelte.js';
   import { filter, applied } from '../lib/filters.svelte.js';
 
   /** @typedef {import('../lib/albums.svelte.js').Album} Album */
@@ -106,6 +107,17 @@
       albums.open = null;
     });
   });
+  // An action's sheet Home's To do asked for (decision 0083), for every album identified
+  // that needs it, as Library's panel counts them, once they are read.
+  $effect(() => {
+    const id = albums.act;
+    if (!id || !library || !albums.loaded || albums.library !== library.id) return;
+    untrack(() => {
+      albums.act = null;
+      const s = standing(id, identified, needCtx, runs());
+      acting = { id, albums: s.need, run: s.run?.key ?? '' };
+    });
+  });
   // Track titles and file names are searched by the service, a moment after typing stops.
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
@@ -156,15 +168,7 @@
       titles.set(s.section, s.title);
       sections.set(s.section, new Set(s.findings.map((/** @type {{ album: string }} */ f) => f.album)));
     }
-    /** @param {string} name */
-    const picture = (name) => {
-      const who = byName.get((name ?? '').toLocaleLowerCase());
-      if (!who) return 'none';
-      if (who.has.some((f) => f === 'folder.jpg' || f === 'artist.jpg')) return 'saved';
-      if (who.state === 'found') return 'found';
-      return who.folder ? 'none' : 'nofolder';
-    };
-    return { sections, titles, picture, now: clock };
+    return { sections, titles, picture: pictureIn(byName), now: clock };
   });
   // What Library's actions read of each album: the library's names, whether lyrics are on,
   // each artist's picture (decision 0079).

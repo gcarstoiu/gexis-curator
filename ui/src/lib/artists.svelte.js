@@ -35,8 +35,6 @@ export const artists = $state({
   loaded: false,
   /** @type {Artist[]} */
   list: [],
-  /** @type {any} */
-  plan: null,
   /** Albums credited to several artists, by folder, with the one shown with each (decision 0080). @type {Record<string, Shared>} */
   albums: {},
 });
@@ -44,12 +42,11 @@ export const artists = $state({
 export async function loadArtists() {
   const library = current();
   if (!library) return;
-  const [listed, plan] = await Promise.all([api(`/api/libraries/${library.id}/artists`), api(`/api/libraries/${library.id}/artists/plan`)]);
+  const listed = await api(`/api/libraries/${library.id}/artists`);
   if (isOk(listed.status)) {
     artists.list = listed.data.artists;
     artists.albums = listed.data.albums ?? {};
   }
-  if (isOk(plan.status)) artists.plan = plan.data;
   artists.loaded = true;
 }
 
@@ -62,7 +59,6 @@ async function act(path, body = {}) {
   return { status, data };
 }
 
-export const lookUp = () => act(`/api/libraries/${current()?.id}/artists/look-up`);
 /** All that waits, or only the topics named. @param {number[]} [ids] @param {Topic[]} [topics] */
 export const writeArtists = (ids, topics) => act(`/api/libraries/${current()?.id}/artists/apply`, { ...(ids ? { artists: ids } : {}), ...(topics ? { topics } : {}) });
 /** @param {number[]} [ids] */
@@ -75,6 +71,19 @@ export const lookUpAgain = (id) => act(`/api/artists/${id}/again`);
 export const pickAlbumArtist = (folder, mbid) => act(`/api/libraries/${current()?.id}/album/artist`, { folder, mbid });
 /** The biography shown for an artist, among those found (decision 0080). @param {string} mbid @param {string} source */
 export const pickBio = (mbid, source) => act(`/api/libraries/${current()?.id}/artists/bio`, { mbid, source });
+
+/**
+ * An artist's picture by name, as Library's filters and actions read it (decisions 0053,
+ * 0080): 'saved' in its folder, 'found' and not written yet, 'none', or 'nofolder' for an
+ * artist without a folder of its own. @param {Map<string, Artist>} byName
+ */
+export const pictureIn = (byName) => (/** @type {string} */ name) => {
+  const who = byName.get((name ?? '').toLocaleLowerCase());
+  if (!who) return 'none';
+  if (who.has.some((f) => f === 'folder.jpg' || f === 'artist.jpg')) return 'saved';
+  if (who.state === 'found') return 'found';
+  return who.folder ? 'none' : 'nofolder';
+};
 
 /** The artists an album is credited to, in order, when several (decision 0080). @param {string} folder */
 export const creditsOf = (folder) => artists.albums[folder]?.credits ?? [];

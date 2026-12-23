@@ -64,6 +64,36 @@ export function couldUse(a, id, ctx) {
 }
 
 /**
+ * What one of Library's actions could do for these albums, as its tile says it (decision
+ * 0079): the albums that need it, leaving out those whose finds wait to be written (0081);
+ * artists counted one by one (rc.20 findings); a run finding, or waiting to be written,
+ * said in place of the count. Home's To do says the same (decision 0083).
+ * @param {string} id @param {import('./albums.svelte.js').Album[]} albums
+ * @param {{ template?: string | null, lyricsOn: boolean, picture: (name: string) => string }} ctx
+ * @param {import('./runs.svelte.js').Run[]} all
+ */
+export function standing(id, albums, ctx, all) {
+  const run = all.find((r) => r.action === id && r.state === 'finding') ?? all.find((r) => r.action === id) ?? null;
+  const waits = new Set(albums.filter((a) => a.state === 'edited').map((a) => a.folder));
+  const need = albums.filter((a) => couldUse(a, id, ctx) && !waits.has(a.folder));
+  const k = id === 'artists' ? new Set(need.flatMap((a) => unpictured(a, ctx))).size : need.length;
+  const silent = id === 'lyrics' && !ctx.lyricsOn;
+  const lacks = ACTIONS.find(([x]) => x === id)?.[2] ?? '';
+  const says = run
+    ? run.state === 'finding'
+      ? `${run.paused ? 'Paused' : 'Finding'} · ${run.done} of ${run.total}`
+      : `${run.total} found · not written`
+    : silent
+      ? 'Turned off in the library’s profile'
+      : k === 0
+        ? 'All done'
+        : id === 'artists'
+          ? `${k} ${k === 1 ? 'artist' : 'artists'} without a picture`
+          : `${k} ${lacks}`;
+  return { run, need, k, silent, says };
+}
+
+/**
  * The artists an album is credited to who have no picture yet: each, when several (decision 0080).
  * @param {import('./albums.svelte.js').Album} a @param {{ picture: (name: string) => string }} ctx
  */
