@@ -307,7 +307,9 @@ def create_app(
         undo,
         covers=lambda: app[PLUGINS_KEY].is_on("caa"),
     )
-    app[NOTIFY_KEY] = Notifications(app[PLUGINS_KEY], libraries, app[JOBS_KEY], Results(conn))
+    app[NOTIFY_KEY] = Notifications(
+        app[PLUGINS_KEY], libraries, app[JOBS_KEY], Results(conn), app[MATCH_KEY].proposals
+    )
     hooks["apply"] = apply_hooks(app[APPLY_KEY])
     hooks["undo"] = undo_hooks(app[APPLY_KEY])
     # The sound analysis (Phase 16): MTG's models, once downloaded, in /config/models.
@@ -348,7 +350,8 @@ def create_app(
     app.cleanup_ctx.append(catalogue.daily())
     app.cleanup_ctx.append(
         _queue(
-            {**jobs.KINDS, **kinds},
+            # A notification's strip of covers: like its sending, a unit outside any job.
+            {**jobs.KINDS, "strip": "gexis_curator.strip:draw", **kinds},
             hooks,
             calls,
             [

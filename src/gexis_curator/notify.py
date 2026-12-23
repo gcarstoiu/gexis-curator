@@ -3,11 +3,14 @@
 told when a check, a match, an apply or an undo finishes, and when the user asks for
 a test message.
 
-The curator words each message; a notifier only sends it. Like every plugin of the
+The curator words each message (messages.py) and draws its picture, a strip of the
+albums' covers (strip.py); a notifier only sends them. Like every plugin of the
 python form, a notifier runs in a worker, never in the service: a worker of its own,
 outside the job queue, so notifications never show on the Jobs page or wait behind a
-long match. A notifier that fails is not asked again for that message; its last
-result, sent or failed and why, is kept for its row on the Plugins page.
+long match. The picture is drawn in another worker first, so a cover that ends that
+worker, or takes too long, costs the message its picture and nothing else. A notifier
+that fails is not asked again for that message; its last result, sent or failed and why,
+is kept for its row on the Plugins page.
 """
 
 from __future__ import annotations
@@ -17,83 +20,35 @@ import importlib
 import logging
 import sqlite3
 import sys
-from collections.abc import Mapping
+import tempfile
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
 from .body import NO_PLUGIN, refuse
+from .checks import describe
 from .jobs import SCHEDULER_KEY, Jobs, Scheduler, plain
-from .library import Libraries
+from .library import Libraries, sifted
+from .messages import TEST, Facts, message, shown_albums, told
 from .outside import USER_AGENT
 from .plugins import PLUGINS_KEY, Plugin, PluginService
+from .proposals import Proposals
 from .slots import SlotClient
 
 log = logging.getLogger(__name__)
 
-# The jobs a message is sent for, by kind: a check ends with its report job.
-EVENTS = {"report": "check", "match": "match", "apply": "apply", "undo": "undo"}
-TEST = {
-    "event": "test",
-    "title": "Test message",
-    "body": "A test message from gexis-curator: notifications reach you here.",
-    "library": None,
-}
+# How long the picture may take before the message goes without it, in seconds: a cover on
+# a share that doesn't answer holds its worker, not the message.
+PATIENCE = 20.0
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def _plural(count: int, one: str, many: str | None = None) -> str:
-    return f"{count} {one if count == 1 else many or one + 's'}"
-
-
-def message(
-    job: Mapping[str, Any], library: Mapping[str, Any], units: list[dict[str, Any]]
-) -> dict[str, Any] | None:
-    """What to say when a job finishes, or None for a job nobody is told about."""
-    event = EVENTS.get(str(job.get("kind")))
-    if event is None or str(job.get("library", "")).endswith(":you"):
-        return None
-    name = str(library.get("name") or "the library")
-    states: dict[str, int] = {}
-    for unit in units:
-        state = "failed" if unit["state"] == "failed" else str((unit["result"] or {}).get("state"))
-        states[state] = states.get(state, 0) + 1
-    if event == "check":
-        found = sum(int((u["result"] or {}).get("findings") or 0) for u in units)
-        albums = int(library.get("counts", {}).get("albums") or 0)
-        title = "Library checked"
-        listed = _plural(found, "finding")
-        body = f"{name}: {_plural(albums, 'album')} checked; the health report lists {listed}."
-    elif event == "match":
-        title = "Identifying finished"
-        # Sure releases wait in Identify for Use, or are being written (decisions 0041, 0079).
-        sure = (
-            "sure and being written"
-            if job.get("params", {}).get("apply")
-            else "sure and waiting for Use"
-        )
-        parts = [
-            f"{states.get('sure', 0)} {sure}",
-            f"{states.get('review', 0)} waiting for a release to be picked",
-        ]
-        if states.get("failed"):
-            parts.append(f"{states['failed']} to try again")
-        body = f"{name}: {', '.join(parts)}."
-    elif event == "apply":
-        title = "Changes written"
-        body = f"{name}: {_plural(states.get('applied', 0), 'album')} written"
-        left = states.get("not applied", 0) + states.get("failed", 0)
-        body += f", {left} not written." if left else "."
-    else:
-        title = "Changes put back"
-        back = states.get("undone", 0) + states.get("partly undone", 0)
-        body = f"{name}: {_plural(back, 'album')} put back."
-    return {"event": event, "title": title, "body": body, "library": name}
 
 
 class Results:
@@ -117,13 +72,56 @@ class Results:
         return {"at": row[0], "ok": bool(row[1]), "error": row[2]} if row else None
 
 
+class _Index:
+    """A library's albums as its index has them now, each table read once."""
+
+    def __init__(self, libraries: Libraries, library: Mapping[str, Any]) -> None:
+        self.libraries, self.id = libraries, int(library["id"])
+        self.root = Path(library["folder"])
+        self.named = libraries.named(self.id)
+        self.covers = libraries.covers(self.id)
+        self.discs = libraries.discs(self.id)
+
+    def summary(self, folder: str) -> Mapping[str, Any] | None:
+        """An album as the screens show it, one made of disc folders too (0076)."""
+        if folder in self.named:
+            return self.named[folder]
+        album = self.libraries.album(self.id, folder) if folder in self.discs else None
+        return describe(album) if album else None
+
+    def cover(self, folder: str) -> dict[str, Any] | None:
+        """Where the album's cover is: its cover file, else in its files; none without."""
+        pieces = self.discs.get(folder) or [folder]
+        for piece in pieces:
+            if name := self.covers.get(piece, (None, None))[0]:
+                return {"folder": str(self.root / piece), "file": name}
+        for piece in pieces:
+            if self.named.get(piece, {}).get("embedded"):
+                return {"folder": str(self.root / piece), "file": None}
+        return None
+
+
+@dataclass(frozen=True)
+class Said:
+    """A message to send: its words, the covers its picture is drawn from, how many albums
+    it is about, and the names in it, which the log blanks."""
+
+    message: Mapping[str, Any]
+    covers: Sequence[Mapping[str, Any]] = ()
+    albums: int = 0
+    names: Sequence[str] = ()
+
+
 @dataclass
 class Notifications:
     plugins: PluginService
     libraries: Libraries
     jobs: Jobs
     results: Results
+    proposals: Proposals
     tasks: set[asyncio.Task[Any]] = field(default_factory=set)
+    # One message at a time, in the order their jobs finished.
+    turn: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def __post_init__(self) -> None:
         self.plugins.last = self.last
@@ -131,30 +129,164 @@ class Notifications:
     def last(self, plugin: Plugin) -> dict[str, Any] | None:
         return self.results.get(plugin.id) if "notifier" in plugin.kinds else None
 
+    def compose(self, job: Mapping[str, Any]) -> Said | None:
+        """A finished job's message, from its units and the index as they are now. What
+        can't be read is left out of it: the message goes all the same."""
+        library = self.libraries.get(int(job["params"].get("library") or 0)) or {}
+        units = self.jobs.results(int(job["id"]))
+        facts = Facts()
+        places: dict[str, tuple[_Index, str]] = {}
+        if library:
+            try:
+                facts, places = self._facts(job, library, units)
+            except Exception:
+                log.exception(
+                    "Job %s: its message says less of its albums",
+                    job["id"],
+                    extra={"names": [str(u["subject"]) for u in units]},
+                )
+        said = message(job, library, units, facts)
+        if said is None:
+            return None
+        shown = shown_albums(job, units, facts)
+        covers = [c for f in shown if f in places and (c := places[f][0].cover(places[f][1]))]
+        subjects = [*(str(u["subject"]) for u in units), *facts.read, *facts.unread]
+        names = [n for f in subjects for n in (f, facts.title(f))]
+        return Said(said, covers, len(shown), names)
+
+    def _facts(
+        self, job: Mapping[str, Any], library: Mapping[str, Any], units: Sequence[Mapping[str, Any]]
+    ) -> tuple[Facts, dict[str, tuple[_Index, str]]]:
+        """What the message says of the job's albums, and where each one is now."""
+        params, kind = job["params"], job["kind"]
+        own = _Index(self.libraries, library)
+        others: dict[int, _Index] = {}
+        read: list[str] = []
+        unread: list[str] = []
+        sections: list[tuple[str, int]] | None = None
+        broken: list[str] = []
+        whats: dict[str, Any] = {}
+        unmatched: frozenset[str] = frozenset()
+        # Where each album may be now, in turn.
+        at: dict[str, list[tuple[_Index, str]]] = {}
+        if kind == "report":
+            album_of = {p: album for album, pieces in own.discs.items() for p in pieces}
+            for scanned in self.jobs.results(int(params["group"])) if params.get("group") else []:
+                folder = album_of.get(str(scanned["subject"]), str(scanned["subject"]))
+                (unread if scanned["state"] == "failed" else read).append(folder)
+            read, unread = list(dict.fromkeys(read)), list(dict.fromkeys(unread))
+            at = {f: [(own, f)] for f in [*read, *unread]}
+            if all(u["state"] == "done" for u in units) and (
+                kept := self.libraries.reports(own.id, 1)
+            ):
+                # As Home shows it: files left as they are aren't among its findings.
+                report = sifted(kept[0], self.libraries.ignored(own.id))
+                listed = [s for s in report["sections"] if s["section"] != "ignored"]
+                sections = [(str(s["title"]), len(s["findings"])) for s in listed]
+                broken = [str(s["title"]) for s in listed if s.get("error")]
+        elif kind == "undo":
+            written: dict[str, dict[str, Any]] = {
+                str(u["subject"]): u["result"] or {} for u in self.jobs.results(int(params["of"]))
+            }
+            for unit in units:
+                folder = str(unit["subject"])
+                was = written.get(folder, {})
+                whats[folder] = str(was.get("what") or "changes")
+                at[folder] = [(own, folder), (own, str(was.get("to") or folder))]
+        else:
+            for unit in units:
+                folder, result = str(unit["subject"]), unit["result"] or {}
+                at[folder] = [(own, folder)]
+                to, into = result.get("to"), result.get("into")
+                if to is None or result.get("mode") == "copy":
+                    continue  # a clean copy's own library knows it once checked
+                if into is not None and into not in others:
+                    # Moved from a watched folder into its library.
+                    home = self.libraries.get(int(into))
+                    others[into] = _Index(self.libraries, home) if home else own
+                at[folder].insert(0, (own if into is None else others[into], str(to)))
+            if kind == "match" and any((u["result"] or {}).get("state") == "review" for u in units):
+                unmatched = frozenset(
+                    b["folder"] for b in self.proposals.briefs(own.id) if b["brief"]["top"] is None
+                )
+        named: dict[str, Mapping[str, Any]] = {}
+        places: dict[str, tuple[_Index, str]] = {}
+        for folder, where in at.items():
+            for index, now in where:
+                if (summary := index.summary(now)) is not None:
+                    named[folder], places[folder] = summary, (index, now)
+                    break
+        return Facts(named, unmatched, whats, read, unread, sections, broken), places
+
+    async def _picture(self, scheduler: Scheduler, said: Said) -> bytes | None:
+        """The strip of the message's covers, or none: whatever goes wrong with it, the
+        message goes without it."""
+        if not said.covers:
+            return None
+        params = {"covers": list(said.covers), "total": said.albums}
+        try:
+            outcome, detail, _asked = await asyncio.wait_for(
+                scheduler.call("notify", "strip", "covers", params), PATIENCE
+            )
+        except TimeoutError:
+            outcome, detail = "failed", f"it took more than {PATIENCE:.0f} seconds"
+        if outcome != "done":
+            log.warning(
+                "A notification goes without its picture: %s",
+                plain(str(detail)),
+                extra={"names": list(said.names)},
+            )
+            return None
+        picture = detail.get("picture")
+        return picture if isinstance(picture, bytes) else None
+
     async def send(
-        self, scheduler: Scheduler, said: Mapping[str, Any], only: Plugin | None = None
+        self, scheduler: Scheduler, said: Said, only: Plugin | None = None
     ) -> dict[str, dict[str, Any]]:
         """Send to every switched-on notifier, or to one; each result is kept."""
+        async with self.turn:
+            return await self._send(scheduler, said, only)
+
+    async def _send(
+        self, scheduler: Scheduler, said: Said, only: Plugin | None = None
+    ) -> dict[str, dict[str, Any]]:
         out: dict[str, dict[str, Any]] = {}
         targets = [self.plugins.loaded(only)] if only else self.plugins.running("notifier")
+        picture = await self._picture(scheduler, said) if targets else None
         for plugin in targets:
-            params = {"plugin": plugin, "message": dict(said), "user_agent": USER_AGENT}
+            params = {
+                "plugin": plugin,
+                "message": dict(said.message),
+                "picture": picture,
+                "user_agent": USER_AGENT,
+            }
             outcome, detail, _asked = await scheduler.call("notify", "notify", plugin["id"], params)
             ok = outcome == "done"
             error = None if ok else plain(str(detail))
             if not ok:
-                log.warning("Notification by %s failed: %s", plugin["id"], error)
+                log.warning(
+                    "Notification by %s failed: %s",
+                    plugin["id"],
+                    error,
+                    extra={"names": list(said.names)},
+                )
             self.results.put(plugin["id"], ok, error)
             out[plugin["id"]] = {"ok": ok, "error": error}
         return out
 
+    async def _tell(self, scheduler: Scheduler, job: Mapping[str, Any]) -> None:
+        # Composed at once, while the index is as the job left it, and off the service's
+        # loop, as a large library's names may have to be worked out again.
+        composed = asyncio.create_task(asyncio.to_thread(self.compose, job))
+        async with self.turn:
+            if (said := await composed) is not None:
+                await self._send(scheduler, said)
+
     def finished(self, scheduler: Scheduler, job: Mapping[str, Any]) -> None:
         """A job finished: tell the notifiers, without holding up the queue."""
-        library = self.libraries.get(int(job["params"].get("library") or 0)) or {}
-        said = message(job, library, self.jobs.results(int(job["id"])))
-        if said is None or not self.plugins.running("notifier"):
+        if not told(job) or not self.plugins.running("notifier"):
             return
-        task = asyncio.create_task(self.send(scheduler, said))
+        task = asyncio.create_task(self._tell(scheduler, dict(job)))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
 
@@ -179,7 +311,7 @@ async def send_test(request: web.Request) -> web.Response:
             409,
             reason=blocked,
         )
-    result = await service.send(request.app[SCHEDULER_KEY], TEST, only=plugin)
+    result = await service.send(request.app[SCHEDULER_KEY], Said(TEST), only=plugin)
     return web.json_response({"result": result.get(plugin_id), "last": service.last(plugin)})
 
 
@@ -190,6 +322,29 @@ def add_routes(app: web.Application) -> None:
 # In the worker: one message, through one notifier.
 
 _hooked: dict[str, bool] = {}
+
+
+@contextmanager
+def _file(picture: bytes | None) -> Iterator[str | None]:
+    """The picture as a file for as long as it is sent; none when it can't be written."""
+    if picture is None:
+        yield None
+        return
+    try:
+        folder = tempfile.TemporaryDirectory(prefix="curator-notify-", ignore_cleanup_errors=True)
+    except OSError as error:
+        log.warning("A notification goes without its picture: %s", type(error).__name__)
+        yield None
+        return
+    with folder as name:
+        path = Path(name) / "covers.jpg"
+        try:
+            path.write_bytes(picture)
+            ready = True
+        except OSError as error:
+            log.warning("A notification goes without its picture: %s", type(error).__name__)
+            ready = False
+        yield str(path) if ready else None
 
 
 def send_unit(_subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
@@ -205,5 +360,6 @@ def send_unit(_subject: str, params: Mapping[str, Any], slots: SlotClient) -> di
         sys.path.insert(0, plugin["path"])
     module, _, name = str(plugin["entry"]).partition(":")
     notifier = getattr(importlib.import_module(module), name)(dict(plugin["settings"]))
-    notifier.notify(dict(params["message"]))
+    with _file(params.get("picture")) as picture:
+        notifier.notify({**params["message"], "picture": picture})
     return {"sent": True}
