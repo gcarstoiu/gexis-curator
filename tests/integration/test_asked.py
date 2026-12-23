@@ -461,3 +461,24 @@ async def test_jobs_from_before_are_named_from_what_they_have(curator: Curator) 
         bare: "Write changes to 1 album",
         undo: "Undo lyrics and sound analysis in 1 album",
     }
+
+
+async def test_an_undo_is_named_by_what_its_own_album_had_written(curator: Curator) -> None:
+    """One job may write more to one album than to another: undone alone, each says what it
+    had (the walk before rc.22)."""
+    less, more = ALBUMS[:2]
+    await curator.post("sound", {"folders": [more]})
+    await until(lambda: len(analysed(curator)) == 1)
+    await curator.post("lyrics", {"folders": [less, more]})
+    await until(lambda: all(curator.state(f) == "edited" for f in (less, more)))
+    gate(curator)
+    await curator.idle()
+    wrote = await curator.write([less, more])
+    assert wrote["name"] == {"act": "Write lyrics and sound analysis to", "what": "2 albums"}
+    await curator.idle()
+    acts = {}
+    for folder in (less, more):
+        undone = await curator.client.post(f"/api/jobs/{wrote['id']}/undo", json={"folder": folder})
+        acts[folder] = (await undone.json())["job"]["name"]["act"]
+        await curator.idle()
+    assert acts == {less: "Undo lyrics in", more: "Undo lyrics and sound analysis in"}
