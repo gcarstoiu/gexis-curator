@@ -155,7 +155,7 @@ async def test_nothing_of_the_music_or_a_key_reaches_the_log_or_the_zip(
     # What is there instead: the album by number, the error by its reference, the
     # request by its route, the worker's records, the service by name.
     messages = [e["message"] for e in entries]
-    unit = next(e for e in entries if e["level"] == "warning" and "(leaky)" in e["message"])
+    unit = next(e for e in entries if e["level"] == "warning" and "(work on)" in e["message"])
     assert "failed: " in unit["message"] and isinstance(unit["album"], int)
     assert f"album {unit['album']}" in unit["message"] and unit["job"] == job
     number = await client.get(f"/api/libraries/{library}/albums/by-number/{unit['album']}")
@@ -169,7 +169,7 @@ async def test_nothing_of_the_music_or_a_key_reaches_the_log_or_the_zip(
         "the request by its route": "GET /api/libraries/{id}/album · 200",
         "the worker's record": "Worker read <name> by <name>",
         "the worker's request": "LRCLIB answered 200",
-        "the job's start": f"Job {job} running: leaky",
+        "the job's start": f"Job {job} running: work on 1 album",
         "the key's saving": "Key saved for fanart",
     }
     missing = [what for what, text in wanted.items() if not any(text in m for m in messages)]

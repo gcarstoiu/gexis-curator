@@ -44,8 +44,12 @@ export function runs() {
   const ready = new Map();
   for (const p of match.proposals) {
     if (p.state !== 'edited' || p.alone || finding.has(p.job)) continue;
-    const key = p.job != null ? `job:${p.job}` : `found:${p.action ?? 'edit'}`;
-    const run = ready.get(key) ?? { key, job: p.job ?? null, action: p.action ?? 'edit', state: /** @type {const} */ ('ready'), done: 0, total: 0, paused: false, proposals: [], artists: [] };
+    // An album whose finds were discarded, with another action's from before still waiting,
+    // is that action's.
+    const j = p.job == null ? null : lib.jobs.find((x) => x.id === p.job);
+    const own = p.job != null && (!j || !KINDS.includes(j.kind) || actionOf(j) === (p.action ?? 'edit'));
+    const key = own ? `job:${p.job}` : `found:${p.action ?? 'edit'}`;
+    const run = ready.get(key) ?? { key, job: own ? (p.job ?? null) : null, action: p.action ?? 'edit', state: /** @type {const} */ ('ready'), done: 0, total: 0, paused: false, proposals: [], artists: [] };
     run.proposals.push(p);
     run.done = run.total = run.proposals.length;
     ready.set(key, run);

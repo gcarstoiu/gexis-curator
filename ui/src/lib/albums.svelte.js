@@ -13,6 +13,7 @@ import { current } from './library.svelte.js';
  *   albumartist?: string, artists?: string[], mbartist?: string, releasegroup?: string, quality?: string,
  *   read?: boolean, lyrics?: { synced: number, plain: number }, bpm?: number, key?: number, mood?: number,
  *   looked?: { state: string, instrumental: number } | null, analysed?: string | null, written?: string | null,
+ *   waits?: string | null, asked?: string[],
  *   place?: 'identify' | 'library', discs?: number, strays?: number, split?: number, albumartists?: string[],
  *   words?: { instrumental: number, waiting: number, notfound: number, notlooked: number } | null,
  *   old?: number, old_read?: boolean, rates?: number[], depths?: number[], bands?: string[], bpms?: number[],

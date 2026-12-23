@@ -4,6 +4,7 @@
 // show what they find and write it at once; several albums' are checked and written in their sheet (0081).
 import { pathFor, TEMPLATE } from './names.js';
 import { creditedNames } from './artists.svelte.js';
+import { waitsOn } from './jobNames.js';
 
 /** @type {Record<string, string>} */
 export const PATHS = {
@@ -63,34 +64,70 @@ export function couldUse(a, id, ctx) {
   return false;
 }
 
+// An album in these states waits to be written, or is being worked out or written now.
+const HELD = ['edited', 'editing', 'applying'];
+// The actions that keep the albums they leave out, and take them up by themselves (asked.py).
+export const KEEPS = ['sound', 'lyrics'];
+
+/** How many of these albums wait, by the action whose finds they wait for. @param {import('./albums.svelte.js').Album[]} albums @returns {Record<string, number>} */
+export function waitsOf(albums) {
+  /** @type {Record<string, number>} */
+  const out = {};
+  for (const a of albums) out[a.waits ?? 'edit'] = (out[a.waits ?? 'edit'] ?? 0) + 1;
+  return out;
+}
+
+/** Whether an album waits to be written with what an action found. @param {import('./albums.svelte.js').Album} a */
+export const isHeld = (a) => HELD.includes(a.state ?? '');
+
 /**
  * What one of Library's actions could do for these albums, as its tile says it (decision
- * 0079): the albums that need it, leaving out those whose finds wait to be written (0081);
+ * 0079): the albums that need it, apart from those whose finds wait to be written (0081),
+ * which it says too (more) rather than leaving them out in silence (rc.21 findings);
  * artists counted one by one (rc.20 findings); a run finding, or waiting to be written,
- * said in place of the count. Home's To do says the same (decision 0083).
+ * said in place of the count. Home's To do says the same (decision 0083). takes: the albums
+ * its sheet opens with.
  * @param {string} id @param {import('./albums.svelte.js').Album[]} albums
  * @param {{ template?: string | null, lyricsOn: boolean, picture: (name: string) => string }} ctx
  * @param {import('./runs.svelte.js').Run[]} all
  */
 export function standing(id, albums, ctx, all) {
   const run = all.find((r) => r.action === id && r.state === 'finding') ?? all.find((r) => r.action === id) ?? null;
-  const waits = new Set(albums.filter((a) => a.state === 'edited').map((a) => a.folder));
-  const need = albums.filter((a) => couldUse(a, id, ctx) && !waits.has(a.folder));
+  const could = albums.filter((a) => couldUse(a, id, ctx));
+  const need = could.filter((a) => !isHeld(a));
+  const keeps = KEEPS.includes(id);
+  // While it looks, the albums it has yet to come to aren't left out: only those kept for later.
+  const looking = keeps && run?.state === 'finding';
+  const wait = could.filter((a) => isHeld(a) && (a.waits ?? 'edit') !== id && (!looking || a.asked?.includes(id)));
+  // Asked for already: they follow without another click.
+  const asked = wait.filter((a) => a.asked?.includes(id));
   const k = id === 'artists' ? new Set(need.flatMap((a) => unpictured(a, ctx))).size : need.length;
   const silent = id === 'lyrics' && !ctx.lyricsOn;
   const lacks = ACTIONS.find(([x]) => x === id)?.[2] ?? '';
+  const on = waitsOn(waitsOf(wait));
+  const are = /Lyrics|Covers| and /.test(on) ? 'are' : 'is';
+  const first = keeps ? `once ${on} ${are} written` : `left out: write ${on} first`;
+  // Artists counted one by one, those not counted already.
+  const names = new Set(id === 'artists' ? need.flatMap((a) => unpictured(a, ctx)) : []);
+  const w = id === 'artists' ? new Set(wait.flatMap((a) => unpictured(a, ctx)).filter((n) => !names.has(n))).size : wait.length;
+  const more = silent || !w ? '' : keeps ? `${w} more ${first}` : `${w} ${first}`;
   const says = run
     ? run.state === 'finding'
       ? `${run.paused ? 'Paused' : 'Finding'} · ${run.done} of ${run.total}`
       : `${run.total} found · not written`
     : silent
       ? 'Turned off in the library’s profile'
+      : k === 0 && w
+        ? keeps
+          ? `${w} ${asked.length === wait.length ? (id === 'sound' ? 'to analyse' : 'to look up') : lacks}, ${first}`
+          : `${w} ${first}`
       : k === 0
         ? 'All done'
         : id === 'artists'
           ? `${k} ${k === 1 ? 'artist' : 'artists'} without a picture`
           : `${k} ${lacks}`;
-  return { run, need, k, silent, says };
+  const takes = [...need, ...(keeps ? wait.filter((a) => !asked.includes(a)) : need.length ? wait : [])];
+  return { run, need, k, silent, says, more: run || k > 0 ? more : '', takes, on: !!run || (!silent && takes.length > 0) };
 }
 
 /**

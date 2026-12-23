@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What each job is called (rc.21 findings)."""
+
+import pytest
+
+from gexis_curator import job_names, jobs
+
+
+@pytest.mark.parametrize("kind", sorted(set(jobs.KINDS) - {"notify"}))
+def test_every_kind_of_job_has_a_name_of_its_own(kind: str) -> None:
+    """A kind added later without one would show as work on some albums."""
+    for params in ({}, {"held": True}, {"now": True}, {"action": "remove"}):
+        name = job_names.named(kind, params, 2)
+        said = job_names.said(name)
+        assert not said.startswith("work on"), said
+        assert kind == "edit" or kind not in said.split(" ")[0] or kind == "undo", said
+        assert "appl" not in said and "{" not in said
+
+
+@pytest.mark.parametrize(
+    ("kind", "params", "total", "said"),
+    [
+        ("apply", {"what": ["lyrics"]}, 3, "Write lyrics to 3 albums"),
+        ("apply", {"what": ["sound"]}, 1, "Write sound analysis to 1 album"),
+        # One job can write what several actions found, named in one order whatever the albums'.
+        (
+            "apply",
+            {"what": ["sound", "lyrics"]},
+            13,
+            "Write lyrics and sound analysis to 13 albums",
+        ),
+        (
+            "apply",
+            {"what": ["rename", "covers", "lyrics"]},
+            2,
+            "Write new names, covers and lyrics to 2 albums",
+        ),
+        ("apply", {"what": ["rename"]}, 16, "Rename 16 albums"),
+        ("apply", {"what": ["clean"]}, 5, "Clean up 5 albums"),
+        ("apply", {"what": ["identify"]}, 1200, "Write release tags to 1,200 albums"),
+        (
+            "apply",
+            {"what": ["identify"], "moves": True},
+            2,
+            "Tag and move 2 albums into the library",
+        ),
+        ("apply", {"cover_only": "/x"}, 1, "Write a cover to 1 album"),
+        ("apply", {}, 4, "Write changes to 4 albums"),
+        ("undo", {"what": ["lyrics"]}, 2, "Undo lyrics in 2 albums"),
+        ("undo", {"what": ["rename"]}, 1, "Undo new names in 1 album"),
+        ("scan", {}, 17, "Check 17 folders"),
+        ("scan", {}, 0, "Check the library"),
+        ("scan", {"load": True}, 212, "Load 212 folders"),
+        ("report", {}, 1, "Write the health report"),
+        ("match", {}, 2, "Identify 2 folders"),
+        ("lyrics", {}, 13, "Look up lyrics for 13 albums"),
+        ("sound", {}, 16, "Analyse the sound of 16 albums"),
+        ("edit", {"rename": True}, 16, "Work out new names for 16 albums"),
+        ("artist-files", {"action": "write"}, 1, "Write pictures and biographies for 1 artist"),
+        ("artist-files", {"action": "remove"}, 1, "Put back the files of 1 artist"),
+        ("models", {}, 4, "Download the mood and style models"),
+    ],
+)
+def test_a_job_says_the_act_on_what_and_how_many(
+    kind: str, params: dict[str, object], total: int, said: str
+) -> None:
+    name = job_names.named(kind, params, total)
+    assert f"{name['act']} {name['what']}" == said
+    assert job_names.said(name) == said[0].lower() + said[1:]
+
+
+@pytest.mark.parametrize(
+    ("kind", "params", "brief"),
+    [
+        ("apply", {"what": ["lyrics"]}, "write lyrics"),
+        ("apply", {"what": ["rename"]}, "rename"),
+        ("sound", {}, "analyse the sound"),
+        ("lyrics", {}, "look up lyrics"),
+        ("undo", {"what": ["sound"]}, "undo sound analysis"),
+        ("report", {}, "write the health report"),
+        ("artist-files", {"action": "remove"}, "put back the files"),
+        ("match", {}, "identify"),
+    ],
+)
+def test_an_entry_about_one_album_names_the_act_alone(
+    kind: str, params: dict[str, object], brief: str
+) -> None:
+    assert job_names.brief(job_names.named(kind, params, 3)) == brief

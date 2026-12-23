@@ -681,9 +681,10 @@ class Libraries:
     def _follow(
         self, library: int, gone: str, into: int, folder: str, files: list[dict[str, Any]]
     ) -> None:
-        """What was found for a moved album goes to its new folder, and of the files left
-        as they are, those that went with it: audio files on no track stay put (0072)."""
-        for table in ("sound", "lyrics"):
+        """What was found for a moved album, and what it was asked for, goes to its new
+        folder, and of the files left as they are, those that went with it: audio files on
+        no track stay put (0072)."""
+        for table in ("sound", "lyrics", "asked"):
             self.conn.execute(
                 f"UPDATE OR REPLACE {table} SET library_id = ?, folder = ?"  # noqa: S608
                 " WHERE library_id = ? AND folder = ?",
@@ -1096,6 +1097,8 @@ class LibraryService:
     shown: Callable[[dict[str, Any]], dict[str, Any]] = _as_is
     # The library profiles (library_profiles.py, decision 0070), set when the app is made.
     profiles: Any = None
+    # Whether folders can be identified: the MusicBrainz plugin is on; set when the app is made.
+    identifies: Callable[[], bool] = lambda: True
 
     def offered(self) -> list[dict[str, Any]]:
         """The mounted folders, and whether each is a library already."""
@@ -1151,9 +1154,14 @@ async def add_library(request: web.Request) -> web.Response:
             "players": list,
             "profile": int,
             "name": str,
+            "load": str,
         },
-        optional=("mode", "players", "profile", "name", "copy_to"),
+        optional=("mode", "players", "profile", "name", "copy_to", "load"),
     )
+    # What follows by itself (rc.21 findings): its files read, then its folders identified.
+    load = body.get("load")
+    if load not in (None, "load", "identify"):
+        return refuse("load", UNEXPECTED, 422)
     profile = None
     if "profile" in body:
         if service.profiles is None or (profile := service.profiles.get(body["profile"])) is None:
@@ -1221,7 +1229,34 @@ async def add_library(request: web.Request) -> web.Response:
     )
     added = service.libraries.get(library)
     log.info("Library %d added: %s", library, body["mode"], extra={"library": library})
-    return web.json_response({"library": service.shown(added) if added else None}, status=201)
+    job = None
+    if load is not None and added is not None:
+        identify = {"identify": True} if load == "identify" else {}
+        job = service.jobs.get(await queue_check(service, added, {"load": True, **identify}))
+        if SCHEDULER_KEY in request.app:
+            request.app[SCHEDULER_KEY].poke()
+    return web.json_response(
+        {
+            "library": service.shown(added) if added else None,
+            "job": job,
+            "identifies": load == "identify" and service.identifies(),
+        },
+        status=201,
+    )
+
+
+async def queue_check(
+    service: LibraryService, library: dict[str, Any], params: Mapping[str, Any] | None = None
+) -> int:
+    """A check of a library: what is new or changed there read, then the health report, in
+    the same library's turn, so it reads the index just made; Jobs shows it in the check's
+    group (rc.11 findings)."""
+    found = await asyncio.to_thread(walk, Path(library["folder"]))
+    folders = service.libraries.plan(library["id"], found)
+    queue, base = str(library["id"]), {"library": library["id"], "root": library["folder"]}
+    job = service.jobs.add(queue, "scan", folders, {**base, **(params or {})})
+    service.jobs.add(queue, "report", ["report"], {**base, "group": job})
+    return job
 
 
 # Jobs whose end may have changed a library's files, and the outcomes saying they did.
@@ -1300,13 +1335,7 @@ async def start_scan(request: web.Request) -> web.Response:
             409,
             job=busy[0]["id"],
         )
-    found = await asyncio.to_thread(walk, Path(library["folder"]))
-    folders = service.libraries.plan(library["id"], found)
-    params = {"library": library["id"], "root": library["folder"]}
-    job = service.jobs.add(str(library["id"]), "scan", folders, params)
-    # The report follows in the same library's turn, so it reads the index just made; Jobs
-    # shows it in the check's group (rc.11 findings).
-    service.jobs.add(str(library["id"]), "report", ["report"], {**params, "group": job})
+    job = await queue_check(service, library)
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
     return web.json_response({"job": service.jobs.get(job)}, status=202)

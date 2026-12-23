@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What each job is called (rc.21 findings): the act, then on what and how many, as "Write
+lyrics to" and "3 albums". The service names a job once and gives the name with it, so
+Jobs, Home, the header's drop-down, the toasts and the log all say the same. A name holds
+counts only, never an album, an artist or a folder, as the log keeps it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+# What a write puts into the files, by the action it comes from (apply.written_all), in the
+# order a job writing several names them.
+WRITES: dict[str, str] = {
+    "identify": "release tags",
+    "edit": "edits",
+    "rename": "new names",
+    "clean": "cleaned-up tags",
+    "covers": "covers",
+    "lyrics": "lyrics",
+    "sound": "sound analysis",
+    "aside": "files set aside",
+    "together": "files put together",
+    "changes": "changes",
+}
+_UNITS = {
+    "scan": "folder",
+    "match": "folder",
+    "pick": "folder",
+    "artists": "artist",
+    "artist-files": "artist",
+    "models": "file",
+}
+
+
+def ordered(what: Iterable[str]) -> list[str]:
+    """What a job writes, each once, in the order its name says them."""
+    named = set(what)
+    return [w for w in WRITES if w in named] or ["changes"]
+
+
+def _count(n: int, one: str) -> str:
+    return f"{n:,} {one if n == 1 else one + 's'}"
+
+
+def _listed(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def written(what: Iterable[str]) -> str:
+    """What was found or written, as words: "sound analysis and lyrics"."""
+    return _listed([WRITES[w] for w in ordered(what)])
+
+
+def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
+    albums = _count(total, "album")
+    if params.get("cover_only"):
+        return "Write a cover to", albums
+    what = ordered(params.get("what") or [])
+    if params.get("moves") and what == ["identify"]:
+        # A watched folder's albums: tagged, named and moved into the library it is watched for.
+        return "Tag and move", f"{albums} into the library"
+    if what == ["rename"]:
+        return "Rename", albums
+    if what == ["clean"]:
+        return "Clean up", albums
+    if what == ["aside"]:
+        return "Set files aside from", albums
+    if what == ["together"]:
+        return "Put together files from", _count(total, "folder")
+    return f"Write {written(what)} to", albums
+
+
+def _undo(params: Mapping[str, Any], total: int) -> tuple[str, str]:
+    albums = _count(total, "album")
+    if params.get("cover_only"):
+        return "Undo the cover of", albums
+    return f"Undo {written(params.get('what') or [])} in", albums
+
+
+def _edit(params: Mapping[str, Any], total: int) -> tuple[str, str]:
+    albums = _count(total, "album")
+    if params.get("rename"):
+        return "Work out new names for", albums
+    if params.get("clean"):
+        return "Find old tags in", albums
+    if params.get("find_cover"):
+        return "Look up covers for", albums
+    return "Edit", albums
+
+
+def named(kind: str, params: Mapping[str, Any], total: int) -> dict[str, str]:
+    """A job's name: its act, and on what and how many, which the screens set apart."""
+    n = _count(total, _UNITS.get(kind, "album"))
+    if kind == "apply":
+        act, what = _apply(params, total)
+    elif kind == "undo":
+        act, what = _undo(params, total)
+    elif kind == "edit":
+        act, what = _edit(params, total)
+    elif kind == "scan":
+        # A check reads only new and changed folders: none, it still looks at every one.
+        act, what = "Load" if params.get("load") else "Check", n if total else "the library"
+    elif kind == "report":
+        act, what = "Write", "the health report"
+    elif kind == "match":
+        # Matched again with its tracks from other albums' folders (decision 0078).
+        act, what = "Identify again" if params.get("extras") else "Identify", n
+    elif kind == "pick":
+        act, what = "Look up the release picked for", n
+    elif kind == "sound":
+        # Kept by a run that ended while their albums were busy, and not analysed again.
+        act = "Propose the sound analysis of" if params.get("held") else "Analyse the sound of"
+        what = n
+    elif kind == "lyrics":
+        act, what = "Look up lyrics again for" if params.get("held") else "Look up lyrics for", n
+    elif kind == "models":
+        act, what = "Download", "the mood and style models"
+    elif kind == "artists":
+        act, what = "Look up pictures and biographies for", n
+    elif kind == "artist-files":
+        back = params.get("action") == "remove"
+        act = "Put back" if back else "Write pictures and biographies for"
+        what = f"the files of {n}" if back else n
+    elif kind == "album-artist":
+        back = params.get("action") == "remove"
+        act = "Put back" if back else "Write artist pictures to"
+        what = f"the artist pictures of {n}" if back else n
+    else:
+        act, what = "Work on", n
+    return {"act": act, "what": what}
+
+
+def said(name: Mapping[str, str]) -> str:
+    """A name inside a sentence, as the log has it: "write lyrics to 3 albums"."""
+    text = f"{name['act']} {name['what']}"
+    return text[0].lower() + text[1:]
+
+
+# The words an act ends in when what it is done to follows.
+_JOINS = (" to", " of", " for", " in", " from")
+
+
+def brief(name: Mapping[str, str]) -> str:
+    """A name's act alone, for an entry about one of its albums: "write lyrics"."""
+    act = name["act"]
+    for join in _JOINS:
+        act = act.removesuffix(join)
+    if act in ("Write", "Download", "Put back"):
+        return said({"act": act, "what": name["what"].split(" of ")[0]})
+    return act[0].lower() + act[1:]

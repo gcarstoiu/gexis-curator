@@ -24,12 +24,13 @@ from typing import Any
 from aiohttp import web
 
 from . import analysis
+from .asked import Waiting
 from .body import NO_ALBUM, NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse, why_held
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Pace
 from .library import Libraries
 from .outside import USER_AGENT
 from .players import ID3_DEFAULT
-from .proposals import IN_PREVIEW, TEMPLATE, WAITS, MatchService
+from .proposals import IN_PREVIEW, TEMPLATE, WAITS, MatchService, as_it_waits
 from .settings import Settings, asked
 
 SETTING = "sound"
@@ -48,6 +49,8 @@ WHEN = ("any", "between", "paused")
 PRIORITY = {"lowest": 19, "normal": 0}
 # Albums whose proposal is waiting for the user, or being worked on, aren't analysed.
 HELD = ("review", "working", "applying", "editing")
+# Of those, the ones that wait in Identify; the others are kept for later (asked.py).
+IDENTIFYING = ("review", "working")
 MODELS_JOB = "sound:models"
 
 
@@ -190,6 +193,11 @@ class SoundService:
     jobs: Jobs
     settings: Settings
     models: Path
+    # Keeps the albums asked for that have to wait (asked.py); set when the app is made.
+    waits: Waiting | None = None
+
+    def on(self, _library: int) -> bool:
+        return True
 
     def chosen(self) -> dict[str, Any]:
         return settings_of(self.settings)
@@ -214,17 +222,22 @@ class SoundService:
             for f, s in kept.items()
         }
 
-    def wanted(self, library: int) -> list[str]:
+    def wanted(self, library: int, held: tuple[str, ...] = HELD) -> list[str]:
         """The albums an analysis would take now: not analysed yet, or analysed with what
         it found still to propose, or to propose again; none that waits for the user's
         review or is busy."""
-        kept = self.states(library)
-        held = {p["folder"] for p in self.matches.proposals.all(library) if p["state"] in HELD}
+        kept, states = self.states(library), self.matches.proposals.states(library)
         return [
             f
             for f in self.libraries.folders(library)
-            if f not in held and kept.get(f) in (None, "waiting", "again")
+            if states.get(f) not in held and kept.get(f) in (None, "waiting", "again")
         ]
+
+    def free(self, library: int, folder: str) -> bool:
+        """Whether an album's kept analysis can be proposed now."""
+        found = self.matches.proposals.find(library, folder)
+        kept = self.sound.get(library, folder)
+        return bool(kept and kept["state"] == "waiting") and not (found and found["state"] in HELD)
 
     def waiting(self, library: int) -> list[str]:
         """Albums whose analysis waits to be proposed, and that are free now."""
@@ -240,12 +253,16 @@ class SoundService:
                 return job
         return None
 
-    def picked(self, library: int, folders: list[Any]) -> list[str]:
+    def picked(self, library: int, folders: list[Any], held: tuple[str, ...] = HELD) -> list[str]:
         """Albums the user chose, analysed again: those the library has, and none busy."""
-        known = set(self.libraries.folders(library))
-        held = {p["folder"] for p in self.matches.proposals.all(library) if p["state"] in HELD}
+        known, states = (
+            set(self.libraries.folders(library)),
+            self.matches.proposals.states(library),
+        )
         return [
-            f for f in dict.fromkeys(folders) if isinstance(f, str) and f in known and f not in held
+            f
+            for f in dict.fromkeys(folders)
+            if isinstance(f, str) and f in known and states.get(f) not in held
         ]
 
     def models_state(self) -> str:
@@ -310,6 +327,8 @@ def sound_hooks(service: SoundService) -> Hooks:
         library = job["params"]["library"]
         if outcome != "done" or not isinstance(detail, dict) or detail.get("state") != "analysed":
             return detail
+        if service.waits is not None:
+            service.waits.asked.forget(library, "sound", [folder])
         found = service.matches.proposals.find(library, folder)
         sound = detail["sound"]
         edit = detail.get("edit")
@@ -322,7 +341,8 @@ def sound_hooks(service: SoundService) -> Hooks:
             service.sound.keep(library, folder, "nothing", sound)
             return {"state": "nothing", "reason": (edit or {}).get("reason")}
         if (found and found["state"] in HELD) or _token(found) != detail.get("token"):
-            # Busy, or changed while it was analysed: proposed by the next run.
+            # Busy, or changed while it was analysed: taken up again by the same job once
+            # it is free (Hooks.again), else by a run of its own.
             service.sound.keep(library, folder, "waiting", sound)
             return {"state": "waiting"}
         waiting = found["chosen"] if found and found["state"] in IN_PREVIEW else None
@@ -335,8 +355,10 @@ def sound_hooks(service: SoundService) -> Hooks:
             "cover_path": (waiting or {}).get("cover_path"),
             "by_hand": (waiting or {}).get("by_hand") or [],
             "sound": True,
+            # Lyrics found meanwhile wait with it, and are written with it.
+            **({"lyrics": True} if (waiting or {}).get("lyrics") else {}),
         }
-        before = {"state": found["state"], "chosen": found["chosen"]} if found else None
+        before = as_it_waits(found)
         extra = {
             **(found["detail"] if found else {}),
             "pre_edit": before,
@@ -350,12 +372,16 @@ def sound_hooks(service: SoundService) -> Hooks:
             found["candidates"] if found else [],
             chosen,
             extra,
-            job["id"],
+            # What a run of its own proposes belongs to the run that analysed it.
+            job["params"].get("group") or job["id"] if job["params"].get("held") else job["id"],
         )
         service.sound.keep(library, folder, "proposed", sound)
         return {"state": "proposed", "files": sum(1 for c in changes if c["tags"])}
 
-    return Hooks(prepare=prepare, record=record)
+    def again(job: dict[str, Any], folder: str) -> bool:
+        return service.free(int(job["params"]["library"]), folder)
+
+    return Hooks(prepare=prepare, record=record, again=again)
 
 
 def make_pace(service: SoundService) -> Callable[[], Pace]:
@@ -467,8 +493,10 @@ async def analyse(request: web.Request) -> web.Response:
     # One album from its page (0079): on the user's queue, now, whatever the schedule.
     now = bool(body.get("now")) and len(body.get("folders") or []) == 1
     running = None if now else service.running(library["id"])
+    # Several albums: those another action's finds wait for are kept for later (asked.py).
+    held = HELD if now or service.waits is None else IDENTIFYING
     if "folders" in body:
-        folders = service.picked(library["id"], body["folders"])
+        folders = service.picked(library["id"], body["folders"], held)
     else:
         if running:
             return refuse(
@@ -476,8 +504,11 @@ async def analyse(request: web.Request) -> web.Response:
                 "a sound analysis of this library is already under way. It carries on in Jobs.",
                 409,
             )
-        folders = service.wanted(library["id"])
-    if not folders:
+        folders = service.wanted(library["id"], held)
+    waits: dict[str, str] = {}
+    if service.waits is not None and not now:
+        folders, waits = service.waits.split(library["id"], "sound", folders)
+    if not folders and not waits:
         return refuse(
             "nothing",
             why_held(
@@ -489,9 +520,12 @@ async def analyse(request: web.Request) -> web.Response:
             else "every album has been analysed already. Choose albums to analyse them again.",
             422,
         )
+    job = None
     if running:
         service.jobs.append(running["id"], folders)
         job = running["id"]
+    elif not folders:
+        pass  # every one waits
     elif now:
         params = {"library": library["id"], "now": True}
         job = service.jobs.add(f"{library['id']}:you", "sound", folders, params)
@@ -499,8 +533,13 @@ async def analyse(request: web.Request) -> web.Response:
         job = service.jobs.add(
             f"{library['id']}:sound", "sound", folders, {"library": library["id"]}
         )
+    if waits and service.waits is not None:
+        service.waits.asked.keep(library["id"], "sound", waits, job)
     _scheduler_poke(request, repace=True)
-    return web.json_response({"job": service.jobs.get(job), "albums": len(folders)}, status=202)
+    started = service.jobs.get(job) if job is not None else None
+    return web.json_response(
+        {"job": started, "albums": len(folders), "waiting": len(waits)}, status=202
+    )
 
 
 def _shown(found: dict[str, Any], level: str) -> dict[str, Any]:

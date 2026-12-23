@@ -2,12 +2,15 @@
 <!-- New library (decision 0070; canvas page "Library profiles", option A): a sheet in three
      steps, a profile, the folder, the name. Its folders are chosen by browsing, as before
      (decision 0040); with a profile that builds a clean copy, step 2 also asks where the copies
-     go (Claude's call, drawn there). Nothing is read until the library is checked. -->
+     go (Claude's call, drawn there). Its last step (rc.21 findings; Find21.dc.html): Load and
+     identify, Just load, or Close, which adds nothing. Loading carries on in the service, and
+     identifying after it, with the browser closed. -->
 <script>
   import { onMount, untrack } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
-  import { lib, loadLibraries, showLibrary, checkLibrary, addFault, current } from '../../lib/library.svelte.js';
+  import { lib, loadLibraries, showLibrary, pokeJobs, addFault, current } from '../../lib/library.svelte.js';
+  import { startedOf } from '../../lib/jobNames.js';
   import { profiles, loadProfiles } from '../../lib/profiles.svelte.js';
   import { players, loadPlayers, andList } from '../../lib/players.svelte.js';
   import { TEMPLATE, example } from '../../lib/names.js';
@@ -62,11 +65,12 @@
     fault = '';
   }
 
-  /** @param {boolean} check */
-  async function add(check) {
+  /** Add the library and load it, and identify its folders after. @param {'load' | 'identify'} load */
+  async function add(load) {
     if (busy || !profile || !folder || !placed) return;
     busy = true;
-    const body = { folder: folder.path, profile: profile.id, name: name.trim(), ...(copies ? { copy_to: dest } : {}) };
+    const body = { folder: folder.path, profile: profile.id, name: name.trim(), load, ...(copies ? { copy_to: dest } : {}) };
+    const written = profile.sure === 'apply' ? 'Sure releases are written once it has.' : 'Nothing is written until you use a release.';
     const { status, data } = await api('/api/libraries', body);
     if (!isOk(status)) {
       busy = false;
@@ -75,10 +79,13 @@
     }
     await Promise.all([loadLibraries(), loadProfiles()]);
     showLibrary(data.library.id);
-    const checking = check && (await checkLibrary());
+    await pokeJobs();
     busy = false;
+    // Read before the sheet goes, and its words with it.
+    const said = `${data.library.name} added · ${startedOf(data.job)}`;
+    const text = load === 'load' ? `${said}. Nothing is changed.` : data.identifies ? `${said}, then identify them. ${written}` : `${said}. They can’t be identified yet: MusicBrainz is switched off in Plugins.`;
     close();
-    say(`${data.library.name} added and shown · ${checking ? 'first check started, nothing is changed' : 'nothing read yet'}`);
+    say(text);
   }
 
   /** @type {[number, string][]} */
@@ -193,12 +200,14 @@
             <dd class="cq-path">{example(profile.template || TEMPLATE)}</dd>
           </dl>
         </div>
-        <p class="cq-hint" style="margin: 0;">Nothing is read until the library is checked. A check only reads; it writes nothing.</p>
         {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
-        <div class="cq-row">
-          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !name.trim()} onclick={() => add(true)}>Add and check it</button>
-          <button type="button" class="cq-btn cq-btn--quiet" disabled={busy || !name.trim()} onclick={() => add(false)}>Add it</button>
-          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (step = 2)}>Back</button>
+        <div class="nl-acts">
+          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !name.trim()} onclick={() => add('identify')}>Load and identify</button>
+          <span>Reads every file, then looks up on MusicBrainz each folder whose files don’t name a release yet. {profile.sure === 'apply' ? `Releases sure enough are written when it ends, as ${profile.name} says.` : 'A release is written only when you use it.'}</span>
+          <button type="button" class="cq-btn cq-btn--quiet" disabled={busy || !name.trim()} onclick={() => add('load')}>Just load</button>
+          <span>Reads every file. Nothing is changed.</span>
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
+          <span>Closes this window. No library is added.</span>
         </div>
       {/if}
     </div>
@@ -243,6 +252,16 @@
     border-style: dashed;
     background: transparent;
   }
+  .nl-acts {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px 14px;
+    align-items: center;
+  }
+  .nl-acts span {
+    font-size: 14px;
+    color: var(--ink-quiet);
+  }
   .nl-sum {
     display: flex;
     flex-direction: column;
@@ -281,6 +300,13 @@
     }
     .nl-sheet .cq-row .cq-btn {
       flex: 1 1 100%;
+    }
+    .nl-acts {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+    }
+    .nl-acts span {
+      margin-bottom: 8px;
     }
   }
 </style>

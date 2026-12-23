@@ -6,7 +6,7 @@
      listed (decision 0081). -->
 <script>
   import { go, route } from '../../lib/router.svelte.js';
-  import { jobsView, jobLists, jobName, liveLine, canCancel, act, pct, watchLine } from '../../lib/jobs.svelte.js';
+  import { jobsView, jobLists, jobName, liveLine, canCancel, act, pct, watchLine, laterRows, forgetLater } from '../../lib/jobs.svelte.js';
 
   /** @type {{ place: 'top' | 'desk' }} */
   let { place } = $props();
@@ -14,12 +14,14 @@
   let open = $state(false);
   const lists = $derived(jobLists());
   const count = $derived(lists.live.length + lists.waiting.length);
+  // Albums asked for that wait for something to be written first: listed, not counted as jobs.
+  const later = $derived(laterRows());
   const running = $derived(lists.live.filter((j) => j.state === 'running'));
   // How far the running jobs have got together, for the ring.
   const ring = $derived(running.length ? Math.round(running.reduce((n, j) => n + pct(j), 0) / running.length) : 0);
   const watching = $derived(watchLine());
   const said = $derived(
-    [lists.live.length ? `${lists.live.length} running` : '', lists.waiting.length ? `${lists.waiting.length} waiting` : ''].filter(Boolean).join(' · ') || 'Nothing runs or waits',
+    [lists.live.length ? `${lists.live.length} running` : '', lists.waiting.length + later.length ? `${lists.waiting.length + later.length} waiting` : ''].filter(Boolean).join(' · ') || 'Nothing runs or waits',
   );
   // Another page shown: the drop-down closes.
   $effect(() => {
@@ -76,6 +78,12 @@
         <div class="jm-row">
           <div class="jm-main"><strong>{jobName(j)}</strong><span>{liveLine(j)}</span></div>
           {#if canCancel(j)}<button type="button" class="cq-btn cq-btn--ghost jm-small" onclick={() => act(j, 'cancel')}>Cancel</button>{/if}
+        </div>
+      {/each}
+      {#each later as r (r.key)}
+        <div class="jm-row">
+          <div class="jm-main"><strong>{r.title}</strong><span>{r.line}</span></div>
+          <button type="button" class="cq-btn cq-btn--ghost jm-small" onclick={() => forgetLater(r.later)}>Cancel</button>
         </div>
       {/each}
       {#if watching}

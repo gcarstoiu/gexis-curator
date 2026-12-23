@@ -23,7 +23,8 @@
   import EditSheet from './shared/EditSheet.svelte';
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import AlbumChanges from './shared/AlbumChanges.svelte';
-  import { checkLibrary } from '../lib/library.svelte.js';
+  import { checkLibrary, checkSaid } from '../lib/library.svelte.js';
+  import { startedOf } from '../lib/jobNames.js';
 
   /** @typedef {import('../lib/folders.svelte.js').FolderRow} FolderRow */
 
@@ -240,7 +241,7 @@
       return;
     }
     const title = release ? 'the release you picked' : (r.release?.title ?? leaf(r.folder));
-    say(release ? `Looking up ${title}, then writing its tags · progress in Jobs` : `Writing the tags of ${title} to its ${count(r.files, 'file')} · progress in Jobs`);
+    say(release ? `${startedOf(result.data.job)}, then write its tags · progress in Jobs` : `${startedOf(result.data.job, `the ${count(r.files, 'file')} of ${title}`)} · progress in Jobs`);
     ticked = ticked.filter((f) => f !== r.folder);
     await Promise.all([loadFolders(), loadProposals()]);
   }
@@ -252,7 +253,7 @@
       failed(result, 'Their tags weren’t written');
       return;
     }
-    say(`Writing the tags of ${count(result.data.albums ?? ids.length, 'album')} · progress in Jobs`);
+    say(`${startedOf(result.data.job)} · progress in Jobs`);
     ticked = [];
     await Promise.all([loadFolders(), loadProposals()]);
   }
@@ -287,11 +288,12 @@
     link = '';
     linkBad = false;
     openFolder = folder;
-    say('Looking it up · it shows among the releases it could be, to use');
+    say(`${startedOf(result.data.job)} · it shows among the releases it could be, to use`);
     await Promise.all([loadFolders(), loadProposals()]);
   }
   async function checkNow() {
-    if (await checkLibrary()) say('Checking the library · it reads every file and changes nothing');
+    const check = await checkLibrary();
+    if (check) say(checkSaid(check));
   }
   /** @param {number} pid */
   async function undo(pid) {

@@ -259,6 +259,9 @@ async def test_sure_matches_are_moved_in_at_once_when_set(
     await until(lambda: (new / "02 Song 2.flac").is_file())
     await idle(client)
     assert not (share / "incoming" / "Live").exists()
+    # Named for all it does: Use's tags, and the move into the library it is watched for.
+    names = [j["name"] for j in client.app[JOBS_KEY].all() if j["kind"] == "apply"]
+    assert names == [{"act": "Tag and move", "what": "1 album into the library"}]
 
 
 async def test_an_album_already_in_the_library_stays_where_it_is(

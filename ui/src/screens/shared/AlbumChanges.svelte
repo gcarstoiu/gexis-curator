@@ -8,6 +8,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { current } from '../../lib/library.svelte.js';
   import { undoJob } from '../../lib/applying.svelte.js';
+  import { startedOf } from '../../lib/jobNames.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { COLOR, icon } from '../../lib/actions.js';
 
@@ -26,7 +27,12 @@
     aside: ['clean', 'Set aside · a file moved out'],
     changes: ['apply', 'Changes written'],
   });
-  /** @typedef {{ job: number, folder: string, what: string, when: string }} Change */
+  /** @typedef {{ job: number, folder: string, what: string, wrote?: string[], when: string }} Change */
+  /** What a write was, by the action, or by each of several whose finds were written at once. @param {Change} c */
+  const labelOf = (c) => {
+    const each = (c.wrote ?? []).map((w) => (WHAT[w] ?? WHAT.changes)[1].split(' · ')[0]);
+    return each.length > 1 ? `${each.slice(0, -1).join(', ')} and ${each[each.length - 1]}` : (WHAT[c.what] ?? WHAT.changes)[1];
+  };
   let changes = $state(/** @type {Change[]} */ ([]));
   let undoing = $state(/** @type {Change | null} */ (null));
 
@@ -58,7 +64,7 @@
     undoing = null;
     if (!c) return;
     const result = await undoJob(c.job, c.folder);
-    if (isOk(result.status)) say(`Undoing ${(WHAT[c.what] ?? WHAT.changes)[1].split(' · ')[0].toLowerCase()} for ${title} · Jobs shows it`);
+    if (isOk(result.status)) say(`${startedOf(result.data.job, title)} · progress in Jobs`);
     else failed(result, `${title} wasn’t put back`);
     load();
   }
@@ -73,7 +79,7 @@
           {@const w = WHAT[c.what] ?? WHAT.changes}
           <div class="lb-act is-done">
             <span class="lb-actico" style="background: {COLOR[w[0]]}26;">{@html icon(w[0])}</span>
-            <div><strong>{w[1]}</strong><span>{whenOf(c.when)}</span></div>
+            <div><strong>{labelOf(c)}</strong><span>{whenOf(c.when)}</span></div>
             <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (undoing = c)}>Undo</button>
           </div>
         {/each}
@@ -86,9 +92,8 @@
 {/if}
 
 {#if undoing}
-  {@const w = WHAT[undoing.what] ?? WHAT.changes}
   <ConfirmSheet
-    title="Undo {w[1].split(' · ')[0]} for {title}?"
+    title="Undo {labelOf(undoing).split(' · ')[0]} for {title}?"
     lines={[`Its files get back what they had before ${whenOf(undoing.when).replace(/^Today /, 'today at ').replace(/^Yesterday /, 'yesterday at ')}.`, 'A file changed since then is left as it is, and a message names it.']}
     confirm="Undo"
     go={undoChange}

@@ -22,7 +22,10 @@ export async function loadUndo() {
 
 async function polled() {
   const { status, data } = await api('/api/jobs');
-  if (isOk(status)) lib.jobs = data.jobs;
+  if (isOk(status)) {
+    lib.jobs = data.jobs;
+    lib.later = data.later ?? [];
+  }
 }
 
 /** Write these albums' waiting changes. @param {number[]} ids */

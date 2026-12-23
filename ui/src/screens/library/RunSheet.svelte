@@ -13,12 +13,13 @@
   import { albums as albumStore, loadAlbums, coverUrl } from '../../lib/albums.svelte.js';
   import { sound, duration, loadSound, albumSound } from '../../lib/sound.svelte.js';
   import { albumLyrics, LOOKED } from '../../lib/lyrics.svelte.js';
-  import { loadProposals, tagRows } from '../../lib/matching.svelte.js';
+  import { match, loadProposals, tagRows } from '../../lib/matching.svelte.js';
   import { applyAlbums, undoJob } from '../../lib/applying.svelte.js';
   import { loadArtists, writeArtists, dismiss, pictureUrl, waitingOf } from '../../lib/artists.svelte.js';
   import { runs } from '../../lib/runs.svelte.js';
   import { TEMPLATE } from '../../lib/names.js';
-  import { ACTIONS, COLOR, icon } from '../../lib/actions.js';
+  import { ACTIONS, COLOR, KEEPS, icon, isHeld, waitsOf } from '../../lib/actions.js';
+  import { startedOf, saidOf, laterLine, waitsFor } from '../../lib/jobNames.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
   /** @type {{ action: string, albums?: Album[], run?: string, close: () => void }} */
@@ -48,8 +49,14 @@
   const jobId = $derived(key.startsWith('job:') ? Number(key.slice(4)) : null);
   const ended = $derived(jobId !== null && lib.jobs.some((j) => j.id === jobId && !['running', 'queued', 'paused'].includes(j.state)));
   let reread = $state(false);
+  // Seen looking in this sheet: what it found shows only once all of it is read, not the
+  // albums the list happened to have as it ended (rc.21 findings).
+  let watched = $state(false);
   $effect(() => {
-    if (ended && !live && !reread)
+    if (live?.state === 'finding') watched = true;
+  });
+  $effect(() => {
+    if (ended && (watched || !live) && !reread)
       untrack(async () => {
         await Promise.all([loadProposals(), loadAlbums(), loadArtists()]);
         reread = true;
@@ -61,7 +68,7 @@
     if (!j || j.waiting === undefined) return '';
     return j.waiting ? `Waits until ${j.waiting}, as set in Settings → Sound` : 'Paused in Settings → Sound';
   });
-  const phase = $derived(!key ? 'ask' : live ? live.state : starting || (ended && !reread) ? 'finding' : ended ? 'empty' : 'gone');
+  const phase = $derived(!key ? 'ask' : ended && watched && !reread ? 'finding' : live ? live.state : starting || (ended && !reread) ? 'finding' : ended ? 'empty' : 'gone');
   $effect(() => {
     if (live && starting) starting = false;
   });
@@ -76,6 +83,10 @@
     untrack(async () => {
       const { status, data } = await api(`/api/jobs/${jobId}/units`);
       const units = isOk(status) ? /** @type {any[]} */ (data.units ?? []) : [];
+      if (elsewhere.length) {
+        nothing = elsewhereLine;
+        return;
+      }
       const why = [...new Set(units.map((u) => (u.state === 'failed' ? u.error : u.result?.reason)).filter(Boolean))];
       nothing = units.length
         ? `${name} found nothing to write for ${count(units.length, unit)}.${why.length ? ` ${why.slice(0, 3).join(' ')}` : ''}`
@@ -84,13 +95,17 @@
   });
 
   // ---- Start: for which albums, what it changes, what it asks, how long
-  // Albums whose changes from another action wait to be written are left out (0081).
+  // Albums whose changes from another action wait to be written are left out (0081); a look-up
+  // or an analysis keeps them, and takes them once those are written (rc.21 findings).
   // svelte-ignore state_referenced_locally
-  const left = albums.filter((a) => a.state === 'edited');
+  const left = albums.filter(isHeld);
   // svelte-ignore state_referenced_locally
-  const taking = albums.filter((a) => a.state !== 'edited');
-  const folders = taking.map((a) => a.folder);
-  const tracks = taking.reduce((n, a) => n + (a.files ?? 0), 0);
+  const taking = albums.filter((a) => !isHeld(a));
+  // svelte-ignore state_referenced_locally
+  const keeps = KEEPS.includes(action);
+  const waits = waitsOf(left);
+  const folders = (keeps ? [...taking, ...left] : taking).map((a) => a.folder);
+  const tracks = (taking.length ? taking : left).reduce((n, a) => n + (a.files ?? 0), 0);
   const artistNames = [...new Set(taking.map((a) => a.artist).filter(Boolean))];
 
   let old = $state(/** @type {{ name: string, files: number, albums: number, example: string, read_by?: string[], over?: boolean }[] | null} */ (null));
@@ -114,7 +129,7 @@
   const clearing = $derived((old ?? []).filter((t) => !keep[t.name]));
 
   const facts = $derived.by(() => {
-    const forWhom = action === 'artists' ? `${count(artistNames.length, 'artist')}: ${listed(artistNames)}` : `${count(taking.length, 'album')}: ${listed(taking.map((a) => a.title))}`;
+    const forWhom = !taking.length ? 'No album for now' : action === 'artists' ? `${count(artistNames.length, 'artist')}: ${listed(artistNames)}` : `${count(taking.length, 'album')}: ${listed(taking.map((a) => a.title))}`;
     const minutes = Math.max(1, Math.round((tracks * 1.5) / 90));
     const long = duration(tracks, sound.settings, sound.models === 'ready');
     /** @type {Record<string, [string, string, string]>} */
@@ -122,21 +137,27 @@
       rename: [`Folder and file names, by the library’s pattern, ${current()?.template || TEMPLATE}. Disc folders, an album in two folders and a folder holding two albums are put right. No tag is touched; an album already named so is left as it is.`, 'No outside service.', 'A moment for each album.'],
       covers: ['A front cover for each, embedded in its files and saved as cover.jpg in its folder, from the first of your cover sources that has one for its release.', 'Your cover sources, in the order set in Settings → Profiles.', 'A request or two for each album.'],
       clean: ['Clears the tags ticked below, which other programs left. The tags your players read stay.', 'No outside service.', 'A moment for each album.'],
-      sound: [`Each track’s tempo and key${sound.models === 'ready' ? ', moods and styles' : ''}, worked out from the sound on this server. Styles are added to the genres; a tempo or key already in a file is kept.`, 'None: it runs here. Nothing is sent anywhere.', long ? `About ${long} at your settings in Settings → Sound; slower processors take longer.` : 'The analysis is paused in Settings → Sound: it starts once you choose when it runs.'],
+      sound: [`Each track’s tempo and key${sound.models === 'ready' ? ', moods and styles' : ''}, worked out from the sound on this server. Styles are added to the genres; a tempo or key already in a file is kept.`, 'None: it runs here. Nothing is sent anywhere.', long ? `${long.startsWith('less') ? 'Less' + long.slice(4) : `About ${long}`} at your settings in Settings → Sound; slower processors take longer.` : 'The analysis is paused in Settings → Sound: it starts once you choose when it runs.'],
       lyrics: ['Lyrics for each track without synced lyrics, by its title, artist, album and length; synced where LRCLIB has them, as a file beside the track.', 'LRCLIB.', `About ${minutes < 60 ? count(minutes, 'minute') : count(Math.round(minutes / 60), 'hour')}: LRCLIB is asked about 90 times a minute.`],
       artists: ['A picture, a background and a biography for each artist with a folder of their own, with its source and licence.', 'MusicBrainz, then your sources for pictures and biographies, in the order set in Settings → Profiles.', 'A few requests for each artist.'],
     };
     const [changes, asks, takes] = what[action] ?? ['', '', ''];
     return [
       ['For', forWhom],
-      ...(left.length ? [['Left out', `${count(left.length, 'album')} with changes from another action waiting to be written: write or discard those first.`]] : []),
+      ...(left.length
+        ? [
+            keeps
+              ? ['Later', laterLine(action, waits, taking.length ? 'more ' : '')]
+              : ['Left out', `${count(left.length, 'album')}: ${waitsFor(waits)} for ${left.length === 1 ? 'it' : 'them'} isn’t written yet. Write or discard it, then start ${name} again.`],
+          ]
+        : []),
       ['Changes', changes],
       ['Asks', asks],
       ['Takes', takes],
       ['Then', 'What it finds shows here for you to check. Nothing is written until you say Write.'],
     ];
   });
-  const canStart = $derived(!busy && taking.length > 0 && (action !== 'clean' || clearing.length > 0));
+  const canStart = $derived(!busy && (taking.length > 0 || (keeps && left.length > 0)) && (action !== 'clean' || clearing.length > 0));
 
   async function start() {
     if (!canStart) return;
@@ -154,6 +175,15 @@
       fail([{ head: `${name} didn’t start.`, text: why(result).text }], why(result).ref);
       return;
     }
+    if (keeps && result.data.job == null) {
+      // Every album waits: nothing runs yet. Worded before the sheet, and what it was given, go.
+      const line = laterLine(action, waits);
+      await Promise.all([pokeJobs(), loadAlbums()]);
+      close();
+      say(line);
+      return;
+    }
+    if (left.length) loadAlbums();
     starting = true;
     key = result.data.job?.id != null ? `job:${result.data.job.id}` : action === 'artists' ? 'artists' : '';
     await pokeJobs();
@@ -163,11 +193,27 @@
   const pct = $derived(live && live.total ? Math.round((100 * live.done) / live.total) : 0);
   async function stop() {
     if (!live?.job) return;
-    await api(`/api/jobs/${live.job}/cancel`, {});
-    await pokeJobs();
+    const { data } = await api(`/api/jobs/${live.job}/cancel`, {});
+    await Promise.all([pokeJobs(), loadAlbums()]);
     close();
-    say(`Stopped: ${name.toLowerCase()} · nothing was written`);
+    say(`Cancelled: ${data.job ? saidOf(data.job) : name.toLowerCase()} · nothing was written`);
   }
+  // The albums it was asked for that wait for something to be written first: with the run
+  // while it goes on, then on their own.
+  const still = $derived.by(() => {
+    if (!keeps) return '';
+    const mine = jobId === null ? null : lib.jobs.find((x) => x.id === jobId)?.left;
+    const w = mine ?? lib.later.find((l) => l.library === current()?.id && l.action === action)?.waits;
+    return w ? laterLine(action, w, 'more ') : '';
+  });
+  // What a look-up or an analysis found for albums the other then found something for too:
+  // both wait in the other's sheet, and are written together.
+  const elsewhere = $derived(keeps ? match.proposals.filter((p) => p.state === 'edited' && !p.alone && p[/** @type {'sound' | 'lyrics'} */ (action)] && p.action !== action) : []);
+  const elsewhereLine = $derived(
+    elsewhere.length
+      ? `What it found for ${count(elsewhere.length, live ? 'more album' : 'album')} is in the ${action === 'lyrics' ? 'Sound' : 'Lyrics'} sheet, and is written with what ${action === 'lyrics' ? 'Sound' : 'Lyrics'} found.`
+      : '',
+  );
 
   // ---- Check and write: the albums found for, all ticked; each opens on its changes
   let off = $state(/** @type {Set<string>} */ (new Set()));
@@ -190,8 +236,8 @@
     if (live?.action === 'rename') return p.to?.[0] && p.to[0] !== p.folder ? `to ${p.to[0]}` : `${count(n, 'file name')}`;
     if (live?.action === 'covers') return 'Front cover found';
     if (live?.action === 'clean') return `Old tags in ${count(n, 'file')}`;
-    if (live?.action === 'sound') return `Tempo, key and moods for ${count(n, 'track')}`;
-    if (live?.action === 'lyrics') return `Lyrics for ${count(n, 'track')}`;
+    if (live?.action === 'sound') return `Tempo, key and moods${p.lyrics ? ', and its lyrics,' : ''} for ${count(n, 'track')}`;
+    if (live?.action === 'lyrics') return `Lyrics${p.sound ? ', and its tempo, key and moods,' : ''} for ${count(n, 'track')}`;
     return `${count(n, 'file')} changed`;
   }
   /** @param {any} item */
@@ -257,7 +303,6 @@
   async function write() {
     if (!live || !ticked.length || busy) return;
     busy = true;
-    const n = ticked.length;
     if (live.action === 'artists') {
       const ids = ticked.map((i) => i.ref.id);
       for (const i of items.filter((x) => off.has(x.id))) await dismiss(i.ref.id);
@@ -266,7 +311,7 @@
       if (!isOk(result.status)) return fail([{ head: 'The pictures weren’t written.', text: why(result).text }], why(result).ref);
       await pokeJobs();
       close();
-      say(`Writing pictures and biographies for ${count(n, 'artist')} · Put back, on each artist’s page, removes them`);
+      say(`${startedOf(result.data.job)} · Put back, on each artist’s page, removes them`);
       return;
     }
     const leaving = items.filter((x) => off.has(x.id)).map((x) => x.ref.id);
@@ -277,7 +322,7 @@
     const job = result.data.job?.id;
     await Promise.all([pokeJobs(), loadAlbums()]);
     close();
-    say(`Writing ${name.toLowerCase()} for ${count(n, 'album')}`, job != null ? { label: 'Undo', go: () => undoJob(job).then((r) => say(isOk(r.status) ? `Undoing ${name.toLowerCase()} for ${count(n, 'album')}` : why(r).text)) } : null);
+    say(startedOf(result.data.job), job != null ? { label: 'Undo', go: () => undoJob(job).then((r) => say(isOk(r.status) ? startedOf(r.data.job) : why(r).text)) } : null);
   }
 
   /** Leave every album as it was: nothing is written. */
@@ -307,7 +352,7 @@
     const at = phase === 'ask' ? 0 : phase === 'finding' ? 1 : 2;
     return { n: i + 1, label, cls: i === at ? 'is-on' : i < at ? 'is-done' : '' };
   }));
-  const title = $derived(`${name} · ${count(live ? (live.state === 'ready' ? items.length : live.total) : action === 'artists' ? artistNames.length : taking.length, unit)}`);
+  const title = $derived(`${name} · ${count(live ? (live.state === 'ready' ? items.length : live.total) : action === 'artists' ? artistNames.length : taking.length || (keeps ? left.length : 0), unit)}`);
 </script>
 
 <svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
@@ -350,9 +395,10 @@
       </div>
     {:else if phase === 'finding'}
       <div class="rs-busy" role="status">
-        <strong>{live?.paused ? 'Paused · ' : ''}{live && live.total ? `Finding · ${live.done} of ${count(live.total, unit)}` : 'Starting…'}</strong>
-        <div class="rs-bar"><i style="width: {pct}%;"></i></div>
+        <strong>{live?.paused ? 'Paused · ' : ''}{ended ? 'Reading what it found…' : live && live.total ? `Finding · ${live.done} of ${count(live.total, unit)}` : 'Starting…'}</strong>
+        <div class="rs-bar"><i style="width: {ended ? 100 : pct}%;"></i></div>
         {#if held}<span class="cq-hint">{held}.</span>{/if}
+        {#if still}<span class="cq-hint cq-warn">{still}</span>{/if}
         <span class="cq-hint">You can close this: it carries on, and waits on Library until you write it. Nothing is written yet.</span>
       </div>
       <div class="cq-actions" style="justify-content: flex-end;">
@@ -366,6 +412,8 @@
       </div>
     {:else if phase === 'ready'}
       <p class="cq-sub" style="margin: 0;">Found for {count(items.length, unit)}. Nothing is written yet: open {items.length === 1 ? 'it' : `an ${unit}`} to see its changes{items.length === 1 ? '' : `, untick one to leave it as it is`}.</p>
+      {#if elsewhereLine}<p class="cq-hint" style="margin: 0;">{elsewhereLine}</p>{/if}
+      {#if still}<p class="cq-hint cq-warn" style="margin: 0;">{still}</p>{/if}
       {#if failures.length}
         <p class="cq-hint cq-warn" style="margin: 0;">{failures.length === 1 ? '1 album' : `${failures.length} albums`} couldn’t be worked out: {failures.slice(0, 3).map((f) => `${f.subject} (${f.error.replace(/\.$/, '')})`).join('; ')}{failures.length > 3 ? '; …' : ''}.</p>
       {/if}

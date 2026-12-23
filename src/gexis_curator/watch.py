@@ -22,6 +22,7 @@ from typing import Any
 
 from aiohttp import web
 
+from . import job_names
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .jobs import SCHEDULER_KEY, Jobs, Scheduler
 from .library import (
@@ -111,7 +112,7 @@ def queue_match(
     that failed or were skipped wait for the user, rather than being asked again on every
     look. group: the check it follows, which Jobs shows it with (rc.11 findings)."""
     matches = service.matches
-    if not any(p.id == "musicbrainz" and matches.plugins.on(p) for p in matches.plugins.scan()[0]):
+    if not matches.on():
         return None
     if any(
         j["library"] == str(library["id"]) and j["kind"] == "match" for j in service.jobs.runnable()
@@ -200,10 +201,10 @@ async def _round(app: web.Application) -> None:
         if job is not None:
             queued = service.jobs.get(job) or {}
             log.info(
-                "Watched folder of library %d: %s queued for %d albums",
+                "Watched folder of library %d: job %d waits to run: %s",
                 library["id"],
-                queued.get("kind", "a job"),
-                (queued.get("units") or {}).get("total", 0),
+                job,
+                job_names.said(queued["name"]) if queued else "a job",
                 extra={"library": library["id"], "job": job},
             )
             if SCHEDULER_KEY in app:

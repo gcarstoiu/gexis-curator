@@ -82,7 +82,7 @@ def test_only_values_every_album_has_are_named() -> None:
 def test_several_kinds_in_one_apply_are_each_said() -> None:
     mixed = [*written("lyrics", "Copper Hills"), *written("sound", *ALBUMS[1:3])]
     assert said("apply", mixed) == (
-        "Changes written · Music",
+        "Lyrics and sound analysis written · Music",
         "Copper Hills: 10 tracks now have lyrics, 7 of them synced. "
         "2 albums now have tempo, key and moods: Salt Flats and Low Tide.",
     )
@@ -102,12 +102,25 @@ def test_what_failed_is_in_the_title_and_the_body() -> None:
         "Nothing written · Music",
         "1 album couldn’t be written: Salt Flats. Open the curator to see why.",
     )
-    known = facts(whats={a: "sound" for a in ALBUMS})
+    known = facts(whats={a: ["sound"] for a in ALBUMS})
     undone = units(("Copper Hills", "undone"), ("Salt Flats", "partly undone"))
     assert said("undo", [*undone, *units(("Low Tide", "failed"))], known) == (
         "Sound analysis undone, 1 only partly, 1 failed · Music",
         "Copper Hills is as it was before. 1 is only partly back: Salt Flats. "
         "1 album couldn’t be put back: Low Tide. Open the curator to see why.",
+    )
+
+
+def test_two_actions_finds_written_together_are_both_named() -> None:
+    """An album that waited with what Sound and Lyrics found is written once (0086)."""
+    both = units(("Copper Hills", "applied"), what="sound", wrote=["sound", "lyrics"])
+    title, body = said("apply", both)
+    assert title == "Lyrics and sound analysis written · Music"
+    assert body.startswith("Copper Hills now has ") and "10 tracks now have lyrics" in body
+    known = facts(whats={"Copper Hills": ["sound", "lyrics"]})
+    assert said("undo", units(("Copper Hills", "undone")), known) == (
+        "Lyrics and sound analysis undone · Music",
+        "Copper Hills is as it was before.",
     )
 
 

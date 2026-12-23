@@ -34,7 +34,7 @@ from .body import NO_PLUGIN, refuse
 from .checks import describe
 from .jobs import SCHEDULER_KEY, Jobs, Scheduler, plain
 from .library import Libraries, sifted
-from .messages import TEST, Facts, message, shown_albums, told
+from .messages import TEST, Facts, message, shown_albums, told, wrote
 from .outside import USER_AGENT
 from .plugins import PLUGINS_KEY, Plugin, PluginService
 from .proposals import Proposals
@@ -165,7 +165,7 @@ class Notifications:
         unread: list[str] = []
         sections: list[tuple[str, int]] | None = None
         broken: list[str] = []
-        whats: dict[str, Any] = {}
+        whats: dict[str, list[str]] = {}
         unmatched: frozenset[str] = frozenset()
         # Where each album may be now, in turn.
         at: dict[str, list[tuple[_Index, str]]] = {}
@@ -191,7 +191,7 @@ class Notifications:
             for unit in units:
                 folder = str(unit["subject"])
                 was = written.get(folder, {})
-                whats[folder] = str(was.get("what") or "changes")
+                whats[folder] = wrote(was)
                 at[folder] = [(own, folder), (own, str(was.get("to") or folder))]
         else:
             for unit in units:

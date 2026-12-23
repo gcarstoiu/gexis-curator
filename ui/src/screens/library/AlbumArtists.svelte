@@ -6,6 +6,7 @@
 <script>
   import { artists, creditsOf, artistPicture, initials, shade, pickAlbumArtist } from '../../lib/artists.svelte.js';
   import { pokeJobs } from '../../lib/library.svelte.js';
+  import { saidOf } from '../../lib/jobNames.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { isOk } from '../../lib/api.js';
 
@@ -62,7 +63,7 @@
     }
     picking = false;
     await pokeJobs();
-    say(result.data.job ? `${nameOf(draft)} shown with ${title} · writing into its folder` : `${nameOf(draft)} shown with ${title}`);
+    say(result.data.job ? `${nameOf(draft)} shown with ${title} · started: ${saidOf(result.data.job)}` : `${nameOf(draft)} shown with ${title}`);
   }
 </script>
 

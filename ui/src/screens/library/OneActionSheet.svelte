@@ -6,6 +6,7 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
+  import { startedOf } from '../../lib/jobNames.js';
   import { say, fail, why } from '../../lib/toast.svelte.js';
   import { current, lib, pokeJobs } from '../../lib/library.svelte.js';
   import { albums, loadAlbums } from '../../lib/albums.svelte.js';
@@ -213,12 +214,7 @@
     phase = 'writing';
     const result = await api(`/api/proposals/${proposal}/apply?now=1`, {});
     if (!isOk(result.status)) return failed(`It wasn’t written: ${why(result).text}`);
-    const what = {
-      rename: `Renaming ${title}: ${count(files, 'file')}`,
-      clean: `Removing old tags from ${title}`,
-      sound: `Writing tempo, key and moods to ${title}`,
-      lyrics: `Writing lyrics to ${title}`,
-    }[action];
+    const what = startedOf(result.data.job, title);
     proposal = null;
     await pokeJobs();
     close();

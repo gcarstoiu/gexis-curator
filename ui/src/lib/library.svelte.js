@@ -5,6 +5,7 @@
 import { api, isOk } from './api.js';
 import { failed, sentence } from './toast.svelte.js';
 import { idleWait } from './live.svelte.js';
+import { nameOf, startedOf } from './jobNames.js';
 
 /**
  * @typedef {{ names: string[], shows: Record<string, string[]>, album: Record<string, string[]> | null }} Outcome
@@ -20,7 +21,8 @@ import { idleWait } from './live.svelte.js';
  *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } ,
  *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, seconds_left: number | null }[],
  *   seconds_left?: number | null, params?: Record<string, any>, outcomes?: Record<string, number>,
- *   waiting?: string, now?: string[] }} Job
+ *   waiting?: string, now?: string[], name?: { act: string, what: string }, at?: number, left?: Record<string, number>, again?: number }} Job
+ * @typedef {{ library: number, action: string, albums: number, waits: Record<string, number>, name: { act: string, what: string } }} Later
  * @typedef {{ album: string, message: string, file?: string, folders?: string[] }} Finding
  * @typedef {{ section: string, title: string, about: string, source: string, findings: Finding[], error: string | null }} Section
  * @typedef {{ id: number, created: string, summary: Record<string, number>, sections: Section[],
@@ -39,6 +41,8 @@ export const lib = $state({
   /** @type {Job[]} */
   jobs: [],
   jobsLoaded: false,
+  /** Albums asked for with a run that has ended, waiting for what another action found for them (rc.21 findings). @type {Later[]} */
+  later: [],
   /** @type {Report | null} */
   report: null,
   /** @type {Report | null} */
@@ -138,8 +142,6 @@ export function when(iso) {
   return `${date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
 }
 
-const DOING = /** @type {Record<string, string>} */ ({ match: 'Identifying', apply: 'Writing', undo: 'Putting back' });
-
 /** A running match, apply or undo, as the shell shows it; else the check's progress. */
 export function activity() {
   const library = current();
@@ -152,7 +154,7 @@ export function activity() {
   const paused = running.state === 'paused';
   return {
     state: paused ? 'paused' : 'running', running: !paused, pct, bar: paused ? 'cq-bar--idle' : '', chip: paused ? '' : 'cq-chip--ok',
-    line: `${DOING[running.kind]}${paused ? ' paused' : ''} · ${done} of ${total} albums`,
+    line: `${nameOf(running)} · ${paused ? 'paused at ' : ''}${done} of ${total}`,
     sub: `${done} of ${total} albums · ${running.kind === 'match' ? 'nothing is written' : 'undo kept for every file'}`,
   };
 }
@@ -211,6 +213,7 @@ async function read() {
   const { status, data } = await api('/api/jobs');
   if (isOk(status)) {
     lib.jobs = data.jobs;
+    lib.later = data.later ?? [];
     lib.jobsLoaded = true;
   }
   const now = latestCheck()?.active;
@@ -245,7 +248,7 @@ export function unwatch() {
   clearTimeout(timer);
 }
 
-/** Check the library now: it reads every file and changes nothing. */
+/** Check the library now: it reads every file and changes nothing. Gives the check's job, true for one already under way, or false. @returns {Promise<Job | boolean>} */
 export async function checkLibrary() {
   const library = current();
   if (!library) return false;
@@ -253,10 +256,14 @@ export async function checkLibrary() {
   clearTimeout(timer);
   if (watching) await poll();
   // One already under way is the check asked for.
-  if (isOk(result.status) || result.status === 409) return true;
+  if (isOk(result.status)) return result.data.job ?? true;
+  if (result.status === 409) return true;
   failed(result, 'The check didn’t start');
   return false;
 }
+
+/** What to say of a check just asked for. @param {Job | boolean} check */
+export const checkSaid = (check) => (typeof check === 'object' ? `${startedOf(check)} · it only reads, and changes nothing` : 'A check is under way already · it only reads, and changes nothing');
 
 /** @param {'pause' | 'resume'} action */
 export async function changeCheck(action) {

@@ -296,9 +296,11 @@ async def test_sure_matches_wait_for_use_unless_set_to_be_written(
     assert applied["params"] == {
         "library": 1,
         "albums": 1,
+        "what": ["identify"],
         "after": match["id"],
         "tags_only": True,
     }
+    assert applied["name"] == {"act": "Write release tags to", "what": "1 album"}
     assert [u["subject"] for u in jobs.results(applied["id"])] == ["Sure"]
     shown = by_folder(await proposals(client))
     assert shown["Hard"]["state"] == "review"

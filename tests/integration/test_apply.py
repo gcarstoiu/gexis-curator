@@ -260,7 +260,7 @@ async def test_a_file_changed_since_the_match_stops_the_album(
     assert snapshot(music) == before
     # The reason is in the log too, for the diagnostics (George's rc.15 diagnostics).
     said = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-    assert any(f"Job {job} (apply)" in m and "not applied: c.ogg changed since" in m for m in said)
+    assert any(f"Job {job} (rename)" in m and "not written: c.ogg changed since" in m for m in said)
     listed = await (await client.get("/api/libraries/1/proposals")).json()
     assert listed["proposals"][0]["state"] == "edited"
 

@@ -26,7 +26,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import worker
+from . import job_names, worker
 from .body import NO_JOB, read_json, refuse
 from .limits import Limiter
 from .slots import SlotServer
@@ -180,6 +180,20 @@ class Jobs:
                 kinds.append(str(kind))
         return out
 
+    def under_way(self, queue: str, kind: str, subject: str) -> int | None:
+        """The job of a kind on a queue that still has this subject to do."""
+        row = self.conn.execute(
+            "SELECT j.id FROM jobs j JOIN units u ON u.job_id = j.id WHERE j.library = ?"
+            " AND j.kind = ? AND j.state IN ('queued', 'running', 'paused') AND u.subject = ?"
+            " AND u.state = 'pending' ORDER BY j.id DESC LIMIT 1",
+            (queue, kind, subject),
+        ).fetchone()
+        return int(row[0]) if row else None
+
+    def live_one(self, job: int) -> bool:
+        """Whether a job runs, waits to, or is paused."""
+        return self.state(job) in ("queued", "running", "paused")
+
     def newest(self, queue: str) -> int | None:
         """The newest job on a queue that was started, not one proposing held results."""
         row = self.conn.execute(
@@ -253,7 +267,37 @@ class Jobs:
                 (job["id"],),
             ).fetchall()
         )
+        # What it is called, the same wherever it is named (rc.21 findings).
+        params = {**job["params"], "what": self.writes(job)}
+        job["name"] = job_names.named(job["kind"], params, job["units"]["total"])
         return job
+
+    def writes(self, job: Mapping[str, Any]) -> list[str]:
+        """What an apply writes, or an undo puts back, by the action it came from. One
+        queued before rc.22 kept no record: what its albums' results say, else what it
+        was queued for."""
+        params = job["params"]
+        if job["kind"] == "undo" and "what" not in params:
+            row = self.conn.execute(
+                "SELECT id, kind, params FROM jobs WHERE id = ?", (params.get("of"),)
+            ).fetchone()
+            if row is None or row[1] != "apply":
+                return []
+            return self.writes({"id": row[0], "kind": row[1], "params": json.loads(row[2])})
+        if job["kind"] not in ("apply", "undo"):
+            return []
+        if params.get("what"):
+            return [str(w) for w in params["what"]]
+        if params.get("cover_only"):
+            return ["covers"]
+        if params.get("tags_only") or params.get("after") is not None:
+            return ["identify"]
+        rows = self.conn.execute(
+            "SELECT DISTINCT json_extract(result, '$.what') FROM units WHERE job_id = ?"
+            " AND state = 'done' AND json_type(result) = 'object'",
+            (job["id"],),
+        ).fetchall()
+        return job_names.ordered(str(row[0]) for row in rows if row[0])
 
     def runnable(self) -> list[dict[str, Any]]:
         """For each library, its oldest job that is queued or running."""
@@ -289,6 +333,26 @@ class Jobs:
             (outcome, result, error, _now(), job, seq),
         )
         self.changed(None)
+
+    def reopen(self, job: int, seq: int) -> None:
+        """A unit that finished with its result kept for later is to be taken up again."""
+        self.conn.execute(
+            "UPDATE units SET state = 'pending', result = NULL, error = NULL, finished = NULL"
+            " WHERE job_id = ? AND seq = ?",
+            (job, seq),
+        )
+        self.changed(None)
+
+    def kept_waiting(self, job: int) -> list[tuple[int, str]]:
+        """A job's units whose results were kept, their albums busy or changed (state
+        "waiting")."""
+        rows = self.conn.execute(
+            "SELECT seq, subject FROM units WHERE job_id = ? AND state = 'done'"
+            " AND json_type(result) = 'object' AND json_extract(result, '$.state') = 'waiting'"
+            " ORDER BY seq",
+            (job,),
+        ).fetchall()
+        return [(int(seq), str(subject)) for seq, subject in rows]
 
     def count_requests(self, job: int, asked: Mapping[str, int]) -> None:
         """Add a unit's requests to its job's, per host."""
@@ -424,6 +488,13 @@ class Hooks:
 
     prepare: Callable[[dict[str, Any], str], Mapping[str, Any]] | None = None
     record: Callable[[dict[str, Any], str, str, Any], Any] | None = None
+    # Whether a result kept because its album was busy or changed under it (state
+    # "waiting") can be proposed now: its unit is taken up again in the same job.
+    again: Callable[[dict[str, Any], str], bool] | None = None
+
+
+# How often a unit whose result was kept is taken up again before its job ends without it.
+AGAIN = 3
 
 
 def held_results(
@@ -431,10 +502,12 @@ def held_results(
 ) -> Callable[[Scheduler, dict[str, Any]], None]:
     """Told of each finished job: results a kind kept while their album was busy or changed
     under it (state "waiting") are proposed by a run of their own once nothing else works on
-    the library. Before, only another run started by hand did, so the albums were done and
-    applied twice (George's diagnostics, 18 December 2026). The run goes in the group of
-    the kind's last run (the sound analysis reuses what it kept; lyrics are asked again, as
-    the album's tags may have changed); one that proposed nothing isn't followed again."""
+    the library, when its own job ended with the album still busy (Scheduler._kept_again
+    takes up the others in the job itself). Before, only another run started by hand did, so
+    the albums were done and applied twice (George's diagnostics, 18 December 2026). The run
+    goes in the group of the kind's last run (the sound analysis reuses what it kept; lyrics
+    are asked again, as the album's tags may have changed); one that proposed nothing isn't
+    followed again."""
 
     def done(scheduler: Scheduler, job: dict[str, Any]) -> None:
         head = str(job["library"]).split(":")[0]
@@ -485,6 +558,17 @@ class Scheduler:
         # waits now, by job: the time it may carry on, or "" while paused by its schedule.
         self.paces: dict[str, Callable[[], Pace]] = {}
         self.waiting: dict[int, str] = {}
+        # Looked at each time the scheduler looks for work, before it does; the albums a job
+        # left for later, by what they wait for, and those left by jobs that have ended; and
+        # told of each job cancelled (asked.py, rc.21 findings).
+        self.looks: list[Callable[[Scheduler], None]] = []
+        self.left: Callable[[int], Mapping[str, int]] = lambda _job: {}
+        self.later: Callable[[], list[dict[str, Any]]] = lambda: []
+        self.cancelled: list[Callable[[int], None]] = []
+        # Each job's units taken up again as their albums changed under them: how often,
+        # and those being proposed again now.
+        self.tries: dict[int, dict[int, int]] = {}
+        self.again: dict[int, set[int]] = {}
         # What each job is on now, by subject, for its progress (George's rc.6 findings);
         # and how a library's subjects are named on screen.
         self.current: dict[int, list[str]] = {}
@@ -509,7 +593,8 @@ class Scheduler:
         log, which only the Jobs page showed (George's rc.15 diagnostics)."""
         if isinstance(detail, dict) and detail.get("state") in ("not applied", "refused"):
             why = detail.get("reason") or "no reason given"
-            self._said(logging.WARNING, job, subject, "%s: %s", detail["state"], why)
+            state = CAME.get(detail["state"], detail["state"])
+            self._said(logging.WARNING, job, subject, "%s: %s", state, why)
 
     def _said(self, level: int, job: dict[str, Any], subject: str, text: str, *args: Any) -> None:
         """A unit's entry: its subject by number, never by name."""
@@ -520,38 +605,84 @@ class Scheduler:
             level,
             "Job %d (%s), %s: " + text,
             job["id"],
-            job["kind"],
+            job_names.brief(job["name"]),
             what,
             *args,
             extra={"job": job["id"], **_library_of(job), **fields, "names": names},
         )
 
     def _started(self, number: int, job: dict[str, Any]) -> None:
-        units = (self.jobs.get(number) or job)["units"]
+        shown = self.jobs.get(number) or job
+        units = shown["units"]
+        parts = [f"{units['total'] - units['done'] - units['failed']} left"]
+        at = self.at(job)
+        if at is not None:
+            parts.append(f"{at} at once")
+        left = self.left(number)
+        if left:
+            parts.append(f"{sum(left.values())} wait for {job_names.written(left)} to be written")
         log.info(
-            "Job %d running: %s, %d units, %d left",
+            "Job %d running: %s, %s",
             number,
-            job["kind"],
-            units["total"],
-            units["total"] - units["done"] - units["failed"],
+            job_names.said(shown["name"]),
+            ", ".join(parts),
             extra={"job": number, **_library_of(job)},
         )
+
+    def at(self, job: Mapping[str, Any]) -> int | None:
+        """How many of its units a paced job runs at once, by the user's setting."""
+        if job["kind"] not in self.paces:
+            return None
+        return 1 if job["params"].get("now") else self.paces[job["kind"]]().at
 
     def _finished(self, number: int, job: dict[str, Any]) -> None:
         shown = self.jobs.get(number) or job
         units = shown["units"]
-        came = ", ".join(
-            f"{state} {n}" for state, n in sorted((shown.get("outcomes") or {}).items())
-        )
+        came = [
+            f"{n} {CAME.get(state, state)}"
+            for state, n in sorted((shown.get("outcomes") or {}).items())
+        ]
         log.info(
-            "Job %d finished: %s, %d done, %d failed%s",
+            "Job %d finished: %s, %s",
             number,
-            job["kind"],
-            units["done"],
-            units["failed"],
-            f" ({came})" if came else "",
+            job_names.said(shown["name"]),
+            ", ".join([*(came or [f"{units['done']} done"]), f"{units['failed']} failed"]),
             extra={"job": number, **_library_of(job)},
         )
+
+    def _held(self, number: int, seq: int, job: dict[str, Any], subject: str, detail: Any) -> bool:
+        """Whether a unit just done is to be taken up again at once: its album changed under
+        it, as when another action found something for it meanwhile, and is free. Nothing is
+        analysed again: what was kept is proposed on top of what waits now."""
+        again = self.hooks.get(job["kind"], Hooks()).again
+        if again is None or not isinstance(detail, dict) or detail.get("state") != "waiting":
+            return False
+        tries = self.tries.setdefault(number, {})
+        if tries.get(seq, 0) >= AGAIN or not again(job, subject):
+            return False
+        tries[seq] = tries.get(seq, 0) + 1
+        self.again.setdefault(number, set()).add(seq)
+        self._said(logging.DEBUG, job, subject, "changed meanwhile: what was kept is proposed")
+        return True
+
+    def _kept_again(self, number: int, job: dict[str, Any]) -> bool:
+        """Before a job ends: its units whose albums were busy when they were done, and are
+        free now, are taken up again in the job itself (rc.21 findings)."""
+        again = self.hooks.get(job["kind"], Hooks()).again
+        if again is None:
+            return False
+        tries, some = self.tries.setdefault(number, {}), False
+        for seq, subject in self.jobs.kept_waiting(number):
+            if tries.get(seq, 0) < AGAIN and again(job, subject):
+                tries[seq] = tries.get(seq, 0) + 1
+                self.again.setdefault(number, set()).add(seq)
+                self.jobs.reopen(number, seq)
+                some = True
+        return some
+
+    def _done(self, number: int, seq: int, outcome: str, detail: Any) -> None:
+        self.jobs.unit_finished(number, seq, outcome, detail)
+        self.again.get(number, set()).discard(seq)
 
     def poke(self) -> None:
         """Look for work now: a job was added or resumed."""
@@ -563,6 +694,11 @@ class Scheduler:
 
     async def run(self) -> None:
         while True:
+            for look in self.looks:
+                try:
+                    look(self)
+                except Exception:
+                    log.exception("Looking at the albums asked for before failed")
             for job in self.jobs.runnable():
                 library = job["library"]
                 if library not in self.running:
@@ -582,6 +718,8 @@ class Scheduler:
         finally:
             del self.running[library]
             self.current.pop(number, None)
+            self.tries.pop(number, None)
+            self.again.pop(number, None)
             # Its next job, if any, starts at once; an idle library's worker stops.
             if library in self.workers and not any(
                 j["library"] == library for j in self.jobs.runnable()
@@ -598,13 +736,9 @@ class Scheduler:
         while self.jobs.state(number) == "running":
             unit = self.jobs.next_unit(number)
             if unit is None:
-                self.jobs.set_state(number, "finished")
-                self._finished(number, job)
-                for told in self.finished:
-                    try:
-                        told(self, self.jobs.get(number) or job)
-                    except Exception:
-                        log.exception("Job %d: telling of its end failed", number)
+                if self._kept_again(number, job):
+                    continue
+                self._ended(number, job)
                 break
             seq, subject = unit
             hooks = self.hooks.get(job["kind"], Hooks())
@@ -636,8 +770,10 @@ class Scheduler:
                         extra={"job": number, "names": self.about(job, subject)[2]},
                     )
                     outcome, detail = "failed", f"Its result couldn't be kept: {error}"
+            if outcome == "done" and self._held(number, seq, job, subject, detail):
+                continue
             self._kept(job, subject, detail)
-            self.jobs.unit_finished(number, seq, outcome, detail)
+            self._done(number, seq, outcome, detail)
 
     def _ended(self, number: int, job: dict[str, Any]) -> None:
         self.jobs.set_state(number, "finished")
@@ -724,8 +860,10 @@ class Scheduler:
                                 extra={"job": number, "names": self.about(job, subject)[2]},
                             )
                             outcome, detail = "failed", f"Its result couldn't be kept: {error}"
+                    if outcome == "done" and self._held(number, seq, job, subject, detail):
+                        continue
                     self._kept(job, subject, detail)
-                    self.jobs.unit_finished(number, seq, outcome, detail)
+                    self._done(number, seq, outcome, detail)
                 finally:
                     taken.discard(seq)
                     with contextlib.suppress(ValueError, KeyError):
@@ -740,7 +878,7 @@ class Scheduler:
                 await asyncio.gather(*(lane(i) for i in range(lanes)))
                 if self.jobs.state(number) != "running":
                     break
-                if self.jobs.next_unit(number) is None:
+                if self.jobs.next_unit(number) is None and not self._kept_again(number, job):
                     self._ended(number, job)
                     break
         finally:
@@ -777,6 +915,22 @@ class Scheduler:
 
 
 SCHEDULER_KEY = web.AppKey("scheduler", Scheduler)
+
+# What a job's albums came to, as the log says it.
+CAME = {
+    "applied": "written",
+    "not applied": "not written",
+    "undone": "put back",
+    "partly undone": "put back in part",
+    "proposed": "found",
+    "edited": "worked out",
+    "not edited": "left as they are",
+    "nothing": "with nothing to add",
+    "waiting": "busy, taken up later",
+    "review": "to pick a release for",
+    "picked": "release looked up",
+    "empty": "with no tracks to read",
+}
 
 
 def _library_of(job: dict[str, Any]) -> dict[str, int]:
@@ -831,10 +985,19 @@ async def list_jobs(request: web.Request) -> web.Response:
         if scheduler.current.get(job["id"]) and job["state"] == "running":
             # What it is on now, named as the screens name it.
             job["now"] = scheduler.describe(job, list(scheduler.current[job["id"]]))
+        if job["state"] in ("queued", "running", "paused"):
+            # How many it runs at once, what it left for later, and how many of its albums
+            # changed under it and are proposed again now (rc.21 findings).
+            if (at := scheduler.at(job)) is not None:
+                job["at"] = at
+            if left := scheduler.left(job["id"]):
+                job["left"] = dict(left)
+            if again := len(scheduler.again.get(job["id"], ())):
+                job["again"] = again
         if job["id"] in scheduler.waiting:
             # Held by its schedule: the time it carries on, or "" while paused (0047).
             job["waiting"] = scheduler.waiting[job["id"]]
-    return web.json_response({"jobs": shown})
+    return web.json_response({"jobs": shown, "later": scheduler.later()})
 
 
 async def change_job(request: web.Request) -> web.Response:
@@ -866,9 +1029,14 @@ async def change_job(request: web.Request) -> web.Response:
         number, {"pause": "paused", "resume": "queued", "cancel": "cancelled"}[action]
     )
     said = {"pause": "paused", "resume": "resumed", "cancel": "cancelled"}[action]
-    log.info("Job %d %s", number, said, extra={"job": number})
+    changed = scheduler.jobs.get(number)
+    name = job_names.said(changed["name"]) if changed else "a job"
+    log.info("Job %d %s: %s", number, said, name, extra={"job": number})
+    if action == "cancel":
+        for told in scheduler.cancelled:
+            told(number)
     scheduler.poke()
-    return web.json_response({"job": scheduler.jobs.get(number)})
+    return web.json_response({"job": changed})
 
 
 async def job_units(request: web.Request) -> web.Response:

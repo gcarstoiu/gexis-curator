@@ -3,6 +3,7 @@
 // (decision 0081): the moves the service set up for these folders, applied as one job,
 // with Undo beside the message.
 import { isOk } from '../../lib/api.js';
+import { startedOf } from '../../lib/jobNames.js';
 import { say, failed } from '../../lib/toast.svelte.js';
 import { match, loadProposals } from '../../lib/matching.svelte.js';
 import { loadAlbums } from '../../lib/albums.svelte.js';
@@ -20,6 +21,7 @@ export async function writeWaiting(folders, doing) {
     return;
   }
   const job = result.data.job?.id;
+  const what = startedOf(result.data.job);
   await Promise.all([pokeJobs(), loadAlbums()]);
-  say(`${doing} · Jobs shows it`, job != null ? { label: 'Undo', go: () => undoJob(job).then(() => say(`Undoing: ${doing.toLowerCase()}`)) } : null);
+  say(`${what} · progress in Jobs`, job != null ? { label: 'Undo', go: () => undoJob(job).then((r) => (isOk(r.status) ? say(startedOf(r.data.job)) : failed(r, 'Nothing was undone'))) } : null);
 }

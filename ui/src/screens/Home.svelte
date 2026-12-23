@@ -9,7 +9,7 @@
   import { say } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { lib, current, latestCheck, checkLibrary, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
+  import { lib, current, latestCheck, checkLibrary, checkSaid, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
   import { size } from '../lib/applying.svelte.js';
   import CheckSheet from './shared/CheckSheet.svelte';
   import RunningNow from './shared/RunningNow.svelte';
@@ -326,7 +326,7 @@
     library && albums.library === library.id
       ? ACTIONS.map(([id, label]) => {
           const s = standing(id, identified, needCtx, runs());
-          return { id, label, says: s.says, on: !!s.run || (!s.silent && s.k > 0), busy: !!s.run };
+          return { id, label, says: [s.says, s.more].filter(Boolean).join(' · '), on: s.on, busy: !!s.run };
         })
       : [],
   );
@@ -366,7 +366,8 @@
 
 
   async function checkNow() {
-    if (await checkLibrary()) say('Checking the library · it reads every file and changes nothing');
+    const check = await checkLibrary();
+    if (check) say(checkSaid(check));
   }
 </script>
 

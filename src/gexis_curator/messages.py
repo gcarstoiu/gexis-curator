@@ -13,6 +13,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import job_names
+
 # The jobs a message is sent for, by kind: a check ends with its report job.
 EVENTS = {"report": "check", "match": "match", "apply": "apply", "undo": "undo"}
 # `picture` is the path of a small JPEG, filled in where the message is sent (notify.py).
@@ -75,7 +77,7 @@ class Facts:
     # A match's folders no release was found for.
     unmatched: frozenset[str] = frozenset()
     # What an undo's albums had written, by folder.
-    whats: Mapping[str, str] = field(default_factory=dict)
+    whats: Mapping[str, Sequence[str]] = field(default_factory=dict)
     # A check's: the folders it read, those it couldn't, the report's findings by section,
     # and the checks that failed.
     read: Sequence[str] = ()
@@ -161,11 +163,26 @@ def _by_what(pairs: Iterable[tuple[str, str]]) -> dict[str, list[str]]:
     return out
 
 
+def wrote(result: Mapping[str, Any]) -> list[str]:
+    """What an album's result says was written to it: more than one where another action's
+    finds waited with it; one alone in results from before that was kept."""
+    return [str(w) for w in result.get("wrote") or [result.get("what") or "changes"]]
+
+
+def _titled(whats: Mapping[str, Sequence[str]], undone: int) -> str:
+    """The title for what a job wrote, or put back: each named, when several."""
+    if len(whats) == 1:
+        return _WHAT[next(iter(whats))][undone]
+    said = job_names.written(whats)
+    return f"{said[0].upper()}{said[1:]} {'undone' if undone else 'written'}"
+
+
 def _apply(units: Sequence[Mapping[str, Any]], facts: Facts, after: bool) -> tuple[str, str]:
     done = _by_what(
-        (str(u["subject"]), "identify" if after else str(u["result"].get("what")))
+        (str(u["subject"]), what)
         for u in units
         if _state(u) == "applied"
+        for what in (["identify"] if after else wrote(u["result"]))
     )
     left = [str(u["subject"]) for u in units if _state(u) != "applied"]
     said = [_written(what, folders, facts) for what, folders in done.items()]
@@ -176,7 +193,7 @@ def _apply(units: Sequence[Mapping[str, Any]], facts: Facts, after: bool) -> tup
         )
     if not done:
         return "Nothing written", " ".join(said) or "There was nothing to write."
-    title = _WHAT[next(iter(done))][0] if len(done) == 1 else _WHAT["changes"][0]
+    title = _titled(done, 0)
     if sum(map(len, done.values())) == 1:
         title = {
             "Releases written": "Release written",
@@ -191,8 +208,8 @@ def _undo(units: Sequence[Mapping[str, Any]], facts: Facts) -> tuple[str, str]:
     back = _where(units, "undone")
     partly = _where(units, "partly undone")
     left = [str(u["subject"]) for u in units if _state(u) not in ("undone", "partly undone")]
-    whats = _by_what((f, facts.whats.get(f, "changes")) for f in [*back, *partly])
-    title = _WHAT[next(iter(whats)) if len(whats) == 1 else "changes"][1]
+    whats = _by_what((f, w) for f in [*back, *partly] for w in facts.whats.get(f, ["changes"]))
+    title = _titled(whats, 1) if whats else ""
     said = []
     if back:
         one = len(back) == 1

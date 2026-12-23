@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import os
 import re
@@ -55,6 +56,8 @@ from .plugins import PluginService
 from .settings import Settings, asked
 from .sources import used
 
+log = logging.getLogger(__name__)
+
 # The distance below which a match is chosen without asking: a setting (decision 0041),
 # 0.04 by default (0007, beets' strong match), at most 0.25, where beets' medium
 # recommendation ends (beets 2.15.0, config_default.yaml: medium_rec_thresh).
@@ -79,6 +82,18 @@ IN_PREVIEW = ("sure", "picked", "edited")
 # written, or being written. Once neither, what was found was written, undone or
 # discarded (rc.20 findings).
 WAITS = ("edited", "editing", "applying")
+
+
+def as_it_waits(found: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """An album as it is before an action's finds are put on it: what Discard goes back to.
+    Where another action's finds wait already, what it was before those is kept too: Undo,
+    once both are written, goes back to that (decision 0082)."""
+    if found is None:
+        return None
+    before = {"state": found["state"], "chosen": found["chosen"]}
+    if found["state"] == "edited":
+        before["pre_edit"] = (found.get("detail") or {}).get("pre_edit")
+    return before
 
 
 def found_again(
@@ -200,6 +215,12 @@ class Proposals:
         self.conn = conn
         # Told of each library whose proposals change (events.py).
         self.changed: Callable[[int | None], None] = _quiet
+        # How many changes since the service started: two in one second are told apart.
+        self.changes = 0
+
+    def _told(self, library: int | None) -> None:
+        self.changes += 1
+        self.changed(library)
 
     def _of(self, proposal: int) -> int | None:
         """The library a proposal belongs to."""
@@ -238,7 +259,7 @@ class Proposals:
                 json.dumps(_brief(candidates, chosen)),
             ),
         )
-        self.changed(library)
+        self._told(library)
 
     def counts(self, library: int) -> tuple[dict[str, int], str]:
         """How many proposals are in each state, and a mark that changes whenever one
@@ -252,7 +273,7 @@ class Proposals:
         ):
             counts[state] = count
             latest, total, top = max(latest, updated or ""), total + count, max(top, highest)
-        return counts, f"{latest}|{total}|{top}|" + ",".join(
+        return counts, f"{latest}|{total}|{top}|{self.changes}|" + ",".join(
             f"{k}:{v}" for k, v in sorted(counts.items())
         )
 
@@ -295,6 +316,19 @@ class Proposals:
         ).fetchone()
         return self._shown(row) if row else None
 
+    def states(self, library: int) -> dict[str, str]:
+        """Each proposal's state, by its album's folder."""
+        return dict(
+            self.conn.execute(
+                "SELECT folder, state FROM proposals WHERE library_id = ?", (library,)
+            ).fetchall()
+        )
+
+    def job_of(self, proposal: int) -> int | None:
+        """The job that found an album's proposal, if one did."""
+        row = self.conn.execute("SELECT job_id FROM proposals WHERE id = ?", (proposal,)).fetchone()
+        return int(row[0]) if row and row[0] is not None else None
+
     def find(self, library: int, folder: str) -> dict[str, Any] | None:
         row = self.conn.execute(
             "SELECT id, library_id, folder, state, candidates, chosen, detail, updated"
@@ -322,7 +356,7 @@ class Proposals:
                 "UPDATE proposals SET state = ?, detail = ?, updated = ? WHERE id = ?",
                 (state, json.dumps(detail), _now(), proposal),
             )
-        self.changed(self._of(proposal))
+        self._told(self._of(proposal))
 
     def reshape(
         self,
@@ -361,7 +395,7 @@ class Proposals:
             )
             changed += 1
         if changed:
-            self.changed(library)
+            self._told(library)
         return changed
 
     def restore(self, proposal: int, state: str, chosen: Any, detail: Any) -> None:
@@ -380,13 +414,13 @@ class Proposals:
                 proposal,
             ),
         )
-        self.changed(self._of(proposal))
+        self._told(self._of(proposal))
 
     def forget(self, proposal: int) -> None:
         """An album that had no proposal before an edit goes back to having none."""
         library = self._of(proposal)
         self.conn.execute("DELETE FROM proposals WHERE id = ?", (proposal,))
-        self.changed(library)
+        self._told(library)
 
     def move(
         self, proposal: int, folder: str, state: str, detail: Any, library: int | None = None
@@ -407,9 +441,9 @@ class Proposals:
             (library, folder, state, json.dumps(detail), _now(), proposal),
         )
         self.conn.execute("COMMIT")
-        self.changed(library)
+        self._told(library)
         if was != library:
-            self.changed(was)
+            self._told(was)
 
     @staticmethod
     def _shown(row: tuple[Any, ...]) -> dict[str, Any]:
@@ -516,6 +550,10 @@ class MatchService:
         """Whether a library's sure matches are applied as soon as a match ends."""
         store = self.store(library)
         return store is not None and store.get(SURE_KEY, SURE[0]) == "apply"
+
+    def on(self) -> bool:
+        """Whether anything can be identified: the MusicBrainz plugin is switched on."""
+        return any(p.id == "musicbrainz" and self.plugins.on(p) for p in self.plugins.scan()[0])
 
     def params(self, library: dict[str, Any], folder: str) -> dict[str, Any]:
         """What a match or pick unit needs: the keys travel to the worker only, never to a log."""
@@ -1023,6 +1061,47 @@ def gather(service: MatchService) -> Callable[[Any, dict[str, Any]], None]:
     return finished
 
 
+def identify_after(service: MatchService) -> Callable[[Any, dict[str, Any]], None]:
+    """Told of each finished job: a new library's first check, started with Load and
+    identify (rc.21 findings), is followed by identifying its folders, whether or not a
+    browser is open. Those whose files name a MusicBrainz release already are in Library
+    (decision 0079), and stay there."""
+
+    def finished(scheduler: Any, job: dict[str, Any]) -> None:
+        if job["kind"] != "scan" or not job["params"].get("identify"):
+            return
+        library = service.libraries.get(int(job["params"]["library"]))
+        if library is None:
+            return
+        extra = {"library": library["id"], "job": job["id"]}
+        if not service.on():
+            log.warning(
+                "Library %d wasn't identified: MusicBrainz is off", library["id"], extra=extra
+            )
+            return
+        places = service.places(library["id"])
+        folders = [f for f in service.matchable(library) if places.get(f) == "identify"]
+        if not folders:
+            log.info("Library %d has no folder left to identify", library["id"], extra=extra)
+            return
+        service.jobs.add(
+            str(library["id"]),
+            "match",
+            folders,
+            {
+                "library": library["id"],
+                "root": library["folder"],
+                "threshold": service.threshold(library["id"]),
+                "apply": service.applies(library["id"]),
+                # Shown with the check it follows.
+                "group": job["id"],
+            },
+        )
+        scheduler.poke()
+
+    return finished
+
+
 def pick_hooks(service: MatchService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.get(job["params"]["library"])
@@ -1257,7 +1336,9 @@ def run_action(job: Mapping[str, Any] | None, brief: Mapping[str, Any]) -> tuple
     kind = (job or {}).get("kind")
     alone = bool(params.get("now"))
     if kind in ("sound", "lyrics"):
-        return str(kind), alone
+        # What it found was discarded, and what the other had found on it still waits.
+        other = "lyrics" if kind == "sound" else "sound"
+        return other if brief.get(other) and brief.get(kind) is False else str(kind), alone
     if kind == "edit":
         if params.get("rename"):
             return "rename", alone
@@ -1308,7 +1389,7 @@ async def start_match(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    if not any(p.id == "musicbrainz" and service.plugins.on(p) for p in service.plugins.scan()[0]):
+    if not service.on():
         return refuse(
             "no source",
             "the MusicBrainz plugin is switched off, so nothing can be identified. Switch it on "
@@ -1648,10 +1729,12 @@ def queue_pick(
     if parts:
         # One album of a folder holding two: picked on its files only (decision 0077).
         params.update(part=part, only=parts[part]["files"])
-    service.jobs.add(f"{library['id']}:you", "pick", [found["folder"]], params)
+    job = service.jobs.add(f"{library['id']}:you", "pick", [found["folder"]], params)
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
-    return web.json_response({"proposal": service.proposals.get(found["id"])}, status=202)
+    return web.json_response(
+        {"proposal": service.proposals.get(found["id"]), "job": service.jobs.get(job)}, status=202
+    )
 
 
 async def pick_candidate(request: web.Request) -> web.Response:

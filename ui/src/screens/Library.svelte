@@ -16,7 +16,7 @@
   import { go } from '../lib/router.svelte.js';
   import { say, failed } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
-  import { lib, current, latestCheck, checkLibrary, when, newLibrary } from '../lib/library.svelte.js';
+  import { lib, current, latestCheck, checkLibrary, checkSaid, when, newLibrary } from '../lib/library.svelte.js';
   import NewLibrarySheet from './library/NewLibrarySheet.svelte';
   import { match, region } from '../lib/matching.svelte.js';
   import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, status } from '../lib/albums.svelte.js';
@@ -115,7 +115,7 @@
     untrack(() => {
       albums.act = null;
       const s = standing(id, identified, needCtx, runs());
-      acting = { id, albums: s.need, run: s.run?.key ?? '' };
+      acting = { id, albums: s.takes, run: s.run?.key ?? '' };
     });
   });
   // Track titles and file names are searched by the service, a moment after typing stops.
@@ -465,7 +465,8 @@
     localStorage.setItem(LAYOUT, value);
   }
   async function checkNow() {
-    if (await checkLibrary()) say('Checking the library · it reads every file and changes nothing');
+    const check = await checkLibrary();
+    if (check) say(checkSaid(check));
   }
 </script>
 
