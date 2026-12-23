@@ -260,6 +260,10 @@ async def test_home_counts_every_key_moods_and_where_lyrics_stand(client: Client
         " VALUES (1, 'Tapes', 'proposed', ?, '2026-12-18T10:00:00Z')",
         (json.dumps({files[1][1]: {"state": "kept"}, files[2][1]: {"state": "synced"}}),),
     )
+    # Found and waiting to be written while an edit holds it.
+    proposals = client.app[MATCH_KEY].proposals
+    chosen: dict[str, Any] = {"release": None, "changes": [], "lyrics": True}
+    proposals.keep(1, "Tapes", "edited", [], chosen, {}, None)
     facts = await (await client.get("/api/libraries/1/facts")).json()
     assert facts["lyrics"] == {
         "synced": 1,
@@ -293,3 +297,12 @@ async def test_home_counts_every_key_moods_and_where_lyrics_stand(client: Client
     }
     assert albums["Tapes"]["looked"] == {"state": "proposed", "instrumental": 0}
     assert "unlyriced" not in albums["Tapes"] and "voiceless" not in albums["Plain"]
+    # With nothing waiting to write it (undone or discarded), to be looked up again.
+    found = proposals.find(1, "Tapes")
+    assert found is not None
+    proposals.forget(found["id"])
+    facts = await (await client.get("/api/libraries/1/facts")).json()
+    assert facts["lyrics"]["waiting"] == 0 and facts["lyrics"]["notlooked"] == 1
+    listed = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
+    tapes = next(a for a in listed if a["folder"] == "Tapes")
+    assert tapes["words"]["waiting"] == 0 and tapes["words"]["notlooked"] == 1

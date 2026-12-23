@@ -826,6 +826,17 @@ class Libraries:
             )
         self.changed(library)
 
+    def named_one(self, library: int, folder: str) -> dict[str, Any] | None:
+        """One album's summary, as named gives it, without reading the rest."""
+        row = self.conn.execute(
+            "SELECT named FROM folders WHERE library_id = ? AND folder = ?", (library, folder)
+        ).fetchone()
+        kept = json.loads(row[0]) if row and row[0] else None
+        if kept is not None and all(k in kept for k in ("unlyriced", "albumartists", "mbartists")):
+            return dict(kept)
+        album = self.album(library, folder)
+        return describe(album) if album else None
+
     def named(self, library: int) -> dict[str, dict[str, Any]]:
         """Each album's name as the screens show it (checks.describe), kept with its
         folder; those not worked out since their files were last read are, now."""

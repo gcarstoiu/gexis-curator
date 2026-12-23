@@ -12,7 +12,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient
 from mediafile import MediaFile
 
-from gexis_curator import jobs, several
+from gexis_curator import jobs, several, sound
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
@@ -308,3 +308,66 @@ async def test_an_album_discarded_from_a_run_is_left_as_it_was(client: Client) -
     assert (await out.json()) == {"discarded": 1}
     shown = (await (await client.get("/api/libraries/1/proposals")).json())["proposals"]
     assert {p["folder"] for p in shown if p["state"] == "edited"} == {"Three"}
+
+
+async def test_what_was_discarded_is_offered_again_from_what_was_kept(
+    client: Client, tmp_path: Path
+) -> None:
+    """rc.20 findings: an analysis written and undone waits again with its run; discarded,
+    it counts as not analysed, and the next run proposes it again from what was kept."""
+    proposals = client.app[MATCH_KEY].proposals
+    await client.post("/api/libraries/1/sound", json={})
+    await idle(client)
+    one = proposals.find(1, "One")
+    assert one is not None
+    applied = await client.post(f"/api/proposals/{one['id']}/apply", json={})
+    job = (await applied.json())["job"]["id"]
+    await idle(client)
+    mp3 = tmp_path / "music" / "One" / "02 b.mp3"
+    assert MediaFile(str(mp3)).initial_key == "Am"
+    assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
+    await idle(client)
+    assert MediaFile(str(mp3)).initial_key is None
+    # Undone, it waits again to be written, with its run.
+    one = proposals.find(1, "One")
+    assert one is not None and one["state"] == "edited" and one["chosen"]["sound"]
+    assert (await (await client.get("/api/libraries/1/sound")).json())["albums"] == 0
+
+    # Discarded, One (undone) and Two (never written) are to be analysed again.
+    two = proposals.find(1, "Two")
+    assert two is not None
+    out = await client.post("/api/libraries/1/unedit", json={"proposals": [one["id"], two["id"]]})
+    assert (await out.json()) == {"discarded": 2}
+    assert (await (await client.get("/api/libraries/1/sound")).json())["albums"] == 2
+    listed = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
+    assert {a["folder"]: a["analysed"] for a in listed} == {
+        "One": None,
+        "Two": None,
+        "Three": "proposed",
+    }
+    # Taken from what was kept: not analysed again.
+    hooks = sound.sound_hooks(client.app[SOUND_KEY])
+    assert hooks.prepare is not None
+    prepared = hooks.prepare({"id": 0, "params": {"library": 1}}, "One")
+    assert prepared["stored"] is not None
+    started = await client.post("/api/libraries/1/sound", json={})
+    assert (await started.json())["albums"] == 2
+    await idle(client)
+    for folder in ("One", "Two"):
+        found = proposals.find(1, folder)
+        assert found is not None and found["state"] == "edited" and found["chosen"]["sound"]
+
+
+def test_an_analysis_kept_from_before_is_proposed_again_once_its_files_lack_it() -> None:
+    """Analyses proposed before rc.20 and since undone or discarded weren't marked: one
+    whose files have no tempo, key or mood, and that nothing waits to write, is proposed
+    again."""
+    edited = {"state": "edited"}
+    applied = {"state": "applied"}
+    bare = {"bpm": 0, "key": 0, "mood": 0}
+    assert sound.proposed_again("proposed", applied, bare)
+    assert sound.proposed_again("proposed", None, bare)
+    assert not sound.proposed_again("proposed", edited, bare)
+    assert not sound.proposed_again("proposed", applied, {**bare, "key": 2})
+    assert not sound.proposed_again("nothing", applied, bare)
+    assert not sound.proposed_again("waiting", applied, bare)

@@ -6,7 +6,7 @@
      sheet that started it (decision 0081). While selecting, the panel stays in view: under the bars on a computer, above
      Waiting for you on a phone, with a count on each action. -->
 <script>
-  import { ACTIONS, COLOR, icon, couldUse } from '../../lib/actions.js';
+  import { ACTIONS, COLOR, icon, couldUse, unpictured } from '../../lib/actions.js';
   import { runs } from '../../lib/runs.svelte.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
@@ -36,7 +36,8 @@
       const run = runs().find((r) => r.action === id && r.state === 'finding') ?? runs().find((r) => r.action === id) ?? null;
       const waits = new Set(albums.filter((a) => a.state === 'edited').map((a) => a.folder));
       const need = albums.filter((a) => couldUse(a, id, ctx) && !waits.has(a.folder));
-      const k = id === 'artists' ? new Set(need.map((a) => a.artist)).size : need.length;
+      // Artists counted one by one, also those of an album credited to several (rc.20 findings).
+      const k = id === 'artists' ? new Set(need.flatMap((a) => unpictured(a, ctx))).size : need.length;
       const silent = id === 'lyrics' && !ctx.lyricsOn;
       const off = !run && (none || silent || k === 0);
       const says = run

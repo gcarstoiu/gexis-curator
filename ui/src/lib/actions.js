@@ -3,6 +3,7 @@
 // each one's icon and colour, its name, and which albums could use it. One album's actions
 // show what they find and write it at once; several albums' are checked and written in their sheet (0081).
 import { pathFor, TEMPLATE } from './names.js';
+import { creditedNames } from './artists.svelte.js';
 
 /** @type {Record<string, string>} */
 export const PATHS = {
@@ -46,7 +47,8 @@ export function namedFolder(a, template) {
 /**
  * Whether an album could use an action: named differently from the library's pattern (its
  * folder, as the album list knows it), without a cover, with old tags, not analysed, with
- * tracks not looked up for lyrics, its artist without a picture.
+ * tracks not looked up for lyrics, an artist it is credited to without a picture: each of
+ * them, when several (decision 0080), as the credit as a whole is no one artist (rc.20 findings).
  * @param {import('./albums.svelte.js').Album} a @param {string} id
  * @param {{ template?: string | null, lyricsOn: boolean, picture: (name: string) => string }} ctx
  */
@@ -57,6 +59,14 @@ export function couldUse(a, id, ctx) {
   if (id === 'clean') return !!a.old_read && (a.old ?? 0) > 0;
   if (id === 'sound') return a.analysed == null;
   if (id === 'lyrics') return ctx.lyricsOn && (!a.looked || (a.words?.notlooked ?? 0) > 0);
-  if (id === 'artists') return !!a.artist && ctx.picture(a.artist) === 'none';
+  if (id === 'artists') return unpictured(a, ctx).length > 0;
   return false;
+}
+
+/**
+ * The artists an album is credited to who have no picture yet: each, when several (decision 0080).
+ * @param {import('./albums.svelte.js').Album} a @param {{ picture: (name: string) => string }} ctx
+ */
+export function unpictured(a, ctx) {
+  return creditedNames(a).filter((n) => !!n && ctx.picture(n) === 'none');
 }

@@ -75,6 +75,32 @@ REASONS = ("new", "changed", "failed", "skipped", "again")
 # The naming template as the approved design shows it (a library profile, Settings → Profiles).
 TEMPLATE = "%albumartist%/%year% - %album%/%track% %title%"
 IN_PREVIEW = ("sure", "picked", "edited")
+# A proposal still holding what a sound or lyrics run found for its album: waiting to be
+# written, or being written. Once neither, what was found was written, undone or
+# discarded (rc.20 findings).
+WAITS = ("edited", "editing", "applying")
+
+
+def found_again(
+    conn: sqlite3.Connection, library: int, folder: str, chosen: Mapping[str, Any] | None
+) -> None:
+    """What a sound or lyrics run found for an album, its writing undone or its proposal
+    discarded: kept, and proposed again by the next run the user starts, never by itself
+    (rc.20 findings). Any other change written or discarded leaves it as it is."""
+    if (chosen or {}).get("sound"):
+        conn.execute(
+            "UPDATE sound SET state = 'again' WHERE library_id = ? AND folder = ?"
+            " AND state = 'proposed'",
+            (library, folder),
+        )
+    if (chosen or {}).get("lyrics"):
+        conn.execute(
+            "UPDATE lyrics SET state = 'again' WHERE library_id = ? AND folder = ?"
+            " AND state = 'proposed'",
+            (library, folder),
+        )
+
+
 # What the Preview page holds and applies: what Library's actions found (decision 0079).
 PREVIEWED = ("edited",)
 # The states whose release Use writes (decision 0079).

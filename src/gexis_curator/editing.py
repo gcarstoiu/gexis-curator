@@ -46,7 +46,7 @@ from .matching import (
     dates_of,
     path_for,
 )
-from .proposals import IN_PREVIEW, MATCH_KEY, TEMPLATE, MatchService
+from .proposals import IN_PREVIEW, MATCH_KEY, TEMPLATE, WAITS, MatchService, found_again
 from .slots import SlotClient
 from .tags import (
     EDIT_ALBUM,
@@ -864,7 +864,16 @@ async def take_back(request: web.Request) -> web.Response:
             state=found["state"],
         )
     _restore(service, found, None)
+    _discarded(service, found)
     return web.json_response({"proposal": service.proposals.get(found["id"])})
+
+
+def _discarded(service: MatchService, found: dict[str, Any]) -> None:
+    """A sound or lyrics run's finds, discarded with nothing else of it still waiting: to
+    be proposed again by the next run (rc.20 findings)."""
+    now = service.proposals.get(found["id"])
+    if now is None or now["state"] not in WAITS:
+        found_again(service.proposals.conn, found["library"], found["folder"], found["chosen"])
 
 
 async def take_back_many(request: web.Request) -> web.Response:
@@ -883,6 +892,7 @@ async def take_back_many(request: web.Request) -> web.Response:
         found = service.proposals.get(pid)
         if found and found["library"] == library["id"] and found["state"] == "edited":
             _restore(service, found, None)
+            _discarded(service, found)
             done += 1
     return web.json_response({"discarded": done})
 

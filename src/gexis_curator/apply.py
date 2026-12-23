@@ -29,7 +29,9 @@ from .proposals import (
     NOT_A_RELEASE,
     PREVIEWED,
     USABLE,
+    WAITS,
     Proposals,
+    found_again,
     place,
     queue_pick,
     release_id,
@@ -474,9 +476,12 @@ def undo_hooks(service: ApplyService) -> Hooks:
                     back.pop("hand")
             if "files" in detail or detail.get("read") is not None:
                 back["seen"] = service.libraries.signature(library, folder)
-            service.proposals.move(
-                found["id"], folder, back.pop("was", "sure"), back, library=library
-            )
+            was = back.pop("was", "sure")
+            service.proposals.move(found["id"], folder, was, back, library=library)
+            # Sound values or lyrics it wrote are gone, and don't wait to be written again:
+            # offered again by the next run (rc.20 findings).
+            if was not in WAITS:
+                found_again(service.proposals.conn, library, folder, found["chosen"])
         elif cover_only and found and "files" in detail and found["detail"].get("seen"):
             seen = service.libraries.signature(library, folder)
             service.proposals.set_state(
