@@ -80,6 +80,7 @@ from .proposals import (
     MatchService,
     Proposals,
     gather,
+    identify_after,
     match_hooks,
     pick_hooks,
     same_folder,
@@ -266,6 +267,7 @@ def create_app(
         Proposals(conn), libraries, app[JOBS_KEY], app[KEYS_KEY], app[PLUGINS_KEY]
     )
     app[MATCH_KEY].server = app[MIRROR_KEY].params
+    app[SERVICE_KEY].identifies = app[MATCH_KEY].on
     app[MATCH_KEY].proposals.changed = live.store("proposals")
     app[MATCH_KEY].settings = settings
     app[sources.SOURCES_KEY] = settings
@@ -354,6 +356,7 @@ def create_app(
             [
                 same_folder(app[MATCH_KEY]),
                 gather(app[MATCH_KEY]),
+                identify_after(app[MATCH_KEY]),
                 apply_sure(app[APPLY_KEY]),
                 use_picked(app[APPLY_KEY]),
                 edits_written(app[APPLY_KEY]),

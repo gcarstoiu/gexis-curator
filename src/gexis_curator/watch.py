@@ -112,7 +112,7 @@ def queue_match(
     that failed or were skipped wait for the user, rather than being asked again on every
     look. group: the check it follows, which Jobs shows it with (rc.11 findings)."""
     matches = service.matches
-    if not any(p.id == "musicbrainz" and matches.plugins.on(p) for p in matches.plugins.scan()[0]):
+    if not matches.on():
         return None
     if any(
         j["library"] == str(library["id"]) and j["kind"] == "match" for j in service.jobs.runnable()

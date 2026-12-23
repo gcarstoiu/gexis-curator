@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import os
 import re
@@ -54,6 +55,8 @@ from .outside import USER_AGENT
 from .plugins import PluginService
 from .settings import Settings, asked
 from .sources import used
+
+log = logging.getLogger(__name__)
 
 # The distance below which a match is chosen without asking: a setting (decision 0041),
 # 0.04 by default (0007, beets' strong match), at most 0.25, where beets' medium
@@ -516,6 +519,10 @@ class MatchService:
         """Whether a library's sure matches are applied as soon as a match ends."""
         store = self.store(library)
         return store is not None and store.get(SURE_KEY, SURE[0]) == "apply"
+
+    def on(self) -> bool:
+        """Whether anything can be identified: the MusicBrainz plugin is switched on."""
+        return any(p.id == "musicbrainz" and self.plugins.on(p) for p in self.plugins.scan()[0])
 
     def params(self, library: dict[str, Any], folder: str) -> dict[str, Any]:
         """What a match or pick unit needs: the keys travel to the worker only, never to a log."""
@@ -1024,6 +1031,47 @@ def gather(service: MatchService) -> Callable[[Any, dict[str, Any]], None]:
     return finished
 
 
+def identify_after(service: MatchService) -> Callable[[Any, dict[str, Any]], None]:
+    """Told of each finished job: a new library's first check, started with Load and
+    identify (rc.21 findings), is followed by identifying its folders, whether or not a
+    browser is open. Those whose files name a MusicBrainz release already are in Library
+    (decision 0079), and stay there."""
+
+    def finished(scheduler: Any, job: dict[str, Any]) -> None:
+        if job["kind"] != "scan" or not job["params"].get("identify"):
+            return
+        library = service.libraries.get(int(job["params"]["library"]))
+        if library is None:
+            return
+        extra = {"library": library["id"], "job": job["id"]}
+        if not service.on():
+            log.warning(
+                "Library %d wasn't identified: MusicBrainz is off", library["id"], extra=extra
+            )
+            return
+        places = service.places(library["id"])
+        folders = [f for f in service.matchable(library) if places.get(f) == "identify"]
+        if not folders:
+            log.info("Library %d has no folder left to identify", library["id"], extra=extra)
+            return
+        service.jobs.add(
+            str(library["id"]),
+            "match",
+            folders,
+            {
+                "library": library["id"],
+                "root": library["folder"],
+                "threshold": service.threshold(library["id"]),
+                "apply": service.applies(library["id"]),
+                # Shown with the check it follows.
+                "group": job["id"],
+            },
+        )
+        scheduler.poke()
+
+    return finished
+
+
 def pick_hooks(service: MatchService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.get(job["params"]["library"])
@@ -1309,7 +1357,7 @@ async def start_match(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    if not any(p.id == "musicbrainz" and service.plugins.on(p) for p in service.plugins.scan()[0]):
+    if not service.on():
         return refuse(
             "no source",
             "the MusicBrainz plugin is switched off, so nothing can be identified. Switch it on "
