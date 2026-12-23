@@ -585,7 +585,7 @@ async def old_tags(request: web.Request) -> web.Response:
     return web.json_response({"tags": found, "keep": keep})
 
 
-def _embedded(folder: Path) -> tuple[bytes, str] | None:
+def embedded(folder: Path) -> tuple[bytes, str] | None:
     """The front cover embedded in the album's first file that has one."""
     for name in sorted(os.listdir(folder)):
         path = folder / name
@@ -621,10 +621,10 @@ async def album_cover(request: web.Request) -> web.StreamResponse:
     headers = {"Cache-Control": "private, max-age=300"}
     if cover and (path / cover).is_file():
         return web.FileResponse(path / cover, headers=headers)
-    embedded = await asyncio.to_thread(_embedded, path)
-    if embedded is None:
+    found = await asyncio.to_thread(embedded, path)
+    if found is None:
         return refuse("no cover", "this album has no cover yet.", 404)
-    data, kind = embedded
+    data, kind = found
     return web.Response(body=data, content_type=kind, headers=headers)
 
 
