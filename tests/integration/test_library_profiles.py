@@ -249,7 +249,10 @@ async def test_a_library_works_with_its_profile_s_settings(
     await first_library(client, folders["music"])
     made = await (await client.post("/api/profiles", json={"name": "Other", "from": 1})).json()
     other = made["profile"]["id"]
-    await client.post("/api/libraries", json={"folder": str(folders["vinyl"]), "mode": "inplace", "profile": other})
+    await client.post(
+        "/api/libraries",
+        json={"folder": str(folders["vinyl"]), "mode": "inplace", "profile": other},
+    )
     changed = await client.post(
         f"/api/matching?profile={other}", json={"threshold": 0.1, "sure": "apply"}
     )
