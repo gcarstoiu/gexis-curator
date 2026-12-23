@@ -46,7 +46,15 @@ from .matching import (
     dates_of,
     path_for,
 )
-from .proposals import IN_PREVIEW, MATCH_KEY, TEMPLATE, WAITS, MatchService, found_again
+from .proposals import (
+    IN_PREVIEW,
+    MATCH_KEY,
+    TEMPLATE,
+    WAITS,
+    MatchService,
+    as_it_waits,
+    found_again,
+)
 from .slots import SlotClient
 from .tags import (
     EDIT_ALBUM,
@@ -445,6 +453,8 @@ def edit_hooks(service: MatchService) -> Hooks:
             "cover": found_cover or (None if cover else (waiting or {}).get("cover")),
             "cover_path": cover or (waiting or {}).get("cover_path"),
             "by_hand": sorted(set((waiting or {}).get("by_hand") or []) | set(_fields(params))),
+            # What a sound or lyrics run found and that waited is written with it.
+            **{k: True for k in ("sound", "lyrics") if (waiting or {}).get(k)},
         }
         extra = {
             **found["detail"],
@@ -472,6 +482,9 @@ def _restore(service: MatchService, found: dict[str, Any], why: str | None) -> N
         service.proposals.forget(found["id"])
         return
     detail = {k: v for k, v in found["detail"].items() if k != "pre_edit"}
+    if "pre_edit" in before:
+        # What another action found waits again, with what the album was before that.
+        detail["pre_edit"] = before["pre_edit"]
     service.proposals.restore(
         found["id"], before["state"], before.get("chosen"), {**detail, "edit_error": why}
     )
@@ -652,7 +665,7 @@ async def edit_albums(request: web.Request) -> web.Response:
             folder=busy[0],
         )
     for folder, proposal in found.items():
-        before = {"state": proposal["state"], "chosen": proposal["chosen"]} if proposal else None
+        before = as_it_waits(proposal)
         if proposal:
             service.proposals.set_state(
                 proposal["id"], "editing", {**proposal["detail"], "pre_edit": before}
@@ -696,7 +709,7 @@ def _wait(
     """An album waits in the preview with changes made here, not worked out by a worker:
     what it waited with before is kept for Remove."""
     found = service.proposals.find(library["id"], folder)
-    before = {"state": found["state"], "chosen": found["chosen"]} if found else None
+    before = as_it_waits(found)
     detail = {**(found["detail"] if found else {}), "pre_edit": before}
     candidates = found["candidates"] if found else []
     service.proposals.keep(library["id"], folder, "edited", candidates, chosen, detail, None)
@@ -865,7 +878,14 @@ async def take_back(request: web.Request) -> web.Response:
         )
     _restore(service, found, None)
     _discarded(service, found)
+    _look_now(request)
     return web.json_response({"proposal": service.proposals.get(found["id"])})
+
+
+def _look_now(request: web.Request) -> None:
+    """An album free again may have been asked for something meanwhile (asked.py)."""
+    if SCHEDULER_KEY in request.app:
+        request.app[SCHEDULER_KEY].poke()
 
 
 def _discarded(service: MatchService, found: dict[str, Any]) -> None:
@@ -894,6 +914,7 @@ async def take_back_many(request: web.Request) -> web.Response:
             _restore(service, found, None)
             _discarded(service, found)
             done += 1
+    _look_now(request)
     return web.json_response({"discarded": done})
 
 

@@ -440,6 +440,14 @@ def _before_edit(found: Mapping[str, Any]) -> dict[str, Any] | None:
     """An edited album's state before the action found its changes, with the one detail
     the apply replaces that the album needs back (Use's tags only); None if it had none."""
     pre = found["detail"].get("pre_edit")
+    # What another action had found, written with it: the album was as before that one.
+    while pre and pre.get("state") == "edited":
+        if "pre_edit" not in pre:
+            # Kept before rc.22, which said no more: identified if a release was written.
+            chosen = pre.get("chosen") or {}
+            pre = {"state": "applied", "chosen": chosen} if chosen.get("release") else None
+        else:
+            pre = pre["pre_edit"]
     if not pre:
         return None
     return {**pre, "tags_only": bool(found["detail"].get("tags_only"))}

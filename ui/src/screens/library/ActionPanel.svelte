@@ -33,9 +33,10 @@
   const tiles = $derived(
     ACTIONS.map(([id, label]) => {
       // An action that runs, or whose finds wait to be written, opens that run (0081).
-      const { run, need, k, silent, says } = standing(id, albums, ctx, runs());
-      const off = !run && (none || silent || k === 0);
-      return { id, label, says: !run && none ? 'Select albums first' : says, off, k, need, run: run?.key ?? '' };
+      // Albums it leaves out for now are said, with why (rc.21 findings).
+      const { run, takes, k, says, more, on } = standing(id, albums, ctx, runs());
+      const off = !run && (none || !on);
+      return { id, label, says: !run && none ? 'Select albums first' : says, more: none ? '' : more, off, k: k || takes.length, takes, run: run?.key ?? '' };
     }),
   );
 </script>
@@ -52,9 +53,9 @@
   <p class="lp-lead">{lead}</p>
   <div class="lp-tiles">
     {#each tiles as t (t.id)}
-      <button type="button" class="lp-tile {t.run ? 'is-busy' : ''}" disabled={t.off} aria-label="{t.label}: {t.says}" onclick={() => open(t.id, t.need, t.run)}>
+      <button type="button" class="lp-tile {t.run ? 'is-busy' : ''}" disabled={t.off} aria-label="{t.label}: {t.says}{t.more ? `, ${t.more}` : ''}" onclick={() => open(t.id, t.takes, t.run)}>
         <span class="lp-ico" style="background: {COLOR[t.id]}26;">{@html icon(t.id)}</span>
-        <span class="lp-tt"><strong>{t.label}</strong><small>{t.says}</small></span>
+        <span class="lp-tt"><strong>{t.label}</strong><small>{t.says}</small>{#if t.more}<small class="lp-more">{t.more}</small>{/if}</span>
         {#if selecting && !t.off}<b class="lp-n" aria-hidden="true">{t.k}</b>{/if}
       </button>
     {/each}
@@ -79,6 +80,7 @@
   .lp-tt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .lp-tt strong { font-size: 15px; }
   .lp-tt small { font-size: 13px; color: var(--ink-quiet); }
+  .lp-tt small.lp-more { color: var(--accent-warn); }
   .lp-n { display: none; }
   .lp-panel.is-sel .lp-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
   .lp-panel.is-sel .lp-tile { flex-direction: row; align-items: center; gap: 8px; padding: 8px 10px; }

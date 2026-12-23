@@ -211,7 +211,7 @@ def fake_sound(subject: str, params: Mapping[str, Any], slots: SlotClient) -> di
 
     marks = Path(params["root"]).parent / "sound-marks"
     marks.mkdir(exist_ok=True)
-    (marks / f"{subject}.start").write_text(str(time.monotonic()))
+    (marks / f"{subject.replace('/', ' - ')}.start").write_text(str(time.monotonic()))
     time.sleep(0.3)
     names = editing._audio(Path(params["root"]) / subject, params.get("skip", ()))
     track = {
@@ -226,8 +226,25 @@ def fake_sound(subject: str, params: Mapping[str, Any], slots: SlotClient) -> di
         "models": True,
     }
     result = analysis.analyse_album(subject, {**params, "stored": stored}, slots)
-    (marks / f"{subject}.end").write_text(str(time.monotonic()))
+    (marks / f"{subject.replace('/', ' - ')}.end").write_text(str(time.monotonic()))
     return result
+
+
+def gated_sound(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """As fake_sound, but each analysis is noted once and then waits for a file called go,
+    so a test can change its album meanwhile; one proposed from what was kept doesn't."""
+    from gexis_curator import analysis
+
+    if params.get("stored"):
+        return analysis.analyse_album(subject, params, slots)
+    marks = Path(params["root"]).parent / "gate"
+    with (marks / "analysed").open("a", encoding="utf-8") as noted:
+        noted.write(subject + "\n")
+    for _ in range(600):
+        if (marks / "go").exists() or (marks / f"go {subject}").exists():
+            break
+        time.sleep(0.05)
+    return fake_sound(subject, params, slots)
 
 
 def watch_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:

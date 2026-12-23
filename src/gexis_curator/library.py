@@ -681,9 +681,10 @@ class Libraries:
     def _follow(
         self, library: int, gone: str, into: int, folder: str, files: list[dict[str, Any]]
     ) -> None:
-        """What was found for a moved album goes to its new folder, and of the files left
-        as they are, those that went with it: audio files on no track stay put (0072)."""
-        for table in ("sound", "lyrics"):
+        """What was found for a moved album, and what it was asked for, goes to its new
+        folder, and of the files left as they are, those that went with it: audio files on
+        no track stay put (0072)."""
+        for table in ("sound", "lyrics", "asked"):
             self.conn.execute(
                 f"UPDATE OR REPLACE {table} SET library_id = ?, folder = ?"  # noqa: S608
                 " WHERE library_id = ? AND folder = ?",

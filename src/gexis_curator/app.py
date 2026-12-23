@@ -18,6 +18,7 @@ from . import (
     apply,
     art,
     artists,
+    asked,
     catalogue,
     diagnostics,
     events,
@@ -183,6 +184,10 @@ def _queue(
         scheduler = Scheduler(app[JOBS_KEY], kinds, slots, hooks)
         scheduler.finished.extend(finished)
         scheduler.paces.update(paces or {})
+        waits = app[asked.WAITING_KEY]
+        scheduler.looks.append(waits.look)
+        scheduler.left, scheduler.later = waits.of_run, waits.later
+        scheduler.cancelled.append(waits.asked.forget_run)
         scheduler.describe = _describer(app)
         # The log names units by number, and workers send their records to it (0061).
         scheduler.about = diagnostics.about_units(app)
@@ -329,6 +334,14 @@ def create_app(
     hooks["lyrics"] = lyrics.lyrics_hooks(app[lyrics.LYRICS_KEY])
     # A watched folder for each library's new music (decision 0056).
     app[watch.WATCH_KEY] = watch.WatchService(libraries, app[JOBS_KEY], app[MATCH_KEY], undo)
+    # Albums asked for lyrics or a sound analysis that wait for what another action found
+    # to be written, taken up once it is (rc.21 findings).
+    waits = app[asked.WAITING_KEY] = asked.Waiting(
+        asked.Asked(conn), app[JOBS_KEY], app[MATCH_KEY].proposals, libraries
+    )
+    waits.asked.changed = live.store("jobs")
+    waits.finders.update(sound=app[sound.SOUND_KEY], lyrics=app[lyrics.LYRICS_KEY])
+    app[sound.SOUND_KEY].waits = app[lyrics.LYRICS_KEY].waits = waits
     calls = {"undo.keep": undo.keep, "undo.written": undo.written}
 
     # The log (decision 0061): first to start and last to stop, so it hears everything.
@@ -397,6 +410,7 @@ def create_app(
     library_profiles.add_routes(app)
     sound.add_routes(app)
     lyrics.add_routes(app)
+    asked.add_routes(app)
     watch.add_routes(app)
     filters.add_routes(app)
     proposals.add_routes(app)

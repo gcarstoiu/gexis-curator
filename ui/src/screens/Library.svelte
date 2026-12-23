@@ -115,7 +115,7 @@
     untrack(() => {
       albums.act = null;
       const s = standing(id, identified, needCtx, runs());
-      acting = { id, albums: s.need, run: s.run?.key ?? '' };
+      acting = { id, albums: s.takes, run: s.run?.key ?? '' };
     });
   });
   // Track titles and file names are searched by the service, a moment after typing stops.

@@ -84,6 +84,18 @@ IN_PREVIEW = ("sure", "picked", "edited")
 WAITS = ("edited", "editing", "applying")
 
 
+def as_it_waits(found: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """An album as it is before an action's finds are put on it: what Discard goes back to.
+    Where another action's finds wait already, what it was before those is kept too: Undo,
+    once both are written, goes back to that (decision 0082)."""
+    if found is None:
+        return None
+    before = {"state": found["state"], "chosen": found["chosen"]}
+    if found["state"] == "edited":
+        before["pre_edit"] = (found.get("detail") or {}).get("pre_edit")
+    return before
+
+
 def found_again(
     conn: sqlite3.Connection, library: int, folder: str, chosen: Mapping[str, Any] | None
 ) -> None:
@@ -297,6 +309,19 @@ class Proposals:
             (proposal,),
         ).fetchone()
         return self._shown(row) if row else None
+
+    def states(self, library: int) -> dict[str, str]:
+        """Each proposal's state, by its album's folder."""
+        return dict(
+            self.conn.execute(
+                "SELECT folder, state FROM proposals WHERE library_id = ?", (library,)
+            ).fetchall()
+        )
+
+    def job_of(self, proposal: int) -> int | None:
+        """The job that found an album's proposal, if one did."""
+        row = self.conn.execute("SELECT job_id FROM proposals WHERE id = ?", (proposal,)).fetchone()
+        return int(row[0]) if row and row[0] is not None else None
 
     def find(self, library: int, folder: str) -> dict[str, Any] | None:
         row = self.conn.execute(
@@ -1306,7 +1331,9 @@ def run_action(job: Mapping[str, Any] | None, brief: Mapping[str, Any]) -> tuple
     kind = (job or {}).get("kind")
     alone = bool(params.get("now"))
     if kind in ("sound", "lyrics"):
-        return str(kind), alone
+        # What it found was discarded, and what the other had found on it still waits.
+        other = "lyrics" if kind == "sound" else "sound"
+        return other if brief.get(other) and brief.get(kind) is False else str(kind), alone
     if kind == "edit":
         if params.get("rename"):
             return "rename", alone

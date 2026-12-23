@@ -332,6 +332,19 @@ SCHEMA: list[list[str]] = [
             PRIMARY KEY (library_id, release)
         )""",
     ],
+    # 26: albums asked for lyrics or a sound analysis while what another action found for them
+    # waits to be written (asked.py): taken up once it is written or discarded.
+    [
+        """CREATE TABLE asked (
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            folder TEXT NOT NULL,
+            action TEXT NOT NULL,
+            waits TEXT NOT NULL,
+            job_id INTEGER,
+            created TEXT NOT NULL,
+            PRIMARY KEY (library_id, folder, action)
+        )""",
+    ],
 ]
 
 
