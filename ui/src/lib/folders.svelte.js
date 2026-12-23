@@ -28,6 +28,52 @@ export const folders = $state({
   library: null,
 });
 
+/** Which of Identify's chips a row counts under, by what it shows. @type {Record<string, string>} */
+export const CHIP_OF = {
+  new: 'new', looking: 'new', waiting: 'new',
+  sure: 'sure', picked: 'sure',
+  pick: 'pick', clash: 'pick', left: 'pick',
+  none: 'none', failed: 'none',
+  working: 'busy', writing: 'busy', editing: 'busy',
+  edited: 'edited',
+  done: 'done',
+};
+
+/** What a row of Identify shows, from its proposal's state. @param {FolderRow} r */
+export function stateOf(r) {
+  if (r.place === 'library') return 'done';
+  if (r.state === 'new') return 'new';
+  if (r.hand) return 'edited';
+  if (r.state === 'sure' || r.state === 'picked') return r.pair && r.pair.how === 'wait' ? 'clash' : r.state;
+  if (r.state === 'review') return r.release ? 'pick' : 'none';
+  if (r.state === 'empty' || r.state === 'skipped') return 'none';
+  if (r.state === 'failed') return 'failed';
+  if (r.state === 'left') return 'left';
+  if (r.state === 'working') return 'working';
+  if (r.state === 'applying') return 'writing';
+  if (r.state === 'editing') return 'editing';
+  // Changes made to it before it was identified, waiting to be written (from before 0079).
+  if (r.state === 'edited') return 'waiting';
+  return 'none';
+}
+
+/**
+ * How many folders each of Identify's chips counts, and To do: every one not in Library
+ * (decision 0079). Identifying while a match runs counts with those not identified yet.
+ * Home's To do says the same (decision 0083). @param {FolderRow[]} rows
+ */
+export function identifyCounts(rows) {
+  /** @type {Record<string, number>} */
+  const out = { todo: 0, done: 0 };
+  for (const r of rows) {
+    const chip = CHIP_OF[stateOf(r)];
+    out[chip] = (out[chip] ?? 0) + 1;
+    if (chip !== 'done') out.todo += 1;
+  }
+  out.new = (out.new ?? 0) + (out.busy ?? 0);
+  return out;
+}
+
 export async function loadFolders() {
   const library = current();
   if (!library) return;

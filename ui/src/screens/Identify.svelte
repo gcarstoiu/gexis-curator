@@ -15,7 +15,7 @@
   import { go } from '../lib/router.svelte.js';
   import { lib, current, latestCheck, when, settingsView } from '../lib/library.svelte.js';
   import { albums } from '../lib/albums.svelte.js';
-  import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair } from '../lib/folders.svelte.js';
+  import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts } from '../lib/folders.svelte.js';
   import { match, loadDetail, loadProposals, region, differs, score, needed } from '../lib/matching.svelte.js';
   import CheckSheet from './shared/CheckSheet.svelte';
   import MatchSheet from './shared/MatchSheet.svelte';
@@ -42,23 +42,23 @@
 
   const MB = 'MusicBrainz';
   const TIE = 0.002;
-  // Each state: its colour, its words, the icon of its row, and the chip it counts under.
-  const ST = /** @type {Record<string, { color: string, says: string, icon: string, cat: string }>} */ ({
-    new: { color: '#8fc4d8', says: 'Not identified yet', icon: 'new', cat: 'new' },
-    looking: { color: '#9fb4e8', says: 'Identifying…', icon: 'busy', cat: 'new' },
-    sure: { color: '#7ed6bc', says: 'Sure', icon: 'sure', cat: 'sure' },
-    picked: { color: '#7ed6bc', says: 'Picked by you', icon: 'sure', cat: 'sure' },
-    pick: { color: '#e0a758', says: 'Pick a release', icon: 'pick', cat: 'pick' },
-    clash: { color: '#f2a48f', says: 'Same release twice', icon: 'pick', cat: 'pick' },
-    left: { color: '#93a3ad', says: 'A copy, left as it is', icon: 'pick', cat: 'pick' },
-    none: { color: '#b0bcc4', says: 'No match', icon: 'none', cat: 'none' },
-    failed: { color: '#f2a48f', says: 'Look-up failed', icon: 'none', cat: 'none' },
-    working: { color: '#9fb4e8', says: 'Looking up the release…', icon: 'busy', cat: 'busy' },
-    writing: { color: '#9fb4e8', says: 'Writing tags…', icon: 'busy', cat: 'busy' },
-    editing: { color: '#9fb4e8', says: 'Working out the edit…', icon: 'busy', cat: 'busy' },
-    waiting: { color: '#9fb4e8', says: 'Found, not written yet', icon: 'busy', cat: 'new' },
-    edited: { color: '#c8a2d8', says: 'Edited · not on MusicBrainz', icon: 'edited', cat: 'edited' },
-    done: { color: '#93a3ad', says: 'In Library', icon: 'done', cat: 'done' },
+  // Each state: its colour, its words and the icon of its row; its chip is CHIP_OF's.
+  const ST = /** @type {Record<string, { color: string, says: string, icon: string }>} */ ({
+    new: { color: '#8fc4d8', says: 'Not identified yet', icon: 'new' },
+    looking: { color: '#9fb4e8', says: 'Identifying…', icon: 'busy' },
+    sure: { color: '#7ed6bc', says: 'Sure', icon: 'sure' },
+    picked: { color: '#7ed6bc', says: 'Picked by you', icon: 'sure' },
+    pick: { color: '#e0a758', says: 'Pick a release', icon: 'pick' },
+    clash: { color: '#f2a48f', says: 'Same release twice', icon: 'pick' },
+    left: { color: '#93a3ad', says: 'A copy, left as it is', icon: 'pick' },
+    none: { color: '#b0bcc4', says: 'No match', icon: 'none' },
+    failed: { color: '#f2a48f', says: 'Look-up failed', icon: 'none' },
+    working: { color: '#9fb4e8', says: 'Looking up the release…', icon: 'busy' },
+    writing: { color: '#9fb4e8', says: 'Writing tags…', icon: 'busy' },
+    editing: { color: '#9fb4e8', says: 'Working out the edit…', icon: 'busy' },
+    waiting: { color: '#9fb4e8', says: 'Found, not written yet', icon: 'busy' },
+    edited: { color: '#c8a2d8', says: 'Edited · not on MusicBrainz', icon: 'edited' },
+    done: { color: '#93a3ad', says: 'In Library', icon: 'done' },
   });
   const ICONS = /** @type {Record<string, string>} */ ({
     sure: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
@@ -89,24 +89,6 @@
   const leaf = (path) => path.split('/').pop() || library?.name || '';
   /** @param {string} path */
   const parent = (path) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
-
-  /** What a row shows, from its proposal's state. @param {FolderRow} r */
-  function stateOf(r) {
-    if (r.place === 'library') return 'done';
-    if (r.state === 'new') return 'new';
-    if (r.hand) return 'edited';
-    if (r.state === 'sure' || r.state === 'picked') return r.pair && r.pair.how === 'wait' ? 'clash' : r.state;
-    if (r.state === 'review') return r.release ? 'pick' : 'none';
-    if (r.state === 'empty' || r.state === 'skipped') return 'none';
-    if (r.state === 'failed') return 'failed';
-    if (r.state === 'left') return 'left';
-    if (r.state === 'working') return 'working';
-    if (r.state === 'applying') return 'writing';
-    if (r.state === 'editing') return 'editing';
-    // Changes made to it before it was identified, waiting to be written (from before 0079).
-    if (r.state === 'edited') return 'waiting';
-    return 'none';
-  }
 
   /** Why an album needs a release picked, from what its best fit says. @param {FolderRow} r */
   function why(r) {
@@ -162,22 +144,12 @@
         count(r.files, 'file'),
         joined ? 'disc folders of one release' : away.length ? `its tracks are in ${count(away.length + 1, 'folder')}` : '',
       ].filter(Boolean).join(' · ');
-      return { r, st, cat: ST[st].cat, color: ST[st].color, icon: ST[st].icon, stSays, relSays, notes, pathSays, name: joined ? leaf(r.folder) : leaf(r.folder) || library?.name || '' };
+      return { r, st, cat: CHIP_OF[st], color: ST[st].color, icon: ST[st].icon, stSays, relSays, notes, pathSays, name: joined ? leaf(r.folder) : leaf(r.folder) || library?.name || '' };
     }),
   );
 
   let filter = $state('todo');
-  const counts = $derived.by(() => {
-    /** @type {Record<string, number>} */
-    const out = { todo: 0, done: 0 };
-    for (const x of rows) {
-      out[x.cat] = (out[x.cat] ?? 0) + 1;
-      if (x.cat !== 'done') out.todo += 1;
-    }
-    // Identifying while a match runs counts with the folders not identified yet.
-    out.new = (out.new ?? 0) + (out.busy ?? 0);
-    return out;
-  });
+  const counts = $derived(identifyCounts(folders.rows));
   const shown = $derived(rows.filter((x) => (filter === 'todo' ? x.cat !== 'done' : filter === 'new' ? x.cat === 'new' || x.cat === 'busy' : x.cat === filter)));
   const unchecked = $derived(!check && folders.loaded && folders.rows.length === 0);
 

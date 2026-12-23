@@ -32,6 +32,9 @@ export const albums = $state({
   details: {},
   /** An album another screen asked the Library to open, such as the log's Open the album. @type {string | null} */
   open: null,
+  /** One of Library's actions whose sheet another screen asked it to open, for every album
+   *  that needs it: Home's To do (decision 0083). @type {string | null} */
+  act: null,
 });
 
 export async function loadAlbums() {
