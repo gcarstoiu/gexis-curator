@@ -6,7 +6,7 @@
 import { profiles, loadProfiles } from './profiles.svelte.js';
 import { live } from './live.svelte.js';
 import { current, shownLibrary, sourcesOf, pokeJobs, loadLibraries, reportChanged } from './library.svelte.js';
-import { loadMoving } from './moving.svelte.js';
+import { refreshMoving } from './moving.svelte.js';
 import { refresh } from './matching.svelte.js';
 import { loadArtists } from './artists.svelte.js';
 
@@ -74,7 +74,7 @@ function open() {
     if (ours(event)) shortly('proposals', refresh);
     // Albums in the folder the library's music comes from (decision 0092), and in the library.
     const from = sourcesOf(shownLibrary());
-    if (from.length && [shownLibrary(), ...from].some((l) => l?.id === libraryOf(event))) eachSecond('moving', loadMoving);
+    if (from.length && [shownLibrary(), ...from].some((l) => l?.id === libraryOf(event))) eachSecond('moving', refreshMoving);
   });
   source.addEventListener('artists', (event) => {
     if (ours(event)) shortly('artists', loadArtists);

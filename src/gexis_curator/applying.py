@@ -247,8 +247,11 @@ def _plan(
     renamed = any(change["path"] for change in changes)
     if not copy and not several and renamed and len({d.parent for d in dests}) > 1:
         raise Refused("The naming template puts the album’s files in several folders.")
-    if apart and dests and os.path.lexists(dests[0].parent):
-        where = dests[0].parent.relative_to(target).as_posix()
+    for parent in dict.fromkeys(d.parent for d in dests) if apart else ():
+        # Names without a folder put the files in the library's own, which is there.
+        if parent == target or not os.path.lexists(parent):
+            continue
+        where = parent.relative_to(target).as_posix()
         raise Refused(
             f"{where} is already in the library, so the album stays where it is. "
             "Nothing was written."

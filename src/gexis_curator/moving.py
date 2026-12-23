@@ -18,12 +18,13 @@ from typing import Any
 
 from aiohttp import web
 
+from .apply import written_all
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse, worked_out
 from .editing import taken_up
 from .jobs import SCHEDULER_KEY, Jobs
 from .library import SERVICE_KEY, Libraries, LibraryService, chosen_destination, queue_check
 from .players import BUSY, PLAYERS_KEY
-from .proposals import MatchService
+from .proposals import MatchService, place
 
 log = logging.getLogger(__name__)
 
@@ -36,11 +37,13 @@ _READS = ("scan", "report")
 @dataclass(frozen=True)
 class Held:
     """What is still in the folder a library's music comes from: identified and ready to go,
-    asked for before and why it stayed, being worked on; and how many went as copies."""
+    asked for before and why it stayed, being worked on, still to identify; and how many went
+    as copies."""
 
     ready: list[str]
     stayed: dict[str, str]
     working: int
+    identify: int
     copied: int
 
 
@@ -70,22 +73,23 @@ class MovingService:
     def _counted(self, source: int) -> Held:
         briefs = {b["folder"]: b for b in self.matches.proposals.briefs(source)}
         reasons = self._reasons(source)
+        beside = self.matches.keeps(source)
         ready: list[str] = []
         stayed: dict[str, str] = {}
-        working = copied = 0
-        for folder, place in self.matches.places(source).items():
+        working = identify = copied = 0
+        for folder, named in self.matches.named_releases(source).items():
             found = briefs.get(folder)
             if found is not None and found["detail"].get("copied"):
                 copied += 1
-            elif place != "library":
-                continue
+            elif place(found, named) != "library":
+                identify += folder not in beside
             elif found is not None and found["state"] in _BUSY:
                 working += 1
             elif folder in reasons:
                 stayed[folder] = reasons[folder]
             else:
                 ready.append(folder)
-        return Held(ready, stayed, working, copied)
+        return Held(ready, stayed, working, identify, copied)
 
     def _reasons(self, source: int) -> dict[str, str]:
         """Why each album asked to go stayed, by what its last move came to."""
@@ -211,7 +215,6 @@ async def show_sources(request: web.Request) -> web.Response:
         out = []
         for source in service.libraries.sources(library["id"]):
             held = service.held(source)
-            _counts, changed = service.matches.proposals.counts(source["id"])
             out.append(
                 {
                     "library": source["id"],
@@ -223,7 +226,7 @@ async def show_sources(request: web.Request) -> web.Response:
                     "stayed": len(held.stayed),
                     "working": held.working,
                     "copied": held.copied,
-                    "identify": service.matches.to_identify(source["id"], changed),
+                    "identify": held.identify,
                     "back": service.can_go_back(library, source),
                 }
             )
@@ -253,10 +256,15 @@ async def show_move(request: web.Request) -> web.Response:
             "SELECT folder, SUM(size) FROM files WHERE library_id = ? GROUP BY folder",
             (source["id"],),
         )
+        # What waits to be written for them, other than new names, which they get anyway.
+        proposals = service.matches.proposals
         waiting = sum(
             1
-            for b in service.matches.proposals.briefs(source["id"])
-            if b["state"] == "edited" and b["folder"] in going
+            for b in proposals.briefs(source["id"])
+            if b["state"] == "edited"
+            and b["folder"] in going
+            and set(written_all((proposals.get(b["id"]) or {}).get("chosen") or {}, False))
+            - {"rename"}
         )
         to = Path(source["copy_to"])
         free = None

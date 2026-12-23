@@ -2,7 +2,7 @@
 // Matching's proposals, for Identify and Library's check and write (Phase 5; decisions 0079, 0081).
 import { api, isOk } from './api.js';
 import { lib, current, loading, sourcesOf, shownLibrary, working, whenJobsEnd } from './library.svelte.js';
-import { loadMoving } from './moving.svelte.js';
+import { refreshMoving } from './moving.svelte.js';
 import { idleWait } from './live.svelte.js';
 import { profileQuery } from './profiles.svelte.js';
 import { route } from './router.svelte.js';
@@ -130,7 +130,7 @@ export function follow() {
     !!match.counts.applying;
   const step = async () => {
     if (!library) return;
-    if (sourcesOf(shownLibrary()).length) void loadMoving();
+    if (sourcesOf(shownLibrary()).length) refreshMoving();
     if ((!busy && !loading()) || !match.loaded) return loadProposals();
     const { status, data } = await api(`/api/libraries/${library.id}/proposals?counts=1`);
     if (!isOk(status) || current()?.id !== library.id) return;

@@ -22,7 +22,17 @@ export const moving = $state({
   own: { albums: 0, identify: 0, edited: 0 },
 });
 
+// A source of thousands of albums takes the service a while to count: while albums go one
+// after another it is asked again only this often.
+const LONG = 500;
+const EVERY = 5000;
+let readAt = 0;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let later;
+
 export const loadMoving = single(async () => {
+  clearTimeout(later);
+  later = undefined;
   const library = shownLibrary();
   if (!library || !sourcesOf(library).length) {
     moving.library = null;
@@ -30,12 +40,21 @@ export const loadMoving = single(async () => {
     return;
   }
   const { status, data } = await api(`/api/libraries/${library.id}/sources`);
+  readAt = Date.now();
   if (!isOk(status) || shownLibrary()?.id !== library.id) return;
   moving.sources = data.sources;
   moving.own = data.own;
   moving.library = library.id;
 });
 whenJobsEnd(loadMoving);
+
+/** Something of the library, or of where its music comes from, changed: read again, in a while where they are many. */
+export function refreshMoving() {
+  const many = moving.sources.reduce((n, s) => n + s.ready + s.working + s.copied + s.identify, 0) > LONG;
+  const wait = many ? readAt + EVERY - Date.now() : 0;
+  if (wait <= 0) void loadMoving();
+  else later ??= setTimeout(loadMoving, wait);
+}
 
 /** The shown library's sources, once read. @returns {Source[]} */
 export const sources = () => (moving.library !== null && moving.library === shownLibrary()?.id ? moving.sources : []);

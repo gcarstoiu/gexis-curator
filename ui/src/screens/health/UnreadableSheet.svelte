@@ -18,17 +18,14 @@
   onMount(() => dialog?.focus());
 
   const library = $derived(current());
-  // A clean copy never moves its originals (0004): the file can only be left as it is.
-  const copy = $derived(library?.mode === 'copy');
   let choice = $state(/** @type {'aside' | 'leave' | null} */ (null));
-  const picked = $derived(choice ?? (copy ? 'leave' : 'aside'));
+  const picked = $derived(choice ?? 'aside');
   let busy = $state(false);
   let fault = $state('');
   const FAULTS = /** @type {Record<string, string>} */ ({
     busy: 'The album is being looked up or written now. Try again once that has finished.',
     preview: 'What an action found for the album waits to be written, on Library. Write or discard it first.',
     file: 'The file has changed since the last check. Check the library again.',
-    copy: 'A clean copy never moves its originals; the file can only be left as it is.',
   });
 
   async function add() {
@@ -62,12 +59,10 @@
     <h2 id="ur-title" class="cq-h2" style="overflow-wrap: anywhere;">{name} can’t be read</h2>
     <p class="cq-sub" style="margin: 0;">{why} Players may skip it or stop. The curator can’t repair it; a copy from the original source can.</p>
     <div class="cq-stack" role="radiogroup" aria-label="What to do with it" style="gap: 10px;">
-      <button type="button" role="radio" aria-checked={picked === 'aside' ? 'true' : 'false'} class="cq-choice {picked === 'aside' ? 'is-on' : ''}" disabled={copy} onclick={() => (choice = 'aside')}
+      <button type="button" role="radio" aria-checked={picked === 'aside' ? 'true' : 'false'} class="cq-choice {picked === 'aside' ? 'is-on' : ''}" onclick={() => (choice = 'aside')}
         ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"
           ><strong>Move it aside</strong><span class="cq-hint"
-            >{copy
-              ? 'Not in a library that builds a clean copy: its originals are never moved.'
-              : `Into .set-aside, a hidden folder in ${library?.folder ?? 'the library'}, now. The curator no longer sees it, and the album’s Changes can undo it.`}</span
+            >Into .set-aside, a hidden folder in {library?.folder ?? 'the library'}, now. The curator no longer sees it, and the album’s Changes can undo it.</span
           ></span
         ></button
       >

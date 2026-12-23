@@ -103,7 +103,8 @@ def _cover_only(service: ApplyService, job: dict[str, Any], folder: str) -> dict
     the album's files and saved as its cover file, whatever else waits in the preview."""
     library = service.libraries.get(job["params"]["library"])
     album = service.libraries.album(job["params"]["library"], folder)
-    if library is None or album is None:
+    if library is None or album is None or library["mode"] == "copy":
+        # Never into the originals of a clean copy (0004).
         return {"gone": True}
     landing = service.libraries.landing(library)
     return {
@@ -327,12 +328,16 @@ def apply_hooks(service: ApplyService) -> Hooks:
         landing = service.libraries.landing(library)
         copy = library["mode"] == "copy" and bool(library["copy_to"])
         # A watched folder's album moves into its library; a file set aside or folders put
-        # together stay in the watched folder.
+        # together stay in the watched folder. From a folder the library's music comes from
+        # (decision 0092), an album goes as its release is used, or when it is asked to: one
+        # edited there by hand isn't identified by that, and stays.
+        going = bool(job["params"].get("tags_only") or found["chosen"].get("place"))
         move = (
             library["mode"] == "move"
             and bool(library["copy_to"])
             and not found["chosen"].get("aside")
             and found["chosen"].get("together") is None
+            and (going or not library["source_for"])
         )
         album = service.libraries.album(library["id"], folder) or {}
         # A cover chosen by hand and written stays: no other is fetched over it (0064).
@@ -431,6 +436,9 @@ def apply_hooks(service: ApplyService) -> Hooks:
                 into, detail["to"], detail["to"], copied["files"], cover_file(copied["names"])
             )
         elif into is not None and into != library:
+            # Other albums' folders its tracks came from (0078), read again.
+            for read in detail.get("read") or []:
+                service.libraries.keep(library, read["folder"], read["files"])
             service.libraries.carry(
                 library,
                 folder,

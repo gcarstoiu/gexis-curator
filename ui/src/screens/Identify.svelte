@@ -321,20 +321,22 @@
     ticked = [];
     await Promise.all([loadFolders(), loadProposals()]);
   }
-  /** @param {FolderRow} r */
-  async function addToLibrary(r) {
+  /** @param {FolderRow} r @param {boolean} [many] */
+  async function addToLibrary(r, many = false) {
     if (r.proposal == null) return;
     const result = await api(`/api/proposals/${r.proposal}/add`, {});
     if (!isOk(result.status)) {
       failed(result, 'It wasn’t added to Library');
       return;
     }
-    say(`${r.title || leaf(r.folder)} is in Library now`);
     ticked = ticked.filter((f) => f !== r.folder);
+    // From another folder it is Library's once it goes there: that is asked first (0092).
+    if (source && !many) toMove = r.folder;
+    else say(source ? `${r.title || leaf(r.folder)} is ready to ${source.mode} into the library` : `${r.title || leaf(r.folder)} is in Library now`);
     await loadFolders();
   }
   async function addMany() {
-    for (const x of bulk.edited) await addToLibrary(x.r);
+    for (const x of bulk.edited) await addToLibrary(x.r, true);
   }
   async function lookUp() {
     if (!linking || linking.proposal == null) return;

@@ -225,22 +225,80 @@ async def test_every_identified_album_goes_whatever_it_is_named(
     assert albums_in(new) == NAMED
 
 
-async def test_an_album_goes_as_its_release_is_used(
-    aiohttp_client: ClientMaker, tmp_path: Path
+@pytest.mark.parametrize("mode", ["move", "copy"])
+async def test_a_release_used_takes_its_album_into_the_library(
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str
 ) -> None:
-    new = share(tmp_path) / "new"
+    """A folder holding two albums (decision 0077) too: each goes into its own folder."""
+    old, new = share(tmp_path) / "old", tmp_path / "share" / "new"
+    (old / "Mixed").mkdir()
+    for name in ("01.mp3", "02.mp3"):
+        shutil.copyfile(SILENCE, old / "Mixed" / name)
+    before = snapshot(old)
     client = await service(aiohttp_client, tmp_path)
-    await add(client, tmp_path, "move")
+    await add(client, tmp_path, mode, load="identify")
+    assert (await source(client))["identify"] == 2
+    found = client.app[MATCH_KEY].proposals.find(1, "Mixed")
+    assert found is not None and found["state"] == "sure"
+    use = {"proposals": [found["id"]]}
+    assert (await posted(client, "/api/libraries/1/use", use))[0] == 202
+    job = next(j for j in client.app[JOBS_KEY].all() if j["kind"] == "apply")
+    act = "Tag and move" if mode == "move" else "Tag and copy"
+    assert job["name"] == {"act": act, "what": "1 album into the library"}
+    assert albums_in(new) == ["A", "B"] and sorted(await shown(client)) == ["A", "B"]
+    held = await source(client)
+    assert (held["ready"], held["identify"], held["copied"]) == (3, 1, int(mode == "copy"))
+    assert (old / "Mixed").exists() == (mode == "copy")
+    # Gone from Identify there; in the library, as the release it is.
+    rows = (await said(client, "/api/libraries/1/matches"))["rows"]
+    row = {r["folder"]: (r["place"], r["goes"], r["copied"]) for r in rows}
+    assert row.get("Mixed") == (("library", None, "A") if mode == "copy" else None)
+    assert row[RIGHT] == ("library", mode, None)
+    status, _ = await posted(client, f"/api/jobs/{job['id']}/undo", {})
+    assert status == 202 and albums_in(new) == [] and await shown(client) == {}
+    assert snapshot(old) == before
+    assert (await source(client))["identify"] == 2
+
+
+@pytest.mark.parametrize("mode", ["move", "copy"])
+async def test_an_album_edited_by_hand_goes_once_it_is_added(
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str
+) -> None:
+    """Edited, it isn't identified: it stays where it is, with its tags, until the user adds
+    it. An original is never written to, so there the copy waits instead."""
+    old, new = share(tmp_path) / "old", tmp_path / "share" / "new"
+    before = snapshot(old)
+    client = await service(aiohttp_client, tmp_path)
+    await add(client, tmp_path, mode)
     edit = {"folders": [OTHER], "album": {"album": "Tape", "albumartist": "Us"}, "write": True}
     assert (await posted(client, "/api/libraries/1/edit", edit))[0] == 202
-    # Edited by hand and with no release, it waits in Identify, in the library's folder now.
-    assert albums_in(new) == ["Unknown/Mixtape"] or albums_in(new) == ["Us/2001 - Tape"]
-    assert list((await shown(client)).values()) == ["identify"]
-    assert (await source(client))["identify"] == 0
+    library, home = (1, old) if mode == "move" else (2, new)
+    assert MediaFile(str(home / OTHER / "01 Song 1.mp3")).album == "Tape"
+    if mode == "copy":
+        assert snapshot(old) == before and await shown(client) == {OTHER: "identify"}
+    else:
+        assert albums_in(new) == [] and (await source(client))["identify"] == 1
+    found = client.app[MATCH_KEY].proposals.find(library, OTHER)
+    assert found is not None
+    assert (await posted(client, f"/api/proposals/{found['id']}/add", {}))[0] == 200
+    if mode == "copy":
+        assert await shown(client) == {OTHER: "library"}
+        return
+    assert (await source(client))["ready"] == 4
+    assert (await posted(client, "/api/libraries/1/move", {"folders": [OTHER]}))[0] == 202
+    assert await shown(client) == {"Us/2001 - Tape": "library"}
+    path = "/api/libraries/2/album/changes?folder=Us/2001 - Tape"
+    changes = (await said(client, path))["changes"]
+    assert [c["what"] for c in changes] == ["move", "edit"]
+    for change in changes:
+        body = {"folder": change["folder"]}
+        assert (await posted(client, f"/api/jobs/{change['job']}/undo", body))[0] == 202
+    assert snapshot(old) == before and await shown(client) == {}
 
 
+@pytest.mark.parametrize("mode", ["move", "copy"])
 async def test_one_that_can_t_go_stays_and_says_why(
-    aiohttp_client: ClientMaker, tmp_path: Path
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str
 ) -> None:
     old, new = share(tmp_path) / "old", tmp_path / "share" / "new"
     before = snapshot(old / WRONG)
@@ -253,7 +311,7 @@ async def test_one_that_can_t_go_stays_and_says_why(
         media.track = None
         media.save()
     client = await service(aiohttp_client, tmp_path)
-    await add(client, tmp_path, "move")
+    await add(client, tmp_path, mode)
     await moved(client)
     assert albums_in(new) == ["Band/2001 - Discs"]
     assert snapshot(old / WRONG) == before and list(taken.iterdir()) == [taken / "mine.txt"]
@@ -305,6 +363,18 @@ async def test_into_a_folder_of_a_library_there_already(
     status, _ = await posted(client, f"/api/jobs/{change['job']}/undo", {"folder": WRONG})
     assert status == 202 and not (home / "in/Wrong").exists()
     assert await shown(client, 1) == {"Band/2001 - Mine": "library"}
+
+
+async def test_names_without_a_folder_go_beside_each_other(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    new = share(tmp_path) / "new"
+    client = await service(aiohttp_client, tmp_path)
+    await add(client, tmp_path, "move")
+    template = {"template": "%album% - %disc%-%track% %title%"}
+    assert (await posted(client, "/api/profiles/1/template", template))[0] == 200
+    await moved(client)
+    assert len(list(new.glob("*.mp3"))) == 8 and (await source(client))["stayed"] == 0
 
 
 async def test_the_new_folder_may_hold_the_old_one(
