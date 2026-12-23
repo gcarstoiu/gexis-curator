@@ -31,5 +31,6 @@ def test_agpl_only_for_the_package_named() -> None:
 def test_compatible_licences_still_pass() -> None:
     assert licences.compatible("MIT", "anything")
     assert licences.compatible("MIT AND (Apache-2.0 OR BSD-3-Clause)")
+    assert licences.compatible("MIT-CMU", "pillow")
     assert not licences.compatible("")
     assert not licences.compatible("CC-BY-NC-4.0", "essentia-tensorflow")
