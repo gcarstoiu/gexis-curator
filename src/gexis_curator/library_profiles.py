@@ -215,21 +215,39 @@ async def rename_profile(request: web.Request) -> web.Response:
 
 
 async def remove_profile(request: web.Request) -> web.Response:
-    """A profile no library uses (0070)."""
+    """A profile (0070); the libraries that use it get another one with it (instead,
+    decision 0091), as when one is chosen for them. The last stays: every library needs one."""
     profiles = request.app[PROFILES_KEY]
+    body = await read_json(request, {"instead": int}, optional=("instead",))
     profile = profiles.get(int(request.match_info["id"]))
     if profile is None:
         return refuse("not found", NO_PROFILE, 404)
-    used = request.app[SERVICE_KEY].libraries.users(profile["id"])
-    if used:
+    if len(profiles.all()) < 2:
         return refuse(
-            "used",
-            "a library uses this profile. Give it another first, in Settings → Libraries.",
+            "last",
+            "it is the only profile, and every library needs one. Make another first, or "
+            "change this one.",
             409,
         )
+    libraries = request.app[SERVICE_KEY].libraries
+    users = [lib for i in libraries.users(profile["id"]) if (lib := libraries.get(i)) is not None]
+    reshaped = 0
+    if users:
+        instead = profiles.get(body["instead"]) if "instead" in body else None
+        if instead is None or instead["id"] == profile["id"]:
+            return refuse(
+                "used", "a library uses this profile. Choose the one it uses instead.", 409
+            )
+        if any(busy(request, lib) for lib in users):
+            return refuse("busy", BUSY, 409)
+        for lib in users:
+            libraries.set_profile(lib["id"], instead["id"])
+        again = libraries.get(users[0]["id"])
+        assert again is not None
+        reshaped = request.app[PLAYERS_KEY].rework(again)
     profiles.remove(profile["id"])
-    request.app[SERVICE_KEY].libraries.changed(None)
-    return web.json_response({"removed": profile["id"]})
+    libraries.changed(None)
+    return web.json_response({"removed": profile["id"], "reshaped": reshaped})
 
 
 async def choose_profile(request: web.Request) -> web.Response:

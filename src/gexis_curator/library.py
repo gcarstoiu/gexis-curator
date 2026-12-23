@@ -43,6 +43,8 @@ _NAME_TAGS = frozenset(
 
 log = logging.getLogger(__name__)
 MODES = ("inplace", "copy")
+# The setting that holds the highest number of a library removed.
+LAST = "libraries.last"
 # Mount points that are the system's, not the user's.
 _SYSTEM = (
     "/proc",
@@ -276,6 +278,9 @@ class Libraries:
         # over while a library loads (rc.23 findings).
         self.stamps: dict[int, int] = {}
         self._folders: dict[int, tuple[int, list[str]]] = {}
+        # Libraries being removed (removing.py): gone for everyone who asks, while their
+        # rows go a step at a time.
+        self.leaving: set[int] = set()
         self._discs: dict[int, tuple[int, dict[str, list[str]]]] = {}
         self._credited: dict[int, tuple[int, list[dict[str, Any]]]] = {}
 
@@ -295,10 +300,15 @@ class Libraries:
         """A library; with a profile, how its files are written is the profile's
         (decision 0070) and players aren't read."""
         taken = [str(r[0]) for r in self.conn.execute("SELECT name FROM libraries")]
+        # A number is never used again: a page still open on a library that was removed, and
+        # what the log says of it, would take the new one for it (decision 0091).
+        last = self.conn.execute("SELECT value FROM settings WHERE key = ?", (LAST,)).fetchone()
+        newest = self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM libraries").fetchone()[0]
         cursor = self.conn.execute(
-            "INSERT INTO libraries (name, folder, mode, copy_to, players, created, profile_id)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO libraries (id, name, folder, mode, copy_to, players, created, profile_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
+                max(int(newest), int(last[0]) if last else 0) + 1,
                 name or library_name(folder, taken),
                 str(folder),
                 mode,
@@ -328,11 +338,11 @@ class Libraries:
         """Every library; without its counts, which read the whole index, when they
         aren't needed."""
         rows = self.conn.execute(self._ROW + " ORDER BY l.id").fetchall()
-        return [self._shown(row, counts) for row in rows]
+        return [self._shown(row, counts) for row in rows if row[0] not in self.leaving]
 
     def get(self, library: int) -> dict[str, Any] | None:
         row = self.conn.execute(self._ROW + " WHERE l.id = ?", (library,)).fetchone()
-        return self._shown(row) if row else None
+        return self._shown(row) if row and row[0] not in self.leaving else None
 
     def profile_of(self, library: int) -> int | None:
         row = self.conn.execute(
@@ -698,7 +708,13 @@ class Libraries:
         self.changed(library)
 
     def remove(self, library: int) -> None:
-        """A library and everything kept for it: only a watched folder's is ever removed."""
+        """A library and everything kept for it on rows of its own: a watched folder turned
+        off, or a library the user removed (removing.py, decision 0091)."""
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET"
+            " value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))",
+            (LAST, str(library)),
+        )
         self.conn.execute("DELETE FROM libraries WHERE id = ?", (library,))
         self.touched(library)
         self.changed(library)

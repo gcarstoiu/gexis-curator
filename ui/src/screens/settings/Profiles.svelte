@@ -114,12 +114,12 @@
       <div class="pf-edithead">
         <div class="cq-stack" style="gap: 4px; min-width: 0;">
           <h2 class="cq-h2">{shown.name}</h2>
-          <p class="cq-sub" style="margin: 0;">{usedBy(shown)}. Every library that uses it changes with it; it can be removed once none does.</p>
+          <p class="cq-sub" style="margin: 0;">{usedBy(shown)}. Every library that uses it changes with it.</p>
         </div>
         <div class="cq-row">
           <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (sheet = 'rename')}>Rename</button>
           <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (sheet = 'copy')}>Make a copy</button>
-          <button type="button" class="cq-btn cq-btn--ghost" disabled={shown.libraries.length > 0} onclick={() => (sheet = 'remove')}>Remove</button>
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (sheet = 'remove')}>Remove…</button>
         </div>
       </div>
 

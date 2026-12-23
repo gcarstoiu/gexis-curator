@@ -12,10 +12,11 @@
   import WatchSheet from './WatchSheet.svelte';
   import LibraryProfileSheet from './LibraryProfileSheet.svelte';
   import ModeSheet from './ModeSheet.svelte';
+  import RemoveLibrarySheet from './RemoveLibrarySheet.svelte';
 
   const ACCENTS = ['var(--group-audio)', 'var(--group-sources)'];
 
-  /** @type {{ kind: 'profile' | 'mode' | 'watch', id: number } | null} */
+  /** @type {{ kind: 'profile' | 'mode' | 'watch' | 'remove', id: number } | null} */
   let sheet = $state(null);
   const open = $derived(sheet ? (lib.libraries.find((l) => l.id === sheet?.id) ?? null) : null);
 
@@ -84,6 +85,8 @@
           onTap={() => (sheet = { kind: 'watch', id: library.id })}
         />
       {/if}
+      <!-- Only what the curator keeps goes, never the music (decision 0091). -->
+      <div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost cq-warn" onclick={() => (sheet = { kind: 'remove', id: library.id })}>Remove {library.name} from the curator…</button></div>
     </div>
   {/each}
 </div>
@@ -92,6 +95,8 @@
   <LibraryProfileSheet library={open} close={() => (sheet = null)} />
 {:else if open && sheet?.kind === 'mode'}
   <ModeSheet library={open} close={() => (sheet = null)} />
+{:else if open && sheet?.kind === 'remove'}
+  <RemoveLibrarySheet library={open} close={() => (sheet = null)} />
 {:else if open && sheet?.kind === 'watch'}
   <WatchSheet library={open} close={() => (sheet = null)} />
 {/if}

@@ -65,7 +65,9 @@ export async function renameProfile(profile, name) {
   return result;
 }
 
-/** A profile no library uses. @param {Profile} profile */
-export async function removeProfile(profile) {
-  return changeProfile(`/api/profiles/${profile.id}/remove`, {});
+/** A profile; the libraries that use it get another one with it. @param {Profile} profile @param {number | null} instead */
+export async function removeProfile(profile, instead) {
+  const result = await changeProfile(`/api/profiles/${profile.id}/remove`, instead === null ? {} : { instead });
+  if (isOk(result.status) && instead !== null) await loadLibraries();
+  return result;
 }

@@ -37,6 +37,7 @@ from . import (
     players,
     plugins,
     proposals,
+    removing,
     sound,
     sources,
     watch,
@@ -429,6 +430,7 @@ def create_app(
     notify.add_routes(app)
     mirror.add_routes(app)
     library.add_routes(app)
+    removing.add_routes(app)
     add_browse_routes(app)
     add_album_routes(app)
     add_edit_routes(app)

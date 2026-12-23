@@ -303,3 +303,15 @@ def fake_cover_edit(subject: str, params: Mapping[str, Any], _slots: SlotClient)
         },
         "given": {"cover_for": params.get("cover_for"), "order": params.get("cover_order")},
     }
+
+
+def slow_match(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """A look-up that takes a minute, as a busy service makes one."""
+    time.sleep(60)
+    return fake_match(subject, params, slots)
+
+
+def slow_apply(_subject: str, _params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """An album being written: long enough to ask for something meanwhile, and refused."""
+    time.sleep(2)
+    return {"state": "refused", "reason": "Only a test."}
