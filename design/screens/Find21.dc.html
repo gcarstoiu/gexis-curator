@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rc.21 findings: notifications, job names, a new library's last step</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+.f21-app { display: flex; flex-direction: column; }
+.f21-app > .cq-frame { flex: 1 1 auto; min-height: 0; }
+.f21-app .cq-side { position: static; height: auto; align-self: stretch; }
+.sp-brand { display: inline-flex; align-items: center; gap: 10px; }
+.sp-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+.sp-libbtn { position: relative; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 36px 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sp-libbtn span { font-size: 13px; color: var(--ink-quiet); }
+.sp-toast { position: fixed; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 12px 20px; border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--lift-sm), var(--ring-strong); color: var(--ink); font-weight: 600; }
+
+/* A phone's lock screen, drawn plainly: how a notification reads, not any one app */
+.ph { min-height: 100vh; box-sizing: border-box; padding: 28px 14px 40px; display: flex; flex-direction: column; gap: 12px; background: linear-gradient(170deg, #1d2b38 0%, #101820 55%, #0c1218 100%); }
+.ph-time { text-align: center; color: #e9eef2; font: 300 56px/1 var(--font-ui, sans-serif); letter-spacing: -0.02em; margin: 18px 0 2px; }
+.ph-day { text-align: center; color: #b8c4cf; font-size: 15px; margin: 0 0 14px; }
+.nt { display: flex; flex-direction: column; gap: 10px; padding: 13px 14px 14px; border-radius: 22px; background: rgba(38, 48, 58, 0.88); color: #eef2f5; }
+.nt-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #b8c4cf; }
+.nt-head img { width: 18px; height: 18px; border-radius: 5px; display: block; }
+.nt-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; }
+.nt-title { font-weight: 700; font-size: 16px; color: #fff; }
+.nt-body { margin: 3px 0 0; font-size: 15px; line-height: 1.4; color: #dbe3e9; }
+.nt-body b { color: #fff; }
+.cv { position: relative; overflow: hidden; border-radius: 8px; background: var(--c1); }
+.cv::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 70% 30%, var(--c2) 0 34%, transparent 35%), linear-gradient(160deg, transparent 55%, rgba(0, 0, 0, 0.35)); }
+.cv--thumb { width: 56px; height: 56px; }
+.nt-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; border-radius: 14px; overflow: hidden; }
+.nt-strip .cv { border-radius: 0; aspect-ratio: 1; }
+.nt-more { display: grid; place-items: center; aspect-ratio: 1; background: #22303c; color: #dbe3e9; font: 700 16px var(--font-mono); }
+.nt-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; border-radius: 14px; overflow: hidden; }
+.nt-grid .cv { border-radius: 0; aspect-ratio: 1; }
+.nt-list { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 15px; color: #dbe3e9; }
+.nt-list li { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 8px; }
+.nt-list li::before { content: ''; width: 7px; height: 7px; margin-top: 7px; border-radius: 50%; background: #7ed6bc; }
+.nt-list li.is-you::before { background: var(--accent-warn, #e0a758); }
+.nt-list li.is-you { color: #f3d9ae; }
+.ph-note { margin: 8px 4px 0; font-size: 13px; line-height: 1.45; color: #93a3ad; }
+
+/* Jobs, each named by what it does */
+.fj { display: flex; flex-direction: column; gap: 14px; }
+.fj-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.fj-card { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.fj-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+.fj-name { font-weight: 700; font-size: 17px; color: var(--ink); }
+.fj-name i { font-style: normal; color: var(--accent-lms); }
+.fj-meta { font: 14px var(--font-mono); color: var(--ink-quiet); }
+.fj-line { margin: 0; font-size: 15px; color: var(--ink-body); }
+.fj-line.is-wait { color: var(--accent-warn); }
+.fj-wait { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 18px; border-bottom: 1px solid var(--line); }
+.fj-wait:last-child { border-bottom: 0; }
+.fj-rows { border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); overflow: hidden; }
+.fj-log { margin: 0; padding: 14px 16px; border-radius: var(--r-lg); background: rgba(8, 12, 16, 0.5); border: 1px solid var(--line-strong); font: 13px/1.7 var(--font-mono); color: var(--ink-body); overflow-x: auto; white-space: pre; }
+.fj-log b { color: var(--accent-lms); font-weight: 600; }
+
+/* A new library's last step */
+.nl21 { width: min(620px, calc(100% - 32px)); }
+.nl21-steps { display: flex; gap: 8px; }
+.nl21-step { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px 0 6px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; }
+.nl21-step b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--fill-raised); font: 600 12px var(--font-mono); color: var(--ink); }
+.nl21-step.is-on { border-color: var(--accent-lms); color: var(--ink); font-weight: 700; }
+.nl21-step.is-done b { background: var(--accent-lms); color: var(--ink-on-accent); }
+.nl21-sum { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 6px 14px; margin: 0; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.35); font-size: 15px; }
+.nl21-sum dt { color: var(--ink-quiet); margin: 0; }
+.nl21-sum dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.nl21-acts { display: flex; flex-direction: column; gap: 10px; }
+.nl21-act { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: center; }
+.nl21-act span { font-size: 14px; color: var(--ink-quiet); }
+.nl21-act .cq-btn { min-width: 170px; }
+.nl21-bg { filter: blur(1px); opacity: 0.55; pointer-events: none; }
+@media (max-width: 640px) {
+  .nl21-act { grid-template-columns: minmax(0, 1fr); }
+  .nl21-act .cq-btn { width: 100%; }
+}
+</style>
+</helmet>
+
+<div class="cq-app f21-app" style="min-height: 100vh;">
+  <div class="cq-mockbar" aria-label="Mock-up states">
+    <span class="cq-mockbar__label">{{ mockLabel }}</span>
+    <sc-for list="{{ chips }}" as="c" hint-placeholder-count="3">
+      <button type="button" class="cq-mockchip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button>
+    </sc-for>
+  </div>
+
+  <!-- Notifications on a phone -->
+  <sc-if value="{{ v.notif }}" hint-placeholder-val="{{ true }}">
+    <div class="ph">
+      <p class="ph-time">14:40</p>
+      <p class="ph-day">Wednesday, 23 December</p>
+
+      <sc-if value="{{ n.a }}" hint-placeholder-val="{{ true }}">
+        <div class="nt">
+          <span class="nt-head"><img src="{{ logo }}" alt="">curator · now</span>
+          <div class="nt-row">
+            <div><div class="nt-title">Lyrics written · Music</div><p class="nt-body">Copper Hills, Salt Flats and Low Tide: 31 tracks now have lyrics, 22 of them synced.</p></div>
+            <div class="cv cv--thumb" style="--c1:#3b6b5a;--c2:#9fd8c2" title="Copper Hills’ cover"></div>
+          </div>
+        </div>
+        <div class="nt">
+          <span class="nt-head"><img src="{{ logo }}" alt="">curator · 6 min ago</span>
+          <div class="nt-row">
+            <div><div class="nt-title">Sound analysis written · Music</div><p class="nt-body">16 albums now have tempo, key and moods: Copper Hills, Salt Flats, Low Tide and 13 more.</p></div>
+            <div class="cv cv--thumb" style="--c1:#3b6b5a;--c2:#9fd8c2" title="Copper Hills’ cover"></div>
+          </div>
+        </div>
+        <div class="nt">
+          <span class="nt-head"><img src="{{ logo }}" alt="">curator · 21 min ago</span>
+          <div class="nt-row">
+            <div><div class="nt-title">Identified 16 folders · Music</div><p class="nt-body">14 are sure and wait for Use. <b>2 wait for you to pick a release</b>: Night Ferry and City of Glass.</p></div>
+            <div class="cv cv--thumb" style="--c1:#4a4f6b;--c2:#c7b7f0" title="Night Ferry’s cover"></div>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ n.b }}" hint-placeholder-val="{{ false }}">
+        <div class="nt">
+          <span class="nt-head"><img src="{{ logo }}" alt="">curator · now</span>
+          <div><div class="nt-title">Sound analysis written · Music</div><p class="nt-body">16 albums now have tempo, key and moods.</p></div>
+          <div class="nt-strip" role="img" aria-label="Covers of the 16 albums">
+            <sc-for list="{{ covers6 }}" as="c" hint-placeholder-count="5"><div class="cv" style="--c1:{{ c.a }};--c2:{{ c.b }}"></div></sc-for>
+            <div class="nt-more">+11</div>
+          </div>
+        </div>
+        <div class="nt">
+          <span class="nt-head"><img src="{{ logo }}" alt="">curator · 4 min ago</span>
+          <div><div class="nt-title">Lyrics written · Music</div><p class="nt-body">Copper Hills, Salt Flats and Low Tide: 31 tracks now have lyrics, 22 of them synced.</p></div>
+          <div class="nt-strip" role="img" aria-label="Covers of the 3 albums" style="grid-template-columns: repeat(3, 1fr); width: 50%;">
+            <sc-for list="{{ covers3 }}" as="c" hint-placeholder-count="3"><div class="cv" style="--c1:{{ c.a }};--c2:{{ c.b }}"></div></sc-for>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ n.c }}" hint-placeholder-val="{{ false }}">
+        <div class="nt">
+          <span class="nt-head"><img src="{{ logo }}" alt="">curator · now</span>
+          <div>
+            <div class="nt-title">Music: all done</div>
+            <ul class="nt-list">
+              <li class="is-you"><span>2 folders wait for you to pick a release: Night Ferry and City of Glass</span></li>
+              <li><span>Lyrics written to 3 albums</span></li>
+              <li><span>Sound analysis written to 16 albums</span></li>
+              <li><span>17 folders checked; 2 things in the health report</span></li>
+            </ul>
+          </div>
+          <div class="nt-grid" role="img" aria-label="Covers of the albums changed">
+            <sc-for list="{{ covers8 }}" as="c" hint-placeholder-count="8"><div class="cv" style="--c1:{{ c.a }};--c2:{{ c.b }}"></div></sc-for>
+          </div>
+        </div>
+      </sc-if>
+      <p class="ph-note">{{ n.note }}</p>
+    </div>
+  </sc-if>
+
+  <!-- Jobs, each named by what it does -->
+  <sc-if value="{{ v.jobs }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-frame">
+      <aside class="cq-side" aria-label="Sections">
+        <div class="cq-brand sp-brand" style="padding: 0 12px;"><img class="sp-logo" src="{{ logo }}" alt="" width="28" height="28"><span>curator</span></div>
+        <button type="button" class="sp-libbtn"><strong>Music</strong><span>16 albums · Everyday</span></button>
+        <nav class="cq-navlist">
+          <sc-for list="{{ nav }}" as="x" hint-placeholder-count="6"><button type="button" class="cq-navitem {{ x.cls }}">{{ x.label }}<sc-if value="{{ x.count }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ x.count }}</span></sc-if></button></sc-for>
+        </nav>
+      </aside>
+      <div class="sp-main" style="min-width: 0;">
+        <main class="cq-page">
+          <div class="cq-pagehead"><div style="min-width: 0;"><span class="gx-label">Music</span><h1 class="cq-h1">Jobs</h1><p class="cq-sub">What runs now, and what waits its turn.</p></div></div>
+          <div class="fj">
+            <div class="fj-h"><strong>Running</strong></div>
+            <sc-for list="{{ jb.running }}" as="j" hint-placeholder-count="2">
+              <section class="fj-card">
+                <div class="fj-top"><span class="fj-name">{{ j.verb }} <i>{{ j.what }}</i></span><span class="fj-meta">{{ j.meta }}</span></div>
+                <div class="cq-bar" aria-hidden="true"><span style="width: {{ j.pct }};"></span></div>
+                <sc-for list="{{ j.lines }}" as="l" hint-placeholder-count="2"><p class="fj-line {{ l.cls }}">{{ l.text }}</p></sc-for>
+                <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ soonPause }}">Pause</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ soonCancel }}">Cancel</button></div>
+              </section>
+            </sc-for>
+            <div class="fj-h"><strong>Waiting</strong></div>
+            <div class="fj-rows">
+              <sc-for list="{{ jb.waiting }}" as="j" hint-placeholder-count="3">
+                <div class="fj-wait"><span class="fj-name" style="font-size: 16px;">{{ j.verb }} <i>{{ j.what }}</i></span><span class="fj-meta">{{ j.meta }}</span></div>
+              </sc-for>
+            </div>
+            <div class="fj-h"><strong>In the log (Settings → Diagnostics)</strong></div>
+            <pre class="fj-log"><sc-for list="{{ jb.log }}" as="l" hint-placeholder-count="4">{{ l.t }}  Job {{ l.n }} {{ l.s }}: <b>{{ l.what }}</b>{{ l.rest }}
+</sc-for></pre>
+          </div>
+        </main>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- A new library's last step -->
+  <sc-if value="{{ v.newlib }}" hint-placeholder-val="{{ false }}">
+    <div style="position: relative; min-height: 780px;">
+      <div class="nl21-bg" aria-hidden="true"><main class="cq-page"><h1 class="cq-h1">Library</h1><p class="cq-sub">Music · 16 albums</p></main></div>
+      <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ soonScrim }}"></button>
+      <div class="cq-modal nl21" role="dialog" aria-modal="true" aria-label="New library">
+        <h2 class="cq-h2">New library</h2>
+        <div class="nl21-steps">
+          <span class="nl21-step is-done"><b>1</b>Profile</span><span class="nl21-step is-done"><b>2</b>Folder</span><span class="nl21-step is-on"><b>3</b>Name</span>
+        </div>
+        <div class="cq-field"><label class="cq-label" for="f21-name">Name</label><input id="f21-name" class="cq-input" style="font-family: var(--font-ui); font-size: 16px;" value="Vinyl rips"></div>
+        <dl class="nl21-sum">
+          <dt>Folder</dt><dd class="cq-path">/music/vinyl</dd>
+          <dt>Profile</dt><dd>Everyday</dd>
+          <dt>Files</dt><dd>Tidied where they are</dd>
+          <dt>Players</dt><dd>Lyrion and Jellyfin</dd>
+          <dt>Names</dt><dd class="cq-path">Artist/2012 - Album/01 Title.flac</dd>
+        </dl>
+        <div class="nl21-acts">
+          <div class="nl21-act"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ nl.identify }}">Load and identify</button><span>Reads every file, then looks each folder up on MusicBrainz. A release is written only when you use it.</span></div>
+          <div class="nl21-act"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ nl.load }}">Just load</button><span>Reads every file. Nothing is changed.</span></div>
+          <div class="nl21-act"><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ nl.close }}">Close</button><span>Closes this window. No library is added.</span></div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ toast.on }}" hint-placeholder-val="{{ false }}"><div class="sp-toast" role="status">{{ toast.text }}</div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"option":{"editor":"text","default":"view=notif alt=a"},"$preview":{"width":390,"height":900}}'>
+const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe3c9"/><stop offset="1" stop-color="#3fae8f"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#t)"/><circle cx="56" cy="62" r="34" fill="#fff"/><circle cx="56" cy="62" r="11" fill="#123038"/><circle cx="56" cy="62" r="3.5" fill="#fff"/><path d="M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z" fill="#123038"/><circle cx="78" cy="88" r="3.5" fill="#8fe3c9"/></svg>';
+const LOGO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_SVG);
+// Made-up covers: two tones each, no real artwork.
+const COVERS = [['#3b6b5a', '#9fd8c2'], ['#6b5a3b', '#e8c58a'], ['#41606b', '#a9d4e8'], ['#4a4f6b', '#c7b7f0'], ['#6b3b4a', '#f0b7c3'], ['#56603b', '#d3e08f'], ['#3b5566', '#8fc4d8'], ['#5b4a6b', '#e0b7f0']].map(([a, b]) => ({ a, b }));
+const NOTES = {
+  a: 'The first album’s cover, where the service can show a picture: ntfy, Telegram, Pushover, Discord, email and Matrix can; Gotify and Home Assistant can’t, and get the text.',
+  b: 'One picture made of up to 6 covers, so services that take a single picture still show them all. Gotify and Home Assistant get the text alone.',
+  c: 'One message once nothing more runs for the library, what needs you first. The picture holds up to 8 covers of the albums changed.'
+};
+const VIEWS = { notif: 'Notifications', jobs: 'Jobs, named by what they do', newlib: 'New library: the last step' };
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const words = String(props.option || 'view=notif alt=a').split(/\s+/);
+    const word = (key, dflt) => { const w = words.find((x) => x.startsWith(key + '=')); return w ? w.slice(key.length + 1) : dflt; };
+    this.state = { view: word('view', 'notif'), alt: word('alt', 'a'), later: word('state', '') === 'later', toast: '' };
+  }
+  componentWillUnmount() { clearTimeout(this.timer); }
+  say(text) {
+    clearTimeout(this.timer);
+    this.setState({ toast: text });
+    this.timer = setTimeout(() => this.setState({ toast: '' }), 3600);
+  }
+  renderVals() {
+    const s = this.state;
+    const chips = s.view === 'notif'
+      ? [['a', 'A · said in full, one cover'], ['b', 'B · a strip of covers'], ['c', 'C · one message when done']].map(([k, label]) => ({ label, cls: s.alt === k ? 'is-on' : '', go: () => this.setState({ alt: k }) }))
+      : s.view === 'jobs'
+        ? [['', 'Both looking at once'], ['later', 'A few minutes later']].map(([k, label]) => ({ label, cls: s.later === (k === 'later') ? 'is-on' : '', go: () => this.setState({ later: k === 'later' }) }))
+        : [];
+    const job = (verb, what, meta, pct, lines = []) => ({ verb, what, meta, pct, lines });
+    const jb = s.later ? {
+      running: [
+        job('Analyse the sound of', '16 albums', '16 of 16 · last 8 being proposed', '97%', [
+          { cls: '', text: '8 albums changed while they were analysed, as Lyrics found theirs. Their results are proposed now, without analysing them again.' }
+        ])
+      ],
+      waiting: [job('Look up lyrics for', '3 albums', 'once their sound analysis is written', '')],
+      log: [
+        { t: '14:26:52', n: 256, s: 'finished', what: 'rename 16 albums', rest: ', 16 written, 0 failed' },
+        { t: '14:27:58', n: 255, s: 'finished', what: 'look up lyrics for 13 albums', rest: ', 13 found, 3 wait for sound analysis' },
+        { t: '14:29:48', n: 254, s: 'running', what: 'analyse the sound of 16 albums', rest: ', 8 left to propose' }
+      ]
+    } : {
+      running: [
+        job('Analyse the sound of', '16 albums', '5 of 16 · about 3 min left', '31%', [
+          { cls: '', text: '4 at once, as Settings → Sound analysis says. Now: Copper Hills, Salt Flats, Low Tide and Night Ferry.' },
+          { cls: '', text: 'Nothing is written until you write it.' }
+        ]),
+        job('Look up lyrics for', '13 albums', '6 of 13', '46%', [
+          { cls: '', text: 'Now: City of Glass.' },
+          { cls: 'is-wait', text: '3 more albums wait: what Sound analysis found for them isn’t written yet. Once it is, their lyrics are looked up without another click.' }
+        ])
+      ],
+      waiting: [job('Rename', '16 albums', 'next', ''), job('Check', '17 folders', 'after that', '')],
+      log: [
+        { t: '14:25:13', n: 254, s: 'running', what: 'analyse the sound of 16 albums', rest: ', 4 at once' },
+        { t: '14:26:15', n: 255, s: 'running', what: 'look up lyrics for 13 albums', rest: ', 3 wait for sound analysis' },
+        { t: '14:26:40', n: 256, s: 'waiting', what: 'rename 16 albums', rest: '' }
+      ]
+    };
+    return {
+      logo: LOGO, chips, mockLabel: 'Mock-up · ' + VIEWS[s.view],
+      v: { notif: s.view === 'notif', jobs: s.view === 'jobs', newlib: s.view === 'newlib' },
+      n: { a: s.alt === 'a', b: s.alt === 'b', c: s.alt === 'c', note: NOTES[s.alt] },
+      covers6: COVERS.slice(0, 5), covers3: COVERS.slice(0, 3), covers8: COVERS,
+      nav: [['Home', ''], ['Identify', '2'], ['Library', ''], ['Jobs', ''], ['Settings', ''], ['Plugins', '']].map(([label, count]) => ({ label, count, cls: label === 'Jobs' ? 'is-on' : '' })),
+      jb,
+      nl: {
+        identify: () => this.say('Vinyl rips added · reading 212 folders, then identifying them. Nothing is written until you use a release.'),
+        load: () => this.say('Vinyl rips added · reading 212 folders. Nothing is changed.'),
+        close: () => this.say('Closed. Nothing was added.')
+      },
+      soonPause: () => this.say('Pause: as today'), soonCancel: () => this.say('Cancel: as today'), soonScrim: () => this.say('Nothing added'),
+      toast: { on: !!s.toast, text: s.toast }
+    };
+  }
+}
+</script>
+</body>
+</html>
