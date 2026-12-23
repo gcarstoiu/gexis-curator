@@ -1,6 +1,6 @@
 # Handoff
 
-As of 22 December 2026.
+As of 23 December 2026.
 
 ## Where we are
 
@@ -130,6 +130,7 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
 - Version 0.2.0 of the notifications plugin is released the same day at George's word (gexis-curator-notify, v0.2.0). Its catalogue entry (gexis-curator-plugins #8) was merged by George, and the catalogue signed and published as serial 6; the update from 0.1.0 was tried end to end on a fresh curator.
 - Duplicate releases, take A ([0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk), #151): `duplicates.py` finds copies and makes the plan, `deleting.py` is the worker that deletes by it. It is the only thing the curator does that can't be undone. The plan is made by the service, kept with the job (table `deletions`, schema 27), and everything is checked again just before each copy goes; only the files it names are ever deleted. Beside its own tests, seven random runs on made-up folders with awkward contents (`~/projects/scratch/dupes-check/fuzz.py`, about 130 deletions) compared every file on the disk before and after: nothing outside the copies changed. Not tried on a network share.
   - The walk of main with #151 (walkRc23b.txt for the duplicates, walkRc23.txt for every other page), on 23 December 2026, on made-up data: two copies deleted through the screens, the files on the disk as the screen said; no error message and no page error. It found that the health report called copies split albums, with Put together beside them; #152 counts only folders that hold different tracks.
+- Release candidate 23 is tagged on 23 December 2026 on 56e5e1d at George's word, after #150 to #152 were merged and main's checks had passed. Its publish passed first time: a draft release with its two source archives, and the image 0.1.0-rc.23 on ghcr. Its database is schema 27, which release candidate 22 can't open. Deleting copies has not been tried on a network share.
 
 **Phase 18 (`ph-first-release`)** started on 16 December 2026 as Phase 12, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
 
