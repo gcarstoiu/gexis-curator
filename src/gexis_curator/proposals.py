@@ -218,6 +218,10 @@ class Proposals:
         # How many changes since the service started: two in one second are told apart.
         self.changes = 0
 
+    def touched(self, library: int) -> None:
+        """Something the lists read beside the proposals changed: the copies the user keeps."""
+        self._told(library)
+
     def _told(self, library: int | None) -> None:
         self.changes += 1
         self.changed(library)
@@ -535,6 +539,9 @@ class MatchService:
     server: Callable[[], dict[str, Any] | None] = lambda: None
     # Matching's own settings (decision 0041); without them, the defaults.
     settings: Settings | None = None
+    # The folders in Identify the user keeps beside a copy in Library, which are no longer to
+    # do (duplicates.py, decision 0087); set when the app is made.
+    keeps: Callable[[int], set[str]] = lambda _library: set()
     # How many albums each library's Identify holds, with the mark it was worked out at.
     _identify: dict[int, tuple[str, int]] = dataclass_field(default_factory=dict)
 
@@ -845,7 +852,9 @@ class MatchService:
         key = f"{changed}#{self.libraries.summed(library)}"
         kept = self._identify.get(library)
         if kept is None or kept[0] != key:
-            kept = (key, sum(1 for p in self.places(library).values() if p == "identify"))
+            beside = self.keeps(library)
+            places = self.places(library).items()
+            kept = (key, sum(1 for f, p in places if p == "identify" and f not in beside))
             self._identify[library] = kept
         return kept[1]
 
@@ -1575,6 +1584,7 @@ async def folder_matches(request: web.Request) -> web.Response:
     whole = service.libraries.hinted(library["id"], "whole")
     # Whether each album's files name a release: with its state, where it is shown (0079).
     releases = service.named_releases(library["id"])
+    keeps = service.keeps(library["id"])
     rows = []
     for folder in sorted(service.albums(library["id"]), key=lambda f: f.casefold()):
         pieces = discs.get(folder) or []
@@ -1630,6 +1640,8 @@ async def folder_matches(request: web.Request) -> web.Response:
                 # Copies of one release bound for one folder (decision 0075).
                 "pair": detail.get("pair"),
                 "chose": bool(detail.get("pair_choice")),
+                # Kept beside a copy in Library, as the user chose (decision 0087).
+                "keeps": folder in keeps,
             }
         )
     at = {r["folder"]: r for r in rows}

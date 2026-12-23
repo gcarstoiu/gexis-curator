@@ -21,6 +21,7 @@ from . import (
     asked,
     catalogue,
     diagnostics,
+    duplicates,
     events,
     fanart,
     filters,
@@ -344,7 +345,22 @@ def create_app(
     waits.asked.changed = live.store("jobs")
     waits.finders.update(sound=app[sound.SOUND_KEY], lyrics=app[lyrics.LYRICS_KEY])
     app[sound.SOUND_KEY].waits = app[lyrics.LYRICS_KEY].waits = waits
-    calls = {"undo.keep": undo.keep, "undo.written": undo.written}
+    # A release in more than one folder, and deleting a copy (decision 0087).
+    copies = app[duplicates.DUPLICATES_KEY] = duplicates.DuplicateService(
+        app[MATCH_KEY],
+        libraries,
+        app[JOBS_KEY],
+        undo,
+        duplicates.KeptCopies(conn),
+        duplicates.Deletions(conn),
+    )
+    app[MATCH_KEY].keeps = copies.kept_in_identify
+    hooks[duplicates.KIND] = duplicates.delete_hooks(copies)
+    calls = {
+        "undo.keep": undo.keep,
+        "undo.written": undo.written,
+        "deleting.note": copies.deletions.note,
+    }
 
     # The log (decision 0061): first to start and last to stop, so it hears everything.
     app[diagnostics.DIAGNOSTICS_KEY] = diagnostics.Diagnostics(
@@ -379,6 +395,7 @@ def create_app(
                 app[NOTIFY_KEY].finished,
                 sound.models_finished(app[sound.SOUND_KEY]),
                 watch.finished(app[watch.WATCH_KEY]),
+                duplicates.copies_deleted(copies),
                 check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon),
                 held_results("sound", app[JOBS_KEY], app[sound.SOUND_KEY].waiting, lambda _l: True),
                 held_results(
@@ -414,6 +431,7 @@ def create_app(
     sound.add_routes(app)
     lyrics.add_routes(app)
     asked.add_routes(app)
+    duplicates.add_routes(app)
     watch.add_routes(app)
     filters.add_routes(app)
     proposals.add_routes(app)

@@ -625,6 +625,17 @@ class Libraries:
         folder put together with another is put back (Phase 12)."""
         self.moved(library, folder, folder, files, cover)
 
+    def left(self, library: int, folder: str, files: list[dict[str, Any]]) -> None:
+        """A folder whose copy was deleted (decision 0087) leaves the index, or stays with
+        the audio still in it, as just read."""
+        for table in ("files", "folders") if not files else ("files",):
+            self.conn.execute(
+                f"DELETE FROM {table} WHERE library_id = ? AND folder = ?",  # noqa: S608
+                (library, folder),
+            )
+        if files:
+            self.keep(library, folder, files)
+
     def ignored(self, library: int) -> dict[str, set[str]]:
         """Files that can't be read and are left as they are, by album folder."""
         found: dict[str, set[str]] = {}
@@ -681,10 +692,10 @@ class Libraries:
     def _follow(
         self, library: int, gone: str, into: int, folder: str, files: list[dict[str, Any]]
     ) -> None:
-        """What was found for a moved album, and what it was asked for, goes to its new
-        folder, and of the files left as they are, those that went with it: audio files on
-        no track stay put (0072)."""
-        for table in ("sound", "lyrics", "asked"):
+        """What was found for a moved album, what it was asked for, and that the user keeps it
+        beside another copy (0087), goes to its new folder, and of the files left as they
+        are, those that went with it: audio files on no track stay put (0072)."""
+        for table in ("sound", "lyrics", "asked", "kept_copies"):
             self.conn.execute(
                 f"UPDATE OR REPLACE {table} SET library_id = ?, folder = ?"  # noqa: S608
                 " WHERE library_id = ? AND folder = ?",
@@ -1265,6 +1276,7 @@ _WROTE = {
     "undo": ("undone", "partly undone"),
     "artist-files": ("written", "removed"),
     "album-artist": ("written", "removed"),
+    "delete-copies": ("deleted", "partly deleted"),
 }
 
 

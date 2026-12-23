@@ -345,6 +345,30 @@ SCHEMA: list[list[str]] = [
             PRIMARY KEY (library_id, folder, action)
         )""",
     ],
+    # 27: releases in more than one folder (decision 0087): the copies the user keeps beside
+    # each other, by release; and each copy asked to be deleted, its plan as it was shown,
+    # how far the worker got with it, and what came of it.
+    [
+        """CREATE TABLE kept_copies (
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            release TEXT NOT NULL,
+            folder TEXT NOT NULL,
+            created TEXT NOT NULL,
+            PRIMARY KEY (library_id, release, folder)
+        )""",
+        """CREATE TABLE deletions (
+            id INTEGER PRIMARY KEY,
+            job_id INTEGER NOT NULL,
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            folder TEXT NOT NULL,
+            keep TEXT NOT NULL,
+            plan TEXT,
+            phase TEXT NOT NULL,
+            result TEXT,
+            created TEXT NOT NULL
+        )""",
+        "CREATE INDEX deletions_by_job ON deletions (job_id, folder)",
+    ],
 ]
 
 
