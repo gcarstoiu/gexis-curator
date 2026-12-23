@@ -4,6 +4,9 @@ An entry is added when George corrects Claude, when an approach fails, or when a
 
 | Date | What happened | Do instead |
 | --- | --- | --- |
+| 2026-12-23 | George picked take A of the duplicates and asked about one case the drawing lacked. Claude drew it, then asked three more times whether to build A. | A pick is a go-ahead, also when it comes with a question: close the gap, say how, and build. Ask again only if closing it changed what he picked. |
+| 2026-12-23 | A cancelled job's state changes at once, while the album it is on is still being worked on: the copy being deleted then was reported as not deleted. | Say what came of a cancelled job only once nothing of it is in progress. |
+| 2026-12-23 | A result recorded after the clean-up that follows it could be lost to a stop in between, and a restart then reported the opposite. | Record what happened first, then clean up. |
 | 2026-12-23 | On rc.21 George saw a lyrics run find one album, then two more, though it had found all three. Library shows what runs found since 0081, but wasn't among the pages that read the list again as it changes (`LISTS` in `matching.svelte.js`), so it showed what it had until the next minute. | When a page starts showing a list, check that it is told when the list changes, and walk it while a run is under way, not only after. |
 | 2026-12-23 | Undo in the message after a write from an action's sheet had failed on every press since 0081. The walks undid from an album's Changes, never from the message. | In a walk, press every button a message offers. |
 | 2026-12-23 | An action left out albums that had another action's finds waiting (0081), and nothing said so: George read the three missing albums as lyrics not found. | When an action skips something the user could expect it to take, say how many, why, and what happens to them. |
