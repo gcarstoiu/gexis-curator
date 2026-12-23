@@ -180,6 +180,44 @@ def test_split_by_release_or_by_name_but_not_disc_folders() -> None:
     }
 
 
+def test_copies_of_an_album_are_not_a_split_one() -> None:
+    """Two copies the user kept were called split, with Put together beside them, which would
+    have put every track there twice (the walk before rc.23)."""
+
+    def tracks(*numbers: int, **more: Any) -> list[dict[str, Any]]:
+        return [
+            file(f"{n}.mp3", track=n, title=f"Song {n}", mb_trackid=f"rec-{n}", **more)
+            for n in numbers
+        ]
+
+    one: dict[str, Any] = {"album": "One", "albumartist": "Band", "mb_albumid": "r1"}
+    whole, copy = album("whole", *tracks(1, 2, 3, **one)), album("copy", *tracks(1, 2, **one))
+    assert split([whole, copy]) == []
+    # Without recordings, the titles say so; and a kept copy in capitals is one too.
+    bare: dict[str, Any] = {"album": "Two", "albumartist": "Band"}
+    assert (
+        split(
+            [
+                album("a", file("1.mp3", track=1, title="Intro", **bare)),
+                album("b", file("1.mp3", track=1, title="INTRO", **bare)),
+            ]
+        )
+        == []
+    )
+    # Its first half here, its second there: split, and the copy of the whole isn't part of it.
+    halves = [album("first", *tracks(1, 2, **one)), album("second", *tracks(3, 4, **one))]
+    assert messages(split([*halves, album("all", *tracks(1, 2, 3, 4, **one))])) == {
+        "first": "also in second",
+        "second": "also in first",
+    }
+    # Two discs whose files don't say which: other recordings, or other lengths.
+    discs = [
+        album("x", file("1.mp3", track=1, title="Track 1", length=180.0, **bare)),
+        album("y", file("1.mp3", track=1, title="Track 1", length=240.0, **bare)),
+    ]
+    assert messages(split(discs)) == {"x": "also in y", "y": "also in x"}
+
+
 def test_unmatched_artwork_and_unreadable() -> None:
     albums = [
         album("matched", file("1.mp3", images=1, **FULL), cover="cover.jpg"),
