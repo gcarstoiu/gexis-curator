@@ -870,18 +870,17 @@ class MatchService:
             self.proposals.forget(found["id"])
 
     def chosen(self, library: dict[str, Any], folders: Sequence[str]) -> dict[str, str]:
-        """Albums the user chose to match again: those the index holds, apart from any
-        being looked up or written."""
+        """Albums the user chose to match, "again" where something was found for them
+        before: those the index holds, apart from any being looked up or written."""
         known = set(self.albums(library["id"]))
         album_of = self.album_of(library["id"])
-        busy = {
-            p["folder"]
-            for p in self.proposals.briefs(library["id"])
-            if p["state"] in ("working", "editing", "applying")
-        }
+        states = {p["folder"]: p["state"] for p in self.proposals.briefs(library["id"])}
+        busy = {f for f, s in states.items() if s in ("working", "editing", "applying")}
         # A disc folder chosen is its album's (decision 0076).
         chosen = dict.fromkeys(album_of.get(f, f) for f in folders)
-        return {f: "again" for f in chosen if f in known and f not in busy}
+        return {
+            f: "again" if f in states else "new" for f in chosen if f in known and f not in busy
+        }
 
     def kept(
         self, library: int, folder: str, chosen: dict[str, Any] | None, hand: Sequence[str]

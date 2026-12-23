@@ -218,6 +218,17 @@ async def test_albums_chosen_are_matched_again(client: Client) -> None:
     assert wrong.status == 422
 
 
+async def test_albums_chosen_for_the_first_time_aren_t_matched_again(client: Client) -> None:
+    """Decision 0084: one artist's folders chosen in Identify, some of them looked up before."""
+    chosen = {"folders": ["Sure", "Hard"]}
+    plan = await (await client.post("/api/libraries/1/match/plan", json=chosen)).json()
+    assert (plan["albums"], plan["reasons"]["new"], plan["reasons"]["again"]) == (2, 2, 0)
+    await client.post("/api/libraries/1/match", json={"folders": ["Sure"]})
+    await idle(client)
+    plan = await (await client.post("/api/libraries/1/match/plan", json=chosen)).json()
+    assert (plan["albums"], plan["reasons"]["new"], plan["reasons"]["again"]) == (2, 1, 1)
+
+
 async def test_matching_settings_change_and_refuse_what_they_can_t_hold(client: Client) -> None:
     """Decision 0041: the threshold and what sure matches do are settings."""
     assert await (await client.get("/api/matching")).json() == {

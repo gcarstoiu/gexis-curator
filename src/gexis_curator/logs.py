@@ -85,6 +85,7 @@ _AREAS = {
     "catalogue": "Catalogue",
     "plugins": "Plugins",
     "notify": "Plugins",
+    "strip": "Plugins",
     "players": "Plugins",
     "profiles": "Plugins",
     "access": "Access",

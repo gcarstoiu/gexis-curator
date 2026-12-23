@@ -6,6 +6,13 @@ Where the source of everything in this image is (decision 0036)
   MPL ones (mutagen, Unidecode and certifi) are pure Python: the files installed in
   /usr/local/lib/python3.14/site-packages are their source. Each package's licence
   is in its .dist-info folder there.
+- Pillow, the pillow package (MIT-CMU), draws the covers a notification carries. Its wheel
+  has other libraries built into it, among them FreeType, HarfBuzz, libjpeg-turbo, libpng,
+  libtiff, libwebp, OpenJPEG, Little CMS, libavif, zlib-ng, Zstandard, XZ and Brotli. The
+  curator doesn't change any of them; their licences are in the package's
+  .dist-info/licenses/LICENSE. This software is based in part on the work of the
+  Independent JPEG Group, and in part on the work of the FreeType Team
+  (https://www.freetype.org), whose FreeType is used under the FreeType License.
 - Essentia, in the essentia-tensorflow package (AGPL-3.0, decision 0046): built from
   https://github.com/MTG/essentia at commit 8dbdc0735c0dc54fc2c57e083883b4baba7bf272
   (v2.1_beta5-1438). Its source, with that of Gaia and of the libraries built into the

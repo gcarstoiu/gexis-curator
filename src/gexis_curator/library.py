@@ -1351,7 +1351,7 @@ async def show_report(request: web.Request) -> web.Response:
     ignored = service.libraries.ignored(library["id"])
     return web.json_response(
         {
-            "report": _sifted(reports[0], ignored) if reports else None,
+            "report": sifted(reports[0], ignored) if reports else None,
             "previous": _named(reports[1]) if len(reports) > 1 else None,
         }
     )
@@ -1372,7 +1372,7 @@ def _named(report: dict[str, Any]) -> dict[str, Any]:
     return {**report, "sections": sections}
 
 
-def _sifted(report: dict[str, Any], ignored: dict[str, set[str]]) -> dict[str, Any]:
+def sifted(report: dict[str, Any], ignored: dict[str, set[str]]) -> dict[str, Any]:
     """Files left as they are (Phase 12) move from the unreadable files' section to a
     section of their own, as soon as they are left, without a new check."""
     report = _named(report)
