@@ -74,6 +74,34 @@ export function identifyCounts(rows) {
   return out;
 }
 
+/**
+ * Identify's rows grouped by artist, or by the folder theirs sit in (decision 0084). The
+ * artist is what the files' own tags say, as nothing is identified yet; spellings that
+ * differ only in capitals or spaces are one group, named as most of its folders spell it.
+ * Folders without an artist come last.
+ * @template T @param {T[]} rows @param {(row: T) => FolderRow} of
+ * @param {'artist' | 'folder'} by @param {string} root the name of the library's own folder
+ * @returns {{ key: string, name: string, rows: T[] }[]}
+ */
+export function grouped(rows, of, by, root) {
+  /** @type {Map<string, { key: string, names: Map<string, number>, rows: T[] }>} */
+  const groups = new Map();
+  for (const row of rows) {
+    const { artist, folder } = of(row);
+    const cut = folder.lastIndexOf('/');
+    const name = by === 'artist' ? (artist ?? '').trim().replace(/\s+/g, ' ') : cut < 0 ? '' : folder.slice(0, cut);
+    const key = by === 'artist' ? name.toLowerCase() : name;
+    let group = groups.get(key);
+    if (!group) groups.set(key, (group = { key, names: new Map(), rows: [] }));
+    group.names.set(name, (group.names.get(name) ?? 0) + 1);
+    group.rows.push(row);
+  }
+  const none = by === 'artist' ? 'No artist in the tags' : root;
+  return [...groups.values()]
+    .map(({ key, names, rows: own }) => ({ key, name: [...names].sort((a, b) => b[1] - a[1])[0][0] || none, rows: own }))
+    .sort((a, b) => Number(!a.key && by === 'artist') - Number(!b.key && by === 'artist') || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+}
+
 export async function loadFolders() {
   const library = current();
   if (!library) return;

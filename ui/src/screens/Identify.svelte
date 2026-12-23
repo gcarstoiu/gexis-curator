@@ -7,7 +7,8 @@
      A folder with no match is edited by hand and added to Library when the user says. How
      folders make albums (disc folders, two albums in one folder, tracks in another album's
      folder, copies of one release: 0075 to 0078) is said in each row, as Library's Folders
-     view said it (0073). -->
+     view said it (0073). Group by puts the rows under their artist or the folder they sit in,
+     to identify one at a time (0084; design/screens/IdentGroup.dc.html, option a). -->
 <script>
   import { onMount, untrack } from 'svelte';
   import { api, isOk } from '../lib/api.js';
@@ -15,7 +16,7 @@
   import { go } from '../lib/router.svelte.js';
   import { lib, current, latestCheck, when, settingsView } from '../lib/library.svelte.js';
   import { albums } from '../lib/albums.svelte.js';
-  import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts } from '../lib/folders.svelte.js';
+  import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts, grouped } from '../lib/folders.svelte.js';
   import { match, loadDetail, loadProposals, region, differs, score, needed } from '../lib/matching.svelte.js';
   import CheckSheet from './shared/CheckSheet.svelte';
   import MatchSheet from './shared/MatchSheet.svelte';
@@ -185,6 +186,37 @@
   /** @param {string} folder */
   function tick(folder) {
     ticked = ticked.includes(folder) ? ticked.filter((f) => f !== folder) : [...ticked, folder];
+  }
+
+  // The rows under their artist or folder, as the user last chose in this browser (decision 0084).
+  const GROUP = 'curator.identify.group';
+  const BYS = /** @type {[string, string][]} */ ([['none', 'Nothing'], ['artist', 'Artist'], ['folder', 'Folder']]);
+  const kept = localStorage.getItem(GROUP) ?? '';
+  let by = $state(BYS.some(([id]) => id === kept) ? kept : 'none');
+  let folded = $state(/** @type {string[]} */ ([]));
+  /** @param {string} value */
+  function groupBy(value) {
+    by = value;
+    folded = [];
+    localStorage.setItem(GROUP, value);
+  }
+  const SAYS = /** @type {[string, string][]} */ ([['new', 'not identified'], ['busy', 'under way'], ['sure', 'sure'], ['pick', 'to pick'], ['none', 'no match'], ['edited', 'edited'], ['done', 'in Library']]);
+  const groups = $derived(
+    by === 'none'
+      ? []
+      : grouped(shown, (x) => x.r, by === 'artist' ? 'artist' : 'folder', library?.name ?? 'The library').map((g) => {
+          const can = g.rows.filter((x) => tickable.includes(x)).map((x) => x.r.folder);
+          const on = can.filter((f) => ticked.includes(f)).length;
+          // Not identified yet, or a service didn't answer: what a row's own Identify is for.
+          const fresh = g.rows.filter((x) => x.st === 'new' || x.st === 'failed').map((x) => x.r.folder);
+          const states = SAYS.map(([cat, words]) => ({ n: g.rows.filter((x) => x.cat === cat).length, words })).filter((c) => c.n);
+          const how = states.length === 1 ? states[0].words : states.map((c) => `${c.n} ${c.words}`).join(', ');
+          return { ...g, can, on, fresh, says: `${count(g.rows.length, 'folder')} · ${how}`, open: !folded.includes(g.key) };
+        }),
+  );
+  /** @param {string[]} can @param {boolean} all */
+  function tickGroup(can, all) {
+    ticked = all ? ticked.filter((f) => !can.includes(f)) : [...new Set([...ticked, ...can])];
   }
 
   let asking = $state(false);
@@ -459,6 +491,70 @@
   const checkedSays = $derived(check ? `Checked ${when(check.finished)}${counts.new ? ` · ${count(counts.new, 'folder')} not identified` : ''}` : 'Not checked yet');
 </script>
 
+{#snippet row(/** @type {typeof rows[number]} */ x)}
+  {@const isOpen = openFolder === x.r.folder}
+  {@const b = main(x)}
+  {@const canTick = tickable.includes(x)}
+  <div class="id-row {isOpen ? 'is-open' : ''}" style="--st: {x.color};" id={rowId(x.r.folder)}>
+    <div class="id-main">
+      <button type="button" class="cq-check {ticked.includes(x.r.folder) ? 'is-on' : ''} {canTick ? '' : 'is-none'}" aria-label="Tick {x.name}" disabled={!canTick} onclick={() => tick(x.r.folder)}><span class="cq-check__box"></span></button>
+      <button type="button" class="id-text" aria-expanded={isOpen ? 'true' : 'false'} onclick={() => toggle(x.r.folder)}>
+        <span class="id-sico"><svg viewBox="0 0 24 24" aria-hidden="true">{@html ICONS[x.icon]}</svg></span>
+        <span class="id-name"><strong>{x.name}</strong><span class="cq-path">{x.pathSays}</span></span>
+      </button>
+      <div class="id-rel"><span class="id-st">{x.stSays}</span><span>{x.relSays}</span></div>
+      <div class="id-act">{#if b}<button type="button" class="cq-btn {b.cls}" onclick={b.go}>{b.label}</button>{/if}</div>
+    </div>
+    {#if isOpen}
+      {@const o = opened(x)}
+      {@const bd = body(x, o)}
+      <div class="id-body">
+        {#if o.loading}
+          <p class="cq-hint">Reading what was found…</p>
+        {:else}
+          {#each o.blocks as bl (bl.part)}
+            {#if bl.cands.length}
+              <span class="gx-label">{bl.label}</span>
+              <div class="id-cands" role="radiogroup" aria-label={bl.label}>
+                {#each bl.cands as c, ci (ci)}
+                  <button type="button" role="radio" aria-checked={c.sel ? 'true' : 'false'} class="id-cand {c.sel ? 'is-on' : ''}" style="--st: {c.color};" onclick={c.pick}>
+                    <span class="id-pct">{c.pct}</span>
+                    <strong>{c.title}{#if c.inUse}<span class="id-inuse">In use</span>{/if}</strong>
+                    <span>{c.meta}</span>
+                    {#if c.says}<em>{c.says}</em>{/if}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          {/each}
+          {#if o.tracks.length}
+            <span class="gx-label">{o.tracksLabel}</span>
+            <div class="id-tracks" role="table" aria-label={o.tracksLabel}>
+              <div class="id-trk is-head" role="row"><span role="columnheader">#</span><span role="columnheader">Track</span><span role="columnheader" class="id-fcol">File</span><span role="columnheader"></span></div>
+              {#each o.tracks as t, ti (ti)}
+                <div class="id-trk {t.missing ? 'is-miss' : ''} {t.stays ? 'is-stray' : ''} {t.away ? 'is-away' : ''}" role="row">
+                  <span role="cell">{t.n}</span>
+                  <span role="cell">{t.title}<small class="id-fin">{t.file}</small></span>
+                  <small role="cell" class="id-fcol">{t.file}</small>
+                  <span role="cell">{#if t.level}<span class="id-meter lv{t.level}" role="img" aria-label={LEVELS[t.level]} title={LEVELS[t.level]}><i></i><i></i><i></i><i></i><i></i></span>{/if}</span>
+                </div>
+              {/each}
+            </div>
+          {/if}
+          {#each x.notes as n, ni (ni)}<p class="cq-hint">{n}</p>{/each}
+          {#if bd.note}<p class="cq-hint">{bd.note}</p>{/if}
+          <AlbumChanges folder={x.r.folder} title={x.name} quiet={true} />
+          {#if bd.acts.length}
+            <div class="id-bodyacts">
+              {#each bd.acts as a, ai (ai)}<button type="button" class="cq-btn {a.cls}" onclick={a.go}>{a.label}</button>{/each}
+            </div>
+          {/if}
+        {/if}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="cq-page" style="max-width: none;">
   <div class="cq-pagehead">
     <div class="cq-stack" style="gap: 4px; min-width: 0;">
@@ -487,6 +583,15 @@
       {/each}
     </div>
 
+    {#if shown.length}
+      <div class="id-by">
+        <span id="id-by">Group by</span>
+        <div class="cq-seg" role="group" aria-labelledby="id-by">
+          {#each BYS as [id, label] (id)}<button type="button" class={by === id ? 'is-on' : ''} aria-pressed={by === id ? 'true' : 'false'} onclick={() => groupBy(id)}>{label}</button>{/each}
+        </div>
+      </div>
+    {/if}
+
     {#if shown.length === 0}
       <div class="cq-empty" style="margin: 12px auto;">
         <h2 class="cq-h2" style="margin: 0;">{filter === 'todo' ? 'Every folder is identified' : 'No folder here'}</h2>
@@ -499,69 +604,22 @@
           <button type="button" class="cq-check {allOn ? 'is-on' : ''}" aria-label="Tick every folder shown" onclick={() => (ticked = allOn ? [] : tickable.map((x) => x.r.folder))}><span class="cq-check__box"></span></button>
           <span>Folder</span><span>Identified as</span><span></span>
         </div>
-        {#each shown as x (x.r.folder)}
-          {@const isOpen = openFolder === x.r.folder}
-          {@const b = main(x)}
-          {@const canTick = tickable.includes(x)}
-          <div class="id-row {isOpen ? 'is-open' : ''}" style="--st: {x.color};" id={rowId(x.r.folder)}>
-            <div class="id-main">
-              <button type="button" class="cq-check {ticked.includes(x.r.folder) ? 'is-on' : ''} {canTick ? '' : 'is-none'}" aria-label="Tick {x.name}" disabled={!canTick} onclick={() => tick(x.r.folder)}><span class="cq-check__box"></span></button>
-              <button type="button" class="id-text" aria-expanded={isOpen ? 'true' : 'false'} onclick={() => toggle(x.r.folder)}>
-                <span class="id-sico"><svg viewBox="0 0 24 24" aria-hidden="true">{@html ICONS[x.icon]}</svg></span>
-                <span class="id-name"><strong>{x.name}</strong><span class="cq-path">{x.pathSays}</span></span>
-              </button>
-              <div class="id-rel"><span class="id-st">{x.stSays}</span><span>{x.relSays}</span></div>
-              <div class="id-act">{#if b}<button type="button" class="cq-btn {b.cls}" onclick={b.go}>{b.label}</button>{/if}</div>
-            </div>
-            {#if isOpen}
-              {@const o = opened(x)}
-              {@const bd = body(x, o)}
-              <div class="id-body">
-                {#if o.loading}
-                  <p class="cq-hint">Reading what was found…</p>
-                {:else}
-                  {#each o.blocks as bl (bl.part)}
-                    {#if bl.cands.length}
-                      <span class="gx-label">{bl.label}</span>
-                      <div class="id-cands" role="radiogroup" aria-label={bl.label}>
-                        {#each bl.cands as c, ci (ci)}
-                          <button type="button" role="radio" aria-checked={c.sel ? 'true' : 'false'} class="id-cand {c.sel ? 'is-on' : ''}" style="--st: {c.color};" onclick={c.pick}>
-                            <span class="id-pct">{c.pct}</span>
-                            <strong>{c.title}{#if c.inUse}<span class="id-inuse">In use</span>{/if}</strong>
-                            <span>{c.meta}</span>
-                            {#if c.says}<em>{c.says}</em>{/if}
-                          </button>
-                        {/each}
-                      </div>
-                    {/if}
-                  {/each}
-                  {#if o.tracks.length}
-                    <span class="gx-label">{o.tracksLabel}</span>
-                    <div class="id-tracks" role="table" aria-label={o.tracksLabel}>
-                      <div class="id-trk is-head" role="row"><span role="columnheader">#</span><span role="columnheader">Track</span><span role="columnheader" class="id-fcol">File</span><span role="columnheader"></span></div>
-                      {#each o.tracks as t, ti (ti)}
-                        <div class="id-trk {t.missing ? 'is-miss' : ''} {t.stays ? 'is-stray' : ''} {t.away ? 'is-away' : ''}" role="row">
-                          <span role="cell">{t.n}</span>
-                          <span role="cell">{t.title}<small class="id-fin">{t.file}</small></span>
-                          <small role="cell" class="id-fcol">{t.file}</small>
-                          <span role="cell">{#if t.level}<span class="id-meter lv{t.level}" role="img" aria-label={LEVELS[t.level]} title={LEVELS[t.level]}><i></i><i></i><i></i><i></i><i></i></span>{/if}</span>
-                        </div>
-                      {/each}
-                    </div>
-                  {/if}
-                  {#each x.notes as n, ni (ni)}<p class="cq-hint">{n}</p>{/each}
-                  {#if bd.note}<p class="cq-hint">{bd.note}</p>{/if}
-                  <AlbumChanges folder={x.r.folder} title={x.name} quiet={true} />
-                  {#if bd.acts.length}
-                    <div class="id-bodyacts">
-                      {#each bd.acts as a, ai (ai)}<button type="button" class="cq-btn {a.cls}" onclick={a.go}>{a.label}</button>{/each}
-                    </div>
-                  {/if}
-                {/if}
+        {#if by === 'none'}
+          {#each shown as x (x.r.folder)}{@render row(x)}{/each}
+        {:else}
+          {#each groups as g (g.key)}
+            <div role="group" aria-label={g.name}>
+              <div class="id-group {g.open ? 'is-open' : ''}">
+                <button type="button" class="cq-check {g.on && g.on === g.can.length ? 'is-on' : g.on ? 'is-mixed' : ''} {g.can.length ? '' : 'is-none'}" aria-label="Tick every folder of {g.name}" disabled={!g.can.length} onclick={() => tickGroup(g.can, g.on === g.can.length)}><span class="cq-check__box"></span></button>
+                <button type="button" class="id-fold" aria-expanded={g.open ? 'true' : 'false'} onclick={() => (folded = g.open ? [...folded, g.key] : folded.filter((k) => k !== g.key))}>
+                  <i aria-hidden="true"></i><span><strong>{g.name}</strong> <small>{g.says}</small></span>
+                </button>
+                {#if g.fresh.length}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (identifying = g.fresh)}>Identify {count(g.fresh.length, 'folder')}</button>{/if}
               </div>
-            {/if}
-          </div>
-        {/each}
+              {#if g.open}{#each g.rows as x (x.r.folder)}{@render row(x)}{/each}{/if}
+            </div>
+          {/each}
+        {/if}
       </div>
     {/if}
 
@@ -626,9 +684,18 @@
   .id-head, .id-main { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.05fr) 176px; gap: 12px; align-items: center; padding: 6px 16px 6px 8px; }
   .id-head { border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-quiet); }
   .id-row { --st: #93a3ad; border-bottom: 1px solid var(--line); }
-  .id-row:last-child { border-bottom: 0; }
+  .id-list > .id-row:last-child, .id-list > [role='group']:last-child > :last-child { border-bottom: 0; }
   .id-row.is-open { background: color-mix(in srgb, var(--st) 6%, transparent); }
-  .id-main .cq-check.is-none { visibility: hidden; }
+  .id-main .cq-check.is-none, .id-group .cq-check.is-none { visibility: hidden; }
+  .id-by { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 14px; color: var(--ink-quiet); }
+  .id-group { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 6px 16px 6px 8px; background: var(--fill-raised); border-bottom: 1px solid var(--line); }
+  .id-group > .cq-btn { min-height: 40px; padding: 0 14px; font-size: 15px; }
+  .id-fold { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .id-fold i { flex: none; width: 9px; height: 9px; margin: 0 4px; border: solid var(--ink-quiet); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+  .is-open > .id-fold i { transform: rotate(45deg); }
+  .id-fold span { min-width: 0; overflow-wrap: anywhere; }
+  .id-fold strong { font-size: 17px; }
+  .id-fold small { font-size: 14px; color: var(--ink-quiet); margin-left: 4px; }
   .id-text { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 4px 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
   .id-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .id-name strong { font-size: 16px; overflow-wrap: anywhere; }
@@ -681,6 +748,8 @@
     .id-head { display: none; }
     .id-main { grid-template-columns: 40px minmax(0, 1fr); gap: 6px 10px; padding: 8px 12px 10px 4px; }
     .id-rel, .id-act { grid-column: 2; }
+    .id-group { grid-template-columns: 40px minmax(0, 1fr); gap: 4px 10px; padding: 6px 12px 10px 4px; }
+    .id-group > .cq-btn { grid-column: 2; justify-self: start; }
     .id-act { justify-content: flex-start; }
     .id-body { padding: 0 12px 14px; }
     .id-bulk { bottom: 72px; padding: 10px 12px; }
