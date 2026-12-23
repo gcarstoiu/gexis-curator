@@ -116,6 +116,7 @@
     const o = j.outcomes ?? {};
     const sofar = j.state === 'running' || j.state === 'paused' ? 'So far. ' : '';
     const failed = j.units.failed ? [{ num: j.units.failed, label: 'failed', hint: 'listed below, with why', warn: true }] : [];
+    if (j.kind === 'scan' && j.params?.listing) return { lead: 'Looking through the library’s folders; nothing written.', tiles: [{ num: j.found ?? 0, label: 'folders found so far' }] };
     if (j.kind === 'scan') return { lead: `${sofar}Every file read; nothing written.`, tiles: [{ num: j.units.done, label: j.units.done === 1 ? 'album read' : 'albums read' }, ...failed] };
     if (j.kind === 'sound' || j.kind === 'lyrics') {
       const what = j.kind === 'sound' ? 'Tempo, key and moods' : 'Lyrics';

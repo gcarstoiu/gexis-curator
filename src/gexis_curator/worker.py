@@ -24,6 +24,8 @@ from . import logs
 from .slots import SlotClient
 
 Unit = Callable[[str, Mapping[str, Any], SlotClient], Any]
+# In place of a list that came ahead of its unit, a piece at a time (jobs.Worker).
+MORE = "\0more"
 
 
 class _Names(logging.Filter):
@@ -71,6 +73,7 @@ def main(
         os.nice(nice)
     slots = SlotClient(address, authkey, urgent)
     loaded: dict[str, Unit] = {}
+    ahead: dict[str, list[Any]] = {}
     while True:
         try:
             message = units.recv()
@@ -78,7 +81,11 @@ def main(
             return  # the service stopped
         if message[0] == "stop":
             return
+        if message[0] == "more":
+            ahead.setdefault(message[1], []).extend(message[2])
+            continue
         _, kind, subject, params = message
+        params = {k: ahead.pop(k, []) if v == MORE else v for k, v in params.items()}
         names.set(str(subject))
         slots.take()
         try:

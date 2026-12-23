@@ -29,7 +29,7 @@ import os
 import re
 import sqlite3
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -39,7 +39,8 @@ from urllib.parse import quote
 from aiohttp import ClientError, ClientTimeout, web
 
 from . import fanart, theaudiodb
-from .body import NO_ARTIST, NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse
+from .body import NO_ARTIST, NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse, worked_out
+from .checks import credits, release_of
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
 from .library import Libraries
@@ -767,32 +768,7 @@ class Artists:
 VARIOUS_ARTISTS = "89ad4ac3-39f7-470e-963a-56509c546377"
 
 
-def credits(album: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """The album artists an album credits, each as (MusicBrainz artist, name), in order:
-    every one its files list when they list several and agree (decision 0080), else the one
-    MusicBrainz artist every readable file names."""
-    tags = [f["tags"] for f in album["files"] if not f.get("error")]
-    names = [str(t.get("albumartist") or "") for t in tags if t.get("albumartist")]
-    common = max(set(names), key=names.count) if names else ""
-    several = {tuple(t.get("mbartists") or ()) for t in tags}
-    if len(several) == 1 and len(ids := list(next(iter(several)))) > 1:
-        listed = {tuple(t.get("albumartists") or ()) for t in tags}
-        each = list(next(iter(listed))) if len(listed) == 1 else []
-        if len(each) != len(ids):
-            each = [common] + [""] * (len(ids) - 1)
-        return list(zip(ids, each, strict=True))
-    single = {str(t.get("mb_albumartistid") or "") for t in tags}
-    mbid = single.pop() if len(single) == 1 else ""
-    return [(mbid, common)] if mbid else []
-
-
-def release_of(album: Mapping[str, Any]) -> str:
-    """The MusicBrainz release an album's files name, when they all name one."""
-    found = {str(f["tags"].get("mb_albumid") or "") for f in album["files"] if not f.get("error")}
-    return found.pop() if len(found) == 1 else ""
-
-
-def album_artists(albums: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def album_artists(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     """Each album artist with a MusicBrainz artist: its name, its albums, those credited to
     other artists too ("shared", decision 0080), and its own folder, the one folder of the
     library holding the albums filed under it and no one else's (None without one). An album
@@ -801,7 +777,7 @@ def album_artists(albums: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     by_artist: dict[str, dict[str, Any]] = {}
     by_parent: dict[str, set[str]] = defaultdict(set)
     for album in albums:
-        credited = credits(album)
+        credited = album["credits"]
         parent = str(PurePosixPath(album["folder"]).parent)
         parent = "" if parent == "." else parent
         owner = credited[0][0] if credited else ""
@@ -829,14 +805,13 @@ def album_artists(albums: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return out
 
 
-def several(albums: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def several(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     """The albums credited to several artists (decision 0080), by folder: their release and
     their artists in order."""
     out = {}
     for album in albums:
-        credited = credits(album)
-        if len(credited) > 1:
-            out[album["folder"]] = {"release": release_of(album), "credits": credited}
+        if len(album["credits"]) > 1:
+            out[album["folder"]] = {"release": album["release"], "credits": album["credits"]}
     return out
 
 
@@ -877,23 +852,20 @@ class ArtistService:
         return self._merged(entries, found, _has(Path(library["folder"]), entries))
 
     async def listed_now(self, library: dict[str, Any]) -> list[dict[str, Any]]:
-        """listed, with the folders looked at in a thread: on a large library over a slow
-        share, a file check per artist held every request up (rc.9 findings)."""
-        entries, found = self._entries(library)
-        has = await asyncio.to_thread(_has, Path(library["folder"]), entries)
-        return self._merged(entries, found, has)
+        """listed, in a thread: on a large library over a slow share, a file check per
+        artist held every request up (rc.9 findings)."""
+        return await asyncio.to_thread(self.listed, library)
 
     def _entries(
         self, library: dict[str, Any]
     ) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, Any]]:
-        albums = self.libraries.albums(library["id"])
         found = self.artists.all(library["id"])
-        artists = album_artists(albums)
+        artists = album_artists(self.libraries.credited(library["id"]))
         # Each artist named by the look-up when its albums' files didn't name it.
         for mbid, entry in artists.items():
             if not entry["name"] and mbid in found:
                 entry["name"] = str((found[mbid]["detail"].get("facts") or {}).get("name") or "")
-        shown = self.shown(library["id"], albums)
+        shown = self.shown(library["id"])
         for folder, album in shown.items():
             with_it = artists.get(album["shown"])
             if with_it is not None and album["in_library"]:
@@ -906,9 +878,7 @@ class ArtistService:
         entries = sorted(artists.items(), key=lambda kv: kv[1]["name"].casefold())
         return entries, found
 
-    def shown(
-        self, library: int, albums: list[dict[str, Any]] | None = None
-    ) -> dict[str, dict[str, Any]]:
+    def shown(self, library: int) -> dict[str, dict[str, Any]]:
         """Each album credited to several artists (decision 0080), by folder: its release,
         its artists, the one shown with it, whether the user picked it, what the curator
         wrote into its folder for that artist, and whether it is in Library: only then is
@@ -916,9 +886,7 @@ class ArtistService:
         rows = self.artists.albums(library)
         where = self.places(library)
         out = {}
-        for folder, album in several(
-            self.libraries.albums(library) if albums is None else albums
-        ).items():
+        for folder, album in several(self.libraries.credited(library)).items():
             row = rows.get(album["release"]) or {}
             written = [w for w in row.get("written") or [] if w.get("folder") == folder]
             out[folder] = {
@@ -1014,7 +982,7 @@ def artist_hooks(service: ArtistService) -> Hooks:
             if prior.get(carried):
                 kept[carried] = prior[carried]
         kept["waiting"] = [t for t in TOPICS if detail.get(t) and t not in mine]
-        if not (album_artists(service.libraries.albums(library)).get(mbid) or {}).get("folder"):
+        if not (album_artists(service.libraries.credited(library)).get(mbid) or {}).get("folder"):
             # No folder of its own (decision 0080): kept in the curator, and only what goes
             # into the albums shown with it waits to be written there.
             shown = any(
@@ -1042,7 +1010,7 @@ def file_hooks(service: ArtistService) -> Hooks:
         library = service.libraries.get(int(job["params"]["library"]))
         if found is None or library is None:
             return {"root": "/nonexistent", "folder": "", "action": "none"}
-        entry = album_artists(service.libraries.albums(library["id"])).get(found["mbid"], {})
+        entry = album_artists(service.libraries.credited(library["id"])).get(found["mbid"], {})
         detail = found["detail"]
         # Only what was asked: a topic chosen by hand, one applied from the preview, or all
         # that waits (decision 0064).
@@ -1379,10 +1347,10 @@ async def list_artists(request: web.Request) -> web.Response:
     service, library = _library(request)
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    listed = await service.listed_now(library)
     # And each album credited to several artists, with the one shown with it (0080).
-    shown = await asyncio.to_thread(service.shown, library["id"])
-    return web.json_response({"artists": listed, "albums": shown})
+    return await worked_out(
+        lambda: {"artists": service.listed(library), "albums": service.shown(library["id"])}
+    )
 
 
 async def pick_album_artist(request: web.Request) -> web.Response:

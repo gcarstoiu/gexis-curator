@@ -1,19 +1,25 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Finding mounted folders, walking a library and naming it, without HTTP."""
 
+import asyncio
+import json
 import os
 import sqlite3
 from pathlib import Path
+from typing import Any
 
-from gexis_curator.db import SCHEMA, open_database
+import pytest
+
+from gexis_curator import body
+from gexis_curator.db import SCHEMA, open_database, relaxed
 from gexis_curator.library import (
     Libraries,
-    cover_file,
     disc_groups,
     library_name,
     mounted_folders,
-    walk,
 )
+from gexis_curator.listing import Listing, cover_file, walk, walk_one, walking
+from gexis_curator.scan import READ_VERSION
 
 
 def test_mounted_folders_leave_out_the_system_and_the_curators_own(tmp_path: Path) -> None:
@@ -75,6 +81,21 @@ def test_walk_lists_audio_folders_and_only_audio(tmp_path: Path) -> None:
     assert found["A"].files["01.mp3"][0] == 10
     assert found["A"].cover == "cover.jpg"
     assert found[os.path.join("A", "CD 2")].cover is None
+
+
+def test_walk_goes_folder_by_folder_and_never_takes_a_lost_folder_for_an_empty_one(
+    tmp_path: Path,
+) -> None:
+    for name in ("B", "A", "C"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "01.mp3").write_bytes(b"x")
+    os.symlink(tmp_path / "A", tmp_path / "Linked")
+    # In the order their folders are found, which is the order the check reads them in.
+    assert [folder for folder, _ in walking(tmp_path)] == ["A", "B", "C"] == list(walk(tmp_path))
+    with pytest.raises(FileNotFoundError):
+        walk(tmp_path / "unmounted")
+    assert walk_one(tmp_path, "A") == walk(tmp_path)["A"].files
+    assert walk_one(tmp_path, "gone") == {}
 
 
 def _index(tmp_path: Path) -> tuple[Libraries, int]:
@@ -194,3 +215,117 @@ def test_a_runs_action_comes_from_its_job_else_from_what_waits() -> None:
     assert run_action({"kind": "report", "params": {}}, {"to": [["A/B", 3]]}) == ("rename", False)
     assert run_action({"kind": "report", "params": {}}, {"to": None}) == ("edit", False)
     assert run_action(None, {"lyrics": True}) == ("lyrics", False)
+
+
+def test_a_walk_beside_the_index_in_one_go_or_in_steps(tmp_path: Path) -> None:
+    """What a check keeps is the same however it is kept; in steps, the screens are
+    answered between them (rc.23 findings)."""
+    outcomes = []
+    for name in ("sync", "steps"):
+        (tmp_path / name).mkdir()
+        libraries, library = _index(tmp_path / name)
+        libraries.conn.execute("DELETE FROM folders")
+        first = {f"A{n:04}": Listing({"01.mp3": (10, 1)}, None) for n in range(900)}
+
+        def bring(
+            found: dict[str, Listing], held: Libraries = libraries, how: str = name
+        ) -> list[str]:
+            if how == "sync":
+                return held.plan(1, found)
+            return asyncio.run(held.planned(1, found))
+
+        assert bring(first) == list(first)
+        # Found and not read yet: no album of the library, nor summed up again and again.
+        assert libraries.folders(library) == [] == list(libraries.named(library))
+        for folder in first:
+            libraries.keep(
+                library, folder, [{**_file("01.mp3", folder, 1), "read_v": READ_VERSION}]
+            )
+        assert libraries.folders(library) == list(first)
+        assert bring(first) == []
+        # One file changed, one folder gone, one new, one with a cover now, one lost a file.
+        libraries.keep(
+            library,
+            "A0003",
+            [{**_file("02.mp3", "A0003", 1), "read_v": READ_VERSION}],
+        )
+        second = {k: v for k, v in first.items() if k != "A0001"}
+        second["A0002"] = Listing({"01.mp3": (10, 2)}, None)
+        second["A0004"] = Listing({"01.mp3": (10, 1)}, "cover.jpg")
+        second["New"] = Listing({"01.mp3": (5, 5)}, None)
+        assert bring(second) == ["A0002", "New"]
+        rows = libraries.conn.execute("SELECT folder, cover, named FROM folders ORDER BY folder")
+        outcomes.append([(f, c, bool(n)) for f, c, n in rows.fetchall()])
+        assert "A0001" not in libraries.folders(library)
+        assert libraries.indexed(library, "A0003") == {"01.mp3": (10, 1)}
+        libraries.conn.close()
+    assert outcomes[0] == outcomes[1]
+    kept = {f: (c, n) for f, c, n in outcomes[0]}
+    assert kept["A0004"] == ("cover.jpg", True) and kept["New"] == (None, False)
+    assert kept["A0003"] == (None, False)  # to be summed up without the file that is gone
+
+
+def test_what_is_kept_between_requests_follows_every_change(tmp_path: Path) -> None:
+    """Folders, disc folders and credits are worked out once until something changes."""
+    libraries, library = _index(tmp_path)
+    libraries.conn.execute("DELETE FROM folders")
+    for disc in ("Album/CD1", "Album/CD2"):
+        libraries.plan(
+            library,
+            {
+                **{f: Listing({"01.mp3": (10, 1)}, None) for f in libraries.folders(library)},
+                disc: Listing({"01.mp3": (10, 1)}, None),
+            },
+        )
+        libraries.keep(library, disc, [_file("01.mp3", "Album", 1)])
+    assert libraries.discs(library) == {"Album": ["Album/CD1", "Album/CD2"]}
+    # What is handed out is the asker's own.
+    libraries.discs(library)["Album"].clear()
+    libraries.folders(library).clear()
+    assert libraries.discs(library) == {"Album": ["Album/CD1", "Album/CD2"]}
+    libraries.hint(library, "Album", "apart", True)
+    assert libraries.discs(library) == {}
+    libraries.hint(library, "Album", "apart", False)
+    libraries.moved(library, "Album/CD2", "Elsewhere", [_file("01.mp3", "Else", 1)], None)
+    assert libraries.folders(library) == ["Album/CD1", "Elsewhere"]
+    assert libraries.discs(library) == {}
+    tagged = {**_file("01.mp3", "Else", 2)}
+    tagged["tags"] = {"mb_albumartistid": "a", "albumartist": "Band", "mb_albumid": "r"}
+    libraries.keep(library, "Elsewhere", [tagged])
+    assert libraries.credited(library)[-1] == {
+        "folder": "Elsewhere",
+        "credits": [("a", "Band")],
+        "release": "r",
+    }
+    libraries.left(library, "Elsewhere", [])
+    assert libraries.folders(library) == ["Album/CD1"]
+    assert [c["folder"] for c in libraries.credited(library)] == ["Album/CD1"]
+
+
+def test_only_what_is_read_again_if_lost_skips_waiting_for_the_disk(tmp_path: Path) -> None:
+    libraries, _ = _index(tmp_path)
+    conn = libraries.conn
+
+    def level() -> int:
+        return int(conn.execute("PRAGMA synchronous").fetchone()[0])
+
+    assert level() == 2  # FULL: an undo record is on the disk before a file is written
+    with relaxed(conn):
+        assert level() == 1
+        conn.execute("BEGIN")
+        conn.execute("UPDATE folders SET cover = 'half.jpg'")
+        # Something failed before its COMMIT: nothing half-kept, and the next can begin.
+    assert level() == 2 and not conn.in_transaction
+    assert conn.execute("SELECT cover FROM folders").fetchone()[0] is None
+
+
+async def test_a_long_answer_written_a_row_at_a_time_is_the_same_json() -> None:
+    answer: dict[str, Any] = {
+        "rows": [{"n": n, "name": f"Ålbum “{n}”", "none": None} for n in range(450)],
+        "short": [1, 2],
+        "counts": {"new": 3},
+        "empty": [],
+    }
+    response = await body.worked_out(lambda: answer)
+    assert response.content_type == "application/json"
+    assert json.loads(response.text or "") == answer

@@ -45,6 +45,7 @@ from .body import (
     read_json,
     refuse,
     why_held,
+    worked_out,
 )
 from .checks import LOSSLESS, describe
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
@@ -544,6 +545,8 @@ class MatchService:
     keeps: Callable[[int], set[str]] = lambda _library: set()
     # How many albums each library's Identify holds, with the mark it was worked out at.
     _identify: dict[int, tuple[str, int]] = dataclass_field(default_factory=dict)
+    # Each library's facts for Home, with what they were read at (albums.library_facts).
+    facts: dict[int, tuple[str, dict[str, Any]]] = dataclass_field(default_factory=dict)
 
     def store(self, library: int) -> Settings | None:
         """The settings a library's matches follow: its profile's (decision 0070)."""
@@ -1536,8 +1539,14 @@ async def list_proposals(request: web.Request) -> web.Response:
         # How many albums Identify holds, for Waiting for you (decision 0079).
         identify = await asyncio.to_thread(service.to_identify, library["id"], changed)
         return web.json_response({"counts": counts, "changed": changed, "identify": identify})
-    names = service.libraries.named(library["id"])
-    briefs = service.proposals.briefs(library["id"])
+    return await worked_out(lambda: _listed(service, library["id"]))
+
+
+def _listed(service: MatchService, library: int) -> dict[str, Any]:
+    """Every proposal of a library, in brief, with their counts."""
+    counts, changed = service.proposals.counts(library)
+    briefs = service.proposals.briefs(library)
+    names = service.libraries.named(library) if briefs else {}
     shown = [_summary(p, names) for p in briefs]
     # What found an album's waiting changes, and which action that was (decision 0081):
     # Library groups them by it, as the sheet that started it.
@@ -1549,18 +1558,14 @@ async def list_proposals(request: web.Request) -> web.Response:
                 jobs[job] = service.jobs.get(job)
             row["job"] = job
             row["action"], row["alone"] = run_action(jobs.get(job) if job else None, p["brief"])
-    # What still runs on these albums, which the preview says before applying (0066).
-    running = service.jobs.pending_subjects([f"{library['id']}:sound", f"{library['id']}:lyrics"])
-    identify = await asyncio.to_thread(service.to_identify, library["id"], changed)
-    return web.json_response(
-        {
-            "counts": counts,
-            "changed": changed,
-            "proposals": shown,
-            "running": running,
-            "identify": identify,
-        }
-    )
+    return {
+        "counts": counts,
+        "changed": changed,
+        "proposals": shown,
+        # What still runs on these albums, which the preview says before applying (0066).
+        "running": service.jobs.pending_subjects([f"{library}:sound", f"{library}:lyrics"]),
+        "identify": service.to_identify(library, changed),
+    }
 
 
 async def folder_matches(request: web.Request) -> web.Response:
@@ -1570,23 +1575,27 @@ async def folder_matches(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    names = service.libraries.named(library["id"])
-    briefs = {p["folder"]: p for p in service.proposals.briefs(library["id"])}
-    discs = service.libraries.discs(library["id"])
+    return await worked_out(lambda: _matched(service, library["id"]))
+
+
+def _matched(service: MatchService, library: int) -> dict[str, Any]:
+    names = service.libraries.named(library)
+    briefs = {p["folder"]: p for p in service.proposals.briefs(library)}
+    discs = service.libraries.discs(library)
     # Disc folders the user chose to match each on its own, by the album's folder (0076).
     apart = {
         piece: held
-        for held, pieces in disc_groups(service.libraries.folders(library["id"]), ()).items()
-        if held in service.libraries.hinted(library["id"], "apart")
+        for held, pieces in disc_groups(service.libraries.folders(library), ()).items()
+        if held in service.libraries.hinted(library, "apart")
         for piece in pieces
     }
-    leave = service.libraries.hinted(library["id"], "leave")
-    whole = service.libraries.hinted(library["id"], "whole")
+    leave = service.libraries.hinted(library, "leave")
+    whole = service.libraries.hinted(library, "whole")
     # Whether each album's files name a release: with its state, where it is shown (0079).
-    releases = service.named_releases(library["id"])
-    keeps = service.keeps(library["id"])
+    releases = service.named_releases(library)
+    keeps = service.keeps(library)
     rows = []
-    for folder in sorted(service.albums(library["id"]), key=lambda f: f.casefold()):
+    for folder in sorted(service.albums(library), key=lambda f: f.casefold()):
         pieces = discs.get(folder) or []
         each = [names.get(p) or {} for p in pieces] if pieces else [names.get(folder) or {}]
         named = {
@@ -1657,7 +1666,7 @@ async def folder_matches(request: web.Request) -> web.Response:
                         "into": row["to"][0] if row["to"] else row["folder"],
                     }
                 )
-    return web.json_response({"rows": rows, "threshold": service.threshold(library["id"])})
+    return {"rows": rows, "threshold": service.threshold(library)}
 
 
 async def folder_hint(request: web.Request) -> web.Response:

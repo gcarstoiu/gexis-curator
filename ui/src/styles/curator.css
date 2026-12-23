@@ -229,6 +229,11 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .cq-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-lms); }
 .cq-bar--warn > span { background: var(--accent-warn); }
 .cq-bar--idle > span { background: var(--ink-quiet); }
+/* how far isn't known yet, such as a library whose folders are being found (rc.23 findings) */
+.cq-finding { position: relative; height: 6px; border-radius: var(--r-pill); background: var(--track); overflow: hidden; }
+.cq-finding > i { position: absolute; inset: 0 auto 0 0; width: 28%; border-radius: inherit; background: var(--accent-lms); animation: cq-finding 1.6s ease-in-out infinite alternate; }
+@keyframes cq-finding { from { left: 0; } to { left: 72%; } }
+@media (prefers-reduced-motion: reduce) { .cq-finding > i { animation: none; left: 36%; } }
 .cq-svc { display: grid; grid-template-columns: minmax(140px, 1.1fr) minmax(0, 2fr) minmax(110px, auto); gap: 6px 16px; align-items: center; }
 
 /* segmented switch */

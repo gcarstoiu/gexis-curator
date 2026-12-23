@@ -411,6 +411,31 @@ def summary(albums: Sequence[Album], sections: Mapping[str, list[Finding]]) -> d
     }
 
 
+def credits(album: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """The album artists an album credits, each as (MusicBrainz artist, name), in order:
+    every one its files list when they list several and agree (decision 0080), else the one
+    MusicBrainz artist every readable file names."""
+    tags = [f["tags"] for f in album["files"] if not f.get("error")]
+    names = [str(t.get("albumartist") or "") for t in tags if t.get("albumartist")]
+    common = max(set(names), key=names.count) if names else ""
+    several = {tuple(t.get("mbartists") or ()) for t in tags}
+    if len(several) == 1 and len(ids := list(next(iter(several)))) > 1:
+        listed = {tuple(t.get("albumartists") or ()) for t in tags}
+        each = list(next(iter(listed))) if len(listed) == 1 else []
+        if len(each) != len(ids):
+            each = [common] + [""] * (len(ids) - 1)
+        return list(zip(ids, each, strict=True))
+    single = {str(t.get("mb_albumartistid") or "") for t in tags}
+    mbid = single.pop() if len(single) == 1 else ""
+    return [(mbid, common)] if mbid else []
+
+
+def release_of(album: Mapping[str, Any]) -> str:
+    """The MusicBrainz release an album's files name, when they all name one."""
+    found = {str(f["tags"].get("mb_albumid") or "") for f in album["files"] if not f.get("error")}
+    return found.pop() if len(found) == 1 else ""
+
+
 def describe(album: Album) -> dict[str, Any]:
     """How the screens name an album: its most common title and artist, else its folder;
     and what the Library page shows and sorts by (Phase 12)."""
@@ -432,6 +457,10 @@ def describe(album: Album) -> dict[str, Any]:
         "embedded": sum(1 for f in files if f.get("images")),
         "unreadable": len(album["files"]) - len(files),
         **_for_filters(files, formats),
+        # Whom its files credit and the release they name, for the artists (decision 0080):
+        # read from every file of the library each time, the screens waited (rc.23 findings).
+        "credits": credits(album),
+        "release": release_of(album),
     }
 
 
@@ -439,14 +468,14 @@ def describe(album: Album) -> dict[str, Any]:
 LOSSLESS = frozenset({"FLAC", "ALAC", "WAV", "AIFF", "APE", "WV", "DSF"})
 
 
-# What an album's summary keeps by file name for the service alone: left out of what the
-# screens and the report get.
-BY_NAME = ("unlyriced", "voiceless")
+# What an album's summary keeps for the service alone: left out of what the screens and the
+# report get.
+INSIDE = ("unlyriced", "voiceless", "credits", "release")
 
 
 def shown(named: Mapping[str, Any]) -> dict[str, Any]:
-    """An album's summary without its lists of file names."""
-    return {k: v for k, v in named.items() if k not in BY_NAME}
+    """An album's summary without what only the service reads."""
+    return {k: v for k, v in named.items() if k not in INSIDE}
 
 
 def _for_filters(files: list[Mapping[str, Any]], formats: list[str]) -> dict[str, Any]:

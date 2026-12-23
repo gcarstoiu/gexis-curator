@@ -3,14 +3,14 @@
      steps, a profile, the folder, the name. Its folders are chosen by browsing, as before
      (decision 0040); with a profile that builds a clean copy, step 2 also asks where the copies
      go (Claude's call, drawn there). Its last step (rc.21 findings; Find21.dc.html): Load and
-     identify, Just load, or Close, which adds nothing. Loading carries on in the service, and
+     identify, Load only, or Close, which adds nothing. It closes as soon as the library is
+     added (rc.23 findings; Find23.dc.html): loading carries on in the service, and
      identifying after it, with the browser closed. -->
 <script>
   import { onMount, untrack } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
   import { lib, loadLibraries, showLibrary, pokeJobs, addFault, current } from '../../lib/library.svelte.js';
-  import { startedOf } from '../../lib/jobNames.js';
   import { profiles, loadProfiles } from '../../lib/profiles.svelte.js';
   import { players, loadPlayers, andList } from '../../lib/players.svelte.js';
   import { TEMPLATE, example } from '../../lib/names.js';
@@ -77,15 +77,14 @@
       fault = addFault(data);
       return;
     }
-    await Promise.all([loadLibraries(), loadProfiles()]);
-    showLibrary(data.library.id);
-    await pokeJobs();
-    busy = false;
     // Read before the sheet goes, and its words with it.
-    const said = `${data.library.name} added · ${startedOf(data.job)}`;
-    const text = load === 'load' ? `${said}. Nothing is changed.` : data.identifies ? `${said}, then identify them. ${written}` : `${said}. They can’t be identified yet: MusicBrainz is switched off in Plugins.`;
+    const said = `${data.library.name} added · loading it`;
+    const text = load === 'load' ? `${said}. Nothing is looked up or changed.` : data.identifies ? `${said}, then identifying its folders. ${written}` : `${said}. Its folders can’t be identified yet: MusicBrainz is switched off in Plugins.`;
     close();
     say(text);
+    await Promise.all([loadLibraries(), pokeJobs()]);
+    showLibrary(data.library.id);
+    loadProfiles();
   }
 
   /** @type {[number, string][]} */
@@ -204,8 +203,8 @@
         <div class="nl-acts">
           <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !name.trim()} onclick={() => add('identify')}>Load and identify</button>
           <span>Reads every file, then looks up on MusicBrainz each folder whose files don’t name a release yet. {profile.sure === 'apply' ? `Releases sure enough are written when it ends, as ${profile.name} says.` : 'A release is written only when you use it.'}</span>
-          <button type="button" class="cq-btn cq-btn--quiet" disabled={busy || !name.trim()} onclick={() => add('load')}>Just load</button>
-          <span>Reads every file. Nothing is changed.</span>
+          <button type="button" class="cq-btn cq-btn--quiet" disabled={busy || !name.trim()} onclick={() => add('load')}>Load only</button>
+          <span>Reads every file. Nothing is looked up or changed. Albums whose files already name their release show in Library; the rest wait in Identify.</span>
           <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
           <span>Closes this window. No library is added.</span>
         </div>

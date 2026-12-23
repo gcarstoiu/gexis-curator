@@ -18,6 +18,7 @@ from gexis_curator import jobs
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
+from gexis_curator.notify import NOTIFY_KEY
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -89,7 +90,8 @@ async def test_load_and_identify_carry_on_by_themselves_and_write_nothing(setup:
     added = await add(client, music, load="identify")
     assert added.status == 201
     answer = await added.json()
-    assert answer["job"]["name"] == {"act": "Load", "what": "3 folders"}
+    # Answered at once, before its folders are found (rc.23 findings).
+    assert answer["job"]["name"] == {"act": "Load", "what": "the library"}
     assert answer["identifies"] is True and answer["library"]["id"] == 1
     # Nothing else is asked of the service from here on.
     await idle(client)
@@ -155,3 +157,72 @@ async def test_what_follows_is_one_of_the_two(setup: Setup) -> None:
     added = await add(client, music)
     assert added.status == 201 and (await added.json())["job"] is None
     assert ran(client) == []
+
+
+async def test_the_answer_comes_before_the_folders_are_looked_through(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """New library waited while a large library was listed, and every page with it (rc.23
+    findings): the service itself never lists the music."""
+    client, music = setup
+
+    def never(*_a: object, **_k: object) -> None:
+        raise AssertionError("the service listed the library itself")
+
+    monkeypatch.setattr("gexis_curator.scan.walking", never)
+    monkeypatch.setattr("gexis_curator.scan.walk_one", never)
+    monkeypatch.setattr("gexis_curator.watch.walk", never)
+    added = await add(client, music, load="load")
+    job = (await added.json())["job"]
+    assert job["units"]["total"] == 0 and job["params"]["listing"] is True
+    await idle(client)
+    # Its worker, a process of its own, listed it and read it.
+    done = client.app[JOBS_KEY].get(job["id"])
+    assert done is not None and done["units"] == {"total": 3, "done": 3, "failed": 0}
+    assert "listing" not in done["params"] and done["params"]["load"] is True
+    assert ran(client)[0] == ("scan", "Load 3 folders")
+    # Each folder was summed up as it was read: nothing is left for the screens to wait for.
+    conn = client.app[JOBS_KEY].conn
+    assert conn.execute("SELECT COUNT(*) FROM folders WHERE named IS NULL").fetchone()[0] == 0
+
+
+async def test_a_library_whose_folder_is_gone_keeps_its_index(setup: Setup) -> None:
+    """A share that isn't mounted: before, the check forgot every album of it."""
+    client, music = setup
+    await add(client, music, load="load")
+    await idle(client)
+    music.rename(music.parent / "unmounted")
+    answer = await (await client.post("/api/libraries/1/scan", json={})).json()
+    await idle(client)
+    failed = client.app[JOBS_KEY].results(answer["job"]["id"])
+    assert [(u["subject"], u["state"]) for u in failed] == [("/", "failed")]
+    assert "can’t be read" in failed[0]["error"] and "mounted" in failed[0]["error"]
+    shown = (await (await client.get("/api/libraries")).json())["libraries"][0]
+    assert shown["counts"]["albums"] == 3
+    # Its notification says why, and names no album.
+    said = client.app[NOTIFY_KEY].compose(client.app[JOBS_KEY].all()[0])
+    assert said is not None and said.message["title"] == "Library check failed · Music"
+    assert "mounted" in said.message["body"] and not said.covers
+    # Back again, the next check goes on as if nothing had happened.
+    (music.parent / "unmounted").rename(music)
+    answer = await (await client.post("/api/libraries/1/scan", json={})).json()
+    await idle(client)
+    again = client.app[JOBS_KEY].get(answer["job"]["id"])
+    assert again is not None and again["units"]["total"] == 0
+
+
+async def test_a_load_paused_or_cancelled_while_its_folders_are_found(setup: Setup) -> None:
+    client, music = setup
+    job = (await (await add(client, music, load="load")).json())["job"]["id"]
+    assert (await client.post(f"/api/jobs/{job}/pause", json={})).status == 200
+    await asyncio.sleep(1.0)
+    queue = client.app[JOBS_KEY]
+    assert queue.state(job) == "paused"
+    assert (await client.post(f"/api/jobs/{job}/resume", json={})).status == 200
+    await idle(client)
+    done = queue.get(job)
+    assert done is not None and done["units"] == {"total": 3, "done": 3, "failed": 0}
+    second = (await (await client.post("/api/libraries/1/scan", json={})).json())["job"]["id"]
+    await client.post(f"/api/jobs/{second}/cancel", json={})
+    await idle(client)
+    assert queue.state(second) in ("cancelled", "finished")

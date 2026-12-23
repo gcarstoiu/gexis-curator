@@ -25,7 +25,16 @@ from aiohttp import web
 
 from . import analysis
 from .asked import Waiting
-from .body import NO_ALBUM, NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse, why_held
+from .body import (
+    NO_ALBUM,
+    NO_LIBRARY,
+    NO_PROFILE,
+    UNEXPECTED,
+    read_json,
+    refuse,
+    why_held,
+    worked_out,
+)
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Pace
 from .library import Libraries
 from .outside import USER_AGENT
@@ -242,7 +251,8 @@ class SoundService:
     def waiting(self, library: int) -> list[str]:
         """Albums whose analysis waits to be proposed, and that are free now."""
         kept = self.sound.states(library)
-        held = {p["folder"] for p in self.matches.proposals.all(library) if p["state"] in HELD}
+        states = self.matches.proposals.states(library)
+        held = {folder for folder, state in states.items() if state in HELD}
         return [
             f for f in self.libraries.folders(library) if f not in held and kept.get(f) == "waiting"
         ]
@@ -473,8 +483,8 @@ async def library_sound(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    return web.json_response(
-        {
+    return await worked_out(
+        lambda: {
             "albums": len(service.wanted(library["id"])),
             "job": service.running(library["id"]),
             "models": service.models_state(),

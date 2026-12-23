@@ -32,7 +32,7 @@ from typing import Any
 from mediafile import MediaFile
 
 from . import writing
-from .library import AUDIO
+from .listing import AUDIO
 from .scan import read_file
 from .slots import SlotClient
 

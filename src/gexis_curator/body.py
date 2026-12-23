@@ -4,7 +4,9 @@ section 4): JSON, an object with exactly the declared keys, each of the declared
 
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from aiohttp import web
@@ -64,6 +66,26 @@ def rest_of(sentence: str) -> str:
 def refuse(error: str, message: str, status: int = 409, **extra: Any) -> web.Response:
     """A refusal: its code, which the screens read, and its message, which a person reads."""
     return web.json_response({"error": error, "message": message, **extra}, status=status)
+
+
+def _written(answer: Mapping[str, Any]) -> str:
+    """JSON, a long list a row at a time: written in one go, the screens' other requests
+    would wait for it."""
+    parts = []
+    for key, value in answer.items():
+        if isinstance(value, list) and len(value) > 200:
+            text = "[" + ", ".join(json.dumps(row) for row in value) + "]"
+        else:
+            text = json.dumps(value)
+        parts.append(f"{json.dumps(key)}: {text}")
+    return "{" + ", ".join(parts) + "}"
+
+
+async def worked_out(work: Callable[[], Mapping[str, Any]]) -> web.Response:
+    """An answer about a whole library, worked out and written in a thread, so that no other
+    request waits for it (rc.23 findings). `work` only reads, but for summaries kept."""
+    text = await asyncio.to_thread(lambda: _written(work()))
+    return web.json_response(text=text)
 
 
 def _bad(detail: str, status: int = 400) -> web.HTTPException:

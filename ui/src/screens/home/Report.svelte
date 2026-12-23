@@ -10,10 +10,9 @@
   import UnreadableSheet from '../health/UnreadableSheet.svelte';
   import SectionLabel from '../../lib/ds/SectionLabel.svelte';
   import { api, isOk } from '../../lib/api.js';
-  import { untrack } from 'svelte';
   import { go } from '../../lib/router.svelte.js';
   import { match } from '../../lib/matching.svelte.js';
-  import { albums, loadAlbums } from '../../lib/albums.svelte.js';
+  import { albums } from '../../lib/albums.svelte.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { lib, current, loadReport } from '../../lib/library.svelte.js';
   import { AREA } from './home.js';
@@ -39,13 +38,7 @@
   // Review first when that is what it waits for; one without a cover opens Edit at the
   // explorer. Albums moved since the check have no button until checked again.
   const EDITABLE = ['untagged', 'missing', 'inconsistent', 'tracks', 'unmatched', 'artwork'];
-  // Again once the library is known (a page opened directly mounts before it), and after
-  // each check, whose report names the albums.
-  $effect(() => {
-    void library?.id;
-    void report?.id;
-    untrack(loadAlbums);
-  });
+  // Home, which shows it, reads the albums, and again once a job ends.
   const known = $derived(new Map(albums.list.map((a) => [a.folder, a])));
   /** @type {{ folder: string, browse: boolean } | null} */
   let editing = $state(null);

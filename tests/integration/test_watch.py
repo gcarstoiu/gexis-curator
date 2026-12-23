@@ -21,7 +21,7 @@ from gexis_curator import watch, writing
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
-from gexis_curator.library import walk
+from gexis_curator.listing import walk
 from gexis_curator.proposals import MATCH_KEY, SURE_KEY
 
 Client = TestClient[web.Request, web.Application]

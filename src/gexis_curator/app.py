@@ -184,6 +184,7 @@ def _queue(
         slots = SlotServer(app[LIMITER_KEY], asyncio.get_running_loop())
         slots.calls.update(calls)
         scheduler = Scheduler(app[JOBS_KEY], kinds, slots, hooks)
+        slots.calls["check.found"] = scheduler.told_found
         scheduler.finished.extend(finished)
         scheduler.stopped.extend(stopped or [])
         scheduler.paces.update(paces or {})

@@ -103,6 +103,8 @@ export function size(bytes) {
 
 /** An album's name in a report: the folder's last two parts, as artist · album. @param {string} folder */
 export function albumName(folder) {
+  // A check that couldn't list the library: about no album, but the whole folder.
+  if (folder === '/') return 'The library’s folder';
   const parts = folder.split('/').filter(Boolean);
   return parts.length >= 2 ? `${parts.at(-2)} · ${parts.at(-1)}` : (parts[0] ?? folder);
 }

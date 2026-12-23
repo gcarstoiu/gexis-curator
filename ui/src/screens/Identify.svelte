@@ -16,11 +16,14 @@
   import { api, isOk } from '../lib/api.js';
   import { say, failed } from '../lib/toast.svelte.js';
   import { go } from '../lib/router.svelte.js';
-  import { lib, current, latestCheck, when, settingsView } from '../lib/library.svelte.js';
+  import { lib, current, latestCheck, loading, when, settingsView } from '../lib/library.svelte.js';
   import { albums } from '../lib/albums.svelte.js';
   import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts, grouped } from '../lib/folders.svelte.js';
   import { match, loadDetail, loadProposals, region, differs, score, needed } from '../lib/matching.svelte.js';
+  import { paced, filling, follower } from '../lib/paced.js';
   import CheckSheet from './shared/CheckSheet.svelte';
+  import ListWait from './shared/ListWait.svelte';
+  import LoadingCard from './shared/LoadingCard.svelte';
   import MatchSheet from './shared/MatchSheet.svelte';
   import EditSheet from './shared/EditSheet.svelte';
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
@@ -34,18 +37,36 @@
 
   const library = $derived(current());
   const check = $derived(latestCheck());
-  onMount(() => {
-    loadFolders();
-  });
+  // How many rows show before "Show more", as Library does with albums: a library of
+  // thousands of folders opens at once (rc.23 findings).
+  const STEP = 200;
+  let cap = $state(STEP);
+  const reread = paced(
+    () => {
+      loadFolders();
+      loadDuplicates(filter === 'dupes');
+    },
+    () => folders.rows.length,
+  );
+  onMount(() => reread.stop);
   // Read again when another library is shown, a check ends, or a proposal changes.
+  const asked = follower();
   $effect(() => {
-    void library?.id;
-    void check?.finished;
-    void match.proposals;
-    void match.counts;
-    untrack(loadFolders);
-    untrack(() => loadDuplicates(filter === 'dupes'));
+    const due = asked(library?.id ?? null, lib.jobsLoaded ? `${check?.finished}` : null, match.mark);
+    untrack(() => {
+      if (due === 'now') {
+        loadFolders();
+        loadDuplicates(filter === 'dupes');
+      } else if (due) reread.soon();
+    });
   });
+  // While the library loads, the list fills; not under a reader who is further down it, or
+  // has a folder open.
+  const going = $derived(loading());
+  const grows = $derived(!!going && !going.finding);
+  $effect(() => (grows ? untrack(() => filling(loadFolders, () => !openFolder && window.scrollY < 400)) : undefined));
+  // The list of the library shown is here; until then nothing is said about it.
+  const here = $derived(folders.loaded && folders.library === library?.id);
 
   const MB = 'MusicBrainz';
   const TIE = 0.002;
@@ -163,7 +184,14 @@
   const doubled = $derived(copies.library === library?.id && copies.offered ? foldersInIdentify(copies.releases) : 0);
   const counts = $derived(/** @type {Record<string, number>} */ ({ ...identifyCounts(folders.rows), dupes: doubled }));
   const shown = $derived(rows.filter((x) => (filter === 'todo' ? x.cat !== 'done' && x.cat !== 'kept' : filter === 'new' ? x.cat === 'new' || x.cat === 'busy' : x.cat === filter)));
-  const unchecked = $derived(!check && folders.loaded && folders.rows.length === 0);
+  const unchecked = $derived(!check && here && folders.rows.length === 0);
+  // Each time another list is asked for, it starts from its top.
+  $effect(() => {
+    void filter;
+    void by;
+    void library?.id;
+    cap = STEP;
+  });
 
   // The row open, and the candidate in view in each of its blocks.
   let openFolder = $state(/** @type {string | null} */ (null));
@@ -185,8 +213,10 @@
   // Ticked rows, and what can be done to them together.
   let ticked = $state(/** @type {string[]} */ ([]));
   const tickable = $derived(shown.filter((x) => ['new', 'sure', 'picked', 'edited', 'failed', 'none'].includes(x.st)));
-  const allOn = $derived(tickable.length > 0 && tickable.every((x) => ticked.includes(x.r.folder)));
-  const tickedRows = $derived(rows.filter((x) => ticked.includes(x.r.folder) && x.cat !== 'done' && x.cat !== 'busy'));
+  const canTickAll = $derived(new Set(tickable));
+  const isTicked = $derived(new Set(ticked));
+  const allOn = $derived(tickable.length > 0 && tickable.every((x) => isTicked.has(x.r.folder)));
+  const tickedRows = $derived(rows.filter((x) => isTicked.has(x.r.folder) && x.cat !== 'done' && x.cat !== 'busy'));
   const bulk = $derived.by(() => {
     const sure = tickedRows.filter((x) => (x.st === 'sure' || x.st === 'picked') && x.r.proposal != null);
     const fresh = tickedRows.filter((x) => ['new', 'failed', 'none'].includes(x.st));
@@ -216,8 +246,8 @@
     by === 'none'
       ? []
       : grouped(shown, (x) => x.r, by === 'artist' ? 'artist' : 'folder', library?.name ?? 'The library').map((g) => {
-          const can = g.rows.filter((x) => tickable.includes(x)).map((x) => x.r.folder);
-          const on = can.filter((f) => ticked.includes(f)).length;
+          const can = g.rows.filter((x) => canTickAll.has(x)).map((x) => x.r.folder);
+          const on = can.filter((f) => isTicked.has(f)).length;
           // Not identified yet, or a service didn't answer: what a row's own Identify is for.
           const fresh = g.rows.filter((x) => x.st === 'new' || x.st === 'failed').map((x) => x.r.folder);
           const states = SAYS.map(([cat, words]) => ({ n: g.rows.filter((x) => x.cat === cat).length, words })).filter((c) => c.n);
@@ -506,16 +536,30 @@
     albums.open = r.folder;
     go('library');
   }
-  const checkedSays = $derived(check ? `Checked ${when(check.finished)}${counts.new ? ` · ${count(counts.new, 'folder')} not identified` : ''}` : 'Not checked yet');
+  // The rows shown now: the first, up to the cap, group by group (0084).
+  const list = $derived(shown.slice(0, cap));
+  const parts = $derived.by(() => {
+    let left = cap;
+    const out = [];
+    for (const g of groups) {
+      if (left <= 0) break;
+      out.push({ ...g, show: g.open ? g.rows.slice(0, left) : [] });
+      left -= g.open ? g.rows.length : 1;
+    }
+    return out;
+  });
+  const total = $derived(by === 'none' ? shown.length : groups.reduce((n, g) => n + (g.open ? g.rows.length : 0), 0));
+  const more = $derived(Math.max(0, total - (by === 'none' ? list.length : parts.reduce((n, g) => n + g.show.length, 0))));
+  const checkedSays = $derived(going ? '' : check ? `Checked ${when(check.finished)}${counts.new ? ` · ${count(counts.new, 'folder')} not identified` : ''}` : 'Not checked yet');
 </script>
 
 {#snippet row(/** @type {typeof rows[number]} */ x)}
   {@const isOpen = openFolder === x.r.folder}
   {@const b = main(x)}
-  {@const canTick = tickable.includes(x)}
+  {@const canTick = canTickAll.has(x)}
   <div class="id-row {isOpen ? 'is-open' : ''}" style="--st: {x.color};" id={rowId(x.r.folder)}>
     <div class="id-main">
-      <button type="button" class="cq-check {ticked.includes(x.r.folder) ? 'is-on' : ''} {canTick ? '' : 'is-none'}" aria-label="Tick {x.name}" disabled={!canTick} onclick={() => tick(x.r.folder)}><span class="cq-check__box"></span></button>
+      <button type="button" class="cq-check {isTicked.has(x.r.folder) ? 'is-on' : ''} {canTick ? '' : 'is-none'}" aria-label="Tick {x.name}" disabled={!canTick} onclick={() => tick(x.r.folder)}><span class="cq-check__box"></span></button>
       <button type="button" class="id-text" aria-expanded={isOpen ? 'true' : 'false'} onclick={() => toggle(x.r.folder)}>
         <span class="id-sico"><svg viewBox="0 0 24 24" aria-hidden="true">{@html ICONS[x.icon]}</svg></span>
         <span class="id-name"><strong>{x.name}</strong><span class="cq-path">{x.pathSays}</span></span>
@@ -581,10 +625,14 @@
         Every folder in {library?.name ?? 'the library'}, and the release it is. Use a release and its tags are written to the folder’s files at once; the album then moves to Library.
       </p>
     </div>
-    <div class="id-checked"><span>{checkedSays}</span><button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Check again</button></div>
+    {#if !going}<div class="id-checked"><span>{checkedSays}</span><button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Check again</button></div>{/if}
   </div>
 
-  {#if unchecked}
+  <LoadingCard says="Folders whose files don’t name a release show here as they are read. The others go straight to Library." />
+
+  {#if !here && !going?.finding}
+    <ListWait what="list of folders" failed={folders.failed} again={loadFolders} />
+  {:else if unchecked}
     <div class="cq-empty">
       <h2 class="cq-h2" style="margin: 0;">Nothing to identify yet</h2>
       <p class="cq-sub" style="margin: 0;">This page lists the folders a check finds in the library. Check the library first: it only reads, and writes nothing.</p>
@@ -614,9 +662,9 @@
       <IdentifyCopies />
     {:else if shown.length === 0}
       <div class="cq-empty" style="margin: 12px auto;">
-        <h2 class="cq-h2" style="margin: 0;">{filter === 'todo' ? 'Every folder is identified' : 'No folder here'}</h2>
-        <p class="cq-sub" style="margin: 0;">{filter === 'todo' ? 'Every album is in Library. Folders added later show here after the next check.' : 'Choose another state above.'}</p>
-        {#if filter === 'todo'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Open Library</button>{/if}
+        <h2 class="cq-h2" style="margin: 0;">{filter !== 'todo' ? 'No folder here' : going ? 'Nothing to identify so far' : 'Every folder is identified'}</h2>
+        <p class="cq-sub" style="margin: 0;">{filter !== 'todo' ? 'Choose another state above.' : !going ? 'Every album is in Library. Folders added later show here after the next check.' : going.finding || !going.read ? 'The curator is still looking through the library’s folders.' : 'Each folder read so far names its release. This page fills as the rest are read.'}</p>
+        {#if filter === 'todo' && !going}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Open Library</button>{/if}
       </div>
     {:else}
       <div class="id-list">
@@ -625,9 +673,9 @@
           <span>Folder</span><span>Identified as</span><span></span>
         </div>
         {#if by === 'none'}
-          {#each shown as x (x.r.folder)}{@render row(x)}{/each}
+          {#each list as x (x.r.folder)}{@render row(x)}{/each}
         {:else}
-          {#each groups as g (g.key)}
+          {#each parts as g (g.key)}
             <div role="group" aria-label={g.name}>
               <div class="id-group {g.open ? 'is-open' : ''}">
                 <button type="button" class="cq-check {g.on && g.on === g.can.length ? 'is-on' : g.on ? 'is-mixed' : ''} {g.can.length ? '' : 'is-none'}" aria-label="Tick every folder of {g.name}" disabled={!g.can.length} onclick={() => tickGroup(g.can, g.on === g.can.length)}><span class="cq-check__box"></span></button>
@@ -636,11 +684,14 @@
                 </button>
                 {#if g.fresh.length}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (identifying = g.fresh)}>Identify {count(g.fresh.length, 'folder')}</button>{/if}
               </div>
-              {#if g.open}{#each g.rows as x (x.r.folder)}{@render row(x)}{/each}{/if}
+              {#if g.open}{#each g.show as x (x.r.folder)}{@render row(x)}{/each}{/if}
             </div>
           {/each}
         {/if}
       </div>
+      {#if more || (by !== 'none' && parts.length < groups.length)}
+        <div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost" onclick={() => (cap += STEP)}>{more ? `Show ${Math.min(more, STEP)} more · ${more.toLocaleString('en-GB')} ${more === 1 ? 'folder' : 'folders'} not shown yet` : `Show more · ${count(groups.length - parts.length, 'group')} not shown yet`}</button></div>
+      {/if}
     {/if}
 
     {#if tickedRows.length}

@@ -8,7 +8,10 @@
      artist's page (Filters.dc.html, canvas version 127; decision 0053). -->
 <script>
   import { onMount, untrack } from 'svelte';
+  import { paced, filling, follower } from '../lib/paced.js';
   import CheckSheet from './shared/CheckSheet.svelte';
+  import ListWait from './shared/ListWait.svelte';
+  import LoadingCard from './shared/LoadingCard.svelte';
   import MatchSheet from './shared/MatchSheet.svelte';
   import EditSheet from './shared/EditSheet.svelte';
   import BulkEditSheet from './shared/BulkEditSheet.svelte';
@@ -16,7 +19,7 @@
   import { go } from '../lib/router.svelte.js';
   import { say, failed } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
-  import { lib, current, latestCheck, checkLibrary, checkSaid, when, newLibrary } from '../lib/library.svelte.js';
+  import { lib, current, latestCheck, loading, checkLibrary, checkSaid, when, newLibrary } from '../lib/library.svelte.js';
   import NewLibrarySheet from './library/NewLibrarySheet.svelte';
   import { match, region } from '../lib/matching.svelte.js';
   import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, status } from '../lib/albums.svelte.js';
@@ -78,7 +81,6 @@
   let broken = $state({});
 
   onMount(() => {
-    loadAlbums();
     loadLyrics();
   });
   // One of Library's actions for several albums, open (decision 0079).
@@ -90,14 +92,31 @@
   const check = $derived(latestCheck());
   // A cover written by hand shows once its job ends (decision 0064).
   const coversWritten = $derived(lib.jobs.filter((j) => j.kind === 'apply' && j.params?.cover_only && j.state === 'finished').length);
+  const reread = paced(
+    () => {
+      loadAlbums();
+      loadDuplicates(dupes);
+    },
+    () => albums.list.length,
+  );
+  onMount(() => reread.stop);
+  const asked = follower();
   $effect(() => {
-    void library?.id;
-    void check?.finished;
-    void match.proposals;
-    void coversWritten;
-    untrack(loadAlbums);
-    untrack(() => loadDuplicates(dupes));
+    const due = asked(library?.id ?? null, lib.jobsLoaded ? `${check?.finished}|${coversWritten}` : null, match.mark);
+    untrack(() => {
+      if (due === 'now') {
+        loadAlbums();
+        loadDuplicates(dupes);
+      } else if (due) reread.soon();
+    });
   });
+  // While the library loads (rc.23 findings), its albums come in as they are read; not under
+  // a reader who is further down the list, or is picking albums or looking at one.
+  const going = $derived(loading());
+  const grows = $derived(!!going && !going.finding);
+  $effect(() => (grows ? untrack(() => filling(loadAlbums, () => sel === null && !picking && !artistOpen && window.scrollY < 400)) : undefined));
+  // The list of the library shown is here; until then nothing is said about it.
+  const here = $derived(albums.loaded && albums.library === library?.id);
   $effect(() => {
     if (library && albums.library !== library.id) untrack(() => ((sel = null), (picked = []), (picking = false), (artistOpen = null)));
   });
@@ -243,12 +262,12 @@
   }
   const artists = $derived(new Set(identified.filter((a) => a.artist && a.artist !== 'Various Artists').map((a) => a.artist)).size);
   const checkedAt = $derived(check?.finished ?? lib.report?.created ?? null);
-  const unchecked = $derived(albums.loaded && albums.list.length === 0 && !checkedAt);
+  const unchecked = $derived(here && albums.list.length === 0 && !checkedAt && !going);
   const headline = $derived(
     [
       library?.name ?? '',
-      identified.length ? `${count(identified.length, 'album')} by ${count(artists, 'artist')}, each identified` : 'no album identified yet',
-      checkedAt ? `as read by the check on ${when(checkedAt)}` : 'not checked yet',
+      !here ? '' : identified.length ? `${count(identified.length, 'album')} by ${count(artists, 'artist')}${going ? ' so far' : ', each identified'}` : going ? 'no album read yet' : 'no album identified yet',
+      !here || going ? '' : checkedAt ? `as read by the check on ${when(checkedAt)}` : 'not checked yet',
     ]
       .filter(Boolean)
       .join(' · '),
@@ -524,20 +543,26 @@
     </div>
   {/if}
 
-  {#if unchecked}
+  <LoadingCard says="Albums whose files already name their release show here as they are read. The others wait in Identify. You can go on using the curator, or close the page." />
+
+  {#if !here && !going?.finding}
+    <ListWait what="list of albums" covers failed={albums.failed} again={loadAlbums} />
+  {:else if going && identified.length === 0}
+    <ListWait what="list of albums" covers quiet />
+  {:else if unchecked}
     <div class="cq-empty">
       <h2 class="cq-h2" style="margin: 0;">Nothing to show yet</h2>
       <p class="cq-sub" style="margin: 0;">This page lists what the check reads from the library’s files. Check the library first: it only reads, and writes nothing.</p>
       <button type="button" class="cq-btn cq-btn--primary" onclick={() => (asking = true)}>Check the library</button>
     </div>
-  {:else if albums.loaded && identified.length === 0}
+  {:else if identified.length === 0}
     <!-- Library holds the albums identified (decision 0079). -->
     <div class="cq-empty">
       <h2 class="cq-h2" style="margin: 0;">No album identified yet</h2>
       <p class="cq-sub" style="margin: 0;">Identify holds every folder the check found. Use a release there, or add an album you edited by hand, and it shows here.</p>
       <button type="button" class="cq-btn cq-btn--primary" onclick={() => go('identify')}>Open Identify</button>
     </div>
-  {:else if albums.loaded}
+  {:else}
     <div class="lb-body {album ? 'is-open' : ''}">
       <div class="lb-browse">
         <div class="cq-stack" style="gap: 14px;">

@@ -21,9 +21,9 @@ from urllib.parse import urlsplit
 from aiohttp import ClientError, ClientSession, web
 from mediafile import ImageType, MediaFile, UnreadableFileError
 
-from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
+from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse, worked_out
 from .checks import LOSSLESS, band, describe, shown
-from .library import AUDIO
+from .listing import AUDIO
 from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, WAITS, MatchService, place, run_action
 from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_by, read_file, shown_over
@@ -159,8 +159,7 @@ async def list_albums(request: web.Request) -> web.Response:
             asked,
         )
 
-    albums = await asyncio.to_thread(gather)
-    return web.json_response({"albums": albums})
+    return await worked_out(lambda: {"albums": gather()})
 
 
 def searched(service: MatchService, library: int, text: str) -> dict[str, str]:
@@ -215,7 +214,7 @@ async def show_album(request: web.Request) -> web.Response:
     if album is None:
         return refuse("not found", NO_ALBUM, 404)
     # An album of disc folders (decision 0076) has no summary of its own: worked out here.
-    named = shown(service.libraries.named(library["id"]).get(folder) or describe(album))
+    named = shown(service.libraries.named_one(library["id"], folder) or describe(album))
     cover, added = service.libraries.covers(library["id"]).get(folder, (None, None))
     # A disc folder joined into an album has that album's proposal (decision 0076).
     found = service.proposals.find(
@@ -532,8 +531,23 @@ async def library_facts(request: web.Request) -> web.Response:
     service, library = _service(request)
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    found = await asyncio.to_thread(facts, service.libraries.conn, library["id"])
-    return web.json_response(found)
+    return await worked_out(lambda: _facts_now(service, library["id"]))
+
+
+def _facts_now(service: MatchService, library: int) -> dict[str, Any]:
+    """The library's facts, read from every file's tags again only when its files, what
+    waits for them or their lyrics changed since: Home asks each time it opens."""
+    lyrics = service.libraries.conn.execute(
+        "SELECT state, COUNT(*), MAX(looked), TOTAL(length(result)) FROM lyrics"
+        " WHERE library_id = ? GROUP BY state ORDER BY state",
+        (library,),
+    ).fetchall()
+    changed = service.proposals.counts(library)[1]
+    mark = f"{service.libraries.summed(library)}#{changed}#{lyrics}"
+    kept = service.facts.get(library)
+    if kept is None or kept[0] != mark:
+        kept = service.facts[library] = (mark, facts(service.libraries.conn, library))
+    return kept[1]
 
 
 # Old tags listed for at most this many albums at once.

@@ -20,7 +20,8 @@ from aiohttp import web
 
 from .applying import dimensions
 from .body import NO_FOLDER, UNEXPECTED, refuse
-from .library import AUDIO, SERVICE_KEY, copy_fault, library_fault, resolve
+from .library import SERVICE_KEY, copy_fault, library_fault, resolve
+from .listing import AUDIO
 
 # The images a cover can be: JPEG and PNG, which every player reads embedded.
 COVER_IMAGES = frozenset({".jpg", ".jpeg", ".png"})

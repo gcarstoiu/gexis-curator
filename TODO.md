@@ -19,10 +19,11 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Review Claude's calls in [0084](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0084-identify-one-artist-or-folder-at-a-time) (Identify grouped by artist or folder), listed on its page.
 - [ ] Review Claude's calls in [0085](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0085-notifications-say-what-was-done-and-show-the-covers) (notifications), listed on its page.
 - [ ] Review Claude's calls in [0086](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0086-jobs-say-what-they-do-and-leave-nothing-out-in-silence) (job names, albums left for later, New library's last step), listed on its page.
-- [ ] Decide whether first start should end as New library does now: Load and identify, Just load, or open the curator without reading anything.
+- [ ] Decide whether first start should end as New library does now: Load and identify, Load only, or open the curator without reading anything.
 - [ ] Update the notifications plugin to 0.2.0 (in the catalogue since 23 December 2026) and try the covers on the service he uses.
 - [x] Say when release candidate 23 is tagged, with duplicate releases (#151) and copies no longer called split albums (#152): tagged at George's word, 23 December 2026.
 - [ ] Check release candidate 23 on Unraid, with what release candidate 22 brought (#146 to #149).
+- [ ] Review Claude's calls in [0088](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0088-a-large-library-loads-while-you-go-on) (a large library loading), listed on its page.
 - [x] Pick one of the three takes on duplicate releases: A, on 23 December 2026 ([0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk)), with two copies both in Identify drawn after his question.
 - [ ] Review Claude's calls in [0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk) (duplicate releases), listed on its page.
 - [ ] Before deleting copies on Unraid, try one on a copy of an album made for it, with a backup at hand.

@@ -9,7 +9,7 @@ silently.
 
 from __future__ import annotations
 
-import os
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -17,6 +17,7 @@ from typing import Any
 from mediafile import FileTypeError, ImageType, MediaFile, UnreadableFileError
 
 from . import several
+from .listing import Listing, walk_one, walking
 from .lrc import held
 from .slots import SlotClient
 from .tags import old_tags
@@ -27,6 +28,9 @@ from .tags import old_tags
 # Library's Rename count reads (rc.19 findings), and before version 5 their MusicBrainz
 # artists, each shown with their own picture (decision 0080): the next check reads it once more.
 READ_VERSION = 5
+
+# How many folders a check hands to the service at once while it finds them.
+AT_ONCE = 250
 
 # The tags the index keeps, by mediafile's names.
 FIELDS = (
@@ -120,13 +124,50 @@ def _extra(path: Path, media: MediaFile) -> dict[str, Any]:
     }
 
 
+def list_library(_subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, int]:
+    """What a check does before its first unit: every folder of the library that holds
+    audio, handed to the service twice a second as they are found, and never very many at
+    once: taking in a large library in one piece held every screen up."""
+    root = Path(params["root"])
+    found: dict[str, Listing] = {}
+    folders, said = 0, time.monotonic()
+
+    def hand_over() -> None:
+        slots.call("check.found", {"job": params["job"], "found": dict(found)})
+        found.clear()
+
+    try:
+        for folder, listing in walking(root):
+            found[folder] = listing
+            folders += 1
+            now = time.monotonic()
+            if len(found) >= AT_ONCE or now - said >= 0.5:
+                said = now
+                hand_over()
+    except OSError as error:
+        raise Unlisted(
+            "The library’s folder can’t be read. Check that it is there and mounted, then "
+            f"check the library again. ({error.strerror})"
+        ) from error
+    hand_over()
+    return {"folders": folders}
+
+
+class Unlisted(Exception):
+    """The library's own folder can't be listed."""
+
+
 def read_folder(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
-    """A scan unit: read the folder's files that are new or changed (params['read'])."""
-    folder = Path(params["root"]) / subject
+    """A scan unit: read the folder's files that are new or changed, or were read before
+    READ_VERSION. The folder is listed here, not in the service, whose screens would wait
+    for the disk (rc.23 findings)."""
+    root = Path(params["root"])
+    known, stale = params["known"], set(params["stale"])
     files = []
-    for name in params["read"]:
-        path = folder / name
-        if not path.is_file() or os.path.islink(path):
-            continue  # gone since the scan was planned
-        files.append(read_file(path))
+    for name, seen in walk_one(root, subject).items():
+        if known.get(name) != seen or name in stale:
+            try:
+                files.append(read_file(root / subject / name))
+            except FileNotFoundError:
+                continue  # gone since it was listed
     return {"files": files}

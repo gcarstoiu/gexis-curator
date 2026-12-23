@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from gexis_curator import artists, matching
+from gexis_curator.checks import describe
 
 MBID = "b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d"
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 200
@@ -310,11 +311,14 @@ def test_an_unknown_artist_has_nothing(tmp_path: Path, monkeypatch: pytest.Monke
     assert found == {"state": "nothing", "reason": "MusicBrainz doesn't know this artist"}
 
 
+def credited(folder: str, files: list[dict[str, Any]]) -> dict[str, Any]:
+    """An album as its summary keeps whom it credits and the release it names."""
+    kept = describe({"folder": folder, "files": files})
+    return {"folder": folder, "credits": kept["credits"], "release": kept["release"]}
+
+
 def album(folder: str, mbid: str, artist: str) -> dict[str, Any]:
-    return {
-        "folder": folder,
-        "files": [{"tags": {"mb_albumartistid": mbid, "albumartist": artist}}],
-    }
+    return credited(folder, [{"tags": {"mb_albumartistid": mbid, "albumartist": artist}}])
 
 
 def test_an_artist_s_folder_holds_its_albums_and_no_one_else_s() -> None:
@@ -347,9 +351,9 @@ def test_an_artist_s_folder_holds_its_albums_and_no_one_else_s() -> None:
 def test_an_album_with_several_artists_is_listed_under_each() -> None:
     """Decision 0080: filed under the first credited artist (0062), so only its folder counts
     for the first; the others keep their own folder, and are listed with it."""
-    duets = {
-        "folder": "Roof/2019 - Duets",
-        "files": [
+    duets = credited(
+        "Roof/2019 - Duets",
+        [
             {
                 "tags": {
                     "mb_albumartistid": "a",
@@ -360,7 +364,7 @@ def test_an_album_with_several_artists_is_listed_under_each() -> None:
                 }
             }
         ],
-    }
+    )
     found = artists.album_artists(
         [album("Roof/2017 - Alone", "a", "Roof"), duets, album("Kite/2021 - Paper", "k", "Kite")]
     )

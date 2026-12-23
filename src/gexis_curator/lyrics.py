@@ -27,7 +27,7 @@ from mediafile import MediaFile
 
 from . import lrc
 from .asked import Waiting
-from .body import NO_ALBUM, NO_LIBRARY, NO_PROFILE, read_json, refuse, why_held
+from .body import NO_ALBUM, NO_LIBRARY, NO_PROFILE, read_json, refuse, why_held, worked_out
 from .editing import _audio, edit_album
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
@@ -313,7 +313,8 @@ class LyricsService:
     def waiting(self, library: int) -> list[str]:
         """Albums whose lyrics wait to be proposed, and that are free now."""
         kept = self.lyrics.states(library)
-        held = {p["folder"] for p in self.matches.proposals.all(library) if p["state"] in HELD}
+        states = self.matches.proposals.states(library)
+        held = {folder for folder, state in states.items() if state in HELD}
         return [
             f for f in self.libraries.folders(library) if f not in held and kept.get(f) == "waiting"
         ]
@@ -438,18 +439,19 @@ async def library_lyrics(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    on = service.on(library["id"])
-    folders = service.wanted(library["id"]) if on else []
-    named = service.libraries.named(library["id"])
-    tracks = sum(int((named.get(f) or {}).get("files") or 0) for f in folders)
-    return web.json_response(
-        {
+
+    def shown() -> dict[str, Any]:
+        on = service.on(library["id"])
+        folders = service.wanted(library["id"]) if on else []
+        named = service.libraries.named(library["id"])
+        return {
             "on": on,
             "albums": len(folders),
-            "tracks": tracks,
+            "tracks": sum(int((named.get(f) or {}).get("files") or 0) for f in folders),
             "job": service.running(library["id"]),
         }
-    )
+
+    return await worked_out(shown)
 
 
 async def find_lyrics(request: web.Request) -> web.Response:
