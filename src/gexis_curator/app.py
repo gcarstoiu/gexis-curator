@@ -176,6 +176,7 @@ def _queue(
     calls: Mapping[str, Any],
     finished: list[Any],
     paces: Mapping[str, Any] | None = None,
+    stopped: list[Any] | None = None,
 ) -> object:
     """The slot socket for workers, and the scheduler, for the life of the service."""
 
@@ -184,6 +185,7 @@ def _queue(
         slots.calls.update(calls)
         scheduler = Scheduler(app[JOBS_KEY], kinds, slots, hooks)
         scheduler.finished.extend(finished)
+        scheduler.stopped.extend(stopped or [])
         scheduler.paces.update(paces or {})
         waits = app[asked.WAITING_KEY]
         scheduler.looks.append(waits.look)
@@ -195,6 +197,7 @@ def _queue(
         scheduler.logs = app[diagnostics.DIAGNOSTICS_KEY].pipeline.worker_queue()
         scheduler.debugging = logs.debugging_on
         app[SCHEDULER_KEY] = scheduler
+        duplicates.recover(app[duplicates.DUPLICATES_KEY])
         task = asyncio.create_task(scheduler.run())
         yield
         task.cancel()
@@ -406,6 +409,10 @@ def create_app(
                 ),
             ],  # type: ignore[arg-type]
             {"sound": sound.make_pace(app[sound.SOUND_KEY])},
+            [
+                duplicates.copies_deleted(copies),
+                duplicates.only(check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon)),
+            ],
         )
     )
     app.cleanup_ctx.append(watch.poller())

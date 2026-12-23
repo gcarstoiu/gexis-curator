@@ -21,7 +21,7 @@ from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.apply import APPLY_KEY
 from gexis_curator.config import Config
 from gexis_curator.deleting import delete_copy
-from gexis_curator.duplicates import DUPLICATES_KEY, NOT_OFFERED
+from gexis_curator.duplicates import DUPLICATES_KEY, NOT_OFFERED, delete_hooks
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.library import SERVICE_KEY
 from gexis_curator.proposals import MATCH_KEY
@@ -401,6 +401,7 @@ async def test_what_only_the_copy_has_moves_first(library: Library) -> None:
     assert plan["lost"]["extras"] == ["Scans/back.jpg", "booklet.pdf", "liner-notes.pdf"]
     assert plan["lost"]["cover"] == {"px": 1200, "kept": 600}
     assert (plan["files"], plan["aside"]) == (5, ["cover (before).jpg"])
+    assert plan["own"] == ["rip.log"]
     before = tree(kept)
     result = await library.delete(MP3, FLAC)
     assert result["state"] == "deleted" and not here.exists()
@@ -480,7 +481,8 @@ async def test_an_album_of_disc_folders_goes_whole(library: Library) -> None:
 async def test_a_read_only_file_stays_and_is_named(library: Library) -> None:
     held = library.music / MP3 / "02 Song 2.mp3"
     held.chmod(0o444)
-    assert (await library.plan(MP3, FLAC))["locked"] == ["02 Song 2.mp3"]
+    shown = await library.plan(MP3, FLAC)
+    assert (shown["locked"], shown["files"]) == (["02 Song 2.mp3"], 3)
     result = await library.delete(MP3, FLAC)
     assert (result["state"], result["deleted"]) == ("partly deleted", 3)
     assert result["stays"] == [{"file": "02 Song 2.mp3", "why": "it is marked read-only"}]
@@ -488,6 +490,16 @@ async def test_a_read_only_file_stays_and_is_named(library: Library) -> None:
     # What is left is what the library has of it now.
     libraries = library.client.app[SERVICE_KEY].libraries
     assert list(libraries.indexed(1, MP3)) == ["02 Song 2.mp3"]
+
+
+async def test_a_file_shown_as_staying_stays_though_its_mark_is_gone(library: Library) -> None:
+    """The user was told it stays, so it does, whatever happens to its mark meanwhile."""
+    held = library.music / MP3 / "02 Song 2.mp3"
+    held.chmod(0o444)
+    params = library.worker(MP3, FLAC)
+    held.chmod(0o644)
+    said = await asyncio.to_thread(delete_copy, MP3, params, Slots())  # type: ignore[arg-type]
+    assert [s["file"] for s in said["stays"]] == ["02 Song 2.mp3"] and held.exists()
 
 
 async def test_what_the_curator_kept_for_the_copy_goes_with_it(library: Library) -> None:
@@ -766,6 +778,92 @@ async def test_after_a_restart_the_rest_of_the_plan_goes(library: Library) -> No
     assert not (library.music / MP3).exists()
 
 
+async def test_cancelled_the_copy_it_is_on_is_still_told(library: Library) -> None:
+    """Cancelled during the first of two, the job finishes that one, and only then says what
+    came of them; the library is checked after it, and the second copy is untouched."""
+    second = "Kite Season/Paper Lanterns [AAC]"
+    make(library.music / second, "rel-a", kind="m4a")
+    await library.check()
+    await library.client.close()
+    library.client = await library.start({"delete-copies": "copies_for_tests:slow"})
+    items = [
+        {"folder": f, "keep": FLAC, "move": True, "mark": (await library.plan(f, FLAC))["mark"]}
+        for f in (MP3, second)
+    ]
+    answer = await library.client.post(
+        "/api/libraries/1/duplicates/delete", json={"items": items, "confirmed": True}
+    )
+    job = (await answer.json())["job"]["id"]
+    said = f"/api/libraries/1/duplicates/deleted/{job}"
+    for _ in range(100):
+        if library.client.app[SCHEDULER_KEY].current.get(job):
+            break
+        await asyncio.sleep(0.02)
+    assert (await library.client.post(f"/api/jobs/{job}/cancel", json={})).status == 200
+    assert (await (await library.client.get(said)).json())["ended"] is False
+    for _ in range(100):
+        now = await (await library.client.get(said)).json()
+        if now["ended"]:
+            break
+        await asyncio.sleep(0.05)
+    assert [(c["folder"], (c["result"] or {}).get("state")) for c in now["copies"]] == [
+        (MP3, "deleted"),
+        (second, None),
+    ]
+    assert not (library.music / MP3).exists() and len(tree(library.music / second)) == 3
+    await library.idle()
+    after = [j["kind"] for j in library.client.app[JOBS_KEY].latest(20) if j["id"] > job]
+    assert "scan" in after
+
+
+async def test_cancelled_and_stopped_it_is_told_as_it_is(library: Library) -> None:
+    """Cancelled while it deletes, then the service stops: nothing more is deleted, and the
+    copy is told as it is on the disk, not as never begun."""
+    await library.client.close()
+    library.client = await library.start({"delete-copies": "copies_for_tests:hangs"})
+    _, said = await library.ask(MP3, FLAC)
+    for _ in range(400):
+        if len(list((library.music / MP3).iterdir())) == 2:
+            break
+        await asyncio.sleep(0.05)
+    assert (await library.client.post(f"/api/jobs/{said['job']['id']}/cancel", json={})).ok
+    await library.client.close()
+    left = tree(library.music / MP3)
+    library.client = await library.start()
+    await library.idle()
+    [came] = await library.came(said["job"]["id"])
+    assert (came["result"]["state"], came["result"]["deleted"]) == ("partly deleted", 2)
+    assert tree(library.music / MP3) == left and len(left) == 2
+
+
+async def test_a_stop_just_after_it_ended_changes_nothing_said(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The copy is deleted and the service stops before the rest is put in order: on its
+    return what came of it is as it was, never that nothing was deleted."""
+    service = library.client.app[DUPLICATES_KEY]
+
+    def stops(*_args: Any) -> None:
+        raise RuntimeError("the service stopped")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(service, "forget", stops)
+        status, said = await library.ask(MP3, FLAC)
+        assert status == 202
+        await library.idle()
+    job = said["job"]["id"]
+    [first] = await library.came(job)
+    assert first["result"]["state"] == "deleted" and not (library.music / MP3).exists()
+    hooks, of = delete_hooks(service), {"id": job, "params": {"library": 1}}
+    assert hooks.prepare is not None and hooks.record is not None
+    came = delete_copy("", hooks.prepare(of, MP3), Slots())  # type: ignore[arg-type]
+    kept = hooks.record(of, MP3, "done", came)
+    assert (kept["state"], kept["deleted"]) == ("deleted", 4)
+    [again] = await library.came(job)
+    assert {k: v for k, v in first["result"].items() if k != "left"} == again["result"]
+    assert MP3 not in library.client.app[SERVICE_KEY].libraries.folders(1)
+
+
 # ── Hostile disks, against the worker itself ─────────────────────────────────
 
 
@@ -935,13 +1033,14 @@ async def test_a_move_that_fails_leaves_both_as_they_were(
 async def test_a_crash_between_the_move_and_the_delete(library: Library) -> None:
     """Everything is moved, nothing deleted, and the machine stops. On return the files
     moved are known for what they are, and the rest goes; or, if the copy changed
-    meanwhile, what was moved is taken out again and nothing is deleted."""
+    meanwhile, or it can't be deleted any more by what the curator knows, what was moved is
+    taken out again and nothing is deleted."""
     here, kept = library.music / MP3, library.music / FLAC
     (here / "a.pdf").write_bytes(b"only here")
     (here / "cover.jpg").write_bytes(large := picture(1200, "red"))
     await library.check()
     was_here, was_kept = tree(here), tree(kept)
-    for changed in (True, False):
+    for changed in ("known", "added", ""):
         given = library.worker(MP3, FLAC)
         slots = Slots(end_at="deleting")
         with pytest.raises(KeyboardInterrupt):
@@ -949,6 +1048,11 @@ async def test_a_crash_between_the_move_and_the_delete(library: Library) -> None
         assert slots.said == ["moving", "deleting"]
         assert tree(here) == was_here and (kept / "a.pdf").read_bytes() == b"only here"
         given["phase"] = "moving"
+        if changed == "known":
+            result = delete_copy("", {**given, "refused": "no more."}, Slots())  # type: ignore[arg-type]
+            assert result == {"state": "refused", "reason": "no more."}
+            assert (tree(here), tree(kept)) == (was_here, was_kept)
+            continue
         if changed:
             (here / "b.pdf").write_bytes(b"added")
             result = delete_copy("", given, Slots())  # type: ignore[arg-type]

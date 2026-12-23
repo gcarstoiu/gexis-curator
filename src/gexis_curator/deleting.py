@@ -581,6 +581,17 @@ class _Copy:
                     for old in one.get("aside") or ():
                         self.aside.append((self.home / old["from"], self.home / old["to"]))
 
+    def take_back(self) -> None:
+        """The same where the copy isn't to be deleted after all."""
+        try:
+            with contextlib.suppress(Refused, OSError):
+                self.here = open_folder(self.root, self.folder)
+                self.kept = open_folder(self.root, self.keep)
+                self.recall()
+                self.put_back()
+        finally:
+            self.close()
+
     def put_back(self) -> None:
         """What was moved in, taken out again: nothing of this copy was deleted."""
         for target, sha in reversed(self.made):
@@ -628,7 +639,10 @@ class _Copy:
                     one["mtime_ns"],
                 ):
                     return "it changed since it was shown"
-                if not one["link"] and not now.st_mode & 0o222:
+                # Shown as staying, it stays, whatever has become of its mark since.
+                if one["path"] in self.plan["locked"] or (
+                    not one["link"] and not now.st_mode & 0o222
+                ):
                     return "it is marked read-only"
                 if moved is not None and not self._arrived(moved):
                     return "its copy in the folder kept isn’t there"
@@ -719,11 +733,15 @@ def outcome(
 
 def delete_copy(_subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """A delete unit: one copy, by the plan the user confirmed."""
+    if params.get("came"):
+        return dict(params["came"])
     if params.get("refused"):
         why = str(params["refused"])
         if params.get("phase") == "deleting":
             # Begun before a stop, and not to be gone on with: told as it is on the disk.
             return outcome(Path(params["root"]), params["plan"], {}, why)
+        if params.get("phase") == "moving":
+            _Copy(params, slots).take_back()
         return {"state": "refused", "reason": why}
     copy = _Copy(params, slots)
     begun = copy.phase == "deleting"

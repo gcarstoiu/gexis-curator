@@ -224,6 +224,8 @@ class Disk:
     # What isn't music, nor about its own files alone: path to size.
     extras: dict[str, int]
     cover: dict[str, Any] | None
+    # Those about its own files alone, which go with it: a rip's log, lyrics beside a track.
+    own: list[str] = field(default_factory=list)
 
     @property
     def bytes(self) -> int:
@@ -306,7 +308,11 @@ class Deletions:
             raise ValueError(f"no deletion {update['row']}")
 
     def ended(self, row: int, result: Mapping[str, Any]) -> None:
-        """What came of one; its plan, spent, goes. The newest 500 are kept."""
+        """What came of one, kept before anything else is, so a stop just then can't lose it."""
+        self.conn.execute("UPDATE deletions SET result = ? WHERE id = ?", (json.dumps(result), row))
+
+    def spent(self, row: int, result: Mapping[str, Any]) -> None:
+        """All that follows from one is done: its plan goes. The newest 500 are kept."""
         self.conn.execute(
             "UPDATE deletions SET result = ?, plan = NULL WHERE id = ?", (json.dumps(result), row)
         )
@@ -315,14 +321,31 @@ class Deletions:
             " - 500"
         )
 
+    def dropped(self, row: int) -> None:
+        self.conn.execute("UPDATE deletions SET plan = NULL WHERE id = ?", (row,))
+
+    def abandoned(self) -> list[tuple[int, int, str, int, bool]]:
+        """Those not done with whose job runs no more: the job, the library, the folder, the
+        row, and whether its turn had come."""
+        return self.conn.execute(
+            "SELECT d.job_id, d.library_id, d.folder, d.id,"
+            " d.phase != '' OR d.result IS NOT NULL FROM deletions d"
+            " LEFT JOIN jobs j ON j.id = d.job_id"
+            " WHERE d.plan IS NOT NULL"
+            " AND COALESCE(j.state, '') NOT IN ('queued', 'running', 'paused')"
+        ).fetchall()
+
     def of(self, job: int) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             "SELECT folder, keep, result FROM deletions WHERE job_id = ? ORDER BY id", (job,)
         ).fetchall()
-        return [
-            {"folder": folder, "keep": keep, "result": json.loads(result) if result else None}
-            for folder, keep, result in rows
-        ]
+        out = []
+        for folder, keep, kept in rows:
+            result = json.loads(kept) if kept else None
+            if result:
+                result.pop("left", None)
+            out.append({"folder": folder, "keep": keep, "result": result})
+        return out
 
     def waiting(self, library: int) -> dict[str, str]:
         """The folders jobs not ended yet are to delete, each with the one it keeps."""
@@ -609,6 +632,7 @@ class DuplicateService:
         # A cover the curator can't measure is one more file only this copy may have.
         covers = {p for p in self._covers(copy, found) if self._measured(root / copy.folder / p)}
         extras = {}
+        own = []
         for f in found.files:
             path = PurePosixPath(f["path"])
             name, end = path.name, path.suffix.lower()
@@ -616,16 +640,17 @@ class DuplicateService:
                 f["link"]
                 or not f["size"]
                 or end in MUSIC
-                or end in OWN
                 or any(part.startswith(".") for part in path.parts)
                 or name.casefold() in JUNK
-                or ARTIST.fullmatch(name)
                 or f["path"] in covers
-                or (end == ".txt" and str(path.with_suffix("")).casefold() in stems)
             ):
                 continue
-            extras[f["path"]] = int(f["size"])
-        return Disk(found, stale, extras, self._cover(root, copy, found))
+            words = end == ".txt" and str(path.with_suffix("")).casefold() in stems
+            if end in OWN or ARTIST.fullmatch(name) or words:
+                own.append(f["path"])
+            else:
+                extras[f["path"]] = int(f["size"])
+        return Disk(found, stale, extras, self._cover(root, copy, found), sorted(own))
 
     @staticmethod
     def _measured(path: Path) -> bool:
@@ -754,9 +779,11 @@ class DuplicateService:
             "kept_tagged": other.tagged,
             "pieces": copy.leaves,
             "keep_pieces": other.leaves,
+            "keep_place": other.place,
             "files": mine.found.files,
             "dirs": mine.found.dirs,
             "leave": mine.found.leave,
+            "locked": mine.found.locked,
             "kept": [
                 {
                     "path": name,
@@ -771,7 +798,9 @@ class DuplicateService:
         }
         mark = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
         gone_with = {m["from"] for m in moves} | ({cover["from"]} if cover else set())
-        going_files = [f for f in mine.found.files if f["path"] not in gone_with]
+        # Those that move and those marked read-only aren't deleted, so aren't counted.
+        stays = gone_with | set(mine.found.locked)
+        going_files = [f for f in mine.found.files if f["path"] not in stays]
         return plan, {
             "folder": folder,
             "keep": keep,
@@ -782,6 +811,7 @@ class DuplicateService:
             "leave": mine.found.leave,
             "locked": mine.found.locked,
             "broken": copy.broken,
+            "own": mine.own,
             "lost": lost,
             "moves": [m["from"] for m in moves],
             "cover": bool(cover),
@@ -933,6 +963,9 @@ def delete_hooks(service: DuplicateService) -> Hooks:
         number = int(job["params"]["library"])
         library = service.libraries.get(number)
         row = service.deletions.find(job["id"], folder)
+        if row is not None and row["result"] is not None:
+            # The service stopped after it ended, before the job said so.
+            return {"came": row["result"]}
         if library is None or row is None or row["plan"] is None:
             return {"refused": "its plan isn’t there any more, so nothing was deleted."}
         plan = row["plan"]
@@ -947,25 +980,35 @@ def delete_hooks(service: DuplicateService) -> Hooks:
         if library is None or row is None:
             return detail
         plan = row["plan"]
-        stopped = came != "done" or not isinstance(detail, dict)
-        if stopped:
+        stopped = row["result"] is None and (came != "done" or not isinstance(detail, dict))
+        if row["result"] is not None:
+            detail = row["result"]
+        elif stopped:
             # The worker itself ended: what became of the copy is on the disk.
             if plan is not None and row["phase"] == "deleting":
                 detail = outcome(Path(library["folder"]), plan, {}, "the curator’s worker stopped.")
             else:
                 detail = {
                     "state": "refused",
-                    "reason": "the curator’s worker stopped before anything was deleted.",
+                    "reason": "the curator’s worker stopped before anything was deleted."
+                    + (
+                        " Files it had copied into the folder kept may still be there."
+                        if row["phase"] == "moving"
+                        else ""
+                    ),
                 }
         detail = dict(detail)
-        left = detail.pop("left", {})
+        # Whether the copy kept still waits in Identify.
+        detail.setdefault("waits", bool(plan) and plan["keep_place"] == "identify")
         service.deletions.ended(row["id"], detail)
+        left = detail.pop("left", {})
         if detail["state"] != "refused" and plan is not None:
             pieces = [f"{folder}/{p}" for p in plan["pieces"]]
             service.forget(library, folder, pieces)
             for name in pieces or [folder]:
                 files = left.get(name.rsplit("/", 1)[-1] if pieces else "") or []
                 service.libraries.left(number, name, files)
+        service.deletions.spent(row["id"], detail)
         gone, stays = int(detail.get("deleted") or 0), len(detail.get("stays") or [])
         if stopped:
             return f"{detail['reason']} {_files(gone)} deleted, {stays} left."
@@ -995,6 +1038,33 @@ def _still(service: DuplicateService, library: Mapping[str, Any], plan: Mapping[
         return f"this copy {why}"
     why = service.not_keepable(other, writing, waiting)
     return f"the copy kept {why}" if why else ""
+
+
+def only(told: Callable[[Any, dict[str, Any]], None]) -> Callable[[Any, dict[str, Any]], None]:
+    """The same, told of a delete alone: cancelled, it may have deleted some copies."""
+
+    def stopped(scheduler: Any, job: dict[str, Any]) -> None:
+        if job["kind"] == KIND:
+            told(scheduler, job)
+
+    return stopped
+
+
+def recover(service: DuplicateService) -> None:
+    """As the service starts: a copy a cancelled job was on when it stopped is told as it is
+    on the disk, and the plans of those whose turn never came go. Nothing is deleted."""
+    hooks = delete_hooks(service)
+    libraries = set()
+    for job, library, folder, row, begun in service.deletions.abandoned():
+        if begun and hooks.record:
+            of = {"id": job, "params": {"library": library}}
+            hooks.record(of, folder, "failed", "The worker stopped.")
+            libraries.add(library)
+        else:
+            service.deletions.dropped(row)
+    for library in libraries:
+        service.matches.pairs(library)
+        service.told(library)
 
 
 def copies_deleted(service: DuplicateService) -> Callable[[Any, dict[str, Any]], None]:
@@ -1073,6 +1143,7 @@ def _shown(service: DuplicateService, library: Mapping[str, Any], detail: bool) 
                         "bytes": disk.bytes,
                         "cover": (disk.cover or {}).get("px"),
                         "extras": sorted(disk.extras),
+                        "own": disk.own,
                     }
                     if disk
                     else None
@@ -1261,7 +1332,11 @@ async def deleted_copies(request: web.Request) -> web.Response:
     job = service.jobs.get(number)
     if job is None or job["kind"] != KIND or job["params"].get("library") != library["id"]:
         return refuse("not found", "that job isn’t there any more. Reload the page.", 404)
-    ended = job["state"] not in ("queued", "running", "paused")
+    # Cancelled, it still finishes the copy it is on.
+    ended = (
+        job["state"] not in ("queued", "running", "paused")
+        and number not in request.app[SCHEDULER_KEY].current
+    )
     return web.json_response(
         {"ended": ended, "state": job["state"], "copies": service.deletions.of(number)}
     )

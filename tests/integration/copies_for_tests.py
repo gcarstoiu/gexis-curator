@@ -121,3 +121,9 @@ def hangs(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[st
     """The disk stops answering after two files, until the service is stopped."""
     _after(2, lambda: time.sleep(600))
     return deleting.delete_copy(subject, params, slots)
+
+
+def slow(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """Long enough on each copy for the job to be cancelled meanwhile."""
+    time.sleep(1)
+    return deleting.delete_copy(subject, params, slots)

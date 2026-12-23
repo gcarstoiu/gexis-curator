@@ -555,6 +555,8 @@ class Scheduler:
         self.workers: dict[str, Worker] = {}
         # Told of each job that finishes (notifications, Phase 10).
         self.finished: list[Callable[[Scheduler, dict[str, Any]], None]] = []
+        # Told of each job cancelled, once the unit it was on has ended.
+        self.stopped: list[Callable[[Scheduler, dict[str, Any]], None]] = []
         self.calls = asyncio.Lock()
         # Kinds that run several units at once, on a schedule (Pace); and why a paced job
         # waits now, by job: the time it may carry on, or "" while paused by its schedule.
@@ -723,6 +725,8 @@ class Scheduler:
             self.current.pop(number, None)
             self.tries.pop(number, None)
             self.again.pop(number, None)
+            if self.jobs.state(number) == "cancelled":
+                self.has_stopped(number)
             # Its next job, if any, starts at once; an idle library's worker stops.
             if library in self.workers and not any(
                 j["library"] == library for j in self.jobs.runnable()
@@ -781,7 +785,21 @@ class Scheduler:
     def _ended(self, number: int, job: dict[str, Any]) -> None:
         self.jobs.set_state(number, "finished")
         self._finished(number, job)
-        for told in self.finished:
+        self._tell(self.finished, number, job)
+
+    def has_stopped(self, number: int) -> None:
+        """A cancelled job has nothing in progress any more."""
+        job = self.jobs.get(number)
+        if job is not None:
+            self._tell(self.stopped, number, job)
+
+    def _tell(
+        self,
+        who: list[Callable[[Scheduler, dict[str, Any]], None]],
+        number: int,
+        job: dict[str, Any],
+    ) -> None:
+        for told in who:
             try:
                 told(self, self.jobs.get(number) or job)
             except Exception:
@@ -1040,6 +1058,8 @@ async def change_job(request: web.Request) -> web.Response:
     if action == "cancel":
         for told in scheduler.cancelled:
             told(number)
+        if number not in scheduler.current:
+            scheduler.has_stopped(number)
     scheduler.poke()
     return web.json_response({"job": changed})
 
