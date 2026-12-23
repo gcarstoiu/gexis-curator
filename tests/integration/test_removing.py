@@ -1,0 +1,254 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""A library removed from the curator (decision 0091): everything kept of it goes, and not
+one of its files is touched."""
+
+import asyncio
+import hashlib
+import shutil
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient
+from mediafile import MediaFile
+
+from gexis_curator import jobs
+from gexis_curator.access import Scrypt
+from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.config import Config
+from gexis_curator.jobs import SCHEDULER_KEY
+from gexis_curator.library import SERVICE_KEY
+from gexis_curator.proposals import MATCH_KEY
+
+Client = TestClient[web.Request, web.Application]
+ClientMaker = Callable[[web.Application], Awaitable[Client]]
+SILENCE = Path(__file__).parents[1] / "fixtures" / "free" / "silence" / "silence.mp3"
+PASSWORD = "a fairly long test passphrase"
+
+
+async def never_breached(_password: str) -> bool:
+    return False
+
+
+async def started(
+    aiohttp_client: ClientMaker, tmp_path: Path, kinds: dict[str, str] | None = None
+) -> Client:
+    """Two libraries of two albums each, and a watched folder for the first."""
+    for name in ("music/Named", "music/Plain", "vinyl/One", "vinyl/Two", "incoming/New"):
+        folder = tmp_path / "share" / name
+        folder.mkdir(parents=True)
+        shutil.copyfile(SILENCE, folder / "01.mp3")
+        media = MediaFile(str(folder / "01.mp3"))
+        media.title, media.album = "tmp", folder.name
+        media.mb_albumid = "rel-1" if folder.name == "Named" else None
+        media.save()
+        (folder / "notes.txt").write_text("mine")
+    (tmp_path / "config").mkdir()
+    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(tmp_path / "share",))
+    client = await aiohttp_client(
+        create_app(
+            config,
+            cost=Scrypt(n=2**10),
+            breach_check=never_breached,
+            kinds={**jobs.KINDS, "match": "kinds_for_tests:fake_match", **(kinds or {})},
+        )
+    )
+    await client.post("/api/setup", json={"password": PASSWORD, "again": PASSWORD})
+    for name in ("music", "vinyl"):
+        body = {
+            "folder": str(tmp_path / "share" / name),
+            "mode": "inplace",
+            "players": ["lyrion"],
+            "load": "load",
+        }
+        assert (await client.post("/api/libraries", json=body)).status == 201
+    await idle(client)
+    return client
+
+
+async def idle(client: Client) -> None:
+    for _ in range(600):
+        if not client.app[JOBS_KEY].runnable():
+            return
+        await asyncio.sleep(0.05)
+    raise TimeoutError
+
+
+def snapshot(folder: Path) -> dict[str, tuple[str, int]]:
+    return {
+        p.relative_to(folder).as_posix(): (
+            hashlib.sha256(p.read_bytes()).hexdigest(),
+            p.stat().st_mtime_ns,
+        )
+        for p in sorted(folder.rglob("*"))
+        if p.is_file()
+    }
+
+
+def rows_of(client: Client, library: int) -> dict[str, int]:
+    """Every row any table still holds for a library, and its jobs."""
+    conn = client.app[JOBS_KEY].conn
+    found = {}
+    for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+        columns = [c[1] for c in conn.execute(f"PRAGMA table_info({table})")]
+        if "library_id" in columns:
+            query = f"SELECT COUNT(*) FROM {table} WHERE library_id = ?"
+            found[table] = conn.execute(query, (library,)).fetchone()[0]
+    found["jobs"] = conn.execute(
+        "SELECT COUNT(*) FROM jobs WHERE library = ? OR library LIKE ?",
+        (str(library), f"{library}:%"),
+    ).fetchone()[0]
+    found["units"] = conn.execute(
+        "SELECT COUNT(*) FROM units WHERE job_id NOT IN (SELECT id FROM jobs)"
+    ).fetchone()[0]
+    return {k: v for k, v in found.items() if v}
+
+
+async def libraries(client: Client) -> list[tuple[int, str]]:
+    shown = (await (await client.get("/api/libraries")).json())["libraries"]
+    return [(lib["id"], lib["name"]) for lib in shown]
+
+
+async def test_everything_kept_of_a_library_goes_and_no_file_is_touched(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    client = await started(aiohttp_client, tmp_path)
+    share = tmp_path / "share"
+    # Something written that could be undone, and a watched folder.
+    for title in ("Plain too", "Plainer"):  # one album, written twice
+        edit = {"folders": ["Plain"], "album": {"album": title}, "write": True}
+        assert (await client.post("/api/libraries/1/edit", json=edit)).status == 202
+        await idle(client)
+    watch = {"folder": str(share / "incoming"), "every": 60}
+    assert (await client.post("/api/libraries/1/watch", json=watch)).status == 200
+    await idle(client)
+    assert [n for n, _ in await libraries(client)] == [1, 2, 3]
+    what = await (await client.get("/api/libraries/1/removal")).json()
+    assert (what["undo"], what["watched"], what["writing"]) == (
+        1,
+        str(share / "incoming"),
+        None,
+    )
+    assert what["folders"] >= 2
+    before, others = snapshot(share), rows_of(client, 2)
+    # A watched folder is turned off in its library's settings, not removed.
+    assert (await client.post("/api/libraries/3/remove", json={})).status == 409
+    gone = await client.post("/api/libraries/1/remove", json={})
+    assert gone.status == 200
+    assert (await gone.json())["profile"] == {"id": 1, "name": "Music"}
+    assert await libraries(client) == [(2, "Vinyl")]
+    assert rows_of(client, 1) == {} == rows_of(client, 3)
+    assert rows_of(client, 2) == others
+    assert snapshot(share) == before
+    assert not [p for p in (tmp_path / "config" / "undo-images").iterdir()]
+    assert (await client.get("/api/libraries/1/removal")).status == 404
+    # Its profile stays; its folder can be a library again, under a number of its own.
+    profiles = (await (await client.get("/api/profiles")).json())["profiles"]
+    assert sorted(p["name"] for p in profiles) == ["Music", "Vinyl"]
+    body = {"folder": str(share / "music"), "mode": "inplace", "profile": 1, "load": "load"}
+    again = await (await client.post("/api/libraries", json=body)).json()
+    assert again["library"]["id"] == 4
+    await idle(client)
+    albums = (await (await client.get("/api/libraries/4/albums")).json())["albums"]
+    assert {a["title"]: (a["state"], a["place"]) for a in albums} == {
+        "Named": (None, "library"),
+        "Plainer": (None, "identify"),
+    }
+
+
+async def test_what_only_looks_things_up_stops_and_its_worker_with_it(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    client = await started(aiohttp_client, tmp_path, {"match": "kinds_for_tests:slow_match"})
+    assert (await client.post("/api/libraries/1/match", json={})).status == 202
+    scheduler = client.app[SCHEDULER_KEY]
+    for _ in range(100):
+        if any(scheduler.current.values()):
+            break
+        await asyncio.sleep(0.05)
+    assert "1" in scheduler.running
+    what = await (await client.get("/api/libraries/1/removal")).json()
+    assert (what["jobs"], what["writing"]) == (1, None)
+    async with asyncio.timeout(15):  # the look-up itself takes a minute
+        assert (await client.post("/api/libraries/1/remove", json={})).status == 200
+    assert "1" not in scheduler.running and "1" not in scheduler.workers
+    assert rows_of(client, 1) == {} and await libraries(client) == [(2, "Vinyl")]
+    # The other library goes on working.
+    assert (await client.post("/api/libraries/2/scan", json={})).status == 202
+    await idle(client)
+    assert client.app[JOBS_KEY].all()[0]["state"] == "finished"
+
+
+async def test_a_write_under_way_ends_first(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
+    client = await started(aiohttp_client, tmp_path, {"apply": "kinds_for_tests:slow_apply"})
+    chosen: dict[str, Any] = {"release": None, "changes": [], "cover": None}
+    client.app[MATCH_KEY].proposals.keep(1, "Plain", "edited", [], chosen, {}, None)
+    assert (await client.post("/api/libraries/1/apply", json={})).status == 202
+    for _ in range(100):
+        if any(client.app[SCHEDULER_KEY].current.values()):
+            break
+        await asyncio.sleep(0.02)
+    what = await (await client.get("/api/libraries/1/removal")).json()
+    assert what["writing"]
+    refused = await client.post("/api/libraries/1/remove", json={})
+    assert (refused.status, (await refused.json())["error"]) == (409, "writing")
+    assert len(await libraries(client)) == 2
+    await idle(client)
+    assert (await client.post("/api/libraries/1/remove", json={})).status == 200
+
+
+async def test_the_last_library_can_go_and_first_start_makes_another(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    client = await started(aiohttp_client, tmp_path)
+    for library in (1, 2):
+        assert (await client.post(f"/api/libraries/{library}/remove", json={})).status == 200
+    assert await libraries(client) == []
+    body = {
+        "folder": str(tmp_path / "share" / "music"),
+        "mode": "inplace",
+        "copy_to": None,
+        "players": ["lyrion"],
+    }
+    made = await (await client.post("/api/libraries", json=body)).json()
+    assert (made["library"]["id"], made["library"]["profile"]["name"]) == (3, "Music (2)")
+
+
+async def test_a_library_is_gone_for_everyone_while_its_rows_go(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A large library's rows go in steps; no page meets half of it."""
+    client = await started(aiohttp_client, tmp_path)
+    monkeypatch.setattr("gexis_curator.removing.STEP", 1)
+    seen: list[Any] = []
+    held = client.app[SERVICE_KEY].libraries
+
+    async def look() -> None:
+        while not held.leaving:
+            await asyncio.sleep(0)
+        while held.leaving:
+            seen.append([lib["id"] for lib in held.all(counts=False)])
+            await asyncio.sleep(0)
+
+    looking = asyncio.create_task(look())
+    assert (await client.post("/api/libraries/1/remove", json={})).status == 200
+    await looking
+    assert seen and all(ids == [2] for ids in seen) and not held.leaving
+
+
+async def test_a_profile_in_use_is_removed_by_giving_its_libraries_another(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    client = await started(aiohttp_client, tmp_path)
+    for body, error in (({}, "used"), ({"instead": 1}, "used"), ({"instead": 9}, "used")):
+        refused = await client.post("/api/profiles/1/remove", json=body)
+        assert (refused.status, (await refused.json())["error"]) == (409, error)
+    done = await client.post("/api/profiles/1/remove", json={"instead": 2})
+    assert done.status == 200
+    shown = (await (await client.get("/api/libraries")).json())["libraries"]
+    assert [lib["profile"]["name"] for lib in shown] == ["Vinyl", "Vinyl"]
+    # The last one stays, and says why.
+    last = await client.post("/api/profiles/2/remove", json={})
+    assert (last.status, (await last.json())["error"]) == (409, "last")

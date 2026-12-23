@@ -27,6 +27,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Review Claude's calls in [0088](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0088-a-large-library-loads-while-you-go-on) (a large library loading), listed on its page.
 - [ ] Review Claude's calls in [0089](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0089-search-and-actions-on-library-alone) (a release on a page of its own), listed on its page.
 - [ ] Say whether folders belong to the library alone, as built from his finding ([0090](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0090-folders-are-the-librarys-alone)): it reverses part of 0070, which he chose.
+- [ ] Review Claude's calls in [0091](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0091-a-library-and-a-profile-can-be-removed) (removing a library or a profile), listed on its page.
 - [x] Pick one of the three takes on duplicate releases: A, on 23 December 2026 ([0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk)), with two copies both in Identify drawn after his question.
 - [ ] Review Claude's calls in [0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk) (duplicate releases), listed on its page.
 - [ ] Before deleting copies on Unraid, try one on a copy of an album made for it, with a backup at hand.

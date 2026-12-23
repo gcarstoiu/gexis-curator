@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rc.24 findings: moving a library into another folder, removing a library and a profile</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+.f24 { display: flex; flex-direction: column; }
+.f24 > .cq-frame { flex: 1 1 auto; min-height: 0; }
+.f24 .cq-side { position: static; height: auto; align-self: stretch; }
+.sp-brand { display: inline-flex; align-items: center; gap: 10px; }
+.sp-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+.sp-libbtn { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; }
+.sp-libbtn span { font-size: 13px; color: var(--ink-quiet); }
+.sp-toast { position: fixed; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 12px 20px; border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--lift-sm), var(--ring-strong); color: var(--ink); font-weight: 600; }
+
+/* Loading a library, said at the top of Library and Identify while it lasts */
+.ld { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 18px; align-items: center; padding: 16px 18px; border-radius: var(--r-lg); border: 1px solid rgba(126, 214, 188, 0.45); background: rgba(126, 214, 188, 0.07); }
+.ld-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.ld-head strong { font-size: 17px; color: var(--ink); }
+.ld-head span { font: 14px var(--font-mono); color: var(--ink-muted); }
+.ld .cq-bar { grid-column: 1 / -1; }
+.ld p { grid-column: 1 / -1; margin: 0; font-size: 15px; color: var(--ink-body); }
+.ld-find { position: relative; height: 6px; border-radius: 3px; background: rgba(233, 238, 242, 0.12); overflow: hidden; grid-column: 1 / -1; }
+.ld-find i { position: absolute; inset: 0 auto 0 0; width: 28%; border-radius: 3px; background: var(--accent-lms); animation: ldfind 1.6s ease-in-out infinite alternate; }
+@keyframes ldfind { from { left: 0; } to { left: 72%; } }
+@media (prefers-reduced-motion: reduce) { .ld-find i { animation: none; left: 36%; } }
+
+/* A list not here yet: its shape, and what is being read */
+.sk { display: flex; flex-direction: column; gap: 10px; }
+.sk-row { height: 62px; border-radius: var(--r-md, 12px); background: linear-gradient(90deg, rgba(233, 238, 242, 0.05), rgba(233, 238, 242, 0.09), rgba(233, 238, 242, 0.05)); }
+.sk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px; }
+.sk-card { aspect-ratio: 1; border-radius: 12px; background: linear-gradient(135deg, rgba(233, 238, 242, 0.05), rgba(233, 238, 242, 0.09)); }
+
+/* Library */
+.lx-tools { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.lx-search { flex: 1 1 280px; min-width: 0; display: block; }
+.lx-search input { width: 100%; box-sizing: border-box; }
+.lx-filter { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px; border-radius: var(--r-pill); border: 1px dashed var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; }
+.lx-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; padding: 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.lx-act { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: rgba(8, 12, 16, 0.28); }
+.lx-act strong { font-size: 15px; } .lx-act span { font-size: 13px; color: var(--ink-quiet); }
+.lx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 18px; }
+.lx-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.lx-card b { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lx-card span:last-child { font-size: 14px; color: var(--ink-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv { position: relative; display: block; overflow: hidden; aspect-ratio: 1; border-radius: 12px; background: var(--c1); }
+.cv::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 70% 30%, var(--c2) 0 34%, transparent 35%), linear-gradient(160deg, transparent 55%, rgba(0, 0, 0, 0.35)); }
+.lx-card:hover .cv { box-shadow: 0 0 0 2px var(--accent-lms); }
+.lx-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-body); font: inherit; font-size: 15px; cursor: pointer; }
+
+/* A release's own page */
+.rl { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); grid-template-areas: 'cover main' 'side main'; grid-template-rows: auto 1fr; gap: 20px 32px; align-items: start; }
+.rl > .cv { grid-area: cover; } .rl-side { grid-area: side; } .rl-main { grid-area: main; }
+.rl-side, .rl-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.rl-artist { align-self: flex-start; padding: 0; border: 0; background: none; color: #7ed6bc; font: 600 18px var(--font-ui); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.rl-facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; font-size: 14px; }
+.rl-facts dt { color: var(--ink-quiet); } .rl-facts dd { margin: 0; color: var(--ink-body); overflow-wrap: anywhere; }
+.rl-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.rl-act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--fill-card); }
+.rl-act div { display: flex; flex-direction: column; min-width: 0; } .rl-act span { font-size: 13px; color: var(--ink-quiet); }
+.rl-trk { display: grid; grid-template-columns: 28px minmax(0, 1fr) 44px 40px 48px; gap: 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.rl-trk > span:not(:nth-child(2)) { font: 13px var(--font-mono); color: var(--ink-quiet); text-align: right; } .rl-trk > span:first-child { text-align: left; }
+.rl-trk small { display: block; color: var(--ink-quiet); font-size: 13px; }
+.ar-head { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
+.ar-pic { width: 180px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #9fb4c8 0 22%, transparent 23%), radial-gradient(circle at 50% 100%, #9fb4c8 0 40%, transparent 41%), #33475a; }
+
+/* Identify's rows */
+.ix { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); border-left: 3px solid #8fc4d8; background: var(--fill-card); }
+.ix div { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .ix span { font-size: 14px; color: var(--ink-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ix em { font-style: normal; font-weight: 600; font-size: 14px; color: #8fc4d8; }
+.ix-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ix-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; }
+.ix-chip.is-on { border-color: var(--accent-lms); color: var(--ink); } .ix-chip b { font: 600 13px var(--font-mono); }
+
+/* New library */
+.nl { width: min(660px, calc(100% - 32px)); }
+.nl-steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.nl-step { display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-quiet); font: inherit; font-size: 14px; cursor: pointer; }
+.nl-step.is-on { border-color: var(--accent-lms); color: var(--ink); }
+.nl-act { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px 16px; align-items: center; }
+.nl-act span { font-size: 14px; color: var(--ink-quiet); }
+.nl-sum { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 6px 14px; margin: 0; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.35); font-size: 15px; }
+.nl-sum dt { color: var(--ink-quiet); } .nl-sum dd { margin: 0; overflow-wrap: anywhere; }
+.pk { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.28); }
+.pk div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nl-bg { filter: blur(1px); opacity: 0.5; pointer-events: none; }
+@media (max-width: 760px) {
+  .rl { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'cover' 'main' 'side'; grid-template-rows: none; } .rl > .cv { width: 220px; }
+  .ar-head { grid-template-columns: 96px minmax(0, 1fr); gap: 16px; } .ar-pic { width: 96px; }
+  .ix { grid-template-columns: minmax(0, 1fr); gap: 8px; } .nl-act { grid-template-columns: minmax(0, 1fr); } .nl-act .cq-btn { width: 100%; }
+  .lx-grid, .sk-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rl-trk { grid-template-columns: 24px minmax(0, 1fr) 48px; } .rl-trk .is-wide { display: none; }
+  .ld { grid-template-columns: minmax(0, 1fr); } .ld .cq-btn { order: 9; justify-self: start; border: 1px solid var(--line-strong); }
+}
+
+/* What waits in the old folder, at the top of Library */
+.mv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 20px; align-items: center; padding: 18px 20px; border-radius: var(--r-lg); border: 1px solid rgba(200, 162, 216, 0.5); background: rgba(200, 162, 216, 0.08); }
+.mv h2 { margin: 0; font-size: 18px; } .mv p { margin: 0; color: var(--ink-body); font-size: 15px; } .mv .cq-btn { grid-row: 1 / span 2; grid-column: 2; }
+.fl { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.fl > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.3); }
+.fl > span { align-self: center; color: var(--ink-quiet); font-size: 22px; }
+.ms-list { display: flex; flex-direction: column; border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden; }
+.ms-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 18px; padding: 11px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.ms-row:last-child { border-bottom: 0; } .ms-row.is-head { background: var(--fill-card); color: var(--ink-quiet); font-size: 13px; } .ms-row .cq-path { overflow-wrap: anywhere; } .ms-row .is-same { color: var(--ink-quiet); } .ms-row .is-stay { color: var(--accent-warn, #e0a758); }
+.st-card { display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: var(--r-card, 20px); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.st-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 18px; align-items: center; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: rgba(8, 12, 16, 0.22); }
+.st-row span { font-size: 14px; color: var(--ink-quiet); } .st-row > b { font: 15px var(--font-mono); color: var(--ink-muted); }
+.warnbox { margin: 0; padding: 12px 14px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); }
+.wide { width: min(760px, calc(100% - 32px)); }
+@media (max-width: 760px) { .mv { grid-template-columns: minmax(0, 1fr); } .mv .cq-btn { order: 3; grid-row: auto; grid-column: 1; justify-self: stretch; margin-top: 6px; } .fl { grid-template-columns: minmax(0, 1fr); } .fl > span { justify-self: center; transform: rotate(90deg); } .ms-row { grid-template-columns: minmax(0, 1fr); } .ms-row.is-head span:last-child { display: none; } .st-row { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</helmet>
+
+<div class="cq-app f24" style="min-height: 100vh;">
+  <div class="cq-mockbar" aria-label="Mock-up states"><span class="cq-mockbar__label">{{ mockLabel }}</span>
+    <sc-for list="{{ chips }}" as="c" hint-placeholder-count="3"><button type="button" class="cq-mockchip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for>
+  </div>
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand sp-brand" style="padding: 0 12px;"><img class="sp-logo" src="{{ logo }}" alt=""><span>curator</span></div>
+      <div class="sp-libbtn"><strong>Music</strong><span>{{ side }}</span></div>
+      <nav class="cq-navlist"><sc-for list="{{ nav }}" as="i" hint-placeholder-count="6"><button type="button" class="cq-navitem {{ i.cls }}">{{ i.label }}<sc-if value="{{ i.count }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ i.count }}</span></sc-if></button></sc-for></nav>
+      <sc-if value="{{ lb.moving }}" hint-placeholder-val="{{ false }}"><div class="cq-sidefoot"><span class="gx-label">Now</span><div class="cq-bar" aria-hidden="true"><span style="width: 32%;"></span></div><span class="cq-quiet">Move 2,000 albums · 640 of 2,000</span></div></sc-if>
+    </aside>
+    <div style="min-width: 0;">
+      <header class="cq-mtop"><div class="cq-brand sp-brand"><img class="sp-logo" src="{{ logo }}" alt=""></div><span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">Music · {{ pageName }}</span><button type="button" class="cq-btn cq-btn--quiet">Menu</button></header>
+
+      <sc-if value="{{ v.library }}" hint-placeholder-val="{{ true }}">
+        <div class="cq-page" style="max-width: none;">
+          <div class="cq-pagehead"><div class="cq-stack" style="gap: 4px;"><h1 class="cq-h1">Library</h1><p class="cq-sub" style="margin: 0;">{{ lb.sub }}</p></div><button type="button" class="cq-btn cq-btn--quiet">New library</button></div>
+          <sc-if value="{{ lb.ready }}" hint-placeholder-val="{{ true }}"><section class="mv" aria-label="Ready to move"><h2>2,000 albums are ready to move</h2><button type="button" class="cq-btn cq-btn--primary" onClick="{{ openMove }}">Move 2,000 albums…</button><p>They are identified and still in <span class="cq-path">/old/music</span>. Moved into <span class="cq-path">/music</span>, they show here, and every action works on them. 312 folders there aren’t identified yet: they wait in Identify.</p></section></sc-if>
+          <sc-if value="{{ lb.moving }}" hint-placeholder-val="{{ false }}"><section class="ld" role="status"><div class="ld-head"><strong>Moving into /music</strong><span>640 of 2,000 albums · about 14 min left</span></div><button type="button" class="cq-btn cq-btn--ghost">Open Jobs</button><div class="cq-bar" aria-hidden="true"><span style="width: 32%;"></span></div><p>Each album shows here once it has moved. You can go on using the curator, or close the page.</p></section></sc-if>
+          <sc-if value="{{ lb.few }}" hint-placeholder-val="{{ false }}"><section class="mv" aria-label="Left in the old folder"><h2>3 albums stayed in the old folder</h2><button type="button" class="cq-btn cq-btn--quiet">See which…</button><p>Their folder is in <span class="cq-path">/music</span> already, so nothing was moved over it.</p></section></sc-if>
+          <sc-if value="{{ lb.list }}" hint-placeholder-val="{{ false }}">
+            <div class="lx-tools"><label class="lx-search"><input class="cq-input" type="search" placeholder="Search albums, artists, tracks and file names" aria-label="Search"></label><div class="cq-seg"><button type="button" class="is-on">Albums</button><button type="button">Artists</button><button type="button">Genres</button><button type="button">Years</button><button type="button">Folders</button></div></div>
+            <div class="lx-panel" role="group" aria-label="Actions"><sc-for list="{{ acts }}" as="a" hint-placeholder-count="6"><div class="lx-act"><strong>{{ a.label }}</strong><span>{{ a.says }}</span></div></sc-for></div>
+            <div class="lx-grid"><sc-for list="{{ albums }}" as="a" hint-placeholder-count="10"><div class="lx-card"><span class="cv" style="--c1: {{ a.c1 }}; --c2: {{ a.c2 }};"></span><b>{{ a.title }}</b><span>{{ a.artist }} · {{ a.year }}</span></div></sc-for></div>
+          </sc-if>
+          <sc-if value="{{ lb.none }}" hint-placeholder-val="{{ true }}"><div class="cq-empty" style="margin: 24px auto;"><h2 class="cq-h2" style="margin: 0;">Nothing in the new folder yet</h2><p class="cq-sub" style="margin: 0;">Library shows the albums in /music. Move the ones that are ready, or use a release in Identify.</p></div></sc-if>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ v.settings }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-page">
+          <div class="cq-pagehead"><h1 class="cq-h1">Settings</h1><div class="cq-seg"><button type="button" class="{{ st.libCls }}">Libraries</button><button type="button" class="{{ st.proCls }}">Profiles</button><button type="button">Identify</button><button type="button">Sound</button><button type="button">Undo</button></div></div>
+          <sc-if value="{{ st.libs }}" hint-placeholder-val="{{ true }}">
+            <div class="st-card"><span class="gx-label">Music</span>
+              <div class="st-row"><div class="cq-stack" style="gap: 2px;"><strong>Profile</strong><span>Written for Lyrion. Another profile works its waiting albums out again, with no new look-ups.</span></div><b>Music ›</b></div>
+              <div class="st-row"><div class="cq-stack" style="gap: 2px;"><strong>What happens to the files</strong><span>An album moves once it is identified and you say so. Undo moves it back.</span></div><b>Moved into another folder ›</b></div>
+              <div class="fl"><div><span class="gx-label">Old folder</span><span class="cq-path">/old/music</span><span class="cq-hint">312 folders not identified yet, 3 that stayed</span></div><span aria-hidden="true">→</span><div><span class="gx-label">The library</span><span class="cq-path">/music</span><span class="cq-hint">1,997 albums</span></div></div>
+              <div class="st-row"><div class="cq-stack" style="gap: 2px;"><strong>Watched folder</strong><span>New albums that land there are identified, and moved into Music.</span></div><b>Off ›</b></div>
+              <div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost cq-warn" onClick="{{ openRemove }}">Remove Music from the curator…</button></div>
+            </div>
+          </sc-if>
+          <sc-if value="{{ st.pros }}" hint-placeholder-val="{{ false }}">
+            <div class="st-card"><div class="cq-pagehead"><div class="cq-stack" style="gap: 4px;"><h2 class="cq-h2" style="margin: 0;">Vinyl</h2><p class="cq-sub" style="margin: 0;">Used by Vinyl rips. Every library that uses it changes with it.</p></div><div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet">Rename</button><button type="button" class="cq-btn cq-btn--quiet">Make a copy</button><button type="button" class="cq-btn cq-btn--ghost cq-warn" onClick="{{ openPro }}">Remove…</button></div></div></div>
+          </sc-if>
+        </div>
+      </sc-if>
+    </div>
+  </div>
+
+  <sc-if value="{{ sh.any }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-scrim" aria-label="Close" onClick="{{ closeSheet }}"></button></sc-if>
+  <sc-if value="{{ sh.files }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-modal nl" role="dialog" aria-modal="true" aria-label="New library"><div class="cq-stack" style="gap: 16px;">
+      <h2 class="cq-h2" style="margin: 0;">New library</h2>
+      <div class="nl-steps"><button type="button" class="nl-step">1 · Profile</button><button type="button" class="nl-step is-on">2 · Folder</button><button type="button" class="nl-step">3 · Name</button></div>
+      <span class="cq-label">Where the music is</span><div class="pk"><div><span class="cq-path">/old/music</span><span class="cq-hint">Mounted with write access</span></div><button type="button" class="cq-btn cq-btn--ghost">Change</button></div>
+      <span class="cq-label">What happens to the files</span>
+      <sc-for list="{{ ways }}" as="w" hint-placeholder-count="3"><button type="button" class="cq-choice {{ w.cls }}" onClick="{{ w.go }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{{ w.label }}</strong><span class="cq-hint">{{ w.says }}</span></span></button></sc-for>
+      <sc-if value="{{ sh.dest }}" hint-placeholder-val="{{ true }}"><span class="cq-label">{{ sh.destLabel }}</span><div class="pk"><div><span class="cq-path">/music</span><span class="cq-hint">Mounted with write access · empty</span></div><button type="button" class="cq-btn cq-btn--ghost">Change</button></div></sc-if>
+      <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ closeSheet }}">Next: its name</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeSheet }}">Back</button></div>
+    </div></div>
+  </sc-if>
+  <sc-if value="{{ sh.move }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-modal cq-modal--tall wide" role="dialog" aria-modal="true" aria-label="Move 2,000 albums"><div class="cq-stack" style="gap: 14px;">
+      <h2 class="cq-h2" style="margin: 0;">Move 2,000 albums</h2>
+      <p class="cq-sub" style="margin: 0;">From <span class="cq-path">/old/music</span> into <span class="cq-path">/music</span>, each in a folder named by the library’s pattern. 900 get a new name, 1,100 keep theirs. No tag is changed.</p>
+      <div class="ms-list"><div class="ms-row is-head"><span>Now, in /old/music</span><span>After, in /music</span></div><sc-for list="{{ moves }}" as="m" hint-placeholder-count="6"><div class="ms-row"><span class="cq-path">{{ m.from }}</span><span class="cq-path {{ m.cls }}">{{ m.to }}</span></div></sc-for></div>
+      <p class="cq-hint" style="margin: 0;">The first 6 of 2,000. <button type="button" class="cq-btn cq-btn--ghost" style="min-height: 32px;">Show 100 more</button></p>
+      <p class="cq-sub" style="margin: 0;">On one disk each album takes a moment. Between two disks each file is copied and checked before the old one goes. Covers, booklets and whatever else an album’s folder holds go with it; a music file the curator can’t read stays behind. An album whose folder is in /music already stays where it is.</p>
+      <p class="cq-hint" style="margin: 0;">Each album’s Changes, in Library, can move it back.</p>
+      <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ doMove }}">Move 2,000 albums</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeSheet }}">Cancel</button></div>
+    </div></div>
+  </sc-if>
+  <sc-if value="{{ sh.remove }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-modal nl" role="dialog" aria-modal="true" aria-label="Remove Music"><div class="cq-stack" style="gap: 14px;">
+      <h2 class="cq-h2" style="margin: 0;">Remove Music from the curator?</h2>
+      <p class="cq-sub" style="margin: 0;"><strong>No music file is touched.</strong> Everything in <span class="cq-path">/music</span> and <span class="cq-path">/old/music</span> stays as it is now.</p>
+      <p class="cq-sub" style="margin: 0;">What the curator knows of it goes: 2,312 folders as read, what was found for them, its health report, its jobs and its watched folder. Its profile, Music, stays.</p>
+      <p class="warnbox">What the curator wrote to 1,997 of its albums can’t be undone any more.</p>
+      <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet cq-warn" onClick="{{ didRemove }}">Remove Music</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeSheet }}">Cancel</button></div>
+    </div></div>
+  </sc-if>
+  <sc-if value="{{ sh.profile }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-modal nl" role="dialog" aria-modal="true" aria-label="Remove the profile Vinyl"><div class="cq-stack" style="gap: 14px;">
+      <h2 class="cq-h2" style="margin: 0;">Remove the profile Vinyl?</h2>
+      <p class="cq-sub" style="margin: 0;">Vinyl rips uses it. Choose the profile it uses from now on:</p>
+      <button type="button" class="cq-choice is-on"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Music</strong><span class="cq-hint">Lyrion · ID3v2.4 · used by Music</span></span></button>
+      <button type="button" class="cq-choice"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Orchestral</strong><span class="cq-hint">Lyrion · ID3v2.4 · used by no library</span></span></button>
+      <p class="cq-hint" style="margin: 0;">Albums whose changes wait to be written are worked out again, with no new look-ups. Albums already written stay as they are. The profile’s settings can’t be brought back.</p>
+      <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet cq-warn" onClick="{{ didPro }}">Use Music, and remove Vinyl</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeSheet }}">Cancel</button></div>
+    </div></div>
+  </sc-if>
+  <sc-if value="{{ toast.on }}" hint-placeholder-val="{{ false }}"><div class="sp-toast" role="status">{{ toast.text }}</div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"option":{"editor":"text","default":"view=library state=ready"},"$preview":{"width":1280,"height":1000}}'>
+const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe3c9"/><stop offset="1" stop-color="#3fae8f"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#t)"/><circle cx="56" cy="62" r="34" fill="#fff"/><circle cx="56" cy="62" r="11" fill="#123038"/><circle cx="56" cy="62" r="3.5" fill="#fff"/><path d="M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z" fill="#123038"/><circle cx="78" cy="88" r="3.5" fill="#8fe3c9"/></svg>';
+const LOGO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_SVG);
+// Made-up albums and two-tone covers: no real artwork, no real names.
+const ALBUMS = [
+  ['Copper Hills', 'Saltwater Choir', 2011, '#3b6b5a', '#9fd8c2'], ['Low Tide', 'Saltwater Choir', 2014, '#41606b', '#a9d4e8'], ['Night Ferry', 'Saltwater Choir', 2019, '#4a4f6b', '#c7b7f0'],
+  ['Paper Lanterns', 'Example Duo', 2008, '#6b5a3b', '#e8c58a'], ['Salt Flats', 'The Placeholders', 2016, '#6b3b4a', '#f0b7c3'], ['City of Glass', 'The Placeholders', 2020, '#56603b', '#d3e08f'],
+  ['Tin Roof', 'Kite Season', 2003, '#3b5566', '#8fc4d8'], ['Slow Meridian', 'Kite Season', 2006, '#5b4a6b', '#e0b7f0'], ['Harbour Lights', 'Orla Vance', 1998, '#3b6b66', '#9fe0d8'], ['Winter Fields', 'Orla Vance', 2001, '#6b4a3b', '#f0c7a9']
+];
+const ACTS = [['Rename', 'All done'], ['Covers', '61 without a cover'], ['Clean up', '38 with old tags'], ['Sound', '1,997 not analysed'], ['Lyrics', '1,940 without lyrics'], ['Duplicates', 'Each release in one folder']];
+const WAYS = [['inplace', 'Clean in place', 'Changes the files where they are, once you have checked the changes. The undo record keeps what they had.'], ['move', 'Move into another folder', 'Each identified album moves into a new folder, named by the library’s pattern. What isn’t identified stays where it is.'], ['copy', 'Build a clean copy', 'Leaves the originals untouched, and works on a copy of each identified album in another folder. Needs room for both.']];
+const MOVES = [['Saltwater Choir/Copper Hills [FLAC]', 'Saltwater Choir/2011 - Copper Hills'], ['Saltwater Choir/2014 - Low Tide', 'same name'], ['night ferry (2019)', 'Saltwater Choir/2019 - Night Ferry'], ['Example Duo/2008 - Paper Lanterns', 'same name'], ['The Placeholders/Salt Flats', 'The Placeholders/2016 - Salt Flats'], ['Kite Season/2003 - Tin Roof', 'stays: that folder is in /music already']];
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const words = String(props.option || 'view=library state=ready').split(/\s+/);
+    const word = (key, dflt) => { const w = words.find((x) => x.startsWith(key + '=')); return w ? w.slice(key.length + 1) : dflt; };
+    this.state = { view: word('view', 'library'), at: word('state', 'ready'), sheet: word('sheet', ''), way: 'move', toast: '' };
+  }
+  componentWillUnmount() { clearTimeout(this.timer); }
+  say(text) { clearTimeout(this.timer); this.setState({ toast: text }); this.timer = setTimeout(() => this.setState({ toast: '' }), 4200); }
+  renderVals() {
+    const s = this.state, lib = s.view === 'library', at = s.at;
+    const chips = lib ? [['ready', 'Loaded, nothing moved yet'], ['moving', 'Moving'], ['moved', 'Moved']].map(([k, label]) => ({ label, cls: at === k ? 'is-on' : '', go: () => this.setState({ at: k, sheet: '' }) })) : [];
+    return {
+      logo: LOGO, chips, mockLabel: 'Mock-up · ' + (lib ? 'A library that moves into another folder' : s.view === 'profiles' ? 'Settings, Profiles' : 'Settings, Libraries'),
+      pageName: lib ? 'Library' : 'Settings', v: { library: lib, settings: !lib },
+      side: at === 'moved' || !lib ? '1,997 albums · Music' : at === 'moving' ? '640 albums · Music' : '0 albums · 2,000 to move',
+      nav: [['Home', ''], ['Identify', '312'], ['Library', ''], ['Jobs', ''], ['Settings', ''], ['Plugins', '']].map(([label, count]) => ({ label, count, cls: label === (lib ? 'Library' : 'Settings') ? 'is-on' : '' })),
+      lb: { ready: at === 'ready', moving: lib && at === 'moving', few: at === 'moved', list: at !== 'ready', none: at === 'ready', sub: at === 'ready' ? 'Music · no album in /music yet' : at === 'moving' ? 'Music · 640 albums by 151 artists so far' : 'Music · 1,997 albums by 412 artists, each identified · as read by the check on 24 December, 10:12' },
+      st: { libs: s.view === 'settings', pros: s.view === 'profiles', libCls: s.view === 'settings' ? 'is-on' : '', proCls: s.view === 'profiles' ? 'is-on' : '' },
+      sh: { any: !!s.sheet, files: s.sheet === 'files', move: s.sheet === 'move', remove: s.sheet === 'remove', profile: s.sheet === 'profile', dest: s.way !== 'inplace', destLabel: s.way === 'copy' ? 'The copy goes to' : 'The new folder' },
+      ways: WAYS.map(([k, label, says]) => ({ label, says, cls: s.way === k ? 'is-on' : '', go: () => this.setState({ way: k }) })),
+      moves: MOVES.map(([from, to]) => ({ from, to, cls: to === 'same name' ? 'is-same' : to.startsWith('stays') ? 'is-stay' : '' })),
+      acts: ACTS.map(([label, says]) => ({ label, says })), albums: ALBUMS.map(([title, artist, year, c1, c2]) => ({ title, artist, year, c1, c2 })),
+      openMove: () => this.setState({ sheet: 'move' }), openRemove: () => this.setState({ sheet: 'remove' }), openPro: () => this.setState({ sheet: 'profile' }), closeSheet: () => this.setState({ sheet: '' }),
+      doMove: () => { this.setState({ sheet: '', at: 'moving' }); this.say('Started: move 2,000 albums into /music'); },
+      didRemove: () => { this.setState({ sheet: '' }); this.say('Music removed · no music file was touched'); }, didPro: () => { this.setState({ sheet: '' }); this.say('Vinyl rips uses Music now · Vinyl removed'); },
+      toast: { on: !!s.toast, text: s.toast }
+    };
+  }
+}
+</script>
+</body>
+</html>

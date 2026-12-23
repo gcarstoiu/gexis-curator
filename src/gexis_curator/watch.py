@@ -62,6 +62,13 @@ class WatchService:
     # since the epoch), and how many album folders were there.
     looked: dict[int, tuple[float, int]] = field(default_factory=dict)
 
+    def forget(self, library: int) -> None:
+        """A library that is gone: nothing of its looks is kept."""
+        self.due.pop(library, None)
+        self.looked.pop(library, None)
+        for key in [k for k in self.seen if k[0] == library]:
+            del self.seen[key]
+
     def soon(self, library: int) -> None:
         """Look at this watched folder at once, as its next round would (decision 0065)."""
         self.due[library] = 0.0
@@ -320,8 +327,7 @@ async def set_watch(request: web.Request) -> web.Response:
                 "Put them back or clear the undo records first.",
             )
         service.libraries.remove(linked["id"])
-        service.due.pop(linked["id"], None)
-        service.looked.pop(linked["id"], None)
+        service.forget(linked["id"])
         log.info(
             "Library %d's watched folder stopped", library["id"], extra={"library": library["id"]}
         )
