@@ -278,6 +278,7 @@ def create_app(
         config.config_dir / "artists",
         server=app[MIRROR_KEY].params,
         settings=settings,
+        places=app[MATCH_KEY].places,
     )
     app[artists.ARTISTS_KEY].artists.changed = live.store("artists")
     # Find a cover or a picture (decision 0063): what each service offers, kept a day.

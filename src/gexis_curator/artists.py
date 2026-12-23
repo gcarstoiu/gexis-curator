@@ -858,6 +858,9 @@ class ArtistService:
     server: Callable[[], dict[str, Any] | None] = field(default=lambda: None)
     # The order of sources for each topic (sources.py).
     settings: Settings | None = None
+    # Where each album is shown, by folder (decision 0079, MatchService.places); set when
+    # the app is made. An album not named there is taken as in Library.
+    places: Callable[[int], dict[str, str]] = field(default=lambda _library: {})
     # Discographies asked lately, by server and artist, with when (an artist's page).
     discographies: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = field(
         default_factory=dict
@@ -893,7 +896,7 @@ class ArtistService:
         shown = self.shown(library["id"], albums)
         for folder, album in shown.items():
             with_it = artists.get(album["shown"])
-            if with_it is not None:
+            if with_it is not None and album["in_library"]:
                 with_it.setdefault("shown", []).append(folder)
             for w in album["written"]:
                 if w.get("mbid") in artists:
@@ -907,9 +910,11 @@ class ArtistService:
         self, library: int, albums: list[dict[str, Any]] | None = None
     ) -> dict[str, dict[str, Any]]:
         """Each album credited to several artists (decision 0080), by folder: its release,
-        its artists, the one shown with it, whether the user picked it, and what the curator
-        wrote into its folder for that artist."""
+        its artists, the one shown with it, whether the user picked it, what the curator
+        wrote into its folder for that artist, and whether it is in Library: only then is
+        anything written into it (decision 0079), while what was written can always go."""
         rows = self.artists.albums(library)
+        where = self.places(library)
         out = {}
         for folder, album in several(
             self.libraries.albums(library) if albums is None else albums
@@ -922,6 +927,7 @@ class ArtistService:
                 "shown": shown_of(album["credits"], row.get("mbid")),
                 "picked": bool(row.get("mbid")),
                 "written": written,
+                "in_library": where.get(folder, "library") == "library",
             }
         return out
 
@@ -1011,7 +1017,9 @@ def artist_hooks(service: ArtistService) -> Hooks:
         if not (album_artists(service.libraries.albums(library)).get(mbid) or {}).get("folder"):
             # No folder of its own (decision 0080): kept in the curator, and only what goes
             # into the albums shown with it waits to be written there.
-            shown = any(a["shown"] == mbid for a in service.shown(library).values())
+            shown = any(
+                a["shown"] == mbid and a["in_library"] for a in service.shown(library).values()
+            )
             kept["waiting"] = [t for t in kept["waiting"] if t != "background"] if shown else []
         state = str(detail.get("state", "nothing"))
         if mine:
@@ -1088,7 +1096,7 @@ def file_hooks(service: ArtistService) -> Hooks:
             queue_albums(
                 service,
                 library,
-                [f for f, a in shown.items() if a["shown"] == found["mbid"]],
+                [f for f, a in shown.items() if a["shown"] == found["mbid"] and a["in_library"]],
                 "write",
             )
         else:
@@ -1391,7 +1399,8 @@ async def pick_album_artist(request: web.Request) -> web.Response:
     if not album["release"]:
         return refuse("release", "that album’s files name no one release: identify it first.", 409)
     service.artists.pick(library["id"], album["release"], body["mbid"])
-    folders = [f for f, a in shown.items() if a["release"] == album["release"]]
+    # Kept by release; written now only into the release's albums in Library (0079).
+    folders = [f for f, a in shown.items() if a["release"] == album["release"] and a["in_library"]]
     kept = (service.artists.all(library["id"]).get(body["mbid"]) or {}).get("detail") or {}
     has = bool(kept.get("picture") or kept.get("bio"))
     written = any(a["written"] for f, a in shown.items() if f in folders)

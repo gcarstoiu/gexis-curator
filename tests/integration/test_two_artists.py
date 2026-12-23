@@ -2,7 +2,8 @@
 """Albums credited to several artists (decision 0080) over HTTP: each artist listed with the
 album, looked up by their own MusicBrainz artist, the one shown with the album picked by the
 user and written into its folder as artist.jpg and artist.nfo, never over the user's own
-file, and put back; a biography chosen among those found."""
+file nor while the album waits in Identify, and put back; a biography chosen among those
+found."""
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -17,6 +18,7 @@ from audio_for_tests import make
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
+from gexis_curator.proposals import MATCH_KEY
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -181,6 +183,44 @@ async def test_an_album_artist_is_picked_only_among_those_credited(client: Clien
         "/api/libraries/1/album/artist", json={"folder": DUETS, "mbid": KITE}
     )
     assert await picked.json() == {"job": None, "found": False}
+
+
+async def test_an_album_waiting_in_identify_is_not_written_into(
+    client: Client, tmp_path: Path
+) -> None:
+    duets = tmp_path / "music" / DUETS
+    proposals = client.app[MATCH_KEY].proposals
+    await client.post("/api/libraries/1/artists/look-up", json={})
+    await idle(client)
+    # Identified again, it waits in Identify: Library doesn't act on it (decision 0079).
+    proposals.keep(1, DUETS, "review", [], None, {}, None)
+    artists, albums = await shown(client)
+    assert artists[ROOF]["shown"] == [] and not albums[DUETS]["in_library"]
+    await client.post("/api/libraries/1/artists/apply", json={"artists": [artists[ROOF]["id"]]})
+    await idle(client)
+    assert (tmp_path / "music" / "Tin Roof" / "folder.jpg").is_file()
+    assert not (duets / "artist.jpg").exists()
+    picked = await client.post(
+        "/api/libraries/1/album/artist", json={"folder": DUETS, "mbid": KITE}
+    )
+    assert await picked.json() == {"job": None, "found": True}
+
+    # Back in Library, it is written; in Identify again, Put back still removes it.
+    found = proposals.find(1, DUETS)
+    assert found is not None
+    proposals.forget(found["id"])
+    picked = await client.post(
+        "/api/libraries/1/album/artist", json={"folder": DUETS, "mbid": ROOF}
+    )
+    assert (await picked.json())["job"] is not None
+    await idle(client)
+    assert (duets / "artist.jpg").is_file()
+    proposals.keep(1, DUETS, "review", [], None, {}, None)
+    artists, _ = await shown(client)
+    assert artists[ROOF]["wrote"] == [DUETS]
+    await client.post("/api/libraries/1/artists/put-back", json={"artists": [artists[ROOF]["id"]]})
+    await idle(client)
+    assert not (duets / "artist.jpg").exists() and not (duets / "artist.nfo").exists()
 
 
 async def test_the_users_own_file_in_the_album_is_never_replaced(
