@@ -4,6 +4,7 @@ An entry is added when George corrects Claude, when an approach fails, or when a
 
 | Date | What happened | Do instead |
 | --- | --- | --- |
+| 2026-12-23 | With Duplicates built, the walk still showed two copies the user keeps as "albums split across folders" on Home, with Put together beside them, which would have put every track there twice. The check had counted any release in two folders since Phase 4. | When something new gets a name of its own, look for every place that calls the same thing something else, above all where it offers an action. |
 | 2026-12-23 | George picked take A of the duplicates and asked about one case the drawing lacked. Claude drew it, then asked three more times whether to build A. | A pick is a go-ahead, also when it comes with a question: close the gap, say how, and build. Ask again only if closing it changed what he picked. |
 | 2026-12-23 | A cancelled job's state changes at once, while the album it is on is still being worked on: the copy being deleted then was reported as not deleted. | Say what came of a cancelled job only once nothing of it is in progress. |
 | 2026-12-23 | A result recorded after the clean-up that follows it could be lost to a stop in between, and a restart then reported the opposite. | Record what happened first, then clean up. |

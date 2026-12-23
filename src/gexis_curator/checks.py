@@ -222,21 +222,64 @@ def _home(folder: str) -> str:
     return str(path.parent) if _DISC_FOLDER.match(path.name) else folder
 
 
+# Two files are one track when their lengths are within this many seconds of each other.
+_SAME_LENGTH = 10.0
+
+
+def _copies(one: Sequence[Mapping[str, Any]], other: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether two folders hold the same music, a track of one in the other too: the same
+    disc, number and recording, or title where a file names no recording."""
+
+    def spots(files: Sequence[Mapping[str, Any]]) -> dict[tuple[int, int], Mapping[str, Any]]:
+        return {
+            (_int(f["tags"].get("disc")) or 1, _int(f["tags"]["track"])): f
+            for f in files
+            if _int(f["tags"].get("track"))
+        }
+
+    there = spots(other)
+    for spot, mine in spots(one).items():
+        theirs = there.get(spot)
+        if theirs is None:
+            continue
+        a, b = mine["tags"], theirs["tags"]
+        ours, its = float(mine.get("length") or 0), float(theirs.get("length") or 0)
+        if ours and its and abs(ours - its) > _SAME_LENGTH:
+            continue
+        if a.get("mb_trackid") and b.get("mb_trackid"):
+            same = a["mb_trackid"] == b["mb_trackid"]
+        else:
+            title = str(a.get("title") or "").casefold().strip()
+            same = bool(title) and title == str(b.get("title") or "").casefold().strip()
+        if same:
+            return True
+    return False
+
+
 def split(albums: Sequence[Album]) -> list[Finding]:
-    """One album in more than one folder, by its MusicBrainz release or its artist and title."""
+    """One album in more than one folder, by its MusicBrainz release or its artist and title:
+    folders that hold different tracks of it. Folders holding the same tracks are copies,
+    Duplicates' to list (decision 0087); put together, each track would be there twice."""
     groups: dict[Any, set[str]] = {}
+    files: dict[tuple[Any, str], list[Mapping[str, Any]]] = {}
     for album in albums:
         release = _common(_tags(album, "mb_albumid"))
         key = ("release", release) if release else _album_key(album)
         if key is not None:
             groups.setdefault(key, set()).add(_home(album["folder"]))
+            files.setdefault((key, _home(album["folder"])), []).extend(_readable(album))
     found = []
     for album in albums:
         release = _common(_tags(album, "mb_albumid"))
         key = ("release", release) if release else _album_key(album)
-        homes = groups.get(key, set()) if key is not None else set()
+        home = _home(album["folder"])
+        homes = {
+            h
+            for h in (groups.get(key, set()) if key is not None else set())
+            if h == home or not _copies(files[(key, home)], files[(key, h)])
+        }
         if len(homes) > 1:
-            others = sorted(homes - {_home(album["folder"])})
+            others = sorted(homes - {home})
             found.append(
                 {
                     "album": album["folder"],
