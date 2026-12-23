@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Identify: one artist or one folder at a time</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+.sp-brand { display: inline-flex; align-items: center; gap: 10px; }
+.sp-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+.sp-libbtn { position: relative; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 36px 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sp-libbtn span { font-size: 13px; color: var(--ink-quiet); }
+.sp-toast { position: fixed; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 12px 20px; border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--lift-sm), var(--ring-strong); color: var(--ink); font-weight: 600; }
+.pk-app { display: flex; flex-direction: column; }
+.pk-app > .cq-frame { flex: 1 1 auto; min-height: 0; }
+.pk-app .cq-side { position: static; height: auto; align-self: stretch; }
+.pk-main { min-width: 0; }
+/* Identify's chips, list and rows, as built */
+.id-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.id-chip { --st: #93a3ad; display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.id-chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--st); flex: none; }
+.id-chip b { font: 700 13px var(--font-mono); color: var(--ink-muted); }
+.id-chip.is-on { border-color: var(--st); box-shadow: inset 0 0 0 1px var(--st); background: var(--fill-raised); }
+.id-list { display: flex; flex-direction: column; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); overflow: hidden; }
+.id-row { border-bottom: 1px solid var(--line); }
+.id-row:last-child { border-bottom: 0; }
+.id-main { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.05fr) 150px; gap: 12px; align-items: center; padding: 6px 16px 6px 8px; }
+.id-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.id-name strong { font-size: 16px; overflow-wrap: anywhere; }
+.id-name .cq-path { font-size: 13px; overflow-wrap: anywhere; }
+.id-rel { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; }
+.id-rel > span:last-child { color: var(--ink-body); overflow-wrap: anywhere; }
+.id-st { color: var(--st); font-weight: 700; }
+.id-act { display: flex; justify-content: flex-end; }
+.id-act .cq-btn { min-height: 40px; padding: 0 14px; font-size: 15px; }
+.id-none { visibility: hidden; }
+.id-bulk { position: sticky; bottom: 16px; z-index: 8; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px 10px 18px; border-radius: var(--r-xl); background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); }
+.id-bulk > span { font-size: 15px; margin-right: auto; }
+.id-bulk b { font: 700 15px var(--font-mono); }
+/* New: a group's heading */
+.pk-group { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 6px 16px 6px 8px; background: var(--fill-raised); border-bottom: 1px solid var(--line); }
+.pk-open { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pk-open i { flex: none; width: 9px; height: 9px; border: solid var(--ink-quiet); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.pk-open.is-open i { transform: rotate(45deg); }
+.pk-open.is-flat { cursor: default; }
+.pk-open.is-flat i { display: none; }
+.pk-open strong { font-size: 17px; overflow-wrap: anywhere; }
+.pk-open span { font-size: 14px; color: var(--ink-quiet); }
+.pk-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.pk-tools > span { font-size: 14px; color: var(--ink-quiet); }
+/* New: find an artist or a folder */
+.pk-find { position: relative; display: flex; flex-direction: column; gap: 6px; max-width: 560px; }
+.pk-find .cq-input { font-family: var(--font-ui); font-size: 16px; }
+.pk-sug { display: flex; flex-direction: column; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--bg-panel); overflow: hidden; }
+.pk-sug small { padding: 10px 14px 4px; font: 600 12px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-quiet); }
+.pk-sug button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 14px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pk-sug button span { font-size: 14px; color: var(--ink-quiet); white-space: nowrap; }
+.pk-sug button b { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.pk-picked { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 12px 10px 16px; border-radius: var(--r-lg); border: 1px solid var(--accent-lms); background: var(--fill-raised); }
+.pk-picked > span { margin-right: auto; }
+/* New: artists or folders beside the list */
+.pk-two { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; }
+.pk-side { display: flex; flex-direction: column; gap: 10px; }
+.pk-idx { display: flex; flex-direction: column; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); overflow: hidden; }
+.pk-idx button { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 46px; padding: 6px 12px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.pk-idx button:last-child { border-bottom: 0; }
+.pk-idx button.is-on { background: var(--fill-raised); }
+.pk-idx button > span:nth-child(2) { overflow-wrap: anywhere; min-width: 0; }
+.pk-idx b { font: 600 13px var(--font-mono); color: var(--ink-quiet); }
+@media (max-width: 900px) { .pk-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .cq-page { padding: 18px 14px 40px; }
+  .id-main { grid-template-columns: 40px minmax(0, 1fr); gap: 6px 10px; padding: 8px 12px 10px 4px; }
+  .id-rel, .id-act { grid-column: 2; }
+  .id-act { justify-content: flex-start; }
+  .pk-group { grid-template-columns: 40px minmax(0, 1fr); gap: 4px 10px; padding: 6px 12px 10px 4px; }
+  .pk-group > .cq-btn, .pk-group > .pk-nobtn { grid-column: 2; justify-self: start; }
+  .id-bulk > span { flex: 1 1 100%; }
+  .id-bulk .cq-btn { flex: 1 1 auto; }
+}
+</style>
+</helmet>
+
+<div class="cq-app pk-app" style="min-height: 100vh;">
+  <div class="cq-mockbar" aria-label="Mock-up states">
+    <span class="cq-mockbar__label">{{ mockLabel }}</span>
+    <sc-for list="{{ chips }}" as="c" hint-placeholder-count="2"><button type="button" class="cq-mockchip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for>
+  </div>
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand sp-brand" style="padding: 0 12px;"><img class="sp-logo" src="{{ logo }}" alt="" width="28" height="28"><span>curator</span></div>
+      <button type="button" class="sp-libbtn"><strong>Music</strong><span>16 albums · Everyday</span></button>
+      <nav class="cq-navlist"><sc-for list="{{ nav }}" as="x" hint-placeholder-count="6"><button type="button" class="cq-navitem {{ x.cls }}">{{ x.label }}<sc-if value="{{ x.has }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ x.count }}</span></sc-if></button></sc-for></nav>
+    </aside>
+    <div class="pk-main">
+      <header class="cq-mtop"><div class="cq-brand sp-brand"><img class="sp-logo" src="{{ logo }}" alt="" width="28" height="28"></div><strong>Music · Identify</strong><button type="button" class="cq-btn cq-btn--quiet">Menu</button></header>
+      <main class="cq-page">
+        <div class="cq-pagehead"><div style="min-width: 0;"><span class="gx-label">Music</span><h1 class="cq-h1">Identify</h1><p class="cq-sub">Every folder in Music, and the release it is.</p></div></div>
+        <div class="id-chips" role="group" aria-label="Show">
+          <sc-for list="{{ states }}" as="c" hint-placeholder-count="4"><button type="button" class="id-chip {{ c.cls }}" style="--st: {{ c.color }};" onClick="{{ c.go }}"><i></i>{{ c.label }} <b>{{ c.n }}</b></button></sc-for>
+        </div>
+
+        <!-- A · the list grouped -->
+        <sc-if value="{{ is.a }}" hint-placeholder-val="{{ true }}">
+          <div class="pk-tools"><span id="pk-by">Group by</span><div class="cq-seg" role="group" aria-labelledby="pk-by"><sc-for list="{{ bys }}" as="b" hint-placeholder-count="3"><button type="button" class="{{ b.cls }}" onClick="{{ b.go }}">{{ b.label }}</button></sc-for></div></div>
+        </sc-if>
+
+        <!-- B · find an artist or a folder -->
+        <sc-if value="{{ is.b }}" hint-placeholder-val="{{ false }}">
+          <sc-if value="{{ find.asking }}" hint-placeholder-val="{{ true }}">
+            <div class="pk-find">
+              <label class="cq-label" for="pk-q">Artist or folder</label>
+              <input id="pk-q" class="cq-input" type="search" autocomplete="off" placeholder="Type a name" value="{{ find.q }}" onChange="{{ find.type }}">
+              <sc-if value="{{ find.any }}" hint-placeholder-val="{{ true }}">
+                <div class="pk-sug">
+                  <sc-if value="{{ find.hasArtists }}" hint-placeholder-val="{{ true }}"><small>Artists</small></sc-if>
+                  <sc-for list="{{ find.artists }}" as="g" hint-placeholder-count="2"><button type="button" onClick="{{ g.pick }}"><b>{{ g.name }}</b><span>{{ g.says }}</span></button></sc-for>
+                  <sc-if value="{{ find.hasFolders }}" hint-placeholder-val="{{ true }}"><small>Folders</small></sc-if>
+                  <sc-for list="{{ find.folders }}" as="g" hint-placeholder-count="2"><button type="button" onClick="{{ g.pick }}"><b>{{ g.name }}</b><span>{{ g.says }}</span></button></sc-for>
+                </div>
+              </sc-if>
+            </div>
+          </sc-if>
+          <sc-if value="{{ find.picked }}" hint-placeholder-val="{{ false }}">
+            <div class="pk-picked"><span><strong>{{ find.name }}</strong> · {{ find.says }}</span>
+              <sc-if value="{{ find.hasNew }}" hint-placeholder-val="{{ true }}"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ find.identify }}">{{ find.identifyLabel }}</button></sc-if>
+              <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ find.clear }}">Show every folder</button></div>
+          </sc-if>
+        </sc-if>
+
+        <div class="{{ twoCls }}">
+          <!-- C · artists or folders beside the list -->
+          <sc-if value="{{ is.c }}" hint-placeholder-val="{{ false }}">
+            <div class="pk-side">
+              <div class="cq-seg" role="group" aria-label="List"><sc-for list="{{ sideBys }}" as="b" hint-placeholder-count="2"><button type="button" class="{{ b.cls }}" onClick="{{ b.go }}">{{ b.label }}</button></sc-for></div>
+              <div class="pk-idx"><sc-for list="{{ index }}" as="g" hint-placeholder-count="5"><button type="button" class="{{ g.cls }}" aria-pressed="{{ g.on }}" onClick="{{ g.go }}"><span class="cq-check__box"></span><span>{{ g.name }}</span><b>{{ g.n }}</b></button></sc-for></div>
+              <p class="cq-hint" style="margin: 0;">Tick one or several. None ticked shows every folder.</p>
+            </div>
+          </sc-if>
+          <div class="id-list">
+            <sc-for list="{{ groups }}" as="g" hint-placeholder-count="3">
+              <sc-if value="{{ g.headed }}" hint-placeholder-val="{{ true }}">
+                <div class="pk-group">
+                  <button type="button" class="cq-check {{ g.tickCls }}" aria-label="Tick every folder of {{ g.name }}" onClick="{{ g.tick }}"><span class="cq-check__box"></span></button>
+                  <button type="button" class="pk-open {{ g.openCls }}" aria-expanded="{{ g.open }}" onClick="{{ g.toggle }}"><i></i><span style="color: inherit;"><strong>{{ g.name }}</strong> <span>· {{ g.says }}</span></span></button>
+                  <sc-if value="{{ g.hasNew }}" hint-placeholder-val="{{ true }}"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ g.identify }}">{{ g.identifyLabel }}</button></sc-if>
+                </div>
+              </sc-if>
+              <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="3">
+                <div class="id-row" style="--st: {{ r.color }};">
+                  <div class="id-main">
+                    <button type="button" class="cq-check {{ r.tickCls }}" aria-label="Tick {{ r.name }}" onClick="{{ r.tick }}"><span class="cq-check__box"></span></button>
+                    <span class="id-name"><strong>{{ r.name }}</strong><span class="cq-path">{{ r.path }}</span></span>
+                    <div class="id-rel"><span class="id-st">{{ r.state }}</span><span>{{ r.says }}</span></div>
+                    <div class="id-act"><button type="button" class="cq-btn {{ r.btnCls }}" onClick="{{ r.act }}">{{ r.btn }}</button></div>
+                  </div>
+                </div>
+              </sc-for>
+            </sc-for>
+          </div>
+        </div>
+        <sc-if value="{{ bulk.on }}" hint-placeholder-val="{{ false }}">
+          <div class="id-bulk" role="region" aria-label="Ticked folders"><span><b>{{ bulk.n }}</b> ticked</span>
+            <sc-if value="{{ bulk.hasSure }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ bulk.use }}">{{ bulk.useLabel }}</button></sc-if>
+            <sc-if value="{{ bulk.hasNew }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ bulk.identify }}">{{ bulk.identifyLabel }}</button></sc-if>
+            <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ bulk.clear }}">Clear</button></div>
+        </sc-if>
+      </main>
+    </div>
+  </div>
+  <sc-if value="{{ toast.on }}" hint-placeholder-val="{{ false }}"><div class="sp-toast" role="status">{{ toast.text }}</div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"option":{"editor":"text","default":"alt=a"},"$preview":{"width":1280,"height":1000}}'>
+const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe3c9"/><stop offset="1" stop-color="#3fae8f"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#t)"/><circle cx="56" cy="62" r="34" fill="#fff"/><circle cx="56" cy="62" r="11" fill="#123038"/><circle cx="56" cy="62" r="3.5" fill="#fff"/><path d="M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z" fill="#123038"/><circle cx="78" cy="88" r="3.5" fill="#8fe3c9"/></svg>';
+const LOGO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_SVG);
+// Made-up folders and tags. artist: what the files' own tags say, before anything is identified.
+const F = [
+  ['incoming/Kite Season/2009 - Low Tide', 'Kite Season', 'new', 'Its tags say Kite Season · Low Tide · 2009'],
+  ['incoming/Kite Season/2012 - Paper Lanterns', 'Kite Season', 'sure', 'Paper Lanterns · Kite Season · 2012 · CD', 98],
+  ['incoming/Kite Season/2015 - Harbour Wall', 'Kite Season', 'new', 'Its tags say Kite Season · Harbour Wall · 2015'],
+  ['downloads/Kite Season - Live at the Mill', 'Kite Season', 'new', 'Its tags say Kite Season · Live at the Mill'],
+  ['incoming/Lumen Choir/2018 - Winter Sessions', 'Lumen Choir', 'new', 'Its tags say Lumen Choir · Winter Sessions · 2018'],
+  ['downloads/Night Ferry', 'Lumen Choir', 'new', 'Its tags say Lumen Choir · Night Ferry'],
+  ['incoming/Tin Roof/2019 - Harbour Lights', 'Tin Roof', 'pick', 'The best fit scores 88%; sure enough is 96% or more', 88],
+  ['incoming/Tin Roof/2021 - Field Notes', 'Tin Roof', 'new', 'Its tags say Tin Roof · Field Notes · 2021'],
+  ['downloads/Rip 2024-03', '', 'new', 'Its files carry no album tags']
+].map(([folder, artist, st, says, pct]) => ({ folder, artist: artist || 'No artist in the tags', st, says, pct, parent: folder.slice(0, folder.lastIndexOf('/')), name: folder.split('/').pop() }));
+const ST = { new: { label: 'Not identified', color: '#8fc4d8', btn: 'Identify', cls: 'cq-btn--quiet' }, sure: { label: 'Sure', color: '#7ed6bc', btn: 'Use', cls: 'cq-btn--primary' }, pick: { label: 'Pick a release', color: '#e0a758', btn: 'Pick', cls: 'cq-btn--quiet' } };
+const ALT = { a: 'A · the list grouped', b: 'B · find an artist or folder', c: 'C · artists beside the list' };
+const plural = (n, one) => `${n} ${n === 1 ? one : one + 's'}`;
+const byOf = (f, by) => (by === 'folder' ? f.parent : f.artist);
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const words = String(props.option || 'alt=a').split(/\s+/);
+    const word = (key, dflt) => { const w = words.find((x) => x.startsWith(key + '=')); return w ? w.slice(key.length + 1) : dflt; };
+    const alt = ALT[word('alt', 'a')] ? word('alt', 'a') : 'a';
+    this.state = { alt, by: word('by', 'artist'), shut: alt === 'a' ? (word('by', 'artist') === 'folder' ? ['incoming/Tin Roof'] : ['Tin Roof']) : [], ticked: [], chip: 'todo', q: word('q', 'ki'), one: word('one', '') === 'yes' ? { by: 'artist', name: 'Kite Season' } : null, side: alt === 'c' ? ['Kite Season'] : [], toast: '' };
+  }
+  componentWillUnmount() { clearTimeout(this.timer); }
+  say(text) {
+    clearTimeout(this.timer);
+    this.setState({ toast: text });
+    this.timer = setTimeout(() => this.setState({ toast: '' }), 3600);
+  }
+  identify(list, whose) {
+    const n = list.filter((f) => f.st === 'new').length;
+    this.say(`Identify ${plural(n, 'folder')}${whose ? ` · ${whose}` : ''}: its sheet opens first and says what is asked and how long it takes`);
+  }
+  renderVals() {
+    const s = this.state;
+    const pool = F.filter((f) => s.chip === 'todo' || f.st === s.chip);
+    const row = (f) => ({
+      name: f.name, path: f.folder, color: ST[f.st].color, state: f.pct ? (f.st === 'pick' ? `Pick a release · best ${f.pct}%` : `Sure · ${f.pct}%`) : ST[f.st].label, says: f.says,
+      btn: ST[f.st].btn, btnCls: ST[f.st].cls, act: () => this.say(`${ST[f.st].btn}: as today`),
+      tickCls: (s.ticked.includes(f.folder) ? 'is-on ' : '') + (f.st === 'pick' ? 'id-none' : ''),
+      tick: () => this.setState({ ticked: s.ticked.includes(f.folder) ? s.ticked.filter((x) => x !== f.folder) : [...s.ticked, f.folder] })
+    });
+    const grouped = (by) => {
+      const names = [...new Set(F.map((f) => byOf(f, by)))].sort((a, b) => (a.startsWith('No artist') ? 1 : b.startsWith('No artist') ? -1 : a.localeCompare(b)));
+      return names.map((name) => ({ name, all: pool.filter((f) => byOf(f, by) === name) })).filter((g) => g.all.length);
+    };
+    const counts = (all) => {
+      const n = (st) => all.filter((f) => f.st === st).length;
+      return [plural(all.length, 'folder'), n('new') ? `${n('new')} not identified` : '', n('sure') ? `${n('sure')} sure` : '', n('pick') ? `${n('pick')} to pick` : ''].filter(Boolean).join(', ');
+    };
+    const newOf = (all) => all.filter((f) => f.st === 'new').length;
+    const head = (g) => {
+      const can = g.all.filter((f) => f.st !== 'pick').map((f) => f.folder), on = can.filter((x) => s.ticked.includes(x)).length, open = !s.shut.includes(g.name);
+      return {
+        headed: true, name: g.name, says: counts(g.all), open, openCls: open ? 'is-open' : '', hasNew: newOf(g.all) > 0, identifyLabel: `Identify ${plural(newOf(g.all), 'folder')}`,
+        tickCls: !can.length ? 'id-none' : on === can.length ? 'is-on' : on ? 'is-mixed' : '',
+        tick: () => this.setState({ ticked: on === can.length ? s.ticked.filter((x) => !can.includes(x)) : [...new Set([...s.ticked, ...can])] }),
+        toggle: () => this.setState({ shut: open ? [...s.shut, g.name] : s.shut.filter((x) => x !== g.name) }),
+        identify: () => this.identify(g.all, g.name), rows: open ? g.all.map(row) : []
+      };
+    };
+    const plain = (all) => [{ headed: false, rows: all.map(row) }];
+    const sorted = [...pool].sort((a, b) => a.folder.localeCompare(b.folder));
+    let groups = plain(sorted);
+    if (s.alt === 'a' && s.by !== 'none') groups = grouped(s.by).map(head);
+    if (s.alt === 'b' && s.one) groups = plain(sorted.filter((f) => byOf(f, s.one.by) === s.one.name));
+    if (s.alt === 'c' && s.side.length) groups = plain(sorted.filter((f) => s.side.includes(byOf(f, s.by))));
+    const q = s.q.trim().toLowerCase();
+    const sug = (by) => (q ? grouped(by).filter((g) => g.name.toLowerCase().includes(q)).slice(0, 4) : []).map((g) => ({ name: g.name, says: plural(g.all.length, 'folder'), pick: () => this.setState({ one: { by, name: g.name }, ticked: [] }) }));
+    const artists = sug('artist'), folders = sug('folder');
+    const one = s.one ? pool.filter((f) => byOf(f, s.one.by) === s.one.name) : [];
+    const t = F.filter((f) => s.ticked.includes(f.folder));
+    const segs = (list) => list.map(([k, label]) => ({ label, cls: s.by === k ? 'is-on' : '', go: () => this.setState({ by: k, shut: [], side: [] }) }));
+    const sideAll = s.side.length ? pool.filter((f) => s.side.includes(byOf(f, s.by))) : [];
+    return {
+      logo: LOGO, mockLabel: 'Mock-up · ' + ALT[s.alt],
+      chips: s.alt === 'b' ? [['Typing', null], ['One artist picked', { by: 'artist', name: 'Kite Season' }], ['One folder picked', { by: 'folder', name: 'incoming/Tin Roof' }]].map(([label, v]) => ({ label, cls: JSON.stringify(s.one) === JSON.stringify(v) ? 'is-on' : '', go: () => this.setState({ one: v, ticked: [] }) })) : [],
+      nav: [['Home', ''], ['Identify', String(F.length)], ['Library', ''], ['Jobs', ''], ['Settings', ''], ['Plugins', '']].map(([label, count]) => ({ label, count, has: !!count, cls: label === 'Identify' ? 'is-on' : '' })),
+      states: [['todo', 'To do', '#93a3ad'], ['new', 'Not identified', '#8fc4d8'], ['sure', 'Sure', '#7ed6bc'], ['pick', 'Pick a release', '#e0a758']].map(([k, label, color]) => ({ label, color, n: k === 'todo' ? F.length : F.filter((f) => f.st === k).length, cls: s.chip === k ? 'is-on' : '', go: () => this.setState({ chip: k }) })),
+      is: { a: s.alt === 'a', b: s.alt === 'b', c: s.alt === 'c' },
+      twoCls: s.alt === 'c' ? 'pk-two' : '',
+      bys: segs([['none', 'Nothing'], ['artist', 'Artist'], ['folder', 'Folder']]), sideBys: segs([['artist', 'Artists'], ['folder', 'Folders']]),
+      find: {
+        asking: !s.one, picked: !!s.one, q: s.q, type: (e) => this.setState({ q: e.target.value }), any: artists.length + folders.length > 0,
+        artists, folders, hasArtists: artists.length > 0, hasFolders: folders.length > 0,
+        name: s.one?.name ?? '', says: counts(one), hasNew: newOf(one) > 0, identifyLabel: `Identify ${plural(newOf(one), 'folder')}`,
+        identify: () => this.identify(one, s.one?.name), clear: () => this.setState({ one: null, q: '', ticked: [] })
+      },
+      index: grouped(s.by).map((g) => ({ name: g.name, n: g.all.length, on: s.side.includes(g.name), cls: s.side.includes(g.name) ? 'is-on' : '', go: () => this.setState({ side: s.side.includes(g.name) ? s.side.filter((x) => x !== g.name) : [...s.side, g.name] }) })),
+      groups: s.alt === 'c' && sideAll.length ? [{ ...head({ name: s.side.length === 1 ? s.side[0] : `${s.side.length} ticked beside`, all: sideAll }), rows: groups[0].rows, open: true, openCls: 'is-flat', toggle: () => {} }] : groups,
+      bulk: {
+        on: t.length > 0, n: t.length, hasNew: newOf(t) > 0, hasSure: t.some((f) => f.st === 'sure'), identifyLabel: `Identify ${plural(newOf(t), 'folder')}`, useLabel: `Use ${plural(t.filter((f) => f.st === 'sure').length, 'sure release')}`,
+        identify: () => this.identify(t, ''), use: () => this.say('Use: asks first, as today'), clear: () => this.setState({ ticked: [] })
+      },
+      toast: { on: !!s.toast, text: s.toast }
+    };
+  }
+}
+</script>
+</body>
+</html>
