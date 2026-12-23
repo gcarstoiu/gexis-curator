@@ -17,9 +17,10 @@ export const PATHS = {
   sound: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3"/>',
   clean: '<path d="M12 3.5l1.7 4.8 4.8 1.7-4.8 1.7L12 16.5l-1.7-4.8-4.8-1.7 4.8-1.7z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>',
   apply: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/>',
+  dupes: '<rect x="8" y="8" width="12.5" height="12.5" rx="2.5"/><path d="M16 8V5.5a2 2 0 0 0-2-2H5.5a2 2 0 0 0-2 2V14a2 2 0 0 0 2 2H8"/>',
 };
 /** @type {Record<string, string>} */
-export const COLOR = { check: '#8fc4d8', identify: '#7ed6bc', rename: '#c8a2d8', covers: '#f2a48f', artists: '#e8a0b4', lyrics: '#9fb4e8', sound: '#8fd9a8', clean: '#e0a758', apply: '#7ed6bc' };
+export const COLOR = { check: '#8fc4d8', identify: '#7ed6bc', rename: '#c8a2d8', covers: '#f2a48f', artists: '#e8a0b4', lyrics: '#9fb4e8', sound: '#8fd9a8', clean: '#e0a758', apply: '#7ed6bc', dupes: '#a9d4e8' };
 
 /** id, name, what an album that could use it lacks. */
 export const ACTIONS = /** @type {const} */ ([

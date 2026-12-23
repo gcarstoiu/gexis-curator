@@ -27,9 +27,9 @@ export const BESIDE = ['sound', 'models', 'lyrics'];
 // A check, a match, an apply and putting back carry on from the next album when resumed;
 // they are paused, never cancelled, as the Jobs page always offered.
 const PAUSE_ONLY = ['scan', 'match', 'apply', 'undo'];
-const UNIT = /** @type {Record<string, [string, string]>} */ ({ artists: ['artist', 'artists'], 'artist-files': ['artist', 'artists'], 'album-artist': ['album', 'albums'], models: ['file', 'files'] });
+const UNIT = /** @type {Record<string, [string, string]>} */ ({ artists: ['artist', 'artists'], 'artist-files': ['artist', 'artists'], 'album-artist': ['album', 'albums'], models: ['file', 'files'], 'delete-copies': ['folder', 'folders'] });
 // What a running job does to the files, as the Jobs page said it.
-const DOING = /** @type {Record<string, string>} */ ({ scan: 'nothing is changed', match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was', sound: 'nothing is written until you write it', models: 'from essentia.upf.edu', lyrics: 'nothing is written until you write it', artists: 'nothing is written until you write it' });
+const DOING = /** @type {Record<string, string>} */ ({ scan: 'nothing is changed', match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was', sound: 'nothing is written until you write it', models: 'from essentia.upf.edu', lyrics: 'nothing is written until you write it', artists: 'nothing is written until you write it', 'delete-copies': 'each folder and the copy kept looked at once more just before it goes' });
 const LIVE = ['running', 'paused', 'queued'];
 
 /** @param {number} n @param {string} kind */

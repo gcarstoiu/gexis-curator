@@ -21,6 +21,7 @@ from . import (
     asked,
     catalogue,
     diagnostics,
+    duplicates,
     events,
     fanart,
     filters,
@@ -175,6 +176,7 @@ def _queue(
     calls: Mapping[str, Any],
     finished: list[Any],
     paces: Mapping[str, Any] | None = None,
+    stopped: list[Any] | None = None,
 ) -> object:
     """The slot socket for workers, and the scheduler, for the life of the service."""
 
@@ -183,6 +185,7 @@ def _queue(
         slots.calls.update(calls)
         scheduler = Scheduler(app[JOBS_KEY], kinds, slots, hooks)
         scheduler.finished.extend(finished)
+        scheduler.stopped.extend(stopped or [])
         scheduler.paces.update(paces or {})
         waits = app[asked.WAITING_KEY]
         scheduler.looks.append(waits.look)
@@ -194,6 +197,7 @@ def _queue(
         scheduler.logs = app[diagnostics.DIAGNOSTICS_KEY].pipeline.worker_queue()
         scheduler.debugging = logs.debugging_on
         app[SCHEDULER_KEY] = scheduler
+        duplicates.recover(app[duplicates.DUPLICATES_KEY])
         task = asyncio.create_task(scheduler.run())
         yield
         task.cancel()
@@ -344,7 +348,22 @@ def create_app(
     waits.asked.changed = live.store("jobs")
     waits.finders.update(sound=app[sound.SOUND_KEY], lyrics=app[lyrics.LYRICS_KEY])
     app[sound.SOUND_KEY].waits = app[lyrics.LYRICS_KEY].waits = waits
-    calls = {"undo.keep": undo.keep, "undo.written": undo.written}
+    # A release in more than one folder, and deleting a copy (decision 0087).
+    copies = app[duplicates.DUPLICATES_KEY] = duplicates.DuplicateService(
+        app[MATCH_KEY],
+        libraries,
+        app[JOBS_KEY],
+        undo,
+        duplicates.KeptCopies(conn),
+        duplicates.Deletions(conn),
+    )
+    app[MATCH_KEY].keeps = copies.kept_in_identify
+    hooks[duplicates.KIND] = duplicates.delete_hooks(copies)
+    calls = {
+        "undo.keep": undo.keep,
+        "undo.written": undo.written,
+        "deleting.note": copies.deletions.note,
+    }
 
     # The log (decision 0061): first to start and last to stop, so it hears everything.
     app[diagnostics.DIAGNOSTICS_KEY] = diagnostics.Diagnostics(
@@ -379,6 +398,7 @@ def create_app(
                 app[NOTIFY_KEY].finished,
                 sound.models_finished(app[sound.SOUND_KEY]),
                 watch.finished(app[watch.WATCH_KEY]),
+                duplicates.copies_deleted(copies),
                 check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon),
                 held_results("sound", app[JOBS_KEY], app[sound.SOUND_KEY].waiting, lambda _l: True),
                 held_results(
@@ -389,6 +409,10 @@ def create_app(
                 ),
             ],  # type: ignore[arg-type]
             {"sound": sound.make_pace(app[sound.SOUND_KEY])},
+            [
+                duplicates.copies_deleted(copies),
+                duplicates.only(check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon)),
+            ],
         )
     )
     app.cleanup_ctx.append(watch.poller())
@@ -414,6 +438,7 @@ def create_app(
     sound.add_routes(app)
     lyrics.add_routes(app)
     asked.add_routes(app)
+    duplicates.add_routes(app)
     watch.add_routes(app)
     filters.add_routes(app)
     proposals.add_routes(app)

@@ -57,6 +57,8 @@ KINDS: Mapping[str, str] = {
     "models": "gexis_curator.analysis:download_models",
     # Phase 17: an album's lyrics, from LRCLIB.
     "lyrics": "gexis_curator.lyrics:look_up",
+    # Decision 0087: one copy of a release that is there twice, deleted from the disk.
+    "delete-copies": "gexis_curator.deleting:delete_copy",
 }
 
 RUNNABLE = ("queued", "running")
@@ -553,6 +555,8 @@ class Scheduler:
         self.workers: dict[str, Worker] = {}
         # Told of each job that finishes (notifications, Phase 10).
         self.finished: list[Callable[[Scheduler, dict[str, Any]], None]] = []
+        # Told of each job cancelled, once the unit it was on has ended.
+        self.stopped: list[Callable[[Scheduler, dict[str, Any]], None]] = []
         self.calls = asyncio.Lock()
         # Kinds that run several units at once, on a schedule (Pace); and why a paced job
         # waits now, by job: the time it may carry on, or "" while paused by its schedule.
@@ -591,7 +595,8 @@ class Scheduler:
     def _kept(self, job: dict[str, Any], subject: str, detail: Any) -> None:
         """A unit that ran but did nothing, such as an album not applied: its reason in the
         log, which only the Jobs page showed (George's rc.15 diagnostics)."""
-        if isinstance(detail, dict) and detail.get("state") in ("not applied", "refused"):
+        said = ("not applied", "refused", "partly deleted")
+        if isinstance(detail, dict) and detail.get("state") in said:
             why = detail.get("reason") or "no reason given"
             state = CAME.get(detail["state"], detail["state"])
             self._said(logging.WARNING, job, subject, "%s: %s", state, why)
@@ -720,6 +725,8 @@ class Scheduler:
             self.current.pop(number, None)
             self.tries.pop(number, None)
             self.again.pop(number, None)
+            if self.jobs.state(number) == "cancelled":
+                self.has_stopped(number)
             # Its next job, if any, starts at once; an idle library's worker stops.
             if library in self.workers and not any(
                 j["library"] == library for j in self.jobs.runnable()
@@ -778,7 +785,21 @@ class Scheduler:
     def _ended(self, number: int, job: dict[str, Any]) -> None:
         self.jobs.set_state(number, "finished")
         self._finished(number, job)
-        for told in self.finished:
+        self._tell(self.finished, number, job)
+
+    def has_stopped(self, number: int) -> None:
+        """A cancelled job has nothing in progress any more."""
+        job = self.jobs.get(number)
+        if job is not None:
+            self._tell(self.stopped, number, job)
+
+    def _tell(
+        self,
+        who: list[Callable[[Scheduler, dict[str, Any]], None]],
+        number: int,
+        job: dict[str, Any],
+    ) -> None:
+        for told in who:
             try:
                 told(self, self.jobs.get(number) or job)
             except Exception:
@@ -930,6 +951,8 @@ CAME = {
     "review": "to pick a release for",
     "picked": "release looked up",
     "empty": "with no tracks to read",
+    "partly deleted": "deleted in part",
+    "refused": "left as they are",
 }
 
 
@@ -1035,6 +1058,8 @@ async def change_job(request: web.Request) -> web.Response:
     if action == "cancel":
         for told in scheduler.cancelled:
             told(number)
+        if number not in scheduler.current:
+            scheduler.has_stopped(number)
     scheduler.poke()
     return web.json_response({"job": changed})
 

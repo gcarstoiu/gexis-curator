@@ -118,7 +118,7 @@ export function follow() {
   clearTimeout(timer);
   const library = current();
   const busy =
-    (!!library && lib.jobs.some((j) => j.library === String(library.id) && ['match', 'apply', 'undo'].includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state))) ||
+    (!!library && lib.jobs.some((j) => j.library === String(library.id) && ['match', 'apply', 'undo', 'delete-copies'].includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state))) ||
     !!match.counts.working ||
     !!match.counts.editing ||
     !!match.counts.applying;

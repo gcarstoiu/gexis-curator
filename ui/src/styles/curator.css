@@ -56,6 +56,23 @@
 .cq-btn--ghost { background: transparent; color: var(--ink-muted); }
 .cq-btn:active { background: var(--fill-press); }
 .cq-btn--primary:active { background: var(--accent-lms-press); }
+/* Delete from disk, the one act the curator can't undo (decision 0087): the only red there is, as amber is "needs you". */
+.cp-delete { background: #e8786b; color: #1b0b08; }
+.cq-app .cp-delete { color: #1b0b08; }
+.cq-btn.cp-delete:active { background: #f19b90; }
+.cp-ask { background: transparent; color: #f08a7e; box-shadow: inset 0 0 0 1px rgba(240, 138, 126, 0.6); }
+.cq-app .cp-ask { color: #f08a7e; }
+.cq-badge.cp-del { color: #1b0b08; background: #e8786b; }
+.cq-badge.cp-stays { color: var(--ink); background: var(--fill-raised); box-shadow: var(--ring-ink); }
+/* What goes with a copy: red where it is the better one, amber for files the kept one lacks. */
+.cp-flags { display: flex; flex-direction: column; gap: 4px; }
+.cp-flags > span { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 8px; font-size: 14px; color: var(--ink-body); overflow-wrap: anywhere; }
+.cp-flags > span::before { content: ''; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: var(--ink-quiet); }
+.cp-flags > .is-warn { color: var(--accent-warn); }
+.cp-flags > .is-warn::before { background: var(--accent-warn); }
+.cp-flags > .is-red { color: #f08a7e; }
+.cp-flags > .is-red::before { background: #f08a7e; }
+.cp-empty { padding: 28px; text-align: center; color: var(--ink-quiet); border-radius: var(--r-lg); border: 1px dashed var(--line-strong); }
 
 /* chips */
 .cq-chip { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); font-family: var(--font-mono); font-size: 13px; color: var(--ink-muted); white-space: nowrap; }
@@ -417,6 +434,10 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .lb-card { display: flex; flex-direction: column; gap: 5px; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; min-width: 0; }
 .lb-cover { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 1 / 1; width: 100%; border-radius: 12px; overflow: hidden; background: var(--fill); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
 .lb-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lb-twice { position: absolute; right: 6px; bottom: 6px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: rgba(8, 12, 16, 0.78); }
+.lb-twice svg { width: 16px; height: 16px; display: block; }
+.lb-row .lb-twice { right: 2px; bottom: 2px; width: 18px; height: 18px; border-radius: 5px; }
+.lb-row .lb-twice svg { width: 12px; height: 12px; }
 .lb-cover.is-none { background: transparent; border: 1px dashed var(--line-strong); box-shadow: none; color: var(--ink-quiet); font-size: 13px; font-weight: 600; text-align: center; padding: 4px; }
 .lb-card.is-sel .lb-cover, .lb-card.is-picked .lb-cover { outline: 2px solid var(--accent-lms); outline-offset: 3px; }
 .lb-t { font-weight: 600; font-size: 15px; line-height: 1.3; color: var(--ink); overflow-wrap: anywhere; }

@@ -1,0 +1,869 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Duplicates · three takes</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+/* Duplicates: the same MusicBrainz release in more than one folder, found and deleted from disk after warnings. Three takes on a made-up library. */
+.dr-app { display: flex; flex-direction: column; }
+.dr-app > .cq-frame { flex: 1 1 auto; min-height: 0; }
+.dr-app .cq-side { position: static; height: auto; align-self: stretch; }
+.sp-brand { display: inline-flex; align-items: center; gap: 10px; }
+.sp-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+.sp-libbtn { position: relative; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 36px 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sp-libbtn span { font-size: 13px; color: var(--ink-quiet); }
+.sp-main { min-width: 0; display: flex; flex-direction: column; }
+.sp-topname { flex: 1 1 auto; min-width: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.sp-topname small { color: var(--ink-quiet); font-weight: 500; font-size: 14px; }
+.sp-ico { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; }
+.sp-ico img { width: 18px; height: 18px; display: block; }
+.sp-toast { position: fixed; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 12px 20px; border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--lift-sm), var(--ring-strong); color: var(--ink); font-weight: 600; }
+
+/* Delete from disk: the one act the curator can't undo. The system has no red (amber is "needs you"); this red is new, for Delete alone. */
+.dr-del { background: #e8786b; color: #1b0b08; }
+.cq-app .dr-del { color: #1b0b08; }
+.dr-del:active { background: #f19b90; }
+.dr-del-quiet { background: transparent; color: #f08a7e; box-shadow: inset 0 0 0 1px rgba(240, 138, 126, 0.6); }
+.cq-app .dr-del-quiet { color: #f08a7e; }
+.dr-red { color: #f08a7e; }
+.dr-badge-del { color: #1b0b08; background: #e8786b; }
+.dr-badge-keep { color: var(--ink-on-accent); background: var(--accent-lms); }
+.dr-badge-aside { color: var(--ink); background: var(--fill-raised); box-shadow: var(--ring-ink); }
+
+/* Identify, as built: chips and rows */
+.dr-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.dr-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.dr-chip b { font: 600 13px var(--font-mono); color: var(--ink-quiet); }
+.dr-chip.is-on { border-color: var(--accent-lms); color: var(--ink); background: var(--fill-raised); }
+.dr-chip.is-on b { color: var(--ink); }
+.dr-rows { border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); overflow: hidden; }
+.dr-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.dr-row:last-child { border-bottom: 0; }
+.dr-row.is-open { background: var(--fill-raised); }
+.dr-name { font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.dr-path { font: 13px var(--font-mono); color: var(--ink-quiet); overflow-wrap: anywhere; }
+.dr-state { font-size: 14px; color: var(--accent-warn); }
+.dr-open { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 14px; padding-top: 8px; }
+.dr-note { margin: 0; color: var(--ink-body); max-width: 70ch; }
+
+/* Comparing copies: one column each */
+.dr-cmp { display: flex; flex-direction: column; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); font-size: 14px; }
+.dr-cmprow { display: grid; grid-template-columns: 9em minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 9px 12px; border-bottom: 1px solid var(--line); color: var(--ink-body); }
+.dr-cmprow:last-child { border-bottom: 0; }
+.dr-cmprow > span { min-width: 0; overflow-wrap: anywhere; }
+.dr-cmprow > span:first-child { color: var(--ink-quiet); }
+.dr-cmphead > span { font: 600 12px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-quiet); }
+.dr-cmp .is-better { color: var(--accent-lms); font-weight: 600; }
+
+/* Library, as built: the panel's tiles and the albums */
+.dr-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: var(--r-md); background: var(--fill); box-shadow: var(--ring-ink); align-self: flex-start; }
+.dr-tabs button { min-height: 40px; padding: 0 14px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-muted); font: inherit; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.dr-tabs button.is-on { background: var(--fill-press); color: var(--ink); }
+.dr-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.dr-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; align-items: center; min-height: 64px; padding: 10px 12px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dr-tile .sp-ico { grid-row: span 2; }
+.dr-tile strong { font-size: 15px; color: var(--ink); }
+.dr-tile span { font-size: 13px; color: var(--ink-quiet); }
+.dr-tile.is-off { cursor: default; }
+.dr-tile.is-off strong { color: var(--ink-muted); font-weight: 500; }
+.dr-tile.is-new { border-color: rgba(169, 212, 232, 0.6); box-shadow: inset 0 0 0 1px rgba(169, 212, 232, 0.35); }
+.dr-albums { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
+.dr-album { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dr-cover { position: relative; aspect-ratio: 1; border-radius: var(--r-md); }
+.dr-cover i { position: absolute; right: 6px; bottom: 6px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: rgba(8, 12, 16, 0.78); }
+.dr-cover i img { width: 16px; height: 16px; }
+.dr-album strong { font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.dr-album span { font-size: 13px; color: var(--ink-quiet); }
+
+/* The Duplicates sheet and page: each release, its copies */
+.dr-rel { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--r-xl); border: 1px solid var(--line-strong); background: var(--fill-card); min-width: 0; }
+.dr-relhead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.dr-reltitle { font-weight: 700; font-size: 17px; color: var(--ink); }
+.dr-relmeta { font-size: 14px; color: var(--ink-quiet); }
+.dr-copies { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.dr-copy { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.3); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dr-copy.is-keep { border-color: var(--accent-lms); box-shadow: inset 0 0 0 1px var(--accent-lms); }
+.dr-copy.is-del { border-color: rgba(240, 138, 126, 0.65); }
+.dr-copy.is-aside { border-style: dashed; }
+.dr-copytop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.dr-copyfacts { font-size: 14px; color: var(--ink-body); }
+.dr-flags { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.dr-flags li { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 8px; font-size: 14px; color: var(--ink-body); }
+.dr-flags li::before { content: ''; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: var(--ink-quiet); }
+.dr-flags li.is-warn { color: var(--accent-warn); }
+.dr-flags li.is-warn::before { background: var(--accent-warn); }
+.dr-flags li.is-red { color: #f08a7e; }
+.dr-flags li.is-red::before { background: #f08a7e; }
+.dr-move { align-self: flex-start; }
+.dr-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--lift-sm), var(--ring-strong); }
+.dr-bar strong { color: var(--ink); }
+.dr-foot { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line-strong); }
+
+/* The warnings before deleting */
+.dr-warnbox { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid rgba(240, 138, 126, 0.55); background: rgba(232, 120, 107, 0.08); }
+.dr-warnbox strong { color: #f08a7e; }
+.dr-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.dr-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; color: var(--ink-body); font-size: 15px; }
+.dr-list li img { width: 18px; height: 18px; margin-top: 2px; }
+.dr-gone { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r-md); background: rgba(8, 12, 16, 0.35); }
+.dr-gone .dr-flags { margin-top: 4px; }
+.dr-modal { width: min(600px, calc(100% - 32px)); max-height: calc(100% - 48px); overflow-y: auto; }
+.dr-sheethead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.dr-sheet { display: flex; flex-direction: column; gap: 16px; }
+.dr-aside { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.dr-aside:last-child { border-bottom: 0; }
+.dr-confirm { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; }
+.dr-confirm .cq-field { flex: 1 1 200px; }
+.dr-empty { padding: 28px; text-align: center; color: var(--ink-quiet); border-radius: var(--r-lg); border: 1px dashed var(--line-strong); }
+@media (max-width: 999px) {
+  .dr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .cq-page { padding: 18px 14px 40px; }
+  .dr-copies { grid-template-columns: minmax(0, 1fr); }
+  .dr-tiles { grid-template-columns: minmax(0, 1fr); }
+  .dr-albums { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dr-cmprow { grid-template-columns: 5.5em minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .cq-sheet { padding: 16px; }
+  .dr-modal { top: 16px; transform: translateX(-50%); max-height: calc(100% - 32px); }
+  .sp-toast { bottom: 20px; }
+}
+</style>
+</helmet>
+
+<div class="cq-app dr-app" style="min-height: 100vh;">
+  <div class="cq-mockbar" aria-label="Mock-up states">
+    <span class="cq-mockbar__label">{{ mockLabel }}</span>
+    <sc-for list="{{ chips }}" as="c" hint-placeholder-count="4">
+      <button type="button" class="cq-mockchip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button>
+    </sc-for>
+  </div>
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand sp-brand" style="padding: 0 12px;"><img class="sp-logo" src="{{ logo }}" alt="" width="28" height="28"><span>curator</span></div>
+      <button type="button" class="sp-libbtn" onClick="{{ soonLibs }}"><strong>Music</strong><span>76 albums · Everyday</span></button>
+      <nav class="cq-navlist">
+        <sc-for list="{{ nav }}" as="n" hint-placeholder-count="6">
+          <button type="button" class="cq-navitem {{ n.cls }}" onClick="{{ n.go }}">{{ n.label }}<sc-if value="{{ n.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count {{ n.countCls }}">{{ n.count }}</span></sc-if></button>
+        </sc-for>
+      </nav>
+    </aside>
+
+    <div class="sp-main">
+      <header class="cq-mtop">
+        <div class="cq-brand sp-brand"><img class="sp-logo" src="{{ logo }}" alt="" width="28" height="28"></div>
+        <button type="button" class="sp-topname" onClick="{{ soonLibs }}">Music <small>· {{ pageName }}</small></button>
+        <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ soonMenu }}">Menu</button>
+      </header>
+
+      <!-- A · Identify: a folder identified as a release already in Library -->
+      <sc-if value="{{ v.identify }}" hint-placeholder-val="{{ false }}">
+        <main class="cq-page">
+          <div class="cq-pagehead">
+            <div style="min-width: 0;">
+              <span class="gx-label">Music</span>
+              <h1 class="cq-h1">Identify</h1>
+              <p class="cq-sub">Every folder in Music, and the release each one is. Use writes a release’s tags; the album then moves to Library.</p>
+            </div>
+          </div>
+          <div class="dr-chips" role="group" aria-label="Show">
+            <sc-for list="{{ idChips }}" as="c" hint-placeholder-count="6">
+              <button type="button" class="dr-chip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }} <b>{{ c.n }}</b></button>
+            </sc-for>
+          </div>
+          <sc-if value="{{ id.has }}" hint-placeholder-val="{{ true }}">
+            <div class="dr-rows">
+              <sc-if value="{{ id.plOn }}" hint-placeholder-val="{{ true }}">
+              <div class="dr-row {{ id.openCls }}">
+                <div style="min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+                  <span class="dr-name">Paper Lanterns [MP3]</span>
+                  <span class="dr-path">incoming/Paper Lanterns [MP3] · 13 files</span>
+                  <span class="dr-state">Same release as an album in Library · Paper Lanterns · Kite Season · 2012</span>
+                </div>
+                <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ id.toggle }}">{{ id.toggleLabel }}</button>
+                <sc-if value="{{ id.open }}" hint-placeholder-val="{{ true }}">
+                  <div class="dr-open">
+                    <p class="dr-note">Kite Season/2012 - Paper Lanterns, in Library, is the same MusicBrainz release, and the better copy: lossless, 24-bit · 96 kHz. This folder has nothing that one lacks.</p>
+                    <div class="dr-cmp" role="table" aria-label="The two copies">
+                      <div class="dr-cmprow dr-cmphead" role="row"><span role="columnheader"></span><span role="columnheader">This folder</span><span role="columnheader">In Library</span></div>
+                      <sc-for list="{{ id.cmp }}" as="r" hint-placeholder-count="7">
+                        <div class="dr-cmprow" role="row"><span role="rowheader">{{ r.label }}</span><span role="cell" class="{{ r.aCls }}">{{ r.a }}</span><span role="cell" class="{{ r.bCls }}">{{ r.b }}</span></div>
+                      </sc-for>
+                    </div>
+                    <div class="cq-row">
+                      <button type="button" class="cq-btn dr-del-quiet" onClick="{{ id.del }}">Delete this folder…</button>
+                      <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ id.both }}">Keep both</button>
+                      <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ soonOpenLib }}">Open in Library</button>
+                    </div>
+                    <p class="cq-hint">Keep both: this folder stays as it is and no longer counts as to do. Delete asks first, and says what goes.</p>
+                  </div>
+                </sc-if>
+              </div>
+              </sc-if>
+              <!-- A · two folders in Identify identified as one release: one row for the pair -->
+              <sc-if value="{{ pair.on }}" hint-placeholder-val="{{ true }}">
+              <div class="dr-row {{ pair.openCls }}">
+                <div style="min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+                  <span class="dr-name">Copper Hills · 2 folders</span>
+                  <span class="dr-path">incoming/Copper Hills · downloads/Fen Radio - Copper Hills [MP3]</span>
+                  <span class="dr-state">Both in Identify, the same release · Fen Radio · Copper Hills · 2016</span>
+                </div>
+                <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ pair.toggle }}">{{ pair.toggleLabel }}</button>
+                <sc-if value="{{ pair.open }}" hint-placeholder-val="{{ true }}">
+                  <div class="dr-open">
+                    <p class="dr-note">{{ pair.note }}</p>
+                    <div class="dr-copies">
+                      <sc-for list="{{ pair.copies }}" as="c" hint-placeholder-count="2">
+                        <button type="button" class="dr-copy {{ c.cls }}" onClick="{{ c.pick }}" aria-pressed="{{ c.keep }}">
+                          <span class="dr-copytop"><span class="cq-badge {{ c.badgeCls }}">{{ c.badge }}</span><span class="cq-chip">{{ c.place }}</span></span>
+                          <span class="dr-path">{{ c.folder }}</span>
+                          <span class="dr-copyfacts">{{ c.facts }}</span>
+                          <sc-if value="{{ c.hasFlags }}" hint-placeholder-val="{{ false }}">
+                            <ul class="dr-flags"><sc-for list="{{ c.flags }}" as="f" hint-placeholder-count="1"><li class="{{ f.cls }}">{{ f.text }}</li></sc-for></ul>
+                          </sc-if>
+                        </button>
+                      </sc-for>
+                    </div>
+                    <sc-if value="{{ pair.canMove }}" hint-placeholder-val="{{ false }}">
+                      <button type="button" class="cq-checkrow cq-checkrow--plain dr-move {{ pair.moveCls }}" role="checkbox" aria-checked="{{ pair.move }}" onClick="{{ pair.toggleMove }}"><span class="cq-check__box"></span>{{ pair.moveLabel }}</button>
+                    </sc-if>
+                    <div class="cq-row">
+                      <button type="button" class="cq-btn dr-del-quiet" onClick="{{ pair.del }}">Delete the copy not kept…</button>
+                      <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ pair.both }}">Keep both</button>
+                    </div>
+                    <p class="cq-hint">Delete asks first, and says what goes; the copy kept stays in Identify, ready for Use. Keep both: Same new folder, in the library’s profile, says what Use does with the two. It is set to Leave one where it is: the copy kept moves, and the other stays where it is, unchanged.</p>
+                  </div>
+                </sc-if>
+              </div>
+              </sc-if>
+            </div>
+          </sc-if>
+          <sc-if value="{{ id.none }}" hint-placeholder-val="{{ false }}">
+            <div class="dr-empty">No folder is a release that Library or another folder here already has.</div>
+          </sc-if>
+        </main>
+      </sc-if>
+
+      <!-- A and C · Library: a Duplicates tile in the panel -->
+      <sc-if value="{{ v.library }}" hint-placeholder-val="{{ false }}">
+        <main class="cq-page">
+          <div class="cq-pagehead">
+            <div style="min-width: 0;">
+              <span class="gx-label">Library</span>
+              <h1 class="cq-h1">Music</h1>
+              <p class="cq-sub">{{ lib.sub }}</p>
+            </div>
+          </div>
+          <div class="dr-tabs" role="tablist" aria-label="View">
+            <sc-for list="{{ lib.tabs }}" as="t" hint-placeholder-count="3">
+              <button type="button" role="tab" class="{{ t.cls }}" aria-selected="{{ t.on }}" onClick="{{ t.go }}">{{ t.label }}<sc-if value="{{ t.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count cq-count--quiet">{{ t.count }}</span></sc-if></button>
+            </sc-for>
+          </div>
+          <section class="cq-card" aria-label="What the albums could use">
+            <div>
+              <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">{{ lib.panelHead }}</x-import>
+              <p class="cq-hint" style="margin-top: 6px;">Each acts on the albums here that need it. What it finds shows in its sheet, and nothing is written until you say so.</p>
+            </div>
+            <div class="dr-tiles">
+              <sc-for list="{{ lib.tiles }}" as="t" hint-placeholder-count="7">
+                <button type="button" class="dr-tile {{ t.cls }}" onClick="{{ t.go }}" aria-label="{{ t.name }}: {{ t.says }}">
+                  <span class="sp-ico" style="background: {{ t.tint }};"><img src="{{ t.src }}" alt=""></span>
+                  <strong>{{ t.name }}</strong>
+                  <span>{{ t.says }}</span>
+                </button>
+              </sc-for>
+            </div>
+          </section>
+          <div class="dr-albums">
+            <sc-for list="{{ lib.albums }}" as="a" hint-placeholder-count="10">
+              <div class="dr-album">
+                <div class="dr-cover" style="background: {{ a.tint }};"><sc-if value="{{ a.twice }}" hint-placeholder-val="{{ false }}"><i title="In Library twice"><img src="{{ ic.dupes.src }}" alt="In Library twice"></i></sc-if></div>
+                <strong>{{ a.title }}</strong>
+                <span>{{ a.artist }}</span>
+              </div>
+            </sc-for>
+          </div>
+        </main>
+      </sc-if>
+
+      <!-- C · Library → Set aside: what was moved out, to put back or delete -->
+      <sc-if value="{{ v.aside }}" hint-placeholder-val="{{ false }}">
+        <main class="cq-page">
+          <div class="cq-pagehead">
+            <div style="min-width: 0;">
+              <span class="gx-label">Library</span>
+              <h1 class="cq-h1">Music</h1>
+              <p class="cq-sub">{{ lib.sub }}</p>
+            </div>
+          </div>
+          <div class="dr-tabs" role="tablist" aria-label="View">
+            <sc-for list="{{ lib.tabs }}" as="t" hint-placeholder-count="4">
+              <button type="button" role="tab" class="{{ t.cls }}" aria-selected="{{ t.on }}" onClick="{{ t.go }}">{{ t.label }}<sc-if value="{{ t.hasCount }}" hint-placeholder-val="{{ false }}"><span class="cq-count cq-count--quiet">{{ t.count }}</span></sc-if></button>
+            </sc-for>
+          </div>
+          <div class="cq-pagehead" style="align-items: center;">
+            <div style="min-width: 0; max-width: 72ch;">
+              <h2 class="cq-h2">{{ aside.head }}</h2>
+              <p class="cq-sub">Moved out of Identify and Library into the library’s hidden .set-aside folder. The curator’s checks skip them. Put back returns one where it was; Delete removes it from disk for good.</p>
+            </div>
+            <sc-if value="{{ aside.has }}" hint-placeholder-val="{{ true }}">
+              <button type="button" class="cq-btn dr-del-quiet" onClick="{{ aside.delAll }}">{{ aside.delAllLabel }}</button>
+            </sc-if>
+          </div>
+          <sc-if value="{{ aside.has }}" hint-placeholder-val="{{ true }}">
+            <div class="dr-rows">
+              <sc-for list="{{ aside.items }}" as="s" hint-placeholder-count="4">
+                <div class="dr-aside">
+                  <div style="min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+                    <span class="dr-name">{{ s.name }}</span>
+                    <span class="dr-path">{{ s.path }}</span>
+                    <span class="cq-hint">{{ s.why }}</span>
+                  </div>
+                  <div class="cq-row" style="justify-content: flex-end;">
+                    <button type="button" class="cq-btn cq-btn--quiet" onClick="{{ s.back }}">Put back</button>
+                    <button type="button" class="cq-btn dr-del-quiet" onClick="{{ s.del }}">Delete…</button>
+                  </div>
+                </div>
+              </sc-for>
+            </div>
+          </sc-if>
+          <sc-if value="{{ aside.none }}" hint-placeholder-val="{{ false }}">
+            <div class="dr-empty">Nothing is set aside.</div>
+          </sc-if>
+        </main>
+      </sc-if>
+
+      <!-- B · Duplicates: a page of its own, every release found twice -->
+      <sc-if value="{{ v.page }}" hint-placeholder-val="{{ false }}">
+        <main class="cq-page">
+          <div class="cq-pagehead">
+            <div style="min-width: 0; max-width: 76ch;">
+              <span class="gx-label">Music</span>
+              <h1 class="cq-h1">Duplicates</h1>
+              <p class="cq-sub">{{ pg.sub }}</p>
+              <p class="cq-hint" style="margin-top: 6px;">The same release is the same MusicBrainz release. A song that is also on an EP or a compilation isn’t a duplicate, and nor is another edition of the album.</p>
+            </div>
+          </div>
+          <div class="dr-tabs" role="group" aria-label="Show">
+            <sc-for list="{{ pg.filters }}" as="f" hint-placeholder-count="3">
+              <button type="button" class="{{ f.cls }}" aria-pressed="{{ f.on }}" onClick="{{ f.go }}">{{ f.label }}<span class="cq-count cq-count--quiet">{{ f.n }}</span></button>
+            </sc-for>
+          </div>
+          <p class="cq-hint" style="margin: -8px 0 0;">The copy to keep is chosen for you: every track first, then lossless, then the higher resolution or bit rate. Tap the other copy to keep it instead.</p>
+          <sc-for list="{{ pg.rels }}" as="r" hint-placeholder-count="3">
+            <section class="dr-rel" aria-label="{{ r.title }}">
+              <div class="dr-relhead">
+                <div style="min-width: 0;"><span class="dr-reltitle">{{ r.title }}</span> <span class="dr-relmeta">· {{ r.meta }}</span></div>
+                <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ r.both }}">{{ r.bothLabel }}</button>
+              </div>
+              <div class="dr-copies">
+                <sc-for list="{{ r.copies }}" as="c" hint-placeholder-count="2">
+                  <button type="button" class="dr-copy {{ c.cls }}" onClick="{{ c.pick }}" aria-pressed="{{ c.keep }}">
+                    <span class="dr-copytop"><span class="cq-badge {{ c.badgeCls }}">{{ c.badge }}</span><span class="cq-chip">{{ c.place }}</span></span>
+                    <span class="dr-path">{{ c.folder }}</span>
+                    <span class="dr-copyfacts">{{ c.facts }}</span>
+                    <sc-if value="{{ c.hasFlags }}" hint-placeholder-val="{{ false }}">
+                      <ul class="dr-flags"><sc-for list="{{ c.flags }}" as="f" hint-placeholder-count="1"><li class="{{ f.cls }}">{{ f.text }}</li></sc-for></ul>
+                    </sc-if>
+                  </button>
+                </sc-for>
+              </div>
+              <sc-if value="{{ r.canMove }}" hint-placeholder-val="{{ false }}">
+                <button type="button" class="cq-checkrow cq-checkrow--plain dr-move {{ r.moveCls }}" role="checkbox" aria-checked="{{ r.move }}" onClick="{{ r.toggleMove }}"><span class="cq-check__box"></span>{{ r.moveLabel }}</button>
+              </sc-if>
+            </section>
+          </sc-for>
+          <sc-if value="{{ pg.none }}" hint-placeholder-val="{{ false }}">
+            <div class="dr-empty">No release is in more than one folder.</div>
+          </sc-if>
+          <sc-if value="{{ pg.hasDel }}" hint-placeholder-val="{{ true }}">
+            <div class="dr-bar">
+              <span><strong>{{ pg.barHead }}</strong> <span class="cq-quiet">· {{ pg.barMeta }}</span></span>
+              <button type="button" class="cq-btn dr-del" onClick="{{ pg.review }}">Review and delete…</button>
+            </div>
+          </sc-if>
+        </main>
+      </sc-if>
+
+      <!-- B · Review and delete: every folder that goes, then type the number -->
+      <sc-if value="{{ v.review }}" hint-placeholder-val="{{ false }}">
+        <main class="cq-page" style="max-width: 900px;">
+          <div>
+            <button type="button" class="cq-btn cq-btn--ghost" style="padding-left: 0;" onClick="{{ rv.back }}">‹ Duplicates</button>
+            <h1 class="cq-h1">{{ rv.title }}</h1>
+            <p class="cq-sub">{{ rv.sub }}</p>
+          </div>
+          <div class="dr-warnbox">
+            <strong>This can’t be undone.</strong>
+            <span>The curator keeps no copy of what it deletes, and an album’s Changes can’t bring it back. Only a backup can.</span>
+          </div>
+          <section class="cq-stack" style="gap: 10px;" aria-label="What is deleted">
+            <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">What is deleted</x-import>
+            <sc-for list="{{ rv.gone }}" as="g" hint-placeholder-count="3">
+              <div class="dr-gone">
+                <span class="dr-path" style="color: var(--ink);">{{ g.folder }}</span>
+                <span class="cq-hint">{{ g.meta }}</span>
+                <sc-if value="{{ g.hasFlags }}" hint-placeholder-val="{{ false }}">
+                  <ul class="dr-flags"><sc-for list="{{ g.flags }}" as="f" hint-placeholder-count="1"><li class="{{ f.cls }}">{{ f.text }}</li></sc-for></ul>
+                </sc-if>
+              </div>
+            </sc-for>
+          </section>
+          <section class="cq-stack" style="gap: 10px;" aria-label="What else happens">
+            <x-import component-from-global-scope="DesignSystem_0d24b8.SectionLabel">What else happens</x-import>
+            <ul class="dr-list">
+              <sc-for list="{{ warns }}" as="w" hint-placeholder-count="4"><li><img src="{{ w.src }}" alt=""><span>{{ w.text }}</span></li></sc-for>
+            </ul>
+          </section>
+          <div class="dr-confirm">
+            <label class="cq-field">
+              <span class="cq-label">{{ rv.typeLabel }}</span>
+              <input class="cq-input" type="text" inputmode="numeric" autocomplete="off" value="{{ rv.typed }}" onChange="{{ rv.onType }}">
+            </label>
+            <button type="button" class="cq-btn dr-del" disabled="{{ rv.blocked }}" onClick="{{ rv.go }}">{{ rv.goLabel }}</button>
+            <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ rv.back }}">Cancel</button>
+          </div>
+        </main>
+      </sc-if>
+    </div>
+  </div>
+
+  <!-- A and C · the Duplicates sheet, from Library's tile -->
+  <sc-if value="{{ sh.on }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close" onClick="{{ sh.close }}"></button>
+    <aside class="cq-sheet dr-sheet" role="dialog" aria-modal="true" aria-label="{{ sh.title }}">
+      <div class="dr-sheethead">
+        <div style="min-width: 0;">
+          <h2 class="cq-h2">{{ sh.title }}</h2>
+          <p class="cq-sub">{{ sh.lead }}</p>
+        </div>
+        <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ sh.close }}">Close</button>
+      </div>
+      <p class="cq-hint" style="margin: 0;">The copy to keep is chosen for you: every track first, then lossless, then the higher resolution or bit rate. Tap the other copy to keep it instead.</p>
+      <sc-for list="{{ sh.rels }}" as="r" hint-placeholder-count="2">
+        <section class="dr-rel" aria-label="{{ r.title }}">
+          <div class="dr-relhead">
+            <div style="min-width: 0;"><span class="dr-reltitle">{{ r.title }}</span> <span class="dr-relmeta">· {{ r.meta }}</span></div>
+            <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ r.both }}">{{ r.bothLabel }}</button>
+          </div>
+          <div class="dr-copies">
+            <sc-for list="{{ r.copies }}" as="c" hint-placeholder-count="2">
+              <button type="button" class="dr-copy {{ c.cls }}" onClick="{{ c.pick }}" aria-pressed="{{ c.keep }}">
+                <span class="dr-copytop"><span class="cq-badge {{ c.badgeCls }}">{{ c.badge }}</span></span>
+                <span class="dr-path">{{ c.folder }}</span>
+                <span class="dr-copyfacts">{{ c.facts }}</span>
+                <sc-if value="{{ c.hasFlags }}" hint-placeholder-val="{{ false }}">
+                  <ul class="dr-flags"><sc-for list="{{ c.flags }}" as="f" hint-placeholder-count="1"><li class="{{ f.cls }}">{{ f.text }}</li></sc-for></ul>
+                </sc-if>
+              </button>
+            </sc-for>
+          </div>
+          <sc-if value="{{ r.canMove }}" hint-placeholder-val="{{ false }}">
+            <button type="button" class="cq-checkrow cq-checkrow--plain dr-move {{ r.moveCls }}" role="checkbox" aria-checked="{{ r.move }}" onClick="{{ r.toggleMove }}"><span class="cq-check__box"></span>{{ r.moveLabel }}</button>
+          </sc-if>
+        </section>
+      </sc-for>
+      <sc-if value="{{ sh.none }}" hint-placeholder-val="{{ false }}">
+        <div class="dr-empty">Each release in Library is in one folder.</div>
+      </sc-if>
+      <div class="dr-foot">
+        <p class="cq-hint" style="margin: 0;">{{ sh.footNote }}</p>
+        <div class="cq-row">
+          <sc-if value="{{ sh.isDelete }}" hint-placeholder-val="{{ true }}">
+            <button type="button" class="cq-btn dr-del" disabled="{{ sh.blocked }}" onClick="{{ sh.act }}">{{ sh.actLabel }}</button>
+          </sc-if>
+          <sc-if value="{{ sh.isAside }}" hint-placeholder-val="{{ false }}">
+            <button type="button" class="cq-btn cq-btn--primary" disabled="{{ sh.blocked }}" onClick="{{ sh.act }}">{{ sh.actLabel }}</button>
+          </sc-if>
+          <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ sh.close }}">Close</button>
+        </div>
+      </div>
+    </aside>
+  </sc-if>
+
+  <!-- A and C · Delete from disk: what goes, the warnings, a tick -->
+  <sc-if value="{{ cf.on }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" style="z-index: 29;" aria-label="Cancel" onClick="{{ cf.cancel }}"></button>
+    <div class="cq-modal dr-modal" role="alertdialog" aria-modal="true" aria-label="{{ cf.title }}">
+      <h2 class="cq-h2">{{ cf.title }}</h2>
+      <p class="cq-sub" style="margin: -6px 0 0;">{{ cf.sub }}</p>
+      <div class="dr-warnbox">
+        <strong>This can’t be undone.</strong>
+        <span>The curator keeps no copy of what it deletes, and an album’s Changes can’t bring it back. Only a backup can.</span>
+      </div>
+      <sc-for list="{{ cf.gone }}" as="g" hint-placeholder-count="2">
+        <div class="dr-gone">
+          <span class="dr-path" style="color: var(--ink);">{{ g.folder }}</span>
+          <span class="cq-hint">{{ g.meta }}</span>
+          <sc-if value="{{ g.hasFlags }}" hint-placeholder-val="{{ false }}">
+            <ul class="dr-flags"><sc-for list="{{ g.flags }}" as="f" hint-placeholder-count="1"><li class="{{ f.cls }}">{{ f.text }}</li></sc-for></ul>
+          </sc-if>
+        </div>
+      </sc-for>
+      <ul class="dr-list">
+        <sc-for list="{{ cf.warns }}" as="w" hint-placeholder-count="4"><li><img src="{{ w.src }}" alt=""><span>{{ w.text }}</span></li></sc-for>
+      </ul>
+      <button type="button" class="cq-checkrow {{ cf.tickCls }}" role="checkbox" aria-checked="{{ cf.ticked }}" onClick="{{ cf.tick }}"><span class="cq-check__box"></span>I understand these files can’t be brought back</button>
+      <div class="cq-row">
+        <button type="button" class="cq-btn dr-del" disabled="{{ cf.blocked }}" onClick="{{ cf.go }}">{{ cf.goLabel }}</button>
+        <button type="button" class="cq-btn cq-btn--ghost" onClick="{{ cf.cancel }}">Cancel</button>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ toast.on }}" hint-placeholder-val="{{ false }}"><div class="sp-toast" role="status">{{ toast.text }}</div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"option":{"editor":"text","default":"alt=a view=identify"},"$preview":{"width":1280,"height":1500}}'>
+const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe3c9"/><stop offset="1" stop-color="#3fae8f"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#t)"/><circle cx="56" cy="62" r="34" fill="#fff"/><circle cx="56" cy="62" r="11" fill="#123038"/><circle cx="56" cy="62" r="3.5" fill="#fff"/><path d="M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z" fill="#123038"/><circle cx="78" cy="88" r="3.5" fill="#8fe3c9"/></svg>';
+const LOGO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_SVG);
+const PATHS = {
+  rename: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M10.5 16l5-5 2 2-5 5h-2z"/>',
+  covers: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="9" cy="9" r="1.8"/><path d="M20.5 15l-4.5-4.5L6 20.5"/>',
+  artists: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4.2-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/>',
+  lyrics: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v2.5"/>',
+  sound: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3"/>',
+  clean: '<path d="M12 3.5l1.7 4.8 4.8 1.7-4.8 1.7L12 16.5l-1.7-4.8-4.8-1.7 4.8-1.7z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>',
+  dupes: '<rect x="8" y="8" width="12.5" height="12.5" rx="2.5"/><path d="M16 8V5.5a2 2 0 0 0-2-2H5.5a2 2 0 0 0-2 2V14a2 2 0 0 0 2 2H8"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  player: '<rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M8 20.5h8M12 17v3.5"/>',
+  history: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/>'
+};
+const COLOR = { rename: '#c8a2d8', covers: '#f2a48f', artists: '#e8a0b4', lyrics: '#9fb4e8', sound: '#8fd9a8', clean: '#e0a758', dupes: '#a9d4e8', undo: '#f08a7e', player: '#b8c4cf', history: '#b8c4cf', lock: '#b8c4cf' };
+const svg = (paths, color) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`);
+const IC = Object.fromEntries(Object.keys(PATHS).map((k) => [k, { src: svg(PATHS[k], COLOR[k]), tint: COLOR[k] + '26' }]));
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
+const mb = (n) => (n >= 1000 ? `${(n / 1000).toFixed(2).replace(/0$/, '')} GB` : `${Math.round(n)} MB`);
+
+// Three releases, each in two folders. Made-up names, sizes and files.
+const RELS = [
+  { id: 'pl', title: 'Paper Lanterns', meta: 'Kite Season · 2012 · Digital Media · 12 tracks', copies: ['pl1', 'pl2'] },
+  { id: 'hl', title: 'Harbour Lights', meta: 'Tin Roof · 2019 · CD · 12 tracks', copies: ['hl1', 'hl2'] },
+  { id: 'gt', title: 'Garage Tapes', meta: 'Made-up Band · 2011 · Digital Media · 4 tracks', copies: ['gt1', 'gt2'] },
+  // Take A only: both copies in Identify, neither written yet.
+  { id: 'ch', title: 'Copper Hills', meta: 'Fen Radio · 2016 · Digital Media · 10 tracks', copies: ['ch1', 'ch2'], onlyA: true }
+];
+// lossless 1/0, res: higher sorts better; extra: files only this copy has; movable size in MB.
+const COPIES = {
+  pl1: { rel: 'pl', place: 'library', folder: 'Kite Season/2012 - Paper Lanterns', fmt: 'FLAC', q: '24-bit · 96 kHz', lossless: 1, res: 2, kbps: 0, tracks: 12, of: 12, files: 13, mb: 1210, cover: 1400, coverMb: 1, extra: [], extraMb: 0 },
+  pl2: { rel: 'pl', place: 'identify', folder: 'incoming/Paper Lanterns [MP3]', fmt: 'MP3', q: '320 kbps', lossless: 0, res: 0, kbps: 320, tracks: 12, of: 12, files: 13, mb: 138, cover: 500, coverMb: 0.2, extra: [], extraMb: 0 },
+  hl1: { rel: 'hl', place: 'library', folder: 'Tin Roof/2019 - Harbour Lights', fmt: 'FLAC', q: '16-bit · 44.1 kHz', lossless: 1, res: 1, kbps: 0, tracks: 11, of: 12, files: 12, mb: 312, cover: 1000, coverMb: 0.5, extra: [], extraMb: 0, missing: 'track 7 missing' },
+  hl2: { rel: 'hl', place: 'library', folder: 'Tin Roof/2019 - Harbour Lights (2)', fmt: 'FLAC', q: '16-bit · 44.1 kHz', lossless: 1, res: 1, kbps: 0, tracks: 12, of: 12, files: 14, mb: 341, cover: 1000, coverMb: 0.5, extra: ['booklet.pdf'], extraMb: 3 },
+  gt1: { rel: 'gt', place: 'library', folder: 'Made-up Band/2011 - Garage Tapes', fmt: 'MP3', q: '320 kbps', lossless: 0, res: 0, kbps: 320, tracks: 4, of: 4, files: 5, mb: 38, cover: 600, coverMb: 0.1, extra: [], extraMb: 0 },
+  gt2: { rel: 'gt', place: 'library', folder: 'Made-up Band/Garage Tapes (2)', fmt: 'MP3', q: '192 kbps', lossless: 0, res: 0, kbps: 192, tracks: 4, of: 4, files: 6, mb: 23, cover: 1200, coverMb: 0.4, extra: ['liner-notes.pdf'], extraMb: 4.6 },
+  ch1: { rel: 'ch', place: 'identify', how: 'Sure', folder: 'incoming/Copper Hills', fmt: 'FLAC', q: '16-bit · 44.1 kHz', lossless: 1, res: 1, kbps: 0, tracks: 10, of: 10, files: 11, mb: 286, cover: 1000, coverMb: 0.5, extra: [], extraMb: 0 },
+  ch2: { rel: 'ch', place: 'identify', how: 'release picked by you', folder: 'downloads/Fen Radio - Copper Hills [MP3]', fmt: 'MP3', q: '245 kbps', lossless: 0, res: 0, kbps: 245, tracks: 10, of: 10, files: 11, mb: 94, cover: 600, coverMb: 0.1, extra: [], extraMb: 0 }
+};
+// What else is set aside (take C): an unreadable file from the health report, days ago.
+const FILE_ASIDE = { id: 'f1', name: '07 Interlude.flac', path: 'Wichita Strings/1998 - Rain Studies/07 Interlude.flac', why: 'Can’t be read · set aside 12 days ago from the health report · 1 file · 9 MB', files: 1, mb: 9 };
+const PLACE = { library: 'In Library', identify: 'In Identify' };
+const rank = (c) => [c.tracks, c.lossless, c.res, c.kbps];
+const better = (a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
+const bestOf = (rel) => rel.copies.reduce((k, id) => (better(COPIES[id], COPIES[k]) ? id : k));
+const facts = (c) => [c.fmt + ' · ' + c.q, `${c.tracks} of ${c.of} tracks${c.missing ? ` (${c.missing})` : ''}`, `${mb(c.mb)} · ${c.files} files`, `cover ${c.cover} px`, ...(c.how ? [`identified: ${c.how}`] : [])].join(' · ');
+// What a copy to be deleted has that the kept one lacks: red where it is the better copy, amber for files that can move.
+function flagsOf(d, k) {
+  const out = [];
+  if (d.tracks > k.tracks) out.push({ cls: 'is-red', text: `Has ${plural(d.tracks - k.tracks, 'track')} the kept copy lacks` });
+  if (d.lossless && !k.lossless) out.push({ cls: 'is-red', text: `Lossless; the copy kept is ${k.fmt} ${k.q}` });
+  else if (d.lossless === k.lossless && d.res > k.res) out.push({ cls: 'is-red', text: `Higher resolution, ${d.q}; the copy kept is ${k.q}` });
+  else if (!d.lossless && !k.lossless && d.kbps > k.kbps) out.push({ cls: 'is-red', text: `Higher bit rate, ${d.q}; the copy kept is ${k.q}` });
+  if (d.extra.length) out.push({ cls: 'is-warn', text: `Only this copy has ${d.extra.join(', ')}` });
+  if (d.cover > k.cover) out.push({ cls: 'is-warn', text: `A larger cover, ${d.cover} px; the kept copy’s is ${k.cover} px` });
+  return out;
+}
+const movable = (d, k) => ({ files: d.extra.length + (d.cover > k.cover ? 1 : 0), mb: d.extraMb + (d.cover > k.cover ? d.coverMb : 0), names: [...d.extra, ...(d.cover > k.cover ? ['its cover'] : [])] });
+
+const ALT = {
+  a: { label: 'Mock-up · A · where each copy is found', views: [['identify', 'Identify: a copy found'], ['pair', 'Identify: two copies there'], ['library', 'Library: Duplicates'], ['sheet', 'Its sheet'], ['confirm', 'Delete: the warnings'], ['done', 'Deleted']] },
+  b: { label: 'Mock-up · B · a Duplicates page', views: [['page', 'Duplicates'], ['review', 'Review and delete'], ['done', 'Deleted']] },
+  c: { label: 'Mock-up · C · set aside first, delete later', views: [['library', 'Library: Duplicates'], ['sheet', 'Its sheet: Set aside'], ['aside', 'Set aside'], ['confirm', 'Delete: the warnings'], ['done', 'Deleted']] }
+};
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const words = String(props.option || 'alt=a view=identify').split(/\s+/);
+    const word = (key, dflt) => { const w = words.find((x) => x.startsWith(key + '=')); return w ? w.slice(key.length + 1) : dflt; };
+    const alt = ALT[word('alt', 'a')] ? word('alt', 'a') : 'a';
+    this.state = this.fresh(alt);
+    this.state = { ...this.state, ...this.stateFor(alt, word('view', ALT[alt].views[0][0])) };
+  }
+  componentWillUnmount() { clearTimeout(this.toastTimer); }
+  fresh(alt) {
+    return {
+      alt, view: 'identify', sheet: false, confirm: null, ticked: false, typed: '', toast: '', idOpen: { pl: true, ch: false }, filter: 'all',
+      keep: Object.fromEntries(RELS.map((r) => [r.id, bestOf(r)])),
+      move: { pl: true, hl: true, gt: true, ch: true },
+      gone: [], both: [],
+      // Take C: what is set aside, and since when; the Identify copy and an unreadable file already are.
+      aside: alt === 'c' ? [{ id: 'pl2', when: '3 days ago' }, { id: 'f1', when: '12 days ago' }] : []
+    };
+  }
+  // The state a mock-up chip, or a frame's option, starts from.
+  stateFor(alt, view) {
+    const base = this.fresh(alt);
+    if (alt === 'a') {
+      if (view === 'identify') return { ...base, view: 'identify' };
+      if (view === 'pair') return { ...base, view: 'identify', idOpen: { pl: false, ch: true } };
+      if (view === 'library') return { ...base, view: 'library' };
+      if (view === 'sheet') return { ...base, view: 'library', sheet: true };
+      if (view === 'confirm') return { ...base, view: 'library', sheet: true, confirm: { kind: 'library' } };
+      if (view === 'done') return { ...base, view: 'library', gone: ['hl1', 'gt2'], toast: 'Deleted 2 folders · 330 MB freed. Liner notes and a cover moved into Made-up Band/2011 - Garage Tapes first.' };
+    }
+    if (alt === 'b') {
+      if (view === 'review') return { ...base, view: 'review' };
+      if (view === 'done') return { ...base, view: 'page', gone: ['pl2', 'hl1', 'gt2'], toast: 'Deleted 3 folders · 468 MB freed. Liner notes and a cover moved into Made-up Band/2011 - Garage Tapes first.' };
+      return { ...base, view: 'page' };
+    }
+    if (view === 'sheet') return { ...base, view: 'library', sheet: true };
+    if (view === 'aside') return { ...base, view: 'aside', aside: [{ id: 'hl1', when: 'today' }, { id: 'gt2', when: 'today' }, ...base.aside] };
+    if (view === 'confirm') return { ...base, view: 'aside', aside: [{ id: 'hl1', when: 'today' }, { id: 'gt2', when: 'today' }, ...base.aside], confirm: { kind: 'aside', ids: ['hl1', 'gt2', 'pl2', 'f1'] } };
+    if (view === 'done') return { ...base, view: 'aside', aside: [], gone: ['hl1', 'gt2', 'pl2', 'f1'], toast: 'Deleted 4 from disk · 477 MB freed' };
+    return { ...base, view: 'library' };
+  }
+  say(text) {
+    clearTimeout(this.toastTimer);
+    this.setState({ toast: text });
+    this.toastTimer = setTimeout(() => this.setState({ toast: '' }), 3200);
+  }
+  // The releases still in two folders, in a scope: 'library' (both copies in Library), or all.
+  open(scope) {
+    const s = this.state;
+    return RELS.filter((r) => !r.onlyA || s.alt === 'a').filter((r) => !s.both.includes(r.id) && r.copies.every((id) => !s.gone.includes(id) && !s.aside.some((x) => x.id === id)))
+      .filter((r) => scope !== 'library' || r.copies.every((id) => COPIES[id].place === 'library'))
+      .filter((r) => scope !== 'identify' || r.copies.some((id) => COPIES[id].place === 'identify'));
+  }
+  // One deleted (or set aside) copy: its folder, what goes, its flags.
+  goneOf(id) {
+    const s = this.state;
+    if (id === 'f1') return { folder: FILE_ASIDE.path, meta: '1 file · 9 MB · can’t be read', flags: [], hasFlags: false, files: 1, mb: 9, moved: null };
+    const d = COPIES[id], rel = RELS.find((r) => r.id === d.rel), k = COPIES[s.keep[rel.id] === id ? rel.copies.find((x) => x !== id) : s.keep[rel.id]];
+    const m = movable(d, k), moving = s.move[rel.id] && m.files > 0;
+    const files = d.files - (moving ? m.files : 0), size = d.mb - (moving ? m.mb : 0);
+    const flags = flagsOf(d, k).filter((f) => !(moving && f.cls === 'is-warn'));
+    if (moving) flags.push({ cls: '', text: `${m.names.join(' and ')} ${m.names.length === 1 ? 'moves' : 'move'} into ${k.folder} first` });
+    return { folder: d.folder, meta: `${plural(files, 'file')} · ${mb(size)} · ${PLACE[d.place]} · same release as ${k.folder}`, flags, hasFlags: flags.length > 0, files, mb: size, moved: moving ? k.folder : null };
+  }
+  // A release's two copies, drawn for the sheet and page: which is kept, what the other loses.
+  relView(r, word) {
+    const s = this.state;
+    const keepId = s.keep[r.id], k = COPIES[keepId];
+    const delId = r.copies.find((x) => x !== keepId), d = COPIES[delId];
+    const m = movable(d, k);
+    return {
+      title: r.title, meta: r.meta,
+      bothLabel: 'Keep both',
+      both: () => { this.setState({ both: [...s.both, r.id] }); this.say(`Both copies of ${r.title} stay. It isn’t listed again unless a check finds a third.`); },
+      copies: r.copies.map((id) => {
+        const c = COPIES[id], keep = id === keepId;
+        const flags = keep ? [] : flagsOf(c, k);
+        return {
+          folder: c.folder, facts: facts(c), place: PLACE[c.place], keep,
+          cls: keep ? 'is-keep' : word === 'Set aside' ? 'is-aside' : 'is-del',
+          badge: keep ? 'Keep' : word, badgeCls: keep ? 'dr-badge-keep' : word === 'Set aside' ? 'dr-badge-aside' : 'dr-badge-del',
+          flags, hasFlags: flags.length > 0,
+          pick: () => this.setState({ keep: { ...s.keep, [r.id]: id } })
+        };
+      }),
+      canMove: m.files > 0, move: !!s.move[r.id], moveCls: s.move[r.id] ? 'is-on' : '',
+      moveLabel: `Move ${m.names.join(' and ')} into the copy kept first`,
+      toggleMove: () => this.setState({ move: { ...s.move, [r.id]: !s.move[r.id] } }),
+      delId
+    };
+  }
+  renderVals() {
+    const s = this.state, alt = s.alt;
+    const soon = (text) => () => this.say(text);
+    const setView = (view) => () => this.setState({ ...this.stateFor(alt, view) });
+    const chipOn = s.confirm ? 'confirm' : s.sheet ? 'sheet' : s.gone.length && !s.toast ? '' : s.view === 'identify' && s.idOpen.ch && !s.idOpen.pl ? 'pair' : s.view;
+    const chips = ALT[alt].views.map(([key, label]) => ({ label, cls: (key === 'done' ? s.gone.length > 0 : key === chipOn && !s.gone.length) ? 'is-on' : '', go: setView(key) }));
+    const navOn = s.view === 'identify' ? 'identify' : s.view === 'page' || s.view === 'review' ? 'dupes' : 'library';
+    const libOpen = this.open('library'), allOpen = this.open('all'), idOpen = this.open('identify');
+    // Identify counts folders: a pair there is two. To do keeps a copy left after its twin is deleted.
+    const idFolders = idOpen.reduce((n, r) => n + r.copies.filter((x) => COPIES[x].place === 'identify').length, 0);
+    const toDo = 31 + Object.keys(COPIES).filter((x) => COPIES[x].place === 'identify' && (alt === 'a' || !RELS.find((r) => r.id === COPIES[x].rel).onlyA)
+      && !s.gone.includes(x) && !s.aside.some((y) => y.id === x) && !(x === 'pl2' && s.both.includes('pl'))).length;
+    const nav = [['home', 'Home'], ['identify', 'Identify'], ['library', 'Library'], ...(alt === 'b' ? [['dupes', 'Duplicates']] : []), ['jobs', 'Jobs'], ['settings', 'Settings'], ['plugins', 'Plugins']]
+      .map(([k, label]) => {
+        const count = k === 'identify' ? String(toDo) : k === 'dupes' ? String(allOpen.length) : '';
+        return { label, cls: k === navOn ? 'is-on' : '', hasCount: !!count && count !== '0', count, countCls: k === 'dupes' ? 'cq-count--quiet' : '', go: k === 'identify' && alt === 'a' ? setView('identify') : k === 'library' && alt !== 'b' ? setView('library') : k === 'dupes' ? setView('page') : soon(`${label} isn’t drawn on this page`) };
+      });
+
+    // A · Identify's row for the copy found there.
+    const plIn = idOpen.some((r) => r.id === 'pl'), chIn = idOpen.some((r) => r.id === 'ch');
+    const id = {
+      has: plIn || chIn, none: !plIn && !chIn, plOn: plIn, open: !!s.idOpen.pl, openCls: s.idOpen.pl ? 'is-open' : '', toggleLabel: s.idOpen.pl ? 'Close' : 'Choose',
+      toggle: () => this.setState({ idOpen: { ...s.idOpen, pl: !s.idOpen.pl } }),
+      del: () => this.setState({ confirm: { kind: 'one', ids: ['pl2'] }, ticked: false }),
+      both: () => { this.setState({ both: [...s.both, 'pl'] }); this.say('Both stay. This folder no longer counts as to do.'); },
+      cmp: [
+        ['Where', 'incoming/Paper Lanterns [MP3]', 'Kite Season/2012 - Paper Lanterns', '', ''],
+        ['Format', 'MP3 · 320 kbps', 'FLAC · 24-bit · 96 kHz', '', 'is-better'],
+        ['Tracks', '12 of 12', '12 of 12', '', ''],
+        ['Size', '138 MB · 13 files', '1.21 GB · 13 files', '', ''],
+        ['Cover', '500 px', '1400 px', '', 'is-better'],
+        ['Other files', 'none', 'none', '', ''],
+        ['Written', 'Nothing yet', 'Tags, names, cover and lyrics', '', '']
+      ].map(([label, a, b, aCls, bCls]) => ({ label, a, b, aCls, bCls }))
+    };
+    // A · two copies both in Identify: one row, the copies side by side as in Library's sheet.
+    const chRel = RELS.find((r) => r.id === 'ch'), chView = this.relView(chRel, 'Delete');
+    const chKeep = COPIES[s.keep.ch], chBest = COPIES[bestOf(chRel)];
+    const pair = {
+      on: chIn, open: !!s.idOpen.ch, openCls: s.idOpen.ch ? 'is-open' : '', toggleLabel: s.idOpen.ch ? 'Close' : 'Choose',
+      toggle: () => this.setState({ idOpen: { ...s.idOpen, ch: !s.idOpen.ch } }),
+      note: `Both folders are identified as the same MusicBrainz release, so Use would write them into one new folder, Fen Radio/2016 - Copper Hills. ${chKeep === chBest ? `The copy to keep is chosen for you: the ${chBest.fmt} one, lossless.` : `You chose the ${chKeep.fmt} copy; the ${chBest.fmt} one is lossless.`} Tap the other copy to keep it instead.`,
+      copies: chView.copies, canMove: chView.canMove, move: chView.move, moveCls: chView.moveCls, moveLabel: chView.moveLabel, toggleMove: chView.toggleMove,
+      del: () => this.setState({ confirm: { kind: 'pair', ids: [chView.delId] }, ticked: false }),
+      both: () => { this.setState({ both: [...s.both, 'ch'] }); this.say(`Both stay. Use moves ${chKeep.folder}, and the other stays where it is, as Same new folder says.`); }
+    };
+    const idChips = [['To do', String(toDo), ''], ['Not identified', '7', ''], ['Sure', '4', ''], ['Pick a release', '20', ''], ['Duplicates', String(idFolders), 'is-on'], ['In Library', '45', '']]
+      .filter(([label, n]) => label !== 'Duplicates' || n !== '0')
+      .map(([label, n, cls]) => ({ label, n, cls, go: cls ? () => {} : soon(`${label}: as today`) }));
+
+    // A and C · Library: the panel, with the Duplicates tile.
+    const dupN = libOpen.length;
+    const tiles = [
+      ['rename', 'Rename', '3 named differently'], ['covers', 'Covers', '2 without a cover'], ['clean', 'Clean up', 'All done'],
+      ['sound', 'Sound', '2 not analysed'], ['lyrics', 'Lyrics', '12 found · not written'], ['artists', 'Artist pictures', '2 artists without a picture'],
+      ['dupes', 'Duplicates', dupN ? `${plural(dupN, 'release')} twice · ${plural(dupN, 'copy', 'copies')} to choose from` : 'Each release in one folder']
+    ].map(([key, name, says]) => {
+      const off = says === 'All done' || (key === 'dupes' && !dupN);
+      return { name, says, src: IC[key].src, tint: IC[key].tint, cls: (off ? 'is-off ' : '') + (key === 'dupes' ? 'is-new' : ''), go: off ? () => {} : key === 'dupes' ? () => this.setState({ sheet: true, confirm: null }) : soon(`${name}’s sheet opens, as today`) };
+    });
+    const shownAlbums = 45 - s.gone.filter((x) => x !== 'f1' && COPIES[x].place === 'library').length - s.aside.filter((x) => x.id !== 'f1' && x.id !== 'pl2' && COPIES[x.id].place === 'library').length;
+    const twiceIds = new Set(libOpen.flatMap((r) => r.copies));
+    const ALB = [['hl2', 'Harbour Lights', 'Tin Roof', '#3b5566'], ['hl1', 'Harbour Lights', 'Tin Roof', '#3b5566'], ['', 'Paper Lanterns', 'Kite Season', '#5b4a6b'], ['gt1', 'Garage Tapes', 'Made-up Band', '#6b5a3b'], ['gt2', 'Garage Tapes', 'Made-up Band', '#6b5a3b'], ['', 'Salt Flats', 'Quiet Harbour', '#3b6b5a'], ['', 'Night Ferry', 'Lumen Choir', '#4a4f6b'], ['', 'City of Glass', 'The Haulers', '#6b3b4a'], ['', 'Low Tide', 'Kite Season', '#41606b'], ['', 'Field Notes', 'Tin Roof', '#56603b']];
+    const albums = ALB.filter(([cid]) => !cid || (!s.gone.includes(cid) && !s.aside.some((x) => x.id === cid)))
+      .map(([cid, title, artist, tint]) => ({ title, artist, tint, twice: !!cid && twiceIds.has(cid) }));
+    const asideN = s.aside.length;
+    const lib = {
+      sub: `${shownAlbums} albums by 38 artists, each identified`,
+      panelHead: `What the ${shownAlbums} albums could use`,
+      tiles, albums,
+      tabs: [['library', 'Albums'], ['', 'Artists'], ['', 'Folders'], ...(alt === 'c' ? [['aside', 'Set aside']] : [])].map(([k, label]) => ({
+        label, on: k === s.view, cls: k === s.view ? 'is-on' : '', hasCount: k === 'aside' && asideN > 0, count: String(asideN),
+        go: k === 'library' ? setView('library') : k === 'aside' ? () => this.setState({ view: 'aside', sheet: false, confirm: null }) : soon(`${label}: as today`)
+      }))
+    };
+
+    // The sheet from Library's tile: A deletes, C sets aside.
+    const word = alt === 'c' ? 'Set aside' : 'Delete';
+    const relsLib = libOpen.map((r) => this.relView(r, word));
+    const delIds = relsLib.map((r) => r.delId);
+    const sum = delIds.map((x) => this.goneOf(x)).reduce((t, g) => ({ files: t.files + g.files, mb: t.mb + g.mb }), { files: 0, mb: 0 });
+    const sh = {
+      on: s.sheet,
+      title: `Duplicates · ${plural(relsLib.length, 'release')}`,
+      lead: relsLib.length ? `Each is in Library twice: the same MusicBrainz release in two folders.` : 'Nothing is in Library twice.',
+      rels: relsLib, none: relsLib.length === 0,
+      isDelete: alt !== 'c', isAside: alt === 'c', blocked: delIds.length === 0,
+      actLabel: alt === 'c' ? `Set aside ${plural(delIds.length, 'copy', 'copies')}` : `Delete ${plural(delIds.length, 'copy', 'copies')}…`,
+      footNote: alt === 'c'
+        ? `They move into the library’s hidden .set-aside folder, out of Library, at once. Nothing is deleted: Library → Set aside puts them back, or deletes them when you’re sure.`
+        : `${plural(sum.files, 'file')} · ${mb(sum.mb)}. Delete asks first, and says what goes.`,
+      act: alt === 'c'
+        ? () => { this.setState({ sheet: false, view: 'aside', aside: [...delIds.map((x) => ({ id: x, when: 'today' })), ...s.aside] }); this.say(`Set aside ${plural(delIds.length, 'copy', 'copies')} · Library → Set aside puts them back`); }
+        : () => this.setState({ confirm: { kind: 'library', ids: delIds }, ticked: false }),
+      close: () => this.setState({ sheet: false })
+    };
+
+    // B · the Duplicates page.
+    const filtered = s.filter === 'all' ? allOpen : this.open(s.filter);
+    const relsPg = filtered.map((r) => this.relView(r, 'Delete'));
+    const pgIds = relsPg.map((r) => r.delId);
+    const pgSum = pgIds.map((x) => this.goneOf(x)).reduce((t, g) => ({ files: t.files + g.files, mb: t.mb + g.mb }), { files: 0, mb: 0 });
+    const filt = (key, label, list) => ({ label, n: String(list.length), on: s.filter === key, cls: s.filter === key ? 'is-on' : '', go: () => this.setState({ filter: key }) });
+    const pg = {
+      sub: allOpen.length ? `${plural(allOpen.length, 'release')} in more than one folder, in Identify or Library. The copies not kept hold ${mb(allOpen.map((r) => this.goneOf(this.relView(r, 'Delete').delId).mb).reduce((a, b) => a + b, 0))}.` : 'Each release is in one folder.',
+      filters: [filt('all', 'All', allOpen), filt('identify', 'In Identify', idOpen), filt('library', 'In Library', libOpen)],
+      rels: relsPg, none: relsPg.length === 0, hasDel: pgIds.length > 0,
+      barHead: `Delete ${plural(pgIds.length, 'copy', 'copies')}`,
+      barMeta: `${plural(pgSum.files, 'file')} · ${mb(pgSum.mb)} · Keep both on a release leaves it out`,
+      review: () => this.setState({ view: 'review', typed: '' })
+    };
+    const n = pgIds.length;
+    const rv = {
+      title: `Delete ${plural(n, 'folder')} from disk`,
+      sub: `${plural(pgSum.files, 'file')} · ${mb(pgSum.mb)} · from Music. Every file in these folders goes, not only the music.`,
+      gone: pgIds.map((x) => this.goneOf(x)),
+      typeLabel: `To delete ${n === 1 ? 'it' : 'them'}, type ${n}`,
+      typed: s.typed, onType: (e) => this.setState({ typed: e.target.value }),
+      blocked: s.typed.trim() !== String(n),
+      goLabel: `Delete ${plural(n, 'folder')}`,
+      go: () => { const moved = pgIds.some((x) => this.goneOf(x).moved); this.setState({ view: 'page', gone: [...s.gone, ...pgIds], typed: '' }); this.say(`Deleted ${plural(n, 'folder')} · ${mb(pgSum.mb)} freed.${moved ? ' Liner notes and a cover moved into the copy kept first.' : ''}`); },
+      back: () => this.setState({ view: 'page', typed: '' })
+    };
+
+    // C · Set aside.
+    const asideItems = s.aside.map((x) => {
+      if (x.id === 'f1') return { ...FILE_ASIDE, key: 'f1' };
+      const c = COPIES[x.id], rel = RELS.find((r) => r.id === c.rel), k = COPIES[rel.copies.find((y) => y !== x.id)];
+      const g = this.goneOf(x.id);
+      return { key: x.id, name: `${rel.title} · ${c.fmt} ${c.q}`, path: c.folder, why: `Same release as ${k.folder} · set aside ${x.when} · ${plural(g.files, 'file')} · ${mb(g.mb)}` };
+    }).map((it) => ({
+      ...it,
+      back: () => { this.setState({ aside: s.aside.filter((y) => y.id !== it.key) }); this.say(`${it.path} is back where it was`); },
+      del: () => this.setState({ confirm: { kind: 'aside', ids: [it.key] }, ticked: false })
+    }));
+    const asideMb = s.aside.map((x) => this.goneOf(x.id).mb).reduce((a, b) => a + b, 0);
+    const aside = {
+      head: asideN ? `Set aside · ${asideN} · ${mb(asideMb)}` : 'Set aside',
+      has: asideN > 0, none: asideN === 0, items: asideItems,
+      delAllLabel: `Delete all ${asideN}…`,
+      delAll: () => this.setState({ confirm: { kind: 'aside', ids: s.aside.map((x) => x.id) }, ticked: false })
+    };
+
+    const players = 'Lyrion and Jellyfin';
+    const warns = [
+      { src: IC.player.src, text: `${players} no longer find these files after their next scan. A playlist that holds one of these tracks points at a file that is gone, though the copy kept has the same track.` },
+      { src: IC.history.src, text: 'Their Changes go with them: nothing written to these files can be undone afterwards.' },
+      { src: IC.lock.src, text: 'A file the curator can’t delete, read-only or in use, stays where it is, and a message names it.' }
+    ];
+    // Delete from disk (A and C): what goes and the warnings, then a tick.
+    const cfIds = s.confirm ? (s.confirm.ids || delIds) : [];
+    const cfGone = cfIds.map((x) => this.goneOf(x));
+    const cfSum = cfGone.reduce((t, g) => ({ files: t.files + g.files, mb: t.mb + g.mb }), { files: 0, mb: 0 });
+    const what = cfIds.length === 1 && cfIds[0] === 'f1' ? 'file' : 'folder';
+    const cf = {
+      on: !!s.confirm,
+      title: `Delete ${cfIds.length === 1 ? `this ${what}` : plural(cfIds.length, alt === 'c' ? 'item' : 'folder')} from disk?`,
+      sub: `${plural(cfSum.files, 'file')} · ${mb(cfSum.mb)}. Every file in ${cfIds.length === 1 ? 'it' : 'them'} goes, not only the music.`,
+      gone: cfGone,
+      ticked: s.ticked, tickCls: s.ticked ? 'is-on' : '', tick: () => this.setState({ ticked: !s.ticked }),
+      blocked: !s.ticked,
+      goLabel: `Delete ${plural(cfSum.files, 'file')}`,
+      warns: cfIds.some((x) => x === 'f1' || COPIES[x].place === 'library') ? warns : warns.filter((w) => w.src !== IC.history.src),
+      cancel: () => this.setState({ confirm: null, ticked: false }),
+      go: () => {
+        const moved = cfGone.some((g) => g.moved);
+        const stays = s.confirm.kind === 'pair' ? ` ${COPIES[s.keep.ch].folder} stays in Identify, ready for Use.` : '';
+        this.setState({ confirm: null, ticked: false, sheet: false, gone: [...s.gone, ...cfIds], aside: s.aside.filter((x) => !cfIds.includes(x.id)), idOpen: {} });
+        this.say(`Deleted ${cfIds.length === 1 ? `1 ${what}` : plural(cfIds.length, alt === 'c' ? 'item' : 'folder')} · ${mb(cfSum.mb)} freed.${moved ? (s.confirm.kind === 'pair' ? ' Its cover moved into the copy kept first.' : ' Liner notes and a cover moved into the copy kept first.') : ''}${stays}`);
+      }
+    };
+    const PAGE = { identify: 'Identify', library: 'Library', aside: 'Library', page: 'Duplicates', review: 'Duplicates' };
+    return {
+      logo: LOGO, ic: IC, mockLabel: ALT[alt].label, chips, nav, pageName: PAGE[s.view] || 'Library',
+      v: { identify: s.view === 'identify', library: s.view === 'library', aside: s.view === 'aside', page: s.view === 'page', review: s.view === 'review' },
+      id, pair, idChips, lib, sh, pg, rv, aside, cf, warns,
+      soonLibs: soon('The library list opens, as today'), soonMenu: soon('The menu opens, as today'), soonOpenLib: soon('Opens Kite Season/2012 - Paper Lanterns in Library'),
+      toast: { on: !!s.toast, text: s.toast }
+    };
+  }
+}
+</script>
+</body>
+</html>

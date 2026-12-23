@@ -142,11 +142,11 @@ export function when(iso) {
   return `${date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
 }
 
-/** A running match, apply or undo, as the shell shows it; else the check's progress. */
+/** A running match, apply, undo or delete, as the shell shows it; else the check's progress. */
 export function activity() {
   const library = current();
   const running = library
-    ? lib.jobs.find((j) => j.library === String(library.id) && ['match', 'apply', 'undo'].includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state))
+    ? lib.jobs.find((j) => j.library === String(library.id) && ['match', 'apply', 'undo', 'delete-copies'].includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state))
     : null;
   if (!running) return progress();
   const { done, total } = running.units;
@@ -155,7 +155,7 @@ export function activity() {
   return {
     state: paused ? 'paused' : 'running', running: !paused, pct, bar: paused ? 'cq-bar--idle' : '', chip: paused ? '' : 'cq-chip--ok',
     line: `${nameOf(running)} · ${paused ? 'paused at ' : ''}${done} of ${total}`,
-    sub: `${done} of ${total} albums · ${running.kind === 'match' ? 'nothing is written' : 'undo kept for every file'}`,
+    sub: `${done} of ${total} ${running.kind === 'delete-copies' ? 'folders' : 'albums'} · ${running.kind === 'match' ? 'nothing is written' : running.kind === 'delete-copies' ? 'it can’t be undone' : 'undo kept for every file'}`,
   };
 }
 

@@ -59,6 +59,8 @@ def test_every_kind_of_job_has_a_name_of_its_own(kind: str) -> None:
         ("artist-files", {"action": "write"}, 1, "Write pictures and biographies for 1 artist"),
         ("artist-files", {"action": "remove"}, 1, "Put back the files of 1 artist"),
         ("models", {}, 4, "Download the mood and style models"),
+        ("delete-copies", {}, 1, "Delete 1 folder from disk"),
+        ("delete-copies", {}, 3, "Delete 3 folders from disk"),
     ],
 )
 def test_a_job_says_the_act_on_what_and_how_many(

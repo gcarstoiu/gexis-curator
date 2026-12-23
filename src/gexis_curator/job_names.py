@@ -31,6 +31,7 @@ _UNITS = {
     "artists": "artist",
     "artist-files": "artist",
     "models": "file",
+    "delete-copies": "folder",
 }
 
 
@@ -115,6 +116,8 @@ def named(kind: str, params: Mapping[str, Any], total: int) -> dict[str, str]:
         what = n
     elif kind == "lyrics":
         act, what = "Look up lyrics again for" if params.get("held") else "Look up lyrics for", n
+    elif kind == "delete-copies":
+        act, what = "Delete", f"{n} from disk"
     elif kind == "models":
         act, what = "Download", "the mood and style models"
     elif kind == "artists":

@@ -8,7 +8,9 @@
      folders make albums (disc folders, two albums in one folder, tracks in another album's
      folder, copies of one release: 0075 to 0078) is said in each row, as Library's Folders
      view said it (0073). Group by puts the rows under their artist or the folder they sit in,
-     to identify one at a time (0084; design/screens/IdentGroup.dc.html, option a). -->
+     to identify one at a time (0084; design/screens/IdentGroup.dc.html, option a). Duplicates
+     compares the folders that are a release Library, or another folder here, has too, and can
+     delete a copy (0087; design/screens/Dupes3.dc.html, take A). -->
 <script>
   import { onMount, untrack } from 'svelte';
   import { api, isOk } from '../lib/api.js';
@@ -23,6 +25,8 @@
   import EditSheet from './shared/EditSheet.svelte';
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import AlbumChanges from './shared/AlbumChanges.svelte';
+  import IdentifyCopies from './shared/IdentifyCopies.svelte';
+  import { copies, foldersInIdentify, keepBoth, loadDuplicates } from '../lib/duplicates.svelte.js';
   import { checkLibrary, checkSaid } from '../lib/library.svelte.js';
   import { startedOf } from '../lib/jobNames.js';
 
@@ -40,6 +44,7 @@
     void match.proposals;
     void match.counts;
     untrack(loadFolders);
+    untrack(() => loadDuplicates(filter === 'dupes'));
   });
 
   const MB = 'MusicBrainz';
@@ -60,6 +65,7 @@
     editing: { color: '#9fb4e8', says: 'Working out the edit…', icon: 'busy' },
     waiting: { color: '#9fb4e8', says: 'Found, not written yet', icon: 'busy' },
     edited: { color: '#c8a2d8', says: 'Edited · not on MusicBrainz', icon: 'edited' },
+    kept: { color: '#93a3ad', says: 'A copy you keep', icon: 'pick' },
     done: { color: '#93a3ad', says: 'In Library', icon: 'done' },
   });
   const ICONS = /** @type {Record<string, string>} */ ({
@@ -79,6 +85,8 @@
     ['pick', 'Pick a release', '#e0a758'],
     ['none', 'No match', '#b0bcc4'],
     ['edited', 'Edited', '#c8a2d8'],
+    ['dupes', 'Duplicates', '#a9d4e8'],
+    ['kept', 'Kept copies', '#93a3ad'],
     ['done', 'In Library', '#93a3ad'],
   ]);
   const LEVELS = ['', 'Very poor match', 'Poor match', 'Fair match', 'Close match', 'Exact match'];
@@ -124,7 +132,7 @@
         st === 'new' ? (r.title || r.artist ? `Its tags say ${ownLine(r)}` : 'Its files carry no album tags')
         : st === 'none' ? (r.state === 'empty' ? 'None of its files can be read or matched' : 'Nothing on MusicBrainz looks like it, by its tags or by its sound')
         : st === 'failed' ? (r.error ? r.error.replace(/\.$/, '') : 'A service didn’t answer')
-        : st === 'edited' || st === 'done' || st === 'waiting' ? (c ? releaseLine(c) : ownLine(r))
+        : st === 'edited' || st === 'done' || st === 'waiting' || st === 'kept' ? (c ? releaseLine(c) : ownLine(r))
         : st === 'pick' ? why(r).split('. ')[0].replace(/\.$/, '')
         : c ? releaseLine(c) + (two ? ` · and ${count(r.parts.length, 'other album')}` : '')
         : ownLine(r);
@@ -151,8 +159,10 @@
   );
 
   let filter = $state('todo');
-  const counts = $derived(identifyCounts(folders.rows));
-  const shown = $derived(rows.filter((x) => (filter === 'todo' ? x.cat !== 'done' : filter === 'new' ? x.cat === 'new' || x.cat === 'busy' : x.cat === filter)));
+  // The folders whose release Library, or another folder here, has too (decision 0087).
+  const doubled = $derived(copies.library === library?.id && copies.offered ? foldersInIdentify(copies.releases) : 0);
+  const counts = $derived(/** @type {Record<string, number>} */ ({ ...identifyCounts(folders.rows), dupes: doubled }));
+  const shown = $derived(rows.filter((x) => (filter === 'todo' ? x.cat !== 'done' && x.cat !== 'kept' : filter === 'new' ? x.cat === 'new' || x.cat === 'busy' : x.cat === filter)));
   const unchecked = $derived(!check && folders.loaded && folders.rows.length === 0);
 
   // The row open, and the candidate in view in each of its blocks.
@@ -201,7 +211,7 @@
     folded = [];
     localStorage.setItem(GROUP, value);
   }
-  const SAYS = /** @type {[string, string][]} */ ([['new', 'not identified'], ['busy', 'under way'], ['sure', 'sure'], ['pick', 'to pick'], ['none', 'no match'], ['edited', 'edited'], ['done', 'in Library']]);
+  const SAYS = /** @type {[string, string][]} */ ([['new', 'not identified'], ['busy', 'under way'], ['sure', 'sure'], ['pick', 'to pick'], ['none', 'no match'], ['edited', 'edited'], ['kept', 'kept'], ['done', 'in Library']]);
   const groups = $derived(
     by === 'none'
       ? []
@@ -459,12 +469,17 @@
     } else if (x.st === 'waiting') {
       note = 'What an action found for it waits to be written, on Library. Write or discard it there, then identify it.';
       acts.push({ label: 'Open Library', cls: 'cq-btn--quiet', go: () => go('library') });
+    } else if (x.st === 'kept') {
+      note = 'Library has this release too, and you keep both: this folder stays as it is, and isn’t to do.';
+      acts.push({ label: 'List under Duplicates again', cls: 'cq-btn--quiet', go: async () => {
+        if (r.release && (await keepBoth(r.release.release, false, 'Listed under Duplicates again'))) filter = 'dupes';
+      } });
     } else if (x.st === 'done') {
       note = 'Its tags are written. Names, cover and the rest are in Library.';
       acts.push({ label: 'Open in Library', cls: 'cq-btn--ghost', go: () => openInLibrary(r) });
     }
     // How folders make albums, as the user chose (0076 to 0078).
-    const free = !['working', 'writing', 'editing', 'done'].includes(x.st);
+    const free = !['working', 'writing', 'editing', 'kept', 'done'].includes(x.st);
     if (r.pieces.length > 1 && free) acts.push({ label: 'Identify each folder on its own', cls: 'cq-btn--ghost', go: () => apart(r.folder, true) });
     if (r.apart && free && r.pieces.length <= 1) acts.push({ label: 'Join the discs again', cls: 'cq-btn--ghost', go: () => apart(/** @type {string} */ (r.apart), false) });
     if (r.pulls.length && free) acts.push(r.leave ? { label: 'Move them here', cls: 'cq-btn--ghost', go: () => leave(r.folder, false) } : { label: 'Leave them there', cls: 'cq-btn--ghost', go: () => leave(r.folder, true) });
@@ -479,6 +494,7 @@
     if (x.st === 'new' || x.st === 'failed') return { label: 'Identify', cls: 'cq-btn--quiet', go: () => (identifying = [r.folder]) };
     if ((x.st === 'sure' || x.st === 'picked') && r.release) return { label: 'Use', cls: 'cq-btn--primary', go: () => use(r) };
     if (x.st === 'pick' || x.st === 'clash' || x.st === 'left') return { label: openFolder === r.folder ? 'Close' : x.st === 'pick' ? 'Pick a release' : 'Choose', cls: 'cq-btn--quiet', go: () => toggle(r.folder) };
+    if (x.st === 'kept') return { label: openFolder === r.folder ? 'Close' : 'Choose', cls: 'cq-btn--ghost', go: () => toggle(r.folder) };
     if (x.st === 'none') return { label: 'Edit', cls: 'cq-btn--quiet', go: () => (editing = r.folder) };
     if (x.st === 'edited') return { label: 'Add to Library', cls: 'cq-btn--primary', go: () => addToLibrary(r) };
     if (x.st === 'done') return { label: 'Open in Library', cls: 'cq-btn--ghost', go: () => openInLibrary(r) };
@@ -577,7 +593,7 @@
   {:else}
     <div class="id-chips" role="group" aria-label="Show">
       {#each CHIPS as [id, label, color] (id)}
-        {#if id === 'todo' || counts[id]}
+        {#if id === 'todo' || counts[id] || (id === 'dupes' && filter === 'dupes')}
           <button type="button" class="id-chip {filter === id ? 'is-on' : ''}" style="--st: {color};" aria-pressed={filter === id ? 'true' : 'false'} onclick={() => ((filter = id), (openFolder = null))}
             ><i></i>{label} <b>{counts[id] ?? 0}</b></button
           >
@@ -594,7 +610,9 @@
       </div>
     {/if}
 
-    {#if shown.length === 0}
+    {#if filter === 'dupes'}
+      <IdentifyCopies />
+    {:else if shown.length === 0}
       <div class="cq-empty" style="margin: 12px auto;">
         <h2 class="cq-h2" style="margin: 0;">{filter === 'todo' ? 'Every folder is identified' : 'No folder here'}</h2>
         <p class="cq-sub" style="margin: 0;">{filter === 'todo' ? 'Every album is in Library. Folders added later show here after the next check.' : 'Choose another state above.'}</p>

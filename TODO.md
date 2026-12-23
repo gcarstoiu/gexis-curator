@@ -20,9 +20,11 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Review Claude's calls in [0085](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0085-notifications-say-what-was-done-and-show-the-covers) (notifications), listed on its page.
 - [ ] Review Claude's calls in [0086](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0086-jobs-say-what-they-do-and-leave-nothing-out-in-silence) (job names, albums left for later, New library's last step), listed on its page.
 - [ ] Decide whether first start should end as New library does now: Load and identify, Just load, or open the curator without reading anything.
-- [ ] Read and merge the catalogue entry of Notifications 0.2.0 (gexis-curator-plugins #8); once the catalogue is published, update the plugin and try the covers on the service he uses.
+- [ ] Update the notifications plugin to 0.2.0 (in the catalogue since 23 December 2026) and try the covers on the service he uses.
 - [ ] Check release candidate 22 on Unraid.
-- [ ] Give the go-ahead for deleting duplicate releases: he likes A of the three takes, which now also draws two copies both in Identify, on the canvas page "Duplicates · three takes": A where each copy is found, B a page of its own, C set aside first and deleted later. Deleting from disk goes further than the roadmap's S2, which moves copies to a quarantine folder and deletes nothing.
+- [x] Pick one of the three takes on duplicate releases: A, on 23 December 2026 ([0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk)), with two copies both in Identify drawn after his question.
+- [ ] Review Claude's calls in [0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk) (duplicate releases), listed on its page.
+- [ ] Before deleting copies on Unraid, try one on a copy of an album made for it, with a backup at hand.
 - [ ] Check a release candidate on Unraid with the template, end to end, plugins from the catalogue included (`ph-first-release`, criterion 3): `v0.1.0-rc.5`, out on 16 December 2026, carries Phase 12, the permissions fix (#47), the preview's covers (#49) and the matching settings (#51).
 - [ ] Review Claude's calls in [0041](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0041-matching-settings): both matching settings global, the threshold from 0 to 0.25, a match holding to the settings it started with, and only its sure albums applied when it ends.
 - [x] Review Claude's calls in [0040](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0040-edit-in-the-browser-now): hand edits kept when matched again, a library inside a mount, read-only folders only building a copy, edits renaming only when a naming field changes, names falling back to the track artist, hand-chosen covers at any size: George agreed on 16 December 2026, and named the page Library.
@@ -73,7 +75,9 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Name the audio files that fit no track on the album's row, and say they stay where they are (0072), in the folders view George picks: Library → Folders (0073).
 - [ ] A Clean up run started on folders in Identify before 0079, once written, marks them Edited in Identify, as if edited by hand (seen in the walk before rc.21). Check whether George's diagnostics hold such runs before changing anything.
 - [ ] Update Pillow once a version fixes GHSA-rr9w-vmjp-9cg9 (in ImageMath, which the curator doesn't use).
-- [ ] Once George has merged gexis-curator-plugins #8, sign and publish the catalogue (`tools/publish.sh` there).
+- [x] Sign and publish the catalogue after gexis-curator-plugins #8: serial 6, 23 December 2026.
+- [ ] Check deleting a copy on a network share, and on two mounts of one share.
+- [ ] Decide whether a cancelled write or Undo should be followed by a check of the library, as a cancelled delete is.
 - [ ] The Notifications plugin (gexis-curator-notify) still labels its setting After matching, and the catalogue's summary says matching: a plugin release and a catalogue pull request, which needs George's admin merge.
 - [ ] Library's search by track title or file name maps hits by folder: for an album of disc folders, listed by the folder holding its discs (0079), a hit in a disc's file isn't shown yet.
 - [ ] A search by name for a folder with no match (drawn as Search by name, 0079): built as Paste a release link, which the service had; a search is a new look-up, for George's review.

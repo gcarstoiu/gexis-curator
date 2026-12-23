@@ -16,7 +16,7 @@ import { loadProposals } from './matching.svelte.js';
  *   pulls: { folder: string, file: string, track: number | null }[],
  *   gives: { to: string, title: string, file: string, track: number | null, into: string }[], leave: boolean,
  *   parts: { release: Shown, to: string[], mapped: number }[], whole: boolean,
- *   pair: { with: string[], how: string, best: boolean, mode: string } | null, chose: boolean }} FolderRow
+ *   pair: { with: string[], how: string, best: boolean, mode: string } | null, chose: boolean, keeps?: boolean }} FolderRow
  */
 
 export const folders = $state({
@@ -36,12 +36,15 @@ export const CHIP_OF = {
   none: 'none', failed: 'none',
   working: 'busy', writing: 'busy', editing: 'busy',
   edited: 'edited',
+  kept: 'kept',
   done: 'done',
 };
 
 /** What a row of Identify shows, from its proposal's state. @param {FolderRow} r */
 export function stateOf(r) {
   if (r.place === 'library') return 'done';
+  // Kept beside a copy in Library, as the user chose (decision 0087): no longer to do.
+  if (r.keeps) return 'kept';
   if (r.state === 'new') return 'new';
   if (r.hand) return 'edited';
   if (r.state === 'sure' || r.state === 'picked') return r.pair && r.pair.how === 'wait' ? 'clash' : r.state;
@@ -59,7 +62,7 @@ export function stateOf(r) {
 
 /**
  * How many folders each of Identify's chips counts, and To do: every one not in Library
- * (decision 0079). Identifying while a match runs counts with those not identified yet.
+ * (decision 0079), nor kept beside a copy there (decision 0087). Identifying while a match runs counts with those not identified yet.
  * Home's To do says the same (decision 0083). @param {FolderRow[]} rows
  */
 export function identifyCounts(rows) {
@@ -68,7 +71,7 @@ export function identifyCounts(rows) {
   for (const r of rows) {
     const chip = CHIP_OF[stateOf(r)];
     out[chip] = (out[chip] ?? 0) + 1;
-    if (chip !== 'done') out.todo += 1;
+    if (chip !== 'done' && chip !== 'kept') out.todo += 1;
   }
   out.new = (out.new ?? 0) + (out.busy ?? 0);
   return out;

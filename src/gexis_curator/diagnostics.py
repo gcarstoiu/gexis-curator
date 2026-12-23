@@ -73,7 +73,9 @@ SAFE_PROFILE = frozenset(
 # A job's parameters that the zip may hold.
 SAFE_PARAMS = ("threshold", "apply", "after", "group", "albums", "action", "rename")
 # Kinds of job whose units are albums, named by number in the log.
-ALBUM_KINDS = frozenset({"scan", "match", "pick", "apply", "undo", "edit", "sound", "lyrics"})
+ALBUM_KINDS = frozenset(
+    {"scan", "match", "pick", "apply", "undo", "edit", "sound", "lyrics", "delete-copies"}
+)
 JOBS_IN_ZIP = 200
 
 README = """gexis curator: diagnostics
