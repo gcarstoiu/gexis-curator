@@ -425,6 +425,19 @@ async def test_what_the_other_left_is_its_own_again_once_the_rest_is_discarded(
     assert curator.state(folder) is None
 
 
+async def test_two_finds_in_one_second_both_show(curator: Curator) -> None:
+    """The mark the screens compare before reading the list again counts every change: an
+    album found for on top of what waits, within the same second, changed no count or time,
+    and Library went on showing the list from before it."""
+    proposals = curator.client.app[MATCH_KEY].proposals
+    marks = []
+    for release in ("a", "b", "c"):
+        chosen: dict[str, Any] = {"release": release, "changes": []}
+        proposals.keep(1, ALBUMS[0], "edited", [], chosen, {}, None)
+        marks.append(proposals.counts(1)[1])
+    assert len(set(marks)) == 3
+
+
 async def test_jobs_from_before_are_named_from_what_they_have(curator: Curator) -> None:
     """An apply queued before rc.22 kept no record of what it wrote."""
     kept = curator.jobs

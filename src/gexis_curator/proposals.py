@@ -215,6 +215,12 @@ class Proposals:
         self.conn = conn
         # Told of each library whose proposals change (events.py).
         self.changed: Callable[[int | None], None] = _quiet
+        # How many changes since the service started: two in one second are told apart.
+        self.changes = 0
+
+    def _told(self, library: int | None) -> None:
+        self.changes += 1
+        self.changed(library)
 
     def _of(self, proposal: int) -> int | None:
         """The library a proposal belongs to."""
@@ -253,7 +259,7 @@ class Proposals:
                 json.dumps(_brief(candidates, chosen)),
             ),
         )
-        self.changed(library)
+        self._told(library)
 
     def counts(self, library: int) -> tuple[dict[str, int], str]:
         """How many proposals are in each state, and a mark that changes whenever one
@@ -267,7 +273,7 @@ class Proposals:
         ):
             counts[state] = count
             latest, total, top = max(latest, updated or ""), total + count, max(top, highest)
-        return counts, f"{latest}|{total}|{top}|" + ",".join(
+        return counts, f"{latest}|{total}|{top}|{self.changes}|" + ",".join(
             f"{k}:{v}" for k, v in sorted(counts.items())
         )
 
@@ -350,7 +356,7 @@ class Proposals:
                 "UPDATE proposals SET state = ?, detail = ?, updated = ? WHERE id = ?",
                 (state, json.dumps(detail), _now(), proposal),
             )
-        self.changed(self._of(proposal))
+        self._told(self._of(proposal))
 
     def reshape(
         self,
@@ -389,7 +395,7 @@ class Proposals:
             )
             changed += 1
         if changed:
-            self.changed(library)
+            self._told(library)
         return changed
 
     def restore(self, proposal: int, state: str, chosen: Any, detail: Any) -> None:
@@ -408,13 +414,13 @@ class Proposals:
                 proposal,
             ),
         )
-        self.changed(self._of(proposal))
+        self._told(self._of(proposal))
 
     def forget(self, proposal: int) -> None:
         """An album that had no proposal before an edit goes back to having none."""
         library = self._of(proposal)
         self.conn.execute("DELETE FROM proposals WHERE id = ?", (proposal,))
-        self.changed(library)
+        self._told(library)
 
     def move(
         self, proposal: int, folder: str, state: str, detail: Any, library: int | None = None
@@ -435,9 +441,9 @@ class Proposals:
             (library, folder, state, json.dumps(detail), _now(), proposal),
         )
         self.conn.execute("COMMIT")
-        self.changed(library)
+        self._told(library)
         if was != library:
-            self.changed(was)
+            self._told(was)
 
     @staticmethod
     def _shown(row: tuple[Any, ...]) -> dict[str, Any]:

@@ -103,8 +103,10 @@ export async function skipAlbum(id) {
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
 // The pages that show the list itself, or read again when it changes; the others need only
-// its counts.
-const LISTS = ['preview', 'identify', 'jobs'];
+// its counts. Library's runs, their sheets and its tiles are the list (decision 0081), and
+// Home's To do says the same: read only once a minute, a run that found three albums showed
+// one, and the other two later (rc.21 findings).
+const LISTS = ['library', 'home', 'identify', 'jobs'];
 
 /**
  * Keep the proposals current: while a match, pick, apply or undo runs, the counts every

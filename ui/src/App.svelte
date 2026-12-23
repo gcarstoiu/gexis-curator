@@ -105,6 +105,14 @@
     go(page);
   }
 
+  /** The button beside a message, such as Undo: read before the message, and it, go. */
+  function toastAct() {
+    const act = toast.action;
+    toast.text = '';
+    toast.action = null;
+    act?.go();
+  }
+
   /** @param {'open' | 'check' | 'login'} how */
   async function startDone(how) {
     if (how !== 'login') {
@@ -224,7 +232,7 @@
 
   <div class="cq-toasts">
     {#if toast.text}
-      <div class="cq-toast" role="status">{toast.text}{#if toast.action}{@const act = toast.action}<button type="button" class="ap-toastbtn" onclick={() => ((toast.text = ''), (toast.action = null), act.go())}>{act.label}</button>{/if}</div>
+      <div class="cq-toast" role="status">{toast.text}{#if toast.action}<button type="button" class="ap-toastbtn" onclick={toastAct}>{toast.action.label}</button>{/if}</div>
     {/if}
     {#if failure.lines.length}
       <div class="cq-errtoast" role="alert">
