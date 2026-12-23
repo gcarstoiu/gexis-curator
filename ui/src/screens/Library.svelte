@@ -2,9 +2,10 @@
 <!-- The Library page (design/screens/Library.dc.html, canvas version 82; decision 0040; named
      Library by George on 16 December 2026):
      every album of the library shown, by album, artist, genre, year or folder, as covers
-     or a list, sorted, filtered and searched. An album opens beside the list on a wide
-     screen and in its place on a phone. Edit opens the editor; Select picks several to
-     edit together or match again. Filters of saved conditions, the Artists view and an
+     or a list, sorted, filtered and searched. A release and an artist each open on a page of
+     their own, in the list's place (rc.23 findings; Find23.dc.html): what searches, sorts,
+     filters or acts on the list, and New library, are on the list alone. Edit opens the
+     editor; Select picks several to edit together or match again. Filters of saved conditions, the Artists view and an
      artist's page (Filters.dc.html, canvas version 127; decision 0053). -->
 <script>
   import { onMount, untrack } from 'svelte';
@@ -16,7 +17,7 @@
   import EditSheet from './shared/EditSheet.svelte';
   import BulkEditSheet from './shared/BulkEditSheet.svelte';
   import FindArtSheet from './shared/FindArtSheet.svelte';
-  import { go } from '../lib/router.svelte.js';
+  import { go, route, openHere, goBack, stayHere } from '../lib/router.svelte.js';
   import { say, failed } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import { lib, current, latestCheck, loading, checkLibrary, checkSaid, when, newLibrary } from '../lib/library.svelte.js';
@@ -57,8 +58,9 @@
   let sort = $state('artist');
   // A phone starts with the list, a wider screen with covers; the choice is kept.
   let layout = $state(localStorage.getItem(LAYOUT) ?? (matchMedia('(max-width: 640px)').matches ? 'list' : 'covers'));
-  /** @type {string | null} */
-  let sel = $state(null);
+  // What is open in the list's place: a release by its folder, or an artist (router).
+  const sel = $derived(route.opened?.album ?? null);
+  const artistOpen = $derived(route.opened?.artist ?? null);
   let picking = $state(false);
   /** @type {string[]} */
   let picked = $state([]);
@@ -117,16 +119,26 @@
   $effect(() => (grows ? untrack(() => filling(loadAlbums, () => sel === null && !picking && !artistOpen && window.scrollY < 400)) : undefined));
   // The list of the library shown is here; until then nothing is said about it.
   const here = $derived(albums.loaded && albums.library === library?.id);
+  /** @type {number | null} */
+  let shownId = null;
   $effect(() => {
-    if (library && albums.library !== library.id) untrack(() => ((sel = null), (picked = []), (picking = false), (artistOpen = null)));
+    const id = library?.id ?? null;
+    if (shownId !== null && id !== shownId) {
+      untrack(() => {
+        picked = [];
+        picking = false;
+        if (route.opened) stayHere(null);
+      });
+    }
+    shownId = id;
   });
   // An album another screen asked for (the log's Open the album, decision 0061), once its library's albums are read.
   $effect(() => {
     const want = albums.open;
     if (!want || !library || !albums.loaded || albums.library !== library.id) return;
     untrack(() => {
-      sel = want;
       albums.open = null;
+      openHere({ album: want, from: 'Library' });
     });
   });
   // An action's sheet Home's To do asked for (decision 0083), for every album identified
@@ -223,7 +235,6 @@
     untrack(loadArtists);
   });
   const byName = $derived(new Map(artistInfo.list.map((a) => [a.name.toLocaleLowerCase(), a])));
-  let artistOpen = $state(/** @type {string | null} */ (null));
   // The groups, cut to what shows before "Show more".
   const groups = $derived.by(() => {
     /** @type {{ head: string, items: Album[] }[]} */
@@ -290,6 +301,20 @@
 
   // The album open.
   const album = $derived(sel === null ? null : (albums.list.find((a) => a.folder === sel) ?? null));
+  // One renamed while it is open has another folder: it stays open there; one that is gone
+  // gives its place back to the list.
+  /** @type {Album | null} */
+  let last = null;
+  $effect(() => {
+    if (album) {
+      last = album;
+      return;
+    }
+    if (sel === null || !here) return;
+    const was = last;
+    const now = was ? albums.list.filter((a) => a.title === was.title && a.artist === was.artist && a.files === was.files && a.year === was.year) : [];
+    untrack(() => stayHere(now.length === 1 ? { from: 'Library', ...route.opened, album: now[0].folder } : null));
+  });
   // Its release, read from the files when it opens (Phase 14, decision 0042).
   let release = $state(/** @type {{ folder: string, facts: string[][], release: string, files: any[] } | null} */ (null));
   // The track opened in the album's panel: every tag and its lyrics (decision 0056).
@@ -459,26 +484,22 @@
 
   /** The artist's page: the album's, or one of those it is credited to (decision 0080). @param {string} [name] */
   function byArtist(name) {
-    if (!album) return;
-    view = 'artists';
-    artistOpen = name ?? album.artist;
-    if (matchMedia('(max-width: 999px)').matches) sel = null;
+    if (album) openHere({ artist: name ?? album.artist, from: album.title });
   }
   const credited = $derived(album ? creditsOf(album.folder) : []);
   /** Select an artist's albums, from its page. @param {string[]} folders */
   function selectThese(folders) {
     q = artistOpen ?? '';
     view = 'albums';
-    artistOpen = null;
     picking = true;
     picked = [...folders];
-    sel = null;
+    openHere(null);
   }
 
   /** @param {Album} a */
   function tap(a) {
     if (!picking) {
-      sel = a.folder;
+      openHere({ album: a.folder, from: 'Library' });
       return;
     }
     picked = picked.includes(a.folder) ? picked.filter((f) => f !== a.folder) : [...picked, a.folder];
@@ -490,7 +511,6 @@
   function togglePicking() {
     picking = !picking;
     picked = [];
-    sel = null;
   }
   /** @param {string} id */
   function headSort(id) {
@@ -521,6 +541,129 @@
   >
 {/snippet}
 
+{#if artistOpen}
+  <div class="cq-page" style="max-width: none;">
+    {#if here}
+      <ArtistPage
+        name={artistOpen}
+        albums={albums.list}
+        who={byName.get(artistOpen.toLocaleLowerCase())}
+        from={route.opened?.from ?? 'Library'}
+        back={goBack}
+        openAlbum={(folder) => openHere({ album: folder, from: artistOpen ?? 'Library' })}
+        select={(folders) => selectThese(folders)}
+      />
+    {:else}
+      <ListWait what="list of albums" covers failed={albums.failed} again={loadAlbums} />
+    {/if}
+  </div>
+{:else if sel !== null && !album}
+  <div class="cq-page" style="max-width: none;"><ListWait what="list of albums" covers failed={albums.failed} again={loadAlbums} /></div>
+{:else if album}
+  {@const url = broken[album.folder] ? null : coverUrl(album)}
+  <div class="cq-page" style="max-width: none;">
+    <button type="button" class="lb-goback" onclick={goBack}>‹ {route.opened?.from ?? 'Library'}</button>
+    <article class="rl" aria-label={album.title}>
+      <div class="lb-big {url ? '' : 'is-none'}">{#if url}<img src={url} alt="" />{:else}No cover{/if}</div>
+      <div class="rl-main">
+        <div class="cq-stack" style="gap: 6px;">
+          <h1 class="cq-h1" style="margin: 0; overflow-wrap: anywhere;">{album.title}</h1>
+          {#if credited.length > 1}<AlbumArtists folder={album.folder} title={album.title} part="credits" open={byArtist} />{:else if album.artist}<button type="button" class="lb-artistlink" onclick={() => byArtist()}>{album.artist}</button>{:else}<span class="cq-hint">No artist tag</span>{/if}
+          <span class="cq-hint">{[album.year, album.genre, count(album.files, 'track'), minutes(album.seconds), album.formats.join(', ')].filter(Boolean).join(' · ')}</span>
+        </div>
+        <div class="cq-stack" style="gap: 6px;">
+          <span class="lb-tag {said?.cls}">{said?.tag}</span>
+          <span class="cq-hint">{said?.line}</span>
+          {#if album.unreadable}<span class="cq-hint cq-warn">{count(album.unreadable, 'file')} can’t be read.</span>{/if}
+        </div>
+        {#if credited.length > 1}<AlbumArtists folder={album.folder} title={album.title} part="shown" open={byArtist} />{/if}
+        {#if actions.length}
+          <div class="cq-actions">
+            {#each actions as b, i (b.label)}
+              <button type="button" class="cq-btn {i === 0 ? 'cq-btn--primary' : 'cq-btn--ghost'}" onclick={b.go}>{b.label}</button>
+            {/each}
+          </div>
+        {/if}
+        <div class="cq-stack" style="gap: 8px;">
+          <span class="gx-label">For this album</span>
+          <div class="lb-acts">
+            {#each ownActs as p (p.id)}
+              <div class="lb-act {p.done ? 'is-done' : ''}">
+                <span class="lb-actico" style="background: {COLOR[p.id]}26;">{@html icon(p.id)}</span>
+                <div><strong>{p.label}</strong><span>{p.says}</span></div>
+                {#if p.go}<button type="button" class="cq-btn cq-btn--quiet" disabled={p.off} onclick={p.go}>{p.btn}</button>{/if}
+              </div>
+            {/each}
+          </div>
+          <p class="cq-hint" style="margin: 0;">{ownWaits ? `What ${NAMES[ownWaits] ?? 'an action'} found for this album waits to be written: write or discard it first. Covers and pictures are written at once.` : 'Each shows what it finds for this album, and writes it when you say so. Changes, below, can undo it.'}</p>
+        </div>
+        <AlbumChanges folder={album.folder} title={album.title} />
+        <div class="cq-stack" style="gap: 2px;">
+          <span class="gx-label">Tracks · {album.files}</span>
+          <div class="lb-trkhead" aria-hidden="true"><span>No.</span><span>Title · moods</span><span>BPM</span><span class="lb-key">Key</span><span title="Lyrics">Ly</span><span class="lb-len">Time</span></div>
+          <div class="lb-tracks">
+            {#each tracks as t (t.name)}
+              {@const isOpen = openTrack === t.name}
+              <button type="button" class="lb-trk2 {isOpen ? 'is-open' : ''}" aria-expanded={isOpen ? 'true' : 'false'} disabled={t.bad} onclick={() => (openTrack = isOpen ? null : t.name)}>
+                <span class="lb-num">{t.num}</span>
+                <span class="lb-tt"><span class={t.bad ? 'cq-warn' : ''}>{t.title}</span>{#if t.moods.length}<small>{t.moods.join(', ').toLowerCase()}</small>{/if}</span>
+                <span class="lb-num">{t.bpm}</span>
+                <span class="lb-num lb-key">{t.key}</span>
+                <span class="lb-ly {t.lyrics ? 'is-' + t.lyrics : 'is-none'}" title={t.lyrics === 'synced' ? 'Synced lyrics' : t.lyrics === 'plain' ? 'Plain lyrics' : 'No lyrics'}>{t.lyrics === 'synced' ? 'S' : t.lyrics === 'plain' ? 'P' : '–'}</span>
+                <span class="lb-num lb-len">{t.len}</span>
+              </button>
+              {#if isOpen}
+                <div class="lb-open">
+                  {#if t.file}
+                    <dl class="cq-facts">
+                      {#each everyTag(t.file) as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
+                    </dl>
+                    {#if t.file.tags?.lyrics}
+                      <span class="gx-label">Lyrics</span>
+                      <p class="lb-lyrics">{shownLyrics(String(t.file.tags.lyrics))}</p>
+                    {:else if t.lyrics}
+                      <p class="cq-hint" style="margin: 0;">Its lyrics are in a file beside it.</p>
+                    {/if}
+                  {:else}
+                    <p class="cq-hint" style="margin: 0;">Reading its tags…</p>
+                  {/if}
+                  <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={() => album && (editing = { folder: album.folder, browse: false, track: t.name })}>Edit this track</button></div>
+                </div>
+              {/if}
+            {/each}
+          </div>
+          <div class="lb-legend"><span><span class="lb-ly is-synced">S</span>synced</span><span><span class="lb-ly is-plain">P</span>plain</span><span>Tap a track for every tag and its lyrics.</span></div>
+        </div>
+      </div>
+      <div class="rl-side">
+        {#if release && release.folder === album.folder && (release.facts.length || release.release)}
+          <div class="lb-release">
+            <span class="gx-label">Release</span>
+            {#if release.facts.length}
+              <dl class="cq-facts">
+                {#each release.facts as [label, value] (label)}<dt>{label}</dt><dd>{value}</dd>{/each}
+              </dl>
+            {/if}
+            {#if release.release}<a href={'https://musicbrainz.org/release/' + release.release} target="_blank" rel="noopener noreferrer">Open the release on MusicBrainz ↗</a>{/if}
+          </div>
+        {/if}
+        <div class="cq-stack" style="gap: 4px;">
+          <span class="gx-label">Folder</span>
+          <span class="cq-path" style="overflow-wrap: anywhere;">{detail?.path ?? album.folder}</span>
+          {#if credited.length > 1}<span class="ta-hint">Filed under {credited[0].name || 'the first credited artist'}, the first credited artist.</span>{/if}
+          <button type="button" class="lb-artistlink" onclick={() => go('identify')}>Its folder and what it is identified as, in Identify ›</button>
+        </div>
+        {#if soundLine.audio}
+          <div class="cq-stack" style="gap: 4px;">
+            <span class="gx-label">Sound</span>
+            <span class="cq-hint">{soundLine.audio}</span>
+            <span class="cq-hint">{soundLine.more}</span>
+          </div>
+        {/if}
+      </div>
+    </article>
+  </div>
+{:else}
 <div class="cq-page" style="max-width: none;">
   <div class="cq-pagehead">
     <div class="cq-stack" style="gap: 4px;">
@@ -563,8 +706,7 @@
       <button type="button" class="cq-btn cq-btn--primary" onclick={() => go('identify')}>Open Identify</button>
     </div>
   {:else}
-    <div class="lb-body {album ? 'is-open' : ''}">
-      <div class="lb-browse">
+    <div class="lb-browse">
         <div class="cq-stack" style="gap: 14px;">
           <div class="lb-tools">
             <label class="lb-search">
@@ -595,14 +737,12 @@
             </div>
           </div>
           {/if}
-          {#if !(view === 'artists' && artistOpen)}
-            <FilterBar albums={searched} {ctx} shown={shown.length} />
-          {/if}
+          <FilterBar albums={searched} {ctx} shown={shown.length} />
           {#if want}<p class="cq-hint" style="margin: 0;">{count(shown.length, 'album')} for “{q.trim()}”</p>{/if}
         </div>
 
         <!-- One place to act on several albums (decision 0079): the albums shown, or those selected. -->
-        {#if !(view === 'artists' && artistOpen) && (shown.length || picking)}
+        {#if shown.length || picking}
           <ActionPanel
             albums={picking ? identified.filter((a) => picked.includes(a.folder)) : shown}
             selecting={picking}
@@ -619,7 +759,7 @@
           />
         {/if}
 
-        {#if shown.length === 0 && !(view === 'artists' && artistOpen)}
+        {#if shown.length === 0}
           <div class="cq-empty" style="margin: 24px auto;">
             <h2 class="cq-h2" style="margin: 0;">{want ? `Nothing matches “${q.trim()}”` : 'No albums here'}</h2>
             {#if want}
@@ -632,20 +772,8 @@
           </div>
         {/if}
 
-        {#if view === 'artists' && (artistOpen || shown.length)}
-          {#if artistOpen}
-            <ArtistPage
-              name={artistOpen}
-              albums={albums.list}
-              who={byName.get(artistOpen.toLocaleLowerCase())}
-              {sel}
-              back={() => (artistOpen = null)}
-              openAlbum={(folder) => (sel = folder)}
-              select={(folders) => selectThese(folders)}
-            />
-          {:else}
-            <ArtistGrid albums={shown} {byName} open={(name) => (artistOpen = name)} />
-          {/if}
+        {#if view === 'artists' && shown.length}
+          <ArtistGrid albums={shown} {byName} open={(name) => openHere({ artist: name, from: 'Library' })} />
         {/if}
 
         {#each groups as g (g.head)}
@@ -657,7 +785,7 @@
               <div class="lb-grid">
                 {#each g.items as a (a.folder)}
                   {@const w = why(a)}
-                  <button type="button" class="lb-card {picking ? (picked.includes(a.folder) ? 'is-picked' : '') : sel === a.folder ? 'is-sel' : ''}" aria-pressed={picking ? (picked.includes(a.folder) ? 'true' : 'false') : undefined} onclick={() => tap(a)}>
+                  <button type="button" class="lb-card {picking && picked.includes(a.folder) ? 'is-picked' : ''}" aria-pressed={picking ? (picked.includes(a.folder) ? 'true' : 'false') : undefined} onclick={() => tap(a)}>
                     {@render cover(a, 'No cover')}
                     <span class="lb-t">{a.title}</span>
                     <span class="lb-m">{meta(a)}</span>
@@ -677,7 +805,7 @@
                 </div>
                 {#each g.items as a (a.folder)}
                   {@const w = why(a)}
-                  <button type="button" class="lb-row {picking ? (picked.includes(a.folder) ? 'is-picked' : '') : sel === a.folder ? 'is-sel' : ''}" aria-pressed={picking ? (picked.includes(a.folder) ? 'true' : 'false') : undefined} onclick={() => tap(a)}>
+                  <button type="button" class="lb-row {picking && picked.includes(a.folder) ? 'is-picked' : ''}" aria-pressed={picking ? (picked.includes(a.folder) ? 'true' : 'false') : undefined} onclick={() => tap(a)}>
                     {@render cover(a, 'None')}
                     <span class="lb-cell">
                       <span class="lb-t">{a.title}</span>
@@ -701,112 +829,9 @@
         {/if}
 
       </div>
-
-      {#if album}
-        {@const url = broken[album.folder] ? null : coverUrl(album)}
-        <aside class="lb-panel" aria-label={album.title}>
-          <button type="button" class="cq-btn cq-btn--ghost lb-back" onclick={() => (sel = null)}>‹ Library</button>
-          <div class="lb-big {url ? '' : 'is-none'}">{#if url}<img src={url} alt="" />{:else}No cover{/if}</div>
-          <div class="cq-stack" style="gap: 4px;">
-            <div class="cq-row" style="justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: nowrap;">
-              <h2 class="cq-h2" style="margin: 0; overflow-wrap: anywhere;">{album.title}</h2>
-              <button type="button" class="cq-btn cq-btn--ghost lb-close" onclick={() => (sel = null)}>Close</button>
-            </div>
-            {#if credited.length > 1}<AlbumArtists folder={album.folder} title={album.title} part="credits" open={byArtist} />{:else if album.artist}<button type="button" class="lb-artistlink" onclick={() => byArtist()}>{album.artist}</button>{:else}<span class="cq-hint">No artist tag</span>{/if}
-            <span class="cq-hint">{[album.year, album.genre, count(album.files, 'track'), minutes(album.seconds), album.formats.join(', ')].filter(Boolean).join(' · ')}</span>
-          </div>
-          <div class="cq-stack" style="gap: 6px;">
-            <span class="lb-tag {said?.cls}">{said?.tag}</span>
-            <span class="cq-hint">{said?.line}</span>
-            {#if album.unreadable}<span class="cq-hint cq-warn">{count(album.unreadable, 'file')} can’t be read.</span>{/if}
-          </div>
-          {#if credited.length > 1}<AlbumArtists folder={album.folder} title={album.title} part="shown" open={byArtist} />{/if}
-          {#if actions.length}
-            <div class="cq-actions">
-              {#each actions as b, i (b.label)}
-                <button type="button" class="cq-btn {i === 0 ? 'cq-btn--primary' : 'cq-btn--ghost'}" onclick={b.go}>{b.label}</button>
-              {/each}
-            </div>
-          {/if}
-          <div class="cq-stack" style="gap: 8px;">
-            <span class="gx-label">For this album</span>
-            <div class="lb-acts">
-              {#each ownActs as p (p.id)}
-                <div class="lb-act {p.done ? 'is-done' : ''}">
-                  <span class="lb-actico" style="background: {COLOR[p.id]}26;">{@html icon(p.id)}</span>
-                  <div><strong>{p.label}</strong><span>{p.says}</span></div>
-                  {#if p.go}<button type="button" class="cq-btn cq-btn--quiet" disabled={p.off} onclick={p.go}>{p.btn}</button>{/if}
-                </div>
-              {/each}
-            </div>
-            <p class="cq-hint" style="margin: 0;">{ownWaits ? `What ${NAMES[ownWaits] ?? 'an action'} found for this album waits to be written: write or discard it first. Covers and pictures are written at once.` : 'Each shows what it finds for this album, and writes it when you say so. Changes, below, can undo it.'}</p>
-          </div>
-          <AlbumChanges folder={album.folder} title={album.title} />
-          {#if release && release.folder === album.folder && (release.facts.length || release.release)}
-            <div class="lb-release">
-              <span class="gx-label">Release</span>
-              {#if release.facts.length}
-                <dl class="cq-facts">
-                  {#each release.facts as [label, value] (label)}<dt>{label}</dt><dd>{value}</dd>{/each}
-                </dl>
-              {/if}
-              {#if release.release}<a href={'https://musicbrainz.org/release/' + release.release} target="_blank" rel="noopener noreferrer">Open the release on MusicBrainz ↗</a>{/if}
-            </div>
-          {/if}
-          <div class="cq-stack" style="gap: 4px;">
-            <span class="gx-label">Folder</span>
-            <span class="cq-path" style="overflow-wrap: anywhere;">{detail?.path ?? album.folder}</span>
-            {#if credited.length > 1}<span class="ta-hint">Filed under {credited[0].name || 'the first credited artist'}, the first credited artist.</span>{/if}
-            <button type="button" class="lb-artistlink" onclick={() => go('identify')}>Its folder and what it is identified as, in Identify ›</button>
-          </div>
-          {#if soundLine.audio}
-            <div class="cq-stack" style="gap: 4px;">
-              <span class="gx-label">Sound</span>
-              <span class="cq-hint">{soundLine.audio}</span>
-              <span class="cq-hint">{soundLine.more}</span>
-            </div>
-          {/if}
-          <div class="cq-stack" style="gap: 2px;">
-            <span class="gx-label">Tracks · {album.files}</span>
-            <div class="lb-trkhead" aria-hidden="true"><span>No.</span><span>Title · moods</span><span>BPM</span><span class="lb-key">Key</span><span title="Lyrics">Ly</span><span class="lb-len">Time</span></div>
-            <div class="lb-tracks">
-              {#each tracks as t (t.name)}
-                {@const isOpen = openTrack === t.name}
-                <button type="button" class="lb-trk2 {isOpen ? 'is-open' : ''}" aria-expanded={isOpen ? 'true' : 'false'} disabled={t.bad} onclick={() => (openTrack = isOpen ? null : t.name)}>
-                  <span class="lb-num">{t.num}</span>
-                  <span class="lb-tt"><span class={t.bad ? 'cq-warn' : ''}>{t.title}</span>{#if t.moods.length}<small>{t.moods.join(', ').toLowerCase()}</small>{/if}</span>
-                  <span class="lb-num">{t.bpm}</span>
-                  <span class="lb-num lb-key">{t.key}</span>
-                  <span class="lb-ly {t.lyrics ? 'is-' + t.lyrics : 'is-none'}" title={t.lyrics === 'synced' ? 'Synced lyrics' : t.lyrics === 'plain' ? 'Plain lyrics' : 'No lyrics'}>{t.lyrics === 'synced' ? 'S' : t.lyrics === 'plain' ? 'P' : '–'}</span>
-                  <span class="lb-num lb-len">{t.len}</span>
-                </button>
-                {#if isOpen}
-                  <div class="lb-open">
-                    {#if t.file}
-                      <dl class="cq-facts">
-                        {#each everyTag(t.file) as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
-                      </dl>
-                      {#if t.file.tags?.lyrics}
-                        <span class="gx-label">Lyrics</span>
-                        <p class="lb-lyrics">{shownLyrics(String(t.file.tags.lyrics))}</p>
-                      {:else if t.lyrics}
-                        <p class="cq-hint" style="margin: 0;">Its lyrics are in a file beside it.</p>
-                      {/if}
-                    {:else}
-                      <p class="cq-hint" style="margin: 0;">Reading its tags…</p>
-                    {/if}
-                    <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={() => album && (editing = { folder: album.folder, browse: false, track: t.name })}>Edit this track</button></div>
-                  </div>
-                {/if}
-              {/each}
-            </div>
-            <div class="lb-legend"><span><span class="lb-ly is-synced">S</span>synced</span><span><span class="lb-ly is-plain">P</span>plain</span><span>Tap a track for every tag and its lyrics.</span></div>
-          </div>
-        </aside>
-      {/if}
-    </div>
   {/if}
 </div>
+{/if}
 
 {#if asking}
   <CheckSheet go={checkNow} close={() => (asking = false)} />

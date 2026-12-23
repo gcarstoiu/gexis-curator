@@ -18,9 +18,9 @@
   import { artistPicture, credits, factsLine, putBackArtists, discography, releaseTypes, loadReleaseTypes, listed, loadArtists, creditedNames, initials, shade } from '../../lib/artists.svelte.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
-  /** @type {{ name: string, albums: Album[], who?: import('../../lib/artists.svelte.js').Artist, sel: string | null,
+  /** @type {{ name: string, albums: Album[], who?: import('../../lib/artists.svelte.js').Artist, from: string,
    *   back: () => void, openAlbum: (folder: string) => void, select: (folders: string[]) => void }} */
-  let { name, albums, who, sel, back, openAlbum, select } = $props();
+  let { name, albums, who, from, back, openAlbum, select } = $props();
   let asking = $state(false);
   let singles = $state(false);
   let typesOpen = $state(false);
@@ -146,7 +146,7 @@
 </script>
 
 <div class="ap-page">
-  <button type="button" class="ap-back" onclick={back}>← Artists</button>
+  <button type="button" class="lb-goback" onclick={back}>‹ {from}</button>
   <div class="ap-head">
     {#if pic}<img class="ap-big" src={pic} alt={'Picture of ' + name} onerror={() => (picBroken = true)} />{:else}<div class="ap-big is-none" aria-hidden="true">No picture</div>{/if}
     <div class="cq-stack" style="gap: 10px; min-width: 0;">
@@ -205,7 +205,7 @@
       <div class="ap-grid">
         {#each own as a (a.folder)}
           {@const url = broken[a.folder] ? null : coverUrl(a)}
-          <button type="button" class="ap-card {sel === a.folder ? 'is-sel' : ''}" onclick={() => openAlbum(a.folder)}>
+          <button type="button" class="ap-card" onclick={() => openAlbum(a.folder)}>
             {#if url}<img class="ap-cover" src={url} alt="" loading="lazy" onerror={() => (broken = { ...broken, [a.folder]: true })} />{:else}<span class="ap-cover is-none">{code(a.title) || 'No cover'}</span>{/if}
             <span class="ap-t">{a.title}</span>
             <span class="ap-m">{a.year ?? 'No year'}{withOthers(a).length ? ` · with ${withOthers(a).join(' & ')}` : ''}</span>
@@ -293,7 +293,6 @@
 
 <style>
   .ap-page { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
-  .ap-back { align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink-muted); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
   .ap-head { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
   .ap-big { width: 100%; max-width: 200px; aspect-ratio: 1 / 1; border-radius: 50%; object-fit: cover; }
   .ap-big.is-none { display: grid; place-items: center; border: 1px dashed var(--line-strong); color: var(--ink-quiet); font-weight: 600; box-sizing: border-box; }
@@ -312,7 +311,6 @@
   .ap-card { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .ap-cover { width: 100%; max-width: 100%; aspect-ratio: 1 / 1; border-radius: 12px; object-fit: cover; }
   .ap-cover.is-none { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--line-strong); color: var(--ink-quiet); font: 700 13px var(--font-mono); box-sizing: border-box; }
-  .ap-card.is-sel .ap-cover { outline: 2px solid var(--accent-lms); outline-offset: 3px; }
   .ap-t { font-weight: 600; font-size: 15px; line-height: 1.3; color: var(--ink); overflow-wrap: anywhere; }
   .ap-m { font-size: 13px; color: var(--ink-quiet); }
   .ap-inline { padding: 0; border: 0; background: none; color: var(--accent-lms); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
