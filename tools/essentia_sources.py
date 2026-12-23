@@ -84,28 +84,48 @@ SOURCES = (
 )
 
 
-# zlib.net twice served the release's build machine a file that wasn't zlib's (rc.11,
-# rc.13); asked again, it served the right one. A file with the wrong checksum is asked
-# for again, after a pause, and what came instead is described for the log.
+# A second address for a file whose own site can't be relied on, held to the same checksum.
+# zlib.net served the release's build machine a web page in its place (rc.11, rc.13, and
+# three times in a row for rc.22); TensorFlow's mirror has the same file (23 December 2026).
+ALSO = {
+    "zlib-1.2.12.tar.gz": (
+        "https://storage.googleapis.com/mirror.tensorflow.org/zlib.net/zlib-1.2.12.tar.gz"
+    ),
+}
+
+# A file with the wrong checksum, or none, is asked for again, after a pause, and what came
+# instead is described for the log.
 TRIES = 3
 PAUSE = 20.0
 
 
+def _asked(url: str) -> tuple[bytes, str]:
+    """What an address answers: the bytes, and their type."""
+    # Fixed https and http addresses above, each file checked against its checksum.
+    request = urllib.request.Request(url, headers={"User-Agent": "gexis-curator-release"})  # noqa: S310
+    with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310
+        return response.read(), response.headers.get("Content-Type", "?")
+
+
 def fetched(name: str, url: str, sha: str, pause: float = PAUSE) -> bytes | None:
-    """The file at the address, once its checksum is the one recorded; None after TRIES."""
+    """The file at its address, or at its second one, once its checksum is the one
+    recorded; None after TRIES."""
+    addresses = [url, *([ALSO[name]] if name in ALSO else [])]
     for attempt in range(1, TRIES + 1):
-        # Fixed https and http addresses above, each checked against its checksum.
-        request = urllib.request.Request(url, headers={"User-Agent": "gexis-curator-release"})  # noqa: S310
-        with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310
-            data = response.read()
-            kind = response.headers.get("Content-Type", "?")
-        if hashlib.sha256(data).hexdigest() == sha:
-            return data
-        print(
-            f"{name}: try {attempt} of {TRIES} came as {len(data)} bytes of {kind}, "
-            f"starting {data[:16]!r}: not the checksum recorded",
-            file=sys.stderr,
-        )
+        for address in addresses:
+            try:
+                data, kind = _asked(address)
+            except OSError as error:
+                came = f"nothing ({error})"
+            else:
+                if hashlib.sha256(data).hexdigest() == sha:
+                    return data
+                came = f"{len(data)} bytes of {kind}, starting {data[:16]!r}"
+            print(
+                f"{name}: try {attempt} of {TRIES}, {address}, came as {came}: "
+                "not the checksum recorded",
+                file=sys.stderr,
+            )
         if attempt < TRIES:
             time.sleep(pause)
     return None

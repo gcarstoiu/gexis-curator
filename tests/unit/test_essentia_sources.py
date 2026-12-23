@@ -48,7 +48,7 @@ def test_a_wrong_file_is_asked_for_again(
     sha = hashlib.sha256(right).hexdigest()
     assert tool.fetched("x.tar.gz", "https://example.org/x.tar.gz", sha, pause=0) == right
     said = capsys.readouterr().err
-    assert "try 1 of 3 came as 17 bytes of text/html, starting b'<html>busy</html" in said
+    assert "try 1 of 3, https://example.org/x.tar.gz, came as 17 bytes of text/html" in said
 
 
 def test_it_gives_up_after_three_tries(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -62,3 +62,28 @@ def test_it_gives_up_after_three_tries(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(tool.urllib.request, "urlopen", wrong)
     assert tool.fetched("x.tar.gz", "https://example.org/x.tar.gz", "0" * 64, pause=0) is None
     assert len(asked) == 3
+
+
+def test_a_file_with_a_second_address_comes_from_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """zlib.net sent rc.22's publish a web page three times in a row; a site that doesn't
+    answer at all is passed over too."""
+    tool = _tool()
+    right = b"zlib itself"
+    sha = hashlib.sha256(right).hexdigest()
+    asked: list[str] = []
+    for first in (_Answer(b"<!DOCTYPE html>", "text/html"), OSError("no answer")):
+
+        def answer(request: Any, first: Any = first, **_k: Any) -> _Answer:
+            asked.append(request.full_url)
+            if "zlib.net/fossils" not in request.full_url:
+                return _Answer(right, "application/gzip")
+            if isinstance(first, OSError):
+                raise first
+            return first  # type: ignore[no-any-return]
+
+        monkeypatch.setattr(tool.urllib.request, "urlopen", answer)
+        name, url, _ = next(s for s in tool.SOURCES if s[0].startswith("zlib-"))
+        assert tool.fetched(name, url, sha, pause=0) == right
+    assert asked == [url, tool.ALSO[name]] * 2
+    # Every second address is for a file there is, and held to its checksum.
+    assert set(tool.ALSO) <= {s[0] for s in tool.SOURCES}
