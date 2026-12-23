@@ -136,6 +136,7 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
   - `loading()` in `library.svelte.js` says that the library shown is still being loaded; `ListWait` and `LoadingCard` show it. `paced.js` reads a long list once at a time.
   - Timed with 10,000 made-up albums (`~/projects/scratch/curator-big`): on R2D2, New library answers in 0.01 s, not 1.2, and no page waits more than 0.13 s, not 1.4; Settings opens in 0.1 to 0.2 s, not 3. With a slowed disk and a third of a core, New library answers in 0.05 s, not 376.
 - Library's opened pages ([0089](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0089-search-and-actions-on-library-alone), #155): the search, filters, sort, actions and New library show with the list alone. A release has a page of its own on a computer too. `route.opened` in `router.svelte.js` holds what is open, with the browser's history entry.
+- Folders ([0090](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0090-folders-are-the-librarys-alone), #156): what happens to a library's files is on its own row again (schema 28), asked with its folder in New library and changed in Settings → Libraries (`FilesChoice`, `ModeSheet`). A profile never asks for a folder.
 
 **Phase 18 (`ph-first-release`)** started on 16 December 2026 as Phase 12, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
 

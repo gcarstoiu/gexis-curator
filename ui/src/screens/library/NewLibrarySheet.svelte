@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- New library (decision 0070; canvas page "Library profiles", option A): a sheet in three
      steps, a profile, the folder, the name. Its folders are chosen by browsing, as before
-     (decision 0040); with a profile that builds a clean copy, step 2 also asks where the copies
-     go (Claude's call, drawn there). Its last step (rc.21 findings; Find21.dc.html): Load and
+     (decision 0040); step 2 also asks what happens to the files there, and where copies go,
+     which is asked nowhere else (0090). Its last step (rc.21 findings; Find21.dc.html): Load and
      identify, Load only, or Close, which adds nothing. It closes as soon as the library is
      added (rc.23 findings; Find23.dc.html): loading carries on in the service, and
      identifying after it, with the browser closed. -->
@@ -15,6 +15,7 @@
   import { players, loadPlayers, andList } from '../../lib/players.svelte.js';
   import { TEMPLATE, example } from '../../lib/names.js';
   import Explorer from '../shared/Explorer.svelte';
+  import FilesChoice from '../shared/FilesChoice.svelte';
   import ProfileNameSheet from '../settings/ProfileNameSheet.svelte';
 
   /** @type {{ close: () => void }} */
@@ -25,6 +26,7 @@
   // The profile starts as the shown library's.
   let chosen = $state(/** @type {number | null} */ (untrack(() => current()?.profile?.id ?? null)));
   let folder = $state(/** @type {{ path: string, writable: boolean } | null} */ (null));
+  let mode = $state('inplace');
   let dest = $state('');
   /** @type {'' | 'library' | 'copies'} */
   let browsing = $state('');
@@ -43,18 +45,20 @@
   });
 
   const profile = $derived(profiles.list.find((p) => p.id === chosen) ?? null);
-  const copies = $derived(profile?.mode === 'copy');
+  const copies = $derived(mode === 'copy');
   const readOnly = $derived(!!folder && !folder.writable && !copies);
   const home = $derived(dest ? (lib.libraries.find((l) => dest === l.folder || dest.startsWith(l.folder + '/')) ?? null) : null);
   const placed = $derived(!!folder && !readOnly && (!copies || !!dest));
   /** @param {import('../../lib/profiles.svelte.js').Profile} p */
   const playersOf = (p) => andList(players.offered.filter((o) => p.players.includes(o.id)).map((o) => o.name));
   /** @param {import('../../lib/profiles.svelte.js').Profile} p */
-  const summary = (p) => [p.mode === 'copy' ? 'A clean copy' : 'Cleaned in place', playersOf(p), 'ID3v' + (p.id3 ?? '2.4')].join(' · ');
+  const summary = (p) => [playersOf(p), 'ID3v' + (p.id3 ?? '2.4')].join(' · ');
 
   /** @param {{ path: string, writable?: boolean }} picked */
   function pickFolder(picked) {
     folder = { path: picked.path, writable: picked.writable ?? true };
+    // A folder mounted read-only can only have a clean copy built.
+    if (!folder.writable) mode = 'copy';
     // Copies can't go into the library's own folder.
     if (dest && (dest === picked.path || dest.startsWith(picked.path + '/'))) dest = '';
     if (!named) {
@@ -69,7 +73,7 @@
   async function add(load) {
     if (busy || !profile || !folder || !placed) return;
     busy = true;
-    const body = { folder: folder.path, profile: profile.id, name: name.trim(), load, ...(copies ? { copy_to: dest } : {}) };
+    const body = { folder: folder.path, profile: profile.id, mode, name: name.trim(), load, ...(copies ? { copy_to: dest } : {}) };
     const written = profile.sure === 'apply' ? 'Sure releases are written once it has.' : 'Nothing is written until you use a release.';
     const { status, data } = await api('/api/libraries', body);
     if (!isOk(status)) {
@@ -124,7 +128,7 @@
 
       {#if step === 1}
         <p class="cq-sub" style="margin: 0;">
-          Start from a profile. It says how the files are written and what is looked up for them; everything it sets can be changed later, in Settings → Profiles, for every library that uses it.
+          Start from a profile. It says how the files are tagged and named, for which players, and what is looked up. Everything it sets can be changed later, in Settings → Profiles, for every library that uses it.
         </p>
         <div class="cq-stack" role="radiogroup" aria-label="Profile" style="gap: 10px;">
           {#each profiles.list as p (p.id)}
@@ -150,7 +154,7 @@
           <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
         </div>
       {:else if step === 2}
-        <span class="cq-label">Folder</span>
+        <span class="cq-label">Where the music is</span>
         <div class="pk-field {folder ? '' : 'is-empty'}">
           <span class="cq-stack" style="gap: 2px; min-width: 0;"
             ><span class="cq-path" style="overflow-wrap: anywhere;">{folder?.path ?? 'No folder chosen yet'}</span><span class="cq-hint"
@@ -159,22 +163,8 @@
           >
           <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (browsing = 'library')}>{folder ? 'Change' : 'Browse'}</button>
         </div>
-        {#if readOnly}<p class="cq-fielderr" role="alert">This folder is mounted read-only, so it can only take a profile that builds a clean copy.</p>{/if}
-        {#if copies}
-          <span class="cq-label">Copies go to</span>
-          <div class="pk-field {dest ? '' : 'is-empty'}">
-            <span class="cq-stack" style="gap: 2px; min-width: 0;"
-              ><span class="cq-path" style="overflow-wrap: anywhere;">{dest || 'No folder chosen yet'}</span><span class="cq-hint"
-                >{dest
-                  ? home
-                    ? `Into the ${home.name} library: written the way it is`
-                    : 'Mounted with write access'
-                  : `${profile?.name} builds a copy: the originals stay as they are, the tidied copy goes here.`}</span
-              ></span
-            >
-            <button type="button" class="cq-btn cq-btn--ghost" disabled={!folder} onclick={() => (browsing = 'copies')}>{dest ? 'Change' : 'Browse'}</button>
-          </div>
-        {/if}
+        <span class="cq-label">What happens to the files</span>
+        <FilesChoice {mode} {dest} readOnly={!!folder && !folder.writable} disabled={!folder} change={(to) => (mode = to)} browse={() => (browsing = 'copies')} />
         <div class="cq-row">
           <button type="button" class="cq-btn cq-btn--primary" disabled={!placed} onclick={() => (step = 3)}>Next: its name</button>
           <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (step = 1)}>Back</button>
@@ -189,10 +179,10 @@
           <dl>
             <dt>Folder</dt>
             <dd class="cq-path">{folder.path}</dd>
+            <dt>Files</dt>
+            <dd>{copies ? `A clean copy is built in ${dest}` : 'Cleaned in place'}</dd>
             <dt>Profile</dt>
             <dd>{profile.name}</dd>
-            <dt>Files</dt>
-            <dd>{copies ? `Copied into ${dest}, then tidied there` : 'Tidied where they are'}</dd>
             <dt>Players</dt>
             <dd>{home ? `As ${home.name}, where its copies land` : playersOf(profile)}</dd>
             <dt>Names</dt>

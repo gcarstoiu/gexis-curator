@@ -238,7 +238,7 @@ class Compared:
 
 # The columns a library's or its profile's settings are written to; none other is named in
 # the statements built from them.
-WRITTEN = frozenset({"mode", "players", "favour", "template", "id3"})
+WRITTEN = frozenset({"players", "favour", "template", "id3"})
 
 
 # A folder of the index that has been read: one with a summary, or with files to make it of.
@@ -293,7 +293,7 @@ class Libraries:
         name: str | None = None,
     ) -> int:
         """A library; with a profile, how its files are written is the profile's
-        (decision 0070) and mode and players aren't read."""
+        (decision 0070) and players aren't read."""
         taken = [str(r[0]) for r in self.conn.execute("SELECT name FROM libraries")]
         cursor = self.conn.execute(
             "INSERT INTO libraries (name, folder, mode, copy_to, players, created, profile_id)"
@@ -315,7 +315,7 @@ class Libraries:
     # 0070); a library without a profile (a watched folder) keeps its own.
     _ROW = (
         "SELECT l.id, l.name, l.folder,"
-        " CASE WHEN p.id IS NULL THEN l.mode ELSE p.mode END, l.copy_to,"
+        " l.mode, l.copy_to,"
         " CASE WHEN p.id IS NULL THEN l.players ELSE p.players END, l.created,"
         " CASE WHEN p.id IS NULL THEN l.template ELSE p.template END,"
         " CASE WHEN p.id IS NULL THEN l.id3 ELSE p.id3 END,"
@@ -370,19 +370,9 @@ class Libraries:
         for each in self.users(profile):
             self.changed(each)
 
-    def set_profile(self, library: int, profile: int, copy_to: Path | None) -> None:
-        """The profile a library uses, and where its copies go when the profile builds one."""
-        self.conn.execute(
-            "UPDATE libraries SET profile_id = ?, copy_to = ? WHERE id = ?",
-            (profile, str(copy_to) if copy_to else None, library),
-        )
-        self.changed(library)
-
-    def set_copy_to(self, library: int, copy_to: Path | None) -> None:
-        self.conn.execute(
-            "UPDATE libraries SET copy_to = ? WHERE id = ?",
-            (str(copy_to) if copy_to else None, library),
-        )
+    def set_profile(self, library: int, profile: int) -> None:
+        """The profile a library uses: how its files are written, never where."""
+        self.conn.execute("UPDATE libraries SET profile_id = ? WHERE id = ?", (profile, library))
         self.changed(library)
 
     def _shown(self, row: tuple[Any, ...], counts: bool = True) -> dict[str, Any]:
@@ -436,13 +426,13 @@ class Libraries:
         self._write(library, {"template": template})
 
     def set_mode(self, library: int, mode: str, copy_to: Path | None) -> None:
-        """What a library does with the files, on its profile, and where its copies go, on
-        its own row."""
+        """What happens to a library's files, and where its copies go: its own, never its
+        profile's (decision 0090)."""
         self.conn.execute(
-            "UPDATE libraries SET copy_to = ? WHERE id = ?",
-            (str(copy_to) if copy_to else None, library),
+            "UPDATE libraries SET mode = ?, copy_to = ? WHERE id = ?",
+            (mode, str(copy_to) if copy_to else None, library),
         )
-        self._write(library, {"mode": mode})
+        self.changed(library)
 
     def formats(self, library: int) -> list[str]:
         """The formats its files are in, as mediafile names them."""
@@ -1178,9 +1168,10 @@ async def list_libraries(request: web.Request) -> web.Response:
 
 async def add_library(request: web.Request) -> web.Response:
     """A library from a folder inside a mounted one, chosen by browsing (first start, or
-    New library; decision 0040). With a profile (decision 0070), how its files are written is
-    the profile's; without one, as at first start, a profile is made from the mode and
-    players given, named after the library."""
+    New library; decision 0040). What happens to its files, and where copies go, is the
+    library's own (0090). With a profile (0070), how they are written is the profile's;
+    without one, as at first start, a profile is made from the players given, named after the
+    library."""
     service = request.app[SERVICE_KEY]
     body = await read_json(
         request,
@@ -1193,7 +1184,7 @@ async def add_library(request: web.Request) -> web.Response:
             "name": str,
             "load": str,
         },
-        optional=("mode", "players", "profile", "name", "copy_to", "load"),
+        optional=("players", "profile", "name", "copy_to", "load"),
     )
     # What follows by itself (rc.21 findings): its files read, then its folders identified.
     load = body.get("load")
@@ -1203,9 +1194,9 @@ async def add_library(request: web.Request) -> web.Response:
     if "profile" in body:
         if service.profiles is None or (profile := service.profiles.get(body["profile"])) is None:
             return refuse("not found", "that profile no longer exists. Reload the page.", 404)
-        body["mode"], body["players"] = profile["mode"], profile["players"]
-    elif "mode" not in body or "players" not in body:
-        return refuse("mode", UNEXPECTED, 422)
+        body["players"] = profile["players"]
+    elif "players" not in body:
+        return refuse("players", UNEXPECTED, 422)
     named = body.get("name", "").strip() or None
     if named is not None:
         taken = {str(lib["name"]).casefold() for lib in service.libraries.all(counts=False)}
@@ -1257,7 +1248,6 @@ async def add_library(request: web.Request) -> web.Response:
         taken_names = [str(lib["name"]) for lib in service.libraries.all(counts=False)]
         made = service.profiles.make(
             service.profiles.free_name(named or library_name(folder, taken_names)),
-            body["mode"],
             players,
         )
         profile = service.profiles.get(made)

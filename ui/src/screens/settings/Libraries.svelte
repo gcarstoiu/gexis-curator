@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The Libraries tab of design/screens/Settings.dc.html (canvas version 55), on the real
      libraries: since decision 0070 (canvas page "Library profiles"), what is each library's own,
-     its profile, where its tidied files end up and its watched folder. How its files are
+     its profile, what happens to its files and where they end up (0090), and its watched folder. How its files are
      written is its profile's, in Settings → Profiles; libraries are added in Library. -->
 <script>
   import SettingRow from '../../lib/ds/SettingRow.svelte';
@@ -11,10 +11,11 @@
   import { players, loadPlayers, andList } from '../../lib/players.svelte.js';
   import WatchSheet from './WatchSheet.svelte';
   import LibraryProfileSheet from './LibraryProfileSheet.svelte';
+  import ModeSheet from './ModeSheet.svelte';
 
   const ACCENTS = ['var(--group-audio)', 'var(--group-sources)'];
 
-  /** @type {{ kind: 'profile' | 'watch', id: number } | null} */
+  /** @type {{ kind: 'profile' | 'mode' | 'watch', id: number } | null} */
   let sheet = $state(null);
   const open = $derived(sheet ? (lib.libraries.find((l) => l.id === sheet?.id) ?? null) : null);
 
@@ -28,9 +29,8 @@
   const nameOf = (id) => lib.libraries.find((l) => l.id === id)?.name ?? 'another library';
   /** What the library's profile does, in a line. @param {import('../../lib/library.svelte.js').Library} library */
   function profileNote(library) {
-    const kind = library.mode === 'copy' ? 'Builds a clean copy' : 'Cleans in place';
-    const who = library.set_by ? `written the way ${nameOf(library.set_by)} is, as its copies land there` : 'for ' + andList(library.player_names);
-    return `${kind}, ${who}. Another profile works its waiting albums out again, with no new look-ups.`;
+    const who = library.set_by ? `Written the way ${nameOf(library.set_by)} is, as its copies land there` : 'Written for ' + andList(library.player_names);
+    return `${who}. Another profile works its waiting albums out again, with no new look-ups.`;
   }
 </script>
 
@@ -58,24 +58,22 @@
 
 <div class="cq-stack">
   <p class="cq-sub" style="margin: 0;">
-    What is each library’s own: its profile, where its tidied files end up, and its watched folder. How its files are written is set by its profile, in Profiles. Libraries are added in Library.
+    What is each library’s own: its profile, what happens to its files and where they end up, and its watched folder. How its files are written is set by its profile, in Profiles. Libraries are added in Library.
   </p>
   <!-- A watched folder is set on the library its albums move into (decision 0056). -->
   {#each lib.libraries.filter((l) => !l.watched_for) as library, i (library.id)}
     <div class="cq-card" style="gap: 8px;">
       <SettingRow type="group" label={library.name} accent={ACCENTS[i % ACCENTS.length]} />
       <SettingRow type="choice" label="Profile" value={library.profile?.name ?? 'None'} note={profileNote(library)} marks="N" onTap={() => (sheet = { kind: 'profile', id: library.id })} />
+      <SettingRow
+        type="choice"
+        label="What happens to the files"
+        value={library.mode === 'copy' ? 'A clean copy is built' : 'Cleaned in place'}
+        note={library.mode === 'copy' ? 'The originals stay as they are. Tap to change where the copies go.' : 'Tags, covers and names are written into the files themselves. Each album can be put back.'}
+        marks="R"
+        onTap={() => (sheet = { kind: 'mode', id: library.id })}
+      />
       {@render flow(library)}
-      {#if library.mode === 'copy'}
-        <SettingRow
-          type="choice"
-          label="Copies go to"
-          value={library.set_by ? `${nameOf(library.set_by)} · ${library.copy_to}` : (library.copy_to ?? '')}
-          note={library.set_by ? `Into the ${nameOf(library.set_by)} library, wherever it keeps its tidied files.` : 'Mounted into the container with write access. Never the library’s own folder.'}
-          marks="R"
-          onTap={() => (sheet = { kind: 'profile', id: library.id })}
-        />
-      {/if}
       {#if library.mode === 'inplace'}
         <SettingRow
           type="choice"
@@ -92,6 +90,8 @@
 
 {#if open && sheet?.kind === 'profile'}
   <LibraryProfileSheet library={open} close={() => (sheet = null)} />
+{:else if open && sheet?.kind === 'mode'}
+  <ModeSheet library={open} close={() => (sheet = null)} />
 {:else if open && sheet?.kind === 'watch'}
   <WatchSheet library={open} close={() => (sheet = null)} />
 {/if}

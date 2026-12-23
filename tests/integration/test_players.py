@@ -233,11 +233,8 @@ async def test_what_a_library_s_players_refuse(
         add = {"folder": str(other), "mode": "inplace", "copy_to": None, "players": ["plex"]}
         await client.post("/api/libraries", json=add)
         conn = client.app[MATCH_KEY].libraries.conn
-        # What the library does with the files is its profile's (decision 0070).
-        conn.execute("UPDATE libraries SET copy_to = ? WHERE id = 1", (str(other),))
         conn.execute(
-            "UPDATE library_profiles SET mode = 'copy'"
-            " WHERE id = (SELECT profile_id FROM libraries WHERE id = 1)"
+            "UPDATE libraries SET mode = 'copy', copy_to = ? WHERE id = 1", (str(other),)
         )
         shown = await (await client.get("/api/libraries")).json()
         assert shown["libraries"][0]["set_by"] == 2

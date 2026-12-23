@@ -252,10 +252,6 @@ SET_BY = (
     "this library’s copies land in another library’s folder, so they are written as that "
     "library says. Change it there."
 )
-SHARED = (
-    "other libraries use this library’s profile, and each says where its own copies go. "
-    "Change it in Settings → Profiles."
-)
 BUSY = (
     "identifying, a look-up, writing or an undo of this library is under way, and it reads "
     "these settings as it runs. Change them once it has finished: see Jobs."
@@ -307,8 +303,8 @@ async def set_template(request: web.Request) -> web.Response:
 
 
 async def set_mode(request: web.Request) -> web.Response:
-    """What a library does with the files, and where copies go (ph-first-release): checked as
-    when it was added (0004)."""
+    """What happens to a library's files, and where copies go (ph-first-release; its own again
+    since 0090): checked as when it was added (0004)."""
     service = request.app[PLAYERS_KEY]
     body = await read_json(request, {"mode": str, "copy_to": object})
     library = service.libraries.get(int(request.match_info["id"]))
@@ -324,11 +320,6 @@ async def set_mode(request: web.Request) -> web.Response:
     mode, copy_to = body["mode"], body["copy_to"]
     if mode not in MODES:
         return refuse("mode", UNEXPECTED, 422)
-    # The mode is its profile's (decision 0070): shared, each library says where its copies
-    # go, so it is changed on the profile.
-    profile = (library.get("profile") or {}).get("id")
-    if profile is not None and len(service.libraries.users(profile)) > 1:
-        return refuse("shared", SHARED, 409)
     if mode == "copy":
         mounts = request.app[SERVICE_KEY].folders
         target = resolve(copy_to, mounts) if isinstance(copy_to, str) else None

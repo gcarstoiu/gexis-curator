@@ -520,7 +520,6 @@ def _contents(app: web.Application, status: dict[str, Any]) -> dict[str, str]:
     shown_profiles = [
         {
             "profile": profile["id"],
-            "mode": profile["mode"],
             "players": profile["players"],
             "favour": profile["favour"],
             "id3": profile["id3"],

@@ -1,27 +1,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Library profiles (decision 0070): how a library's files are written and what is looked
 up for them, in a profile several libraries can share. A profile holds what a library set
-until then (what it does with the files, its players, the one favoured, folder and file
-names, the ID3 version) and the settings that were the same for every library (matching's,
-the sources' order, lyrics, the sound analysis's level, artist pages' release types; on its
-row, read through settings.ProfileSettings). What is a library's own stays on its row: its
-name, its folder, where its copies go and its watched folder."""
+until then (its players, the one favoured, folder and file names, the ID3 version) and the
+settings that were the same for every library (matching's, the sources' order, lyrics, the
+sound analysis's level, artist pages' release types; on its row, read through
+settings.ProfileSettings). What is a library's own stays on its row: its name, its folder,
+what happens to the files there and where copies go (0090), and its watched folder. A
+profile never asks for a folder."""
 
 from __future__ import annotations
 
 import json
 import logging
-import os
 import sqlite3
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
 from . import artists, sources
 from .body import NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse
-from .library import MODES, SERVICE_KEY, copy_fault, resolve
+from .library import SERVICE_KEY
 from .matching import template_fault
 from .players import BUSY, ID3, NAMES_SAID, PLAYERS_KEY, busy
 from .proposals import SAME, SAME_KEY, SURE, SURE_KEY, TEMPLATE, THRESHOLD, THRESHOLD_KEY
@@ -47,10 +46,9 @@ class Profiles:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
 
-    _COLUMNS = ("id", "name", "mode", "players", "favour", "template", "id3", "settings", "created")
+    _COLUMNS = ("id", "name", "players", "favour", "template", "id3", "settings", "created")
     _SELECT = (
-        "SELECT id, name, mode, players, favour, template, id3, settings, created"
-        " FROM library_profiles"
+        "SELECT id, name, players, favour, template, id3, settings, created FROM library_profiles"
     )
 
     def all(self) -> list[dict[str, Any]]:
@@ -90,7 +88,6 @@ class Profiles:
     def make(
         self,
         name: str,
-        mode: str,
         players: list[str],
         favour: str | None = None,
         template: str | None = None,
@@ -98,11 +95,10 @@ class Profiles:
         settings: dict[str, Any] | None = None,
     ) -> int:
         cursor = self.conn.execute(
-            "INSERT INTO library_profiles (name, mode, players, favour, template, id3, settings,"
-            " created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO library_profiles (name, players, favour, template, id3, settings,"
+            " created) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 name,
-                mode,
                 json.dumps(players),
                 favour,
                 template,
@@ -119,7 +115,6 @@ class Profiles:
         """A new profile, as the one given is."""
         return self.make(
             name,
-            source["mode"],
             source["players"],
             source["favour"],
             source["template"],
@@ -153,7 +148,6 @@ def shown(app: web.Application, profile: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": profile["id"],
         "name": profile["name"],
-        "mode": profile["mode"],
         "players": profile["players"],
         "favour": profile["favour"],
         "template": profile["template"],
@@ -238,45 +232,10 @@ async def remove_profile(request: web.Request) -> web.Response:
     return web.json_response({"removed": profile["id"]})
 
 
-def copies_fault(
-    request: web.Request, library: dict[str, Any], mode: str, asked: object
-) -> tuple[str | None, Path | None]:
-    """Where a library's copies go under a profile with this mode, or why it can't: the
-    checks a library's mode had (0004)."""
-    service = request.app[SERVICE_KEY]
-    if mode == "copy":
-        if asked is None and library["copy_to"]:
-            asked = library["copy_to"]
-        target = resolve(asked, service.folders) if isinstance(asked, str) else None
-        own = resolve(library["folder"], service.folders)
-        if (
-            target is None
-            or not target[0].is_dir()
-            or copy_fault(target[0], own[0] if own else None)
-        ):
-            return "copy_to", None
-        return None, target[0]
-    if not _writable(library["folder"]):
-        return "readonly", None
-    return None, None
-
-
-def _writable(folder: str) -> bool:
-    return os.access(folder, os.W_OK)
-
-
-COPY_SAID = {
-    "copy_to": "copies can’t go to that folder: it must be one the curator can write, outside "
-    "the library’s own. Choose another.",
-    "readonly": "the library’s folder is mounted read-only, so it can only build a clean copy.",
-}
-
-
 async def choose_profile(request: web.Request) -> web.Response:
-    """The profile a library uses (0070); with one that builds a clean copy, where its
-    copies go. Its albums waiting in the preview are worked out again, with no new
-    look-ups, as for any change of its settings (0037)."""
-    body = await read_json(request, {"profile": int, "copy_to": object}, optional=("copy_to",))
+    """The profile a library uses (0070). Its albums whose changes wait are worked out again,
+    with no new look-ups, as for any change of its settings (0037)."""
+    body = await read_json(request, {"profile": int})
     service = request.app[SERVICE_KEY]
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None or library.get("watched_for"):
@@ -284,12 +243,9 @@ async def choose_profile(request: web.Request) -> web.Response:
     profile = request.app[PROFILES_KEY].get(body["profile"])
     if profile is None:
         return refuse("not found", NO_PROFILE, 404)
-    fault, copy_to = copies_fault(request, library, profile["mode"], body.get("copy_to"))
-    if fault:
-        return refuse(fault, COPY_SAID[fault], 422)
     if busy(request, library):
         return refuse("busy", BUSY, 409)
-    service.libraries.set_profile(library["id"], profile["id"], copy_to)
+    service.libraries.set_profile(library["id"], profile["id"])
     log.info("Library %d: profile changed", library["id"], extra={"library": library["id"]})
     again = service.libraries.get(library["id"])
     assert again is not None
@@ -378,32 +334,6 @@ async def profile_template(request: web.Request) -> web.Response:
     return _changed(request, profile["id"], users, "folder and file names")
 
 
-async def profile_mode(request: web.Request) -> web.Response:
-    """What a profile does with the files; building a clean copy, where each library that
-    uses it puts its copies (copy_to, by library id): checked as when it was added (0004)."""
-    body = await read_json(request, {"mode": str, "copy_to": object}, optional=("copy_to",))
-    found = _profile_and_users(request)
-    if isinstance(found, web.Response):
-        return found
-    profile, users = found
-    mode, asked = body["mode"], body.get("copy_to") or {}
-    if mode not in MODES or not isinstance(asked, dict):
-        return refuse("mode", UNEXPECTED, 422)
-    places: dict[int, Path | None] = {}
-    for lib in users:
-        if lib.get("watched_for"):
-            continue
-        fault, place = copies_fault(request, lib, mode, asked.get(str(lib["id"])))
-        if fault:
-            return refuse(fault, COPY_SAID[fault], 422, library=lib["name"])
-        places[lib["id"]] = place
-    libraries = request.app[SERVICE_KEY].libraries
-    libraries.write_profile(profile["id"], {"mode": mode})
-    for library, place in places.items():
-        libraries.set_copy_to(library, place)
-    return _changed(request, profile["id"], users, f"mode, now {mode}")
-
-
 def add_routes(app: web.Application) -> None:
     app.router.add_get("/api/profiles", list_profiles)
     app.router.add_post("/api/profiles", make_profile)
@@ -413,4 +343,3 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/profiles/{id:\d+}/players", profile_players)
     app.router.add_post(r"/api/profiles/{id:\d+}/id3", profile_id3)
     app.router.add_post(r"/api/profiles/{id:\d+}/template", profile_template)
-    app.router.add_post(r"/api/profiles/{id:\d+}/mode", profile_mode)
