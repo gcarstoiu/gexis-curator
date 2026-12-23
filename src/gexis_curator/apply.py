@@ -805,6 +805,18 @@ async def add_to_library(request: web.Request) -> web.Response:
     return web.json_response({"proposal": service.proposals.get(found["id"])})
 
 
+def _wrote_to(service: ApplyService, of: dict[str, Any], folders: list[str]) -> list[str]:
+    """What an apply wrote to these of its albums, which names the undo: one album undone
+    alone may have had less written than the others. Results that don't say, the job does."""
+    named = set(folders)
+    found: set[str] = set()
+    for unit in service.jobs.results(of["id"]):
+        if unit["subject"] in named:
+            result = unit["result"] or {}
+            found.update(result.get("wrote") or ([result["what"]] if result.get("what") else []))
+    return ordered(found) if found else service.jobs.writes(of)
+
+
 async def undo_job(request: web.Request) -> web.Response:
     """Put back what an apply job changed: every album, or the one named."""
     service = request.app[APPLY_KEY]
@@ -836,7 +848,7 @@ async def undo_job(request: web.Request) -> web.Response:
         "library": of["params"]["library"],
         "of": of["id"],
         "albums": len(folders),
-        "what": service.jobs.writes(of),
+        "what": _wrote_to(service, of, folders),
         **({"cover_only": True} if of["params"].get("cover_only") else {}),
     }
     job = service.jobs.add(of["library"], "undo", folders, params)
