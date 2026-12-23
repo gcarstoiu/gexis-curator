@@ -123,6 +123,7 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
 - Release candidate 21 is tagged on 23 December 2026 on f6935c3 at George's word, after #142 to #144 were merged. Its publish passed first time: a draft release with its two source archives, and the image 0.1.0-rc.21 on ghcr.
 - George's findings on rc.21, 23 December 2026, read with his diagnostics and drawn on the canvas pages "rc.21 findings" and "Identify one artist · three options". His picks: notifications with a strip of covers (B), and Identify grouped by artist or folder (A). Close, at the end of New library, closes the window and adds nothing.
   - Identify grouped ([0084](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0084-identify-one-artist-or-folder-at-a-time), #146): `folders.grouped`, chosen with Group by and kept in the browser. Walked on made-up folders: identifying one artist took exactly that artist's three folders.
+  - Notifications ([0085](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0085-notifications-say-what-was-done-and-show-the-covers), #147): `messages.py` words them, `strip.py` draws the covers with Pillow in a worker of its own. The message's field `picture` is an addition within contract 1. Version 0.2.0 of the plugin, which sends the picture, is built on a branch of gexis-curator-notify and waits for its release.
 
 **Phase 18 (`ph-first-release`)** started on 16 December 2026 as Phase 12, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
 

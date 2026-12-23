@@ -10,7 +10,7 @@ import os
 import re
 from pathlib import Path
 
-from gexis_curator import notify, packages, plugins
+from gexis_curator import messages, packages, plugins
 
 WIKI = Path(os.environ.get("CURATOR_WIKI") or Path(__file__).parents[3] / "gexis-curator-wiki")
 DOC = (WIKI / "Plugin-contract.md").read_text(encoding="utf-8")
@@ -64,10 +64,10 @@ def test_kinds() -> None:
 
 
 def test_a_notifier_s_message_and_events() -> None:
-    assert names("#### Message fields") == set(notify.TEST)
-    said = notify.message({"kind": "match", "library": "1"}, {"name": "Music"}, [])
-    assert said is not None and set(said) == set(notify.TEST)
-    assert names("#### Events") == {*notify.EVENTS.values(), "test"}
+    assert names("#### Message fields") == set(messages.TEST)
+    said = messages.message({"kind": "match", "library": "1"}, {"name": "Music"}, [])
+    assert said is not None and set(said) == set(messages.TEST)
+    assert names("#### Events") == {*messages.EVENTS.values(), "test"}
 
 
 def test_package_limits() -> None:

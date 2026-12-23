@@ -30,6 +30,10 @@ COMPATIBLE = {
     "LGPL-2.1-or-later",
     "LGPL-3.0-or-later",
     "MIT",
+    # Pillow's: the CMU form of the Historical Permission Notice and Disclaimer, which
+    # gnu.org's list has as compatible (read on 23 December 2026). The libraries built into
+    # its wheel were checked by hand, the wiki's Third-party page.
+    "MIT-CMU",
     "MPL-2.0",
     "PSF-2.0",
     "Unlicense",

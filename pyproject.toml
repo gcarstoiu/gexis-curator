@@ -15,6 +15,8 @@ dependencies = [
     "aiohttp==3.14.5",
     "beets==2.15.0",
     "mediafile==0.18.0",
+    # The strip of covers a notification carries (strip.py), and nothing else.
+    "pillow==13.0.0",
 ]
 
 [project.optional-dependencies]
