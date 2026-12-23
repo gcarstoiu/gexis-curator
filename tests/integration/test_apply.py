@@ -314,16 +314,10 @@ async def test_a_copy_in_another_library_follows_its_settings(
 ) -> None:
     client, _music = await setup(aiohttp_client, tmp_path, mode="copy")
     copies = tmp_path / "clean"
-    body = {"folder": str(copies), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
-    assert (await client.post("/api/libraries", json=body)).status == 201
     conn = client.app[MATCH_KEY].libraries.conn
     conn.execute(
         "UPDATE library_profiles SET id3 = '2.3'"
         " WHERE id = (SELECT profile_id FROM libraries WHERE id = 2)"
-    )
-    conn.execute(
-        "UPDATE library_profiles SET id3 = '2.4'"
-        " WHERE id = (SELECT profile_id FROM libraries WHERE id = 1)"
     )
     job = (await (await client.post("/api/libraries/1/apply", json={})).json())["job"]["id"]
     await idle(client)
@@ -419,7 +413,7 @@ async def test_the_default_names_come_back(aiohttp_client: ClientMaker, tmp_path
 async def test_put_back_follows_how_an_album_was_written_after_the_mode_changes(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
-    """ph-first-release: an album copied before the library turned to cleaning in place is put
+    """ph-first-release: an album copied before the library turned to moving its albums is put
     back by removing the copy, and its originals are never touched."""
     client, music = await setup(aiohttp_client, tmp_path, mode="copy")
     before = snapshot(music)
@@ -427,10 +421,10 @@ async def test_put_back_follows_how_an_album_was_written_after_the_mode_changes(
     await idle(client)
     copies = tmp_path / "clean"
     assert (copies / NEW / "booklet.txt").exists()
-    response = await client.post("/api/libraries/1/mode", json={"mode": "inplace", "copy_to": None})
+    response = await client.post("/api/libraries/1/mode", json={"mode": "move", "copy_to": None})
     assert response.status == 200, await response.text()
     library = client.app[MATCH_KEY].libraries.get(1)
-    assert library is not None and (library["mode"], library["copy_to"]) == ("inplace", None)
+    assert library is not None and (library["mode"], library["copy_to"]) == ("move", str(copies))
     await client.post(f"/api/jobs/{job}/undo", json={})
     await idle(client)
     assert list(copies.iterdir()) == []
@@ -440,7 +434,8 @@ async def test_put_back_follows_how_an_album_was_written_after_the_mode_changes(
 @pytest.mark.parametrize(
     ("body", "fault"),
     [
-        ({"mode": "move", "copy_to": None}, "mode"),
+        ({"mode": "elsewhere", "copy_to": None}, "mode"),
+        ({"mode": "move", "copy_to": None}, "copy_to"),
         ({"mode": "copy", "copy_to": None}, "copy_to"),
         ({"mode": "copy", "copy_to": "/elsewhere"}, "copy_to"),
         ({"mode": "copy", "copy_to": "OWN"}, "copy_to"),

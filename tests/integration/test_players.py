@@ -233,7 +233,10 @@ async def test_what_a_library_s_players_refuse(
         add = {"folder": str(other), "mode": "inplace", "copy_to": None, "players": ["plex"]}
         await client.post("/api/libraries", json=add)
         conn = client.app[MATCH_KEY].libraries.conn
-        conn.execute("UPDATE libraries SET mode = 'copy', copy_to = ? WHERE id = 1", (str(other),))
+        conn.execute(
+            "UPDATE libraries SET mode = 'copy', copy_to = ?, source_for = 2 WHERE id = 1",
+            (str(other),),
+        )
         shown = await (await client.get("/api/libraries")).json()
         assert shown["libraries"][0]["set_by"] == 2
     response = await client.post(f"/api/libraries/{library}/{path}", json=body)

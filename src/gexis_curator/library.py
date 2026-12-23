@@ -42,9 +42,13 @@ _NAME_TAGS = frozenset(
 )
 
 log = logging.getLogger(__name__)
-MODES = ("inplace", "copy")
+# What happens to a library's files: written where they are, or its albums go into another
+# folder, moved or copied (decision 0092).
+MODES = ("inplace", "copy", "move")
 # The setting that holds the highest number of a library removed.
 LAST = "libraries.last"
+# What the folder a library's music comes from is called; the screens name it by its path.
+_OLD = " (old folder)"
 # Mount points that are the system's, not the user's.
 _SYSTEM = (
     "/proc",
@@ -165,6 +169,27 @@ def copy_fault(copy_to: Path, folder: Path | None) -> str:
     if folder is not None and (copy_to == folder or folder in copy_to.parents):
         return "own"
     return ""
+
+
+def destination(
+    copy_to: Path, folder: Path | None, libraries: Iterable[Mapping[str, Any]]
+) -> tuple[str, dict[str, Any] | None]:
+    """Whether the albums of a folder can go into another, moved or copied: why not ('' when
+    they can), and the library that is in the way, or that the other folder is or lies in,
+    where they come in (0023). The folder they come from may lie inside the other."""
+    fault = copy_fault(copy_to, folder)
+    if fault:
+        return fault, None
+    for library in libraries:
+        home = _real(library["folder"])
+        if home == folder:
+            continue
+        if copy_to == home or home in copy_to.parents:
+            only_comes = library.get("source_for") or library.get("watched_for")
+            return "taken" if only_comes else "", dict(library)
+        if copy_to in home.parents:
+            return "holds", dict(library)
+    return "", None
 
 
 def library_name(folder: Path, taken: Iterable[str] = ()) -> str:
@@ -330,7 +355,7 @@ class Libraries:
         " CASE WHEN p.id IS NULL THEN l.template ELSE p.template END,"
         " CASE WHEN p.id IS NULL THEN l.id3 ELSE p.id3 END,"
         " CASE WHEN p.id IS NULL THEN l.favour ELSE p.favour END,"
-        " l.watched_for, l.every, p.id, p.name"
+        " l.watched_for, l.every, l.source_for, p.id, p.name"
         " FROM libraries l LEFT JOIN library_profiles p ON p.id = l.profile_id"
     )
 
@@ -401,6 +426,7 @@ class Libraries:
                     "favour",
                     "watched_for",
                     "every",
+                    "source_for",
                     "profile_id",
                     "profile_name",
                 ),
@@ -682,17 +708,84 @@ class Libraries:
             )
 
     def landing(self, library: dict[str, Any]) -> dict[str, Any]:
-        """The library whose settings written files follow ([0023]): its own, or for a
-        clean copy built in another library's folder, or a watched folder's albums moved
-        into its library, that library's."""
-        if library["mode"] not in ("copy", "move") or not library["copy_to"]:
-            return library
-        to = Path(library["copy_to"])
-        for other in self.all(counts=False):
-            home = Path(other["folder"])
-            if other["id"] != library["id"] and (to == home or home in to.parents):
-                return other
-        return library
+        """The library whose settings written files follow (0023): its own, or for a watched
+        folder's albums, and for a folder a library's music comes from, that library's."""
+        home = library.get("source_for") or library.get("watched_for")
+        return (self.get(int(home)) if home else None) or library
+
+    def inside(self, library: Mapping[str, Any], to: str) -> str:
+        """A folder an album was moved or copied to, as the library it lands in names it: the
+        copies may go to a folder inside that library's own (0023)."""
+        home = self.landing(dict(library))
+        if home["id"] == library["id"] or not library["copy_to"]:
+            return to
+        under = Path(library["copy_to"]).relative_to(home["folder"]).as_posix()
+        return to if under == "." else f"{under}/{to}" if to else under
+
+    def sources(self, library: int) -> list[dict[str, Any]]:
+        """The folders a library's music comes from (decision 0092), without their counts."""
+        return [lib for lib in self.all(counts=False) if lib.get("source_for") == library]
+
+    def nested(self, library: Mapping[str, Any]) -> list[str]:
+        """Other libraries' folders inside this one's, which a check of it leaves out: the
+        folder its music comes from may be one."""
+        home = Path(library["folder"])
+        return [
+            lib["folder"]
+            for lib in self.all(counts=False)
+            if lib["id"] != library["id"] and home in Path(lib["folder"]).parents
+        ]
+
+    def bring(self, library: int, mode: str, copy_to: Path, into: int | None) -> int:
+        """A library's music goes into another folder from now on (decision 0092): that folder
+        is the library, with its name and its profile, or one there already (into), and the
+        folder it has now is where its albums come from. Nothing is read or written."""
+        was = self.get(library)
+        assert was is not None
+        profile = was["profile"]["id"] if was["profile"] else None
+        home = into
+        self.conn.execute(
+            "UPDATE libraries SET name = ? WHERE id = ?", (f"{was['name']}{_OLD}", library)
+        )
+        if home is None:
+            home = self.add(copy_to, "inplace", None, was["players"], profile, was["name"])
+        self.conn.execute(
+            "UPDATE libraries SET mode = ?, copy_to = ?, source_for = ?, profile_id = NULL"
+            " WHERE id = ?",
+            (mode, str(copy_to), home, library),
+        )
+        landed = self.get(home)
+        assert landed is not None
+        self.conn.execute(
+            "UPDATE libraries SET watched_for = ?, copy_to = ? WHERE watched_for = ?",
+            (home, landed["folder"], library),
+        )
+        self.changed(library)
+        self.changed(home)
+        return home
+
+    def made_for(self, home: Mapping[str, Any], library: Mapping[str, Any]) -> bool:
+        """Whether a library was made of the folder this one's albums go into, and only for
+        them: not one that was there already, nor one with music from elsewhere too."""
+        alone = len(self.sources(int(home["id"]))) == 1
+        return alone and bool(library["name"] == f"{home['name']}{_OLD}")
+
+    def unbring(self, library: int, home: int) -> None:
+        """The other way: the folder its music came from is the library again, as nothing went
+        to the other one, which goes; its watched folder's albums go into it again."""
+        gone, was = self.get(home), self.get(library)
+        assert gone is not None and gone["profile"] is not None and was is not None
+        self.conn.execute(
+            "UPDATE libraries SET watched_for = ?, copy_to = ? WHERE watched_for = ?",
+            (library, was["folder"], home),
+        )
+        self.remove(home)
+        self.conn.execute(
+            "UPDATE libraries SET mode = 'inplace', copy_to = NULL, source_for = NULL,"
+            " name = ?, profile_id = ? WHERE id = ?",
+            (gone["name"], gone["profile"]["id"], library),
+        )
+        self.changed(library)
 
     def watcher(self, library: int) -> dict[str, Any] | None:
         """The library made of the folder watched for this one, if it has one."""
@@ -745,10 +838,18 @@ class Libraries:
         folder: str,
         files: list[dict[str, Any]],
         cover: str | None,
+        pieces: Sequence[str] = (),
     ) -> None:
         """An album moved into another library (a watched folder's, applied; or put back):
-        it leaves this library's index for that one's, with what was found for it."""
+        it leaves this library's index for that one's, with what was found for it, and so do
+        the disc folders it was made of (pieces)."""
         self.conn.execute("BEGIN")
+        for piece in pieces:
+            for table in ("files", "folders"):
+                self.conn.execute(
+                    f"DELETE FROM {table} WHERE library_id = ? AND folder = ?",  # noqa: S608
+                    (library, piece),
+                )
         self._follow(library, gone, into, folder, files)
         first = self.conn.execute(
             "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
@@ -1237,30 +1338,27 @@ async def add_library(request: web.Request) -> web.Response:
     if body["mode"] not in MODES:
         return refuse("mode", UNEXPECTED, 422)
     # A folder mounted read-only can only build a clean copy.
-    if body["mode"] == "inplace" and not os.access(folder, os.W_OK):
+    if body["mode"] != "copy" and not os.access(folder, os.W_OK):
         return refuse(
             "readonly",
             "that folder is mounted read-only, so the library can only build a clean copy.",
             422,
         )
-    copy_to = None
-    if body["mode"] == "copy":
-        # 0004: the copy goes to a folder the service may write, outside the library's own.
-        asked = body.get("copy_to")
-        target = resolve(asked, service.folders) if isinstance(asked, str) else None
-        if target is None or not target[0].is_dir() or copy_fault(target[0], folder):
-            return refuse(
-                "copy_to",
-                "copies can’t go to that folder: it must be one the curator can write, outside "
-                "the library’s own. Choose another.",
-                422,
-            )
-        copy_to = target[0]
+    copy_to, into = None, None
+    if body["mode"] != "inplace":
+        # 0004: they go to a folder the service may write, outside the library's own.
+        target, into, refused = chosen_destination(service, body.get("copy_to"), folder)
+        if refused is not None:
+            return refused
+        copy_to = target
     players = body["players"]
     known = service.players()
     if not players or any(p not in known for p in players) or len(set(players)) != len(players):
         return refuse("players", "choose at least one player that reads the library.", 422)
-    if profile is None and service.profiles is not None:
+    if into is not None:
+        # Into a library there already, whose profile it follows (0023).
+        profile = into["profile"]
+    elif profile is None and service.profiles is not None:
         taken_names = [str(lib["name"]) for lib in service.libraries.all(counts=False)]
         made = service.profiles.make(
             service.profiles.free_name(named or library_name(folder, taken_names)),
@@ -1268,24 +1366,69 @@ async def add_library(request: web.Request) -> web.Response:
         )
         profile = service.profiles.get(made)
     library = service.libraries.add(
-        folder, body["mode"], copy_to, players, profile["id"] if profile else None, named
+        folder, "inplace", None, players, profile["id"] if profile else None, named
     )
-    added = service.libraries.get(library)
     log.info("Library %d added: %s", library, body["mode"], extra={"library": library})
+    home = library
+    if copy_to is not None:
+        # The other folder is the library, and this one is where its albums come from (0092).
+        home = service.libraries.bring(
+            library, body["mode"], copy_to, int(into["id"]) if into is not None else None
+        )
+        log.info(
+            "Library %d: its albums come from library %d", home, library, extra={"library": home}
+        )
     job = None
-    if load is not None and added is not None:
+    if load is not None:
         identify = {"identify": True} if load == "identify" else {}
-        job = service.jobs.get(queue_check(service, added, {"load": True, **identify}))
+        for each in dict.fromkeys((home, library)):
+            if each == home and into is not None:
+                continue  # read already
+            found_one = service.libraries.get(each)
+            assert found_one is not None
+            job = service.jobs.get(queue_check(service, found_one, {"load": True, **identify}))
         if SCHEDULER_KEY in request.app:
             request.app[SCHEDULER_KEY].poke()
+    added = service.libraries.get(home)
     return web.json_response(
         {
             "library": service.shown(added) if added else None,
+            # The library its folder is, when its albums go into another (0092).
+            "source": library if home != library else None,
             "job": job,
             "identifies": load == "identify" and service.identifies(),
         },
         status=201,
     )
+
+
+def chosen_destination(
+    service: LibraryService, asked: Any, folder: Path | None, leave_out: int | None = None
+) -> tuple[Path | None, dict[str, Any] | None, web.Response | None]:
+    """The folder a library's albums are to go into, as asked for: the folder, the library it
+    is or lies in, if one, and why it is refused, if it is. leave_out: a library that is no
+    longer one once this is chosen."""
+    target = resolve(asked, service.folders) if isinstance(asked, str) else None
+    if target is None or not target[0].is_dir():
+        fault, there = "own", None
+    else:
+        others = [lib for lib in service.libraries.all(counts=False) if lib["id"] != leave_out]
+        fault, there = destination(target[0], folder, others)
+    if fault in ("taken", "holds") and there is not None:
+        name = str(there["name"])
+        return None, None, refuse(fault, FOLDER_TAKEN[fault](name), 409, library=name)
+    if fault or target is None:
+        return (
+            None,
+            None,
+            refuse(
+                "copy_to",
+                "albums can’t go to that folder: it must be one the curator can write, outside "
+                "the library’s own. Choose another.",
+                422,
+            ),
+        )
+    return target[0], there, None
 
 
 def queue_check(
@@ -1296,8 +1439,16 @@ def queue_check(
     it in the check's group (rc.11 findings). It is queued at once: listing a large library
     takes minutes, and New library waited for it (rc.23 findings)."""
     queue, base = str(library["id"]), {"library": library["id"], "root": library["folder"]}
-    job = service.jobs.add(queue, "scan", [], {**base, "listing": True, **(params or {})})
-    service.jobs.add(queue, "report", ["report"], {**base, "group": job})
+    inside = service.libraries.nested(library)
+    job = service.jobs.add(
+        queue,
+        "scan",
+        [],
+        {**base, "listing": True, **({"skip": inside} if inside else {}), **(params or {})},
+    )
+    if not library.get("source_for"):
+        # The health report is of the library, never of the folder its music comes from.
+        service.jobs.add(queue, "report", ["report"], {**base, "group": job})
     return job
 
 
@@ -1329,7 +1480,8 @@ def check_after(
         if library is None:
             return
         landing = service.libraries.landing(library)
-        mine = [] if library["mode"] == "copy" and landing["id"] != library["id"] else [library]
+        # A copy leaves the folder it came from as it was.
+        mine = [] if library["mode"] == "copy" else [library]
         for each in [*mine, *([landing] if landing["id"] != library["id"] else [])]:
             if each.get("watched_for"):
                 soon(int(each["id"]))
@@ -1369,6 +1521,11 @@ async def start_scan(request: web.Request) -> web.Response:
             job=busy[0]["id"],
         )
     job = queue_check(service, library)
+    pending = {j["library"] for j in service.jobs.runnable() if j["kind"] == "scan"}
+    for source in service.libraries.sources(library["id"]):
+        # The folders its music comes from too, while they are there (0092).
+        if str(source["id"]) not in pending and Path(source["folder"]).is_dir():
+            queue_check(service, source, {"group": job})
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
     return web.json_response({"job": service.jobs.get(job)}, status=202)

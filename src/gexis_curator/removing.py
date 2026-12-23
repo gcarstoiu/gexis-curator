@@ -2,7 +2,8 @@
 """A library removed from the curator (decision 0091): everything the curator keeps of it
 goes, and its music is never touched. What only reads or looks up for it stops by itself; a
 write under way ends first, since the file it is on would be left half told. Its watched
-folder goes with it; its profile stays."""
+folder goes with it, and the folders its music comes from (0092), one of which can also go
+alone; its profile stays."""
 
 from __future__ import annotations
 
@@ -41,7 +42,7 @@ _STAGED = re.compile(r"[0-9a-f]{64}\.jpg")
 
 @dataclass(frozen=True)
 class Going:
-    """A library to remove, and its watched folder's, by their numbers."""
+    """A library to remove, and those kept for it, by their numbers."""
 
     ids: tuple[int, ...]
 
@@ -52,7 +53,8 @@ class Going:
 
 def going(libraries: Libraries, library: int) -> Going:
     rows = libraries.conn.execute(
-        "SELECT id FROM libraries WHERE watched_for = ? ORDER BY id", (library,)
+        "SELECT id FROM libraries WHERE watched_for = ? OR source_for = ? ORDER BY id",
+        (library, library),
     ).fetchall()
     return Going((library, *(int(r[0]) for r in rows)))
 
@@ -108,6 +110,7 @@ async def show_removal(request: web.Request) -> web.Response:
         {
             **await asyncio.to_thread(_counted, service.libraries, all_of),
             "watched": watched["folder"] if watched else None,
+            "sources": [s["folder"] for s in service.libraries.sources(library["id"])],
             "jobs": len(jobs),
             "writing": job_names.said(named["name"]) if named else None,
         }

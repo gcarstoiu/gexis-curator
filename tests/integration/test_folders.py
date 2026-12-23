@@ -193,7 +193,9 @@ async def test_changing_where_copies_go(client: Client, mounts: dict[str, Path])
         f"/api/libraries/{library}/mode", json={"mode": "copy", "copy_to": str(target)}
     )
     assert change.status == 200
-    assert (await answered(change))["library"]["copy_to"] == str(target)
+    # The other folder is the library from then on (decision 0092).
+    now = (await answered(change))["library"]
+    assert (now["folder"], now["name"]) == (str(target), made["library"]["name"])
     own = await client.post(
         f"/api/libraries/{library}/mode",
         json={"mode": "copy", "copy_to": str(mounts["music"] / "Band")},
@@ -211,7 +213,7 @@ async def test_a_read_only_folder_only_builds_a_copy(
         status, made = await add(client, mounts["archive"], mode="copy", copy_to=target)
         assert status == 201
         back = await client.post(
-            f"/api/libraries/{made['library']['id']}/mode",
+            f"/api/libraries/{made['source']}/mode",
             json={"mode": "inplace", "copy_to": None},
         )
         assert (back.status, await answered(back)) == (422, {"error": "readonly"})

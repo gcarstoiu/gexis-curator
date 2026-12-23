@@ -16,7 +16,7 @@ import hashlib
 import os
 import shutil
 import struct
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Container, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -483,9 +483,12 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         if new != here:
             planned = {p["source"] for p in plan} | album.sidecars
             counts["moved"] = sum(
-                _extras(album, piece, new, copy, root, planned) for piece in pieces
+                _extras(album, piece, new, copy, root, planned, leaves=copy or move)
+                for piece in pieces
             )
-            counts["moved"] += _extras(album, here, new, copy, root, planned, set(pieces))
+            counts["moved"] += _extras(
+                album, here, new, copy, root, planned, set(pieces), leaves=copy or move
+            )
         saved = cover or keep_cover
         name = None
         if saved and not (keep_cover and params.get("cover_file")):
@@ -508,6 +511,8 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     if not copy:
         out["files"] = _audio(new)
         out["names"] = sorted(os.listdir(new))
+    elif params.get("lands"):
+        out["copied"] = {"files": _audio(new), "names": sorted(os.listdir(new))}
     root_path = Path(params["root"])
     if stays:
         # Each other folder written in, read again: disc folders, another album's folder.
@@ -577,6 +582,7 @@ def _apply_parts(
     fit neither stay (0072). Whole or not at all, as one album."""
     root, target = Path(params["root"]), Path(params["target"])
     copy = params["mode"] == "copy"
+    lands = bool(params.get("lands"))
     here = root / subject
     album = Album(subject, params, slots)
     counts = {"written": 0, "renamed": 0, "moved": 0}
@@ -633,16 +639,21 @@ def _apply_parts(
                 "to": where(m["new"]),
                 **(
                     {}
-                    if copy
+                    if copy and not lands
                     else {"files": _audio(m["new"]), "names": sorted(os.listdir(m["new"]))}
                 ),
             }
             for m in made[1:]
         ],
     }
-    if not copy and made:
-        out["files"] = _audio(made[0]["new"])
-        out["names"] = sorted(os.listdir(made[0]["new"]))
+    if made and (not copy or lands):
+        read = {
+            "files": _audio(made[0]["new"]),
+            "names": sorted(os.listdir(made[0]["new"])),
+        }
+        out.update({"copied": read} if copy else read)
+    if params["mode"] == "move":
+        out["mode"] = "move"
     return out
 
 
@@ -753,6 +764,47 @@ def _has_audio(folder: Path) -> bool:
     )
 
 
+def numbered(name: str, taken: Container[str]) -> str:
+    """The name, or with (2), (3) before its extension when another file has it."""
+    if name not in taken:
+        return name
+    stem, ext = os.path.splitext(name)
+    n = 2
+    while f"{stem} ({n}){ext}" in taken:
+        n += 1
+    return f"{stem} ({n}){ext}"
+
+
+def _alike(one: Path, other: Path) -> bool:
+    return (
+        one.is_file()
+        and other.is_file()
+        and one.stat().st_size == other.stat().st_size
+        and _sha(one) == _sha(other)
+    )
+
+
+def _copy_folder(album: Album, source: Path, dest: Path) -> None:
+    """A folder beside the tracks, such as scans, copied with what it holds."""
+    record = album.keep("folder", None, dest, {"made": True})
+    writing.make_folder(dest)
+    album.written(record, dest, {})
+    for path in sorted(source.iterdir()):
+        if path.is_symlink():
+            continue
+        if path.is_dir():
+            _copy_folder(album, path, dest / path.name)
+        elif path.is_file():
+            _copy_file(album, path, dest / path.name)
+
+
+def _copy_file(album: Album, source: Path, dest: Path) -> None:
+    record = album.keep("copy", None, dest, {})
+    shutil.copyfile(source, dest)
+    writing.same_owner(source, dest)
+    album.written(record, dest, {"sha_after": _sha(dest)})
+
+
 def _extras(
     album: Album,
     here: Path,
@@ -761,13 +813,15 @@ def _extras(
     root: Path,
     planned: set[Path],
     pieces: set[Path] | None = None,
+    leaves: bool = False,
 ) -> int:
     """What else the album's folder holds goes with it: covers, booklets and other files
-    that aren't audio, and in place, subfolders without audio. Audio files that fit no
-    track of the album stay where they are, with their lyrics files (0072). Nothing goes
-    from the library's own folder, whose other contents aren't this album's, and the
-    album's own tracks, written already, never go twice (a copy leaves them in place under
-    their old names)."""
+    that aren't audio, and subfolders without audio. Where the album leaves for another
+    folder, a name taken there, as by the other disc's cover, gets a number: nothing of the
+    album is left behind (decision 0092). Audio files that fit no track of the album stay
+    where they are, with their lyrics files (0072). Nothing goes from the library's own
+    folder, whose other contents aren't this album's, and the album's own tracks, written
+    already, never go twice (a copy leaves them in place under their old names)."""
     if here == root:
         return 0
     stray = {
@@ -779,22 +833,25 @@ def _extras(
     count = 0
     for name in sorted(os.listdir(here)):
         source, dest = here / name, new / name
-        if name.endswith(".curator-new") or source.is_symlink() or os.path.lexists(dest):
+        if name.endswith(".curator-new") or source.is_symlink():
             continue
+        if os.path.lexists(dest):
+            if not leaves or (copy and _alike(source, dest)):
+                continue
+            dest = new / numbered(name, set(os.listdir(new)))
         if source in planned or source in stray or source in (pieces or ()):
             continue
         if source == new or source in new.parents:
             continue
         if source.is_dir():
-            if copy or _has_audio(source):
+            if _has_audio(source) or source in new.parents:
                 continue
         elif not source.is_file():
             continue
-        if copy:
-            record = album.keep("copy", None, dest, {})
-            shutil.copyfile(source, dest)
-            writing.same_owner(source, dest)
-            album.written(record, dest, {"sha_after": _sha(dest)})
+        if copy and source.is_dir():
+            _copy_folder(album, source, dest)
+        elif copy:
+            _copy_file(album, source, dest)
         else:
             record = album.keep("move", source, dest, {})
             writing.move(source, dest)

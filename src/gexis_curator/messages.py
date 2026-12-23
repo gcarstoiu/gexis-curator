@@ -40,6 +40,18 @@ _WHAT: dict[str, tuple[str, str, str, str]] = {
         "now have their releases’ tags",
     ),
     "rename": ("Albums renamed", "Rename undone", "has its new names", "have their new names"),
+    "move": (
+        "Albums moved",
+        "Move undone",
+        "has moved into the library",
+        "have moved into the library",
+    ),
+    "copy": (
+        "Albums copied",
+        "Copies removed",
+        "has its copy in the library",
+        "have their copies in the library",
+    ),
     "covers": ("Covers written", "Covers undone", "now has its cover", "now have their covers"),
     "clean": (
         "Old tags removed",
@@ -200,6 +212,8 @@ def _apply(units: Sequence[Mapping[str, Any]], facts: Facts, after: bool) -> tup
         title = {
             "Releases written": "Release written",
             "Albums renamed": "Album renamed",
+            "Albums moved": "Album moved",
+            "Albums copied": "Album copied",
             "Covers written": "Cover written",
             "Files set aside": "File set aside",
         }.get(title, title)

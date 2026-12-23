@@ -16,6 +16,8 @@ WRITES: dict[str, str] = {
     "identify": "release tags",
     "edit": "edits",
     "rename": "new names",
+    "move": "albums moved",
+    "copy": "albums copied",
     "clean": "cleaned-up tags",
     "covers": "covers",
     "lyrics": "lyrics",
@@ -59,9 +61,14 @@ def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
     if params.get("cover_only"):
         return "Write a cover to", albums
     what = ordered(params.get("what") or [])
-    if params.get("moves") and what == ["identify"]:
-        # A watched folder's albums: tagged, named and moved into the library it is watched for.
-        return "Tag and move", f"{albums} into the library"
+    into = f"{albums} into the library"
+    if params.get("place"):
+        # Those a library's music comes from (decision 0092), with what else waited for them.
+        return "Copy" if params["place"] == "copy" else "Move", into
+    if what == ["identify"] and (params.get("moves") or params.get("copies")):
+        # A watched folder's albums: tagged, named and moved into the library it is watched
+        # for; or those of the folder its music comes from, moved or copied.
+        return "Tag and move" if params.get("moves") else "Tag and copy", into
     if what == ["rename"]:
         return "Rename", albums
     if what == ["clean"]:
@@ -77,11 +84,16 @@ def _undo(params: Mapping[str, Any], total: int) -> tuple[str, str]:
     albums = _count(total, "album")
     if params.get("cover_only"):
         return "Undo the cover of", albums
+    what = ordered(params.get("what") or [])
+    if "move" in what or "copy" in what:
+        return "Undo the move of" if "move" in what else "Remove the copies of", albums
     return f"Undo {written(params.get('what') or [])} in", albums
 
 
 def _edit(params: Mapping[str, Any], total: int) -> tuple[str, str]:
     albums = _count(total, "album")
+    if params.get("place"):
+        return "Work out where to put", albums
     if params.get("rename"):
         return "Work out new names for", albums
     if params.get("clean"):

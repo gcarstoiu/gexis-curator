@@ -511,6 +511,7 @@ def _contents(app: web.Application, status: dict[str, Any]) -> dict[str, str]:
                 if copy_to
                 else None,
                 "watched_for": library["watched_for"],
+                "source_for": library["source_for"],
                 "every": library["every"],
                 "profile": (library.get("profile") or {}).get("id"),
                 "counts": library.get("counts"),

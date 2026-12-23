@@ -20,7 +20,7 @@ from aiohttp import web
 
 from .applying import dimensions
 from .body import NO_FOLDER, UNEXPECTED, refuse
-from .library import SERVICE_KEY, copy_fault, library_fault, resolve
+from .library import SERVICE_KEY, destination, library_fault, resolve
 from .listing import AUDIO
 
 # The images a cover can be: JPEG and PNG, which every player reads embedded.
@@ -89,8 +89,14 @@ class Rules:
             # A folder holding a library can be opened to reach the folders beside it.
             return {"why": fault, "library": name, "open": "yes" if fault == "holds" else "no"}
         if self.purpose == "copies":
-            fault = copy_fault(folder, self.exclude)
-            return {"why": fault, "library": "", "open": "no" if fault else "yes"}
+            fault, there = destination(folder, self.exclude, self.libraries)
+            name = str(there["name"]) if fault and there else ""
+            # One that holds a library can be opened to reach the folders beside it.
+            return {
+                "why": fault,
+                "library": name,
+                "open": "no" if fault not in ("", "holds") else "yes",
+            }
         return {"why": "", "library": "", "open": "yes"}
 
     def note(self, folder: Path) -> str:

@@ -377,6 +377,10 @@ SCHEMA: list[list[str]] = [
         " WHERE p.id = libraries.profile_id) WHERE profile_id IS NOT NULL",
         "ALTER TABLE library_profiles DROP COLUMN mode",
     ],
+    # 29: the folder a library's music comes from, moved or copied into it (decision 0092): a
+    # library of its own, like a watched folder's, and the one it is for. Libraries that build
+    # a clean copy become that as the service starts (moving.adopt).
+    ["ALTER TABLE libraries ADD COLUMN source_for INTEGER"],
 ]
 
 

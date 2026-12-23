@@ -256,16 +256,9 @@ async def set_watch(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    if library.get("watched_for"):
+    if library.get("watched_for") or library.get("source_for"):
+        # New music goes into the library, never where its music comes from (0092).
         return refuse("watched", UNEXPECTED, 422)
-    if library["mode"] == "copy" and body["folder"] is not None:
-        # Its folder holds the originals a clean copy is made from: nothing is moved there.
-        return refuse(
-            "copy",
-            "a library that builds a clean copy keeps its originals as they are, so nothing is "
-            "moved into its folder.",
-            422,
-        )
     asked, every = body["folder"], body["every"]
     if isinstance(every, bool) or every not in EVERY:
         return refuse("every", "choose how often to look.", 422)
