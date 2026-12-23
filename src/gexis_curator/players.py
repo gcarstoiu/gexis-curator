@@ -9,16 +9,14 @@ George's review)."""
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
 from . import profiles, several
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
-from .library import MODES, SERVICE_KEY, Libraries, copy_fault, resolve
+from .library import SERVICE_KEY, Libraries
 from .matching import template_fault
 from .plugins import PluginService
 from .proposals import TEMPLATE, Proposals
@@ -267,9 +265,12 @@ NAMES_SAID = {
 
 def busy(request: web.Request, library: dict[str, Any]) -> bool:
     """A job of the library's is under way: its units read these settings as they run."""
+    service = request.app[SERVICE_KEY]
+    # And of the folders its music comes from, whose albums are written its way (0092).
+    mine = {str(library["id"]), *(str(s["id"]) for s in service.libraries.sources(library["id"]))}
     return any(
-        j["library"] == str(library["id"]) and j["kind"] in ("match", "pick", "apply", "undo")
-        for j in request.app[SERVICE_KEY].jobs.runnable()
+        j["library"] in mine and j["kind"] in ("match", "pick", "apply", "undo")
+        for j in service.jobs.runnable()
     )
 
 
@@ -302,61 +303,6 @@ async def set_template(request: web.Request) -> web.Response:
     )
 
 
-async def set_mode(request: web.Request) -> web.Response:
-    """What happens to a library's files, and where copies go (ph-first-release; its own again
-    since 0090): checked as when it was added (0004)."""
-    service = request.app[PLAYERS_KEY]
-    body = await read_json(request, {"mode": str, "copy_to": object})
-    library = service.libraries.get(int(request.match_info["id"]))
-    if library is None:
-        return refuse("not found", NO_LIBRARY, 404)
-    if library.get("watched_for"):
-        # A watched folder's albums always move into the library it is watched for.
-        return refuse(
-            "watched",
-            "a watched folder’s albums always move into the library it is watched for.",
-            409,
-        )
-    mode, copy_to = body["mode"], body["copy_to"]
-    if mode not in MODES:
-        return refuse("mode", UNEXPECTED, 422)
-    if mode == "copy":
-        mounts = request.app[SERVICE_KEY].folders
-        target = resolve(copy_to, mounts) if isinstance(copy_to, str) else None
-        own = resolve(library["folder"], mounts)
-        if (
-            target is None
-            or not target[0].is_dir()
-            or copy_fault(target[0], own[0] if own else None)
-        ):
-            return refuse(
-                "copy_to",
-                "copies can’t go to that folder: it must be one the curator can write, outside "
-                "the library’s own. Choose another.",
-                422,
-            )
-        copy_to = str(target[0])
-    else:
-        # A folder mounted read-only can only build a clean copy.
-        if not os.access(library["folder"], os.W_OK):
-            return refuse(
-                "readonly",
-                "the library’s folder is mounted read-only, so it can only build a clean copy.",
-                422,
-            )
-        copy_to = None
-    if busy(request, library):
-        return refuse("busy", BUSY, 409)
-    service.libraries.set_mode(library["id"], mode, Path(copy_to) if copy_to else None)
-    reshaped = service.rework(library)
-    return web.json_response(
-        {
-            "library": service.shown(_get(service, library, f"mode, now {mode}")),
-            "reshaped": reshaped,
-        }
-    )
-
-
 def _get(service: PlayerService, library: dict[str, Any], changed: str = "") -> dict[str, Any]:
     """The library as it is now; changed names the setting changed, for the log."""
     if changed:
@@ -369,6 +315,5 @@ def _get(service: PlayerService, library: dict[str, Any], changed: str = "") -> 
 def add_routes(app: web.Application) -> None:
     app.router.add_get("/api/players", list_players)
     app.router.add_post(r"/api/libraries/{id:\d+}/template", set_template)
-    app.router.add_post(r"/api/libraries/{id:\d+}/mode", set_mode)
     app.router.add_post(r"/api/libraries/{id:\d+}/players", set_players)
     app.router.add_post(r"/api/libraries/{id:\d+}/id3", set_id3)

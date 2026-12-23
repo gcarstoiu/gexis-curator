@@ -10,7 +10,7 @@
   import { onMount, untrack } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
-  import { lib, loadLibraries, showLibrary, pokeJobs, addFault, current } from '../../lib/library.svelte.js';
+  import { landsIn, loadLibraries, showLibrary, pokeJobs, addFault, current } from '../../lib/library.svelte.js';
   import { profiles, loadProfiles } from '../../lib/profiles.svelte.js';
   import { players, loadPlayers, andList } from '../../lib/players.svelte.js';
   import { TEMPLATE, example } from '../../lib/names.js';
@@ -45,10 +45,11 @@
   });
 
   const profile = $derived(profiles.list.find((p) => p.id === chosen) ?? null);
-  const copies = $derived(mode === 'copy');
-  const readOnly = $derived(!!folder && !folder.writable && !copies);
-  const home = $derived(dest ? (lib.libraries.find((l) => dest === l.folder || dest.startsWith(l.folder + '/')) ?? null) : null);
-  const placed = $derived(!!folder && !readOnly && (!copies || !!dest));
+  const goes = $derived(mode !== 'inplace');
+  const readOnly = $derived(!!folder && !folder.writable && mode !== 'copy');
+  // The library its albums come into, when the new folder is one's (0023): no library is added.
+  const home = $derived(goes ? landsIn(dest) : null);
+  const placed = $derived(!!folder && !readOnly && (!goes || !!dest));
   /** @param {import('../../lib/profiles.svelte.js').Profile} p */
   const playersOf = (p) => andList(players.offered.filter((o) => p.players.includes(o.id)).map((o) => o.name));
   /** @param {import('../../lib/profiles.svelte.js').Profile} p */
@@ -59,7 +60,7 @@
     folder = { path: picked.path, writable: picked.writable ?? true };
     // A folder mounted read-only can only have a clean copy built.
     if (!folder.writable) mode = 'copy';
-    // Copies can't go into the library's own folder.
+    // Its albums can't go into the folder they come from.
     if (dest && (dest === picked.path || dest.startsWith(picked.path + '/'))) dest = '';
     if (!named) {
       const base = picked.path.split('/').filter(Boolean).pop() ?? picked.path;
@@ -73,7 +74,7 @@
   async function add(load) {
     if (busy || !profile || !folder || !placed) return;
     busy = true;
-    const body = { folder: folder.path, profile: profile.id, mode, name: name.trim(), load, ...(copies ? { copy_to: dest } : {}) };
+    const body = { folder: folder.path, profile: profile.id, mode, load, ...(home ? {} : { name: name.trim() }), ...(goes ? { copy_to: dest } : {}) };
     const written = profile.sure === 'apply' ? 'Sure releases are written once it has.' : 'Nothing is written until you use a release.';
     const { status, data } = await api('/api/libraries', body);
     if (!isOk(status)) {
@@ -82,7 +83,7 @@
       return;
     }
     // Read before the sheet goes, and its words with it.
-    const said = `${data.library.name} added · loading it`;
+    const said = home ? `Loading ${folder.path}: its albums go into ${home.name}` : `${data.library.name} added · loading it`;
     const text = load === 'load' ? `${said}. Nothing is looked up or changed.` : data.identifies ? `${said}, then identifying its folders. ${written}` : `${said}. Its folders can’t be identified yet: MusicBrainz is switched off in Plugins.`;
     close();
     say(text);
@@ -111,7 +112,7 @@
     </div>
   {:else if browsing === 'copies'}
     <div class="cq-stack" style="gap: 12px;">
-      <h2 id="nl-title" class="cq-h2" style="margin: 0;">Where copies go</h2>
+      <h2 id="nl-title" class="cq-h2" style="margin: 0;">Where its albums go</h2>
       <p class="cq-sub" style="margin: 0;">Any folder mounted with write access, outside the library’s own.</p>
       <Explorer purpose="copies" exclude={folder?.path ?? ''} pick={(picked) => ((dest = picked.path), (browsing = ''), (fault = ''))} cancel={() => (browsing = '')} />
     </div>
@@ -166,35 +167,39 @@
         <span class="cq-label">What happens to the files</span>
         <FilesChoice {mode} {dest} readOnly={!!folder && !folder.writable} disabled={!folder} change={(to) => (mode = to)} browse={() => (browsing = 'copies')} />
         <div class="cq-row">
-          <button type="button" class="cq-btn cq-btn--primary" disabled={!placed} onclick={() => (step = 3)}>Next: its name</button>
+          <button type="button" class="cq-btn cq-btn--primary" disabled={!placed} onclick={() => (step = 3)}>{home ? 'Next' : 'Next: its name'}</button>
           <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (step = 1)}>Back</button>
         </div>
       {:else if profile && folder}
+        {#if home}
+          <p class="cq-sub" style="margin: 0;">Its albums go into <strong>{home.name}</strong>, which is there already: no library is added. They show in {home.name}, tagged and named the way it is.</p>
+        {:else}
         <div class="cq-field">
           <label class="cq-label" for="nl-name">Name</label>
           <input id="nl-name" class="cq-input" style="font-family: var(--font-ui); font-size: 16px;" maxlength="60" bind:value={name} oninput={() => ((named = true), (fault = ''))} />
         </div>
+        {/if}
         <div class="nl-sum">
           <span class="gx-label">What it will do</span>
           <dl>
             <dt>Folder</dt>
             <dd class="cq-path">{folder.path}</dd>
             <dt>Files</dt>
-            <dd>{copies ? `A clean copy is built in ${dest}` : 'Cleaned in place'}</dd>
+            <dd>{mode === 'copy' ? `Each identified album is copied into ${dest} once you say so` : goes ? `Each identified album moves into ${dest} once you say so` : 'Cleaned in place'}</dd>
             <dt>Profile</dt>
-            <dd>{profile.name}</dd>
+            <dd>{home ? (home.profile?.name ?? '') : profile.name}</dd>
             <dt>Players</dt>
-            <dd>{home ? `As ${home.name}, where its copies land` : playersOf(profile)}</dd>
+            <dd>{home ? andList(home.player_names) : playersOf(profile)}</dd>
             <dt>Names</dt>
-            <dd class="cq-path">{example(profile.template || TEMPLATE)}</dd>
+            <dd class="cq-path">{example((home ? home.template : profile.template) || TEMPLATE)}</dd>
           </dl>
         </div>
         {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
         <div class="nl-acts">
-          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !name.trim()} onclick={() => add('identify')}>Load and identify</button>
+          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || (!home && !name.trim())} onclick={() => add('identify')}>Load and identify</button>
           <span>Reads every file, then looks up on MusicBrainz each folder whose files don’t name a release yet. {profile.sure === 'apply' ? `Releases sure enough are written when it ends, as ${profile.name} says.` : 'A release is written only when you use it.'}</span>
-          <button type="button" class="cq-btn cq-btn--quiet" disabled={busy || !name.trim()} onclick={() => add('load')}>Load only</button>
-          <span>Reads every file. Nothing is looked up or changed. Albums whose files already name their release show in Library; the rest wait in Identify.</span>
+          <button type="button" class="cq-btn cq-btn--quiet" disabled={busy || (!home && !name.trim())} onclick={() => add('load')}>Load only</button>
+          <span>Reads every file. Nothing is looked up or changed. Albums whose files already name their release {goes ? `are ready to ${mode}` : 'show in Library'}; the rest wait in Identify.</span>
           <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
           <span>Closes this window. No library is added.</span>
         </div>

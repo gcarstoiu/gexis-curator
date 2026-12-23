@@ -5,7 +5,7 @@
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
-  import { lib, current, loadLibraries, showLibrary, pokeJobs } from '../../lib/library.svelte.js';
+  import { lib, shownLibrary, libraries, loadLibraries, showLibrary, pokeJobs } from '../../lib/library.svelte.js';
   import { loadProfiles } from '../../lib/profiles.svelte.js';
   import { go } from '../../lib/router.svelte.js';
 
@@ -13,7 +13,7 @@
   let { library, close } = $props();
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
-  let what = $state(/** @type {{ folders: number, undo: number, watched: string | null, jobs: number, writing: string | null } | null} */ (null));
+  let what = $state(/** @type {{ folders: number, undo: number, watched: string | null, sources: string[], jobs: number, writing: string | null } | null} */ (null));
   let busy = $state(false);
   let fault = $state('');
   onMount(async () => {
@@ -24,7 +24,7 @@
   });
 
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
-  const places = $derived([library.folder, library.copy_to, what?.watched].filter((p) => !!p));
+  const places = $derived([library.folder, ...(what?.sources ?? []), what?.watched].filter((p) => !!p));
   const goes = $derived(
     [
       what?.folders ? `${n(what.folders)} ${what.folders === 1 ? 'folder' : 'folders'} as read, what was found for ${what.folders === 1 ? 'it' : 'them'}` : 'what was read of it',
@@ -45,11 +45,11 @@
       fault = sentence(result, 'The library wasn’t removed. Try again.');
       return;
     }
-    const shown = current()?.id === id;
+    const shown = shownLibrary()?.id === id;
     await Promise.all([loadLibraries(), loadProfiles()]);
     busy = false;
     close();
-    if (shown && lib.libraries.length) showLibrary(lib.libraries[0].id);
+    if (shown && libraries().length) showLibrary(libraries()[0].id);
     pokeJobs();
     // Without a library left, the curator asks for the first one again.
     if (!lib.libraries.length) go('start');

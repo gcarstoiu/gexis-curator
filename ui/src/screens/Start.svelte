@@ -121,9 +121,8 @@
   }
 
   const cur = $derived(STEPS[step][0]);
-  const isCopy = $derived(chosen.mode === 'copy');
-  const sumFolder = $derived(chosen.folder + (isCopy ? ' → ' + chosen.copy_to : ''));
-  const sumMode = $derived(isCopy ? 'Build a clean copy' : 'Clean in place');
+  const sumFolder = $derived(chosen.folder + (chosen.mode === 'inplace' ? '' : ' → ' + chosen.copy_to));
+  const sumMode = $derived(chosen.mode === 'copy' ? 'Build a clean copy' : chosen.mode === 'move' ? 'Move into another folder' : 'Clean in place');
   const sumPlayer = $derived(offer.offered.filter((p) => chosen.players.includes(p.id)).map((p) => p.name).join(', '));
   const sumKey = $derived(key === 'skip' ? 'Off until a key is added' : key === 'paste' ? `Your pasted key · •••• ${pastedEnd}` : 'Connected through acoustid.org');
   // Connecting starts when the step shows with it chosen, and waits while another choice is picked.

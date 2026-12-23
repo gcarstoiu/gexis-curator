@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Matching's proposals, for Identify and Library's check and write (Phase 5; decisions 0079, 0081).
 import { api, isOk } from './api.js';
-import { lib, current, loading, whenJobsEnd } from './library.svelte.js';
+import { lib, current, loading, sourcesOf, shownLibrary, working, whenJobsEnd } from './library.svelte.js';
+import { refreshMoving } from './moving.svelte.js';
 import { idleWait } from './live.svelte.js';
 import { profileQuery } from './profiles.svelte.js';
 import { route } from './router.svelte.js';
@@ -46,6 +47,8 @@ export const loadProposals = single(async () => {
   const library = current();
   if (!library) return;
   const { status, data } = await api(`/api/libraries/${library.id}/proposals`);
+  // Another page or library since: what it is about is asked for by itself.
+  if (current()?.id !== library.id) return;
   if (isOk(status)) {
     match.proposals = data.proposals;
     match.counts = data.counts;
@@ -121,15 +124,16 @@ export function follow() {
   clearTimeout(timer);
   const library = current();
   const busy =
-    (!!library && lib.jobs.some((j) => j.library === String(library.id) && ['match', 'apply', 'undo', 'delete-copies'].includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state))) ||
+    working() ||
     !!match.counts.working ||
     !!match.counts.editing ||
     !!match.counts.applying;
   const step = async () => {
     if (!library) return;
+    if (sourcesOf(shownLibrary()).length) refreshMoving();
     if ((!busy && !loading()) || !match.loaded) return loadProposals();
     const { status, data } = await api(`/api/libraries/${library.id}/proposals?counts=1`);
-    if (!isOk(status)) return;
+    if (!isOk(status) || current()?.id !== library.id) return;
     match.counts = data.counts;
     match.identify = data.identify ?? 0;
     match.mark = data.changed;

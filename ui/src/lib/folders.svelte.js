@@ -17,7 +17,8 @@ import { match, loadProposals } from './matching.svelte.js';
  *   pulls: { folder: string, file: string, track: number | null }[],
  *   gives: { to: string, title: string, file: string, track: number | null, into: string }[], leave: boolean,
  *   parts: { release: Shown, to: string[], mapped: number }[], whole: boolean,
- *   pair: { with: string[], how: string, best: boolean, mode: string } | null, chose: boolean, keeps?: boolean }} FolderRow
+ *   pair: { with: string[], how: string, best: boolean, mode: string } | null, chose: boolean, keeps?: boolean,
+ *   goes?: 'move' | 'copy' | null, copied?: string | null }} FolderRow
  */
 
 export const folders = $state({
@@ -40,12 +41,14 @@ export const CHIP_OF = {
   working: 'busy', writing: 'busy', editing: 'busy',
   edited: 'edited',
   kept: 'kept',
+  // Identified, and still to go into the library from the folder its music comes from (0092).
+  ready: 'ready', going: 'ready',
   done: 'done',
 };
 
 /** What a row of Identify shows, from its proposal's state. @param {FolderRow} r */
 export function stateOf(r) {
-  if (r.place === 'library') return 'done';
+  if (r.place === 'library') return r.goes ? (r.state === 'applying' || r.state === 'editing' ? 'going' : 'ready') : 'done';
   // Kept beside a copy in Library, as the user chose (decision 0087): no longer to do.
   if (r.keeps) return 'kept';
   if (r.state === 'new') return 'new';
@@ -74,7 +77,7 @@ export function identifyCounts(rows) {
   for (const r of rows) {
     const chip = CHIP_OF[stateOf(r)];
     out[chip] = (out[chip] ?? 0) + 1;
-    if (chip !== 'done' && chip !== 'kept') out.todo += 1;
+    if (chip !== 'done' && chip !== 'kept' && chip !== 'ready') out.todo += 1;
   }
   out.new = (out.new ?? 0) + (out.busy ?? 0);
   return out;
@@ -112,6 +115,7 @@ export const loadFolders = single(async () => {
   const library = current();
   if (!library) return;
   const { status, data } = await api(`/api/libraries/${library.id}/matches`);
+  if (current()?.id !== library.id) return;
   if (isOk(status)) {
     folders.rows = data.rows;
     folders.threshold = data.threshold;

@@ -18,6 +18,8 @@
   const WHAT = /** @type {Record<string, [string, string]>} */ ({
     identify: ['identify', 'Identify · tags from MusicBrainz'],
     rename: ['rename', 'Rename · folder and file names'],
+    move: ['move', 'Move · into the library'],
+    copy: ['move', 'Copy · into the library'],
     covers: ['covers', 'Covers · front cover'],
     clean: ['clean', 'Clean up · old tags removed'],
     sound: ['sound', 'Sound · tempo, key and moods'],
@@ -94,7 +96,11 @@
 {#if undoing}
   <ConfirmSheet
     title="Undo {labelOf(undoing).split(' · ')[0]} for {title}?"
-    lines={[`Its files get back what they had before ${whenOf(undoing.when).replace(/^Today /, 'today at ').replace(/^Yesterday /, 'yesterday at ')}.`, 'A file changed since then is left as it is, and a message names it.']}
+    lines={undoing.what === 'move'
+      ? ['The album goes back to the folder it came from, with the names it had there.', 'What was written to it since then has to be undone first.']
+      : undoing.what === 'copy'
+        ? ['The copy is removed. The original stays where it is.', 'What was written to the copy since then has to be undone first.']
+        : [`Its files get back what they had before ${whenOf(undoing.when).replace(/^Today /, 'today at ').replace(/^Yesterday /, 'yesterday at ')}.`, 'A file changed since then is left as it is, and a message names it.']}
     confirm="Undo"
     go={undoChange}
     close={() => (undoing = null)}

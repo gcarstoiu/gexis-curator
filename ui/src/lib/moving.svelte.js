@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// A library whose music comes from another folder (decision 0092; Find24.dc.html): what is
+// ready to go into the library, what stayed and why, and how many folders there and in the
+// library itself wait in Identify.
+import { api, isOk } from './api.js';
+import { shownLibrary, sourcesOf, whenJobsEnd, pokeJobs, loadLibraries } from './library.svelte.js';
+import { single } from './paced.js';
+
+/**
+ * @typedef {{ library: number, folder: string, copy_to: string, mode: 'move' | 'copy', there: boolean, ready: number,
+ *   stayed: number, working: number, copied: number, identify: number, back: boolean }} Source
+ * @typedef {{ mode: 'move' | 'copy', folder: string, to: string, ready: string[], stayed: { folder: string, reason: string }[],
+ *   waiting: number, bytes: number, free: number | null, renames: boolean }} Plan
+ */
+
+export const moving = $state({
+  /** The library these are of; null while none was read. @type {number | null} */
+  library: null,
+  /** @type {Source[]} */
+  sources: [],
+  /** What the library's own folder holds: its albums, those for Identify, and what waits to be written there. */
+  own: { albums: 0, identify: 0, edited: 0 },
+});
+
+// A source of thousands of albums takes the service a while to count: while albums go one
+// after another it is asked again only this often.
+const LONG = 500;
+const EVERY = 5000;
+let readAt = 0;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let later;
+
+export const loadMoving = single(async () => {
+  clearTimeout(later);
+  later = undefined;
+  const library = shownLibrary();
+  if (!library || !sourcesOf(library).length) {
+    moving.library = null;
+    moving.sources = [];
+    return;
+  }
+  const { status, data } = await api(`/api/libraries/${library.id}/sources`);
+  readAt = Date.now();
+  if (!isOk(status) || shownLibrary()?.id !== library.id) return;
+  moving.sources = data.sources;
+  moving.own = data.own;
+  moving.library = library.id;
+});
+whenJobsEnd(loadMoving);
+
+/** Something of the library, or of where its music comes from, changed: read again, in a while where they are many. */
+export function refreshMoving() {
+  const many = moving.sources.reduce((n, s) => n + s.ready + s.working + s.copied + s.identify, 0) > LONG;
+  const wait = many ? readAt + EVERY - Date.now() : 0;
+  if (wait <= 0) void loadMoving();
+  else later ??= setTimeout(loadMoving, wait);
+}
+
+/** The shown library's sources, once read. @returns {Source[]} */
+export const sources = () => (moving.library !== null && moving.library === shownLibrary()?.id ? moving.sources : []);
+
+/** How many folders wait in Identify, the library's own and those its music comes from; null where it has none. */
+export const toIdentify = () => (sources().length ? sources().reduce((n, s) => n + s.identify, moving.own.identify) : null);
+
+/** What moving a source's albums would do. @param {number} source @returns {Promise<Plan | null>} */
+export async function movePlan(source) {
+  const { status, data } = await api(`/api/libraries/${source}/move`);
+  return isOk(status) ? /** @type {Plan} */ (data) : null;
+}
+
+/** Move or copy albums into the library: those named, or every one that is ready. @param {number} source @param {string[]} [folders] */
+export async function moveAlbums(source, folders) {
+  const result = await api(`/api/libraries/${source}/move`, folders ? { folders } : {});
+  await Promise.all([pokeJobs(), loadMoving()]);
+  return result;
+}
+
+/** Let go of a folder music came from: the curator forgets it, and none of its files is touched. @param {number} source */
+export async function forgetSource(source) {
+  const result = await api(`/api/libraries/${source}/remove`, {});
+  if (isOk(result.status)) {
+    await loadLibraries();
+    await loadMoving();
+  }
+  return result;
+}

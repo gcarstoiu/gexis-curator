@@ -33,6 +33,7 @@ from . import (
     logs,
     lyrics,
     mirror,
+    moving,
     notify,
     players,
     plugins,
@@ -200,6 +201,7 @@ def _queue(
         scheduler.debugging = logs.debugging_on
         app[SCHEDULER_KEY] = scheduler
         duplicates.recover(app[duplicates.DUPLICATES_KEY])
+        moving.adopt(app[SERVICE_KEY], app[MATCH_KEY])
         task = asyncio.create_task(scheduler.run())
         yield
         task.cancel()
@@ -340,6 +342,8 @@ def create_app(
         lyrics.Lyrics(conn), app[MATCH_KEY], libraries, app[JOBS_KEY], settings, lyrics_api
     )
     hooks["lyrics"] = lyrics.lyrics_hooks(app[lyrics.LYRICS_KEY])
+    # The folder a library's music comes from (decision 0092).
+    app[moving.MOVING_KEY] = moving.MovingService(libraries, app[JOBS_KEY], app[MATCH_KEY])
     # A watched folder for each library's new music (decision 0056).
     app[watch.WATCH_KEY] = watch.WatchService(libraries, app[JOBS_KEY], app[MATCH_KEY], undo)
     # Albums asked for lyrics or a sound analysis that wait for what another action found
@@ -431,6 +435,7 @@ def create_app(
     mirror.add_routes(app)
     library.add_routes(app)
     removing.add_routes(app)
+    moving.add_routes(app)
     add_browse_routes(app)
     add_album_routes(app)
     add_edit_routes(app)

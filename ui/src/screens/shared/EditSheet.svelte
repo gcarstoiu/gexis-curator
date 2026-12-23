@@ -281,7 +281,9 @@
       <div class="cq-stack" style="gap: 4px; min-width: 0;">
         <h2 id="ed-title" class="cq-h2" style="margin: 0; overflow-wrap: anywhere;">Edit {detail?.title ?? ''}</h2>
         <p class="cq-sub" style="margin: 0;">
-          {identify
+          {identify && library?.source_for && library.mode === 'copy'
+            ? `Every tag, by hand. Save copies the folder into ${library.copy_to} with them, and the original stays as it is. The copy waits in Identify, under that folder, marked Edited, until you add it to Library.`
+            : identify
             ? 'Every tag, by hand. Save writes them into its files now; the folder stays in Identify, marked Edited, until you add it to Library. Its Changes, on its row, can undo it.'
             : 'Save writes the changes into its files now. The album’s Changes can undo it.'}
         </p>

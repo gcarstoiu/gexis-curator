@@ -145,6 +145,9 @@ class Notifications:
                     job["id"],
                     extra={"names": [str(u["subject"]) for u in units]},
                 )
+        if library.get("source_for"):
+            # The folder a library's music comes from is told of by the library's name.
+            library = {**library, "name": self.libraries.landing(dict(library))["name"]}
         said = message(job, library, units, facts)
         if said is None:
             return None
@@ -202,8 +205,8 @@ class Notifications:
                 folder, result = str(unit["subject"]), unit["result"] or {}
                 at[folder] = [(own, folder)]
                 to, into = result.get("to"), result.get("into")
-                if to is None or result.get("mode") == "copy":
-                    continue  # a clean copy's own library knows it once checked
+                if to is None or (result.get("mode") == "copy" and into is None):
+                    continue  # a clean copy from before 0092 is in no library
                 if into is not None and into not in others:
                     # Moved from a watched folder into its library.
                     home = self.libraries.get(int(into))

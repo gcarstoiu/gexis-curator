@@ -161,7 +161,9 @@ async def test_a_copy_library_names_its_destination(
     response = await add_library(
         client, music, {"mode": "copy", "copy_to": str(tmp_path / "copies")}
     )
-    assert (await answered(response))["library"]["copy_to"] == str(tmp_path / "copies")
+    made = await answered(response)
+    # The copies' folder is the library, and the other is where they come from (0092).
+    assert (made["library"]["folder"], made["source"]) == (str(tmp_path / "copies"), 1)
 
 
 async def test_a_scan_reads_every_file_and_changes_none(client: Client, music: Path) -> None:

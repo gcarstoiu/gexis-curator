@@ -30,7 +30,7 @@ from aiohttp import web
 from mediafile import FileTypeError, MediaFile, UnreadableFileError
 
 from . import several
-from .applying import dimensions
+from .applying import dimensions, numbered
 from .body import NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, read_json, refuse
 from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
@@ -53,6 +53,7 @@ from .proposals import (
     TEMPLATE,
     WAITS,
     MatchService,
+    Proposals,
     as_it_waits,
     found_again,
 )
@@ -402,10 +403,10 @@ def edit_hooks(service: MatchService) -> Hooks:
             and outcome == "done"
             and detail.get("state") == "edited"
             and not any(c["path"] for c in changes)
-            and not (params.get("album") or params.get("tracks") or cover)
+            and not (params.get("album") or params.get("tracks") or cover or params.get("place"))
         ):
             why = "Its names already follow the library's."
-            _restore(service, found, why)
+            restore(service.proposals, found, why)
             return {"state": "already named", "reason": why}
         # Old tags asked to be cleared, and none of them is in the album's files.
         if (
@@ -416,7 +417,7 @@ def edit_hooks(service: MatchService) -> Hooks:
             and not (params.get("album") or params.get("tracks") or cover or params.get("rename"))
         ):
             why = "None of the tags ticked is in its files."
-            _restore(service, found, why)
+            restore(service.proposals, found, why)
             return {"state": "no old tags", "reason": why}
         found_cover = detail.get("cover_found") if outcome == "done" else None
         if (
@@ -425,6 +426,7 @@ def edit_hooks(service: MatchService) -> Hooks:
             or not (
                 cover
                 or found_cover
+                or params.get("place")
                 or any(
                     c["tags"] or c["path"] or c.get("sidecars") or c.get("drop") for c in changes
                 )
@@ -435,7 +437,7 @@ def edit_hooks(service: MatchService) -> Hooks:
                 if outcome != "done"
                 else detail.get("reason") or "Nothing changes: every field already has that value."
             )
-            _restore(service, found, why)
+            restore(service.proposals, found, why)
             return {"state": "not edited", "reason": why}
         # A folder holding two albums, renamed (decision 0077): each goes to its own folder.
         used = before.get("chosen") if before.get("state") == "applied" else None
@@ -454,6 +456,8 @@ def edit_hooks(service: MatchService) -> Hooks:
             "cover": found_cover or (None if cover else (waiting or {}).get("cover")),
             "cover_path": cover or (waiting or {}).get("cover_path"),
             "by_hand": sorted(set((waiting or {}).get("by_hand") or []) | set(_fields(params))),
+            # Moved or copied into the library its folder is kept for (decision 0092).
+            **({"place": params["place"]} if params.get("place") else {}),
             # What a sound or lyrics run found and that waited is written with it.
             **{k: True for k in ("sound", "lyrics") if (waiting or {}).get(k)},
         }
@@ -475,18 +479,18 @@ def edit_hooks(service: MatchService) -> Hooks:
     return Hooks(prepare=prepare, record=record)
 
 
-def _restore(service: MatchService, found: dict[str, Any], why: str | None) -> None:
+def restore(proposals: Proposals, found: dict[str, Any], why: str | None) -> None:
     """The album back as it was before the edit: in the preview or review as it waited,
     or without a proposal if it had none. Why an edit failed is its job's result."""
     before = found["detail"].get("pre_edit")
     if before is None:
-        service.proposals.forget(found["id"])
+        proposals.forget(found["id"])
         return
     detail = {k: v for k, v in found["detail"].items() if k != "pre_edit"}
     if "pre_edit" in before:
         # What another action found waits again, with what the album was before that.
         detail["pre_edit"] = before["pre_edit"]
-    service.proposals.restore(
+    proposals.restore(
         found["id"], before["state"], before.get("chosen"), {**detail, "edit_error": why}
     )
 
@@ -665,16 +669,7 @@ async def edit_albums(request: web.Request) -> web.Response:
             409,
             folder=busy[0],
         )
-    for folder, proposal in found.items():
-        before = as_it_waits(proposal)
-        if proposal:
-            service.proposals.set_state(
-                proposal["id"], "editing", {**proposal["detail"], "pre_edit": before}
-            )
-        else:
-            service.proposals.keep(
-                library["id"], folder, "editing", [], None, {"pre_edit": None}, None
-            )
+    taken_up(service, library["id"], folders)
     # Typed in Edit, not found by a look-up that works its changes out the same way.
     params = {
         "library": library["id"],
@@ -702,6 +697,27 @@ async def edit_albums(request: web.Request) -> web.Response:
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
     return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+def taken_up(service: MatchService, library: int, folders: list[str]) -> None:
+    """These albums are being worked on from here, and what each waited with is kept for
+    it: all at once, as thousands one by one would hold the screens up."""
+    conn = service.proposals.conn
+    conn.execute("BEGIN")
+    try:
+        for folder in folders:
+            found = service.proposals.find(library, folder)
+            before = as_it_waits(found)
+            if found:
+                detail = {**found["detail"], "pre_edit": before}
+                service.proposals.set_state(found["id"], "editing", detail)
+            else:
+                nothing = {"pre_edit": None}
+                service.proposals.keep(library, folder, "editing", [], None, nothing, None)
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
 
 
 def _wait(
@@ -800,17 +816,6 @@ async def set_aside(request: web.Request) -> web.Response:
     )
 
 
-def _numbered(name: str, taken: set[str]) -> str:
-    """The name, or with (2), (3) before its extension when another file has it."""
-    if name not in taken:
-        return name
-    stem, ext = os.path.splitext(name)
-    n = 2
-    while f"{stem} ({n}){ext}" in taken:
-        n += 1
-    return f"{stem} ({n}){ext}"
-
-
 async def put_together(request: web.Request) -> web.Response:
     """One album split across folders, put into one of them once the preview is applied.
     Each other folder's files wait in the preview to move there; Put back returns them."""
@@ -848,7 +853,7 @@ async def put_together(request: web.Request) -> web.Response:
             continue
         changes = []
         for name in _audio(root / folder):
-            new = _numbered(name, taken)
+            new = numbered(name, taken)
             taken.add(new)
             changes.append(
                 {
@@ -877,7 +882,7 @@ async def take_back(request: web.Request) -> web.Response:
             409,
             state=found["state"],
         )
-    _restore(service, found, None)
+    restore(service.proposals, found, None)
     _discarded(service, found)
     _look_now(request)
     return web.json_response({"proposal": service.proposals.get(found["id"])})
@@ -912,7 +917,7 @@ async def take_back_many(request: web.Request) -> web.Response:
     for pid in dict.fromkeys(ids):
         found = service.proposals.get(pid)
         if found and found["library"] == library["id"] and found["state"] == "edited":
-            _restore(service, found, None)
+            restore(service.proposals, found, None)
             _discarded(service, found)
             done += 1
     _look_now(request)

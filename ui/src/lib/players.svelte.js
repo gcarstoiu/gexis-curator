@@ -118,15 +118,16 @@ export function severalRow(library) {
 }
 
 /**
- * What happens to a library's files, and where its copies go (decision 0090).
+ * What happens to a library's files, and where its albums go (decisions 0090, 0092): of the
+ * library, or of the folder its music comes from. Gives the library it is from then on.
  * @param {number} library @param {string} mode @param {string | null} copyTo
- * @returns {Promise<{ reshaped: number } | { said: string }>}
+ * @returns {Promise<{ reshaped: number, library: number } | { said: string }>}
  */
 export async function setMode(library, mode, copyTo) {
   const result = await api(`/api/libraries/${library}/mode`, { mode, copy_to: copyTo });
   if (!isOk(result.status)) return { said: sentence(result, 'The change couldn’t be saved. Try again.') };
   await reread();
-  return { reshaped: result.data.reshaped };
+  return { reshaped: result.data.reshaped, library: result.data.library.id };
 }
 
 /**

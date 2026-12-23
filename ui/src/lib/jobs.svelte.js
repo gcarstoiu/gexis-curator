@@ -5,7 +5,7 @@
 // rc.11's findings (option A on the canvas page "rc.11 findings", version 151) they come in
 // groups, one for each thing started: a check with its health report, a match with the
 // apply of its sure matches, each look at a watched folder with its check, match and apply.
-import { lib, current, pokeJobs } from './library.svelte.js';
+import { lib, current, libraries, pokeJobs } from './library.svelte.js';
 import { api, isOk } from './api.js';
 import { say, failed } from './toast.svelte.js';
 import { nameOf, saidOf, laterLine, waitsFor } from './jobNames.js';
@@ -70,7 +70,7 @@ export function jobLists() {
 export function whose(key) {
   const watched = watchedOf(key);
   if (watched) return watched.folder;
-  return lib.libraries.filter((l) => !l.watched_for).length < 2 ? '' : libraryName(key);
+  return libraries().length < 2 ? '' : libraryName(key);
 }
 
 /** A job's name, as the service gives it; bare, without whose it is, as a group's own jobs are named. @param {Job} j @param {boolean} [bare] */
@@ -160,7 +160,8 @@ export function outcome(j) {
   if (j.kind === 'match') return `${units(j.units.total, 'match')} · ${change(j)?.meta ?? ''}`;
   if (j.kind === 'apply') {
     const not = (o['not applied'] ?? 0) + j.units.failed;
-    return `${units(o.applied ?? 0, 'apply')} written${not ? ` · ${not} not written` : ''}`;
+    const done = j.params?.place === 'move' ? 'moved' : j.params?.place === 'copy' ? 'copied' : 'written';
+    return `${units(o.applied ?? 0, 'apply')} ${done}${not ? ` · ${not} not ${done}` : ''}`;
   }
   if (j.kind === 'undo') {
     const part = o['partly undone'] ?? 0;
@@ -286,8 +287,11 @@ export function jobGroups() {
   };
 }
 
+/** The job a group is about: its first, or the move or copy that the first worked out (decision 0092). @param {Group} g */
+const lead = (g) => (g.root.params?.place ? (g.jobs.find((j) => j.kind === 'apply') ?? g.root) : g.root);
+
 /** What a group is: a watched folder's new music, else what its first job is called. @param {Group} g */
-export const groupTitle = (g) => (g.watched ? `New music in ${g.watched.folder}` : jobName(g.root));
+export const groupTitle = (g) => (g.watched ? `New music in ${g.watched.folder}` : jobName(lead(g)));
 
 /** @param {number} n */
 const albumsN = (n) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'album' : 'albums'}`;
@@ -339,8 +343,8 @@ export function groupLine(g) {
   // What wrote into a library, and the check that followed by itself (decision 0065).
   if (c.scan && g.root !== c.scan) {
     const checked = report?.state === 'finished' && !report.units.failed && !c.scan.units.failed;
-    const which = lib.libraries.filter((l) => !l.watched_for).length < 2 ? 'library' : libraryName(c.scan.library);
-    return `${outcome(g.root)} · ${checked ? `${which} checked` : `the ${which} check didn’t finish`}`;
+    const which = libraries().length < 2 ? 'library' : libraryName(c.scan.library);
+    return `${outcome(lead(g))} · ${checked ? `${which} checked` : `the ${which} check didn’t finish`}`;
   }
   if (c.scan && report) {
     const wrote = report.state === 'finished' && !report.units.failed;

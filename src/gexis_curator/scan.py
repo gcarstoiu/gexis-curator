@@ -137,7 +137,7 @@ def list_library(_subject: str, params: Mapping[str, Any], slots: SlotClient) ->
         found.clear()
 
     try:
-        for folder, listing in walking(root):
+        for folder, listing in walking(root, params.get("skip") or ()):
             found[folder] = listing
             folders += 1
             now = time.monotonic()

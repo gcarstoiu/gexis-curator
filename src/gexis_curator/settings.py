@@ -59,12 +59,12 @@ class Settings:
         return ProfileSettings(self.conn, profile) if found else None
 
     def of_library(self, library: int) -> Settings:
-        """The settings a library works with: its profile's, or for a watched folder the
-        profile of the library it is watched for. A library without one (none is, once
-        the database is upgraded) works with the curator's."""
+        """The settings a library works with: its profile's, or for a watched folder, or
+        one its music comes from, the profile of the library it is for. A library without
+        one (none is, once the database is upgraded) works with the curator's."""
         row = self.conn.execute(
             "SELECT COALESCE(l.profile_id, t.profile_id) FROM libraries l"
-            " LEFT JOIN libraries t ON t.id = l.watched_for WHERE l.id = ?",
+            " LEFT JOIN libraries t ON t.id = COALESCE(l.watched_for, l.source_for) WHERE l.id = ?",
             (library,),
         ).fetchone()
         return ProfileSettings(self.conn, int(row[0])) if row and row[0] is not None else self

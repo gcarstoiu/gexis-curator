@@ -10,8 +10,9 @@
   import { PAGES, route, go } from './lib/router.svelte.js';
   import { toast, say, failure, dismiss } from './lib/toast.svelte.js';
   import { diagView } from './lib/diagnostics.svelte.js';
-  import { lib, current, loadLibraries, loadReport, WITH_REPORT, activity, loading, watch, unwatch } from './lib/library.svelte.js';
+  import { lib, current, shownLibrary, sourcesOf, loadLibraries, loadReport, WITH_REPORT, activity, loading, watch, unwatch } from './lib/library.svelte.js';
   import { match, follow, unfollow, loadProposals } from './lib/matching.svelte.js';
+  import { moving, sources, toIdentify, loadMoving } from './lib/moving.svelte.js';
   import { carryOn } from './lib/duplicates.svelte.js';
   import { listen, unlisten } from './lib/events.svelte.js';
   import { api } from './lib/api.js';
@@ -65,36 +66,47 @@
     });
   });
   const outside = $derived(route.page === 'start' || route.page === 'login');
-  const library = $derived(current());
+  const library = $derived(shownLibrary());
+  // What the page is about: on Identify, the folder the library's music comes from (0092).
+  const about = $derived(current());
   let picking = $state(false);
-  // Another library shown, by the card or by adding one: its proposals and report.
+  // Another library shown, by the card or by adding one, or another folder of it on
+  // Identify: its proposals, and none of the other's meanwhile.
   let shownId = $state(/** @type {number | null} */ (null));
   $effect(() => {
-    const id = library?.id ?? null;
+    const id = about?.id ?? null;
     if (session.state !== 'in' || id === null) return;
     untrack(() => {
       if (shownId !== null && shownId !== id) {
         menuOpen = false;
+        Object.assign(match, { proposals: [], counts: {}, identify: 0, mark: null });
         loadProposals().then(follow);
       }
       shownId = id;
     });
   });
+  // The folders the shown library's music comes from, and what they hold.
+  $effect(() => {
+    void [library?.id, sourcesOf(library).map((l) => l.id).join()];
+    if (session.state === 'in') untrack(loadMoving);
+  });
   // The health report, once a page that shows it opens.
   $effect(() => {
-    if (session.state === 'in' && library && lib.reportOf !== library.id && WITH_REPORT.includes(route.page)) untrack(loadReport);
+    if (session.state === 'in' && about && lib.reportOf !== about.id && WITH_REPORT.includes(route.page)) untrack(loadReport);
   });
   const now = $derived(activity());
   const live = $derived(!!now?.running);
   // Waiting for you (decision 0079): the albums Identify holds, and what Library's actions
   // found, which waits to be written (decision 0081).
-  const waiting = $derived(match.identify ?? 0);
-  const ready = $derived(match.counts.edited ?? 0);
+  const waiting = $derived(toIdentify() ?? match.identify ?? 0);
+  const ready = $derived((sources().length ? moving.own.edited : match.counts.edited) ?? 0);
+  // Albums still to go into the library, said in place of its profile until they have.
+  const toGo = $derived(sources().reduce((n, s) => n + s.ready + s.working, 0));
   // How many albums the library shown holds; while it loads, how many are read (rc.23 findings).
   const held = $derived.by(() => {
     const going = loading();
     if (going?.finding) return 'loading';
-    const n = going ? going.read : (library?.counts.albums ?? 0);
+    const n = going ? going.read : (sources().length ? moving.own.albums : (library?.counts.albums ?? 0));
     return `${n.toLocaleString('en-GB')} ${n === 1 ? 'album' : 'albums'}${going ? ' so far' : ''}`;
   });
   const pageName = $derived((PAGES.find(([id]) => id === route.page) ?? PAGES[0])[1]);
@@ -142,7 +154,7 @@
   {#if library}
     <button type="button" class="ap-libbtn {picking ? 'is-open' : ''}" aria-haspopup="dialog" aria-expanded={picking ? 'true' : 'false'} onclick={() => (picking = !picking)}>
       <strong>{library.name}</strong>
-      <span>{held}{library.profile ? ` · ${library.profile.name}` : ''}</span>
+      <span>{held}{toGo ? ` · ${toGo.toLocaleString('en-GB')} to ${sources()[0].mode}` : library.profile ? ` · ${library.profile.name}` : ''}</span>
     </button>
   {/if}
 {/snippet}

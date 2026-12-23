@@ -4,7 +4,7 @@ A self-hosted service that identifies, tags and organises a music library, so th
 
 - **Identifies albums** on MusicBrainz, by their tags, track counts and lengths, and by sound with AcoustID.
 - **Shows every change first:** tags, covers, folder and file names. Nothing is written before it is applied, and every applied album can be put back.
-- **Cleans in place, or builds a clean copy** and leaves the originals untouched.
+- **Cleans in place, moves into another folder, or builds a clean copy** and leaves the originals untouched.
 - **Writes tags the way each player reads them.**
 - **Grows with plugins** from a signed catalogue, such as Discogs and notifications.
 

@@ -86,9 +86,10 @@ def walk(root: Path) -> dict[str, Listing]:
     return dict(walking(root))
 
 
-def walking(root: Path) -> Iterator[tuple[str, Listing]]:
+def walking(root: Path, skip: Iterable[str] = ()) -> Iterator[tuple[str, Listing]]:
     """walk(), a folder at a time as it is found. A folder inside that can't be listed is
-    passed over; the root itself raises."""
+    passed over, and so are those to skip; the root itself raises."""
+    left_out = {Path(s) for s in skip}
     waiting = [""]
     while waiting:
         relative = waiting.pop()
@@ -102,7 +103,7 @@ def walking(root: Path) -> Iterator[tuple[str, Listing]]:
         for entry in entries:
             try:
                 if entry.is_dir(follow_symlinks=False):
-                    if not entry.name.startswith("."):
+                    if not entry.name.startswith(".") and Path(entry.path) not in left_out:
                         inside.append(f"{relative}/{entry.name}" if relative else entry.name)
                 else:
                     names.append(entry.name)

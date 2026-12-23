@@ -256,7 +256,7 @@ async def choose_profile(request: web.Request) -> web.Response:
     body = await read_json(request, {"profile": int})
     service = request.app[SERVICE_KEY]
     library = service.libraries.get(int(request.match_info["id"]))
-    if library is None or library.get("watched_for"):
+    if library is None or library.get("watched_for") or library.get("source_for"):
         return refuse("not found", NO_LIBRARY, 404)
     profile = request.app[PROFILES_KEY].get(body["profile"])
     if profile is None:

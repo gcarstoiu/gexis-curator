@@ -22,6 +22,8 @@
   import { api, isOk } from '../lib/api.js';
   import { lib, current, latestCheck, loading, checkLibrary, checkSaid, when, newLibrary } from '../lib/library.svelte.js';
   import NewLibrarySheet from './library/NewLibrarySheet.svelte';
+  import MovingCard from './library/MovingCard.svelte';
+  import { sources } from '../lib/moving.svelte.js';
   import { match, region } from '../lib/matching.svelte.js';
   import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, status } from '../lib/albums.svelte.js';
   import { releaseFacts, LABELS, audioLine, loudnessLine, showDate } from '../lib/tags.js';
@@ -274,10 +276,12 @@
   const artists = $derived(new Set(identified.filter((a) => a.artist && a.artist !== 'Various Artists').map((a) => a.artist)).size);
   const checkedAt = $derived(check?.finished ?? lib.report?.created ?? null);
   const unchecked = $derived(here && albums.list.length === 0 && !checkedAt && !going);
+  // Where its albums come from another folder (decision 0092).
+  const from = $derived(sources()[0] ?? null);
   const headline = $derived(
     [
       library?.name ?? '',
-      !here ? '' : identified.length ? `${count(identified.length, 'album')} by ${count(artists, 'artist')}${going ? ' so far' : ', each identified'}` : going ? 'no album read yet' : 'no album identified yet',
+      !here ? '' : identified.length ? `${count(identified.length, 'album')} by ${count(artists, 'artist')}${going ? ' so far' : ', each identified'}` : going ? 'no album read yet' : from ? `no album in ${library?.folder} yet` : 'no album identified yet',
       !here || going ? '' : checkedAt ? `as read by the check on ${when(checkedAt)}` : 'not checked yet',
     ]
       .filter(Boolean)
@@ -688,6 +692,8 @@
 
   <LoadingCard says="Albums whose files already name their release show here as they are read. The others wait in Identify. You can go on using the curator, or close the page." />
 
+  <MovingCard />
+
   {#if !here && !going?.finding}
     <ListWait what="list of albums" covers failed={albums.failed} again={loadAlbums} />
   {:else if going && identified.length === 0}
@@ -697,6 +703,12 @@
       <h2 class="cq-h2" style="margin: 0;">Nothing to show yet</h2>
       <p class="cq-sub" style="margin: 0;">This page lists what the check reads from the library’s files. Check the library first: it only reads, and writes nothing.</p>
       <button type="button" class="cq-btn cq-btn--primary" onclick={() => (asking = true)}>Check the library</button>
+    </div>
+  {:else if identified.length === 0 && from}
+    <div class="cq-empty">
+      <h2 class="cq-h2" style="margin: 0;">Nothing in the new folder yet</h2>
+      <p class="cq-sub" style="margin: 0;">Library shows the albums in <span class="cq-path">{library?.folder}</span>. {from.ready ? `${from.mode === 'copy' ? 'Copy' : 'Move'} the ones that are ready, or use` : 'Use'} a release in Identify{from.ready ? '' : ` and the album is ${from.mode === 'copy' ? 'copied' : 'moved'} there`}.</p>
+      <button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('identify')}>Open Identify</button>
     </div>
   {:else if identified.length === 0}
     <!-- Library holds the albums identified (decision 0079). -->

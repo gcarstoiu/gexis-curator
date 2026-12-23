@@ -12,7 +12,7 @@
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import { go } from '../lib/router.svelte.js';
   import { say, failed } from '../lib/toast.svelte.js';
-  import { lib, current, showLibrary } from '../lib/library.svelte.js';
+  import { lib, shownLibrary, showLibrary, identifyIn } from '../lib/library.svelte.js';
   import { match } from '../lib/matching.svelte.js';
   import { undo, loadUndo, undoJob, jobUnits, albumName } from '../lib/applying.svelte.js';
   import {
@@ -92,7 +92,9 @@
   /** Open Library or Identify on a job's own library: a watched folder's albums are its own. @param {Job} j @param {'library' | 'identify'} page */
   function openFor(j, page) {
     const id = Number(String(j.library).split(':')[0]);
-    if (id && id !== current()?.id && lib.libraries.some((l) => l.id === id)) showLibrary(id);
+    const of = lib.libraries.find((l) => l.id === id);
+    if (of && (of.source_for ?? id) !== shownLibrary()?.id) showLibrary(id);
+    if (of) identifyIn.id = id;
     go(page);
   }
 
@@ -189,7 +191,7 @@
   }
 
   /** The latest check's report, which only the latest check can open. @param {Job} j */
-  const latestScan = (j) => j.kind === 'scan' && j.library === String(current()?.id) && lib.jobs.find((x) => x.kind === 'scan' && x.library === j.library)?.id === j.id;
+  const latestScan = (j) => j.kind === 'scan' && j.library === String(shownLibrary()?.id) && lib.jobs.find((x) => x.kind === 'scan' && x.library === j.library)?.id === j.id;
   const found = $derived((lib.report?.sections ?? []).filter((s) => s.findings.length).map((s) => ({ title: s.title, n: new Set(s.findings.map((f) => f.album)).size })));
 
   // Putting back asks first, saying what changes (George, 16 December 2026).

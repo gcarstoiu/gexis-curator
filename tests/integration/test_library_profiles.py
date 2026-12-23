@@ -180,7 +180,11 @@ async def test_a_new_library_takes_its_profile_and_name(
     assert (await refused.json())["error"] == "copy_to"
     somewhere = {**nowhere, "copy_to": str(folders["copies"])}
     made = await (await client.post("/api/libraries", json=somewhere)).json()
-    assert (made["library"]["mode"], made["library"]["copy_to"]) == ("copy", str(folders["copies"]))
+    assert (made["library"]["mode"], made["library"]["folder"]) == (
+        "inplace",
+        str(folders["copies"]),
+    )
+    assert made["library"]["profile"] == {"id": 1, "name": "Music"}
 
 
 async def test_a_shared_profile_changes_every_library_that_uses_it(
@@ -210,10 +214,14 @@ async def test_a_shared_profile_changes_every_library_that_uses_it(
     assert (await client.post("/api/libraries/1/mode", json=copies)).status == 200
     assert (await client.post("/api/profiles/1/mode", json=copies)).status == 404
     shown = (await (await client.get("/api/libraries")).json())["libraries"]
-    assert [(lib["mode"], lib["copy_to"]) for lib in shown] == [
-        ("copy", str(folders["copies"])),
-        ("inplace", None),
+    assert [(lib["mode"], lib["copy_to"], lib["source_for"]) for lib in shown] == [
+        ("copy", str(folders["copies"]), 3),
+        ("inplace", None, None),
+        ("inplace", None, None),
     ]
+    # The folder its music comes from is written as the library's profile says.
+    assert [(lib["profile"] or {}).get("id") for lib in shown] == [None, 1, 1]
+    assert shown[0]["set_by"] == 3
 
 
 async def test_profiles_are_made_renamed_and_removed_once_unused(
@@ -314,11 +322,15 @@ async def test_another_profile_leaves_a_library_s_folders_alone(
     copies = {"mode": "copy", "copy_to": str(folders["copies"])}
     assert (await client.post("/api/libraries/1/mode", json=copies)).status == 200
     body = {"profile": made["profile"]["id"]}
-    switched = await client.post("/api/libraries/1/profile", json=body)
+    switched = await client.post("/api/libraries/2/profile", json=body)
     assert switched.status == 200
     library = (await switched.json())["library"]
     assert library["profile"]["name"] == "Other"
-    assert (library["mode"], library["copy_to"]) == ("copy", str(folders["copies"]))
+    shown = (await (await client.get("/api/libraries")).json())["libraries"]
+    assert [(lib["folder"], lib["mode"], lib["copy_to"]) for lib in shown] == [
+        (str(folders["music"]), "copy", str(folders["copies"])),
+        (str(folders["copies"]), "inplace", None),
+    ]
 
 
 def test_what_happens_to_the_files_goes_back_to_each_library(tmp_path: Path) -> None:

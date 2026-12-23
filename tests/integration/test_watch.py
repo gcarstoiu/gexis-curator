@@ -147,15 +147,18 @@ async def test_folders_that_cant_be_watched(
     assert (status, body["error"]) == (422, error)
 
 
-async def test_a_library_making_a_clean_copy_takes_no_watched_folder(
-    client: Client, tmp_path: Path
-) -> None:
+async def test_new_music_goes_where_the_library_s_albums_do(client: Client, tmp_path: Path) -> None:
+    """A watched folder is the library's, never of the folder its music comes from (0092)."""
     share = tmp_path / "share"
     (share / "copies").mkdir()
     body = {"mode": "copy", "copy_to": str(share / "copies")}
     assert (await client.post("/api/libraries/1/mode", json=body)).status == 200
-    status, refused = await set_watch(client, str(share / "incoming"))
-    assert (status, refused["error"]) == (422, "copy")
+    watch = {"folder": str(share / "incoming"), "every": 5}
+    refused = await client.post("/api/libraries/1/watch", json=watch)
+    assert (refused.status, (await refused.json())["error"]) == (422, "watched")
+    assert (await client.post("/api/libraries/2/watch", json=watch)).status == 200
+    shown = (await (await client.get("/api/libraries")).json())["libraries"]
+    assert (shown[2]["watched_for"], shown[2]["copy_to"]) == (2, str(share / "copies"))
 
 
 async def test_an_album_is_taken_once_settled_matched_moved_and_put_back(

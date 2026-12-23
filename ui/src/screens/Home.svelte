@@ -9,7 +9,7 @@
   import { say } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { lib, current, latestCheck, loading, loadLibraries, checkLibrary, checkSaid, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
+  import { lib, current, sourcesOf, latestCheck, loading, loadLibraries, checkLibrary, checkSaid, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
   import { size } from '../lib/applying.svelte.js';
   import CheckSheet from './shared/CheckSheet.svelte';
   import RunningNow from './shared/RunningNow.svelte';
@@ -17,10 +17,12 @@
   import { artists, loadArtists, pictureIn } from '../lib/artists.svelte.js';
   import { albums, loadAlbums } from '../lib/albums.svelte.js';
   import { folders, loadFolders, identifyCounts } from '../lib/folders.svelte.js';
+  import { sources } from '../lib/moving.svelte.js';
   import { ACTIONS, COLOR, icon, standing } from '../lib/actions.js';
   import { runs } from '../lib/runs.svelte.js';
   import { follower, filling } from '../lib/paced.js';
   import Report from './home/Report.svelte';
+  import MovingCard from './library/MovingCard.svelte';
   import { count } from './home/home.js';
   import { filter, khz } from '../lib/filters.svelte.js';
 
@@ -42,6 +44,13 @@
   let incoming = $state(null);
   /** @type {{ title: string, meta: string, page: 'settings' | 'plugins', action: string }[]} */
   let upkeep = $state([]);
+  // The folders to identify where the library's music comes from another folder (0092).
+  let theirs = $state(/** @type {{ library: number, rows: import('../lib/folders.svelte.js').FolderRow[] }} */ ({ library: 0, rows: [] }));
+  async function loadSources() {
+    const id = library?.id ?? 0;
+    const found = await Promise.all(sourcesOf(library).map((s) => api(`/api/libraries/${s.id}/matches`)));
+    if (id === library?.id) theirs = { library: id, rows: found.flatMap((r) => (isOk(r.status) ? r.data.rows : [])) };
+  }
   async function loadAside() {
     if (!library) return;
     // The figures first, which fill the page; the long lists after them.
@@ -58,7 +67,7 @@
       incoming = isOk(status) ? data.counts : null;
     } else incoming = null;
     await figures;
-    const lists = Promise.all([loadFolders(), loadAlbums(), loadArtists(), loadLyrics()]);
+    const lists = Promise.all([loadFolders(), loadSources(), loadAlbums(), loadArtists(), loadLyrics()]);
     /** @type {{ title: string, meta: string, page: 'settings' | 'plugins', action: string }[]} */
     const items = [];
     if (isOk(keys.status) && !keys.data.acoustid?.set) {
@@ -116,6 +125,9 @@
     if (isOk(status)) facts = data;
   }
   const fmt = (/** @type {number} */ n) => n.toLocaleString('en-GB');
+  // Nothing is in the library yet, and albums wait to go into it (decision 0092): that is
+  // what there is to say, not a report of no albums.
+  const waitsOutside = $derived(sources().length > 0 && !!facts && !facts.tracks);
   const share = (/** @type {number} */ n, /** @type {number} */ of) => (of ? `${Math.round((100 * n) / of)}%` : '0%');
   /** Opens the Library with one condition. @param {import('../lib/filters.svelte.js').Cond} cond */
   function openLibrary(cond) {
@@ -308,7 +320,7 @@
   // To do (decision 0083): first how many albums Identify holds, as its chips count them;
   // then, of the albums identified, what each of Library's actions could do, as its tile
   // there says it; then new albums in the watched folder, and what only a person can fix.
-  const idCounts = $derived(library && folders.library === library.id ? identifyCounts(folders.rows) : null);
+  const idCounts = $derived(library && folders.library === library.id && theirs.library === library.id ? identifyCounts([...folders.rows, ...theirs.rows]) : null);
   const toIdentify = $derived.by(() => {
     const c = idCounts;
     if (!c) return null;
@@ -334,7 +346,7 @@
   );
   const read = $derived(!!library && folders.library === library.id && albums.library === library.id);
   // Shown once both lists are read and the library has folders.
-  const standingShown = $derived(!!toIdentify && actions.length > 0 && (folders.rows.length > 0 || identified.length > 0));
+  const standingShown = $derived(!!toIdentify && actions.length > 0 && (folders.rows.length > 0 || theirs.rows.length > 0 || identified.length > 0));
   /** Library, with one action's sheet open for every album that needs it. @param {string} id */
   function act(id) {
     albums.act = id;
@@ -342,6 +354,9 @@
   }
   const todos = $derived.by(() => {
     const items = [];
+    for (const s of sources()) {
+      if (s.stayed) items.push({ n: s.stayed, title: `${s.stayed === 1 ? 'album' : 'albums'} stayed in ${s.folder}`, meta: 'Library says why each one did.', dot: 'is-warn', go: () => go('library') });
+    }
     const inUse = incoming ? (incoming.sure ?? 0) + (incoming.picked ?? 0) : 0;
     const inPick = incoming ? (incoming.review ?? 0) + (incoming.working ?? 0) + (incoming.failed ?? 0) : 0;
     if (library?.watch?.library && inUse + inPick) {
@@ -365,7 +380,8 @@
     if (broken.length) items.push({ n: broken.length, title: broken.length === 1 ? 'file that can’t be read' : 'files that can’t be read', meta: 'Set it aside, or leave it as it is.', dot: 'is-warn', go: () => show('unreadable') });
     return items;
   });
-  const due = $derived((toIdentify?.n ? 1 : 0) + actions.filter((a) => a.on).length + todos.length + upkeep.length);
+  const toGo = $derived(sources().filter((s) => s.ready));
+  const due = $derived((toIdentify?.n ? 1 : 0) + toGo.length + actions.filter((a) => a.on).length + todos.length + upkeep.length);
 
 
   async function checkNow() {
@@ -475,7 +491,8 @@
         </section>
       {/if}
 
-      {#if report}
+      {#if waitsOutside}<MovingCard />{/if}
+      {#if report && !waitsOutside}
         <Report bind:open />
       {/if}
     </div>
@@ -505,7 +522,16 @@
               <span class="hc-todo__main"><span class="hc-todo__title">Nothing to identify{loading() ? ' so far' : ''}</span><span class="hc-todo__meta">{loading() ? 'The library is still being loaded. Folders that need a release show in Identify as they are read.' : 'Every album is in Library. New folders show up in Identify after the next check.'}</span></span>
             </div>
           {/if}
-          <p class="hc-sub">Of the {count(identified.length, 'album')} identified</p>
+          <!-- Then those identified that are still to go into the library (decision 0092). -->
+          {#each toGo as s (s.library)}
+            <button type="button" class="hc-id" onclick={() => go('library')}>
+              <span class="ho-num">{fmt(s.ready)}</span>
+              <span class="hc-todo__main"><span class="hc-todo__title">{s.ready === 1 ? 'album' : 'albums'} to {s.mode} into the library</span><span class="hc-todo__meta">Identified, and {s.mode === 'copy' ? 'not in' : 'still outside'} <span class="cq-path">{s.copy_to}</span>.</span></span>
+              <span class="hc-chev" aria-hidden="true"></span>
+            </button>
+          {/each}
+          {#if identified.length || !toGo.length}
+          <p class="hc-sub">Of the {count(identified.length, 'album')} {toGo.length || sources().length ? 'in Library' : 'identified'}</p>
           <div>
             {#each actions as a (a.id)}
               {#if a.on}
@@ -522,6 +548,7 @@
               {/if}
             {/each}
           </div>
+          {/if}
         {/if}
         {#if todos.length || upkeep.length}
           <div class={standingShown ? 'hc-other' : ''}>
@@ -545,7 +572,7 @@
         {/if}
       </section>
 
-      {#if report}
+      {#if report && !waitsOutside}
         <section class="cq-card" aria-label="Health">
           <SectionLabel>Health</SectionLabel>
           <div class="hc-ring">

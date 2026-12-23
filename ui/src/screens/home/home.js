@@ -87,6 +87,11 @@ export function change(j) {
       ? { title: `Put back the artist files of ${count(n, 'album')}`, meta: 'Removed what the curator wrote, where it was unchanged', write: true }
       : { title: `Wrote the artist shown with ${count(n, 'album')}`, meta: 'artist.jpg and artist.nfo in each album’s folder · each can be put back, on the artist’s page', write: true };
   }
+  if (j.kind === 'edit' && j.params?.place) {
+    // Where each album goes in the library, worked out before it is moved or copied (0092).
+    const stay = (o['not edited'] ?? 0) + j.units.failed;
+    return { title: `Worked out where ${albums(j.units.total)} go`, meta: [o.edited ? `${albums(o.edited)} ready to ${j.params.place}` : '', stay ? `${albums(stay)} ${stay === 1 ? 'stays' : 'stay'} where ${stay === 1 ? 'it is' : 'they are'}` : ''].filter(Boolean).join(' · '), write: false };
+  }
   if (j.kind === 'edit' && j.params?.clean && !j.params?.rename) {
     // Look up's old tags (decision 0056).
     const parts = [

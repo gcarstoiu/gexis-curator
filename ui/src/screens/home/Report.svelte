@@ -62,10 +62,9 @@
       return { label: 'Choose', go: () => (unreadable = { folder: f.album, name, why: `It couldn’t be read: ${why}.` }) };
     }
     if (section === 'split') {
-      // A clean copy puts the parts together itself (the section says so); a part moved
-      // since the check has no button until checked again.
+      // A part moved since the check has no button until checked again.
       const folders = f.folders ?? [];
-      if (library?.mode === 'copy' || folders.length < 2 || !folders.every((x) => known.has(x))) return null;
+      if (folders.length < 2 || !folders.every((x) => known.has(x))) return null;
       const title = report?.albums[f.album]?.title ?? f.album;
       return { label: 'Put together', go: () => (together = { title, folders }) };
     }
@@ -125,7 +124,6 @@
       {#if isOpen}
         <div class="ho-foldbody">
           {#if section.about}<p class="cq-hint">{section.about}</p>{/if}
-          {#if section.section === 'split' && library?.mode === 'copy'}<p class="cq-hint">This library builds a clean copy, whose originals are never moved: matched to the same release, the parts land in one folder of the copy.</p>{/if}
           {#if section.source !== 'built in'}<p class="cq-hint">From the plugin {section.source}.</p>{/if}
           {#if section.error}<p class="cq-hint cq-warn">Couldn’t run: {section.error}</p>{/if}
           <div class="cq-list">
