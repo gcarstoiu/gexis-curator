@@ -12,6 +12,7 @@
   import { diagView } from './lib/diagnostics.svelte.js';
   import { lib, current, loadLibraries, loadReport, activity, watch, unwatch } from './lib/library.svelte.js';
   import { match, follow, unfollow, loadProposals } from './lib/matching.svelte.js';
+  import { carryOn } from './lib/duplicates.svelte.js';
   import { listen, unlisten } from './lib/events.svelte.js';
   import { api } from './lib/api.js';
   import { session } from './lib/session.svelte.js';
@@ -60,6 +61,8 @@
       watch();
       follow();
       loadReport();
+      // A delete asked for before a reload is still told when it ends (decision 0087).
+      carryOn();
     });
   });
   const outside = $derived(route.page === 'start' || route.page === 'login');

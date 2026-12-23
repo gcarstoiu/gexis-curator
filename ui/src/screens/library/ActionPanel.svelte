@@ -12,8 +12,9 @@
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
   /** @type {{ albums: Album[], selecting: boolean, filtered: boolean, shown: number, allShown: boolean,
    *   ctx: { template?: string | null, lyricsOn: boolean, picture: (name: string) => string },
-   *   open: (id: string, albums: Album[], run: string) => void, toggleAll: () => void, together: () => void, done: () => void }} */
-  let { albums, selecting, filtered, shown, allShown, ctx, open, toggleAll, together, done } = $props();
+   *   open: (id: string, albums: Album[], run: string) => void, toggleAll: () => void, together: () => void, done: () => void,
+   *   duplicates: { says: string, off: boolean, n: number }, openDuplicates: () => void }} */
+  let { albums, selecting, filtered, shown, allShown, ctx, open, toggleAll, together, done, duplicates, openDuplicates } = $props();
 
   /** @param {number} n @param {string} one @param {string} [many] */
   const count = (n, one, many) => `${n} ${n === 1 ? one : (many ?? one + 's')}`;
@@ -59,6 +60,12 @@
         {#if selecting && !t.off}<b class="lp-n" aria-hidden="true">{t.k}</b>{/if}
       </button>
     {/each}
+    <!-- Releases Library holds more than once (decision 0087), beside the actions. -->
+    <button type="button" class="lp-tile" disabled={duplicates.off || none} aria-label="Duplicates: {none ? 'Select albums first' : duplicates.says}" onclick={openDuplicates}>
+      <span class="lp-ico" style="background: {COLOR.dupes}26;">{@html icon('dupes')}</span>
+      <span class="lp-tt"><strong>Duplicates</strong><small>{none ? 'Select albums first' : duplicates.says}</small></span>
+      {#if selecting && !none && duplicates.n}<b class="lp-n" aria-hidden="true">{duplicates.n}</b>{/if}
+    </button>
   </div>
 </section>
 
@@ -82,13 +89,16 @@
   .lp-tt small { font-size: 13px; color: var(--ink-quiet); }
   .lp-tt small.lp-more { color: var(--accent-warn); }
   .lp-n { display: none; }
-  .lp-panel.is-sel .lp-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+  .lp-panel.is-sel .lp-tiles { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
   .lp-panel.is-sel .lp-tile { flex-direction: row; align-items: center; gap: 8px; padding: 8px 10px; }
   .lp-panel.is-sel .lp-tt strong { font-size: 14px; }
   .lp-panel.is-sel .lp-tt small { font-size: 12px; }
+  /* Seven beside each other leave no room for "Duplicates" on a narrower window. */
+  @media (max-width: 1500px) {
+    .lp-panel.is-sel .lp-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
   @media (max-width: 999px) {
     .lp-panel.is-sel { top: 136px; }
-    .lp-panel.is-sel .lp-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   @media (max-width: 640px) {
     .lp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

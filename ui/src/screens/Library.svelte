@@ -24,6 +24,8 @@
   import { shownLyrics } from '../lib/lyrics.svelte.js';
   import FilterBar from './library/FilterBar.svelte';
   import ActionPanel from './library/ActionPanel.svelte';
+  import DuplicatesSheet from './library/DuplicatesSheet.svelte';
+  import { copies, inLibrary, loadDuplicates } from '../lib/duplicates.svelte.js';
   import { standing } from '../lib/actions.js';
   import RunSheet from './library/RunSheet.svelte';
   import AlbumChanges from './shared/AlbumChanges.svelte';
@@ -94,6 +96,7 @@
     void match.proposals;
     void coversWritten;
     untrack(loadAlbums);
+    untrack(() => loadDuplicates(dupes));
   });
   $effect(() => {
     if (library && albums.library !== library.id) untrack(() => ((sel = null), (picked = []), (picking = false), (artistOpen = null)));
@@ -250,6 +253,21 @@
       .filter(Boolean)
       .join(' · '),
   );
+
+  // Releases Library holds in more than one folder (decision 0087): the tile's words, for the
+  // albums it acts on, and the mark on their covers.
+  let dupes = $state(false);
+  const double = $derived(copies.library === library?.id ? inLibrary(copies.releases) : []);
+  const doubled = $derived(new Map(double.flatMap((r) => r.copies.map((c) => [c.folder, r.copies.length > 2 ? 'In Library more than once' : 'In Library twice']))));
+  const twice = $derived.by(() => {
+    if (copies.library === library?.id && !copies.offered) return { says: `Not offered: ${{ readonly: 'its folder is read-only', watched: 'its albums move into its library' }[copies.reason] ?? 'its originals are never touched'}`, off: true, n: 0 };
+    const on = new Set((picking ? identified.filter((a) => picked.includes(a.folder)) : shown).map((a) => a.folder));
+    const here = double.filter((r) => r.copies.some((c) => on.has(c.folder)));
+    const spare = here.reduce((n, r) => n + r.copies.filter((c) => c.among).length, 0);
+    const kept = copies.kept.length;
+    if (!here.length) return { says: kept ? `Each in one folder, apart from ${kept} you keep` : 'Each release in one folder', off: !kept, n: 0 };
+    return { says: `${count(here.length, 'release')} ${here.some((r) => r.copies.length > 2) ? 'more than once' : 'twice'} · ${count(spare, 'copy', 'copies')} to choose from`, off: false, n: here.length };
+  });
 
   // The album open.
   const album = $derived(sel === null ? null : (albums.list.find((a) => a.folder === sel) ?? null));
@@ -480,7 +498,7 @@
     >{#if url}<img src={url} alt="" loading="lazy" onerror={() => (broken = { ...broken, [a.folder]: true })} />{:else}{none}{/if}{#if picking}<span
         class="lb-pick {picked.includes(a.folder) ? 'is-on' : ''}"
         aria-hidden="true"><span class="cq-check__box"></span></span
-      >{/if}</span
+      >{:else if doubled.has(a.folder)}<span class="lb-twice" title={doubled.get(a.folder)}>{@html icon('dupes')}<span class="cq-visually-hidden">{doubled.get(a.folder)}</span></span>{/if}</span
   >
 {/snippet}
 
@@ -571,6 +589,8 @@
             {toggleAll}
             together={() => (together = [...picked])}
             done={togglePicking}
+            duplicates={twice}
+            openDuplicates={() => (dupes = true)}
           />
         {/if}
 
@@ -800,6 +820,9 @@
 {/if}
 {#if acting}
   <RunSheet action={acting.id} albums={acting.albums} run={acting.run} close={() => ((acting = null), (picking = false), (picked = []))} />
+{/if}
+{#if dupes}
+  <DuplicatesSheet only={picking ? new Set(picked) : want || filter.conds.length ? new Set(shown.map((a) => a.folder)) : null} close={() => (dupes = false)} />
 {/if}
 {#if newLibrary.open}
   <NewLibrarySheet close={() => (newLibrary.open = false)} />
