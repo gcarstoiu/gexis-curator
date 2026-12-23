@@ -57,6 +57,8 @@ KINDS: Mapping[str, str] = {
     "models": "gexis_curator.analysis:download_models",
     # Phase 17: an album's lyrics, from LRCLIB.
     "lyrics": "gexis_curator.lyrics:look_up",
+    # Decision 0087: one copy of a release that is there twice, deleted from the disk.
+    "delete-copies": "gexis_curator.deleting:delete_copy",
 }
 
 RUNNABLE = ("queued", "running")
@@ -591,7 +593,8 @@ class Scheduler:
     def _kept(self, job: dict[str, Any], subject: str, detail: Any) -> None:
         """A unit that ran but did nothing, such as an album not applied: its reason in the
         log, which only the Jobs page showed (George's rc.15 diagnostics)."""
-        if isinstance(detail, dict) and detail.get("state") in ("not applied", "refused"):
+        said = ("not applied", "refused", "partly deleted")
+        if isinstance(detail, dict) and detail.get("state") in said:
             why = detail.get("reason") or "no reason given"
             state = CAME.get(detail["state"], detail["state"])
             self._said(logging.WARNING, job, subject, "%s: %s", state, why)
@@ -930,6 +933,8 @@ CAME = {
     "review": "to pick a release for",
     "picked": "release looked up",
     "empty": "with no tracks to read",
+    "partly deleted": "deleted in part",
+    "refused": "left as they are",
 }
 
 
