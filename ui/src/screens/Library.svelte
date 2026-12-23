@@ -382,10 +382,15 @@
     // What an action found for it waits to be written first: these write at once (0081).
     const waits = a.state === 'edited';
     const run = waits ? runOf(a.folder) : null;
-    const who = a.artist ? byName.get(a.artist.toLocaleLowerCase()) : null;
-    const mbid = who?.mbid || a.mbartist || '';
+    // The artist whose picture goes with the album: for one credited to several, the one
+    // shown with it (decision 0080), never the credit as a whole (rc.20 findings).
+    const shared = artistInfo.albums[a.folder];
+    const name = (shared && shared.credits.find((c) => c.mbid === shared.shown)?.name) || a.artist || '';
+    const who = name ? byName.get(name.toLocaleLowerCase()) : null;
+    const mbid = (shared && shared.shown) || who?.mbid || a.mbartist || '';
+    const pictured = !!who && (who.has.some((f) => f === 'folder.jpg' || f === 'artist.jpg') || !!who.detail?.picture);
     return ACTIONS.map(([id, label]) => {
-      const miss = couldUse(a, id, needCtx);
+      const miss = id === 'artists' && shared ? !pictured : couldUse(a, id, needCtx);
       let [no, yes, btn] = SAYS[id];
       let says = miss ? no : yes;
       /** @type {(() => void) | null} */
@@ -400,9 +405,9 @@
       if (id === 'lyrics' && !lyrics.on) [says, go] = ['Turned off in the library’s profile', null];
       else if (id === 'lyrics' && a.looked && a.looked.instrumental >= a.files) [says, go] = ['Instrumental: none needed', null];
       if (id === 'artists') {
-        says = a.artist ? `${a.artist} ${miss ? no : yes}` : 'No artist tag';
-        go = a.artist && mbid ? () => (findingPicture = { name: a.artist, mbid }) : null;
-        if (a.artist && !mbid) says = 'Its files name no MusicBrainz artist';
+        says = name ? `${name} ${miss ? no : yes}` : 'No artist tag';
+        go = name && mbid ? () => (findingPicture = { name, mbid }) : null;
+        if (name && !mbid) says = 'Its files name no MusicBrainz artist';
       }
       const off = busy || (waits && !found && !['covers', 'artists'].includes(id));
       return { id, label, says, done: (!miss && !found) || go === null, btn, go, off, found };

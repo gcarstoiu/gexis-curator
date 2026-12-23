@@ -3,6 +3,7 @@
 // what the album list already holds, every one of which must hold; a condition with several
 // values takes any of them. Saved filters are kept by the service, for every library.
 import { api, isOk } from './api.js';
+import { creditedNames } from './artists.svelte.js';
 
 /** @typedef {import('./albums.svelte.js').Album} Album */
 /**
@@ -256,10 +257,11 @@ export const FIELDS = [
     label: 'Artist picture',
     note: 'The album artist’s picture, in its own folder.',
     ...chips([
-      ['saved', 'Saved', (a, ctx) => ctx.picture(a.artist) === 'saved'],
-      ['found', 'Found, not written yet', (a, ctx) => ctx.picture(a.artist) === 'found'],
-      ['none', 'None', (a, ctx) => ctx.picture(a.artist) === 'none'],
-      ['nofolder', 'No folder of its own', (a, ctx) => ctx.picture(a.artist) === 'nofolder'],
+      // Each artist an album is credited to, when several (decision 0080; rc.20 findings).
+      ['saved', 'Saved', (a, ctx) => creditedNames(a).some((n) => ctx.picture(n) === 'saved')],
+      ['found', 'Found, not written yet', (a, ctx) => creditedNames(a).some((n) => ctx.picture(n) === 'found')],
+      ['none', 'None', (a, ctx) => creditedNames(a).some((n) => !!n && ctx.picture(n) === 'none')],
+      ['nofolder', 'No folder of its own', (a, ctx) => creditedNames(a).some((n) => ctx.picture(n) === 'nofolder')],
     ]),
   },
   {

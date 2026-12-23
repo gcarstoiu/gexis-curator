@@ -32,7 +32,7 @@ from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
 from .lrc import LINE
 from .outside import USER_AGENT
-from .proposals import IN_PREVIEW, TEMPLATE, MatchService
+from .proposals import IN_PREVIEW, TEMPLATE, WAITS, MatchService
 from .settings import Settings, asked
 from .slots import SlotClient
 
@@ -43,6 +43,21 @@ LONGEST = 20000
 # Albums waiting for the user's review, or being worked on, aren't looked up.
 HELD = ("review", "working", "applying", "editing")
 _WORD = re.compile(r"<\d+:\d{1,2}(?:\.\d{1,3})?>")
+
+
+def asked_again(
+    state: str | None,
+    proposal: Mapping[str, Any] | None,
+    summary: Mapping[str, Any] | None,
+    tracks: Mapping[str, str],
+) -> bool:
+    """Whether an album is to be looked up again: lyrics were proposed for it, nothing
+    waits to write them, and a track they were found for has none in its file, as when
+    what was written was undone or what was proposed was discarded (rc.20 findings)."""
+    if state != "proposed" or (proposal and proposal["state"] in WAITS):
+        return False
+    without = set((summary or {}).get("unlyriced") or [])
+    return any(tracks.get(name) in ("synced", "plain") for name in without)
 
 
 def _now() -> str:
@@ -259,14 +274,30 @@ class LyricsService:
         """Whether a library's profile has lyrics on (decision 0070)."""
         return bool(self.settings.of_library(library).get(SETTING, False))
 
+    def states(self, library: int) -> dict[str, str]:
+        """Each album's look-up as it stands: as kept ("again" where its writing was undone
+        or its proposal discarded), and "again" too where a look-up kept from before that
+        was marked is to be looked up again (asked_again)."""
+        looked = self.lyrics.looked(library)
+        kept = {f: str(v["state"]) for f, v in looked.items()}
+        if "proposed" not in kept.values():
+            return kept
+        found = {p["folder"]: p for p in self.matches.proposals.all(library)}
+        named = self.libraries.named(library)
+        return {
+            f: "again" if asked_again(s, found.get(f), named.get(f), looked[f]["tracks"]) else s
+            for f, s in kept.items()
+        }
+
     def wanted(self, library: int) -> list[str]:
-        """Albums not looked up yet, or looked up with what was found still to propose."""
-        kept = self.lyrics.states(library)
+        """Albums not looked up yet, or looked up with what was found still to propose, or
+        to be looked up again."""
+        kept = self.states(library)
         held = {p["folder"] for p in self.matches.proposals.all(library) if p["state"] in HELD}
         return [
             f
             for f in self.libraries.folders(library)
-            if f not in held and kept.get(f) in (None, "waiting")
+            if f not in held and kept.get(f) in (None, "waiting", "again")
         ]
 
     def waiting(self, library: int) -> list[str]:

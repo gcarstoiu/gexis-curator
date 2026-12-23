@@ -25,7 +25,7 @@ from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, band, describe, shown
 from .library import AUDIO
 from .outside import CLIENT_KEY
-from .proposals import MATCH_KEY, MatchService, place
+from .proposals import MATCH_KEY, WAITS, MatchService, place
 from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_by, read_file, shown_over
 
 # A search lists at most this many albums found by a track title or file name.
@@ -70,6 +70,13 @@ def listed(
         used = bool(brief and brief["state"] == "applied" and brief["detail"].get("tags_only"))
         look = lyrics.get(first)
         said = look.get("tracks") if look else None
+        # Lyrics proposed that nothing waits to write: a track found without lyrics in its
+        # file was undone or discarded, and is to be looked up again (rc.20 findings).
+        again = bool(
+            look
+            and look.get("state") in ("proposed", "again")
+            and not (brief and brief["state"] in WAITS)
+        )
         # Its tracks without lyrics, by where they stand (rc.10 findings); kept apart from
         # the summary, which lists their names.
         without = summary.get("unlyriced")
@@ -78,7 +85,8 @@ def listed(
         if isinstance(without, list):
             counts = dict.fromkeys(("instrumental", "waiting", "notfound", "notlooked"), 0)
             for name in without:
-                counts[unworded(said, name, name in quiet)] += 1
+                kind = unworded(said, name, name in quiet)
+                counts["notlooked" if again and kind == "waiting" else kind] += 1
         out.append(
             {
                 "folder": folder,
@@ -123,7 +131,10 @@ async def list_albums(request: web.Request) -> web.Response:
             service,
             library["id"],
             lyrics.lyrics.looked(library["id"]) if lyrics else None,
-            sound.sound.states(library["id"]) if sound else None,
+            # What is to be proposed again shows as not analysed (rc.20 findings).
+            {f: s for f, s in sound.states(library["id"]).items() if s != "again"}
+            if sound
+            else None,
         )
 
     albums = await asyncio.to_thread(gather)
@@ -299,6 +310,20 @@ def _ranked(counts: Mapping[Any, int], key: str) -> list[dict[str, Any]]:
 WORDS = ("synced", "plain", "instrumental", "waiting", "notfound", "notlooked")
 
 
+def not_waiting(conn: Any, library: int) -> set[str]:
+    """Albums whose lyrics were proposed but that nothing waits to write: a track found
+    without lyrics in its file is to be looked up again, not waiting (rc.20 findings)."""
+    proposed = conn.execute(
+        "SELECT folder FROM lyrics WHERE library_id = ? AND state IN ('proposed', 'again')",
+        (library,),
+    ).fetchall()
+    held = conn.execute(
+        "SELECT folder, state FROM proposals WHERE library_id = ?", (library,)
+    ).fetchall()
+    waits = {str(f) for f, state in held if state in WAITS}
+    return {str(f) for (f,) in proposed} - waits
+
+
 def _looked(conn: Any, library: int) -> dict[str, dict[str, str]]:
     """What the lyrics look-up found for each track of each album it looked up, by file
     name: synced, plain, instrumental, none and so on."""
@@ -352,6 +377,7 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
         (library,),
     )
     looked = _looked(conn, library)
+    again = not_waiting(conn, library)
     tracks = size = read = analysed = unreadable = 0
     seconds = 0.0
     formats: dict[str, int] = {}
@@ -390,7 +416,8 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
                 depths[depth] = depths.get(depth, 0) + 1
             hires += depth > 16 or rate > 48000
         if e:
-            lyrics[words(e, looked.get(folder), name)] += 1
+            kind = words(e, looked.get(folder), name)
+            lyrics["notlooked" if kind == "waiting" and folder in again else kind] += 1
         if "old" not in e:
             continue  # read before tempo, key and moods were kept as values
         read += 1

@@ -12,6 +12,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from mediafile import MediaFile
 
+from gexis_curator import lyrics
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
@@ -243,3 +244,43 @@ async def test_one_album_asked_for_now_is_looked_up_on_its_own(
     )
     assert (await several.json())["job"]["library"] == "1:lyrics"
     await idle(client)
+
+
+async def test_lyrics_discarded_are_looked_up_again(
+    setup: tuple[Client, Lrclib], tmp_path: Path
+) -> None:
+    """rc.20 findings: lyrics proposed and discarded count as not looked up, in the album
+    list and in the library's facts, and the next run asks for them again."""
+    client, lrclib = setup
+    await client.post("/api/lyrics?profile=1", json={"on": True})
+    await client.post("/api/libraries/1/lyrics", json={})
+    await idle(client)
+    found = client.app[MATCH_KEY].proposals.find(1, "Album")
+    assert found is not None and found["state"] == "edited"
+    [album] = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
+    assert album["words"]["waiting"] == 2 and album["words"]["notlooked"] == 0
+    out = await client.post("/api/libraries/1/unedit", json={"proposals": [found["id"]]})
+    assert (await out.json()) == {"discarded": 1}
+    assert (await (await client.get("/api/libraries/1/lyrics")).json())["albums"] == 1
+    [album] = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
+    assert album["words"]["waiting"] == 0 and album["words"]["notlooked"] == 2
+    facts = await (await client.get("/api/libraries/1/facts")).json()
+    assert facts["lyrics"]["waiting"] == 0 and facts["lyrics"]["notlooked"] >= 2
+    asked = len(lrclib.asked)
+    assert (await client.post("/api/libraries/1/lyrics", json={})).status == 202
+    await idle(client)
+    assert len(lrclib.asked) > asked
+    found = client.app[MATCH_KEY].proposals.find(1, "Album")
+    assert found is not None and found["state"] == "edited" and found["chosen"]["lyrics"]
+
+
+def test_a_look_up_kept_from_before_is_asked_again_once_its_files_lack_it() -> None:
+    """Look-ups proposed before rc.20 and since undone or discarded weren't marked: one with
+    a track found that has no lyrics in its file, and that nothing waits to write, is
+    looked up again."""
+    tracks = {"01 a.flac": "synced", "02 b.mp3": "none"}
+    summary = {"unlyriced": ["01 a.flac", "02 b.mp3"]}
+    assert lyrics.asked_again("proposed", {"state": "applied"}, summary, tracks)
+    assert not lyrics.asked_again("proposed", {"state": "edited"}, summary, tracks)
+    assert not lyrics.asked_again("proposed", None, {"unlyriced": ["02 b.mp3"]}, tracks)
+    assert not lyrics.asked_again("nothing", None, summary, tracks)

@@ -15,7 +15,7 @@ import json
 import os
 import shutil
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,7 +29,7 @@ from .jobs import SCHEDULER_KEY, Hooks, Jobs, Pace
 from .library import Libraries
 from .outside import USER_AGENT
 from .players import ID3_DEFAULT
-from .proposals import IN_PREVIEW, TEMPLATE, MatchService
+from .proposals import IN_PREVIEW, TEMPLATE, WAITS, MatchService
 from .settings import Settings, asked
 
 SETTING = "sound"
@@ -49,6 +49,19 @@ PRIORITY = {"lowest": 19, "normal": 0}
 # Albums whose proposal is waiting for the user, or being worked on, aren't analysed.
 HELD = ("review", "working", "applying", "editing")
 MODELS_JOB = "sound:models"
+
+
+def proposed_again(
+    state: str | None, proposal: Mapping[str, Any] | None, summary: Mapping[str, Any] | None
+) -> bool:
+    """Whether an album's kept analysis is to be proposed again: it was proposed, nothing
+    waits to write it, and none of its files has a tempo, key or mood, as when what was
+    written was undone or what was proposed was discarded (rc.20 findings). One whose
+    files took only styles is offered once more, and that run finds nothing to write."""
+    if state != "proposed" or (proposal and proposal["state"] in WAITS):
+        return False
+    held = summary or {}
+    return not (held.get("bpm") or held.get("key") or held.get("mood"))
 
 
 def _now() -> str:
@@ -187,15 +200,30 @@ class SoundService:
         held = self.settings.of_library(library).get(SURE_KEY) if self.settings else None
         return str(held) if held in analysis.LEVELS else str(self.chosen()["sure"])
 
+    def states(self, library: int) -> dict[str, str]:
+        """Each album's analysis as it stands: as kept ("again" where its writing was undone
+        or its proposal discarded), and "again" too where an analysis kept from before that
+        was marked is to be proposed again (proposed_again)."""
+        kept = self.sound.states(library)
+        if "proposed" not in kept.values():
+            return kept
+        found = {p["folder"]: p for p in self.matches.proposals.all(library)}
+        named = self.libraries.named(library)
+        return {
+            f: "again" if proposed_again(s, found.get(f), named.get(f)) else s
+            for f, s in kept.items()
+        }
+
     def wanted(self, library: int) -> list[str]:
         """The albums an analysis would take now: not analysed yet, or analysed with what
-        it found still to propose; none that waits for the user's review or is busy."""
-        kept = self.sound.states(library)
+        it found still to propose, or to propose again; none that waits for the user's
+        review or is busy."""
+        kept = self.states(library)
         held = {p["folder"] for p in self.matches.proposals.all(library) if p["state"] in HELD}
         return [
             f
             for f in self.libraries.folders(library)
-            if f not in held and kept.get(f) in (None, "waiting")
+            if f not in held and kept.get(f) in (None, "waiting", "again")
         ]
 
     def waiting(self, library: int) -> list[str]:
@@ -258,6 +286,10 @@ def sound_hooks(service: SoundService) -> Hooks:
         found = service.matches.proposals.find(library["id"], folder)
         waiting = found["chosen"] if found and found["state"] in IN_PREVIEW else None
         kept = service.sound.get(library["id"], folder)
+        # What it found before, proposed again without analysing it again (rc.20 findings).
+        again = kept is not None and proposed_again(
+            kept["state"], found, service.libraries.named_one(library["id"], folder)
+        )
         landing = service.libraries.landing(library)
         return {
             **job["params"],
@@ -269,7 +301,9 @@ def sound_hooks(service: SoundService) -> Hooks:
             "token": _token(found),
             "sure": service.sure(library["id"]),
             "models": str(service.models) if analysis.models_ready(service.models) else None,
-            "stored": kept["sound"] if kept and kept["state"] == "waiting" else None,
+            "stored": (
+                kept["sound"] if kept and (kept["state"] in ("waiting", "again") or again) else None
+            ),
         }
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
