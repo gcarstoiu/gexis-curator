@@ -1575,10 +1575,13 @@ async def folder_matches(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    return await worked_out(lambda: _matched(service, library["id"]))
+    return await worked_out(
+        lambda: _matched(service, library["id"], library["mode"] if library["source_for"] else None)
+    )
 
 
-def _matched(service: MatchService, library: int) -> dict[str, Any]:
+def _matched(service: MatchService, library: int, goes: str | None = None) -> dict[str, Any]:
+    """goes: how an album goes into the library its folder is kept for (decision 0092)."""
     names = service.libraries.named(library)
     briefs = {p["folder"]: p for p in service.proposals.briefs(library)}
     discs = service.libraries.discs(library)
@@ -1606,6 +1609,7 @@ def _matched(service: MatchService, library: int) -> dict[str, Any]:
         found = briefs.get(folder)
         brief = (found or {}).get("brief") or {}
         detail = (found or {}).get("detail") or {}
+        where = place(found, releases.get(folder, False))
         rows.append(
             {
                 "folder": folder,
@@ -1618,7 +1622,11 @@ def _matched(service: MatchService, library: int) -> dict[str, Any]:
                 "state": found["state"] if found else "new",
                 # Identify or Library, and an album written by hand with no release, which
                 # stays in Identify until the user adds it (decision 0079).
-                "place": place(found, releases.get(folder, False)),
+                "place": where,
+                # Identified and still to go into the library, moved or copied; and the album
+                # its copy is there (decision 0092).
+                "goes": goes if where == "library" and not detail.get("copied") else None,
+                "copied": detail.get("copied"),
                 "hand": bool(found and found["state"] == "applied" and not brief.get("release")),
                 "named": releases.get(folder, False),
                 "release": brief.get("chosen") or brief.get("top"),

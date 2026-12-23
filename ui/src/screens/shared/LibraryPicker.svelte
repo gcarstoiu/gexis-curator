@@ -5,7 +5,7 @@
      settings. -->
 <script>
   import { onMount } from 'svelte';
-  import { lib, current, showLibrary, newLibrary, settingsView } from '../../lib/library.svelte.js';
+  import { lib, shownLibrary, showLibrary, newLibrary, settingsView } from '../../lib/library.svelte.js';
   import { go } from '../../lib/router.svelte.js';
 
   /** @type {{ close: () => void }} */
@@ -16,7 +16,7 @@
 
   /** @param {number} id */
   function pick(id) {
-    if (id !== current()?.id) showLibrary(id);
+    if (id !== shownLibrary()?.id) showLibrary(id);
     close();
   }
 
@@ -41,8 +41,9 @@
     <h2 id="pick-title" class="lk-title">Show a library</h2>
     <p class="cq-hint" style="margin: 0;">Every page shows the library picked here. Picking one reads and writes nothing.</p>
     <div class="cq-stack" role="radiogroup" aria-label="Libraries" style="gap: 8px;">
-      {#each lib.libraries as each (each.id)}
-        {@const on = each.id === current()?.id}
+      <!-- The folder a library's music comes from is that library's, never one to show (0092). -->
+      {#each lib.libraries.filter((l) => !l.source_for) as each (each.id)}
+        {@const on = each.id === shownLibrary()?.id}
         <button type="button" role="radio" aria-checked={on ? 'true' : 'false'} class="cq-choice {on ? 'is-on' : ''}" onclick={() => pick(each.id)}
           ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px; min-width: 0;"
             ><strong style="overflow-wrap: anywhere;">{each.name}</strong><span class="cq-hint"

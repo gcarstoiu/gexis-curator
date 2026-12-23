@@ -227,7 +227,13 @@ async def show_sources(request: web.Request) -> web.Response:
                     "back": service.can_go_back(library, source),
                 }
             )
-        return {"sources": out}
+        counts, changed = service.matches.proposals.counts(library["id"])
+        own = {
+            "albums": len(service.matches.albums(library["id"])),
+            "identify": service.matches.to_identify(library["id"], changed),
+            "edited": counts.get("edited", 0),
+        }
+        return {"sources": out, "own": own}
 
     return await worked_out(found)
 

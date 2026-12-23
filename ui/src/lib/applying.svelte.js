@@ -48,6 +48,9 @@ export async function applyAlbum(id) {
 export async function undoJob(job, folder) {
   const result = await api(`/api/jobs/${job}/undo`, folder === undefined ? {} : { folder });
   await Promise.all([loadUndo(), polled()]);
+  // Some of its albums were written to since: that is undone first (decision 0092).
+  const later = isOk(result.status) ? (result.data?.later ?? 0) : 0;
+  if (later) fail([{ head: `${later === 1 ? '1 album stays' : `${later} albums stay`} as ${later === 1 ? 'it is' : 'they are'}:`, text: `${later === 1 ? 'it was' : 'they were'} written to since. Undo that first, in each album’s Changes.` }]);
   const started = result.data?.job?.id;
   if (isOk(result.status) && typeof started === 'number') void whatWasLeft(started);
   return result;

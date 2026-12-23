@@ -93,7 +93,8 @@ def _undo(params: Mapping[str, Any], total: int) -> tuple[str, str]:
 def _edit(params: Mapping[str, Any], total: int) -> tuple[str, str]:
     albums = _count(total, "album")
     if params.get("place"):
-        return "Work out where to put", albums
+        # Each album's place in the library worked out first; the write that follows says Move.
+        return f"Get ready to {params['place']}", f"{albums} into the library"
     if params.get("rename"):
         return "Work out new names for", albums
     if params.get("clean"):

@@ -360,6 +360,7 @@ def apply_hooks(service: ApplyService) -> Hooks:
             "mode": "copy" if copy else "move" if move else "inplace",
             # A copy comes into the library it lands in as it is written (decision 0092).
             "lands": landing["id"] != library["id"],
+            "place": found["chosen"].get("place"),
             "changes": found["chosen"]["changes"],
             # A Cover Art Archive cover only while its plugin is on; fanart.tv's and
             # TheAudioDB's follow the order of sources (Phase 15).
@@ -689,12 +690,13 @@ def queue_apply(
     after: int | None = None,
     tags_only: bool = False,
     quick: bool = False,
-    place: bool = False,
+    place: int | None = None,
 ) -> int:
     """An apply job for these albums; after: the match whose sure albums they are;
     tags_only: Use's, which writes the release's tags only (decision 0079); quick: written
     as soon as possible, as one album's changes the user asked to write now are;
-    place: into the library their folder is kept for (decision 0092)."""
+    place: the job that worked out where they go in the library their folder is kept for
+    (decision 0092), which Jobs shows it with."""
     conn = service.proposals.conn
     conn.execute("BEGIN")  # all at once: a library's thousands would hold the screens up
     try:
@@ -722,7 +724,7 @@ def queue_apply(
             # A watched folder's albums move into its library as they are written.
             **({"moves": True} if library["mode"] == "move" and library["copy_to"] else {}),
             **({"copies": True} if library["mode"] == "copy" and library["copy_to"] else {}),
-            **({"place": library["mode"]} if place else {}),
+            **({"place": library["mode"], "group": place} if place is not None else {}),
             **({"after": after} if after is not None else {}),
             **({"tags_only": True} if tags_only else {}),
         },
@@ -819,8 +821,8 @@ def edits_written(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]]
             and found["state"] == "edited"
         ]
         if edited:
-            place = bool(job["params"].get("place"))
-            queue_apply(service, library, edited, quick=not place, place=place)
+            place = int(job["id"]) if job["params"].get("place") else None
+            queue_apply(service, library, edited, quick=place is None, place=place)
             scheduler.poke()
 
     return finished

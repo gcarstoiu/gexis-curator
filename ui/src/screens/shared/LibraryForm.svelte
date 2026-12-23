@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- A library's folder, what it does with the files, where copies go and the players
+<!-- A library's folder, what happens to the files, where its albums go and the players
      that read it: first start's library step, and Add a library (ph-first-release). Folders are
      chosen by browsing (design/screens/Picks.dc.html, canvas version 83; decision 0040):
      while browsing, the explorer takes the form's place, and `browsing` tells the sheet
@@ -7,10 +7,10 @@
 <script>
   import { onMount, untrack } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
-  import { lib } from '../../lib/library.svelte.js';
+  import { landsIn } from '../../lib/library.svelte.js';
   import { players as offer, loadPlayers } from '../../lib/players.svelte.js';
-  import { MODES } from '../start/mock.js';
   import Explorer from './Explorer.svelte';
+  import FilesChoice from './FilesChoice.svelte';
 
   /** @typedef {{ folder: string, mode: string, copy_to: string | null, players: string[] }} Chosen */
   /** @type {{ value: Chosen, ready: boolean, browsing?: '' | 'library' | 'copies' }} */
@@ -31,12 +31,12 @@
     if (isOk(status)) mounts = data.folders.length;
   });
 
-  const isCopy = $derived(modeId === 'copy');
-  /** Copies landing in another library's folder are written that library's way (0023). */
+  const goes = $derived(modeId !== 'inplace');
+  /** Albums landing in another library's folder are written that library's way (0023). */
   const landing = $derived(
-    isCopy && dest ? (lib.libraries.find((l) => dest?.path === l.folder || dest?.path.startsWith(l.folder + '/')) ?? null) : null,
+    goes && dest ? landsIn(dest.path) : null,
   );
-  const readOnly = $derived(!!folder && !folder.writable && !isCopy);
+  const readOnly = $derived(!!folder && !folder.writable && modeId !== 'copy');
 
   /** @param {string} id */
   function flip(id) {
@@ -46,14 +46,14 @@
   }
 
   $effect(() => {
-    value = { folder: folder?.path ?? '', mode: modeId, copy_to: isCopy ? (dest?.path ?? null) : null, players: landing ? [...landing.players] : [...ticked] };
-    ready = !!folder && !readOnly && (!isCopy || !!dest) && (landing ? landing.players.length > 0 : ticked.length > 0);
+    value = { folder: folder?.path ?? '', mode: modeId, copy_to: goes ? (dest?.path ?? null) : null, players: landing ? [...landing.players] : [...ticked] };
+    ready = !!folder && !readOnly && (!goes || !!dest) && (landing ? landing.players.length > 0 : ticked.length > 0);
   });
 
   /** @param {{ path: string, writable?: boolean }} picked */
   function pickFolder(picked) {
     folder = { path: picked.path, writable: picked.writable ?? true };
-    // Copies can't go into the library's own folder.
+    // Its albums can't go into the folder they come from.
     if (dest && (dest.path === picked.path || dest.path.startsWith(picked.path + '/'))) dest = null;
     browsing = '';
   }
@@ -72,7 +72,7 @@
   </div>
 {:else if browsing === 'copies'}
   <div class="cq-stack" style="gap: 12px;">
-    <h2 class="cq-h2" style="margin: 0;">Where copies go</h2>
+    <h2 class="cq-h2" style="margin: 0;">Where its albums go</h2>
     <p class="cq-sub" style="margin: 0;">Any folder mounted with write access, outside this library’s own.</p>
     <Explorer purpose="copies" exclude={folder?.path ?? ''} pick={pickDest} cancel={() => (browsing = '')} />
   </div>
@@ -90,29 +90,11 @@
       >
       <button type="button" class="cq-btn cq-btn--ghost" disabled={mounts === 0} onclick={() => (browsing = 'library')}>{folder ? 'Change' : 'Browse'}</button>
     </div>
-    <span class="cq-label">What it does with the files</span>
-    <div class="cq-stack" style="gap: 10px;">
-      {#each MODES as [id, title, note] (id)}
-        <button type="button" class="cq-choice {modeId === id ? 'is-on' : ''}" onclick={() => (modeId = id)}
-          ><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{title}</strong><span class="cq-hint">{note}</span></span></button
-        >
-      {/each}
-    </div>
-    {#if readOnly}<p class="cq-fielderr" role="alert">This folder is mounted read-only, so the library can only build a clean copy.</p>{/if}
-    {#if isCopy}
-      <span class="cq-label">Copies go to</span>
-      <div class="pk-field {dest ? '' : 'is-empty'}">
-        <span class="cq-stack" style="gap: 2px; min-width: 0;"
-          ><span class="cq-path" style="overflow-wrap: anywhere;">{dest?.path ?? 'No folder chosen yet'}</span><span class="cq-hint"
-            >{dest ? (landing ? `Into the ${landing.name} library: written the way it is` : 'Mounted with write access') : 'Browse for a folder mounted with write access'}</span
-          ></span
-        >
-        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (browsing = 'copies')}>{dest ? 'Change' : 'Browse'}</button>
-      </div>
-    {/if}
+    <span class="cq-label">What happens to the files</span>
+    <FilesChoice mode={modeId} dest={dest?.path ?? ''} readOnly={!!folder && !folder.writable} disabled={!folder} change={(to) => (modeId = to)} browse={() => (browsing = 'copies')} />
     <span class="cq-label">The players that read it</span>
     {#if landing}
-      <p class="cq-hint">Set by {landing.name}, where its copies land: {landing.player_names.join(', ')}.</p>
+      <p class="cq-hint">Set by {landing.name}, where its albums go: {landing.player_names.join(', ')}.</p>
     {:else}
       <div class="cq-checks" role="group" aria-label="Players that read it">
         {#each offer.offered as p (p.id)}

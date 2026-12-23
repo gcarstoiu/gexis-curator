@@ -17,7 +17,7 @@ import { nameOf, startedOf } from './jobNames.js';
  *   players: string[], player_names: string[], favour: string | null, id3: string, template: string | null,
  *   set_by: number | null, several: Several,
  *   counts: { albums: number, files: number, bytes: number, stale?: number }, profile: { id: number, name: string } | null,
- *   watched_for?: number | null, every?: number | null, watch?: Watch | null }} Library
+ *   watched_for?: number | null, every?: number | null, watch?: Watch | null, source_for?: number | null }} Library
  * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null }} Watch
  * @typedef {{ id: number, library: string, kind: string, state: string, created: string,
  *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } ,
@@ -62,15 +62,43 @@ export const newLibrary = $state({ open: false });
 // A Settings tab asked for from elsewhere: Library settings opens Settings → Libraries.
 export const settingsView = $state({ tab: '' });
 
-/** The library every page shows: the one picked in the sidebar, else the first. */
-export function current() {
-  return lib.libraries.find((l) => l.id === lib.shown) ?? lib.libraries[0] ?? null;
+/** The library every page shows: the one picked in the sidebar, else the first. The folder a
+ *  library's music comes from is never one: it is that library's (decision 0092). */
+export function shownLibrary() {
+  const picked = lib.libraries.find((l) => l.id === lib.shown);
+  const id = picked?.source_for ?? picked?.id;
+  return lib.libraries.find((l) => l.id === id) ?? lib.libraries.find((l) => !l.source_for) ?? null;
 }
+
+/** The folders a library's music comes from (decision 0092). @param {Library | null} library */
+export const sourcesOf = (library) => (library ? lib.libraries.filter((l) => l.source_for === library.id) : []);
+
+/** Libraries as a person counts them: neither a watched folder nor one music comes from. */
+export const libraries = () => lib.libraries.filter((l) => !l.watched_for && !l.source_for);
+
+/** The library a folder is or lies in, whose albums those that land there become (0023). @param {string} folder @param {number} [id] a library that isn't meant */
+export const landsIn = (folder, id) => (folder ? (libraries().find((l) => l.id !== id && (folder === l.folder || folder.startsWith(l.folder + '/'))) ?? null) : null);
+
+// The folder Identify shows, where the library's music comes from another (decision 0092).
+export const identifyIn = $state({ id: /** @type {number | null} */ (null) });
+
+/** What this page is about: the library shown; on Identify, the folder its music comes from,
+ *  whose folders are identified there, or the library's own, as picked on the page. */
+export function current() {
+  const library = shownLibrary();
+  if (route.page !== 'identify') return library;
+  const sources = sourcesOf(library);
+  return sources.find((l) => l.id === identifyIn.id) ?? (identifyIn.id === library?.id ? library : (sources[0] ?? library));
+}
+
+/** The queues of the page's jobs: its library's, and those of the folders its music comes from. */
+const queues = (/** @type {Library | null} */ library) => new Set(library ? [library, ...sourcesOf(library)].map((l) => String(l.id)) : []);
 
 /** Show another library on every page; nothing is read or written by it. @param {number} id */
 export function showLibrary(id) {
-  lib.shown = id;
-  localStorage.setItem(SHOWN, String(id));
+  lib.shown = lib.libraries.find((l) => l.id === id)?.source_for ?? id;
+  identifyIn.id = null;
+  localStorage.setItem(SHOWN, String(lib.shown));
   lib.report = null;
   lib.previous = null;
   lib.reportOf = null;
@@ -83,7 +111,13 @@ export async function loadLibraries() {
     const all = data.libraries;
     // A watched folder is a library of its own, named for the one its albums move into
     // (decision 0056).
-    lib.libraries = all.map((l) => (l.watched_for ? { ...l, name: `Incoming for ${all.find((t) => t.id === l.watched_for)?.name ?? 'a library'}` } : l));
+    lib.libraries = all.map((l) => {
+      if (l.watched_for) return { ...l, name: `Incoming for ${all.find((t) => t.id === l.watched_for)?.name ?? 'a library'}` };
+      // The folder a library's music comes from is that library, and works as its profile says
+      // (decision 0092).
+      const home = l.source_for ? all.find((t) => t.id === l.source_for) : null;
+      return home ? { ...l, name: home.name, profile: home.profile, players: home.players, player_names: home.player_names, template: home.template } : l;
+    });
   }
   lib.loaded = true;
 }
@@ -138,17 +172,26 @@ export function reportChanged() {
   lib.reportOf = null;
 }
 
-/** The latest check of a library: its scan and the report job queued behind it. */
+/** The latest check of the page's library: its scan and the report job queued behind it; or,
+ *  while it goes on, that of the folder its music comes from. */
 export function latestCheck() {
   const library = current();
   if (!library) return null;
+  const all = [library, ...sourcesOf(library)].map(checkOf).filter((c) => c !== null);
+  return all.find((c) => c.active?.kind === 'scan' && c.active.state !== 'queued') ?? all.find((c) => c.active) ?? checkOf(library) ?? all[0] ?? null;
+}
+
+/** @param {Library} library */
+function checkOf(library) {
   const mine = lib.jobs.filter((j) => j.library === String(library.id));
   const scan = mine.find((j) => j.kind === 'scan');
   if (!scan) return null;
   const report = mine.find((j) => j.kind === 'report' && j.id > scan.id) ?? null;
   const parts = [scan, report].filter((j) => j !== null);
   const active = parts.find((j) => ['running', 'queued', 'paused'].includes(j.state)) ?? null;
-  return { scan, report, active, finished: !active && report?.state === 'finished' ? report.finished : null };
+  // A folder music comes from has no health report: its check ends with its scan.
+  const last = library.source_for ? scan : report;
+  return { scan, report, active, finished: !active && last?.state === 'finished' ? last.finished : null };
 }
 
 /**
@@ -184,12 +227,26 @@ export function when(iso) {
   return `${date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
 }
 
+/** A job that identifies, writes or puts back albums on its library's own queue, or works out
+ *  where thousands of them go (decision 0092). @param {Job} j */
+const isWork = (j) => (['match', 'apply', 'undo', 'delete-copies'].includes(j.kind) && !j.library.includes(':')) || (j.kind === 'edit' && !!j.params?.place);
+
+/** Whether such a job of the page's library runs or waits. */
+export const working = () => {
+  const mine = queues(current());
+  return lib.jobs.some((j) => mine.has(j.library.split(':')[0]) && isWork(j) && ['running', 'queued', 'paused'].includes(j.state));
+};
+
+/** The job that takes the shown library's albums out of the folder its music comes from, while it runs or waits. */
+export const movingJob = () => {
+  const mine = queues(shownLibrary());
+  return lib.jobs.find((j) => mine.has(j.library.split(':')[0]) && j.params?.place && ['running', 'queued', 'paused'].includes(j.state)) ?? null;
+};
+
 /** A running match, apply, undo or delete, as the shell shows it; else the check's progress. */
 export function activity() {
-  const library = current();
-  const running = library
-    ? lib.jobs.find((j) => j.library === String(library.id) && ['match', 'apply', 'undo', 'delete-copies'].includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state))
-    : null;
+  const mine = queues(shownLibrary());
+  const running = lib.jobs.find((j) => mine.has(j.library.split(':')[0]) && isWork(j) && ['running', 'queued', 'paused'].includes(j.state));
   if (!running) return progress();
   const { done, total } = running.units;
   const pct = `${total ? Math.round((100 * done) / total) : 0}%`;
@@ -263,11 +320,10 @@ async function read() {
     lib.jobsLoaded = true;
   }
   const now = latestCheck()?.active;
-  if (was && !now) {
-    await loadLibraries();
-    await reportChanged();
-  }
-  if (lib.jobs.some((j) => before.has(j.id) && (j.state === 'finished' || j.state === 'cancelled'))) {
+  const over = lib.jobs.filter((j) => before.has(j.id) && (j.state === 'finished' || j.state === 'cancelled'));
+  if ((was && !now) || over.some((j) => ['apply', 'undo', 'delete-copies'].includes(j.kind))) await loadLibraries();
+  if (was && !now) await reportChanged();
+  if (over.length) {
     for (const then of ended) then();
   }
   // Every 2 seconds while any job runs, so its progress per service stays current.
@@ -322,7 +378,8 @@ export async function changeCheck(action) {
 
 /** The library's mode and players, as Home and the sidebar say them. */
 export function describeLibrary(/** @type {Library} */ library) {
-  const mode = library.mode === 'copy' ? `clean copy into ${library.copy_to}` : library.mode === 'move' ? `new music, moved into ${library.copy_to} when applied` : 'cleaned in place';
+  const from = sourcesOf(library);
+  const mode = library.mode === 'move' ? `new music, moved into ${library.copy_to} when applied` : from.length ? `${from[0].mode === 'copy' ? 'copied' : 'moved'} from ${from.map((l) => l.folder).join(' and ')}` : 'cleaned in place';
   const names = library.player_names;
   const players = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
   return { mode, players };
@@ -333,7 +390,7 @@ const ADD_FAULTS = /** @type {Record<string, (name: string) => string>} */ ({
   inside: (name) => `That folder is inside the ${name} library. Choose one outside it.`,
   holds: (name) => `That folder holds the ${name} library. Choose one beside it.`,
   readonly: () => 'That folder is mounted read-only, so the library can only build a clean copy.',
-  copy_to: () => 'Copies can’t go to that folder. Choose another.',
+  copy_to: () => 'Albums can’t go to that folder. Choose another.',
 });
 
 /** Why the service refused a library, in words (decision 0040). @param {Record<string, any>} data */

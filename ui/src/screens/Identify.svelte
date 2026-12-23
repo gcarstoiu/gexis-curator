@@ -16,7 +16,9 @@
   import { api, isOk } from '../lib/api.js';
   import { say, failed } from '../lib/toast.svelte.js';
   import { go } from '../lib/router.svelte.js';
-  import { lib, current, latestCheck, loading, when, settingsView } from '../lib/library.svelte.js';
+  import { lib, current, shownLibrary, sourcesOf, identifyIn, latestCheck, loading, when, settingsView } from '../lib/library.svelte.js';
+  import { moving, sources } from '../lib/moving.svelte.js';
+  import MoveSheet from './shared/MoveSheet.svelte';
   import { albums } from '../lib/albums.svelte.js';
   import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts, grouped } from '../lib/folders.svelte.js';
   import { match, loadDetail, loadProposals, region, differs, score, needed } from '../lib/matching.svelte.js';
@@ -36,6 +38,24 @@
   /** @typedef {import('../lib/folders.svelte.js').FolderRow} FolderRow */
 
   const library = $derived(current());
+  // Where the library's music comes from another folder (decision 0092), the folders are that
+  // one's; the library's own are here too, when some of them aren't identified.
+  const source = $derived(library?.source_for ? library : null);
+  const sides = $derived.by(() => {
+    const home = shownLibrary();
+    if (!home) return [];
+    const from = sources();
+    const all = [...from.map((s) => ({ id: s.library, folder: s.folder, n: s.identify })), { id: home.id, folder: home.folder, n: moving.own.identify }];
+    return from.length && (from.length > 1 || moving.own.identify || library?.id === home.id) ? all : [];
+  });
+  // The page opens on a folder with something to identify.
+  onMount(() => {
+    if (identifyIn.id !== null) return;
+    const home = shownLibrary();
+    const first = sources().find((s) => s.identify);
+    identifyIn.id = first ? first.library : moving.own.identify && sources().length ? (home?.id ?? null) : (sourcesOf(home)[0]?.id ?? null);
+  });
+  let toMove = $state(/** @type {string | null} */ (null));
   const check = $derived(latestCheck());
   // How many rows show before "Show more", as Library does with albums: a library of
   // thousands of folders opens at once (rc.23 findings).
@@ -87,6 +107,8 @@
     waiting: { color: '#9fb4e8', says: 'Found, not written yet', icon: 'busy' },
     edited: { color: '#c8a2d8', says: 'Edited · not on MusicBrainz', icon: 'edited' },
     kept: { color: '#93a3ad', says: 'A copy you keep', icon: 'pick' },
+    ready: { color: '#8fc4d8', says: 'Identified', icon: 'done' },
+    going: { color: '#9fb4e8', says: 'On its way to Library…', icon: 'busy' },
     done: { color: '#93a3ad', says: 'In Library', icon: 'done' },
   });
   const ICONS = /** @type {Record<string, string>} */ ({
@@ -108,6 +130,7 @@
     ['edited', 'Edited', '#c8a2d8'],
     ['dupes', 'Duplicates', '#a9d4e8'],
     ['kept', 'Kept copies', '#93a3ad'],
+    ['ready', 'Ready to move', '#8fc4d8'],
     ['done', 'In Library', '#93a3ad'],
   ]);
   const LEVELS = ['', 'Very poor match', 'Poor match', 'Fair match', 'Close match', 'Exact match'];
@@ -148,12 +171,13 @@
         st === 'sure' && c ? `Sure · ${score(c.distance)}%`
         : st === 'picked' && c ? `Picked by you · ${score(c.distance)}%`
         : st === 'pick' && c ? `Pick a release · best ${score(c.distance)}%`
+        : st === 'ready' ? `Identified · ready to ${r.goes}`
         : ST[st].says;
       const relSays =
         st === 'new' ? (r.title || r.artist ? `Its tags say ${ownLine(r)}` : 'Its files carry no album tags')
         : st === 'none' ? (r.state === 'empty' ? 'None of its files can be read or matched' : 'Nothing on MusicBrainz looks like it, by its tags or by its sound')
         : st === 'failed' ? (r.error ? r.error.replace(/\.$/, '') : 'A service didn’t answer')
-        : st === 'edited' || st === 'done' || st === 'waiting' || st === 'kept' ? (c ? releaseLine(c) : ownLine(r))
+        : st === 'edited' || st === 'done' || st === 'ready' || st === 'going' || st === 'waiting' || st === 'kept' ? (c ? releaseLine(c) : ownLine(r))
         : st === 'pick' ? why(r).split('. ')[0].replace(/\.$/, '')
         : c ? releaseLine(c) + (two ? ` · and ${count(r.parts.length, 'other album')}` : '')
         : ownLine(r);
@@ -183,7 +207,7 @@
   // The folders whose release Library, or another folder here, has too (decision 0087).
   const doubled = $derived(copies.library === library?.id && copies.offered ? foldersInIdentify(copies.releases) : 0);
   const counts = $derived(/** @type {Record<string, number>} */ ({ ...identifyCounts(folders.rows), dupes: doubled }));
-  const shown = $derived(rows.filter((x) => (filter === 'todo' ? x.cat !== 'done' && x.cat !== 'kept' : filter === 'new' ? x.cat === 'new' || x.cat === 'busy' : x.cat === filter)));
+  const shown = $derived(rows.filter((x) => (filter === 'todo' ? !['done', 'kept', 'ready'].includes(x.cat) : filter === 'new' ? x.cat === 'new' || x.cat === 'busy' : x.cat === filter)));
   const unchecked = $derived(!check && here && folders.rows.length === 0);
   // Each time another list is asked for, it starts from its top.
   $effect(() => {
@@ -504,12 +528,17 @@
       acts.push({ label: 'List under Duplicates again', cls: 'cq-btn--quiet', go: async () => {
         if (r.release && (await keepBoth(r.release.release, false, 'Listed under Duplicates again'))) filter = 'dupes';
       } });
+    } else if (x.st === 'ready') {
+      note = `It goes into ${library?.copy_to} when you say so, in a folder named by the library’s pattern, and shows in Library.`;
+      acts.push({ label: r.goes === 'copy' ? 'Copy…' : 'Move…', cls: 'cq-btn--primary', go: () => (toMove = r.folder) });
+    } else if (x.st === 'going') {
+      note = 'It is on its way into the library. Progress in Jobs.';
     } else if (x.st === 'done') {
       note = 'Its tags are written. Names, cover and the rest are in Library.';
       acts.push({ label: 'Open in Library', cls: 'cq-btn--ghost', go: () => openInLibrary(r) });
     }
     // How folders make albums, as the user chose (0076 to 0078).
-    const free = !['working', 'writing', 'editing', 'kept', 'done'].includes(x.st);
+    const free = !['working', 'writing', 'editing', 'kept', 'done', 'ready', 'going'].includes(x.st);
     if (r.pieces.length > 1 && free) acts.push({ label: 'Identify each folder on its own', cls: 'cq-btn--ghost', go: () => apart(r.folder, true) });
     if (r.apart && free && r.pieces.length <= 1) acts.push({ label: 'Join the discs again', cls: 'cq-btn--ghost', go: () => apart(/** @type {string} */ (r.apart), false) });
     if (r.pulls.length && free) acts.push(r.leave ? { label: 'Move them here', cls: 'cq-btn--ghost', go: () => leave(r.folder, false) } : { label: 'Leave them there', cls: 'cq-btn--ghost', go: () => leave(r.folder, true) });
@@ -527,13 +556,15 @@
     if (x.st === 'kept') return { label: openFolder === r.folder ? 'Close' : 'Choose', cls: 'cq-btn--ghost', go: () => toggle(r.folder) };
     if (x.st === 'none') return { label: 'Edit', cls: 'cq-btn--quiet', go: () => (editing = r.folder) };
     if (x.st === 'edited') return { label: 'Add to Library', cls: 'cq-btn--primary', go: () => addToLibrary(r) };
+    if (x.st === 'ready') return { label: r.goes === 'copy' ? 'Copy…' : 'Move…', cls: 'cq-btn--quiet', go: () => (toMove = r.folder) };
     if (x.st === 'done') return { label: 'Open in Library', cls: 'cq-btn--ghost', go: () => openInLibrary(r) };
     if (x.st === 'waiting') return { label: 'Open Library', cls: 'cq-btn--ghost', go: () => go('library') };
     return null;
   }
   /** @param {FolderRow} r */
   function openInLibrary(r) {
-    albums.open = r.folder;
+    // A copy is an album of the library's, by the folder it has there (decision 0092).
+    albums.open = r.copied ?? r.folder;
     go('library');
   }
   // The rows shown now: the first, up to the cap, group by group (0084).
@@ -622,13 +653,26 @@
     <div class="cq-stack" style="gap: 4px; min-width: 0;">
       <h1 class="cq-h1">Identify</h1>
       <p class="cq-sub" style="margin: 0;">
-        Every folder in {library?.name ?? 'the library'}, and the release it is. Use a release and its tags are written to the folder’s files at once; the album then moves to Library.
+        {#if source}
+          Every folder in <span class="cq-path">{source.folder}</span>, and the release it is. Use a release and the album is {source.mode === 'copy' ? 'copied' : 'moved'} into <span class="cq-path">{source.copy_to}</span> with its tags written, and shows in Library.
+        {:else}
+          Every folder in {library?.name ?? 'the library'}, and the release it is. Use a release and its tags are written to the folder’s files at once; the album then moves to Library.
+        {/if}
       </p>
     </div>
     {#if !going}<div class="id-checked"><span>{checkedSays}</span><button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Check again</button></div>{/if}
   </div>
 
-  <LoadingCard says="Folders whose files don’t name a release show here as they are read. The others go straight to Library." />
+  {#if sides.length}
+    <div class="id-by">
+      <span id="id-where">Folders in</span>
+      <div class="cq-seg" role="group" aria-labelledby="id-where">
+        {#each sides as s (s.id)}<button type="button" class={library?.id === s.id ? 'is-on' : ''} aria-pressed={library?.id === s.id ? 'true' : 'false'} onclick={() => ((identifyIn.id = s.id), (openFolder = null), (ticked = []))}><span class="cq-path">{s.folder}</span> · {s.n.toLocaleString('en-GB')}</button>{/each}
+      </div>
+    </div>
+  {/if}
+
+  <LoadingCard says="Folders whose files don’t name a release show here as they are read. The others {source ? `are ready to ${source.mode} into ${source.copy_to}` : 'go straight to Library'}." />
 
   {#if !here && !going?.finding}
     <ListWait what="list of folders" failed={folders.failed} again={loadFolders} />
@@ -643,7 +687,7 @@
       {#each CHIPS as [id, label, color] (id)}
         {#if id === 'todo' || counts[id] || (id === 'dupes' && filter === 'dupes')}
           <button type="button" class="id-chip {filter === id ? 'is-on' : ''}" style="--st: {color};" aria-pressed={filter === id ? 'true' : 'false'} onclick={() => ((filter = id), (openFolder = null))}
-            ><i></i>{label} <b>{counts[id] ?? 0}</b></button
+            ><i></i>{id === 'ready' && source?.mode === 'copy' ? 'Ready to copy' : label} <b>{counts[id] ?? 0}</b></button
           >
         {/if}
       {/each}
@@ -663,7 +707,7 @@
     {:else if shown.length === 0}
       <div class="cq-empty" style="margin: 12px auto;">
         <h2 class="cq-h2" style="margin: 0;">{filter !== 'todo' ? 'No folder here' : going ? 'Nothing to identify so far' : 'Every folder is identified'}</h2>
-        <p class="cq-sub" style="margin: 0;">{filter !== 'todo' ? 'Choose another state above.' : !going ? 'Every album is in Library. Folders added later show here after the next check.' : going.finding || !going.read ? 'The curator is still looking through the library’s folders.' : 'Each folder read so far names its release. This page fills as the rest are read.'}</p>
+        <p class="cq-sub" style="margin: 0;">{filter !== 'todo' ? 'Choose another state above.' : !going ? (counts.ready ? `${counts.ready === 1 ? '1 of them is' : `${counts.ready} of them are`} ready to ${source?.mode ?? 'move'} into the library: Library does it for all at once.` : 'Every album is in Library. Folders added later show here after the next check.') : going.finding || !going.read ? 'The curator is still looking through the library’s folders.' : 'Each folder read so far names its release. This page fills as the rest are read.'}</p>
         {#if filter === 'todo' && !going}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Open Library</button>{/if}
       </div>
     {:else}
@@ -719,8 +763,8 @@
   <ConfirmSheet
     title="Use {count(bulk.sure.length, 'sure release')}?"
     lines={[
-      `Their tags are written into their files now: ${listed(bulk.sure.slice(0, 3).map((x) => x.r.release?.title ?? leaf(x.r.folder)))}${bulk.sure.length > 3 ? ` and ${bulk.sure.length - 3} more` : ''}.`,
-      'Names, covers and the rest are done in Library, where each album’s Changes can undo it.',
+      `${source ? `They are ${source.mode === 'copy' ? 'copied' : 'moved'} into ${source.copy_to} now, with their tags written` : 'Their tags are written into their files now'}: ${listed(bulk.sure.slice(0, 3).map((x) => x.r.release?.title ?? leaf(x.r.folder)))}${bulk.sure.length > 3 ? ` and ${bulk.sure.length - 3} more` : ''}.`,
+      source ? 'Each gets the names of the library’s pattern. Covers and the rest are done in Library, where each album’s Changes can undo it.' : 'Names, covers and the rest are done in Library, where each album’s Changes can undo it.',
     ]}
     note=""
     confirm="Use them"
@@ -728,6 +772,9 @@
     go={useMany}
     close={() => (usingMany = false)}
   />
+{/if}
+{#if toMove !== null && source && source.mode !== 'inplace'}
+  <MoveSheet source={{ library: source.id, folder: source.folder, copy_to: source.copy_to ?? '', mode: source.mode }} folder={toMove} close={() => ((toMove = null), loadFolders())} />
 {/if}
 {#if linking}
   <button type="button" class="cq-scrim" aria-label="Cancel" onclick={() => (linking = null)}></button>

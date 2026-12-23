@@ -211,10 +211,12 @@ def _plan(
     edited: bool = False,
     move: bool = False,
     several: bool = False,
+    apart: bool = False,
 ) -> list[dict[str, Any]]:
     """Each file's source, new place and tag changes, in an order where no file is
-    moved onto a name another file still holds. Moved from a watched folder, every file
-    goes into the library's folder, and never into an album folder already there."""
+    moved onto a name another file still holds. Moved from another folder into the library,
+    every file goes into its folder, and never into an album folder already there (apart),
+    nor is an album copied into one when the user has them all copied."""
     here = root / subject
     plan = []
     for change in changes:
@@ -245,7 +247,7 @@ def _plan(
     renamed = any(change["path"] for change in changes)
     if not copy and not several and renamed and len({d.parent for d in dests}) > 1:
         raise Refused("The naming template puts the album’s files in several folders.")
-    if move and dests and os.path.lexists(dests[0].parent):
+    if apart and dests and os.path.lexists(dests[0].parent):
         where = dests[0].parent.relative_to(target).as_posix()
         raise Refused(
             f"{where} is already in the library, so the album stays where it is. "
@@ -441,7 +443,8 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     tags_only = bool(params.get("tags_only"))
     try:
         several = bool(parts) or tags_only
-        plan = _plan(root, target, subject, params["changes"], copy, edited, move, several)
+        apart = move or bool(params.get("place"))
+        plan = _plan(root, target, subject, params["changes"], copy, edited, move, several, apart)
         _check(plan, copy, edited)
         if parts:
             for part in parts:
