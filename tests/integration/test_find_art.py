@@ -494,9 +494,9 @@ async def test_an_artist_picture_uploaded_is_written_at_once(
     ).status == 202
     await idle(client)
     assert not (music / "Band" / "folder.jpg").exists()
-    # Chosen by hand and put back, it is gone: not offered again in the preview.
+    # Chosen by hand and put back, it is gone: nothing waits to be written (decision 0082).
     after = client.app[ARTISTS_KEY].artists.all(1)[BAND]
-    assert after["state"] == "nothing" and "picture" not in after["detail"]
+    assert after["state"] == "undone" and "picture" not in after["detail"]
     assert after["detail"]["waiting"] == []
 
 

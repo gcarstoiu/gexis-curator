@@ -189,8 +189,8 @@ async def test_an_edit_waits_in_the_preview_then_is_written_and_put_back(
         for p in (music / "Garage Tapes").iterdir()
         if p.is_file()
     } == before
-    back = proposal(client, "Garage Tapes")
-    assert back is not None and back["state"] == "edited" and "hand" not in back["detail"]
+    # Nothing waits to be written again (decision 0082): it had no proposal before its edit.
+    assert proposal(client, "Garage Tapes") is None
 
 
 async def test_an_edit_alone_renames_nothing(client: Client, tmp_path: Path) -> None:

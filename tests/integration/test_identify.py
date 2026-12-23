@@ -119,6 +119,64 @@ async def test_every_album_starts_in_identify_until_its_release_is_used(
     assert (await rows(client))["Sure"]["place"] == "identify"
 
 
+async def test_an_undone_action_leaves_nothing_waiting(client: Client, tmp_path: Path) -> None:
+    """Decision 0082: after an Undo, the album is as it was before the action found
+    anything; what it found doesn't wait to be written again."""
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    sure = proposal(client, "Sure")
+    used = await answered(await client.post(f"/api/proposals/{sure['id']}/use", json={}))
+    await idle(client)
+    written = proposal(client, "Sure")
+    assert (written["state"], written["detail"]["tags_only"]) == ("applied", True)
+    # An action finds a change, waiting to be written; written, then undone.
+    body = {"folders": ["Sure"], "album": {"genre": "Rock"}}
+    assert (await client.post("/api/libraries/1/edit", json=body)).status == 202
+    await idle(client)
+    assert proposal(client, "Sure")["state"] == "edited"
+    response = await client.post("/api/libraries/1/apply", json={"proposals": [sure["id"]]})
+    job = (await answered(response))["job"]
+    await idle(client)
+    music = tmp_path / "music"
+    assert MediaFile(str(music / "Sure" / "01.mp3")).genre == "Rock"
+    assert proposal(client, "Sure")["state"] == "applied"
+    assert (await client.post(f"/api/jobs/{job['id']}/undo", json={})).status == 202
+    await idle(client)
+    assert MediaFile(str(music / "Sure" / "01.mp3")).genre != "Rock"
+    back = proposal(client, "Sure")
+    # As after Use: in Library, Use's release, its names and the rest still Library's.
+    assert (back["state"], back["chosen"], back["detail"]["tags_only"]) == (
+        "applied",
+        written["chosen"],
+        True,
+    )
+    assert "before_edit" not in back["detail"]
+    assert (await rows(client))["Sure"]["place"] == "library"
+    listed = await (await client.get("/api/libraries/1/proposals")).json()
+    assert [p["folder"] for p in listed["proposals"] if p["state"] == "edited"] == []
+    # Use itself undone: in Identify again, sure of its release, as before Use.
+    assert (await client.post(f"/api/jobs/{used['job']['id']}/undo", json={})).status == 202
+    await idle(client)
+    assert proposal(client, "Sure")["state"] == "sure"
+
+
+async def test_an_edit_by_hand_undone_leaves_the_folder_as_it_was(
+    client: Client, tmp_path: Path
+) -> None:
+    """Decision 0082: a folder never identified, edited by hand and written, then undone,
+    has no proposal again: nothing of the edit waits."""
+    body = {"folders": ["Loose"], "album": {"album": "Rehearsal 3"}, "write": True}
+    assert (await client.post("/api/libraries/1/edit", json=body)).status == 202
+    await idle(client)
+    assert proposal(client, "Loose")["state"] == "applied"
+    [write] = [j["id"] for j in client.app[JOBS_KEY].all() if j["kind"] == "apply"]
+    assert (await client.post(f"/api/jobs/{write}/undo", json={})).status == 202
+    await idle(client)
+    assert MediaFile(str(tmp_path / "music" / "Loose" / "01.mp3")).album == "Loose"
+    assert client.app[MATCH_KEY].proposals.find(1, "Loose") is None
+    assert (await rows(client))["Loose"]["place"] == "identify"
+
+
 async def test_another_release_is_looked_up_then_written(client: Client, tmp_path: Path) -> None:
     await client.post("/api/libraries/1/match", json={})
     await idle(client)

@@ -313,8 +313,8 @@ async def test_an_album_discarded_from_a_run_is_left_as_it_was(client: Client) -
 async def test_what_was_discarded_is_offered_again_from_what_was_kept(
     client: Client, tmp_path: Path
 ) -> None:
-    """rc.20 findings: an analysis written and undone waits again with its run; discarded,
-    it counts as not analysed, and the next run proposes it again from what was kept."""
+    """rc.20 findings and decision 0082: an analysis written and undone, or discarded,
+    counts as not analysed, and the next run proposes it again from what was kept."""
     proposals = client.app[MATCH_KEY].proposals
     await client.post("/api/libraries/1/sound", json={})
     await idle(client)
@@ -328,16 +328,15 @@ async def test_what_was_discarded_is_offered_again_from_what_was_kept(
     assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
     await idle(client)
     assert MediaFile(str(mp3)).initial_key is None
-    # Undone, it waits again to be written, with its run.
-    one = proposals.find(1, "One")
-    assert one is not None and one["state"] == "edited" and one["chosen"]["sound"]
-    assert (await (await client.get("/api/libraries/1/sound")).json())["albums"] == 0
+    # Undone, nothing waits to be written again (decision 0082): it had no proposal before.
+    assert proposals.find(1, "One") is None
+    assert (await (await client.get("/api/libraries/1/sound")).json())["albums"] == 1
 
-    # Discarded, One (undone) and Two (never written) are to be analysed again.
+    # Discarded, Two (never written) is to be analysed again too.
     two = proposals.find(1, "Two")
     assert two is not None
-    out = await client.post("/api/libraries/1/unedit", json={"proposals": [one["id"], two["id"]]})
-    assert (await out.json()) == {"discarded": 2}
+    out = await client.post("/api/libraries/1/unedit", json={"proposals": [two["id"]]})
+    assert (await out.json()) == {"discarded": 1}
     assert (await (await client.get("/api/libraries/1/sound")).json())["albums"] == 2
     listed = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
     assert {a["folder"]: a["analysed"] for a in listed} == {

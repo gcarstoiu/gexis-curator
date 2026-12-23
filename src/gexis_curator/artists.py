@@ -1100,20 +1100,20 @@ def file_hooks(service: ArtistService) -> Hooks:
                 "write",
             )
         else:
-            # Put back: what the look-up found waits in the preview again; what was chosen
-            # by hand is gone, not offered again (decision 0064).
+            # Put back: nothing the look-up found waits to be written again (decision 0082),
+            # and the next Artist pictures looks the artist up again; what was chosen by
+            # hand is gone (decision 0064).
             hand = set(kept.get("by_hand") or [])
             for topic in hand:
                 kept.pop(topic, None)
-            left = [t for t in TOPICS if kept.get(t)]
             kept.update(
                 written=[],
                 put_back=detail["removed"],
                 changed_since=detail["kept"],
-                waiting=left,
+                waiting=[],
                 by_hand=[],
             )
-            service.artists.set(found["id"], "found" if left else "nothing", kept)
+            service.artists.set(found["id"], "undone", kept)
             # And what was written for it into albums shown with it (decision 0080).
             library = int(job["params"]["library"])
             shown = service.shown(library)
