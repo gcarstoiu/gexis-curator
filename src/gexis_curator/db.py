@@ -7,10 +7,11 @@ applied in order and recorded in SQLite's user_version.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sqlite3
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -417,6 +418,23 @@ class SharedConnection(sqlite3.Connection):
         for conn in others:
             conn.close()
         super().close()
+
+
+@contextlib.contextmanager
+def relaxed(conn: sqlite3.Connection) -> Iterator[None]:
+    """What is committed inside doesn't wait for the disk to have it: a power cut may lose
+    the last of it, and never harms the rest (WAL mode, SQLite's documentation of
+    synchronous=NORMAL). For what is only read again if lost, such as a check's units:
+    waiting for the disk several times a folder held up every screen while a large library
+    loaded (rc.23 findings). Never for anything about files written or deleted, whose undo
+    records must be on the disk first. Not inside a transaction."""
+    conn.execute("PRAGMA synchronous = NORMAL")
+    try:
+        yield
+    finally:
+        if conn.in_transaction:  # what was being kept failed half-way
+            conn.execute("ROLLBACK")
+        conn.execute("PRAGMA synchronous = FULL")
 
 
 def open_database(path: Path) -> sqlite3.Connection:

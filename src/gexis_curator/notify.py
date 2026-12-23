@@ -32,7 +32,7 @@ from aiohttp import web
 
 from .body import NO_PLUGIN, refuse
 from .checks import describe
-from .jobs import SCHEDULER_KEY, Jobs, Scheduler, plain
+from .jobs import SCHEDULER_KEY, WHOLE, Jobs, Scheduler, plain
 from .library import Libraries, sifted
 from .messages import TEST, Facts, message, shown_albums, told, wrote
 from .outside import USER_AGENT
@@ -165,6 +165,7 @@ class Notifications:
         unread: list[str] = []
         sections: list[tuple[str, int]] | None = None
         broken: list[str] = []
+        unlisted = ""
         whats: dict[str, list[str]] = {}
         unmatched: frozenset[str] = frozenset()
         # Where each album may be now, in turn.
@@ -172,6 +173,9 @@ class Notifications:
         if kind == "report":
             album_of = {p: album for album, pieces in own.discs.items() for p in pieces}
             for scanned in self.jobs.results(int(params["group"])) if params.get("group") else []:
+                if scanned["subject"] == WHOLE:
+                    unlisted = plain(str(scanned["error"]))
+                    continue
                 folder = album_of.get(str(scanned["subject"]), str(scanned["subject"]))
                 (unread if scanned["state"] == "failed" else read).append(folder)
             read, unread = list(dict.fromkeys(read)), list(dict.fromkeys(unread))
@@ -216,7 +220,8 @@ class Notifications:
                 if (summary := index.summary(now)) is not None:
                     named[folder], places[folder] = summary, (index, now)
                     break
-        return Facts(named, unmatched, whats, read, unread, sections, broken), places
+        facts = Facts(named, unmatched, whats, read, unread, sections, broken, unlisted)
+        return facts, places
 
     async def _picture(self, scheduler: Scheduler, said: Said) -> bytes | None:
         """The strip of the message's covers, or none: whatever goes wrong with it, the

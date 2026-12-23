@@ -5,6 +5,8 @@
 import { api, isOk } from './api.js';
 import { failed, sentence } from './toast.svelte.js';
 import { idleWait } from './live.svelte.js';
+import { single } from './paced.js';
+import { route } from './router.svelte.js';
 import { nameOf, startedOf } from './jobNames.js';
 
 /**
@@ -21,7 +23,7 @@ import { nameOf, startedOf } from './jobNames.js';
  *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } ,
  *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, seconds_left: number | null }[],
  *   seconds_left?: number | null, params?: Record<string, any>, outcomes?: Record<string, number>,
- *   waiting?: string, now?: string[], name?: { act: string, what: string }, at?: number, left?: Record<string, number>, again?: number }} Job
+ *   found?: number, waiting?: string, now?: string[], name?: { act: string, what: string }, at?: number, left?: Record<string, number>, again?: number }} Job
  * @typedef {{ library: number, action: string, albums: number, waits: Record<string, number>, name: { act: string, what: string } }} Later
  * @typedef {{ album: string, message: string, file?: string, folders?: string[] }} Finding
  * @typedef {{ section: string, title: string, about: string, source: string, findings: Finding[], error: string | null }} Section
@@ -47,6 +49,8 @@ export const lib = $state({
   report: null,
   /** @type {Report | null} */
   previous: null,
+  /** The library the report is of, once it is read; null when it is to be read again. @type {number | null} */
+  reportOf: null,
 });
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -69,6 +73,7 @@ export function showLibrary(id) {
   localStorage.setItem(SHOWN, String(id));
   lib.report = null;
   lib.previous = null;
+  lib.reportOf = null;
 }
 
 export async function loadLibraries() {
@@ -112,14 +117,25 @@ export async function setWatch(id, folder, every) {
   return { ok: false, fault: sentence(result, WATCH_FAULTS[result.data?.error]?.(result.data) ?? 'The watched folder couldn’t be saved. Try again.') };
 }
 
-export async function loadReport() {
+export const loadReport = single(async () => {
   const library = current();
   if (!library) return;
   const { status, data } = await api(`/api/libraries/${library.id}/report`);
   if (isOk(status)) {
     lib.report = data.report;
     lib.previous = data.previous;
+    lib.reportOf = library.id;
   }
+});
+
+// The pages that read the health report. A large library's is large: the others don't ask
+// for it (rc.23 findings), and one that does reads it as it opens (App.svelte).
+export const WITH_REPORT = ['home', 'health', 'library', 'jobs'];
+
+/** The report changed: read again where it shows, else as a page that shows it opens. */
+export function reportChanged() {
+  if (WITH_REPORT.includes(route.page)) return loadReport();
+  lib.reportOf = null;
 }
 
 /** The latest check of a library: its scan and the report job queued behind it. */
@@ -133,6 +149,32 @@ export function latestCheck() {
   const parts = [scan, report].filter((j) => j !== null);
   const active = parts.find((j) => ['running', 'queued', 'paused'].includes(j.state)) ?? null;
   return { scan, report, active, finished: !active && report?.state === 'finished' ? report.finished : null };
+}
+
+/**
+ * The library shown, while it is loaded for the first time: its folders being found, then
+ * read, then its health report written (rc.23 findings). Its lists hold only part of it
+ * until then, so no screen says that there is nothing left. Null once it is loaded, and for a
+ * check of a library loaded before.
+ */
+export function loading() {
+  const check = latestCheck();
+  if (!check?.active) return null;
+  const { scan, active } = check;
+  const before = lib.jobs.some((j) => j.library === scan.library && j.kind === 'scan' && j.state === 'finished' && j.id < scan.id);
+  if (before && !scan.params?.load) return null;
+  const { done, failed: bad, total } = scan.units;
+  const finding = !!scan.params?.listing;
+  const read = done + bad;
+  return {
+    finding,
+    found: scan.found ?? 0,
+    read,
+    total,
+    pct: active.kind === 'report' ? 100 : total ? Math.round((100 * read) / total) : 0,
+    seconds: active === scan ? (scan.seconds_left ?? null) : null,
+    paused: active.state === 'paused',
+  };
 }
 
 /** @param {string | null} iso @returns {string} as 14 December, 21:40 */
@@ -153,7 +195,7 @@ export function activity() {
   const pct = `${total ? Math.round((100 * done) / total) : 0}%`;
   const paused = running.state === 'paused';
   return {
-    state: paused ? 'paused' : 'running', running: !paused, pct, bar: paused ? 'cq-bar--idle' : '', chip: paused ? '' : 'cq-chip--ok',
+    state: paused ? 'paused' : 'running', running: !paused, finding: false, pct, bar: paused ? 'cq-bar--idle' : '', chip: paused ? '' : 'cq-chip--ok',
     line: `${nameOf(running)} · ${paused ? 'paused at ' : ''}${done} of ${total}`,
     sub: `${done} of ${total} ${running.kind === 'delete-copies' ? 'folders' : 'albums'} · ${running.kind === 'match' ? 'nothing is written' : running.kind === 'delete-copies' ? 'it can’t be undone' : 'undo kept for every file'}`,
   };
@@ -164,17 +206,21 @@ export function progress() {
   const check = latestCheck();
   if (!check) return null;
   const { scan, active } = check;
-  const read = `${scan.units.done} of ${scan.units.total} ${scan.units.total === 1 ? 'album' : 'albums'} read`;
+  const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
+  const act = loading() ? `Loading ${current()?.name ?? ''}`.trim() : 'Checking';
+  const read = `${n(scan.units.done)} of ${n(scan.units.total)} ${scan.units.total === 1 ? 'folder' : 'folders'} read`;
   if (!active) {
-    return { state: 'finished', running: false, pct: '100%', bar: '', chip: 'cq-chip--ok', line: `Checked · ${when(check.finished)}`, sub: `${scan.units.done} ${scan.units.done === 1 ? 'album' : 'albums'} read · nothing changed · finished ${when(check.finished)}` };
+    return { state: 'finished', running: false, finding: false, pct: '100%', bar: '', chip: 'cq-chip--ok', line: `Checked · ${when(check.finished)}`, sub: `${scan.units.done} ${scan.units.done === 1 ? 'album' : 'albums'} read · nothing changed · finished ${when(check.finished)}` };
   }
   const writing = active.kind === 'report';
   const pct = writing ? '100%' : `${scan.units.total ? Math.round((100 * scan.units.done) / scan.units.total) : 0}%`;
   if (active.state === 'paused') {
-    return { state: 'paused', running: false, pct, bar: 'cq-bar--idle', chip: '', line: `Check paused · ${read}`, sub: `Paused at ${read}. It carries on from the next album.` };
+    return { state: 'paused', running: false, finding: false, pct, bar: 'cq-bar--idle', chip: '', line: `${loading() ? 'Loading' : 'Check'} paused · ${read}`, sub: `Paused at ${read}. It carries on from the next folder.` };
   }
-  const doing = writing ? 'writing the report' : read;
-  return { state: 'running', running: true, pct, bar: '', chip: 'cq-chip--ok', line: `Checking · ${doing}`, sub: `${doing[0].toUpperCase()}${doing.slice(1)} · nothing is changed` };
+  // Its folders are found first: how many there are isn't known until then (rc.23 findings).
+  const finding = !writing && !!scan.params?.listing;
+  const doing = writing ? 'writing the report' : finding ? (scan.found ? `${n(scan.found)} folders found so far` : 'looking through its folders') : read;
+  return { state: 'running', running: true, finding, pct, bar: '', chip: 'cq-chip--ok', line: `${act} · ${doing}`, sub: `${doing[0].toUpperCase()}${doing.slice(1)} · nothing is changed` };
 }
 
 /** @type {(() => unknown)[]} */
@@ -219,7 +265,7 @@ async function read() {
   const now = latestCheck()?.active;
   if (was && !now) {
     await loadLibraries();
-    await loadReport();
+    await reportChanged();
   }
   if (lib.jobs.some((j) => before.has(j.id) && (j.state === 'finished' || j.state === 'cancelled'))) {
     for (const then of ended) then();

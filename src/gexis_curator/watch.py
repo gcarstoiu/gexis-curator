@@ -29,11 +29,10 @@ from .library import (
     FOLDER_TAKEN,
     SERVICE_KEY,
     Libraries,
-    Listing,
     library_fault,
     resolve,
-    walk,
 )
+from .listing import Listing, walk
 from .proposals import MatchService
 from .undo import UndoStore
 

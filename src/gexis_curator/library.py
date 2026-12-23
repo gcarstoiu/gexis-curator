@@ -28,41 +28,20 @@ from typing import Any
 
 from aiohttp import web
 
-from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
+from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse, worked_out
 from .checks import BUILT_IN, describe
+from .db import relaxed
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
+from .listing import Listing
 from .plugins import PluginService
 from .scan import READ_VERSION
 
-AUDIO = frozenset(
-    {
-        ".mp3",
-        ".flac",
-        ".ogg",
-        ".oga",
-        ".opus",
-        ".m4a",
-        ".mp4",
-        ".aac",
-        ".wav",
-        ".aif",
-        ".aiff",
-        ".wma",
-        ".ape",
-        ".wv",
-        ".mpc",
-        ".dsf",
-    }
-)
-IMAGES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif"})
 # Tags that name an album, its artists or its tracks: what the log blanks (decision 0061).
 _NAME_TAGS = frozenset(
     {"title", "artist", "albumartist", "album", "artist_sort", "albumartist_sort", "composer"}
 )
 
 log = logging.getLogger(__name__)
-# A folder's cover file, by its name without extension, as players look for it.
-COVER_NAMES = ("cover", "folder", "front", "album", "albumart")
 MODES = ("inplace", "copy")
 # Mount points that are the system's, not the user's.
 _SYSTEM = (
@@ -199,16 +178,6 @@ def library_name(folder: Path, taken: Iterable[str] = ()) -> str:
     return f"{name} {n}"
 
 
-def cover_file(names: Iterable[str]) -> str | None:
-    """The folder's cover image, if it has one by a name players look for."""
-    images = sorted(n for n in names if Path(n).suffix.lower() in IMAGES)
-    for wanted in COVER_NAMES:
-        for name in images:
-            if Path(name).stem.lower() == wanted:
-                return name
-    return None
-
-
 # beets 2.15.0's markers of a folder that holds one disc of an album (importer/tasks.py,
 # _MULTIDISC_MARKERS and MULTIDISC_PATTERNS): a name such as CD1, Disc 2 or Vinyl 3.
 _DISC = tuple(
@@ -249,41 +218,38 @@ def disc_groups(folders: Iterable[str], apart: Iterable[str] = ()) -> dict[str, 
     return out
 
 
+# How many rows of a walk are kept at a time, between which the screens are answered.
+STEP = 400
+
+
 @dataclass(frozen=True)
-class Listing:
-    """One folder as a walk sees it: its audio files' size and time, and its cover file."""
+class Compared:
+    """What a walk found different from the index: files gone, by folder; folders gone;
+    folders new, or with another cover file; and the folders with files to read."""
 
-    files: dict[str, tuple[int, int]]
-    cover: str | None
+    gone: list[tuple[str, str]]
+    left: list[str]
+    covers: list[tuple[str, str | None]]
+    read: list[str]
 
-
-def walk(root: Path) -> dict[str, Listing]:
-    """Every folder under the root that holds audio files, by its path relative to the
-    root. Reads listings and sizes only; hidden files and links are left out."""
-    found: dict[str, Listing] = {}
-    for here, folders, names in os.walk(root, followlinks=False):
-        folders[:] = sorted(f for f in folders if not f.startswith("."))
-        files: dict[str, tuple[int, int]] = {}
-        for name in sorted(names):
-            if name.startswith(".") or Path(name).suffix.lower() not in AUDIO:
-                continue
-            path = Path(here) / name
-            try:
-                stat = path.lstat()
-            except OSError:
-                continue
-            if path.is_symlink() or not path.is_file():
-                continue
-            files[name] = (stat.st_size, stat.st_mtime_ns)
-        if files:
-            relative = os.path.relpath(here, root)
-            found["" if relative == "." else relative] = Listing(files, cover_file(names))
-    return found
+    def step(self, start: int, end: int) -> Compared:
+        return Compared(self.gone[start:end], self.left[start:end], self.covers[start:end], [])
 
 
 # The columns a library's or its profile's settings are written to; none other is named in
 # the statements built from them.
 WRITTEN = frozenset({"mode", "players", "favour", "template", "id3"})
+
+
+# A folder of the index that has been read: one with a summary, or with files to make it of.
+_READ = (
+    "(named IS NOT NULL OR EXISTS (SELECT 1 FROM files WHERE files.library_id ="
+    " folders.library_id AND files.folder = folders.folder))"
+)
+
+
+# What a summary kept by an earlier version may lack: without these it is worked out again.
+_SUMMED = ("unlyriced", "albumartists", "mbartists", "credits")
 
 
 def _assigned(values: dict[str, Any]) -> str:
@@ -305,6 +271,17 @@ class Libraries:
         # (events.py).
         self.changed: Callable[[int | None], None] = _quiet
         self.reported: Callable[[int | None], None] = _quiet
+        # How often each library's folders or their summaries have changed since the start,
+        # and what was worked out from them at a count: asked for by every screen, over and
+        # over while a library loads (rc.23 findings).
+        self.stamps: dict[int, int] = {}
+        self._folders: dict[int, tuple[int, list[str]]] = {}
+        self._discs: dict[int, tuple[int, dict[str, list[str]]]] = {}
+        self._credited: dict[int, tuple[int, list[dict[str, Any]]]] = {}
+
+    def touched(self, library: int) -> None:
+        """A library's folders, their summaries or the hints about them changed."""
+        self.stamps[library] = self.stamps.get(library, 0) + 1
 
     def add(
         self,
@@ -482,48 +459,87 @@ class Libraries:
         ).fetchall()
         return {name: (size, mtime) for name, size, mtime in rows}
 
-    def plan(self, library: int, found: dict[str, Listing]) -> list[str]:
-        """Bring the index in line with a walk: forget what is gone, keep each folder's
-        cover file, and return the folders with files to read."""
+    def compared(self, library: int, found: Mapping[str, Listing]) -> Compared:
+        """The index beside a walk. Only reads, so any thread can run it: a library of
+        100,000 files takes a while (rc.23 findings)."""
+        known: dict[str, dict[str, tuple[int, int]]] = {}
+        stale = set()
+        for folder, name, size, mtime, old in self.conn.execute(
+            "SELECT folder, name, size, mtime_ns, read_v < ? AND error IS NULL FROM files"
+            " WHERE library_id = ?",
+            (READ_VERSION, library),
+        ):
+            known.setdefault(folder, {})[name] = (size, mtime)
+            if old:
+                stale.add(folder)
+        nothing: dict[str, tuple[int, int]] = {}
+        covers = dict(
+            self.conn.execute(
+                "SELECT folder, cover FROM folders WHERE library_id = ?", (library,)
+            ).fetchall()
+        )
+        return Compared(
+            gone=[
+                (folder, name)
+                for folder, names in known.items()
+                for name in names
+                if folder not in found or name not in found[folder].files
+            ],
+            left=[folder for folder in covers if folder not in found],
+            covers=[
+                (folder, listing.cover)
+                for folder, listing in found.items()
+                if folder not in covers or covers[folder] != listing.cover
+            ],
+            read=[
+                folder
+                for folder, listing in found.items()
+                if folder in stale
+                or any(known.get(folder, nothing).get(n) != v for n, v in listing.files.items())
+            ],
+        )
+
+    def _brought(self, library: int, step: Compared) -> None:
+        """One step of bringing the index in line with a walk."""
         self.conn.execute("BEGIN")
-        known = {
-            folder: set(names.split("\x1f"))
-            for folder, names in self.conn.execute(
-                "SELECT folder, group_concat(name, char(31)) FROM files WHERE library_id = ?"
-                " GROUP BY folder",
-                (library,),
-            )
-        }
-        for folder, names in known.items():
-            gone = names - set(found.get(folder, Listing({}, None)).files)
-            self.conn.executemany(
-                "DELETE FROM files WHERE library_id = ? AND folder = ? AND name = ?",
-                [(library, folder, name) for name in gone],
-            )
-            if gone:
-                self.conn.execute(
-                    "UPDATE folders SET named = NULL WHERE library_id = ? AND folder = ?",
-                    (library, folder),
-                )
-        self.conn.execute(
-            "DELETE FROM folders WHERE library_id = ?"
-            " AND folder NOT IN (SELECT value FROM json_each(?))",
-            (library, json.dumps(list(found))),
+        self.conn.executemany(
+            "DELETE FROM files WHERE library_id = ? AND folder = ? AND name = ?",
+            [(library, folder, name) for folder, name in step.gone],
+        )
+        self.conn.executemany(
+            "UPDATE folders SET named = NULL WHERE library_id = ? AND folder = ?",
+            [(library, folder) for folder in dict.fromkeys(f for f, _ in step.gone)],
+        )
+        self.conn.executemany(
+            "DELETE FROM folders WHERE library_id = ? AND folder = ?",
+            [(library, folder) for folder in step.left],
         )
         now = _now()
         self.conn.executemany(
             "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)"
             " ON CONFLICT (library_id, folder) DO UPDATE SET cover = excluded.cover",
-            [(library, folder, listing.cover, now) for folder, listing in found.items()],
+            [(library, folder, cover, now) for folder, cover in step.covers],
         )
         self.conn.execute("COMMIT")
-        stale = self.stale(library)
-        return [
-            folder
-            for folder, listing in found.items()
-            if folder in stale
-            or any(self.indexed(library, folder).get(n) != v for n, v in listing.files.items())
-        ]
+        self.touched(library)
+
+    def plan(self, library: int, found: Mapping[str, Listing]) -> list[str]:
+        """Bring the index in line with a walk: forget what is gone, keep each folder's
+        cover file, and return the folders with files to read."""
+        compared = self.compared(library, found)
+        self._brought(library, compared)
+        return compared.read
+
+    async def planned(self, library: int, found: Mapping[str, Listing]) -> list[str]:
+        """plan(), for a check: compared in a thread, and kept a step at a time, with room
+        between them for what the screens ask."""
+        compared = await asyncio.to_thread(self.compared, library, found)
+        most = max(len(compared.gone), len(compared.left), len(compared.covers))
+        for at in range(0, most, STEP):
+            with relaxed(self.conn):
+                self._brought(library, compared.step(at, at + STEP))
+            await asyncio.sleep(0)
+        return compared.read
 
     def stale(self, library: int, folder: str | None = None) -> set[str]:
         """Folders with files read before the scan's READ_VERSION; or, for one folder, those
@@ -543,10 +559,10 @@ class Libraries:
         return {str(r[0]) for r in rows}
 
     def keep(self, library: int, folder: str, files: list[dict[str, Any]]) -> None:
+        """What was read of a folder's files, and its summary (named) with it: worked out
+        when the screens next asked, a library being loaded was summed up again and again
+        while they waited (rc.23 findings)."""
         self.conn.execute("BEGIN")
-        self.conn.execute(
-            "UPDATE folders SET named = NULL WHERE library_id = ? AND folder = ?", (library, folder)
-        )
         self.conn.executemany(
             "INSERT INTO files (library_id, folder, name, size, mtime_ns, format, length, tags,"
             " images, front, error, read_at, extra, read_v)"
@@ -576,7 +592,13 @@ class Libraries:
                 for f in files
             ],
         )
+        album = next(iter(self.albums(library, only=folder)), None)
+        self.conn.execute(
+            "UPDATE folders SET named = ? WHERE library_id = ? AND folder = ?",
+            (json.dumps(describe(album)) if album else None, library, folder),
+        )
         self.conn.execute("COMMIT")
+        self.touched(library)
 
     def moved(
         self,
@@ -633,6 +655,7 @@ class Libraries:
                 f"DELETE FROM {table} WHERE library_id = ? AND folder = ?",  # noqa: S608
                 (library, folder),
             )
+        self.touched(library)
         if files:
             self.keep(library, folder, files)
 
@@ -687,6 +710,7 @@ class Libraries:
     def remove(self, library: int) -> None:
         """A library and everything kept for it: only a watched folder's is ever removed."""
         self.conn.execute("DELETE FROM libraries WHERE id = ?", (library,))
+        self.touched(library)
         self.changed(library)
 
     def _follow(
@@ -734,6 +758,7 @@ class Libraries:
             (into, folder, cover, first[0] if first and first[0] else _now()),
         )
         self.conn.execute("COMMIT")
+        self.touched(library)
         self.keep(into, folder, files)
 
     def albums(self, library: int, only: str | None = None) -> list[dict[str, Any]]:
@@ -815,7 +840,12 @@ class Libraries:
 
     def discs(self, library: int) -> dict[str, list[str]]:
         """The library's albums made of disc folders, by the album's folder (0076)."""
-        return disc_groups(self.folders(library), self.hinted(library, "apart"))
+        stamp = self.stamps.get(library, 0)
+        kept = self._discs.get(library)
+        if kept is None or kept[0] != stamp:
+            kept = (stamp, disc_groups(self.folders(library), self.hinted(library, "apart")))
+            self._discs[library] = kept
+        return {album: list(pieces) for album, pieces in kept[1].items()}
 
     def hinted(self, library: int, hint: str) -> set[str]:
         """The folders the user gave a hint about how they make albums (0076 to 0078)."""
@@ -836,6 +866,7 @@ class Libraries:
                 "DELETE FROM folder_hints WHERE library_id = ? AND folder = ? AND hint = ?",
                 (library, folder, hint),
             )
+        self.touched(library)
         self.changed(library)
 
     def named_one(self, library: int, folder: str) -> dict[str, Any] | None:
@@ -844,7 +875,7 @@ class Libraries:
             "SELECT named FROM folders WHERE library_id = ? AND folder = ?", (library, folder)
         ).fetchone()
         kept = json.loads(row[0]) if row and row[0] else None
-        if kept is not None and all(k in kept for k in ("unlyriced", "albumartists", "mbartists")):
+        if kept is not None and all(k in kept for k in _SUMMED):
             return dict(kept)
         album = self.album(library, folder)
         return describe(album) if album else None
@@ -852,23 +883,20 @@ class Libraries:
     def named(self, library: int) -> dict[str, dict[str, Any]]:
         """Each album's name as the screens show it (checks.describe), kept with its
         folder; those not worked out since their files were last read are, now."""
+        # A folder a check has found and not read yet has no summary, nor files to make one of.
         found = {
             folder: json.loads(named) if named else None
             for folder, named in self.conn.execute(
-                "SELECT folder, named FROM folders WHERE library_id = ?", (library,)
+                f"SELECT folder, named FROM folders WHERE library_id = ? AND {_READ}",  # noqa: S608
+                (library,),
             )
         }
         # Names kept before the Library's filters (decision 0053), or before its lyrics
         # filters (rc.10 findings), lack what they read: worked out again.
         # Nor what Rename's count reads of an album credited to several artists (rc.19),
-        # nor their MusicBrainz artists (decision 0080).
+        # nor their MusicBrainz artists (decision 0080), nor whom it credits (rc.23).
         missing = [
-            f
-            for f, named in found.items()
-            if named is None
-            or "unlyriced" not in named
-            or "albumartists" not in named
-            or "mbartists" not in named
+            f for f, named in found.items() if named is None or any(k not in named for k in _SUMMED)
         ]
         if missing:
             # Many at once (after a scan) are read in one pass of the index.
@@ -885,13 +913,31 @@ class Libraries:
             found.update(fresh)
         return {folder: named for folder, named in found.items() if named is not None}
 
+    def credited(self, library: int) -> list[dict[str, Any]]:
+        """Each folder's artists as its files credit them, in order, and the release they
+        name (checks.credits, checks.release_of), from its summary."""
+        stamp = self.stamps.get(library, 0)
+        kept = self._credited.get(library)
+        if kept is None or kept[0] != stamp:
+            rows = [
+                {
+                    "folder": folder,
+                    "credits": [(str(mbid), str(name)) for mbid, name in named["credits"]],
+                    "release": named["release"],
+                }
+                for folder, named in sorted(self.named(library).items())
+            ]
+            kept = (self.stamps.get(library, 0), rows)
+            self._credited[library] = kept
+        return kept[1]
+
     def releases(self, library: int) -> dict[str, bool]:
         """Whether each folder's files all name a MusicBrainz release, read from the kept
         summaries without loading them whole (decision 0079); folders not summed up yet are
         first."""
         query = (
-            "SELECT folder, named IS NULL, json_extract(named, '$.matched') FROM folders"
-            " WHERE library_id = ?"
+            "SELECT folder, named IS NULL, json_extract(named, '$.matched') FROM folders"  # noqa: S608
+            f" WHERE library_id = ? AND {_READ}"
         )
         rows = self.conn.execute(query, (library,)).fetchall()
         if any(missing for _, missing, _ in rows):
@@ -901,11 +947,7 @@ class Libraries:
 
     def summed(self, library: int) -> str:
         """A mark that changes when the library's folders or their summaries do."""
-        row = self.conn.execute(
-            "SELECT COUNT(*), COUNT(named), TOTAL(length(named)) FROM folders WHERE library_id = ?",
-            (library,),
-        ).fetchone()
-        return "|".join(str(v) for v in row)
+        return str(self.stamps.get(library, 0))
 
     def matched(self, library: int, folders: Sequence[str]) -> bool:
         """Whether every file of these folders names a MusicBrainz release, from their kept
@@ -935,10 +977,15 @@ class Libraries:
 
     def folders(self, library: int) -> list[str]:
         """Every album folder the index holds, in order."""
-        rows = self.conn.execute(
-            "SELECT DISTINCT folder FROM files WHERE library_id = ? ORDER BY folder", (library,)
-        ).fetchall()
-        return [str(r[0]) for r in rows]
+        stamp = self.stamps.get(library, 0)
+        kept = self._folders.get(library)
+        if kept is None or kept[0] != stamp:
+            rows = self.conn.execute(
+                "SELECT DISTINCT folder FROM files WHERE library_id = ? ORDER BY folder", (library,)
+            ).fetchall()
+            kept = (stamp, [str(r[0]) for r in rows])
+            self._folders[library] = kept
+        return list(kept[1])
 
     def titles(self, library: int, folders: list[str]) -> list[str]:
         """Each album's title as the screens show it, else its folder: for a job's progress."""
@@ -1040,21 +1087,21 @@ def report_hooks(libraries: Libraries, plugins: PluginService) -> Hooks:
             "findings": sum(len(s["findings"]) for s in detail["sections"]),
         }
 
-    return Hooks(prepare=prepare, record=record)
+    return Hooks(prepare=prepare, record=record, whole=True)
 
 
 def scan_hooks(libraries: Libraries) -> Hooks:
-    """A scan unit reads one folder's new or changed files; what it read joins the index."""
+    """A check first lists the library's folders, in its worker, which gives it its units;
+    then each unit reads one folder's new or changed files, which join the index."""
+
+    async def listed(job: dict[str, Any], found: Mapping[str, Listing]) -> list[str]:
+        return await libraries.planned(job["params"]["library"], found)
 
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
-        library, root = job["params"]["library"], Path(job["params"]["root"])
-        listing = walk_one(root, folder)
-        known = libraries.indexed(library, folder)
-        stale = libraries.stale(library, folder)
+        library = job["params"]["library"]
         return {
-            "read": [
-                name for name, seen in listing.items() if known.get(name) != seen or name in stale
-            ]
+            "known": libraries.indexed(library, folder),
+            "stale": sorted(libraries.stale(library, folder)),
         }
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
@@ -1064,28 +1111,7 @@ def scan_hooks(libraries: Libraries) -> Hooks:
         libraries.keep(job["params"]["library"], folder, files)
         return {"read": len(files), "unreadable": sum(1 for f in files if "error" in f)}
 
-    return Hooks(prepare=prepare, record=record)
-
-
-def walk_one(root: Path, folder: str) -> dict[str, tuple[int, int]]:
-    """One folder's audio files, as walk() sees them."""
-    here = root / folder
-    files: dict[str, tuple[int, int]] = {}
-    try:
-        names = sorted(os.listdir(here))
-    except OSError:
-        return files
-    for name in names:
-        path = here / name
-        if name.startswith(".") or path.suffix.lower() not in AUDIO or path.is_symlink():
-            continue
-        try:
-            stat = path.stat()
-        except OSError:
-            continue
-        if path.is_file():
-            files[name] = (stat.st_size, stat.st_mtime_ns)
-    return files
+    return Hooks(prepare=prepare, record=record, listed=listed)
 
 
 def _no_players() -> list[str]:
@@ -1243,7 +1269,7 @@ async def add_library(request: web.Request) -> web.Response:
     job = None
     if load is not None and added is not None:
         identify = {"identify": True} if load == "identify" else {}
-        job = service.jobs.get(await queue_check(service, added, {"load": True, **identify}))
+        job = service.jobs.get(queue_check(service, added, {"load": True, **identify}))
         if SCHEDULER_KEY in request.app:
             request.app[SCHEDULER_KEY].poke()
     return web.json_response(
@@ -1256,16 +1282,15 @@ async def add_library(request: web.Request) -> web.Response:
     )
 
 
-async def queue_check(
+def queue_check(
     service: LibraryService, library: dict[str, Any], params: Mapping[str, Any] | None = None
 ) -> int:
-    """A check of a library: what is new or changed there read, then the health report, in
-    the same library's turn, so it reads the index just made; Jobs shows it in the check's
-    group (rc.11 findings)."""
-    found = await asyncio.to_thread(walk, Path(library["folder"]))
-    folders = service.libraries.plan(library["id"], found)
+    """A check of a library: its folders listed, what is new or changed there read, then the
+    health report, in the same library's turn, so it reads the index just made; Jobs shows
+    it in the check's group (rc.11 findings). It is queued at once: listing a large library
+    takes minutes, and New library waited for it (rc.23 findings)."""
     queue, base = str(library["id"]), {"library": library["id"], "root": library["folder"]}
-    job = service.jobs.add(queue, "scan", folders, {**base, **(params or {})})
+    job = service.jobs.add(queue, "scan", [], {**base, "listing": True, **(params or {})})
     service.jobs.add(queue, "report", ["report"], {**base, "group": job})
     return job
 
@@ -1303,33 +1328,23 @@ def check_after(
             if each.get("watched_for"):
                 soon(int(each["id"]))
             else:
-                asyncio.get_running_loop().create_task(_check(service, scheduler, each, job["id"]))
+                _check(service, scheduler, each, job["id"])
 
     return done
 
 
-async def _check(
-    service: LibraryService, scheduler: Any, library: dict[str, Any], after: int
-) -> None:
+def _check(service: LibraryService, scheduler: Any, library: dict[str, Any], after: int) -> None:
     """Check one library after the job that wrote into it, in that job's group, unless a
     check already waits to run there."""
     queue = str(library["id"])
     if any(kind == "scan" and state == "queued" for kind, state in service.jobs.pending(queue)):
         return
-    try:
-        found = await asyncio.to_thread(walk, Path(library["folder"]))
-    except OSError as error:
-        log.warning("Library %d couldn't be checked after job %d: %s", library["id"], after, error)
-        return
-    folders = service.libraries.plan(library["id"], found)
-    params = {"library": library["id"], "root": library["folder"]}
-    job = service.jobs.add(queue, "scan", folders, {**params, "group": after})
-    service.jobs.add(queue, "report", ["report"], {**params, "group": job})
+    queue_check(service, library, {"group": after})
     scheduler.poke()
 
 
 async def start_scan(request: web.Request) -> web.Response:
-    """Check the library: walk it, then read what is new or changed, in its worker."""
+    """Check the library: list it, then read what is new or changed, in its worker."""
     service = request.app[SERVICE_KEY]
     await read_json(request, {})
     library = service.libraries.get(int(request.match_info["id"]))
@@ -1347,10 +1362,22 @@ async def start_scan(request: web.Request) -> web.Response:
             409,
             job=busy[0]["id"],
         )
-    job = await queue_check(service, library)
+    job = queue_check(service, library)
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
     return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+def _listing(report: dict[str, Any]) -> dict[str, Any]:
+    """A report with only the albums it lists something about, by what the screens call
+    them: every album of a large library made it several times as long."""
+    listed = {f["album"] for s in report["sections"] for f in s["findings"]}
+    named = {
+        folder: {k: album.get(k) for k in ("title", "artist", "files", "formats")}
+        for folder, album in report["albums"].items()
+        if folder in listed
+    }
+    return {**report, "albums": named}
 
 
 async def show_report(request: web.Request) -> web.Response:
@@ -1359,14 +1386,16 @@ async def show_report(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    reports = service.libraries.reports(library["id"])
-    ignored = service.libraries.ignored(library["id"])
-    return web.json_response(
-        {
-            "report": sifted(reports[0], ignored) if reports else None,
-            "previous": _named(reports[1]) if len(reports) > 1 else None,
+
+    def latest() -> dict[str, Any]:
+        reports = service.libraries.reports(library["id"])
+        ignored = service.libraries.ignored(library["id"])
+        return {
+            "report": _listing(sifted(reports[0], ignored)) if reports else None,
+            "previous": _listing(_named(reports[1])) if len(reports) > 1 else None,
         }
-    )
+
+    return await worked_out(latest)
 
 
 # Each built-in check's name and note as they are now: a report kept from before a rename

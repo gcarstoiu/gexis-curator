@@ -19,7 +19,8 @@ from .body import NO_JOB, NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, album_is, read_js
 from .editing import UPLOADS_KEY, prune_uploads
 from .job_names import ordered
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
-from .library import Libraries, cover_file
+from .library import Libraries
+from .listing import cover_file
 from .outside import USER_AGENT
 
 # ID3 version for MP3s when a library sets none: ID3v2.4, beets' own default.

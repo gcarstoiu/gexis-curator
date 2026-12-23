@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Matching's proposals, for Identify and Library's check and write (Phase 5; decisions 0079, 0081).
 import { api, isOk } from './api.js';
-import { lib, current, whenJobsEnd } from './library.svelte.js';
+import { lib, current, loading, whenJobsEnd } from './library.svelte.js';
 import { idleWait } from './live.svelte.js';
 import { profileQuery } from './profiles.svelte.js';
 import { route } from './router.svelte.js';
+import { LONG, EVERY, single } from './paced.js';
 import { LABELS } from './tags.js';
 
 /**
@@ -20,6 +21,8 @@ import { LABELS } from './tags.js';
 
 export const match = $state({
   loaded: false,
+  /** Changes whenever a proposal of the library shown does; null until they are read. @type {string | null} */
+  mark: null,
   /** @type {Summary[]} */
   proposals: [],
   /** @type {Record<string, number>} */
@@ -39,7 +42,7 @@ export const match = $state({
 let changed = '';
 let loadedAt = 0;
 
-export async function loadProposals() {
+export const loadProposals = single(async () => {
   const library = current();
   if (!library) return;
   const { status, data } = await api(`/api/libraries/${library.id}/proposals`);
@@ -48,11 +51,11 @@ export async function loadProposals() {
     match.counts = data.counts;
     match.identify = data.identify ?? 0;
     match.running = data.running ?? {};
-    changed = data.changed;
+    changed = match.mark = data.changed;
     loadedAt = Date.now();
   }
   match.loaded = true;
-}
+});
 
 /** @param {number} id */
 export async function loadDetail(id) {
@@ -124,17 +127,19 @@ export function follow() {
     !!match.counts.applying;
   const step = async () => {
     if (!library) return;
-    if (!busy || !match.loaded) return loadProposals();
+    if ((!busy && !loading()) || !match.loaded) return loadProposals();
     const { status, data } = await api(`/api/libraries/${library.id}/proposals?counts=1`);
     if (!isOk(status)) return;
     match.counts = data.counts;
     match.identify = data.identify ?? 0;
-    const wait = match.proposals.length > 1000 ? 10000 : 0;
+    match.mark = data.changed;
+    const wait = match.proposals.length > LONG ? EVERY : 0;
     if (LISTS.includes(route.page) && data.changed !== changed && Date.now() - loadedAt >= wait) await loadProposals();
   };
   step().finally(() => {
     clearTimeout(timer);
-    timer = setTimeout(follow, busy ? 2000 : idleWait());
+    // While a library loads, what Identify holds grows without a proposal changing.
+    timer = setTimeout(follow, busy ? 2000 : loading() ? EVERY : idleWait());
   });
 }
 
@@ -154,8 +159,9 @@ export async function refresh() {
   if (!isOk(status) || current()?.id !== library.id) return;
   match.counts = data.counts;
   match.identify = data.identify ?? 0;
+  match.mark = data.changed;
   if (!LISTS.includes(route.page) || data.changed === changed) return;
-  const wait = (match.proposals.length > 1000 ? 10000 : 0) - (Date.now() - loadedAt);
+  const wait = (match.proposals.length > LONG ? EVERY : 0) - (Date.now() - loadedAt);
   clearTimeout(later);
   if (wait <= 0) await loadProposals();
   else later = setTimeout(refresh, wait);

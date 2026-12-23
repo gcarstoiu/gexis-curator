@@ -3,6 +3,7 @@
 // the last check read it, and one album's tracks. A search through track titles and file
 // names asks the service; album and artist names, genres and folders are searched here.
 import { api, isOk } from './api.js';
+import { single } from './paced.js';
 import { sentence } from './toast.svelte.js';
 import { current } from './library.svelte.js';
 
@@ -25,6 +26,8 @@ import { current } from './library.svelte.js';
 
 export const albums = $state({
   loaded: false,
+  /** The list couldn't be read, the last time it was asked for. */
+  failed: false,
   /** @type {number | null} */
   library: null,
   /** @type {Album[]} */
@@ -38,7 +41,7 @@ export const albums = $state({
   act: null,
 });
 
-export async function loadAlbums() {
+export const loadAlbums = single(async () => {
   const library = current();
   if (!library) return;
   const { status, data } = await api(`/api/libraries/${library.id}/albums`);
@@ -46,9 +49,10 @@ export async function loadAlbums() {
     if (albums.library !== library.id) albums.details = {};
     albums.list = data.albums;
     albums.library = library.id;
+    albums.loaded = true;
   }
-  albums.loaded = true;
-}
+  albums.failed = !isOk(status);
+});
 
 /** @param {string} folder */
 export async function loadAlbum(folder) {

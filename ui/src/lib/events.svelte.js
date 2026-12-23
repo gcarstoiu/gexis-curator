@@ -5,7 +5,7 @@
 // the screens read again what it says changed. The browser reopens a dropped stream itself.
 import { profiles, loadProfiles } from './profiles.svelte.js';
 import { live } from './live.svelte.js';
-import { current, pokeJobs, loadLibraries, loadReport } from './library.svelte.js';
+import { current, pokeJobs, loadLibraries, reportChanged } from './library.svelte.js';
 import { refresh } from './matching.svelte.js';
 import { loadArtists } from './artists.svelte.js';
 
@@ -21,6 +21,23 @@ const soon = {};
 function shortly(key, then) {
   clearTimeout(soon[key]);
   soon[key] = setTimeout(then, 150);
+}
+
+/** @type {Record<string, number>} */
+const lately = {};
+
+/** Do it now, or once a second has passed since it was last done: units that end several
+ *  times a second asked for the jobs as often (rc.23 findings). @param {string} key @param {() => unknown} then */
+function eachSecond(key, then) {
+  if (soon[key]) return;
+  soon[key] = setTimeout(
+    () => {
+      delete soon[key];
+      lately[key] = Date.now();
+      then();
+    },
+    Math.max(150, (lately[key] ?? 0) + 1000 - Date.now()),
+  );
 }
 
 /** The library an event is about, by its number, or null. @param {MessageEvent} event */
@@ -51,7 +68,7 @@ function open() {
       if (wanted) reopen = setTimeout(open, 15000);
     }
   };
-  source.addEventListener('jobs', () => shortly('jobs', pokeJobs));
+  source.addEventListener('jobs', () => eachSecond('jobs', pokeJobs));
   source.addEventListener('proposals', (event) => {
     if (ours(event)) shortly('proposals', refresh);
   });
@@ -59,7 +76,7 @@ function open() {
     if (ours(event)) shortly('artists', loadArtists);
   });
   source.addEventListener('report', (event) => {
-    if (ours(event)) shortly('report', loadReport);
+    if (ours(event)) shortly('report', reportChanged);
   });
   source.addEventListener('libraries', () => {
     shortly('libraries', loadLibraries);
@@ -77,7 +94,10 @@ export function listen() {
 export function unlisten() {
   wanted = false;
   clearTimeout(reopen);
-  for (const key of Object.keys(soon)) clearTimeout(soon[key]);
+  for (const key of Object.keys(soon)) {
+    clearTimeout(soon[key]);
+    delete soon[key];
+  }
   source?.close();
   source = null;
   live.connected = false;

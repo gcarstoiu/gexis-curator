@@ -2,8 +2,9 @@
 // Every album of the library by its folder (decisions 0073, 0079): the release it uses or
 // would use, where it is shown (Identify or Library), its folders and the files that stay.
 import { api, isOk } from './api.js';
+import { single } from './paced.js';
 import { current } from './library.svelte.js';
-import { loadProposals } from './matching.svelte.js';
+import { match, loadProposals } from './matching.svelte.js';
 
 /**
  * @typedef {{ release: string, source?: string, title: string, artist: string, year: number | null, distance: number,
@@ -21,6 +22,8 @@ import { loadProposals } from './matching.svelte.js';
 
 export const folders = $state({
   loaded: false,
+  /** The list couldn't be read, the last time it was asked for. */
+  failed: false,
   /** @type {FolderRow[]} */
   rows: [],
   threshold: 0.04,
@@ -105,7 +108,7 @@ export function grouped(rows, of, by, root) {
     .sort((a, b) => Number(!a.key && by === 'artist') - Number(!b.key && by === 'artist') || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
 }
 
-export async function loadFolders() {
+export const loadFolders = single(async () => {
   const library = current();
   if (!library) return;
   const { status, data } = await api(`/api/libraries/${library.id}/matches`);
@@ -113,9 +116,12 @@ export async function loadFolders() {
     folders.rows = data.rows;
     folders.threshold = data.threshold;
     folders.library = library.id;
+    folders.loaded = true;
+    // Waiting for you says the same as this list (decision 0083), also while it grows.
+    match.identify = identifyCounts(folders.rows).todo;
   }
-  folders.loaded = true;
-}
+  folders.failed = !isOk(status);
+});
 
 /** Disc folders matched each on its own (on), or joined again (decision 0076): the folders
  *  the next match takes for them come back. @param {string} folder @param {boolean} on */

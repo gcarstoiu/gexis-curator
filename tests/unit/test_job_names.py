@@ -6,7 +6,7 @@ import pytest
 from gexis_curator import job_names, jobs
 
 
-@pytest.mark.parametrize("kind", sorted(set(jobs.KINDS) - {"notify"}))
+@pytest.mark.parametrize("kind", sorted(set(jobs.KINDS) - {"notify", "listing"}))
 def test_every_kind_of_job_has_a_name_of_its_own(kind: str) -> None:
     """A kind added later without one would show as work on some albums."""
     for params in ({}, {"held": True}, {"now": True}, {"action": "remove"}):

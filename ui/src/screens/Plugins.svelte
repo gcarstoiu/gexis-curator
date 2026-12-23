@@ -24,6 +24,7 @@
 
   /** @type {import('./plugins/types').Plugin[]} */
   let found = $state([]);
+  let listed = $state(false);
   /** @type {{ folder: string, reason: string }[]} */
   let refused = $state([]);
   let catalogue = $state(/** @type {import('./plugins/types').Catalogue | null} */ (null));
@@ -46,6 +47,7 @@
     if (!isOk(status)) return;
     found = data.plugins;
     refused = data.refused;
+    listed = true;
   }
 
   /** Read the catalogue (again, when asked), then the plugins: a catalogue just read
@@ -225,6 +227,7 @@
           </div>
         </div>
       {/if}
+      {#if !listed}<p class="cq-hint" role="status" style="margin: 0; padding: 14px 2px;">Reading the plugins…</p>{/if}
       {#each found.filter((p) => !p.builtin) as p (p.id)}{@render row(p)}{/each}
       {#each refused as r (r.folder)}
         <div class="cq-li" style="padding: 14px 2px;">

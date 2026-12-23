@@ -84,7 +84,7 @@ export function jobName(j, bare = false) {
 export const pct = (j) => (j.units.total ? Math.round((100 * (j.units.done + (j.again ?? 0) * 0.5)) / j.units.total) : 0);
 
 /** @param {number} seconds */
-function left(seconds) {
+export function left(seconds) {
   if (seconds < 60) return 'less than a minute left';
   const minutes = Math.round(seconds / 60);
   if (minutes < 90) return `about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} left`;
@@ -95,6 +95,8 @@ function left(seconds) {
 /** A job that runs or waits, in one line: how far, and what holds it. @param {Job} j */
 export function liveLine(j) {
   const { done, total } = j.units;
+  // A check finds the library's folders first (rc.23 findings).
+  if (j.kind === 'scan' && j.params?.listing && j.state !== 'queued') return j.state === 'paused' ? 'Paused' : j.found ? `Looking through the folders · ${j.found.toLocaleString('en-GB')} found so far` : 'Looking through the folders';
   const far = `${(done + (j.again ?? 0)).toLocaleString('en-GB')} of ${total.toLocaleString('en-GB')}`;
   if (j.state === 'paused') return `Paused at ${far}; it carries on from the next`;
   // Held by its schedule, set in Settings → Sound (decision 0047).

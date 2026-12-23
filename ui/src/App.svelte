@@ -10,7 +10,7 @@
   import { PAGES, route, go } from './lib/router.svelte.js';
   import { toast, say, failure, dismiss } from './lib/toast.svelte.js';
   import { diagView } from './lib/diagnostics.svelte.js';
-  import { lib, current, loadLibraries, loadReport, activity, watch, unwatch } from './lib/library.svelte.js';
+  import { lib, current, loadLibraries, loadReport, WITH_REPORT, activity, loading, watch, unwatch } from './lib/library.svelte.js';
   import { match, follow, unfollow, loadProposals } from './lib/matching.svelte.js';
   import { carryOn } from './lib/duplicates.svelte.js';
   import { listen, unlisten } from './lib/events.svelte.js';
@@ -60,7 +60,6 @@
       if (route.page === 'start' || route.page === 'login') go('home');
       watch();
       follow();
-      loadReport();
       // A delete asked for before a reload is still told when it ends (decision 0087).
       carryOn();
     });
@@ -77,10 +76,13 @@
       if (shownId !== null && shownId !== id) {
         menuOpen = false;
         loadProposals().then(follow);
-        loadReport();
       }
       shownId = id;
     });
+  });
+  // The health report, once a page that shows it opens.
+  $effect(() => {
+    if (session.state === 'in' && library && lib.reportOf !== library.id && WITH_REPORT.includes(route.page)) untrack(loadReport);
   });
   const now = $derived(activity());
   const live = $derived(!!now?.running);
@@ -88,6 +90,13 @@
   // found, which waits to be written (decision 0081).
   const waiting = $derived(match.identify ?? 0);
   const ready = $derived(match.counts.edited ?? 0);
+  // How many albums the library shown holds; while it loads, how many are read (rc.23 findings).
+  const held = $derived.by(() => {
+    const going = loading();
+    if (going?.finding) return 'loading';
+    const n = going ? going.read : (library?.counts.albums ?? 0);
+    return `${n.toLocaleString('en-GB')} ${n === 1 ? 'album' : 'albums'}${going ? ' so far' : ''}`;
+  });
   const pageName = $derived((PAGES.find(([id]) => id === route.page) ?? PAGES[0])[1]);
   // The bar's icons: Identify's and Apply's, as the design draws them.
   const WAIT_ICON = {
@@ -133,7 +142,7 @@
   {#if library}
     <button type="button" class="ap-libbtn {picking ? 'is-open' : ''}" aria-haspopup="dialog" aria-expanded={picking ? 'true' : 'false'} onclick={() => (picking = !picking)}>
       <strong>{library.name}</strong>
-      <span>{library.counts.albums} {library.counts.albums === 1 ? 'album' : 'albums'}{library.profile ? ` · ${library.profile.name}` : ''}</span>
+      <span>{held}{library.profile ? ` · ${library.profile.name}` : ''}</span>
     </button>
   {/if}
 {/snippet}
@@ -142,7 +151,7 @@
   {#if now}
     <div class="cq-sidefoot">
       <span class="gx-label">Now</span>
-      <div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>
+      {#if now.finding}<div class="cq-finding" aria-hidden="true"><i></i></div>{:else}<div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>{/if}
       <span class="cq-quiet">{now.line}</span>
     </div>
   {/if}

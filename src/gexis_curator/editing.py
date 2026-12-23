@@ -34,7 +34,8 @@ from .applying import dimensions
 from .body import NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, read_json, refuse
 from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
-from .library import AUDIO, SERVICE_KEY, resolve
+from .library import SERVICE_KEY, resolve
+from .listing import AUDIO
 from .lrc import is_synced
 from .matching import (
     DATE_PARTS,

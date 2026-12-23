@@ -84,6 +84,8 @@ class Facts:
     unread: Sequence[str] = ()
     sections: Sequence[tuple[str, int]] | None = None
     broken: Sequence[str] = ()
+    # Why a check couldn't list the library at all, as when its share isn't mounted.
+    unlisted: str = ""
 
     def title(self, folder: str) -> str:
         """An album's name on one line, cut when it is very long; its folder's without one."""
@@ -262,6 +264,8 @@ def _match(units: Sequence[Mapping[str, Any]], facts: Facts, applies: bool) -> t
 
 
 def _check(units: Sequence[Mapping[str, Any]], facts: Facts, albums: int) -> tuple[str, str]:
+    if facts.unlisted:
+        return "Library check failed", facts.unlisted
     failed = any(_state(u) == "failed" for u in units)
     said = f"{_plural(albums, 'album')} checked"
     if 0 < len(facts.read) < albums:

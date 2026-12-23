@@ -2,6 +2,7 @@
 // Artist pictures and biographies (Phase 15, decision 0044): every album artist of the
 // library, what was found for it, and the look-ups and writes, from the service.
 import { api, isOk } from './api.js';
+import { single } from './paced.js';
 import { current } from './library.svelte.js';
 import { loadProfiles, profileQuery } from './profiles.svelte.js';
 
@@ -39,7 +40,7 @@ export const artists = $state({
   albums: {},
 });
 
-export async function loadArtists() {
+export const loadArtists = single(async () => {
   const library = current();
   if (!library) return;
   const listed = await api(`/api/libraries/${library.id}/artists`);
@@ -48,7 +49,7 @@ export async function loadArtists() {
     artists.albums = listed.data.albums ?? {};
   }
   artists.loaded = true;
-}
+});
 
 /** The request, then the list read again without waiting for it: on a large library the
  * list takes a while, and a sheet waiting for it looked stuck (rc.9 findings).

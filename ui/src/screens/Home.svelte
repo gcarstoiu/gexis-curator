@@ -4,12 +4,12 @@
      do and the health checks sit in a rail beside them, above them on a phone; the full
      health report folded below. The health report's old address opens it here. -->
 <script>
-  import { onMount, tick, untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { go } from '../lib/router.svelte.js';
   import { say } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { lib, current, latestCheck, checkLibrary, checkSaid, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
+  import { lib, current, latestCheck, loading, checkLibrary, checkSaid, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
   import { size } from '../lib/applying.svelte.js';
   import CheckSheet from './shared/CheckSheet.svelte';
   import RunningNow from './shared/RunningNow.svelte';
@@ -19,6 +19,7 @@
   import { folders, loadFolders, identifyCounts } from '../lib/folders.svelte.js';
   import { ACTIONS, COLOR, icon, standing } from '../lib/actions.js';
   import { runs } from '../lib/runs.svelte.js';
+  import { follower } from '../lib/paced.js';
   import Report from './home/Report.svelte';
   import { count } from './home/home.js';
   import { filter, khz } from '../lib/filters.svelte.js';
@@ -43,6 +44,8 @@
   let upkeep = $state([]);
   async function loadAside() {
     if (!library) return;
+    // The figures first, which fill the page; the long lists after them.
+    const figures = loadFacts();
     const [keys, plugins, undo] = await Promise.all([
       api('/api/keys'),
       api('/api/plugins'),
@@ -54,10 +57,10 @@
       const { status, data } = await api(`/api/libraries/${watched}/proposals?counts=1`);
       incoming = isOk(status) ? data.counts : null;
     } else incoming = null;
-    loadFacts();
-    loadArtists();
-    loadAlbums();
+    await figures;
     loadFolders();
+    loadAlbums();
+    loadArtists();
     loadLyrics();
     /** @type {{ title: string, meta: string, page: 'settings' | 'plugins', action: string }[]} */
     const items = [];
@@ -74,13 +77,11 @@
     }
     upkeep = items;
   }
-  onMount(loadAside);
   // Again when another library is shown, or a job ends.
   const finishedJobs = $derived(lib.jobs.filter((j) => j.state === 'finished').length);
+  const asked = follower();
   $effect(() => {
-    void library?.id;
-    void finishedJobs;
-    untrack(loadAside);
+    if (asked(library?.id ?? null, lib.jobsLoaded ? `${finishedJobs}` : null, null)) untrack(loadAside);
   });
 
   // The health report's address opens Home at the report.
@@ -330,6 +331,7 @@
         })
       : [],
   );
+  const read = $derived(!!library && folders.library === library.id && albums.library === library.id);
   // Shown once both lists are read and the library has folders.
   const standingShown = $derived(!!toIdentify && actions.length > 0 && (folders.rows.length > 0 || identified.length > 0));
   /** Library, with one action's sheet open for every album that needs it. @param {string} id */
@@ -381,7 +383,7 @@
         <p class="ho-facts">{[count(library.counts.albums, 'album'), count(library.counts.files, 'track'), size(library.counts.bytes), described.mode, `read by ${described.players}`].join('\u00a0· ')}</p>
       {/if}
       <p class="cq-hint" style="margin-top: 4px;">
-        {#if check?.finished}Checked {when(check.finished)} · the check writes nothing{:else if check?.active}Checking now · nothing is changed{:else}Not checked yet{/if}
+        {#if check?.finished}Checked {when(check.finished)} · the check writes nothing{:else if check?.active}{loading() ? 'Loading' : 'Checking'} now · nothing is changed{:else}Not checked yet{/if}
       </p>
     </div>
     <div class="cq-row ho-pagehead-acts">
@@ -499,7 +501,7 @@
           {:else}
             <div class="hc-id is-off">
               <span class="ho-num">0</span>
-              <span class="hc-todo__main"><span class="hc-todo__title">Nothing to identify</span><span class="hc-todo__meta">Every album is in Library. New folders show up in Identify after the next check.</span></span>
+              <span class="hc-todo__main"><span class="hc-todo__title">Nothing to identify{loading() ? ' so far' : ''}</span><span class="hc-todo__meta">{loading() ? 'The library is still being loaded. Folders that need a release show in Identify as they are read.' : 'Every album is in Library. New folders show up in Identify after the next check.'}</span></span>
             </div>
           {/if}
           <p class="hc-sub">Of the {count(identified.length, 'album')} identified</p>
@@ -538,7 +540,7 @@
             {/each}
           </div>
         {:else if !standingShown}
-          <p class="cq-hint" style="margin: 0;">Nothing waits for you{report ? '' : ' yet'}.</p>
+          <p class="cq-hint" style="margin: 0;">{!read ? 'Reading what is to do…' : loading() ? 'Nothing to do so far: the library is still being loaded.' : `Nothing waits for you${report ? '' : ' yet'}.`}</p>
         {/if}
       </section>
 

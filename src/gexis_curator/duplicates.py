@@ -33,7 +33,7 @@ from aiohttp import web
 
 from . import job_names
 from .applying import cover_name, dimensions
-from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
+from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse, worked_out
 from .checks import LOSSLESS
 from .deleting import (
     GONE,
@@ -48,7 +48,8 @@ from .deleting import (
     survey,
 )
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
-from .library import COVER_NAMES, IMAGES, Libraries
+from .library import Libraries
+from .listing import COVER_NAMES, IMAGES
 from .proposals import MatchService
 from .undo import UndoStore
 
@@ -940,6 +941,7 @@ class DuplicateService:
                     f"DELETE FROM {table} WHERE library_id = ? AND folder = ?",  # noqa: S608
                     (number, name),
                 )
+        self.libraries.touched(number)
 
     def told(self, library: int) -> None:
         """The marks changed: who counts what is to do counts again, and the screens too."""
@@ -1187,7 +1189,7 @@ async def show_duplicates(request: web.Request) -> web.Response:
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     detail = request.query.get("detail") == "1"
-    return web.json_response(await asyncio.to_thread(_shown, service, library, detail))
+    return await worked_out(lambda: _shown(service, library, detail))
 
 
 async def keep_copies(request: web.Request) -> web.Response:

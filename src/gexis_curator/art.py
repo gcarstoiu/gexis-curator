@@ -612,7 +612,7 @@ def _artist(request: web.Request, mbid: str) -> dict[str, Any] | web.Response:
         return refuse("not found", NO_LIBRARY, 404)
     if not _UUID.match(mbid):
         return refuse("not found", NO_ARTIST, 404)
-    entry = album_artists(service.libraries.albums(library["id"])).get(mbid)
+    entry = album_artists(service.libraries.credited(library["id"])).get(mbid)
     if entry is None:
         return refuse("not found", NO_ARTIST, 404)
     return {"library": library, "entry": entry}
