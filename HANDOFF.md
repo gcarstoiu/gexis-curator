@@ -1,6 +1,6 @@
 # Handoff
 
-As of 23 December 2026.
+As of 24 December 2026.
 
 ## Where we are
 
