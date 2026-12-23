@@ -14,7 +14,6 @@
   import { typesLine } from '../../lib/artists.svelte.js';
   import { TEMPLATE, example } from '../../lib/names.js';
   import { SURE, SAME, TOPICS, SOURCE_NAMES, LEVELS } from './mock.js';
-  import ModeSheet from './ModeSheet.svelte';
   import SeveralSheet from './SeveralSheet.svelte';
   import Id3Sheet from './Id3Sheet.svelte';
   import NamesSheet from './NamesSheet.svelte';
@@ -34,7 +33,7 @@
   // On a wide screen the first profile shows until another is picked; on a phone the list
   // shows until one is (Profiles.dc.html).
   let picked = $state(false);
-  /** @type {'' | 'mode' | 'several' | 'id3' | 'names' | 'threshold' | 'same' | 'sure' | 'lyrics' | 'sound' | 'types' | 'rename' | 'copy' | 'remove' | `source:${string}`} */
+  /** @type {'' | 'several' | 'id3' | 'names' | 'threshold' | 'same' | 'sure' | 'lyrics' | 'sound' | 'types' | 'rename' | 'copy' | 'remove' | `source:${string}`} */
   let sheet = $state('');
   let saving = $state(false);
   let keyed = $state(/** @type {Record<string, boolean>} */ ({ fanart: false, theaudiodb: false }));
@@ -60,7 +59,7 @@
   const usedBy = (p) => (p.libraries.length ? 'Used by ' + andList(p.libraries.map((l) => l.name)) : 'Used by no library');
   /** @param {Profile} p */
   const summary = (p) =>
-    [p.mode === 'copy' ? 'A clean copy' : 'Cleaned in place', andList(players.offered.filter((o) => p.players.includes(o.id)).map((o) => o.name)), 'ID3v' + (p.id3 ?? '2.4')].join(' · ');
+    [andList(players.offered.filter((o) => p.players.includes(o.id)).map((o) => o.name)), 'ID3v' + (p.id3 ?? '2.4')].join(' · ');
   /** A topic's sources as the row says them: those on, with their key, in order. @param {Profile} p @param {string} topic */
   const line = (p, topic) =>
     (p.sources[topic] ?? [])
@@ -93,7 +92,7 @@
   }
 </script>
 
-<p class="pf-intro">A profile says how a library’s files are written and what is looked up for them. Each library uses one profile, and several libraries can share it. Libraries are added in Library.</p>
+<p class="pf-intro">A profile says how a library’s files are written and what is looked up for them. Each library uses one profile, and several libraries can share it. Where the music is, and whether it is copied, is each library’s own: in Libraries. Libraries are added in Library.</p>
 
 {#if !profiles.loaded}
   <p class="cq-hint">Loading the profiles…</p>
@@ -125,16 +124,6 @@
       </div>
 
       <div class="cq-card" style="gap: 8px;">
-        <SettingRow type="group" label="Files" accent="var(--group-audio)" />
-        <SettingRow
-          type="choice"
-          label="What it does with the files"
-          value={shown.mode === 'copy' ? 'Builds a clean copy' : 'Cleans them in place'}
-          note={shown.mode === 'copy' ? 'The originals stay as they are. Where the copies go is set on each library.' : 'Tags, covers and names are written into the files themselves. Each album can be put back from Jobs.'}
-          marks="R"
-          onTap={() => (sheet = 'mode')}
-        />
-
         <SettingRow type="group" label="Players and tags" accent="var(--group-sources)" />
         <div class="cq-setrow">
           <div class="cq-setrow__text">
@@ -235,9 +224,7 @@
     </div>
   </div>
 
-  {#if sheet === 'mode'}
-    <ModeSheet profile={shown} close={() => (sheet = '')} />
-  {:else if sheet === 'several' && sample}
+  {#if sheet === 'several' && sample}
     <SeveralSheet profile={shown} library={sample} close={() => (sheet = '')} />
   {:else if sheet === 'id3'}
     <Id3Sheet profile={shown} close={() => (sheet = '')} />

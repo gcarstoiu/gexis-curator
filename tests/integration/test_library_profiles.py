@@ -18,6 +18,8 @@ from gexis_curator.access import Scrypt
 from gexis_curator.app import create_app
 from gexis_curator.config import Config
 from gexis_curator.db import SCHEMA, open_database
+from gexis_curator.library import Libraries
+from gexis_curator.library_profiles import Profiles
 from gexis_curator.lyrics import LYRICS_KEY
 from gexis_curator.proposals import MATCH_KEY
 from gexis_curator.sound import SOUND_KEY
@@ -101,7 +103,7 @@ def test_each_library_gets_a_profile_of_its_own_when_the_database_is_upgraded(
 
     upgraded = open_database(path)
     made = upgraded.execute(
-        "SELECT id, name, mode, players, favour, template, id3, settings FROM library_profiles"
+        "SELECT id, name, players, favour, template, id3, settings FROM library_profiles"
         " ORDER BY id"
     ).fetchall()
     held = {
@@ -110,11 +112,16 @@ def test_each_library_gets_a_profile_of_its_own_when_the_database_is_upgraded(
         "lyrics.on": True,
         "sound.sure": "fairly",
     }
-    assert [(m[0], m[1], m[2], json.loads(m[3]), m[4], m[5], m[6]) for m in made] == [
-        (1, "Music", "inplace", ["lyrion", "plex"], "plex", "%album%/%title%", "2.3"),
-        (2, "Downloads", "copy", ["plex"], None, None, None),
+    assert [(m[0], m[1], json.loads(m[2]), m[3], m[4], m[5]) for m in made] == [
+        (1, "Music", ["lyrion", "plex"], "plex", "%album%/%title%", "2.3"),
+        (2, "Downloads", ["plex"], None, None, None),
     ]
-    assert [json.loads(m[7]) for m in made] == [held, held]
+    assert [json.loads(m[6]) for m in made] == [held, held]
+    assert upgraded.execute("SELECT mode FROM libraries ORDER BY id").fetchall() == [
+        ("inplace",),
+        ("copy",),
+        ("move",),
+    ]
     # The watched folder has none: it follows the library it is watched for.
     assert upgraded.execute("SELECT id, profile_id FROM libraries ORDER BY id").fetchall() == [
         (1, 1),
@@ -133,7 +140,8 @@ async def test_first_start_makes_a_profile_named_after_the_library(
     library = await first_library(client, folders["music"])
     assert library["profile"] == {"id": 1, "name": "Music"}
     found = await profiles(client)
-    assert found["Music"]["mode"] == "inplace"
+    # What happens to the files is the library's, with its folders (decision 0090).
+    assert library["mode"] == "inplace" and "mode" not in found["Music"]
     assert found["Music"]["players"] == ["lyrion"]
     assert found["Music"]["libraries"] == [
         {"id": library["id"], "name": "Music", "copy_to": None, "set_by": None}
@@ -151,23 +159,22 @@ async def test_a_new_library_takes_its_profile_and_name(
 ) -> None:
     client, folders = await start(aiohttp_client, tmp_path)
     await first_library(client, folders["music"])
-    body = {"folder": str(folders["vinyl"]), "profile": 1, "name": "Vinyl rips"}
+    vinyl = {"folder": str(folders["vinyl"]), "profile": 1, "name": "Vinyl rips"}
+    # What happens to its files is asked with its folder: no profile says it.
+    assert (await client.post("/api/libraries", json=vinyl)).status == 400
+    body = {**vinyl, "mode": "inplace"}
     response = await client.post("/api/libraries", json=body)
     assert response.status == 201
     added = (await response.json())["library"]
     assert (added["name"], added["mode"], added["players"]) == ("Vinyl rips", "inplace", ["lyrion"])
     assert added["profile"] == {"id": 1, "name": "Music"}
     # A name another library has, a profile that isn't there, a copy without a place.
-    taken = {"folder": str(folders["spare"]), "profile": 1, "name": "VINYL RIPS"}
+    spare = {"folder": str(folders["spare"]), "mode": "inplace"}
+    taken = {**spare, "profile": 1, "name": "VINYL RIPS"}
     assert (await client.post("/api/libraries", json=taken)).status == 409
-    gone = {"folder": str(folders["spare"]), "profile": 9}
+    gone = {**spare, "profile": 9}
     assert (await client.post("/api/libraries", json=gone)).status == 404
-    copy = await (await client.post("/api/profiles", json={"name": "Copies", "from": 1})).json()
-    await client.post(
-        f"/api/profiles/{copy['profile']['id']}/mode",
-        json={"mode": "copy", "copy_to": {}},
-    )
-    nowhere = {"folder": str(folders["spare"]), "profile": copy["profile"]["id"]}
+    nowhere = {**spare, "mode": "copy", "profile": 1}
     refused = await client.post("/api/libraries", json=nowhere)
     assert refused.status == 422
     assert (await refused.json())["error"] == "copy_to"
@@ -181,7 +188,7 @@ async def test_a_shared_profile_changes_every_library_that_uses_it(
 ) -> None:
     client, folders = await start(aiohttp_client, tmp_path)
     await first_library(client, folders["music"])
-    body = {"folder": str(folders["vinyl"]), "profile": 1}
+    body = {"folder": str(folders["vinyl"]), "mode": "inplace", "profile": 1}
     await client.post("/api/libraries", json=body)
     changed = await client.post(
         "/api/profiles/1/players", json={"players": ["lyrion", "plex"], "favour": "plex"}
@@ -197,26 +204,14 @@ async def test_a_shared_profile_changes_every_library_that_uses_it(
         (["lyrion", "plex"], "plex", "2.3", template),
         (["lyrion", "plex"], "plex", "2.3", template),
     ]
-    # Through a library, too, while the profile is its alone: here it is shared, so its
-    # mode, for which each library says where its copies go, is changed on the profile.
-    shared = await client.post(
-        "/api/libraries/1/mode", json={"mode": "copy", "copy_to": str(folders["copies"])}
-    )
-    assert shared.status == 409
-    assert (await shared.json())["error"] == "shared"
-    places = {"1": str(folders["copies"]), "2": str(folders["spare"])}
-    moved = await client.post("/api/profiles/1/mode", json={"mode": "copy", "copy_to": places})
-    assert moved.status == 200
+    # What happens to the files is each library's own (decision 0090): one builds copies
+    # while the other, of the same profile, is cleaned in place.
+    copies = {"mode": "copy", "copy_to": str(folders["copies"])}
+    assert (await client.post("/api/libraries/1/mode", json=copies)).status == 200
+    assert (await client.post("/api/profiles/1/mode", json=copies)).status == 404
     shown = (await (await client.get("/api/libraries")).json())["libraries"]
     assert [(lib["mode"], lib["copy_to"]) for lib in shown] == [
         ("copy", str(folders["copies"])),
-        ("copy", str(folders["spare"])),
-    ]
-    back = await client.post("/api/profiles/1/mode", json={"mode": "inplace"})
-    assert back.status == 200
-    shown = (await (await client.get("/api/libraries")).json())["libraries"]
-    assert [(lib["mode"], lib["copy_to"]) for lib in shown] == [
-        ("inplace", None),
         ("inplace", None),
     ]
 
@@ -254,7 +249,10 @@ async def test_a_library_works_with_its_profile_s_settings(
     await first_library(client, folders["music"])
     made = await (await client.post("/api/profiles", json={"name": "Other", "from": 1})).json()
     other = made["profile"]["id"]
-    await client.post("/api/libraries", json={"folder": str(folders["vinyl"]), "profile": other})
+    await client.post(
+        "/api/libraries",
+        json={"folder": str(folders["vinyl"]), "mode": "inplace", "profile": other},
+    )
     changed = await client.post(
         f"/api/matching?profile={other}", json={"threshold": 0.1, "sure": "apply"}
     )
@@ -307,21 +305,58 @@ async def test_a_library_works_with_its_profile_s_settings(
     assert (await client.post("/api/lyrics?profile=9", json={"on": True})).status == 404
 
 
-async def test_a_library_given_a_profile_that_copies_says_where_the_copies_go(
+async def test_another_profile_leaves_a_library_s_folders_alone(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:
     client, folders = await start(aiohttp_client, tmp_path)
     await first_library(client, folders["music"])
-    made = await (await client.post("/api/profiles", json={"name": "Copies", "from": 1})).json()
-    copies = made["profile"]["id"]
-    await client.post(f"/api/profiles/{copies}/mode", json={"mode": "copy"})
-    refused = await client.post("/api/libraries/1/profile", json={"profile": copies})
-    assert (refused.status, (await refused.json())["error"]) == (422, "copy_to")
-    body = {"profile": copies, "copy_to": str(folders["copies"])}
+    made = await (await client.post("/api/profiles", json={"name": "Other", "from": 1})).json()
+    copies = {"mode": "copy", "copy_to": str(folders["copies"])}
+    assert (await client.post("/api/libraries/1/mode", json=copies)).status == 200
+    body = {"profile": made["profile"]["id"]}
     switched = await client.post("/api/libraries/1/profile", json=body)
     assert switched.status == 200
     library = (await switched.json())["library"]
+    assert library["profile"]["name"] == "Other"
     assert (library["mode"], library["copy_to"]) == ("copy", str(folders["copies"]))
+
+
+def test_what_happens_to_the_files_goes_back_to_each_library(tmp_path: Path) -> None:
+    """Schema 28 (decision 0090): what a profile said, each library that used it says."""
+    path = tmp_path / "curator.db"
+    conn = sqlite3.connect(path, isolation_level=None)
+    for statements in SCHEMA[:27]:
+        for statement in statements:
+            conn.execute(statement)
+    conn.execute("PRAGMA user_version = 27")
+    for number, mode in ((1, "copy"), (2, "inplace")):
+        conn.execute(
+            "INSERT INTO library_profiles (id, name, mode, players, created)"
+            " VALUES (?, ?, ?, '[\"lyrion\"]', 'x')",
+            (number, f"P{number}", mode),
+        )
+    # Their own columns weren't read while they had a profile, so they may say otherwise; a
+    # watched folder has none and moves its albums.
+    for name, mode, copy_to, profile in (
+        ("A", "inplace", "/copies/a", 1),
+        ("B", "inplace", "/copies/b", 1),
+        ("C", "copy", None, 2),
+        ("Incoming", "move", "/c", None),
+    ):
+        conn.execute(
+            "INSERT INTO libraries (name, folder, mode, copy_to, players, created, profile_id)"
+            " VALUES (?, ?, ?, ?, '[]', 'x', ?)",
+            (name, f"/{name}", mode, copy_to, profile),
+        )
+    conn.close()
+    upgraded = Libraries(open_database(path))
+    assert [(lib["name"], lib["mode"], lib["copy_to"]) for lib in upgraded.all(counts=False)] == [
+        ("A", "copy", "/copies/a"),
+        ("B", "copy", "/copies/b"),
+        ("C", "inplace", None),
+        ("Incoming", "move", "/c"),
+    ]
+    assert [p["name"] for p in Profiles(upgraded.conn).all()] == ["P1", "P2"]
 
 
 async def test_the_diagnostics_list_profiles_by_number_only(
@@ -338,7 +373,6 @@ async def test_the_diagnostics_list_profiles_by_number_only(
     assert shown == [
         {
             "profile": 1,
-            "mode": "inplace",
             "players": ["lyrion"],
             "favour": None,
             "id3": None,

@@ -370,6 +370,13 @@ SCHEMA: list[list[str]] = [
         )""",
         "CREATE INDEX deletions_by_job ON deletions (job_id, folder)",
     ],
+    # 28: what happens to a library's files is the library's own again, with its folders
+    # (decision 0090): a profile asked for them, and then each library of it did.
+    [
+        "UPDATE libraries SET mode = (SELECT p.mode FROM library_profiles p"
+        " WHERE p.id = libraries.profile_id) WHERE profile_id IS NOT NULL",
+        "ALTER TABLE library_profiles DROP COLUMN mode",
+    ],
 ]
 
 

@@ -257,8 +257,8 @@ body { margin: 0; }
           <span class="cq-label">Where the music is</span>
           <div class="pk"><div><span class="cq-path">/vinyl</span><span class="cq-hint">Mounted with write access</span></div><button type="button" class="cq-btn cq-btn--ghost">Change</button></div>
           <span class="cq-label">What happens to the files</span>
-          <button type="button" class="cq-choice {{ nl.inCls }}" onClick="{{ nl.inplace }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Tidied where they are</strong><span class="cq-hint">Tags, covers and names are written into the files themselves. Each album can be put back.</span></span></button>
-          <button type="button" class="cq-choice {{ nl.copyCls }}" onClick="{{ nl.copy }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Copied, then tidied</strong><span class="cq-hint">The originals stay as they are. The tidied copy goes into another folder.</span></span></button>
+          <button type="button" class="cq-choice {{ nl.inCls }}" onClick="{{ nl.inplace }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Clean in place</strong><span class="cq-hint">Changes the files themselves, once you have checked the changes. The undo record keeps what they had.</span></span></button>
+          <button type="button" class="cq-choice {{ nl.copyCls }}" onClick="{{ nl.copy }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>Build a clean copy</strong><span class="cq-hint">Leaves the originals untouched and writes a tidied copy into another folder. Needs room for both.</span></span></button>
           <sc-if value="{{ nl.isCopy }}" hint-placeholder-val="{{ false }}"><span class="cq-label">Copies go to</span><div class="pk"><div><span class="cq-path">/music-clean</span><span class="cq-hint">Mounted with write access</span></div><button type="button" class="cq-btn cq-btn--ghost">Change</button></div></sc-if>
           <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ nl.to3 }}">Next: its name</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ nl.to1 }}">Back</button></div>
         </sc-if>
@@ -345,7 +345,7 @@ class Component extends DCLogic {
         one: s.step === 1, two: s.step === 2, three: s.step === 3, to1: step(1), to2: step(2), to3: step(3),
         steps: ['Profile', 'Folder', 'Name'].map((label, i) => ({ label: `${i + 1} · ${label}`, cls: s.step === i + 1 ? 'is-on' : '', go: step(i + 1) })),
         inCls: s.copy ? '' : 'is-on', copyCls: s.copy ? 'is-on' : '', isCopy: s.copy, inplace: () => this.setState({ copy: false }), copy: () => this.setState({ copy: true }),
-        files: s.copy ? 'Copied into /music-clean, then tidied there' : 'Tidied where they are',
+        files: s.copy ? 'A clean copy is built in /music-clean' : 'Cleaned in place',
         identify: () => { this.setState({ view: 'library', at: 'find' }); this.say('Vinyl rips added · loading it, then identifying its folders'); },
         load: () => { this.setState({ view: 'library', at: 'find' }); this.say('Vinyl rips added · loading it. Nothing is changed.'); },
         close: () => this.setState({ view: 'library', at: 'done' })

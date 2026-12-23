@@ -301,18 +301,18 @@
 
   // The album open.
   const album = $derived(sel === null ? null : (albums.list.find((a) => a.folder === sel) ?? null));
-  // One renamed while it is open has another folder: it stays open there; one that is gone
-  // gives its place back to the list.
-  /** @type {Album | null} */
+  // One renamed while it is open has another folder, one the list didn't have: it stays open
+  // there. One that is gone gives its place back to the list, not to another copy of it.
+  /** @type {{ album: Album, folders: Set<string> } | null} */
   let last = null;
   $effect(() => {
     if (album) {
-      last = album;
+      last = { album, folders: new Set(albums.list.map((a) => a.folder)) };
       return;
     }
     if (sel === null || !here) return;
     const was = last;
-    const now = was ? albums.list.filter((a) => a.title === was.title && a.artist === was.artist && a.files === was.files && a.year === was.year) : [];
+    const now = was ? albums.list.filter((a) => !was.folders.has(a.folder) && a.title === was.album.title && a.artist === was.album.artist && a.files === was.album.files) : [];
     untrack(() => stayHere(now.length === 1 ? { from: 'Library', ...route.opened, album: now[0].folder } : null));
   });
   // Its release, read from the files when it opens (Phase 14, decision 0042).

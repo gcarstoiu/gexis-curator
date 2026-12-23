@@ -7,7 +7,7 @@ import { current, loadLibraries } from './library.svelte.js';
 
 /**
  * @typedef {{ id: string, on: boolean }} Source
- * @typedef {{ id: number, name: string, mode: 'inplace' | 'copy', players: string[], favour: string | null,
+ * @typedef {{ id: number, name: string, players: string[], favour: string | null,
  *   template: string | null, id3: string | null, threshold: number, sure: 'preview' | 'apply', same?: string, lyrics: boolean,
  *   sound_sure: string, sources: Record<string, Source[]>,
  *   release_types: { types: string[], extras: string[], unofficial: boolean },
@@ -46,12 +46,9 @@ export async function changeProfile(path, body) {
   return result;
 }
 
-/**
- * The profile a library uses; with one that builds a clean copy, where its copies go.
- * @param {number} library @param {number} profile @param {string | null} copyTo
- */
-export async function chooseProfile(library, profile, copyTo) {
-  const result = await api(`/api/libraries/${library}/profile`, copyTo ? { profile, copy_to: copyTo } : { profile });
+/** The profile a library uses. @param {number} library @param {number} profile */
+export async function chooseProfile(library, profile) {
+  const result = await api(`/api/libraries/${library}/profile`, { profile });
   if (isOk(result.status)) await Promise.all([loadProfiles(), loadLibraries()]);
   return result;
 }
