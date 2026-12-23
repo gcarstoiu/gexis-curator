@@ -22,6 +22,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Decide whether first start should end as New library does now: Load and identify, Load only, or open the curator without reading anything.
 - [ ] Update the notifications plugin to 0.2.0 (in the catalogue since 23 December 2026) and try the covers on the service he uses.
 - [x] Say when release candidate 23 is tagged, with duplicate releases (#151) and copies no longer called split albums (#152): tagged at George's word, 23 December 2026.
+- [ ] Say when release candidate 24 is tagged, with his findings on rc.23 (#154 to #157).
 - [ ] Check release candidate 23 on Unraid, with what release candidate 22 brought (#146 to #149).
 - [ ] Review Claude's calls in [0088](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0088-a-large-library-loads-while-you-go-on) (a large library loading), listed on its page.
 - [ ] Review Claude's calls in [0089](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0089-search-and-actions-on-library-alone) (a release on a page of its own), listed on its page.

@@ -9,7 +9,7 @@
   import { say } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { lib, current, latestCheck, loading, checkLibrary, checkSaid, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
+  import { lib, current, latestCheck, loading, loadLibraries, checkLibrary, checkSaid, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
   import { size } from '../lib/applying.svelte.js';
   import CheckSheet from './shared/CheckSheet.svelte';
   import RunningNow from './shared/RunningNow.svelte';
@@ -19,7 +19,7 @@
   import { folders, loadFolders, identifyCounts } from '../lib/folders.svelte.js';
   import { ACTIONS, COLOR, icon, standing } from '../lib/actions.js';
   import { runs } from '../lib/runs.svelte.js';
-  import { follower } from '../lib/paced.js';
+  import { follower, filling } from '../lib/paced.js';
   import Report from './home/Report.svelte';
   import { count } from './home/home.js';
   import { filter, khz } from '../lib/filters.svelte.js';
@@ -58,10 +58,7 @@
       incoming = isOk(status) ? data.counts : null;
     } else incoming = null;
     await figures;
-    loadFolders();
-    loadAlbums();
-    loadArtists();
-    loadLyrics();
+    const lists = Promise.all([loadFolders(), loadAlbums(), loadArtists(), loadLyrics()]);
     /** @type {{ title: string, meta: string, page: 'settings' | 'plugins', action: string }[]} */
     const items = [];
     if (isOk(keys.status) && !keys.data.acoustid?.set) {
@@ -76,6 +73,7 @@
       items.push({ title: `Undo records use ${size(undo.data.bytes)}`, meta: `For ${count(undo.data.albums, 'album')} written, kept until you clear them.`, page: 'settings', action: 'Settings' });
     }
     upkeep = items;
+    await lists;
   }
   // Again when another library is shown, or a job ends.
   const finishedJobs = $derived(lib.jobs.filter((j) => j.state === 'finished').length);
@@ -83,6 +81,9 @@
   $effect(() => {
     if (asked(library?.id ?? null, lib.jobsLoaded ? `${finishedJobs}` : null, null)) untrack(loadAside);
   });
+  // While the library loads, its figures and what is to do grow (rc.23 findings).
+  const grows = $derived(!!loading() && !loading()?.finding);
+  $effect(() => (grows ? untrack(() => filling(async () => void (await Promise.all([loadLibraries(), loadAside()])), () => window.scrollY < 400)) : undefined));
 
   // The health report's address opens Home at the report.
   $effect(() => {
