@@ -267,7 +267,7 @@
       return;
     }
     await Promise.all([loadAlbums(), loadProposals()]);
-    say(`Writing ${changed === 1 ? '1 change' : changed + ' changes'} to ${detail.title} · progress in Jobs`);
+    say(`Started: write edits to ${detail.title} · ${changed === 1 ? '1 change' : changed + ' changes'} · progress in Jobs`);
     close();
   }
 </script>

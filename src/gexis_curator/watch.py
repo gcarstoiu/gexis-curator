@@ -22,6 +22,7 @@ from typing import Any
 
 from aiohttp import web
 
+from . import job_names
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .jobs import SCHEDULER_KEY, Jobs, Scheduler
 from .library import (
@@ -200,10 +201,10 @@ async def _round(app: web.Application) -> None:
         if job is not None:
             queued = service.jobs.get(job) or {}
             log.info(
-                "Watched folder of library %d: %s queued for %d albums",
+                "Watched folder of library %d: job %d waits to run: %s",
                 library["id"],
-                queued.get("kind", "a job"),
-                (queued.get("units") or {}).get("total", 0),
+                job,
+                job_names.said(queued["name"]) if queued else "a job",
                 extra={"library": library["id"], "job": job},
             )
             if SCHEDULER_KEY in app:

@@ -30,7 +30,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import __version__, logs, sound, watch
+from . import __version__, job_names, logs, sound, watch
 from .body import UNEXPECTED, read_json, refuse
 from .config import Config
 from .jobs import SCHEDULER_KEY, Jobs, Scheduler
@@ -88,7 +88,7 @@ Made by Settings → Diagnostics → Download diagnostics. It holds:
   libraries.json   each library by number: what it does, its players, its counts
   profiles.json    each library profile by number (not its name): its settings and the
                    libraries that use it
-  jobs.json        the last 200 jobs: kind, state, counts and why units failed
+  jobs.json        the last 200 jobs: kind, name, state, counts and why units failed
   plugins.json     each plugin: version, and whether it is on
   status.json      the curator's status as Diagnostics shows it, without names
 
@@ -539,6 +539,8 @@ def _contents(app: web.Application, status: dict[str, Any]) -> dict[str, str]:
                 "job": job["id"],
                 "queue": job["library"],
                 "kind": job["kind"],
+                # What the screens call it: the act and counts, no name from the music.
+                "name": job_names.said(job["name"]),
                 "state": job["state"],
                 "created": job["created"],
                 "started": job["started"],

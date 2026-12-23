@@ -18,7 +18,9 @@
   import {
     jobsView, jobGroups, groupTitle, groupLine, groupStamp, groupTroubled, chain, cancelGroup,
     jobName, liveLine, nowLine, outcome, troubled, canCancel, act, day, stamp, pct, watchLine,
+    againLine, leftLine, laterRows, forgetLater, whose,
   } from '../lib/jobs.svelte.js';
+  import { startedOf } from '../lib/jobNames.js';
   import { change } from './home/home.js';
 
   /** @typedef {import('../lib/library.svelte.js').Job} Job */
@@ -26,13 +28,15 @@
   /** @typedef {import('../lib/applying.svelte.js').Unit} Unit */
 
   const groups = $derived(jobGroups());
+  // Albums asked for that wait for what another action found to be written (rc.21 findings).
+  const later = $derived(laterRows());
   // Only what runs and what waits to run (decision 0081): what was written is in each
   // album's Changes, in Library, with Undo.
   const sections = $derived(
     [
       { id: 'now', label: 'Now', items: groups.live },
       { id: 'next', label: 'Up next', items: groups.waiting },
-    ].filter((s) => s.items.length),
+    ].filter((s) => s.items.length || (s.id === 'next' && later.length)),
   );
   const everyGroup = $derived([...groups.live, ...groups.waiting]);
   const watching = $derived(watchLine());
@@ -127,7 +131,7 @@
     }
     if (j.kind === 'undo') {
       return {
-        lead: 'Albums put back as they were before they were applied.',
+        lead: 'Albums put back as they were before they were written.',
         tiles: [{ num: o.undone ?? 0, label: 'put back' }, ...(o['partly undone'] ? [{ num: o['partly undone'], label: 'put back in part', hint: 'a file changed since was left as it is', warn: true }] : []), ...failed],
       };
     }
@@ -159,7 +163,7 @@
       { num: c.review, label: 'to pick a release', hint: 'no candidate sure enough' },
       ...(!g.watched && c.current ? [{ num: c.current, label: 'already up to date' }] : []),
       ...(c.retry ? [{ num: c.retry, label: 'to try again', hint: 'no answer; tried again in the next match', warn: true }] : []),
-      ...(c.notApplied ? [{ num: c.notApplied, label: 'not applied', hint: 'nothing written to them', warn: true }] : []),
+      ...(c.notApplied ? [{ num: c.notApplied, label: 'not written', hint: 'nothing written to them', warn: true }] : []),
     ];
     const done = (/** @type {Job | undefined} */ j) => (j ? (units[j.id] ?? []) : []);
     return {
@@ -206,7 +210,7 @@
     const n = undo.jobs[j.id]?.albums ?? count(j.id, 'applied');
     // One album goes back to its tags; several go back to theirs (rc.15 walk).
     const what = folder ? `${label ?? albumName(folder)} goes back to its tags, cover and names` : n === 1 ? `${plural(n)} goes back to its tags, cover and names` : `${plural(n)} go back to their tags, covers and names`;
-    say(`Undo queued · ${what} from before ${at}`);
+    say(`${startedOf(result.data.job)} · ${what} from before ${at}`);
   }
 
   /** A length of time as the job's services say it. @param {number} seconds */
@@ -245,7 +249,8 @@
 {#snippet live(/** @type {Job} */ j, /** @type {boolean} */ isOpen)}
   <div class="jb-live">
     <div class="cq-bar {j.state === 'paused' ? 'cq-bar--idle' : slowed(j).length ? 'cq-bar--warn' : ''}" aria-hidden="true"><span style="width: {pct(j)}%;"></span></div>
-    {#if j.state === 'running' && nowLine(j)}<span class="jb-live__now">{nowLine(j)}</span>{/if}
+    {#if j.state === 'running' && j.again}<span class="jb-live__now">{againLine(j)}</span>{:else if j.state === 'running' && nowLine(j)}<span class="jb-live__now">{nowLine(j)}</span>{/if}
+    {#if j.left}<span class="jb-live__now is-left">{leftLine(j)}</span>{/if}
     {#if slowed(j).length}
       <div class="cq-banner" style="margin: 0;">
         <span class="cq-dot" aria-hidden="true"></span>
@@ -308,13 +313,13 @@
       <p class="jb-lead">What was checked, written to the files: tags, covers and names. The undo record keeps what each file had.</p>
       {@render tiles([
         { num: count(j.id, 'applied'), label: `${count(j.id, 'applied') === 1 ? 'album' : 'albums'} written`, hint: 'tags, covers and names' },
-        { num: not, label: 'not applied', hint: j.params?.tags_only ? 'nothing written to them; they stay in Identify' : 'nothing written to them; they wait on Library', warn: not > 0 },
+        { num: not, label: 'not written', hint: j.params?.tags_only ? 'nothing written to them; they stay in Identify' : 'nothing written to them; they wait on Library', warn: not > 0 },
         { num: (units[j.id] ?? []).filter((u) => u.result?.cover).length, label: 'covers saved' },
       ])}
     {/if}
     {#if not}
       <div class="jb-lines">
-        <p class="jb-label">Not applied, and why</p>
+        <p class="jb-label">Not written, and why</p>
         {#each (units[j.id] ?? []).filter((u) => u.result?.state !== 'applied') as u (u.seq)}
           <div class="jb-line"><strong>{albumName(u.subject)}</strong><span>{u.result?.reason ?? u.error ?? 'The worker stopped.'}</span></div>
         {/each}
@@ -413,7 +418,7 @@
   {/if}
   {#if t.notApplied.length}
     <div class="jb-lines">
-      <p class="jb-label">Not applied, and why</p>
+      <p class="jb-label">Not written, and why</p>
       {#each t.notApplied as u (u.seq)}
         <div class="jb-line"><strong>{albumName(u.subject)}</strong><span>{u.result?.reason ?? u.error ?? 'The worker stopped.'}</span></div>
       {/each}
@@ -432,7 +437,7 @@
     {#if t.c.review || t.c.waiting || t.c.notApplied}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => openFor(anchor, 'identify')}>Open Identify</button>{/if}
     {#if t.c.apply && undo.jobs[t.c.apply.id]}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => t.c.apply && askBack(t.c.apply)}>Undo</button>{/if}
   </div>
-  {#if t.c.apply && undo.jobs[t.c.apply.id]}{@const n = undo.jobs[t.c.apply.id]?.albums ?? t.c.written}<p class="cq-hint" style="margin: 0;">Undo puts {n === 1 ? 'the album’s files' : `the ${plural(n)}’ files`} back as they were before they were applied: tags, covers and names{g.watched ? `, in ${g.watched.folder}` : ''}. It asks first.</p>{/if}
+  {#if t.c.apply && undo.jobs[t.c.apply.id]}{@const n = undo.jobs[t.c.apply.id]?.albums ?? t.c.written}<p class="cq-hint" style="margin: 0;">Undo puts {n === 1 ? 'the album’s files' : `the ${plural(n)}’ files`} back as they were before they were written: tags, covers and names{g.watched ? `, in ${g.watched.folder}` : ''}. It asks first.</p>{/if}
 {/snippet}
 
 <div class="cq-page">
@@ -457,7 +462,7 @@
   <section class="jb-tl" aria-label="Jobs">
     {#each sections as sec (sec.id)}
       <div class="jb-group">
-        <p class="jb-label">{sec.label} <span class="cq-count cq-count--quiet">{sec.items.length}</span></p>
+        <p class="jb-label">{sec.label} <span class="cq-count cq-count--quiet">{sec.items.length + (sec.id === 'next' ? later.length : 0)}</span></p>
         <div class="cq-card jb-gcard">
           {#each sec.items as g (g.id)}
             {@const isOpen = open === g.id}
@@ -467,7 +472,7 @@
               <button type="button" class="jb-row" aria-expanded={isOpen ? 'true' : 'false'} onclick={() => toggle(g.id)}>
                 <span class="jb-dot {groupDot(g)}"></span>
                 <span class="jb-row__main">
-                  <span class="jb-row__title">{groupTitle(g)}{#if g.watched}<span class="jb-who">Watched folder</span>{/if}</span>
+                  <span class="jb-row__title">{#if g.watched}{groupTitle(g)}<span class="jb-who">Watched folder</span>{:else}{@const who = g.root.kind === 'models' ? '' : whose(g.root.library)}{g.root.name?.act ?? groupTitle(g)} <i>{g.root.name?.what ?? ''}</i>{who ? ` · ${who}` : ''}{/if}</span>
                   <span class="jb-row__meta">{groupLine(g)}</span>
                   {#if many}
                     <span class="jb-steps">
@@ -529,6 +534,17 @@
               {/if}
             </div>
           {/each}
+          {#if sec.id === 'next'}
+            {#each later as r (r.key)}
+              <div class="jb-item">
+                <div class="jb-row jb-row--later">
+                  <span class="jb-dot is-wait"></span>
+                  <span class="jb-row__main"><span class="jb-row__title">{r.later.name.act} <i>{r.later.name.what}</i>{r.who ? ` · ${r.who}` : ''}</span><span class="jb-row__meta">{r.line}</span></span>
+                  <button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => forgetLater(r.later)}>Cancel</button>
+                </div>
+              </div>
+            {/each}
+          {/if}
         </div>
       </div>
     {/each}
@@ -564,6 +580,7 @@
   .jb-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 2px 14px; align-items: center; width: 100%; min-height: 60px; padding: 10px 0; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
   .jb-row__main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .jb-row__title { font-weight: 700; overflow-wrap: anywhere; }
+  .jb-row__title i { font-style: normal; color: var(--accent-lms); }
   .jb-row__meta { font-size: 14px; color: var(--ink-muted); overflow-wrap: anywhere; }
   .jb-row__time { font: 600 13px var(--font-mono); color: var(--ink-quiet); white-space: nowrap; }
   .jb-chev { width: 8px; height: 8px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); margin: 0 6px 4px; }
@@ -582,6 +599,8 @@
   .jb-subreport { display: flex; flex-direction: column; gap: 14px; margin: 0 0 6px 12px; padding-left: 14px; border-left: 2px solid var(--line-strong); min-width: 0; }
   .jb-live { display: flex; flex-direction: column; gap: 8px; padding: 0 0 14px 24px; min-width: 0; }
   .jb-live__now { font-size: 14px; color: var(--ink-quiet); overflow-wrap: anywhere; }
+  .jb-live__now.is-left { color: var(--accent-warn); }
+  .jb-row--later { grid-template-columns: auto minmax(0, 1fr) auto; cursor: default; }
   .jb-acts { gap: 8px; }
   .jb-small { min-height: 36px; padding: 0 12px; font-size: 14px; }
   .jb-report { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 18px 24px; min-width: 0; }

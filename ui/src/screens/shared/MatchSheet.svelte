@@ -5,9 +5,10 @@
 <script>
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
+  import { startedOf } from '../../lib/jobNames.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { matchNew, matchReasons } from '../../lib/matching.svelte.js';
-  import { checkLibrary } from '../../lib/library.svelte.js';
+  import { checkLibrary, checkSaid } from '../../lib/library.svelte.js';
   import ConfirmSheet from './ConfirmSheet.svelte';
 
   /** @type {{ library: number, close: () => void, folders?: string[] | null, started?: () => void }} */
@@ -72,12 +73,13 @@
   });
 
   async function checkFirst() {
-    if (await checkLibrary()) say('Checking the library · it reads every file and changes nothing');
+    const check = await checkLibrary();
+    if (check) say(checkSaid(check));
   }
 
   async function start() {
     const result = await matchNew(folders);
-    if (isOk(result.status)) say(plan?.applies ? 'Identifying · sure releases are written when it ends · progress in Jobs' : 'Identifying · nothing is written until you use a release · progress in Jobs');
+    if (isOk(result.status)) say(`${startedOf(result.data.job)} · ${plan?.applies ? 'sure releases are written when it ends' : 'nothing is written until you use a release'} · progress in Jobs`);
     else failed(result, 'Identifying didn’t start');
     if (isOk(result.status)) started?.();
   }

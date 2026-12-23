@@ -5,6 +5,7 @@
 <script>
   import { onMount } from 'svelte';
   import { isOk } from '../../lib/api.js';
+  import { startedOf } from '../../lib/jobNames.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { sound, saveSound, getModels, removeModels } from '../../lib/sound.svelte.js';
   import { changeProfile, profileQuery } from '../../lib/profiles.svelte.js';
@@ -52,7 +53,7 @@
     const result = await getModels();
     busy = false;
     close();
-    if (isOk(result.status)) say('Downloading the models · 25.2 MB');
+    if (isOk(result.status)) say(`${startedOf(result.data.job)} · 25.2 MB`);
     else failed(result, 'The download didn’t start');
   }
 

@@ -17,6 +17,7 @@ from aiohttp import web
 
 from .body import NO_JOB, NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, album_is, read_json, refuse
 from .editing import UPLOADS_KEY, prune_uploads
+from .job_names import ordered
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .library import Libraries, cover_file
 from .outside import USER_AGENT
@@ -159,34 +160,39 @@ def _cover_written(
         "mode": "inplace",
         "cover_only": True,
         "what": "covers",
+        "wrote": ["covers"],
         **{k: detail.get(k) for k in keep},
     }
 
 
-def written_what(chosen: Mapping[str, Any], tags_only: bool) -> str:
-    """Which of the curator's actions an apply wrote, from what was chosen (decision 0081)."""
+def written_all(chosen: Mapping[str, Any], tags_only: bool) -> list[str]:
+    """Which of the curator's actions an apply writes for one album, from what was chosen
+    (decision 0081), the one its Changes name first: what one found can be worked out on top
+    of what another's left waiting, and both are written at once."""
     changes = chosen.get("changes") or []
     if tags_only:
-        return "identify"
+        return ["identify"]
     if chosen.get("aside"):
-        return "aside"
+        return ["aside"]
     if chosen.get("together") is not None:
-        return "together"
-    if chosen.get("sound"):
-        return "sound"
-    if chosen.get("lyrics"):
-        return "lyrics"
-    if chosen.get("by_hand"):
-        return "edit"
-    if any(c.get("path") for c in changes):
-        return "rename"
-    if any(c.get("drop") for c in changes):
-        return "clean"
-    if chosen.get("cover") or chosen.get("cover_path"):
-        return "covers"
-    if chosen.get("release"):
-        return "identify"
-    return "changes"
+        return ["together"]
+    found = [
+        ("sound", chosen.get("sound")),
+        ("lyrics", chosen.get("lyrics")),
+        ("edit", chosen.get("by_hand")),
+        ("rename", any(c.get("path") for c in changes)),
+        ("clean", any(c.get("drop") for c in changes)),
+        ("covers", chosen.get("cover") or chosen.get("cover_path")),
+    ]
+    # The release Use wrote stays with an album's later changes: alone, it is what is written.
+    return [w for w, there in found if there] or [
+        "identify" if chosen.get("release") else "changes"
+    ]
+
+
+def written_what(chosen: Mapping[str, Any], tags_only: bool) -> str:
+    """The action an album's Changes name a write by."""
+    return written_all(chosen, tags_only)[0]
 
 
 def album_history(service: ApplyService, library: int, folder: str) -> list[dict[str, Any]]:
@@ -208,6 +214,7 @@ def album_history(service: ApplyService, library: int, folder: str) -> list[dict
                         "job": job,
                         "folder": subject,
                         "what": result.get("what") or _guessed(result),
+                        "wrote": result.get("wrote") or [result.get("what") or _guessed(result)],
                         "when": kept[(job, subject)],
                     }
                 )
@@ -415,6 +422,7 @@ def apply_hooks(service: ApplyService) -> Hooks:
             "mode": how,
             # What was written, for the album's Changes (decision 0081).
             "what": written_what(chosen, bool(tags)),
+            "wrote": written_all(chosen, bool(tags)),
             **{k: detail.get(k) for k in keep},
             **together,
             **moved,
@@ -563,6 +571,7 @@ def queue_apply(
             found["id"], "applying", {**found["detail"], "was": found["state"], "at": at}
         )
     folders = [f["folder"] for f in chosen]
+    what = ordered(w for f in chosen for w in written_all(f["chosen"] or {}, tags_only))
     return service.jobs.add(
         service.write_queue(library, folders) if tags_only or quick else str(library["id"]),
         "apply",
@@ -570,6 +579,10 @@ def queue_apply(
         {
             "library": library["id"],
             "albums": len(chosen),
+            # What it writes, which names the job wherever it shows (rc.21 findings).
+            "what": what,
+            # A watched folder's albums move into its library as they are written.
+            **({"moves": True} if library["mode"] == "move" and library["copy_to"] else {}),
             **({"after": after} if after is not None else {}),
             **({"tags_only": True} if tags_only else {}),
         },
@@ -811,7 +824,13 @@ async def undo_job(request: web.Request) -> web.Response:
             ),
             409,
         )
-    params = {"library": of["params"]["library"], "of": of["id"], "albums": len(folders)}
+    params = {
+        "library": of["params"]["library"],
+        "of": of["id"],
+        "albums": len(folders),
+        "what": service.jobs.writes(of),
+        **({"cover_only": True} if of["params"].get("cover_only") else {}),
+    }
     job = service.jobs.add(of["library"], "undo", folders, params)
     service.poke(request)
     return web.json_response({"job": service.jobs.get(job)}, status=202)

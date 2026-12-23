@@ -1649,10 +1649,12 @@ def queue_pick(
     if parts:
         # One album of a folder holding two: picked on its files only (decision 0077).
         params.update(part=part, only=parts[part]["files"])
-    service.jobs.add(f"{library['id']}:you", "pick", [found["folder"]], params)
+    job = service.jobs.add(f"{library['id']}:you", "pick", [found["folder"]], params)
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
-    return web.json_response({"proposal": service.proposals.get(found["id"])}, status=202)
+    return web.json_response(
+        {"proposal": service.proposals.get(found["id"]), "job": service.jobs.get(job)}, status=202
+    )
 
 
 async def pick_candidate(request: web.Request) -> web.Response:

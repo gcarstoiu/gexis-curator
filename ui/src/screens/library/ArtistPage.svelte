@@ -12,6 +12,7 @@
   import ReleaseTypesSheet from '../shared/ReleaseTypesSheet.svelte';
   import FindArtSheet from '../shared/FindArtSheet.svelte';
   import { go } from '../../lib/router.svelte.js';
+  import { startedOf } from '../../lib/jobNames.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { coverUrl } from '../../lib/albums.svelte.js';
   import { artistPicture, credits, factsLine, putBackArtists, discography, releaseTypes, loadReleaseTypes, listed, loadArtists, creditedNames, initials, shade } from '../../lib/artists.svelte.js';
@@ -131,7 +132,7 @@
   async function putBack() {
     if (!who?.id) return;
     const result = await putBackArtists([who.id]);
-    if (isOk(result.status)) say(`Putting ${name}’s files back · a file changed since is kept`);
+    if (isOk(result.status)) say(`${startedOf(result.data.job, `the files of ${name}`)} · a file changed since is kept`);
     else failed(result, `${name}’s files weren’t put back`);
   }
   /** @param {string} title */

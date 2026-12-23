@@ -11,6 +11,7 @@
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { current, pokeJobs } from '../../lib/library.svelte.js';
+  import { startedOf } from '../../lib/jobNames.js';
   import { say, failed, why } from '../../lib/toast.svelte.js';
   import { pickBio } from '../../lib/artists.svelte.js';
 
@@ -122,8 +123,8 @@
   );
 
   /** A job started to write what was chosen: said, and Jobs shows it at once. */
-  async function writing() {
-    say(`Writing the ${what}${cover ? ' · its Changes can undo it' : ''}`);
+  async function writing(/** @type {any} */ job) {
+    say(`${job ? startedOf(job, name) : `Started: write the ${what} of ${name}`}${cover ? ' · its Changes can undo it' : ''}`);
     await pokeJobs();
     done?.();
     close();
@@ -152,7 +153,7 @@
       failed(result, `The ${what} wasn’t written`);
       return;
     }
-    await writing();
+    await writing(result.data.job);
   }
 
   /** The artist's Change: the picture ticked, and the biography, each only when changed. */
@@ -207,6 +208,7 @@
       close();
       return;
     }
+    let job = result.data.job;
     if (cover) {
       // Uploaded, then written at once into the album, as one chosen is.
       const wrote = await api(`${base}/write`, { folder, upload: data.upload });
@@ -215,9 +217,10 @@
         failed(wrote, 'The cover wasn’t written');
         return;
       }
+      job = wrote.data.job;
     }
     busy = false;
-    await writing();
+    await writing(job);
   }
 </script>
 

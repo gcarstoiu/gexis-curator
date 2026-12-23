@@ -26,7 +26,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import worker
+from . import job_names, worker
 from .body import NO_JOB, read_json, refuse
 from .limits import Limiter
 from .slots import SlotServer
@@ -253,7 +253,37 @@ class Jobs:
                 (job["id"],),
             ).fetchall()
         )
+        # What it is called, the same wherever it is named (rc.21 findings).
+        params = {**job["params"], "what": self.writes(job)}
+        job["name"] = job_names.named(job["kind"], params, job["units"]["total"])
         return job
+
+    def writes(self, job: Mapping[str, Any]) -> list[str]:
+        """What an apply writes, or an undo puts back, by the action it came from. One
+        queued before rc.22 kept no record: what its albums' results say, else what it
+        was queued for."""
+        params = job["params"]
+        if job["kind"] == "undo" and "what" not in params:
+            row = self.conn.execute(
+                "SELECT id, kind, params FROM jobs WHERE id = ?", (params.get("of"),)
+            ).fetchone()
+            if row is None or row[1] != "apply":
+                return []
+            return self.writes({"id": row[0], "kind": row[1], "params": json.loads(row[2])})
+        if job["kind"] not in ("apply", "undo"):
+            return []
+        if params.get("what"):
+            return [str(w) for w in params["what"]]
+        if params.get("cover_only"):
+            return ["covers"]
+        if params.get("tags_only") or params.get("after") is not None:
+            return ["identify"]
+        rows = self.conn.execute(
+            "SELECT DISTINCT json_extract(result, '$.what') FROM units WHERE job_id = ?"
+            " AND state = 'done' AND json_type(result) = 'object'",
+            (job["id"],),
+        ).fetchall()
+        return job_names.ordered(str(row[0]) for row in rows if row[0])
 
     def runnable(self) -> list[dict[str, Any]]:
         """For each library, its oldest job that is queued or running."""
@@ -509,7 +539,8 @@ class Scheduler:
         log, which only the Jobs page showed (George's rc.15 diagnostics)."""
         if isinstance(detail, dict) and detail.get("state") in ("not applied", "refused"):
             why = detail.get("reason") or "no reason given"
-            self._said(logging.WARNING, job, subject, "%s: %s", detail["state"], why)
+            state = CAME.get(detail["state"], detail["state"])
+            self._said(logging.WARNING, job, subject, "%s: %s", state, why)
 
     def _said(self, level: int, job: dict[str, Any], subject: str, text: str, *args: Any) -> None:
         """A unit's entry: its subject by number, never by name."""
@@ -520,36 +551,36 @@ class Scheduler:
             level,
             "Job %d (%s), %s: " + text,
             job["id"],
-            job["kind"],
+            job_names.brief(job["name"]),
             what,
             *args,
             extra={"job": job["id"], **_library_of(job), **fields, "names": names},
         )
 
     def _started(self, number: int, job: dict[str, Any]) -> None:
-        units = (self.jobs.get(number) or job)["units"]
+        shown = self.jobs.get(number) or job
+        units = shown["units"]
+        parts = [f"{units['total'] - units['done'] - units['failed']} left"]
         log.info(
-            "Job %d running: %s, %d units, %d left",
+            "Job %d running: %s, %s",
             number,
-            job["kind"],
-            units["total"],
-            units["total"] - units["done"] - units["failed"],
+            job_names.said(shown["name"]),
+            ", ".join(parts),
             extra={"job": number, **_library_of(job)},
         )
 
     def _finished(self, number: int, job: dict[str, Any]) -> None:
         shown = self.jobs.get(number) or job
         units = shown["units"]
-        came = ", ".join(
-            f"{state} {n}" for state, n in sorted((shown.get("outcomes") or {}).items())
-        )
+        came = [
+            f"{n} {CAME.get(state, state)}"
+            for state, n in sorted((shown.get("outcomes") or {}).items())
+        ]
         log.info(
-            "Job %d finished: %s, %d done, %d failed%s",
+            "Job %d finished: %s, %s",
             number,
-            job["kind"],
-            units["done"],
-            units["failed"],
-            f" ({came})" if came else "",
+            job_names.said(shown["name"]),
+            ", ".join([*(came or [f"{units['done']} done"]), f"{units['failed']} failed"]),
             extra={"job": number, **_library_of(job)},
         )
 
@@ -778,6 +809,22 @@ class Scheduler:
 
 SCHEDULER_KEY = web.AppKey("scheduler", Scheduler)
 
+# What a job's albums came to, as the log says it.
+CAME = {
+    "applied": "written",
+    "not applied": "not written",
+    "undone": "put back",
+    "partly undone": "put back in part",
+    "proposed": "found",
+    "edited": "worked out",
+    "not edited": "left as they are",
+    "nothing": "with nothing to add",
+    "waiting": "busy, taken up later",
+    "review": "to pick a release for",
+    "picked": "release looked up",
+    "empty": "with no tracks to read",
+}
+
 
 def _library_of(job: dict[str, Any]) -> dict[str, int]:
     """A job's library by number, for its entries: its queue's head ('3', '3:sound')."""
@@ -866,9 +913,11 @@ async def change_job(request: web.Request) -> web.Response:
         number, {"pause": "paused", "resume": "queued", "cancel": "cancelled"}[action]
     )
     said = {"pause": "paused", "resume": "resumed", "cancel": "cancelled"}[action]
-    log.info("Job %d %s", number, said, extra={"job": number})
+    changed = scheduler.jobs.get(number)
+    name = job_names.said(changed["name"]) if changed else "a job"
+    log.info("Job %d %s: %s", number, said, name, extra={"job": number})
     scheduler.poke()
-    return web.json_response({"job": scheduler.jobs.get(number)})
+    return web.json_response({"job": changed})
 
 
 async def job_units(request: web.Request) -> web.Response:

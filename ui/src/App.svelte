@@ -112,7 +112,7 @@
       watch();
     }
     go('home');
-    say(how === 'check' ? 'First check started · nothing is changed' : how === 'open' ? 'Library added · nothing read yet · check it whenever you like' : 'Logged in');
+    say(how === 'check' ? 'Started: check the library · it only reads, and changes nothing' : how === 'open' ? 'Library added · nothing read yet · check it whenever you like' : 'Logged in');
   }
 </script>
 

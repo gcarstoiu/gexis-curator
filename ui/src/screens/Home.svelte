@@ -9,7 +9,7 @@
   import { say } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { lib, current, latestCheck, checkLibrary, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
+  import { lib, current, latestCheck, checkLibrary, checkSaid, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
   import { size } from '../lib/applying.svelte.js';
   import CheckSheet from './shared/CheckSheet.svelte';
   import RunningNow from './shared/RunningNow.svelte';
@@ -366,7 +366,8 @@
 
 
   async function checkNow() {
-    if (await checkLibrary()) say('Checking the library · it reads every file and changes nothing');
+    const check = await checkLibrary();
+    if (check) say(checkSaid(check));
   }
 </script>
 
