@@ -453,7 +453,7 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .lb-mono { font-family: var(--font-mono); font-size: 12px; }
 .lb-why { font-size: 13px; color: var(--accent-lms); overflow-wrap: anywhere; }
 /* What an action found and hasn't written, or is finding, as chips on Library (decision 0081). */
-.lb-runs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+.lb-runs { display: flex; flex-wrap: wrap; gap: 10px; }
 .cq-app .lb-run { display: inline-flex; align-items: center; gap: 10px; min-height: 52px; max-width: 100%; padding: 6px 6px 6px 8px; border-radius: var(--r-pill); border: 1px solid rgba(126, 214, 188, 0.5); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; box-sizing: border-box; }
 .lb-run.is-busy { border-color: var(--line-strong); }
 .lb-run .lb-actico { border-radius: 50%; }

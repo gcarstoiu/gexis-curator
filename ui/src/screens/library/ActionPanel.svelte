@@ -76,7 +76,7 @@
       <button type="button" class="lp-tile {t.run ? 'is-busy' : ''}" disabled={t.off} aria-label="{t.label}: {t.says}{t.more ? `, ${t.more}` : ''}" onclick={() => open(t.id, t.takes, t.run)}>
         <span class="lp-ico" style="background: {COLOR[t.id]}26;">{@html icon(t.id)}</span>
         <span class="lp-tt"><strong>{t.label}</strong><small>{t.says}</small>{#if t.more}<small class="lp-more">{t.more}</small>{/if}</span>
-        {#if selecting && !t.off}<b class="lp-n" aria-hidden="true">{t.k}</b>{/if}
+        {#if selecting && !t.off && t.k}<b class="lp-n" aria-hidden="true">{t.k}</b>{/if}
       </button>
     {/each}
     <!-- Releases Library holds more than once (decision 0087), beside the actions. -->

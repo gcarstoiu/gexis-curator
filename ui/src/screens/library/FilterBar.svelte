@@ -111,7 +111,7 @@
   .fb-bar { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
   .fb-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-left: auto; }
   .fb-away { position: fixed; inset: 0; z-index: 5; border: 0; background: transparent; cursor: default; }
-  .fb-new { color: var(--accent-lms); font-weight: 700; }
+  .fb-saved.fb-new { color: var(--accent-lms); font-weight: 700; }
   .fb-menu { position: relative; }
   .fb-menubtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; max-width: 100%; }
   .fb-name { font-weight: 600; color: var(--ink-body); overflow-wrap: anywhere; }

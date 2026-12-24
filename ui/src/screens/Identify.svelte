@@ -480,7 +480,7 @@
     const first = o.blocks[0];
     const c = first?.chosen;
     if (['sure', 'picked', 'pick'].includes(x.st) && c) {
-      note = `Use writes ${c.title}’s tags to the folder’s ${count(r.files, 'file')} now, and the album moves to Library. Names, cover and the rest are done there, and its Changes can undo it.`;
+      note = `${x.st === 'pick' ? `${why(r)} ` : ''}Use writes ${c.title}’s tags to the folder’s ${count(r.files, 'file')} now, and the album moves to Library. Names, cover and the rest are done there, and its Changes can undo it.`;
       for (const bl of o.blocks) {
         if (!bl.canUse || !bl.chosen) continue;
         acts.push({ label: `Use ${bl.chosen.title}`, cls: 'cq-btn--primary', go: () => use(r, bl.other || x.st === 'pick' ? bl.chosen.release : null, bl.part) });
