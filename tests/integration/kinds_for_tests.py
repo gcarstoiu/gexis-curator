@@ -130,6 +130,30 @@ def _many() -> dict[str, Any]:
     }
 
 
+def _kept(of: Mapping[str, str]) -> dict[str, Any]:
+    """The two tracks kept together, looked at again: every tag is as it was written."""
+    assert of == {"3.mp3": "release-Album 3", "4.mp3": "release-Album 4"}
+    each = _many()
+    changes = []
+    for number, change in enumerate(each["changes"][3:], start=1):
+        own = {
+            "album": "Many",
+            "albumartist": "Various Artists",
+            "albumartists": ["Various Artists"],
+            "albumartist_sort": "Various Artists",
+            "mb_albumartistid": "89ad4ac3-39f7-470e-963a-56509c546377",
+            "mb_albumartistids": ["89ad4ac3-39f7-470e-963a-56509c546377"],
+            "albumtype": "compilation",
+            "albumtypes": ["compilation"],
+            "comp": True,
+            "track": number,
+        }
+        tags = [t for t in change["tags"] if t["field"] in ("album", "albumartist", "track")]
+        changes.append({**change, "tags": tags, "own": own})
+    found = {"groups": each["groups"][1:], "changes": changes, "unknown": ["5.mp3"]}
+    return {"loose": {"albums": 2, "known": 2, "files": 3, "whole": 0}, "sorted": found}
+
+
 def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
     """Stands in for matching.match_album, by the album folder's name."""
     seen = {"acoustid": bool(params.get("acoustid")), "files": 1, "recordings": 0}
@@ -140,6 +164,8 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         far = {**seen, "state": "review", "candidates": [_candidate("far", 0.68)]}
         if params.get("whole"):
             return far
+        if params.get("loose"):
+            return {**far, "candidates": [], **_kept(params["loose_of"])}
         return {
             **far,
             "loose": {"albums": 3, "known": 5, "files": 6, "whole": 1},

@@ -177,7 +177,7 @@ def arranged(
     that would get one name stays as it is, and is said to (copies)."""
     by_file = {c["file"]: c for c in found["changes"]}
     # Which album each single track is from, which its tags no longer say: Library shows it.
-    of = {f: [g["title"], g["year"]] for g in found["groups"] for f in g["files"]}
+    of = {f: [g["title"], g["year"], g["release"]] for g in found["groups"] for f in g["files"]}
     parts: list[dict[str, Any]] = []
     single: list[dict[str, Any]] = []
     for group in found["groups"]:
@@ -229,6 +229,27 @@ def arranged(
             "unknown": list(found["unknown"]),
         },
     }
+
+
+def settled(
+    found: Mapping[str, Any],
+    before: Mapping[str, Any],
+    folder: str,
+    template: str,
+    forms: Mapping[str, Mapping[str, str]],
+    v23: bool,
+) -> bool:
+    """Whether a collection looked at again (loose.sorted_out) is as it was written (before,
+    the changes chosen for it): no tag to change, and no album now nearly whole in it."""
+    said = before.get("loose") or {}
+    if said.get("way") == ARTIST:
+        return not any(g["whole"] for g in found["groups"])
+    if said.get("way") != TOGETHER or not found["groups"]:
+        return False
+    plan = arranged(found, TOGETHER, str(said.get("name")), folder, template, forms, v23)
+    return all(p["kind"] == TOGETHER for p in plan["loose"]["parts"]) and not any(
+        c["tags"] or c["path"] for c in plan["changes"]
+    )
 
 
 def _parent(change: Mapping[str, Any], folder: str) -> str:

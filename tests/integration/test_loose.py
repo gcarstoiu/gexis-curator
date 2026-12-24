@@ -187,6 +187,12 @@ async def test_loose_tracks_kept_together_are_one_collection(
     )
     assert (renamed.status, (await renamed.json())["error"]) == (409, "loose")
     assert await matched_again(client) == 0
+    # Identified again with nothing new in it, it stays in Library as it is.
+    known = {p.name: p.stat().st_mtime_ns for p in (music / "Many").iterdir()}
+    await client.post("/api/libraries/1/match", json={"folders": ["Many"]})
+    await idle(client)
+    assert (await albums(client))["Many"]["state"] == "applied"
+    assert {p.name: p.stat().st_mtime_ns for p in (music / "Many").iterdir()} == known
     await undone(client, tmp_path, before, answer["job"]["id"])
 
 

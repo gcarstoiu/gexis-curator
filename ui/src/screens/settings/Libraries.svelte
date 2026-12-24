@@ -14,8 +14,12 @@
   import LibraryProfileSheet from './LibraryProfileSheet.svelte';
   import ModeSheet from './ModeSheet.svelte';
   import RemoveLibrarySheet from './RemoveLibrarySheet.svelte';
+  import LooseSheet from './LooseSheet.svelte';
+  import { wayName, setLoose } from '../../lib/loose.svelte.js';
+  import { isOk } from '../../lib/api.js';
+  import { say, failed } from '../../lib/toast.svelte.js';
 
-  /** source: the folder its music comes from that is meant. @type {{ kind: 'profile' | 'mode' | 'watch' | 'remove', id: number, source?: number } | null} */
+  /** source: the folder its music comes from that is meant. @type {{ kind: 'profile' | 'mode' | 'loose' | 'watch' | 'remove', id: number, source?: number } | null} */
   let sheet = $state(null);
   const open = $derived(sheet ? (lib.libraries.find((l) => l.id === sheet?.id) ?? null) : null);
 
@@ -25,6 +29,12 @@
     if (!players.loaded) loadPlayers();
   });
 
+  /** Whether Sort out offers the other ways for a folder. @param {import('../../lib/library.svelte.js').Library} library @param {boolean} on */
+  async function ask(library, on) {
+    const result = await setLoose(library.id, { ask: on });
+    if (!isOk(result.status)) failed(result, 'The choice wasn’t saved');
+    else say(on ? 'You can choose for each folder of loose tracks' : `Loose tracks: always ${wayName(library.loose).toLocaleLowerCase()}`);
+  }
   /** What the library's profile does, in a line. @param {import('../../lib/library.svelte.js').Library} library */
   const profileNote = (library) => `Written for ${andList(library.player_names)}. Another profile works its waiting albums out again, with no new look-ups.`;
   /** What is still in the folder a library's music comes from. @param {import('../../lib/moving.svelte.js').Source} s */
@@ -88,6 +98,8 @@
         />
         {@render flow(library, source)}
       {/each}
+      <SettingRow type="choice" label="Loose tracks" value={wayName(library.loose)} note="What becomes of a folder that holds single tracks of many albums." marks="N" onTap={() => (sheet = { kind: 'loose', id: library.id })} />
+      <SettingRow type="toggle" label="Ask for each folder of loose tracks" value={library.loose_ask} note="On, Sort out in Identify lets you choose another way for a folder. Off, every folder follows the choice above." marks="N" onChange={(on) => ask(library, on)} />
       <SettingRow
         type="choice"
         label="Watched folder"
@@ -112,6 +124,8 @@
   <LibraryProfileSheet library={open} close={() => (sheet = null)} />
 {:else if open && sheet?.kind === 'mode'}
   <ModeSheet library={open} source={lib.libraries.find((l) => l.id === sheet?.source) ?? null} close={() => (sheet = null)} />
+{:else if open && sheet?.kind === 'loose'}
+  <LooseSheet library={open} close={() => (sheet = null)} />
 {:else if open && sheet?.kind === 'remove'}
   <RemoveLibrarySheet library={open} close={() => (sheet = null)} />
 {:else if open && sheet?.kind === 'watch'}

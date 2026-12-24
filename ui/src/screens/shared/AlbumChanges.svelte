@@ -17,6 +17,7 @@
 
   const WHAT = /** @type {Record<string, [string, string]>} */ ({
     identify: ['identify', 'Identify · tags from MusicBrainz'],
+    sort: ['identify', 'Sort out · loose tracks'],
     rename: ['rename', 'Rename · folder and file names'],
     move: ['move', 'Move · into the library'],
     copy: ['move', 'Copy · into the library'],

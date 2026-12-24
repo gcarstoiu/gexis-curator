@@ -19,6 +19,7 @@
   import { lib, current, shownLibrary, sourcesOf, identifyIn, latestCheck, when, settingsView } from '../lib/library.svelte.js';
   import { moving, sources } from '../lib/moving.svelte.js';
   import MoveSheet from './shared/MoveSheet.svelte';
+  import SortSheet from './identify/SortSheet.svelte';
   import { albums } from '../lib/albums.svelte.js';
   import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts, grouped } from '../lib/folders.svelte.js';
   import { match, loadDetail, loadProposals, region, differs, score, needed } from '../lib/matching.svelte.js';
@@ -56,6 +57,7 @@
     identifyIn.id = first ? first.library : moving.own.identify && sources().length ? (home?.id ?? null) : (sourcesOf(home)[0]?.id ?? null);
   });
   let toMove = $state(/** @type {string | null} */ (null));
+  let sorting = $state(/** @type {FolderRow | null} */ (null));
   const check = $derived(latestCheck());
   // How many rows show before "Show more", as Library does with albums: a library of
   // thousands of folders opens at once (rc.23 findings).
@@ -158,6 +160,15 @@
   /** The album's own tags, in one line. @param {FolderRow} r */
   const ownLine = (r) => [r.artist, r.title, r.year ?? ''].filter(Boolean).join(' · ');
 
+  /** What is known of a folder's loose tracks (decision 0097). @param {FolderRow['loose']} l */
+  function looseSays(l) {
+    if (l?.left) return `${count(l.left, 'file')} not recognised · the others went to their folders`;
+    if (l?.files === undefined) return 'Single tracks of many albums: no one release is theirs';
+    if (!l.known) return 'None of its files was recognised on its own';
+    return `${l.known} of ${l.files} recognised${l.whole ? ` · ${count(l.whole, 'album')} nearly whole among them` : ''}`;
+  }
+  /** Whether a row's tracks can be sorted out: each was looked at on its own. @param {FolderRow} r */
+  const sortable = (r) => r.proposal != null && !!r.loose?.known && !r.loose.left;
   const rows = $derived(
     folders.rows.map((r) => {
       const st = stateOf(r);
@@ -174,7 +185,7 @@
         : ST[st].says;
       const relSays =
         st === 'new' ? (r.title || r.artist ? `Its tags say ${ownLine(r)}` : 'Its files carry no album tags')
-        : st === 'loose' ? 'Single tracks of many albums: no one release is theirs'
+        : st === 'loose' ? (r.error ? `Not written: ${r.error.replace(/\.$/, '')}` : looseSays(r.loose))
         : st === 'none' ? (r.state === 'empty' ? 'None of its files can be read or matched' : 'Nothing on MusicBrainz looks like it, by its tags or by its sound')
         : st === 'failed' ? (r.error ? r.error.replace(/\.$/, '') : 'A service didn’t answer')
         : st === 'edited' || st === 'done' || st === 'ready' || st === 'going' || st === 'waiting' || st === 'kept' ? (c ? releaseLine(c) : ownLine(r))
@@ -265,7 +276,7 @@
     folded = [];
     localStorage.setItem(GROUP, value);
   }
-  const SAYS = /** @type {[string, string][]} */ ([['new', 'not identified'], ['busy', 'under way'], ['sure', 'sure'], ['pick', 'to pick'], ['none', 'no match'], ['edited', 'edited'], ['kept', 'kept'], ['done', 'in Library']]);
+  const SAYS = /** @type {[string, string][]} */ ([['new', 'not identified'], ['busy', 'under way'], ['sure', 'sure'], ['pick', 'to pick'], ['loose', 'loose tracks'], ['none', 'no match'], ['edited', 'edited'], ['kept', 'kept'], ['done', 'in Library']]);
   const groups = $derived(
     by === 'none'
       ? []
@@ -505,7 +516,12 @@
       acts.push({ label: 'Edit', cls: x.st === 'failed' ? 'cq-btn--ghost' : 'cq-btn--primary', go: () => (editing = r.folder) });
       if (r.proposal != null) acts.push({ label: 'Paste a release link', cls: 'cq-btn--ghost', go: () => ((linking = r), (link = ''), (linkBad = false)) });
     } else if (x.st === 'loose') {
-      note = `${r.loose?.albums ? `Its files name ${r.loose.albums} albums` : 'Its files are by many artists'}, and no release holds most of them, so none is offered: its tags would be written over tracks that aren’t its own.`;
+      note = r.loose?.left
+        ? 'These are the tracks no service knew. Edit can name them by hand; then identify the folder again.'
+        : sortable(r)
+          ? 'No release holds most of its files, so none is offered for the folder. Sort out shows what it holds and where each track would go, before anything is written.'
+          : 'No release holds most of its files, so none is offered: its tags would be written over tracks that aren’t its own. Identify it again to have each track looked at on its own.';
+      if (!sortable(r)) acts.push({ label: 'Identify again', cls: 'cq-btn--quiet', go: () => (identifying = [r.folder]) });
       acts.push({ label: 'It is one album', cls: 'cq-btn--ghost', go: () => one(r.folder, true) }, { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
     } else if (x.st === 'edited') {
       note = `Its tags were written by hand: ${x.relSays}. It stays here until you add it to Library.`;
@@ -559,6 +575,7 @@
     const r = x.r;
     if (x.st === 'new' || x.st === 'failed') return { label: 'Identify', cls: 'cq-btn--quiet', go: () => (identifying = [r.folder]) };
     if ((x.st === 'sure' || x.st === 'picked') && r.release) return { label: 'Use', cls: 'cq-btn--primary', go: () => use(r) };
+    if (x.st === 'loose' && sortable(r)) return { label: 'Sort out…', cls: 'cq-btn--primary', go: () => (sorting = r) };
     if (x.st === 'pick' || x.st === 'clash' || x.st === 'left') return { label: openFolder === r.folder ? 'Close' : x.st === 'pick' ? 'Pick a release' : 'Choose', cls: 'cq-btn--quiet', go: () => toggle(r.folder) };
     if (x.st === 'kept') return { label: openFolder === r.folder ? 'Close' : 'Choose', cls: 'cq-btn--ghost', go: () => toggle(r.folder) };
     if (x.st === 'none') return { label: 'Edit', cls: 'cq-btn--quiet', go: () => (editing = r.folder) };
@@ -783,6 +800,10 @@
     go={useMany}
     close={() => (usingMany = false)}
   />
+{/if}
+{#if sorting && sorting.proposal != null}
+  {@const r = sorting}
+  <SortSheet proposal={sorting.proposal} folder={r.folder || library?.name || ''} oneAlbum={() => one(r.folder, true)} done={() => Promise.all([loadFolders(), loadProposals()])} close={() => (sorting = null)} />
 {/if}
 {#if toMove !== null && source && source.mode !== 'inplace'}
   <MoveSheet source={{ library: source.id, folder: source.folder, copy_to: source.copy_to ?? '', mode: source.mode }} folder={toMove} close={() => ((toMove = null), loadFolders())} />

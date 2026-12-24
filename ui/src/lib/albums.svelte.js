@@ -15,12 +15,12 @@ import { current } from './library.svelte.js';
  *   read?: boolean, lyrics?: { synced: number, plain: number }, bpm?: number, key?: number, mood?: number,
  *   looked?: { state: string, instrumental: number } | null, analysed?: string | null, written?: string | null,
  *   waits?: string | null, asked?: string[],
- *   place?: 'identify' | 'library', discs?: number, strays?: number, split?: number, albumartists?: string[],
+ *   loose?: boolean, place?: 'identify' | 'library', discs?: number, strays?: number, split?: number, albumartists?: string[],
  *   words?: { instrumental: number, waiting: number, notfound: number, notlooked: number } | null,
  *   old?: number, old_read?: boolean, rates?: number[], depths?: number[], bands?: string[], bpms?: number[],
  *   keys?: string[], moods?: string[] }} Album
  * @typedef {{ name: string, format: string | null, length: number | null, images: number, error: string | null,
- *   ignored?: boolean, tags: Record<string, any> }} Track
+ *   ignored?: boolean, of?: [string, number | null], tags: Record<string, any> }} Track
  * @typedef {Album & { path: string, files: Track[], proposal: { id: number, state: string, found: boolean, error: string | null } | null }} Detail
  */
 
@@ -144,6 +144,7 @@ export function status(a) {
   }
   if (a.state === 'skipped') return { tag: 'Skipped in Identify', cls: '', line: 'It was skipped in Identify.' };
   if (a.state === 'failed') return { tag: 'Not identified again', cls: '', line: 'A busy service couldn’t finish identifying it again. Try again later.' };
+  if (a.loose) return { tag: 'Loose tracks', cls: 'is-ok', line: 'Single tracks of different albums, kept together.' };
   if (a.matched) return { tag: 'Identified', cls: 'is-ok', line: 'Its files name a MusicBrainz release.' };
   // In Library without a release: edited by hand, and added by the user (decision 0079).
   return { tag: 'Edited', cls: 'is-hand', line: 'Its tags were written by hand.' };

@@ -143,8 +143,9 @@ def assigned(
     files: Mapping[str, Mapping[str, Any]], held: Mapping[str, Mapping[str, Group]]
 ) -> list[dict[str, Any]]:
     """Which album each file goes with. files: each one's recordings and album tag; held: the
-    albums each recording is on. The album its tag names, if it is on it; else one that enough
-    of the folder is on; else the one the track is best known from."""
+    albums each recording is on. The album it was from when it was sorted out before; else the
+    one its tag names, if it is on it; else one that enough of the folder is on; else the one
+    the track is best known from."""
     options: dict[str, dict[str, Group]] = {}
     on: dict[str, Counter[str]] = {}  # of each album, how many files each release holds
     share: Counter[str] = Counter()
@@ -174,7 +175,10 @@ def assigned(
         said = _album_names(file.get("album"))
         named = [k for k in mine if said & _album_names(albums[k]["title"])]
         shared = [k for k in mine if enough(k, share[k])]
-        if named:
+        before = [k for k in mine if file.get("release") in mine[k]["releases"]]
+        if before:
+            key = before[0]
+        elif named:
             key = min(named, key=lambda k: plainest(albums[k]))
         elif shared:
             key = min(shared, key=lambda k: (-share[k], plainest(albums[k])))
@@ -324,9 +328,11 @@ def sorted_out(
     lookup: Callable[[Sequence[Any], str], Any],
     propose: Callable[[Any], dict[str, Any]],
     name_of: Callable[[Any], str],
+    before: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Each file of the folder recognised on its own, and what its album's tags change in it.
-    lookup: a release as beets reads it, with some files; propose: its changes (matching.py)."""
+    lookup: a release as beets reads it, with some files; propose: its changes (matching.py);
+    before: the release each track of a collection was from when it was sorted out."""
     own = {name_of(item): {f: item.get(f) or None for f in OWN} for item in items}
     by_name = {name_of(item): item for item in items}
     files: dict[str, dict[str, Any]] = {}
@@ -336,7 +342,12 @@ def sorted_out(
         if not heard:
             tagged = str(item.get("mb_trackid") or "")
             heard, how = ([tagged], "id") if tagged else (ask.by_tags(item), "tags")
-        files[name] = {"recordings": heard, "album": item.get("album"), "how": how}
+        files[name] = {
+            "recordings": heard,
+            "album": item.get("album"),
+            "how": how,
+            "release": (before or {}).get(name),
+        }
     held: dict[str, dict[str, Group]] = {}
     for file in files.values():
         for recording in file["recordings"]:

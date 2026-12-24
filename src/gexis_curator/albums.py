@@ -33,6 +33,9 @@ from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_by, read_fi
 # A search lists at most this many albums found by a track title or file name.
 FOUND = 500
 
+# Loose tracks are of every year and genre: most of them say nothing of the collection.
+_NO_YEAR: dict[str, Any] = {"year": None, "genre": ""}
+
 
 def _service(request: web.Request) -> tuple[MatchService, dict[str, Any] | None]:
     service = request.app[MATCH_KEY]
@@ -106,6 +109,7 @@ def listed(
             {
                 "folder": folder,
                 **shown(summary),
+                **(_NO_YEAR if brief and brief["detail"].get("collection") else {}),
                 "words": counts,
                 "cover_file": cover,
                 "added": added,
@@ -237,6 +241,7 @@ async def show_album(request: web.Request) -> web.Response:
             "folder": folder,
             "path": str(Path(library["folder"]) / folder),
             **named,
+            **(_NO_YEAR if ((found or {}).get("detail") or {}).get("collection") else {}),
             "cover_file": cover,
             "added": added,
             "files": [
@@ -249,7 +254,7 @@ async def show_album(request: web.Request) -> web.Response:
                     # Left as it is (Phase 12): matching and editing skip it.
                     "ignored": f["name"] in left,
                     "tags": {k: v for k, v in f["tags"].items() if k in keep},
-                    **({"of": of[f["name"]]} if f["name"] in of else {}),
+                    **({"of": of[f["name"]][:2]} if f["name"] in of else {}),
                 }
                 for f in album["files"]
             ],

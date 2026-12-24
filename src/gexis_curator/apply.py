@@ -615,7 +615,14 @@ def _sorted(
                 )
         elif other["kind"] == "artist":
             kept.update(added=True, collection=True)
-            service.proposals.keep(into, to, "applied", [], None, kept, job["id"])
+            artist: dict[str, Any] = {
+                "release": None,
+                "cover": None,
+                "changes": [],
+                "loose": {"way": "artist"},
+            }
+            service.proposals.keep(into, to, "applied", [], artist, kept, job["id"])
+            service.libraries.hint(into, to, "loose", True)
         elif other["release"] in groups:
             # Known by its release, so that a later match doesn't take one track of an album
             # for an album not identified yet.
@@ -693,6 +700,7 @@ def _unsorted(
     service: ApplyService,
     library: int,
     folder: str,
+    of: int,
     applied: dict[str, Any],
     detail: dict[str, Any],
 ) -> None:
@@ -706,6 +714,7 @@ def _unsorted(
             continue
         service.libraries.left(there, to, [])
         theirs = service.proposals.find(there, to)
+        service.libraries.hint(there, to, "loose", False)
         if theirs is not None and theirs["detail"].get("sorted"):
             service.proposals.forget(theirs["id"])
     service.libraries.hint(home["library"], home["folder"], "loose", False)
@@ -724,7 +733,10 @@ def _unsorted(
         found = service.proposals.find(library, folder)
         if found is None:
             return
-    seen = service.libraries.signature(library, folder)
+    # What was found for its tracks is of the files as they are again, unless the folder was
+    # identified again since: then the next match takes it.
+    same = found["detail"].get("applied_by") == of
+    seen = service.libraries.signature(library, folder) if same else ""
     back = {**applied["loose"]["was"], "seen": seen}
     service.proposals.move(found["id"], folder, "review", back, library=library)
 
@@ -802,7 +814,7 @@ def undo_hooks(service: ApplyService) -> Hooks:
             service.undo.mark(result["id"], result["outcome"], result["note"] or None)
         applied = service.jobs.result(of, folder) or {}
         if applied.get("loose"):
-            _unsorted(service, library, folder, applied, detail)
+            _unsorted(service, library, folder, of, applied, detail)
             service.undo.prune()
             left = [r["note"] for r in detail["results"] if r["outcome"] != "undone"]
             return {"state": "undone" if not left else "partly undone", "left": left}

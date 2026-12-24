@@ -953,6 +953,7 @@ def _loose(
         lookup,
         lambda match: _proposal(match, {}, plain_params, subject),
         _name,
+        params.get("loose_of"),
     )
     return {"loose": loose.summary(found), "sorted": found}
 
