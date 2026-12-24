@@ -7,6 +7,7 @@ import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
@@ -82,6 +83,29 @@ async def test_a_refusal_slows_the_host_down_and_answers_narrow_it_again() -> No
     for _ in range(20):
         limiter.answered("h", 503)
     assert lane.interval == MAX_INTERVAL
+
+
+async def test_a_host_asked_without_a_gap_gets_one_while_it_refuses(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """George's mirror, asked as fast as it answers: twice no gap was none (rc.27 findings)."""
+    now = [100.0]
+    limiter = Limiter({"h": 0.0}, clock=lambda: now[0])
+    lane = limiter.lane("h")
+    with caplog.at_level("INFO"):
+        limiter.answered("h", 503)
+        assert (lane.interval, lane.next_at) == (0.5, 100.5)
+        limiter.answered("h", 503)
+        assert lane.interval == 1.0
+        for _ in range(20):
+            limiter.answered("h", 200)
+        assert lane.interval == 0.0
+        limiter.answered("h", 0)
+    assert [r.getMessage() for r in caplog.records] == [
+        "h refused a request as busy (HTTP 503); it is asked once every 0.5 s for now",
+        "h answers again",
+        "h didn’t answer a request",
+    ]
 
 
 async def test_the_services_own_requests_wait_their_turn(aiohttp_server: ServerMaker) -> None:

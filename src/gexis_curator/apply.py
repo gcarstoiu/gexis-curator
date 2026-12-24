@@ -983,7 +983,7 @@ def _queue_apply(
 def _nothing(service: ApplyService, library: dict[str, Any]) -> str:
     """Why there is nothing to apply: nothing chosen waits in the preview, or what did is
     being applied already."""
-    applying = sum(1 for p in service.proposals.all(library["id"]) if p["state"] == "applying")
+    applying = service.proposals.counts(library["id"])[0].get("applying", 0)
     if applying:
         return (
             f"{applying} {'album is' if applying == 1 else 'albums are'} being applied already: "
@@ -1006,8 +1006,8 @@ def apply_sure(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], N
         matched = {u["subject"] for u in service.jobs.results(int(job["id"]))}
         chosen = [
             p
-            for p in service.proposals.all(library["id"])
-            if p["folder"] in matched and p["state"] == "sure" and p["chosen"]
+            for p in service.proposals.all(library["id"], ("sure",))
+            if p["folder"] in matched and p["chosen"]
         ]
         if chosen:
             # As Use does: the release's tags only (decision 0079).
@@ -1074,8 +1074,8 @@ async def apply_preview(request: web.Request) -> web.Response:
     wanted = body.get("proposals")
     chosen = [
         p
-        for p in service.proposals.all(library["id"])
-        if p["state"] in PREVIEWED and p["chosen"] and (wanted is None or p["id"] in wanted)
+        for p in service.proposals.all(library["id"], PREVIEWED)
+        if p["chosen"] and (wanted is None or p["id"] in wanted)
     ]
     return _queue_apply(request, service, library, chosen)
 
@@ -1145,14 +1145,12 @@ async def use_many(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    wanted = set(body["proposals"])
+    wanted = {b["id"] for b in service.proposals.briefs(library["id"], USABLE)}
+    wanted &= {p for p in body["proposals"] if isinstance(p, int)}
     chosen = [
         p
-        for p in service.proposals.all(library["id"])
-        if p["id"] in wanted
-        and p["state"] in USABLE
-        and (p["chosen"] or {}).get("release")
-        and service.place_of(p) == "identify"
+        for p in service.proposals.all(library["id"], USABLE, wanted)
+        if (p["chosen"] or {}).get("release") and service.place_of(p) == "identify"
     ]
     if not chosen:
         return refuse(

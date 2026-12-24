@@ -396,6 +396,35 @@ SCHEMA: list[list[str]] = [
         "ALTER TABLE libraries ADD COLUMN loose TEXT",
         "ALTER TABLE libraries ADD COLUMN loose_ask INTEGER",
     ],
+    # 32: a proposal's small columns before its large ones (decision 0100). SQLite reads a row
+    # from its start, so that each list, which shows the small ones, read all of them: 71 MB
+    # for 1,824 albums. What AcoustID heard of each file is a column of its own, as no list
+    # shows it.
+    [
+        """CREATE TABLE proposals_32 (
+            id INTEGER PRIMARY KEY,
+            library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+            folder TEXT NOT NULL,
+            state TEXT NOT NULL,
+            job_id INTEGER,
+            updated TEXT NOT NULL,
+            brief TEXT,
+            detail TEXT,
+            heard TEXT,
+            candidates TEXT NOT NULL,
+            chosen TEXT,
+            sorted TEXT,
+            UNIQUE (library_id, folder)
+        )""",
+        "INSERT INTO proposals_32 (id, library_id, folder, state, job_id, updated, brief, detail,"
+        " heard, candidates, chosen, sorted)"
+        " SELECT id, library_id, folder, state, job_id, updated, brief,"
+        " json_remove(detail, '$.heard'), json_extract(detail, '$.heard'), candidates, chosen,"
+        " sorted FROM proposals",
+        "DROP TABLE proposals",
+        "ALTER TABLE proposals_32 RENAME TO proposals",
+        "CREATE INDEX proposals_by_state ON proposals (library_id, state, updated, id)",
+    ],
 ]
 
 

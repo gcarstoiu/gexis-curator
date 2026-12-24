@@ -76,11 +76,7 @@ def test_each_message_is_the_rest_of_a_sentence() -> None:
 
 
 def test_why_chosen_albums_cant_be_looked_up() -> None:
-    proposals = [
-        {"folder": "A/One", "state": "review"},
-        {"folder": "A/Two", "state": "applying"},
-        {"folder": "A/Three", "state": "sure"},
-    ]
+    proposals = {"A/One": "review", "A/Two": "applying", "A/Three": "sure"}
     known = {"A/One", "A/Two", "A/Three"}
     said = why_held(proposals, known, ["A/One", "A/Two", "A/Gone"])
     assert said == (
@@ -93,7 +89,7 @@ def test_why_chosen_albums_cant_be_looked_up() -> None:
         "1 album is being looked up, applied or edited now: wait for that to finish."
     )
     two = why_held(
-        [{"folder": "B/1", "state": "review"}, {"folder": "B/2", "state": "review"}],
+        {"B/1": "review", "B/2": "review"},
         {"B/1", "B/2"},
         ["B/1", "B/2"],
     )
