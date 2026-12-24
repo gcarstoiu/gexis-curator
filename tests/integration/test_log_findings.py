@@ -19,7 +19,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient
 from PIL import Image
 
-from gexis_curator import db
+from gexis_curator import db, jobs
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.checks import describe
@@ -218,3 +218,49 @@ async def test_lists_get_small_covers_kept_until_the_picture_changes(
         await asyncio.sleep(0.05)
     await asyncio.sleep(0.2)
     assert not list((tmp_path / "config" / "covers").iterdir())
+
+
+async def test_a_long_check_reads_several_folders_at_once(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    music, many = tmp_path / "music", jobs.MANY + 16
+    for n in range(many):
+        (music / f"{n:03d}").mkdir(parents=True)
+        for track in range(3):
+            shutil.copyfile(SILENCE, music / f"{n:03d}" / f"{track}.mp3")
+    (tmp_path / "config").mkdir()
+
+    async def fine(_password: str) -> bool:
+        return False
+
+    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(tmp_path,))
+    app = create_app(config, cost=Scrypt(n=2**10), breach_check=fine)
+    client = await aiohttp_client(app)
+    await client.post("/api/setup", json={"password": PASSWORD, "again": PASSWORD})
+    scheduler, most, paused = app[jobs.SCHEDULER_KEY], 0, False
+    body = {"folder": str(music), "mode": "inplace", "players": ["lyrion"], "load": "load"}
+    assert (await client.post("/api/libraries", json=body)).status == 201
+    for _ in range(2000):
+        most = max(most, *(len(c) for c in scheduler.current.values()), 0)
+        done = (app[JOBS_KEY].get(1) or {})["units"]["done"]
+        if not paused and done >= 5:
+            # Paused, those under way end and no other starts; then it carries on.
+            paused = True
+            assert (await client.post("/api/jobs/1/pause", json={})).status == 200
+            while "1" in scheduler.running:
+                await asyncio.sleep(0.01)
+            assert set(scheduler.workers) <= {"1"}
+            stood = app[JOBS_KEY].get(1)
+            assert stood is not None and stood["state"] == "paused"
+            assert 5 <= stood["units"]["done"] < many
+            assert (await client.post("/api/jobs/1/resume", json={})).status == 200
+        if not app[JOBS_KEY].runnable() and paused:
+            break
+        await asyncio.sleep(0.005)
+    assert most == jobs.ABREAST
+    finished = app[JOBS_KEY].get(1)
+    assert finished is not None and finished["state"] == "finished"
+    assert finished["units"] == {"total": many, "done": many, "failed": 0}
+    counts = app[SERVICE_KEY].libraries.all()[0]["counts"]
+    assert (counts["albums"], counts["files"]) == (many, many * 3)
+    assert not scheduler.workers
