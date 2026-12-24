@@ -363,7 +363,10 @@ def sorted_out(
         match.mapping = {by_name[n]: track for n, track in fits.items()}
         info = match.info
         tracks = len(info.tracks)
-        out["changes"] += [{**c, "own": own[c["file"]]} for c in propose(match)["changes"]]
+        out["changes"] += [
+            {**c, "own": own[c["file"]], "recordings": files[c["file"]]["recordings"]}
+            for c in propose(match)["changes"]
+        ]
         out["groups"].append(
             {
                 "release": str(info.album_id),

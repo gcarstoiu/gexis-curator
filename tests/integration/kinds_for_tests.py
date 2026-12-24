@@ -101,6 +101,7 @@ def _many() -> dict[str, Any]:
             "path": None,
             "names": {k: v for k, v in new.items() if not k.startswith("mb_")},
             "own": {"album": f"Album {n}"},
+            "recordings": [f"recording-{n}"],
         }
 
     def group(album: str, artist: str, year: int, tracks: int, *files: int) -> dict[str, Any]:
@@ -159,6 +160,21 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     seen = {"acoustid": bool(params.get("acoustid")), "files": 1, "recordings": 0}
     if subject == "Busy":
         raise RuntimeError("Failed: MusicBrainz answered HTTP 503")
+    # An album of two tracks with one of them: the other is Many's 3.mp3 (decision 0097).
+    if subject == "Lacks":
+        missing = [
+            {"track": 2, "disc": 1, "title": "Two", "length": 1.0, "recording": "recording-3"}
+        ]
+        one = {**_candidate("release-Lacks", 0.01), "tracks": 2, "missing_tracks": 1}
+        new = {"mb_albumid": "release-Lacks", "albumartist": "Pair", "track": 1, "tracktotal": 2}
+        tags = [{"field": f, "from": None, "to": to} for f, to in new.items()]
+        first = {"file": "01.mp3", "tags": tags, "path": None}
+        return {
+            **seen,
+            "state": "sure",
+            "candidates": [{**one, "title": "Lacks", "artist": "Pair", "missing": missing}],
+            "chosen": {"release": "release-Lacks", "cover": None, "changes": [first]},
+        }
     # Single tracks of many albums (decision 0097), until the user says it is one album.
     if subject == "Many":
         far = {**seen, "state": "review", "candidates": [_candidate("far", 0.68)]}

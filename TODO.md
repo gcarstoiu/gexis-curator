@@ -36,6 +36,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Say when release candidate 26 is tagged, with his findings on rc.25, the check of performance and use, and what his log showed (#162 to #165): tagged at George's word, 24 December 2026.
 - [x] Say what becomes of the single tracks in a folder of many albums: kept together, with each in its own album and by artist as the library's other choices, and a setting for whether to ask ([0097](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0097-loose-tracks), 24 December 2026).
 - [ ] Review Claude's calls in [0097](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0097-loose-tracks) (when a folder counts as loose tracks, and which album a track is given), listed on its page.
+- [ ] Try Sort out… on a folder of single tracks, with the AcoustID key, and say how many it recognises and whether their albums are right.
 - [ ] After release candidate 26, say how long loading the library takes: it took 17 minutes, and reading four folders at once has only been timed on made-up delays.
 - [x] Pick one of the three takes on duplicate releases: A, on 23 December 2026 ([0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk)), with two copies both in Identify drawn after his question.
 - [ ] Review Claude's calls in [0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk) (duplicate releases), listed on its page.

@@ -16,6 +16,7 @@ from gexis_curator import jobs
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
+from gexis_curator.proposals import MATCH_KEY
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -247,7 +248,10 @@ async def test_each_loose_track_goes_to_its_own_album(
     await idle(client)
     # What no one knew stays in Identify, and says so.
     found = await row(client)
-    assert (found["place"], found["loose"]) == ("identify", {"albums": None, "left": 1})
+    assert (found["place"], found["loose"]) == (
+        "identify",
+        {"albums": None, "left": 1, "stayed": 0},
+    )
     refused = await client.post(f"/api/proposals/{found['proposal']}/sort", json={})
     assert refused.status == 409
     # An album of one track isn't taken for one not identified yet.
@@ -335,6 +339,8 @@ async def test_the_sheet_says_where_each_track_goes(
     music = held(tmp_path / "music")
     assert music["Many/3.mp3"][:2] == ("Song 3", "Album 3")
     assert music["Artist 4/Loose tracks/Track 4.mp3"][:2] == ("Track 4", "Loose tracks")
+    # The row says which stayed for its name, and which no one knew.
+    assert (await row(client))["loose"] == {"albums": None, "left": 2, "stayed": 1}
 
 
 @pytest.mark.parametrize("mode", ["move", "copy"])
@@ -391,7 +397,7 @@ async def test_loose_tracks_go_into_the_library_their_folder_is_kept_for(
         # Copied, so there is nothing more to do with it here.
         assert row is not None and row["copied"] and row["goes"] is None
     elif way != "together":
-        assert row is not None and row["loose"] == {"albums": None, "left": 1}
+        assert row is not None and row["loose"] == {"albums": None, "left": 1, "stayed": 0}
     assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
     await idle(client)
     assert {p.name: p.read_bytes() for p in (old / "Many").iterdir()} == before
@@ -399,3 +405,72 @@ async def test_loose_tracks_go_into_the_library_their_folder_is_kept_for(
     row = (await there(source))["Many"]
     assert (row["state"], row["place"], row["loose"]) == ("review", "identify", SUMMARY)
     assert await there(home) == {}
+
+
+async def test_a_track_an_album_in_library_misses_goes_to_it(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    client = await started(aiohttp_client, tmp_path)
+    music = tmp_path / "music"
+    (music / "Lacks").mkdir()
+    shutil.copyfile(SILENCE, music / "Lacks" / "01.mp3")
+    media = MediaFile(str(music / "Lacks" / "01.mp3"))
+    media.title, media.album, media.year, media.label = "One", "Lacks", 1985, "By hand"
+    media.save()
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    rows = (await (await client.get("/api/libraries/1/matches")).json())["rows"]
+    lacks = next(r for r in rows if r["folder"] == "Lacks")
+    assert (await client.post(f"/api/proposals/{lacks['proposal']}/use", json={})).status == 202
+    await idle(client)
+    before = {p.relative_to(music).as_posix(): p.read_bytes() for p in music.rglob("*.mp3")}
+    found = await row(client)
+    sort = f"/api/proposals/{found['proposal']}/sort"
+    [home] = (await (await client.get(sort)).json())["homes"]
+    assert (home["folder"], home["title"], home["artist"]) == ("Lacks", "Lacks", "Pair")
+    assert home["tracks"] == [{"file": "3.mp3", "track": 2, "disc": 1}]
+    answer = await client.post(sort, json={})
+    assert answer.status == 202
+    await idle(client)
+    # It takes the album's tags as the album has them, the label written by hand among them.
+    path = music / "Lacks" / "02 Track 3.mp3"
+    media = MediaFile(str(path))
+    assert (media.title, media.artist, media.album, media.albumartist) == (
+        "Track 3",
+        "Artist 3",
+        "Lacks",
+        "Pair",
+    )
+    assert (media.track, media.tracktotal, media.year, media.label, media.mb_albumid) == (
+        2,
+        2,
+        1985,
+        "By hand",
+        "release-Lacks",
+    )
+    assert set(held(music)) == {
+        "Lacks/01.mp3",
+        "Lacks/02 Track 3.mp3",
+        *WHOLE,
+        "Many/4.mp3",
+        "Many/5.mp3",
+    }
+    shown = await albums(client)
+    assert (shown["Lacks"]["files"], shown["Lacks"]["loose"]) == (2, False)
+    assert await matched_again(client) == 0
+    # Whole now, it is offered nothing more.
+    assert "Lacks" not in {a["folder"] for a in client.app[MATCH_KEY].lacking(1)}
+    job = (await answer.json())["job"]["id"]
+    assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
+    await idle(client)
+    now = {p.relative_to(music).as_posix(): p.read_bytes() for p in music.rglob("*.mp3")}
+    assert now == before
+    assert (await albums(client))["Lacks"]["files"] == 1
+    assert await matched_again(client) == 0
+    # Left out, it goes with the single tracks.
+    answer = await client.post(sort, json={"homes": []})
+    assert answer.status == 202
+    await idle(client)
+    assert held(music)["Many/3.mp3"][:3] == ("Track 3", "Many", "Various Artists")

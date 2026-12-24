@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from gexis_curator.arranging import arranged, settled
+from gexis_curator.arranging import arranged, homes_of, settled
 from gexis_curator.loose import Asked, assigned, groups_of, plain, plainest
 
 TEMPLATE = "%albumartist%/%year% - %album%/%track% %title%"
@@ -299,3 +299,50 @@ def test_an_album_nearly_whole_is_apart_unless_the_user_says_otherwise() -> None
     ]
     plan = arranged(found, "together", "Downloads", "Downloads", TEMPLATE, {}, False, [])
     assert [(p["kind"], len(p["files"])) for p in plan["loose"]["parts"]] == [("together", 4)]
+
+
+def album_lacking(folder: str, *recordings: str, **more: Any) -> dict[str, Any]:
+    missing = [{"track": n + 4, "disc": 1, "recording": r} for n, r in enumerate(recordings)]
+    said = {"release": f"in-{folder}", "title": folder, "artist": "Ann", "year": 1985, "discs": 1}
+    return {"folder": folder, "to": folder, **said, "missing": missing, **more}
+
+
+def test_a_track_an_album_in_library_misses_goes_there() -> None:
+    each = [{**c, "recordings": [f"rec-{c['file'][0]}"]} for c in (ONE, TWO, TEN)]
+    again = {**each[0], "file": "3 dawn again.mp3"}
+    found = {**FOUND, "changes": [*each, again], "groups": [group(each[0], again), group(TWO)]}
+    [home] = homes_of(found, [album_lacking("Ann/First", "rec-2", "rec-none")])
+    # One file for the track it misses; the other file of it is left with the rest.
+    assert home["tracks"] == [{"file": "2 dawn.mp3", "track": 4, "disc": 1}]
+    plan = arranged(found, "together", "Downloads", "Downloads", TEMPLATE, {}, False, None, [home])
+    first = plan["changes"][0]
+    assert first["path"]["to"] == "Ann/First/04 2 Dawn.mp3"
+    assert first["home"] == {"release": "in-Ann/First", "track": 4, "disc": 1}
+    # Only what is the track's own: the album's tags come from the tracks beside it.
+    assert {t["field"] for t in first["tags"]} == {"title", "artist"}
+    assert [(p["kind"], p["files"]) for p in plan["loose"]["parts"]] == [
+        ("home", ["2 dawn.mp3"]),
+        ("together", ["3 dawn again.mp3", "10 dusk.mp3"]),
+    ]
+
+
+def test_two_albums_missing_one_track_don_t_both_get_it() -> None:
+    each = [{**ONE, "recordings": ["rec", "other"]}]
+    found = {"changes": each, "groups": [group(ONE)], "unknown": []}
+    lacking = [album_lacking("A", "rec"), album_lacking("B", "rec")]
+    assert [h["folder"] for h in homes_of(found, lacking)] == ["A"]
+
+
+def test_what_is_left_of_a_nearly_whole_album_may_be_too_little() -> None:
+    four = [
+        {**change(f"{n}.mp3", "Whole", "Duo", 2001), "recordings": [f"rec-{n}"]} for n in range(3)
+    ]
+    for n, each in enumerate(four):
+        each["names"]["track"] = n + 1
+    found = {"changes": four, "groups": [group(*four, whole=True)], "unknown": []}
+    homes = homes_of(found, [album_lacking("In Library", "rec-0")])
+    plan = arranged(found, "together", "D", "D", TEMPLATE, {}, False, None, homes)
+    assert [(p["kind"], len(p["files"])) for p in plan["loose"]["parts"]] == [
+        ("home", 1),
+        ("together", 2),
+    ]

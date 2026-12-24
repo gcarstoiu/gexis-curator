@@ -12,9 +12,12 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from . import profiles
+from .loose import OWN, WHOLE
 from .matching import FIELDS, FILLED, path_for
 
 TOGETHER, ALBUMS, ARTIST = "together", "albums", "artist"
+# A track that goes to an album in Library which misses it.
+HOME = "home"
 WAYS = (TOGETHER, ALBUMS, ARTIST)
 # The album artist of a collection, and MusicBrainz's ID for it (its artist page, opened on
 # 24 December 2026).
@@ -154,11 +157,85 @@ def _by_artist(change: Mapping[str, Any]) -> dict[str, Any]:
     return _credited(_with(change, tags), printed, values)
 
 
+# The dates of the album a track was found on, which are its new album's instead.
+_DATED = frozenset({"year", "month", "day", "original_year", "original_month", "original_day"})
+
+
+def homes_of(
+    found: Mapping[str, Any], lacking: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """The albums in Library that miss tracks the folder holds, by their recording: each with
+    those tracks, a file for each. lacking: such albums, with what each one misses."""
+    by_recording: dict[str, list[tuple[int, Mapping[str, Any]]]] = {}
+    for n, album in enumerate(lacking):
+        for track in album["missing"]:
+            by_recording.setdefault(str(track["recording"]), []).append((n, track))
+    taken: set[tuple[int, str]] = set()
+    out: dict[int, dict[str, Any]] = {}
+    for change in sorted(found["changes"], key=lambda c: _natural(c["file"])):
+        for recording in change.get("recordings") or []:
+            # One file for a track, and one track for a file.
+            spot = next(
+                ((n, t) for n, t in by_recording.get(recording, []) if (n, recording) not in taken),
+                None,
+            )
+            if spot is None:
+                continue
+            n, track = spot
+            taken.add((n, recording))
+            album = lacking[n]
+            home = out.setdefault(
+                n, {**{k: v for k, v in album.items() if k != "missing"}, "tracks": []}
+            )
+            home["tracks"].append(
+                {"file": change["file"], "track": track["track"], "disc": track.get("disc") or 1}
+            )
+            break
+    return sorted(out.values(), key=lambda h: (-len(h["tracks"]), h["folder"].casefold()))
+
+
+def _home(
+    change: Mapping[str, Any],
+    home: Mapping[str, Any],
+    track: Mapping[str, Any],
+    folder: str,
+    template: str,
+) -> dict[str, Any]:
+    """A track for an album in Library: its own title, artist and credits. What it shares with
+    the album's other tracks is read from them as it is written (applying._as_album)."""
+    tags = [
+        t
+        for t in change["tags"]
+        if t["field"] not in OWN and t["field"] not in _RELEASE_ONLY | _DATED
+    ]
+    names = {k: v for k, v in (change.get("names") or {}).items() if k not in _NAMES}
+    names.update(track=track["track"], disc=track["disc"], disctotal=home.get("discs") or 1)
+    names.update(album=home["title"], albumartist=home["artist"], year=home["year"])
+    file = str(change["file"])
+    name = path_for(template, names, os.path.splitext(file)[1].lower()).rsplit("/", 1)[-1]
+    credit = {k: v for k, v in (change.get("credit") or {}).items() if k != "albumartist"}
+    return {
+        **change,
+        "tags": tags,
+        "names": names,
+        **({"credit": credit} if credit else {}),
+        "path": {
+            "from": f"{folder}/{file}" if folder else file,
+            "to": f"{home['to']}/{name}" if home["to"] else name,
+        },
+        "home": {"release": home["release"], "track": track["track"], "disc": track["disc"]},
+    }
+
+
 def _placed(change: dict[str, Any], folder: str, template: str) -> dict[str, Any]:
     file = str(change["file"])
     old = f"{folder}/{file}" if folder else file
     new = path_for(template, change.get("names") or {}, os.path.splitext(file)[1].lower())
     return {**change, "path": {"from": old, "to": new} if new != old else None}
+
+
+def still_whole(group: Mapping[str, Any], count: int) -> bool:
+    return bool(group["whole"] and count >= WHOLE and count * 2 >= group["tracks"])
 
 
 def arranged(
@@ -170,19 +247,29 @@ def arranged(
     forms: Mapping[str, Mapping[str, str]],
     v23: bool,
     whole: Collection[str] | None = None,
+    homes: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """What is written for a folder sorted out (loose.sorted_out) one of the three ways: the
     changes of its files, and which of them go where. whole: the releases that become albums
-    of their own, of those nearly whole; every one of them by default. The second of two files
-    that would get one name stays as it is, and is said to (copies)."""
+    of their own, of those nearly whole; every one of them by default. homes: the albums in
+    Library that get the tracks they miss (homes_of), before anything else. The second of two
+    files that would get one name stays as it is, and is said to (copies)."""
     by_file = {c["file"]: c for c in found["changes"]}
     # Which album each single track is from, which its tags no longer say: Library shows it.
     of = {f: [g["title"], g["year"], g["release"]] for g in found["groups"] for f in g["files"]}
     parts: list[dict[str, Any]] = []
     single: list[dict[str, Any]] = []
+    gone: set[str] = set()
+    for home in homes:
+        gone |= {t["file"] for t in home["tracks"]}
+        made = [_home(by_file[t["file"]], home, t, folder, template) for t in home["tracks"]]
+        parts.append({"kind": HOME, "release": home["release"], "changes": made})
     for group in found["groups"]:
-        mine = [by_file[f] for f in group["files"]]
-        apart = group["whole"] and (whole is None or group["release"] in whole)
+        mine = [by_file[f] for f in group["files"] if f not in gone]
+        if not mine:
+            continue
+        # What is left of it once some went to an album in Library may be too little.
+        apart = still_whole(group, len(mine)) and (whole is None or group["release"] in whole)
         if apart or way == ALBUMS:
             made = [_placed(dict(c), folder, template) for c in mine]
             kind = "album" if apart else "single"
@@ -213,7 +300,7 @@ def arranged(
                 continue
             taken.add((to or "").casefold())
             shaped = profiles.reshaped(change, forms, v23, order)
-            kept.append({k: v for k, v in shaped.items() if k != "own"})
+            kept.append({k: v for k, v in shaped.items() if k not in ("own", "recordings")})
         part["files"] = [c["file"] for c in kept]
         changes += kept
     return {

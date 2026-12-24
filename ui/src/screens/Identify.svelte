@@ -162,7 +162,11 @@
 
   /** What is known of a folder's loose tracks (decision 0097). @param {FolderRow['loose']} l */
   function looseSays(l) {
-    if (l?.left) return `${count(l.left, 'file')} not recognised · the others went to their folders`;
+    if (l?.left) {
+      const stayed = l.stayed ?? 0;
+      const unknown = l.left - stayed;
+      return `${[unknown > 0 ? `${count(unknown, 'file')} not recognised` : '', stayed ? `${count(stayed, 'file')} whose name was taken` : ''].filter(Boolean).join(', ')} · the others went to their folders`;
+    }
     if (l?.files === undefined) return 'Single tracks of many albums: no one release is theirs';
     if (!l.known) return 'None of its files was recognised on its own';
     return `${l.known} of ${l.files} recognised${l.whole ? ` · ${count(l.whole, 'album')} nearly whole among them` : ''}`;
@@ -517,7 +521,7 @@
       if (r.proposal != null) acts.push({ label: 'Paste a release link', cls: 'cq-btn--ghost', go: () => ((linking = r), (link = ''), (linkBad = false)) });
     } else if (x.st === 'loose') {
       note = r.loose?.left
-        ? 'These are the tracks no service knew. Edit can name them by hand; then identify the folder again.'
+        ? `${r.loose.stayed ? 'A file whose name was taken is likely a track that is there already. ' : ''}${r.loose.left > (r.loose.stayed ?? 0) ? 'Tracks no service knew can be named by hand, with Edit; then identify the folder again.' : ''}`.trim()
         : sortable(r)
           ? 'No release holds most of its files, so none is offered for the folder. Sort out shows what it holds and where each track would go, before anything is written.'
           : 'No release holds most of its files, so none is offered: its tags would be written over tracks that aren’t its own. Identify it again to have each track looked at on its own.';

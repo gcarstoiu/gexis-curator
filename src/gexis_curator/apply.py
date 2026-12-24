@@ -668,7 +668,10 @@ def _sorted(
         service.libraries.hint(home["library"], home["folder"], "loose", True)
     elif left and not job["params"].get("copies"):
         seen = service.libraries.signature(library, folder)
-        rest = {"albums": None, "left": len(left)}
+        # Of what is left, the files no one knew, and those whose name was taken where they
+        # would have gone, or which were the same track as another.
+        stayed = len(detail["taken"]) + len(found["chosen"]["loose"]["copies"])
+        rest = {"albums": None, "left": len(left), "stayed": stayed}
         service.proposals.set_state(found["id"], "review", {**base, "seen": seen, "loose": rest})
     else:
         # Nothing is left of the folder, or it was copied and is done with (0092).
@@ -724,6 +727,13 @@ def _unsorted(
         there, to = int(other["library"]), str(other["folder"])
         if other["files"]:
             service.libraries.moved(there, to, to, other["files"], cover_file(other["names"]))
+            theirs = service.proposals.find(there, to)
+            if theirs is not None and theirs["state"] in ("applied", "up to date"):
+                # An album of the library's that got a track, without it again.
+                seen = service.libraries.signature(there, to)
+                service.proposals.set_state(
+                    theirs["id"], theirs["state"], {**theirs["detail"], "seen": seen}
+                )
             continue
         service.libraries.left(there, to, [])
         theirs = service.proposals.find(there, to)
