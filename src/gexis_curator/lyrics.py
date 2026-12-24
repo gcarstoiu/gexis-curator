@@ -26,8 +26,9 @@ from aiohttp import web
 from mediafile import MediaFile
 
 from . import lrc
+from .answers import worked_out
 from .asked import Waiting
-from .body import NO_ALBUM, NO_LIBRARY, NO_PROFILE, read_json, refuse, why_held, worked_out
+from .body import NO_ALBUM, NO_LIBRARY, NO_PROFILE, read_json, refuse, why_held
 from .editing import _audio, edit_album
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
@@ -451,7 +452,7 @@ async def library_lyrics(request: web.Request) -> web.Response:
             "job": service.running(library["id"]),
         }
 
-    return await worked_out(shown)
+    return await worked_out(request, shown)
 
 
 async def find_lyrics(request: web.Request) -> web.Response:

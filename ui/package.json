@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/licences.mjs",
+    "build": "vite build && node scripts/licences.mjs && node scripts/compress.mjs",
     "check": "svelte-check --tsconfig ./jsconfig.json --fail-on-warnings"
   },
   "dependencies": {

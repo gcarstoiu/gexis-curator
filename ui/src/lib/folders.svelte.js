@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Every album of the library by its folder (decisions 0073, 0079): the release it uses or
 // would use, where it is shown (Identify or Library), its folders and the files that stay.
-import { api, isOk } from './api.js';
+import { api, isOk, tagged } from './api.js';
+import { numberOrder } from './sorting.js';
 import { single } from './paced.js';
 import { current } from './library.svelte.js';
 import { match, loadProposals } from './matching.svelte.js';
@@ -21,12 +22,19 @@ import { match, loadProposals } from './matching.svelte.js';
  *   goes?: 'move' | 'copy' | null, copied?: string | null }} FolderRow
  */
 
+// The rows as they came, replaced whole and never changed one by one: following each field of
+// each of thousands of rows cost more than showing them (decision 0094).
+let rows = $state.raw(/** @type {FolderRow[]} */ ([]));
 export const folders = $state({
   loaded: false,
   /** The list couldn't be read, the last time it was asked for. */
   failed: false,
-  /** @type {FolderRow[]} */
-  rows: [],
+  get rows() {
+    return rows;
+  },
+  set rows(found) {
+    rows = found;
+  },
   threshold: 0.04,
   /** The library the rows are of. @type {number | null} */
   library: null,
@@ -108,13 +116,14 @@ export function grouped(rows, of, by, root) {
   const none = by === 'artist' ? 'No artist in the tags' : root;
   return [...groups.values()]
     .map(({ key, names, rows: own }) => ({ key, name: [...names].sort((a, b) => b[1] - a[1])[0][0] || none, rows: own }))
-    .sort((a, b) => Number(!a.key && by === 'artist') - Number(!b.key && by === 'artist') || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+    .sort((a, b) => Number(!a.key && by === 'artist') - Number(!b.key && by === 'artist') || numberOrder(a.name, b.name));
 }
 
+const ask = tagged();
 export const loadFolders = single(async () => {
   const library = current();
   if (!library) return;
-  const { status, data } = await api(`/api/libraries/${library.id}/matches`);
+  const { status, data, same } = await ask(`/api/libraries/${library.id}/matches`, folders.loaded && folders.library === library.id);
   if (current()?.id !== library.id) return;
   if (isOk(status)) {
     folders.rows = data.rows;
@@ -124,7 +133,8 @@ export const loadFolders = single(async () => {
     // Waiting for you says the same as this list (decision 0083), also while it grows.
     match.identify = identifyCounts(folders.rows).todo;
   }
-  folders.failed = !isOk(status);
+  if (same) match.identify = identifyCounts(folders.rows).todo;
+  folders.failed = !same && !isOk(status);
 });
 
 /** Disc folders matched each on its own (on), or joined again (decision 0076): the folders

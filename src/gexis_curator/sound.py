@@ -24,6 +24,7 @@ from typing import Any
 from aiohttp import web
 
 from . import analysis
+from .answers import worked_out
 from .asked import Waiting
 from .body import (
     NO_ALBUM,
@@ -33,7 +34,6 @@ from .body import (
     read_json,
     refuse,
     why_held,
-    worked_out,
 )
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Pace
 from .library import Libraries
@@ -484,11 +484,12 @@ async def library_sound(request: web.Request) -> web.Response:
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     return await worked_out(
+        request,
         lambda: {
             "albums": len(service.wanted(library["id"])),
             "job": service.running(library["id"]),
             "models": service.models_state(),
-        }
+        },
     )
 
 

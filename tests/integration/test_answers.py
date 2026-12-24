@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Long lists sent compressed, once, and kept until something changes (decision 0094)."""
+
+import asyncio
+import json
+import sqlite3
+from collections.abc import Awaitable, Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+from aiohttp.test_utils import TestClient
+
+from gexis_curator.answers import ANSWERS_KEY, Answers, compressed, worked_out
+from gexis_curator.db import open_database
+
+Client = TestClient[web.Request, web.Application]
+ClientMaker = Callable[[web.Application], Awaitable[Client]]
+ROWS: dict[str, Any] = {
+    "rows": [{"n": n, "name": f"Ålbum “{n}”", "none": None} for n in range(450)],
+    "short": [1, 2],
+    "counts": {"new": 3},
+    "empty": [],
+}
+
+
+async def serving(
+    aiohttp_client: ClientMaker,
+    conn: sqlite3.Connection,
+    work: Callable[[], Mapping[str, Any]],
+    lasting: bool,
+) -> Client:
+    app = web.Application(middlewares=[compressed])
+    app[ANSWERS_KEY] = Answers(conn)
+
+    async def rows(request: web.Request) -> web.Response:
+        return await worked_out(request, work, lasting)
+
+    async def plain(_request: web.Request) -> web.Response:
+        return web.json_response({"text": "x" * 5000})
+
+    app.router.add_get("/rows", rows)
+    app.router.add_get("/plain", plain)
+    return await aiohttp_client(app)
+
+
+async def test_a_list_is_the_same_json_compressed_or_not(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path / "curator.db")
+    client = await serving(aiohttp_client, conn, lambda: ROWS, lasting=False)
+    small = await client.get("/rows", headers={"Accept-Encoding": "gzip"})
+    assert small.headers["Content-Encoding"] == "gzip" and await small.json() == ROWS
+    whole = await client.get("/rows", headers={"Accept-Encoding": "identity"})
+    assert "Content-Encoding" not in whole.headers and await whole.json() == ROWS
+    assert int(small.headers["Content-Length"]) * 5 < int(whole.headers["Content-Length"])
+    assert small.headers["ETag"] == whole.headers["ETag"]
+    assert small.headers["Cache-Control"] == "no-store"
+    # Any other answer of some length is compressed too.
+    other = await client.get("/plain", headers={"Accept-Encoding": "gzip"})
+    assert other.headers["Content-Encoding"] == "gzip"
+    assert await other.json() == {"text": "x" * 5000}
+    conn.close()
+
+
+async def test_a_screen_that_has_the_list_is_told_so(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path / "curator.db")
+    held = dict(ROWS)
+    client = await serving(aiohttp_client, conn, lambda: held, lasting=False)
+    tag = (await client.get("/rows")).headers["ETag"]
+    same = await client.get("/rows", headers={"If-None-Match": tag})
+    assert (same.status, await same.read()) == (304, b"")
+    held["short"] = [1, 2, 3]
+    new = await client.get("/rows", headers={"If-None-Match": tag})
+    assert new.status == 200 and (await new.json())["short"] == [1, 2, 3]
+    conn.close()
+
+
+async def test_an_answer_from_the_database_is_kept_until_anything_there_changes(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path / "curator.db")
+    asked = 0
+
+    def work() -> dict[str, Any]:
+        nonlocal asked
+        asked += 1
+        rows = conn.execute("SELECT key, value FROM settings ORDER BY key").fetchall()
+        return {"rows": [list(row) for row in rows]}
+
+    client = await serving(aiohttp_client, conn, work, lasting=True)
+
+    async def rows() -> Any:
+        return json.loads(await (await client.get("/rows")).read())["rows"]
+
+    assert await rows() == [] == await rows()
+    assert asked == 1
+    conn.execute("INSERT INTO settings VALUES ('a', '1')")
+    assert await rows() == [["a", "1"]] == await rows()
+    assert asked == 2
+    # Written in a thread, which has a connection of its own.
+    await asyncio.to_thread(conn.execute, "UPDATE settings SET value = '2'")
+    assert await rows() == [["a", "2"]] == await rows()
+    assert asked == 3
+    # Asked for by several at once, it is worked out once.
+    conn.execute("INSERT INTO settings VALUES ('b', '1')")
+    assert len(await asyncio.gather(*(rows() for _ in range(5)))) == 5
+    assert asked == 4
+    conn.close()

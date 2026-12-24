@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Artist pictures and biographies (Phase 15, decision 0044): every album artist of the
 // library, what was found for it, and the look-ups and writes, from the service.
-import { api, isOk } from './api.js';
+import { api, isOk, tagged } from './api.js';
 import { single } from './paced.js';
 import { current } from './library.svelte.js';
 import { loadProfiles, profileQuery } from './profiles.svelte.js';
@@ -32,21 +32,31 @@ export function waitingOf(a) {
   return a.state === 'found' ? TOPICS.filter((t) => d[t]) : [];
 }
 
+// The rows as they came, replaced whole and never changed one by one: following each field of
+// each of thousands of rows cost more than showing them (decision 0094).
+let list = $state.raw(/** @type {Artist[]} */ ([]));
+let of = 0;
 export const artists = $state({
   loaded: false,
-  /** @type {Artist[]} */
-  list: [],
+  get list() {
+    return list;
+  },
+  set list(rows) {
+    list = rows;
+  },
   /** Albums credited to several artists, by folder, with the one shown with each (decision 0080). @type {Record<string, Shared>} */
   albums: {},
 });
 
+const ask = tagged();
 export const loadArtists = single(async () => {
   const library = current();
   if (!library) return;
-  const listed = await api(`/api/libraries/${library.id}/artists`);
+  const listed = await ask(`/api/libraries/${library.id}/artists`, of === library.id);
   if (isOk(listed.status)) {
     artists.list = listed.data.artists;
     artists.albums = listed.data.albums ?? {};
+    of = library.id;
   }
   artists.loaded = true;
 });

@@ -4,6 +4,7 @@
      filter on, only artists with an album it shows. An album credited to several artists
      counts under each (decision 0080). -->
 <script>
+  import { nameOrder, textOrder } from '../../lib/sorting.js';
   import { artistPicture, initials, shade, creditedNames } from '../../lib/artists.svelte.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
@@ -32,9 +33,9 @@
     }
     const all = [...map.values()];
     /** @param {{ name: string }} x @param {{ name: string }} y */
-    const byText = (x, y) => (x.name === NONE ? 1 : y.name === NONE ? -1 : x.name.localeCompare(y.name, undefined, { sensitivity: 'base' }));
+    const byText = (x, y) => (x.name === NONE ? 1 : y.name === NONE ? -1 : nameOrder(x.name, y.name));
     if (sort === 'most') return all.sort((x, y) => y.n - x.n || byText(x, y));
-    if (sort === 'added') return all.sort((x, y) => y.added.localeCompare(x.added) || byText(x, y));
+    if (sort === 'added') return all.sort((x, y) => textOrder(y.added, x.added) || byText(x, y));
     return all.sort(byText);
   });
 </script>

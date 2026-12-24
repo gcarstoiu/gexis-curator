@@ -6,17 +6,19 @@ import { session } from './session.svelte.js';
 
 /**
  * GET the path, or POST the body as JSON. Status 0 means the service couldn't be reached.
+ * With the tag of an answer held already, 304 says it is still the same (decision 0094).
  * @param {string} path
  * @param {object} [body]
- * @returns {Promise<{ status: number, data: Record<string, any> }>}
+ * @param {string} [tag]
+ * @returns {Promise<{ status: number, data: Record<string, any>, tag?: string }>}
  */
-export async function api(path, body) {
+export async function api(path, body, tag) {
   let response;
   try {
     response = await fetch(
       path,
       body === undefined
-        ? { credentials: 'same-origin' }
+        ? { credentials: 'same-origin', ...(tag ? { headers: { 'If-None-Match': tag } } : {}) }
         : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
     );
   } catch {
@@ -34,7 +36,7 @@ export async function api(path, body) {
     session.state = 'login';
     go('login');
   }
-  return { status: response.status, data };
+  return { status: response.status, data, tag: response.headers.get('ETag') ?? '' };
 }
 
 /**
@@ -43,3 +45,18 @@ export async function api(path, body) {
  * @param {number} status
  */
 export const isOk = (status) => status >= 200 && status < 300;
+
+/**
+ * Asks for a long list by the tag of the one its store holds, which is then neither sent nor
+ * read again while it is the same (decision 0094).
+ * @returns {(path: string, holds: boolean) => Promise<{ status: number, data: Record<string, any>, same: boolean }>}
+ *   holds: whether the store still has what this path gave last
+ */
+export function tagged() {
+  let held = { path: '', tag: '' };
+  return async (path, holds) => {
+    const { status, data, tag } = await api(path, undefined, holds && held.path === path ? held.tag : undefined);
+    if (isOk(status)) held = { path, tag: tag ?? '' };
+    return { status, data, same: status === 304 };
+  };
+}

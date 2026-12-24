@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rc.25 check of performance and use: Library, the top bar, Identify, Settings on a phone, the editor</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+.f24 { display: flex; flex-direction: column; }
+.f24 > .cq-frame { flex: 1 1 auto; min-height: 0; }
+.f24 .cq-side { position: static; height: auto; align-self: stretch; }
+.sp-brand { display: inline-flex; align-items: center; gap: 10px; }
+.sp-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+.sp-libbtn { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; }
+.sp-libbtn span { font-size: 13px; color: var(--ink-quiet); }
+.sp-toast { position: fixed; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 12px 20px; border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--lift-sm), var(--ring-strong); color: var(--ink); font-weight: 600; }
+
+/* Loading a library, said at the top of Library and Identify while it lasts */
+.ld { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 18px; align-items: center; padding: 16px 18px; border-radius: var(--r-lg); border: 1px solid rgba(126, 214, 188, 0.45); background: rgba(126, 214, 188, 0.07); }
+.ld-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.ld-head strong { font-size: 17px; color: var(--ink); }
+.ld-head span { font: 14px var(--font-mono); color: var(--ink-muted); }
+.ld .cq-bar { grid-column: 1 / -1; }
+.ld p { grid-column: 1 / -1; margin: 0; font-size: 15px; color: var(--ink-body); }
+.ld-find { position: relative; height: 6px; border-radius: 3px; background: rgba(233, 238, 242, 0.12); overflow: hidden; grid-column: 1 / -1; }
+.ld-find i { position: absolute; inset: 0 auto 0 0; width: 28%; border-radius: 3px; background: var(--accent-lms); animation: ldfind 1.6s ease-in-out infinite alternate; }
+@keyframes ldfind { from { left: 0; } to { left: 72%; } }
+@media (prefers-reduced-motion: reduce) { .ld-find i { animation: none; left: 36%; } }
+
+/* A list not here yet: its shape, and what is being read */
+.sk { display: flex; flex-direction: column; gap: 10px; }
+.sk-row { height: 62px; border-radius: var(--r-md, 12px); background: linear-gradient(90deg, rgba(233, 238, 242, 0.05), rgba(233, 238, 242, 0.09), rgba(233, 238, 242, 0.05)); }
+.sk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px; }
+.sk-card { aspect-ratio: 1; border-radius: 12px; background: linear-gradient(135deg, rgba(233, 238, 242, 0.05), rgba(233, 238, 242, 0.09)); }
+
+/* Library */
+.lx-tools { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.lx-search { flex: 1 1 280px; min-width: 0; display: block; }
+.lx-search input { width: 100%; box-sizing: border-box; }
+.lx-filter { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px; border-radius: var(--r-pill); border: 1px dashed var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; }
+.lx-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; padding: 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.lx-act { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: rgba(8, 12, 16, 0.28); }
+.lx-act strong { font-size: 15px; } .lx-act span { font-size: 13px; color: var(--ink-quiet); }
+.lx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 18px; }
+.lx-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.lx-card b { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lx-card span:last-child { font-size: 14px; color: var(--ink-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv { position: relative; display: block; overflow: hidden; aspect-ratio: 1; border-radius: 12px; background: var(--c1); }
+.cv::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 70% 30%, var(--c2) 0 34%, transparent 35%), linear-gradient(160deg, transparent 55%, rgba(0, 0, 0, 0.35)); }
+.lx-card:hover .cv { box-shadow: 0 0 0 2px var(--accent-lms); }
+.lx-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-body); font: inherit; font-size: 15px; cursor: pointer; }
+
+/* A release's own page */
+.rl { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); grid-template-areas: 'cover main' 'side main'; grid-template-rows: auto 1fr; gap: 20px 32px; align-items: start; }
+.rl > .cv { grid-area: cover; } .rl-side { grid-area: side; } .rl-main { grid-area: main; }
+.rl-side, .rl-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.rl-artist { align-self: flex-start; padding: 0; border: 0; background: none; color: #7ed6bc; font: 600 18px var(--font-ui); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.rl-facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; font-size: 14px; }
+.rl-facts dt { color: var(--ink-quiet); } .rl-facts dd { margin: 0; color: var(--ink-body); overflow-wrap: anywhere; }
+.rl-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.rl-act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--fill-card); }
+.rl-act div { display: flex; flex-direction: column; min-width: 0; } .rl-act span { font-size: 13px; color: var(--ink-quiet); }
+.rl-trk { display: grid; grid-template-columns: 28px minmax(0, 1fr) 44px 40px 48px; gap: 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.rl-trk > span:not(:nth-child(2)) { font: 13px var(--font-mono); color: var(--ink-quiet); text-align: right; } .rl-trk > span:first-child { text-align: left; }
+.rl-trk small { display: block; color: var(--ink-quiet); font-size: 13px; }
+.ar-head { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
+.ar-pic { width: 180px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #9fb4c8 0 22%, transparent 23%), radial-gradient(circle at 50% 100%, #9fb4c8 0 40%, transparent 41%), #33475a; }
+
+/* Identify's rows */
+.ix { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); border-left: 3px solid #8fc4d8; background: var(--fill-card); }
+.ix div { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .ix span { font-size: 14px; color: var(--ink-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ix em { font-style: normal; font-weight: 600; font-size: 14px; color: #8fc4d8; }
+.ix-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ix-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; }
+.ix-chip.is-on { border-color: var(--accent-lms); color: var(--ink); } .ix-chip b { font: 600 13px var(--font-mono); }
+
+/* New library */
+.nl { width: min(660px, calc(100% - 32px)); }
+.nl-steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.nl-step { display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-quiet); font: inherit; font-size: 14px; cursor: pointer; }
+.nl-step.is-on { border-color: var(--accent-lms); color: var(--ink); }
+.nl-act { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px 16px; align-items: center; }
+.nl-act span { font-size: 14px; color: var(--ink-quiet); }
+.nl-sum { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 6px 14px; margin: 0; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.35); font-size: 15px; }
+.nl-sum dt { color: var(--ink-quiet); } .nl-sum dd { margin: 0; overflow-wrap: anywhere; }
+.pk { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.28); }
+.pk div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nl-bg { filter: blur(1px); opacity: 0.5; pointer-events: none; }
+@media (max-width: 760px) {
+  .rl { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'cover' 'main' 'side'; grid-template-rows: none; } .rl > .cv { width: 220px; }
+  .ar-head { grid-template-columns: 96px minmax(0, 1fr); gap: 16px; } .ar-pic { width: 96px; }
+  .ix { grid-template-columns: minmax(0, 1fr); gap: 8px; } .nl-act { grid-template-columns: minmax(0, 1fr); } .nl-act .cq-btn { width: 100%; }
+  .lx-grid, .sk-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rl-trk { grid-template-columns: 24px minmax(0, 1fr) 48px; } .rl-trk .is-wide { display: none; }
+  .ld { grid-template-columns: minmax(0, 1fr); } .ld .cq-btn { order: 9; justify-self: start; border: 1px solid var(--line-strong); }
+}
+
+/* What waits in the old folder, at the top of Library */
+.mv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 20px; align-items: center; padding: 18px 20px; border-radius: var(--r-lg); border: 1px solid rgba(200, 162, 216, 0.5); background: rgba(200, 162, 216, 0.08); }
+.mv h2 { margin: 0; font-size: 18px; } .mv p { margin: 0; color: var(--ink-body); font-size: 15px; } .mv .cq-btn { grid-row: 1 / span 2; grid-column: 2; }
+.fl { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.fl > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.3); }
+.fl > span { align-self: center; color: var(--ink-quiet); font-size: 22px; }
+.ms-list { display: flex; flex-direction: column; border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden; }
+.ms-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 18px; padding: 11px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.ms-row:last-child { border-bottom: 0; } .ms-row.is-head { background: var(--fill-card); color: var(--ink-quiet); font-size: 13px; } .ms-row .cq-path { overflow-wrap: anywhere; } .ms-row .is-same { color: var(--ink-quiet); } .ms-row .is-stay { color: var(--accent-warn, #e0a758); }
+.st-card { display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: var(--r-card, 20px); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.st-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 18px; align-items: center; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: rgba(8, 12, 16, 0.22); }
+.st-row span { font-size: 14px; color: var(--ink-quiet); } .st-row > b { font: 15px var(--font-mono); color: var(--ink-muted); }
+.warnbox { margin: 0; padding: 12px 14px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); }
+.wide { width: min(760px, calc(100% - 32px)); }
+@media (max-width: 760px) { .mv { grid-template-columns: minmax(0, 1fr); } .mv .cq-btn { order: 3; grid-row: auto; grid-column: 1; justify-self: stretch; margin-top: 6px; } .fl { grid-template-columns: minmax(0, 1fr); } .fl > span { justify-self: center; transform: rotate(90deg); } .ms-row { grid-template-columns: minmax(0, 1fr); } .ms-row.is-head span:last-child { display: none; } .st-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* rc.25: a library loading has the page to itself */
+.lo { display: flex; flex-direction: column; gap: 16px; width: min(640px, 100%); margin: 48px auto 0; padding: 28px 30px; box-sizing: border-box; border-radius: var(--r-card, 20px); border: 1px solid rgba(126, 214, 188, 0.45); background: rgba(126, 214, 188, 0.07); }
+.lo h2 { margin: 0; font-size: 22px; } .lo p { margin: 0; color: var(--ink-body); }
+.lo-n { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; font: 15px var(--font-mono); color: var(--ink-muted); } .lo .cq-bar { height: 10px; }
+.la { display: flex; flex-wrap: wrap; gap: 10px; } .la-says { display: flex; flex-direction: column; gap: 8px; font-size: 15px; color: var(--ink-body); } .la-says p { margin: 0; }
+.st-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.jx { position: fixed; z-index: 31; top: 61px; left: 0; right: 0; padding: 14px 16px 16px; border-radius: 0 0 20px 20px; background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 10px; }
+.jx-scrim { position: fixed; inset: 0; z-index: 30; border: 0; background: rgba(8, 12, 16, 0.6); cursor: pointer; }
+.jx-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; } .jx-row .cq-bar { grid-column: 1 / -1; } .jx-row span { font-size: 14px; color: var(--ink-muted); } .jx-row div { display: flex; flex-direction: column; }
+.jx-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--fill-raised); color: var(--ink); font: 700 13px var(--font-mono); }
+.f24 .cq-mtop { z-index: 32; }
+@media (max-width: 760px) { .lo { margin-top: 20px; padding: 22px 18px; } .la .cq-btn { flex: 1 1 100%; } .la .is-back { order: 3; } }
+
+/* What the check of use found */
+.tb { position: sticky; top: 0; z-index: 11; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 32px; border-bottom: 1px solid var(--line-faint); background: rgba(16, 26, 33, 0.94); min-height: 44px; }
+.tb-say { font-size: 14px; color: var(--ink-muted); } .tb-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: 600 15px var(--font-ui); } .tb-pill b { font: 700 14px var(--font-mono); }
+.tb-jobs { margin-left: auto; }
+.r2 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .r2 .is-right { margin-left: auto; }
+.r2 select { min-height: 44px; }
+.can { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .can-l { font-size: 14px; color: var(--ink-quiet); margin-right: 4px; }
+.can-b { --c: #7ed6bc; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 8px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: 700 15px var(--font-ui); cursor: pointer; white-space: nowrap; }
+.can-b i { width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, var(--c) 24%, transparent); display: grid; place-items: center; } .can-b i::after { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.can-b b { font: 700 14px var(--font-mono); color: var(--ink-muted); } .can-b em { font-style: normal; font: 600 13px var(--font-ui); color: var(--accent-warn, #e0a758); }
+.can-b.is-off { background: transparent; border-style: dashed; color: var(--ink-quiet); font-weight: 600; } .can-b.is-off i { opacity: 0.45; }
+.can-b.is-run { border-color: rgba(126, 214, 188, 0.55); } .can-b.is-run b { color: var(--accent-lms); }
+.idr { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); } .idr:last-child { border-bottom: 0; } .idr div { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .idr small { font: 13px var(--font-mono); color: var(--ink-quiet); overflow-wrap: anywhere; } .idr em { font-style: normal; font-weight: 700; font-size: 14px; color: #e0a758; } .idr span { font-size: 14px; color: var(--ink-body); }
+.idl { border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); overflow: hidden; }
+.tabs1 { display: flex; overflow-x: auto; scrollbar-width: none; } .tabs1 button { white-space: nowrap; flex: none; }
+.sr { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: rgba(8, 12, 16, 0.22); } .sr span { font-size: 14px; color: var(--ink-quiet); } .sr b { font: 15px var(--font-mono); color: var(--ink-muted); overflow-wrap: anywhere; }
+.botbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 12; display: none; justify-content: center; padding: 10px; border-top: 1px solid var(--line-faint); background: rgba(16, 26, 33, 0.94); }
+.ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); } .ask strong { margin-right: auto; }
+@media (max-width: 999px) { .tb { display: none; } }
+@media (max-width: 760px) { .can { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; } .can-l { display: none; } .is-wide { display: none !important; } .idr { grid-template-columns: minmax(0, 1fr); gap: 8px; } .idr .cq-btn { justify-self: start; } .botbar { display: flex; } }
+</style>
+</helmet>
+
+<div class="cq-app f24" style="min-height: 100vh;">
+  <div class="cq-mockbar" aria-label="Mock-up"><span class="cq-mockbar__label">{{ mockLabel }}</span></div>
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand sp-brand" style="padding: 0 12px;"><img class="sp-logo" src="{{ logo }}" alt=""><span>curator</span></div>
+      <div class="sp-libbtn"><strong>Music</strong><span>1,997 albums · Music</span></div>
+      <nav class="cq-navlist"><sc-for list="{{ nav }}" as="i" hint-placeholder-count="6"><button type="button" class="cq-navitem {{ i.cls }}">{{ i.label }}<sc-if value="{{ i.count }}" hint-placeholder-val="{{ false }}"><span class="cq-count">{{ i.count }}</span></sc-if></button></sc-for></nav>
+    </aside>
+    <div style="min-width: 0;">
+      <header class="cq-mtop"><div class="cq-brand sp-brand"><img class="sp-logo" src="{{ logo }}" alt=""></div><span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">Music · {{ page }}</span><button type="button" class="cq-btn cq-btn--ghost">Jobs</button><button type="button" class="cq-btn cq-btn--quiet">Menu</button></header>
+      <div class="tb"><sc-if value="{{ v.waits }}" hint-placeholder-val="{{ true }}"><span class="tb-say">Waiting for you</span><span class="tb-pill"><b>28</b> to identify</span></sc-if><button type="button" class="tb-pill tb-jobs">1 job</button></div>
+      <sc-if value="{{ v.library }}" hint-placeholder-val="{{ true }}">
+        <div class="cq-page" style="max-width: none; gap: 16px;">
+          <div class="cq-pagehead" style="flex-wrap: nowrap;"><div class="cq-stack" style="gap: 4px;"><h1 class="cq-h1">Library</h1><p class="cq-sub" style="margin: 0;">1,997 albums by 412 artists · checked 24 December, 10:12</p></div><button type="button" class="cq-btn cq-btn--quiet" style="flex: none;">New library</button></div>
+          <div class="lx-tools"><label class="lx-search"><input class="cq-input" type="search" placeholder="Search albums, artists, tracks and file names" aria-label="Search"></label><div class="cq-seg tabs1"><button type="button" class="is-on">Albums</button><button type="button">Artists</button><button type="button">Genres</button><button type="button">Years</button><button type="button">Folders</button></div></div>
+          <div class="r2"><button type="button" class="cq-btn cq-btn--quiet">Filters ▾</button><button type="button" class="lx-filter is-wide" style="min-height: 44px;">+ Add a condition</button><select class="cq-input is-right" style="width: auto;" aria-label="Sort"><option>Artist, then year</option></select><div class="cq-seg is-wide"><button type="button" class="is-on">Covers</button><button type="button">List</button></div><button type="button" class="cq-btn cq-btn--ghost">Select</button></div>
+          <div class="can" role="group" aria-label="What these albums could use"><span class="can-l">Could use</span><sc-for list="{{ can }}" as="c" hint-placeholder-count="7"><button type="button" class="can-b {{ c.cls }}" style="--c: {{ c.color }};"><i aria-hidden="true"></i>{{ c.label }}<b>{{ c.n }}</b><sc-if value="{{ c.more }}" hint-placeholder-val="{{ false }}"><em>{{ c.more }}</em></sc-if></button></sc-for></div>
+          <div class="lx-grid"><sc-for list="{{ albums }}" as="a" hint-placeholder-count="12"><div class="lx-card"><span class="cv" style="--c1: {{ a.c1 }}; --c2: {{ a.c2 }};"></span><b>{{ a.title }}</b><span>{{ a.artist }} · {{ a.year }}</span></div></sc-for></div>
+        </div>
+        <div class="botbar"><span class="tb-pill"><b>28</b> to identify</span></div>
+      </sc-if>
+      <sc-if value="{{ v.identify }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-page" style="max-width: none; gap: 16px;"><h1 class="cq-h1">Identify</h1>
+          <div class="idl"><sc-for list="{{ rows }}" as="r" hint-placeholder-count="5"><div class="idr"><div><strong>{{ r.name }}</strong><small>{{ r.path }}</small></div><div><em>Pick a release · best {{ r.pct }}</em><span>{{ r.best }}</span></div><button type="button" class="cq-btn cq-btn--quiet">Pick a release</button></div></sc-for></div>
+        </div>
+      </sc-if>
+      <sc-if value="{{ v.settings }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-page" style="gap: 16px;"><h1 class="cq-h1">Settings</h1>
+          <div class="cq-seg tabs1"><button type="button">Libraries</button><button type="button">Profiles</button><button type="button">Sound</button><button type="button" class="is-on">Services and keys</button><button type="button">Undo</button><button type="button">Access</button><button type="button">Diagnostics</button></div>
+          <div class="st-card"><div class="sr"><strong>AcoustID</strong><span>Connected.</span><b>•••• •••• 4kQz</b></div><div class="sr"><strong>MusicBrainz server</strong><span>No key needed. At most one request every 2 seconds.</span><b>The public MusicBrainz</b></div><div class="sr"><strong>fanart.tv</strong><span>Add a key for fanart.tv’s pictures.</span><b>None</b></div></div>
+        </div>
+      </sc-if>
+      <sc-if value="{{ v.edit }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-page"><h1 class="cq-h1">Library</h1></div>
+        <button type="button" class="cq-scrim" aria-label="Close"></button>
+        <div class="cq-modal nl" role="dialog" aria-modal="true" aria-label="Edit Copper Hills"><div class="cq-stack" style="gap: 14px;"><h2 class="cq-h2" style="margin: 0;">Edit Copper Hills</h2>
+          <div class="cq-field"><label class="cq-label" for="e1">Album</label><input id="e1" class="cq-input" value="Copper Hills (remastered)"></div><div class="cq-field"><label class="cq-label" for="e2">Year</label><input id="e2" class="cq-input" value="2012"></div>
+          <div class="ask" role="alert"><strong>2 changes aren’t saved</strong><button type="button" class="cq-btn cq-btn--ghost cq-warn">Discard them</button><button type="button" class="cq-btn cq-btn--primary">Keep editing</button></div>
+        </div></div>
+      </sc-if>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"option":{"editor":"text","default":"library"},"$preview":{"width":1280,"height":900}}'>
+const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe3c9"/><stop offset="1" stop-color="#3fae8f"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#t)"/><circle cx="56" cy="62" r="34" fill="#fff"/><circle cx="56" cy="62" r="11" fill="#123038"/><circle cx="56" cy="62" r="3.5" fill="#fff"/><path d="M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z" fill="#123038"/><circle cx="78" cy="88" r="3.5" fill="#8fe3c9"/></svg>';
+const LOGO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_SVG);
+const ALBUMS = [
+  ['Copper Hills', 'Saltwater Choir', 2011, '#3b6b5a', '#9fd8c2'], ['Low Tide', 'Saltwater Choir', 2014, '#41606b', '#a9d4e8'], ['Night Ferry', 'Saltwater Choir', 2019, '#4a4f6b', '#c7b7f0'],
+  ['Paper Lanterns', 'Example Duo', 2008, '#6b5a3b', '#e8c58a'], ['Salt Flats', 'The Placeholders', 2016, '#6b3b4a', '#f0b7c3'], ['City of Glass', 'The Placeholders', 2020, '#56603b', '#d3e08f'],
+  ['Tin Roof', 'Kite Season', 2003, '#3b5566', '#8fc4d8'], ['Slow Meridian', 'Kite Season', 2006, '#5b4a6b', '#e0b7f0'], ['Harbour Lights', 'Orla Vance', 1998, '#3b6b66', '#9fe0d8'], ['Winter Fields', 'Orla Vance', 2001, '#6b4a3b', '#f0c7a9']
+];
+const CAN = [['Rename', '12', '#c8a2d8'], ['Covers', '61', '#f2a48f'], ['Clean up', '38', '#e0a758', '3 wait'], ['Sound', 'finding 40 of 1,994', '#8fd9a8', '', 'is-run'], ['Artist pictures', '87', '#e8a0b4'], ['Duplicates', '2', '#a9d4e8'], ['Lyrics', 'done', '#9fb4e8', '', 'is-off']];
+const ROWS = [['Paper Lanterns', 'Example Duo/Paper Lanterns · 4 files', '88%', 'Paper Lanterns · Example Duo · 2008 · CD'], ['Garage Tapes', 'Made-up Band/Garage Tapes · 4 files', '64%', 'The Garage Tapes · Made-up Band · 1999 · 2 CDs'], ['Field Notes', 'Mock Orchestra/Field Notes · 2 files', '36%', 'Field Notes · Mock Orchestra · 2015 · Digital Media'], ['Night Ferry', 'Saltwater Choir/Night Ferry · 11 files', '93%', 'Night Ferry · Saltwater Choir · 2019 · Vinyl']];
+class Component extends DCLogic {
+  renderVals() {
+    const view = String(this.props.option || 'library').trim(), page = { library: 'Library', identify: 'Identify', settings: 'Settings', edit: 'Library' }[view] || 'Library';
+    return {
+      logo: LOGO, page, mockLabel: 'Mock-up · ' + ({ library: 'Library, the albums first', identify: 'Identify, the best release by name', settings: 'Settings on a phone', edit: 'The editor, closed with changes in it' }[view] || ''),
+      v: { library: view === 'library', identify: view === 'identify', settings: view === 'settings', edit: view === 'edit', waits: view !== 'identify' },
+      nav: [['Home', ''], ['Identify', '28'], ['Library', ''], ['Jobs', ''], ['Settings', ''], ['Plugins', '']].map(([label, count]) => ({ label, count, cls: label === page ? 'is-on' : '' })),
+      can: CAN.map(([label, n, color, more, cls]) => ({ label, n, color, more: more || '', cls: cls || '' })),
+      albums: [...ALBUMS, ...ALBUMS.slice(0, 2)].map(([title, artist, year, c1, c2]) => ({ title, artist, year, c1, c2 })), rows: ROWS.map(([name, path, pct, best]) => ({ name, path, pct, best }))
+    };
+  }
+}
+</script>
+</body>
+</html>

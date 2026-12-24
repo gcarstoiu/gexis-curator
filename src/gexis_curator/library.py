@@ -28,7 +28,8 @@ from typing import Any
 
 from aiohttp import web
 
-from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse, worked_out
+from .answers import worked_out
+from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import BUILT_IN, describe
 from .db import relaxed
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
@@ -311,6 +312,7 @@ class Libraries:
         self.leaving: set[int] = {int(i) for i in json.loads(kept[0])} if kept else set()
         self._discs: dict[int, tuple[int, dict[str, list[str]]]] = {}
         self._credited: dict[int, tuple[int, list[dict[str, Any]]]] = {}
+        self._counts: dict[int, tuple[int, dict[str, int]]] = {}
 
     def touched(self, library: int) -> None:
         """A library's folders, their summaries or the hints about them changed."""
@@ -454,13 +456,24 @@ class Libraries:
             return library
         # "stale": files the next check reads once more, kept before this version kept
         # more about each file; its sheet says so (rc.10 findings).
-        albums, files, size, stale = self.conn.execute(
-            "SELECT COUNT(DISTINCT folder), COUNT(*), COALESCE(SUM(size), 0),"
-            " COALESCE(SUM(read_v < ? AND error IS NULL), 0) FROM files WHERE library_id = ?",
-            (READ_VERSION, library["id"]),
-        ).fetchone()
-        library["counts"] = {"albums": albums, "files": files, "bytes": size, "stale": stale}
+        library["counts"] = self._counted(library["id"])
         return library
+
+    def _counted(self, library: int) -> dict[str, int]:
+        """What a library holds: counted again only when its files have changed, as every
+        request about a library looks it up."""
+        stamp = self.stamps.get(library, 0)
+        kept = self._counts.get(library)
+        if kept is None or kept[0] != stamp:
+            albums, files, size, stale = self.conn.execute(
+                "SELECT COUNT(DISTINCT folder), COUNT(*), COALESCE(SUM(size), 0),"
+                " COALESCE(SUM(read_v < ? AND error IS NULL), 0) FROM files"
+                " WHERE library_id = ?",
+                (READ_VERSION, library),
+            ).fetchone()
+            counts = {"albums": albums, "files": files, "bytes": size, "stale": stale}
+            kept = self._counts[library] = (stamp, counts)
+        return dict(kept[1])
 
     def set_players(self, library: int, players: list[str], favour: str | None) -> None:
         self._write(library, {"players": json.dumps(players), "favour": favour})
@@ -1128,6 +1141,19 @@ class Libraries:
             self._folders[library] = kept
         return list(kept[1])
 
+    def called(self, library: int, folders: Iterable[str]) -> dict[str, str]:
+        """Albums as a job's report names them: artist and title, where their files say."""
+        out = {}
+        for folder in folders:
+            row = self.conn.execute(
+                "SELECT named ->> '$.artist', named ->> '$.title' FROM folders"
+                " WHERE library_id = ? AND folder = ?",
+                (library, folder),
+            ).fetchone()
+            if row and row[1]:
+                out[folder] = " · ".join(str(part) for part in row if part)
+        return out
+
     def titles(self, library: int, folders: list[str]) -> list[str]:
         """Each album's title as the screens show it, else its folder: for a job's progress."""
         out = []
@@ -1592,7 +1618,7 @@ async def show_report(request: web.Request) -> web.Response:
             "previous": _listing(_named(reports[1])) if len(reports) > 1 else None,
         }
 
-    return await worked_out(latest)
+    return await worked_out(request, latest, lasting=True)
 
 
 # Each built-in check's name and note as they are now: a report kept from before a rename

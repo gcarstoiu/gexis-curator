@@ -15,6 +15,7 @@ from . import (
     __version__,
     access,
     acoustid,
+    answers,
     apply,
     art,
     artists,
@@ -111,8 +112,10 @@ SECURITY_HEADERS = {
 _ROOT_FILE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
-async def _add_security_headers(_request: web.Request, response: web.StreamResponse) -> None:
+async def _add_security_headers(request: web.Request, response: web.StreamResponse) -> None:
     response.headers.update(SECURITY_HEADERS)
+    if request.path.startswith("/assets/") and response.status in (200, 304):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
 
 
 async def health(_request: web.Request) -> web.Response:
@@ -172,6 +175,18 @@ def _describer(app: web.Application) -> Any:
     return describe
 
 
+def _caller(app: web.Application) -> Any:
+    """How a job's report names its albums."""
+
+    def called(job: dict[str, Any], subjects: list[str]) -> dict[str, str]:
+        head = str(job["library"]).split(":")[0]
+        if not head.isdigit() or job["kind"] in ("artists", "models"):
+            return {}
+        return app[SERVICE_KEY].libraries.called(int(head), subjects)
+
+    return called
+
+
 def _queue(
     kinds: Mapping[str, str],
     hooks: Mapping[str, Hooks],
@@ -195,6 +210,7 @@ def _queue(
         scheduler.left, scheduler.later = waits.of_run, waits.later
         scheduler.cancelled.append(waits.asked.forget_run)
         scheduler.describe = _describer(app)
+        scheduler.called = _caller(app)
         # The log names units by number, and workers send their records to it (0061).
         scheduler.about = diagnostics.about_units(app)
         scheduler.logs = app[diagnostics.DIAGNOSTICS_KEY].pipeline.worker_queue()
@@ -227,6 +243,7 @@ def create_app(
     # reference (decision 0061), outside the login so they cover it too.
     app = web.Application(
         middlewares=[
+            answers.compressed,
             diagnostics.requests_logged,
             diagnostics.errors_explained,
             access.require_login,
@@ -427,6 +444,7 @@ def create_app(
     app.cleanup_ctx.append(removing.lifecycle())
     app.on_cleanup.append(close_database)
     app.on_response_prepare.append(_add_security_headers)
+    app[answers.ANSWERS_KEY] = answers.Answers(conn)
     app.router.add_get("/api/health", health)
     access.add_routes(app)
     events.add_routes(app)
@@ -459,6 +477,8 @@ def create_app(
     app.router.add_route("*", "/api/{tail:.*}", api_not_found)
     assets = config.ui_dir / "assets"
     if assets.is_dir():
+        # Named for what they hold (Vite), so a browser that has one never asks for it again;
+        # each has a compressed copy beside it, which aiohttp serves in its place.
         app.router.add_static("/assets", assets, follow_symlinks=False, show_index=False)
     app.router.add_get("/{tail:.*}", screens)
     return app

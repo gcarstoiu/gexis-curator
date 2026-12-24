@@ -27,6 +27,7 @@ from typing import Any
 from aiohttp import web
 
 from . import job_names, worker
+from .answers import worked_out
 from .body import NO_JOB, read_json, refuse
 from .db import relaxed
 from .limits import Limiter
@@ -659,6 +660,8 @@ class Scheduler:
         # What each check being listed has found so far, as its worker hands it over.
         self.found: dict[int, dict[str, Any]] = {}
         self.describe: Callable[[dict[str, Any], list[str]], list[str]] = lambda _j, s: s
+        # Its albums as its report names them, by folder.
+        self.called: Callable[[dict[str, Any], list[str]], dict[str, str]] = lambda _j, _s: {}
         self.repaced = asyncio.Event()
         # How the log names a unit's subject ("album 12"), with the entry's fields and the
         # names it must never carry (decision 0061); where workers' records go, and
@@ -1203,9 +1206,17 @@ async def job_units(request: web.Request) -> web.Response:
     """A job's units and what each returned: what a job report lists."""
     jobs = request.app[SCHEDULER_KEY].jobs
     number = int(request.match_info["id"])
-    if jobs.get(number) is None:
+    job = jobs.get(number)
+    if job is None:
         return refuse("not found", NO_JOB, 404)
-    return web.json_response({"units": jobs.results(number)})
+    called = request.app[SCHEDULER_KEY].called
+
+    def units() -> dict[str, Any]:
+        found = jobs.results(number)
+        names = called(job, [u["subject"] for u in found])
+        return {"units": [{**u, "name": names.get(u["subject"])} for u in found]}
+
+    return await worked_out(request, units, lasting=True)
 
 
 def add_routes(app: web.Application) -> None:
