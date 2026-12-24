@@ -390,9 +390,9 @@ async def status_of(app: web.Application, named_too: bool = True) -> dict[str, A
         entry[{"running": "running", "queued": "waiting", "paused": "paused"}[state]] += count
     services: dict[str, dict[str, Any]] = {}
     for host, lane in list(found.limiter.lanes.items()):
-        name = named(host)
+        name = found.limiter.names.get(host) or named(host)
         if not named_too:
-            # A mirror on the home network is named by its address: blanked as in the log.
+            # A host on the home network is named by its address: blanked as in the log.
             name = found.pipeline.cleaner.text(name)
         entry = services.setdefault(name, {"name": name, "last": None, "every": lane.interval})
         entry["every"] = max(entry["every"], lane.interval)

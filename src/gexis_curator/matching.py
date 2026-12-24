@@ -833,13 +833,12 @@ def _proposal(
     match: Any, recordings: Mapping[str, list[str] | None], params: Mapping[str, Any], subject: str
 ) -> dict[str, Any]:
     candidate = describe(match, recordings)
-    # Only for an album whose files don't all carry a cover; from the order of sources.
-    cover = choose_cover(candidate, params) if params.get("covers") else None
     made = changes(match, params["template"], subject, params.get("forms"), bool(params.get("v23")))
     if params.get("names") is False:
         # New names left out of a recipe (decision 0071): only the tags change.
         made = [{**c, "path": None} for c in made]
-    return {"release": candidate["release"], "changes": made, "cover": cover}
+    # Covers are looked for by Library's Covers, never here (decision 0098).
+    return {"release": candidate["release"], "changes": made, "cover": None}
 
 
 def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
@@ -944,14 +943,12 @@ def _loose(
                 why = error
         raise Failed(f"{type(why).__name__}: {why}") from why
 
-    # Covers are Library's to add (decision 0079).
-    plain_params = {**params, "covers": False}
     found = loose.sorted_out(
         items,
         recordings,
         loose.Asked(f"{base}/ws/2/", _session(), Failed),
         lookup,
-        lambda match: _proposal(match, {}, plain_params, subject),
+        lambda match: _proposal(match, {}, params, subject),
         _name,
         params.get("loose_of"),
     )

@@ -788,7 +788,7 @@ def test_a_folder_of_two_albums_is_split_only_when_both_are_sure(
 
     monkeypatch.setattr("beets.autotag.match.tag_album", tag_album)
     monkeypatch.setitem(matching._ready, "sources", [])
-    params = {"template": "%albumartist%/%album%/%track% %title%", "covers": False}
+    params = {"template": "%albumartist%/%album%/%track% %title%"}
     two = matching._two_albums(first, {}, params, "New music", 0.04)
     assert two is not None and two["state"] == "sure"
     parts = two["chosen"]["parts"]

@@ -348,7 +348,6 @@ def _cover_search(service: MatchService, library: dict[str, Any], folder: str) -
         (f["tags"] for f in album.get("files", []) if (f.get("tags") or {}).get("mb_albumid")),
         {},
     )
-    match = service.params(library, folder)
     wanted = (
         {
             "source": MUSICBRAINZ,
@@ -358,7 +357,7 @@ def _cover_search(service: MatchService, library: dict[str, Any], folder: str) -
         if tags.get("mb_albumid")
         else None
     )
-    return {"cover_for": wanted, "cover_order": match["cover_order"], "keys": match["keys"]}
+    return {"cover_for": wanted, **service.cover_sources(library["id"])}
 
 
 def edit_hooks(service: MatchService) -> Hooks:

@@ -112,6 +112,7 @@ class MirrorService:
     def free(self, mirror: Mirror) -> None:
         """The person's own server: no gap between requests."""
         self.limiter.intervals[mirror.host] = 0.0
+        self.limiter.names[mirror.host] = "MusicBrainz (your mirror)"
         lane = self.limiter.lanes.get(mirror.host)
         if lane is not None:
             lane.base = lane.interval = 0.0

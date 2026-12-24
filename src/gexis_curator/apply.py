@@ -367,8 +367,11 @@ def apply_hooks(service: ApplyService) -> Hooks:
             and (going or not library["source_for"])
         )
         album = service.libraries.album(library["id"], folder) or {}
-        # A cover chosen by hand and written stays: no other is fetched over it (0064).
-        kept = not found["chosen"].get("cover_path") and service.hand_cover(library["id"], folder)
+        # A cover chosen by hand and written stays: no other is fetched over it (0064). One
+        # that identifying found, as it did before decision 0098, is Covers' to look for.
+        kept = found["detail"].get("was") in ("sure", "picked") or (
+            not found["chosen"].get("cover_path") and service.hand_cover(library["id"], folder)
+        )
         if job["params"].get("tags_only") and not (copy or move):
             # Use (decision 0079): the release's tags only, each file where it is. A clean
             # copy or a watched folder's album is written whole, as it has to land somewhere.

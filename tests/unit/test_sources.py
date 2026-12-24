@@ -87,7 +87,6 @@ PARAMS = {
     "root": "/",
     "threshold": 0.04,
     "user_agent": "test",
-    "covers": True,
     "template": "%album%/%title%",
 }
 
@@ -102,7 +101,8 @@ def test_a_sure_musicbrainz_match_asks_no_other_source(
     assert calls == [["MusicBrainz"]]
     assert result["state"] == "sure" and result["chosen"]["release"] == "mb-1"
     assert [c["source"] for c in result["candidates"]] == ["MusicBrainz"]
-    assert answers["covers"] == ["mb-1"]
+    # Covers are Covers' to look for: identifying asks no one for any (decision 0098).
+    assert answers["covers"] == [] and result["chosen"]["cover"] is None
 
 
 def test_without_a_sure_match_the_other_sources_join_the_list(
@@ -117,8 +117,7 @@ def test_without_a_sure_match_the_other_sources_join_the_list(
         ("Discogs", "123"),
         ("MusicBrainz", "mb-1"),
     ]
-    # No file's fingerprint is known: distance alone makes the Discogs release sure, and
-    # the Cover Art Archive, which has covers for MusicBrainz releases only, isn't asked.
+    # No file's fingerprint is known: distance alone makes the Discogs release sure.
     assert result["state"] == "sure" and result["chosen"]["release"] == "123"
     assert answers["covers"] == []
 

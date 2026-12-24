@@ -31,6 +31,7 @@ from .answers import worked_out
 from .body import NO_JOB, read_json, refuse
 from .db import relaxed
 from .limits import Limiter
+from .limits import named as service_name
 from .slots import SlotServer
 from .worker import MORE
 
@@ -69,10 +70,14 @@ KINDS: Mapping[str, str] = {
 RUNNABLE = ("queued", "running")
 # Kinds whose results are only read again if a power cut loses them (db.relaxed).
 READING = frozenset({"scan"})
-# How many folders such a job reads at once, each in a worker of its own, and from how many
-# to read. Nearly all of its time is waiting for the disk: on George's server 16 ms for a
-# file that takes half of one to read, 17 minutes for 4,049 albums, a folder at a time
-# (his log of 24 December 2026). A check of a few folders isn't worth starting workers for.
+# Kinds that take several folders at once, each in a worker of its own, how many, and from how
+# many folders left. Nearly all of their time is waiting. A check waits for the disk: on
+# George's server 16 ms for a file that takes half of one to read, 17 minutes for 4,049
+# albums, a folder at a time (his log of 24 December 2026). Identifying waits for the disk
+# and for each service in turn, 10 s a folder there, so that no service was kept busy; the
+# limiter keeps every service's pace whatever the number (decision 0098). A few folders
+# aren't worth starting workers for.
+SEVERAL = READING | {"match"}
 ABREAST = 4
 MANY = 24
 # The subject of a unit about the whole library: no album's folder, relative to it, is this.
@@ -81,15 +86,6 @@ WHOLE = "/"
 PIECE = 200
 # How many of a job's units are added at a time, between which the screens are answered.
 STEP = 1000
-# How the screens name each outside host; the Cover Art Archive's images come from
-# archive.org's hosts, which it redirects to.
-SERVICES = {
-    "musicbrainz.org": "MusicBrainz",
-    "api.acoustid.org": "AcoustID",
-    "coverartarchive.org": "Cover Art Archive",
-}
-
-
 _CLASS = re.compile(r"[A-Z][A-Za-z]*: ")
 # urllib3's words for a host that didn't answer at all.
 _UNREACHABLE = re.compile(r"HTTPS?ConnectionPool\(host='([^']+)'.*(Max retries exceeded|timed out)")
@@ -104,12 +100,6 @@ def plain(error: str) -> str:
     if found := _UNREACHABLE.search(error):
         return f"{service_name(found.group(1))} couldn’t be reached."
     return error
-
-
-def service_name(host: str) -> str:
-    if host == "archive.org" or host.endswith(".archive.org"):
-        return "Cover Art Archive"
-    return SERVICES.get(host, host)
 
 
 def _now() -> str:
@@ -834,7 +824,7 @@ class Scheduler:
         if job["params"].get("listing"):
             await self._list(library, number, job)
         self._started(number, job)
-        if job["kind"] in READING:
+        if job["kind"] in SEVERAL:
             await self._abreast(library, number, job)
         while self.jobs.state(number) == "running" and not self.gone(library):
             unit = self.jobs.next_unit(number)
@@ -866,7 +856,7 @@ class Scheduler:
                     self.workers.pop(library).stop()
             else:
                 self._said(logging.DEBUG, job, subject, "done in %.1f s", time.monotonic() - began)
-            with relaxed(self.jobs.conn) if job["kind"] in READING else contextlib.nullcontext():
+            with self._lasting(job):
                 if hooks.record:
                     try:
                         if hooks.whole:
@@ -888,9 +878,14 @@ class Scheduler:
                 self._kept(job, subject, detail)
                 self._done(number, seq, outcome, detail)
 
+    def _lasting(self, job: dict[str, Any]) -> contextlib.AbstractContextManager[None]:
+        """How a unit's result is kept: what is only read again if lost, without waiting for
+        the disk to have it."""
+        return relaxed(self.jobs.conn) if job["kind"] in READING else contextlib.nullcontext()
+
     async def _abreast(self, library: str, number: int, job: dict[str, Any]) -> None:
-        """A long check's folders, several at once. What is left when it returns, such as
-        after a pause, is the caller's: one folder at a time."""
+        """A long check's or match's folders, several at once. What is left when it returns,
+        such as after a pause, is the caller's: one folder at a time."""
         left = (self.jobs.get(number) or job)["units"]
         if left["total"] - left["done"] - left["failed"] < MANY:
             return
@@ -923,7 +918,7 @@ class Scheduler:
                             stopped = self.workers.pop(key, None)
                             if stopped is not None:
                                 stopped.stop()
-                    with relaxed(self.jobs.conn):
+                    with self._lasting(job):
                         if hooks.record:
                             try:
                                 detail = hooks.record(job, subject, outcome, detail)
@@ -1178,7 +1173,8 @@ def progress(jobs: Jobs, limiter: Limiter, job: dict[str, Any]) -> dict[str, Any
     left_units = units["total"] - done
     grouped: dict[str, dict[str, Any]] = {}
     for host, asked in jobs.requests(job["id"]).items():
-        entry = grouped.setdefault(service_name(host), {"done": 0, "hosts": []})
+        name = limiter.names.get(host) or service_name(host)
+        entry = grouped.setdefault(name, {"done": 0, "hosts": []})
         entry["done"] += asked
         entry["hosts"].append(host)
     services = []

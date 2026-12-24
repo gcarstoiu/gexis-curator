@@ -220,9 +220,11 @@ async def test_lists_get_small_covers_kept_until_the_picture_changes(
     assert not list((tmp_path / "config" / "covers").iterdir())
 
 
-async def test_a_long_check_reads_several_folders_at_once(
-    aiohttp_client: ClientMaker, tmp_path: Path
+@pytest.mark.parametrize("kind", ["scan", "match"])
+async def test_a_long_job_takes_several_folders_at_once(
+    aiohttp_client: ClientMaker, tmp_path: Path, kind: str
 ) -> None:
+    """A check (decision 0096) and identifying (0098)."""
     music, many = tmp_path / "music", jobs.MANY + 16
     for n in range(many):
         (music / f"{n:03d}").mkdir(parents=True)
@@ -234,31 +236,39 @@ async def test_a_long_check_reads_several_folders_at_once(
         return False
 
     config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(tmp_path,))
-    app = create_app(config, cost=Scrypt(n=2**10), breach_check=fine)
+    kinds = {**jobs.KINDS, "match": "kinds_for_tests:fake_match"}
+    app = create_app(config, cost=Scrypt(n=2**10), breach_check=fine, kinds=kinds)
     client = await aiohttp_client(app)
     await client.post("/api/setup", json={"password": PASSWORD, "again": PASSWORD})
     scheduler, most, paused = app[jobs.SCHEDULER_KEY], 0, False
     body = {"folder": str(music), "mode": "inplace", "players": ["lyrion"], "load": "load"}
     assert (await client.post("/api/libraries", json=body)).status == 201
+    if kind == "match":
+        while app[JOBS_KEY].runnable():
+            await asyncio.sleep(0.01)
+        answer = await client.post("/api/libraries/1/match", json={})
+        number = int((await answer.json())["job"]["id"])
+    else:
+        number = 1
     for _ in range(2000):
         most = max(most, *(len(c) for c in scheduler.current.values()), 0)
-        done = (app[JOBS_KEY].get(1) or {})["units"]["done"]
+        done = (app[JOBS_KEY].get(number) or {})["units"]["done"]
         if not paused and done >= 5:
             # Paused, those under way end and no other starts; then it carries on.
             paused = True
-            assert (await client.post("/api/jobs/1/pause", json={})).status == 200
+            assert (await client.post(f"/api/jobs/{number}/pause", json={})).status == 200
             while "1" in scheduler.running:
                 await asyncio.sleep(0.01)
             assert set(scheduler.workers) <= {"1"}
-            stood = app[JOBS_KEY].get(1)
+            stood = app[JOBS_KEY].get(number)
             assert stood is not None and stood["state"] == "paused"
             assert 5 <= stood["units"]["done"] < many
-            assert (await client.post("/api/jobs/1/resume", json={})).status == 200
+            assert (await client.post(f"/api/jobs/{number}/resume", json={})).status == 200
         if not app[JOBS_KEY].runnable() and paused:
             break
         await asyncio.sleep(0.005)
     assert most == jobs.ABREAST
-    finished = app[JOBS_KEY].get(1)
+    finished = app[JOBS_KEY].get(number)
     assert finished is not None and finished["state"] == "finished"
     assert finished["units"] == {"total": many, "done": many, "failed": 0}
     counts = app[SERVICE_KEY].libraries.all()[0]["counts"]
