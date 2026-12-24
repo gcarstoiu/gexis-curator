@@ -24,7 +24,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Say when release candidate 23 is tagged, with duplicate releases (#151) and copies no longer called split albums (#152): tagged at George's word, 23 December 2026.
 - [x] Say when release candidate 24 is tagged, with his findings on rc.23 (#154 to #157): tagged at George's word, 23 December 2026.
 - [x] Say when release candidate 25 is tagged, with his findings on rc.24 (#159, #160): tagged at George's word, 24 December 2026.
-- [ ] Check release candidate 25 on Unraid, with what release candidates 22 to 24 brought: a large library's load, and moving a library into another folder, tried on a few albums first. Back up `/config` before updating: release candidate 24 can't open its database.
+- [ ] Check release candidate 26 on Unraid, with what release candidates 22 to 25 brought: a large library's load, and moving a library into another folder, tried on a few albums first. Back up `/config` before updating: release candidate 25 can't open its database.
 - [ ] Review Claude's calls in [0088](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0088-a-large-library-loads-while-you-go-on) (a large library loading), listed on its page.
 - [ ] Review Claude's calls in [0089](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0089-search-and-actions-on-library-alone) (a release on a page of its own), listed on its page.
 - [ ] Say whether folders belong to the library alone, as built from his finding ([0090](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0090-folders-are-the-librarys-alone)): it reverses part of 0070, which he chose.
@@ -33,7 +33,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Review Claude's calls in [0093](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0093-a-library-loading-has-its-pages-to-itself) (a library loading, and one removed), listed on its page.
 - [ ] Review Claude's calls in [0095](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0095-library-shows-its-albums-first) (Library's albums first, and the rest of the check of use), listed on its page: it changes the panel of actions he chose in 0079.
 - [ ] Review Claude's calls in [0096](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0096-what-the-log-showed) (four folders read at once, small covers kept), listed on its page.
-- [ ] Say when release candidate 26 is tagged, with his findings on rc.25, the check of performance and use, and what his log showed (#162 to #165).
+- [x] Say when release candidate 26 is tagged, with his findings on rc.25, the check of performance and use, and what his log showed (#162 to #165): tagged at George's word, 24 December 2026.
 - [ ] After release candidate 26, say how long loading the library takes: it took 17 minutes, and reading four folders at once has only been timed on made-up delays.
 - [x] Pick one of the three takes on duplicate releases: A, on 23 December 2026 ([0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk)), with two copies both in Identify drawn after his question.
 - [ ] Review Claude's calls in [0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk) (duplicate releases), listed on its page.
