@@ -226,7 +226,7 @@
       return live.artists.map((a) => ({ id: `a:${a.id}`, title: a.name, sub: waitingOf(a).map((t) => (t === 'bio' ? 'biography' : t)).join(', '), img: pictureUrl(a), round: true, ref: a, error: a.detail?.write_error ?? '' }));
     return live.proposals.map((p) => {
       const album = albumStore.list.find((x) => x.folder === p.folder);
-      return { id: `p:${p.id}`, title: p.title, sub: [p.artist, summary(p)].filter(Boolean).join(' · '), img: album ? coverUrl(album) : null, round: false, ref: p, error: p.error ?? '' };
+      return { id: `p:${p.id}`, title: p.title, sub: [p.artist, summary(p)].filter(Boolean).join(' · '), img: album ? coverUrl(album, true) : null, round: false, ref: p, error: p.error ?? '' };
     });
   });
   const ticked = $derived(items.filter((i) => !off.has(i.id)));

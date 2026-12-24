@@ -11,6 +11,7 @@ import contextlib
 import os
 import sqlite3
 import threading
+import time
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
@@ -398,6 +399,9 @@ class SharedConnection(sqlite3.Connection):
     the other's rows or an error. Another thread gets a connection of its own to the
     same file, set up alike."""
 
+    # What was done to the file as it was opened, for the log, which starts after it.
+    opened = ""
+
     def __init__(self, database: Path, **kwargs: Any) -> None:
         super().__init__(database, **kwargs)
         self._database, self._kwargs = database, kwargs
@@ -411,7 +415,9 @@ class SharedConnection(sqlite3.Connection):
             return None
         conn: sqlite3.Connection | None = getattr(self._local, "conn", None)
         if conn is None:
-            conn = sqlite3.connect(self._database, **self._kwargs)
+            # Its turn to write may take a while to come: nothing waits for a thread but the
+            # answer it works out, and after 5 seconds, SQLite's own patience, that failed.
+            conn = sqlite3.connect(self._database, timeout=60, **self._kwargs)
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute("PRAGMA cache_size = -8192")
             self._local.conn = conn
@@ -466,7 +472,7 @@ def relaxed(conn: sqlite3.Connection) -> Iterator[None]:
         conn.execute("PRAGMA synchronous = FULL")
 
 
-def open_database(path: Path) -> sqlite3.Connection:
+def open_database(path: Path) -> SharedConnection:
     """Open the database, creating or upgrading it to the current schema."""
     conn = sqlite3.connect(
         path, isolation_level=None, check_same_thread=False, factory=SharedConnection
@@ -490,4 +496,32 @@ def open_database(path: Path) -> sqlite3.Connection:
             conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {number}")
         conn.execute("COMMIT")
+    _compacted(conn)
     return conn
+
+
+# Rewritten at the start only when at least half of it is empty, and this much (bytes).
+EMPTY = 64 * 1024 * 1024
+
+
+def _compacted(conn: SharedConnection) -> None:
+    """The file made as small as what it holds: SQLite keeps the room of what was deleted,
+    and after a large library was removed the file stayed at 963 MB (George's diagnostics
+    of 24 December 2026). Only as the service starts, since nothing can be written
+    meanwhile; where it can't be done, as on a full disk, the file stays as it is."""
+    pages, free, size = (
+        int(conn.execute(f"PRAGMA {name}").fetchone()[0])
+        for name in ("page_count", "freelist_count", "page_size")
+    )
+    if free * size < EMPTY or free * 2 < pages:
+        return
+    began = time.monotonic()
+    try:
+        conn.execute("VACUUM")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.Error as error:
+        conn.opened = f"The database couldn't be made smaller: {error}"
+        return
+    before, after = pages * size // 2**20, (pages - free) * size // 2**20
+    took = time.monotonic() - began
+    conn.opened = f"The database went from {before} to {after} MB in {took:.1f} s"

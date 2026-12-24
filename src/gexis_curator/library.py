@@ -20,6 +20,7 @@ import logging
 import os
 import re
 import sqlite3
+import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -313,6 +314,7 @@ class Libraries:
         self._discs: dict[int, tuple[int, dict[str, list[str]]]] = {}
         self._credited: dict[int, tuple[int, list[dict[str, Any]]]] = {}
         self._counts: dict[int, tuple[int, dict[str, int]]] = {}
+        self._summing = threading.RLock()
 
     def touched(self, library: int) -> None:
         """A library's folders, their summaries or the hints about them changed."""
@@ -1037,14 +1039,29 @@ class Libraries:
     def named(self, library: int) -> dict[str, dict[str, Any]]:
         """Each album's name as the screens show it (checks.describe), kept with its
         folder; those not worked out since their files were last read are, now."""
+        found, missing, kept = self._summaries(library)
+        if missing:
+            # Several pages open at once ask together: the first makes them, and the others
+            # read what it kept. Each made them all, and four waited for each other's writes
+            # until the database gave up on them (George's log of 24 December 2026).
+            with self._summing:
+                found, missing, kept = self._summaries(library)
+                if missing:
+                    found.update(self._summed_up(library, missing, kept))
+        return {folder: named for folder, named in found.items() if named is not None}
+
+    def _summaries(
+        self, library: int
+    ) -> tuple[dict[str, dict[str, Any] | None], list[str], dict[str, str | None]]:
+        """Each folder's summary as kept, those to be made (again), and the text of each."""
         # A folder a check has found and not read yet has no summary, nor files to make one of.
-        found = {
-            folder: json.loads(named) if named else None
-            for folder, named in self.conn.execute(
+        kept: dict[str, str | None] = dict(
+            self.conn.execute(
                 f"SELECT folder, named FROM folders WHERE library_id = ? AND {_READ}",  # noqa: S608
                 (library,),
-            )
-        }
+            ).fetchall()
+        )
+        found = {folder: json.loads(named) if named else None for folder, named in kept.items()}
         # Names kept before the Library's filters (decision 0053), or before its lyrics
         # filters (rc.10 findings), lack what they read: worked out again.
         # Nor what Rename's count reads of an album credited to several artists (rc.19),
@@ -1052,20 +1069,25 @@ class Libraries:
         missing = [
             f for f, named in found.items() if named is None or any(k not in named for k in _SUMMED)
         ]
-        if missing:
-            # Many at once (after a scan) are read in one pass of the index.
-            albums = (
-                {a["folder"]: a for a in self.albums(library)}
-                if len(missing) > 100
-                else {f: a for f in missing if (a := self.album(library, f))}
-            )
-            fresh = {f: describe(albums[f]) for f in missing if f in albums}
-            self.conn.executemany(
-                "UPDATE folders SET named = ? WHERE library_id = ? AND folder = ?",
-                [(json.dumps(n), library, f) for f, n in fresh.items()],
-            )
-            found.update(fresh)
-        return {folder: named for folder, named in found.items() if named is not None}
+        return found, missing, kept
+
+    def _summed_up(
+        self, library: int, missing: Sequence[str], kept: Mapping[str, str | None]
+    ) -> dict[str, dict[str, Any]]:
+        """These folders' summaries, made from the index and kept."""
+        # Many at once (after a scan) are read in one pass of the index.
+        albums = (
+            {a["folder"]: a for a in self.albums(library)}
+            if len(missing) > 100
+            else {f: a for f in missing if (a := self.album(library, f))}
+        )
+        fresh = {f: describe(albums[f]) for f in missing if f in albums}
+        # Not over one made meanwhile, from files read since these were.
+        self.conn.executemany(
+            "UPDATE folders SET named = ? WHERE library_id = ? AND folder = ? AND named IS ?",
+            [(json.dumps(n), library, f, kept[f]) for f, n in fresh.items()],
+        )
+        return fresh
 
     def credited(self, library: int) -> list[dict[str, Any]]:
         """Each folder's artists as its files credit them, in order, and the release they
@@ -1119,6 +1141,13 @@ class Libraries:
             if not named.get("matched"):
                 return False
         return True
+
+    def cover_of(self, library: int, folder: str) -> tuple[bool, str | None]:
+        """Whether the library holds this folder, and its cover file."""
+        row = self.conn.execute(
+            "SELECT cover FROM folders WHERE library_id = ? AND folder = ?", (library, folder)
+        ).fetchone()
+        return row is not None, row[0] if row else None
 
     def covers(self, library: int) -> dict[str, tuple[str | None, str | None]]:
         """Each album folder's cover file and when it first came in."""

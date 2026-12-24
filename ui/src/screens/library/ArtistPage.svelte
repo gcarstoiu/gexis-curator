@@ -204,7 +204,7 @@
       <h3 class="cq-h2" style="margin: 0;">In your library · {own.length} {own.length === 1 ? 'album' : 'albums'}</h3>
       <div class="ap-grid">
         {#each own as a (a.folder)}
-          {@const url = broken[a.folder] ? null : coverUrl(a)}
+          {@const url = broken[a.folder] ? null : coverUrl(a, true)}
           <button type="button" class="ap-card" onclick={() => openAlbum(a.folder)}>
             {#if url}<img class="ap-cover" src={url} alt="" loading="lazy" onerror={() => (broken = { ...broken, [a.folder]: true })} />{:else}<span class="ap-cover is-none">{code(a.title) || 'No cover'}</span>{/if}
             <span class="ap-t">{a.title}</span>

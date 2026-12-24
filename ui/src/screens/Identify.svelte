@@ -27,6 +27,7 @@
   import ListWait from './shared/ListWait.svelte';
   import MatchSheet from './shared/MatchSheet.svelte';
   import EditSheet from './shared/EditSheet.svelte';
+  import Held from './shared/Held.svelte';
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import AlbumChanges from './shared/AlbumChanges.svelte';
   import IdentifyCopies from './shared/IdentifyCopies.svelte';
@@ -747,12 +748,18 @@
 {#if asking}
   <CheckSheet go={checkNow} close={() => (asking = false)} />
 {/if}
-{#if identifying && library}
-  <MatchSheet library={library.id} folders={identifying} close={() => (identifying = null)} started={() => (ticked = [])} />
+{#if library}
+  <Held of={identifying}>
+    {#snippet children(which)}
+      <MatchSheet library={library.id} folders={which} close={() => (identifying = null)} started={() => (ticked = [])} />
+    {/snippet}
+  </Held>
 {/if}
-{#if editing}
-  <EditSheet folder={editing} identify={true} close={() => ((editing = null), loadFolders())} />
-{/if}
+<Held of={editing}>
+  {#snippet children(folder)}
+    <EditSheet folder={folder} identify={true} close={() => ((editing = null), loadFolders())} />
+  {/snippet}
+</Held>
 {#if usingMany}
   <ConfirmSheet
     title="Use {count(bulk.sure.length, 'sure release')}?"

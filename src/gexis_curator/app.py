@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
@@ -21,6 +22,7 @@ from . import (
     artists,
     asked,
     catalogue,
+    covers,
     diagnostics,
     duplicates,
     events,
@@ -93,6 +95,8 @@ from .proposals import (
 from .settings import Settings
 from .slots import SlotServer
 from .undo import UndoStore
+
+log = logging.getLogger(__name__)
 
 CONFIG_KEY = web.AppKey("config", Config)
 
@@ -216,6 +220,8 @@ def _queue(
         scheduler.logs = app[diagnostics.DIAGNOSTICS_KEY].pipeline.worker_queue()
         scheduler.debugging = logs.debugging_on
         app[SCHEDULER_KEY] = scheduler
+        if said := getattr(app[JOBS_KEY].conn, "opened", ""):
+            log.info(said)
         duplicates.recover(app[duplicates.DUPLICATES_KEY])
         moving.adopt(app[SERVICE_KEY], app[MATCH_KEY])
         task = asyncio.create_task(scheduler.run())
@@ -313,6 +319,8 @@ def create_app(
         places=app[MATCH_KEY].places,
     )
     app[artists.ARTISTS_KEY].artists.changed = live.store("artists")
+    # Covers as the lists show them (decision 0096), in /config/covers.
+    app[covers.COVERS_KEY] = covers.Covers(config.config_dir / "covers")
     # Find a cover or a picture (decision 0063): what each service offers, kept a day.
     app[art.ART_KEY] = art.ArtService(config.config_dir / "find-art")
     app[PLAYERS_KEY] = PlayerService(app[PLUGINS_KEY], libraries, app[MATCH_KEY].proposals)

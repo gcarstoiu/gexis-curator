@@ -25,6 +25,7 @@ from . import job_names
 from .apply import APPLY_KEY
 from .artists import ARTISTS_KEY
 from .body import NO_LIBRARY, read_json, refuse
+from .covers import COVERS_KEY
 from .editing import UPLOADS_KEY, prune_uploads
 from .jobs import SCHEDULER_KEY, Scheduler
 from .library import SERVICE_KEY, Libraries
@@ -173,6 +174,7 @@ class Removals:
         for each in all_of.ids:
             self.libraries.remove(each)
         await asyncio.to_thread(_tidied, self.app)
+        await asyncio.to_thread(self.app[COVERS_KEY].forget, set(all_of.ids))
         for each in all_of.ids:
             log.info(
                 "Library %d: what was kept of it is cleared, %d rows in %.1f s",
