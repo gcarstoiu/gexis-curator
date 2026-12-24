@@ -4,6 +4,7 @@ An entry is added when George corrects Claude, when an approach fails, or when a
 
 | Date | What happened | Do instead |
 | --- | --- | --- |
+| 2026-12-24 | A test failed once on GitHub, on merged code that had passed twice: a list just worked out could be worked out again before it was kept, since release candidate 26. | A test that fails once is looked into, not run again: here it had found a real gap. Write the test for that moment first. |
 | 2026-12-24 | Covers became one of Library's actions in 0079, but identifying went on looking for them, unseen, and folders failed when the Cover Art Archive didn't answer. George saw it in the Jobs table. | When a step moves to another place, take it out of the old one too, and look at which services a job asks: each has to be there for what the job is for. |
 | 2026-12-24 | The Sort out sheet said that Undo is in Jobs, and no Undo was in reach once every track had left the folder: it was only among the changes of a folder that was gone. The walk caught it. | For anything that spreads one folder over several, open one of the new albums and undo from there. |
 | 2026-12-24 | Asked how to handle folders of single tracks, Claude tried one: 60 tracks of 60 albums were offered a compilation none of them is on, at 32%, and Use would have written its tags into 48 files. Matching had only been tried on folders that are albums. | Try what the curator offers on what it can't handle too: a wrong folder, a mixed one, an empty one. A best guess is offered only where it explains most of the folder. |

@@ -4,13 +4,13 @@
 import asyncio
 import json
 import sqlite3
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
 from aiohttp import web
-from aiohttp.test_utils import TestClient
+from aiohttp.test_utils import TestClient, make_mocked_request
 
 from gexis_curator.answers import ANSWERS_KEY, Answers, compressed, worked_out
 from gexis_curator.db import open_database
@@ -109,6 +109,41 @@ async def test_an_answer_from_the_database_is_kept_until_anything_there_changes(
     conn.execute("INSERT INTO settings VALUES ('b', '1')")
     assert len(await asyncio.gather(*(rows() for _ in range(5)))) == 5
     assert asked == 4
+    conn.close()
+
+
+async def test_an_answer_just_worked_out_is_not_worked_out_again(tmp_path: Path) -> None:
+    """Asked for in the moment between its being ready and the first request's having it."""
+    conn = open_database(tmp_path / "curator.db")
+    answers, asked = Answers(conn), 0
+
+    def work() -> dict[str, Any]:
+        nonlocal asked
+        asked += 1
+        return {"rows": []}
+
+    def give() -> Coroutine[Any, Any, web.Response]:
+        return answers.give(make_mocked_request("GET", "/rows"), work, True)
+
+    at_once: list[bool] = []
+
+    def again(_task: object) -> None:
+        second = give()
+        try:
+            second.send(None)
+        except StopIteration:
+            at_once.append(True)  # given without a wait
+        else:
+            at_once.append(False)
+            second.close()
+
+    first = asyncio.create_task(give())
+    while not answers.coming:
+        await asyncio.sleep(0)
+    [task] = answers.coming.values()
+    task.add_done_callback(again)
+    assert (await first).status == 200
+    assert (at_once, asked) == ([True], 1)
     conn.close()
 
 
