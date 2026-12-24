@@ -809,7 +809,7 @@ def _items(
                 item = Item.from_path(str(here / name))
             except ReadError:
                 # One the disk doesn't give now isn't damaged: the folder is tried again.
-                _given(here / name)
+                given(here / name)
                 continue
             if piece:
                 item["curator_name"] = named
@@ -817,7 +817,7 @@ def _items(
     return found
 
 
-def _given(path: Path) -> None:
+def given(path: Path) -> None:
     """Whether the disk gives a file at all: a share that doesn't answer fails the album."""
     try:
         with path.open("rb") as file:

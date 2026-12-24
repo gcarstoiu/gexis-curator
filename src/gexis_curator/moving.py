@@ -11,7 +11,7 @@ import asyncio
 import json
 import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,7 +25,7 @@ from .editing import taken_up
 from .jobs import SCHEDULER_KEY, Jobs
 from .library import SERVICE_KEY, Libraries, LibraryService, chosen_destination, queue_check
 from .players import BUSY, PLAYERS_KEY
-from .proposals import MatchService, place
+from .proposals import MatchService, paths_of, place
 
 log = logging.getLogger(__name__)
 
@@ -39,13 +39,14 @@ _READS = ("scan", "report")
 class Held:
     """What is still in the folder a library's music comes from: identified and ready to go,
     asked for before and why it stayed, being worked on, still to identify; and how many went
-    as copies."""
+    as copies, with the music files that didn't go with theirs."""
 
     ready: list[str]
     stayed: dict[str, str]
     working: int
     identify: int
     copied: int
+    behind: list[dict[str, Any]]
 
 
 @dataclass
@@ -77,11 +78,14 @@ class MovingService:
         beside = self.matches.keeps(source)
         ready: list[str] = []
         stayed: dict[str, str] = {}
+        behind: list[dict[str, Any]] = []
+        elsewhere, summaries = _pulled(briefs.values()), self.libraries.named(source)
         working = identify = copied = 0
         for folder, named in self.matches.named_releases(source).items():
             found = briefs.get(folder)
             if found is not None and found["detail"].get("copied"):
                 copied += 1
+                behind += self._behind(source, found, elsewhere, summaries)
             elif place(found, named) != "library":
                 identify += folder not in beside
             elif found is not None and found["state"] in _BUSY:
@@ -90,7 +94,59 @@ class MovingService:
                 stayed[folder] = reasons[folder]
             else:
                 ready.append(folder)
-        return Held(ready, stayed, working, identify, copied)
+        return Held(ready, stayed, working, identify, copied, behind)
+
+    def _behind(
+        self,
+        source: int,
+        found: Mapping[str, Any],
+        elsewhere: set[str],
+        named: Mapping[str, Mapping[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """The music files of an album that didn't go with its copy and are still there; one
+        copied before that was kept says so by what is known of it."""
+        folder = str(found["folder"])
+        names = found["detail"].get("behind")
+        if names is None:
+            return self.staying(source, folder, found, elsewhere, named, gone=True)
+        if not names:
+            return []
+        album = self.libraries.album(source, folder) or {}
+        there = {f["name"]: bool(f.get("error")) for f in album.get("files") or []}
+        return [
+            _left(folder, name, there[name], found)
+            for name in names
+            if name in there and _within(folder, name) not in elsewhere
+        ]
+
+    def staying(
+        self,
+        source: int,
+        folder: str,
+        found: Mapping[str, Any] | None,
+        elsewhere: set[str],
+        named: Mapping[str, Mapping[str, Any]],
+        gone: bool = False,
+    ) -> list[dict[str, Any]]:
+        """The music files of an album that stay when it goes into the library: those that
+        can't be read, and those on no track of the release Use wrote (0072), but for any
+        that go with the album they are of (0078). gone: it went already. named: the
+        folders' summaries, which say where a file can't be read."""
+        pieces = self.libraries.discs(source).get(folder) or []
+        unread = [
+            f"{p.rsplit('/', 1)[-1]}/{name}" if pieces else name
+            for p in pieces or [folder]
+            if (named.get(p) or {}).get("unreadable")
+            for name in self.libraries.unread(source, p)
+        ]
+        extra: list[str] = []
+        if found is not None and (gone or found["detail"].get("tags_only")):
+            extra = (found["brief"].get("extra") or []) if found["brief"].get("release") else []
+        return [_left(folder, name, True, found) for name in unread] + [
+            _left(folder, name, False, found)
+            for name in extra
+            if name not in unread and _within(folder, name) not in elsewhere
+        ]
 
     def _reasons(self, source: int) -> dict[str, str]:
         """Why each album asked to go stayed, by what its last move came to."""
@@ -137,6 +193,22 @@ class MovingService:
             )
             if str(queue).split(":")[0] in mine
         ]
+
+
+def _within(folder: str, name: str) -> str:
+    return f"{folder}/{name}" if folder else name
+
+
+def _pulled(briefs: Iterable[Mapping[str, Any]]) -> set[str]:
+    """The files that go with an album from another album's folder (decision 0078)."""
+    return {p for b in briefs for p in paths_of({"files": b["brief"].get("pulls") or []})}
+
+
+def _left(folder: str, name: str, unread: bool, found: Mapping[str, Any] | None) -> dict[str, Any]:
+    """A music file that stays, and why: it can't be read, or fits no track of a release."""
+    used = (found["brief"].get("chosen") or {}) if found is not None else {}
+    title = None if unread else used.get("title")
+    return {"folder": folder, "file": name, "why": "unread" if unread else "extra", "of": title}
 
 
 MOVING_KEY = web.AppKey("moving", MovingService)
@@ -227,6 +299,7 @@ async def show_sources(request: web.Request) -> web.Response:
                     "stayed": len(held.stayed),
                     "working": held.working,
                     "copied": held.copied,
+                    "behind": len(held.behind),
                     "identify": held.identify,
                     "back": service.can_go_back(library, source),
                 }
@@ -267,6 +340,15 @@ async def show_move(request: web.Request) -> web.Response:
             and set(written_all((proposals.get(b["id"]) or {}).get("chosen") or {}, False))
             - {"rename"}
         )
+        # What stays of them, said before they go (George, rc.27).
+        named = service.libraries.named(source["id"])
+        briefs = {b["folder"]: b for b in proposals.briefs(source["id"])}
+        elsewhere = _pulled(briefs.values())
+        behind = [
+            left
+            for f in sorted(going)
+            for left in service.staying(source["id"], f, briefs.get(f), elsewhere, named)
+        ]
         to = Path(source["copy_to"])
         free = None
         if to.is_dir():
@@ -279,12 +361,33 @@ async def show_move(request: web.Request) -> web.Response:
             "ready": held.ready,
             "stayed": [{"folder": f, "reason": why} for f, why in held.stayed.items()],
             "waiting": waiting,
+            "behind": behind,
             "bytes": sum(int(size or 0) for folder, size in sizes if folder in folders),
             "free": free,
             "renames": source["mode"] == "move" and _mount(Path(source["folder"])) == _mount(to),
         }
 
     return await worked_out(request, plan)
+
+
+async def show_left(request: web.Request) -> web.Response:
+    """What is still only in the folder a library's music comes from: the music files that
+    didn't go with their album, and how many folders and albums are there whole."""
+    service, source = _source(request)
+    if source is None:
+        return refuse("not found", NO_LIBRARY, 404)
+
+    def found() -> dict[str, Any]:
+        held = service.held(source)
+        return {
+            "folder": source["folder"],
+            "files": held.behind,
+            "identify": held.identify,
+            "stayed": len(held.stayed),
+            "ready": len(held.ready),
+        }
+
+    return await worked_out(request, found)
 
 
 async def move_albums(request: web.Request) -> web.Response:
@@ -423,5 +526,6 @@ def _back(service: MovingService, source: dict[str, Any], home: dict[str, Any]) 
 def add_routes(app: web.Application) -> None:
     app.router.add_get(r"/api/libraries/{id:\d+}/sources", show_sources)
     app.router.add_get(r"/api/libraries/{id:\d+}/move", show_move)
+    app.router.add_get(r"/api/libraries/{id:\d+}/left", show_left)
     app.router.add_post(r"/api/libraries/{id:\d+}/move", move_albums)
     app.router.add_post(r"/api/libraries/{id:\d+}/mode", set_mode)

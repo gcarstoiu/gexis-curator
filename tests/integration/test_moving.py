@@ -226,6 +226,63 @@ async def test_every_identified_album_goes_whatever_it_is_named(
 
 
 @pytest.mark.parametrize("mode", ["move", "copy"])
+async def test_what_stays_in_the_old_folder_is_said_before_and_after(
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str
+) -> None:
+    """George's question on rc.27: the sheet said that a music file the curator can't read
+    stays, though every file has been read, and nothing said which had. Such a file also
+    kept its whole album from going."""
+    old, new = share(tmp_path) / "old", tmp_path / "share" / "new"
+    (old / RIGHT / "03 Can't.mp3").write_bytes(b"no sound in it")
+    (old / DISCS / "CD2" / "03 Lost.mp3").write_bytes(b"no sound in it")
+    album(old / "Quiet", "Quiet", None)
+    (old / "Quiet" / "01 Song 1.mp3").rename(old / "Quiet" / "01.mp3")
+    (old / "Quiet" / "02 Song 2.mp3").rename(old / "Quiet" / "n2.mp3")
+    first = MediaFile(str(old / "Quiet" / "01.mp3"))
+    first.title = "tmp"
+    first.save()
+    client = await service(aiohttp_client, tmp_path)
+    await add(client, tmp_path, mode)
+    plan = await said(client, "/api/libraries/1/move")
+    unread = [
+        {"folder": RIGHT, "file": "03 Can't.mp3", "why": "unread", "of": None},
+        {"folder": DISCS, "file": "CD2/03 Lost.mp3", "why": "unread", "of": None},
+    ]
+    in_order = sorted(unread, key=lambda left: str(left["folder"]))
+    assert plan["behind"] == in_order
+    assert (await said(client, "/api/libraries/1/left"))["files"] == []
+    await moved(client)
+    assert albums_in(new) == NAMED
+    assert (old / RIGHT / "03 Can't.mp3").read_bytes() == b"no sound in it"
+    assert (await source(client))["stayed"] == 0
+
+    # One that fits no track of the release used stays too.
+    assert (await posted(client, "/api/libraries/1/match", {"folders": ["Quiet"]}))[0] == 202
+    rows = (await said(client, "/api/libraries/1/matches"))["rows"]
+    quiet = next(r["proposal"] for r in rows if r["folder"] == "Quiet")
+    assert (await posted(client, f"/api/proposals/{quiet}/use", {}))[0] == 202
+    left = await said(client, "/api/libraries/1/left")
+    if mode == "move":
+        # What stays is a folder of its own there, which Identify shows after the next check.
+        assert left["files"] == []
+        return
+    extra = {"folder": "Quiet", "file": "n2.mp3", "why": "extra", "of": "Quiet"}
+    assert left["files"] == [*in_order, extra]
+    assert (left["identify"], left["stayed"], left["ready"]) == (1, 0, 0)
+    assert (await source(client))["behind"] == 3
+    # Known of copies made before this was kept, by what is known of the files; and no
+    # longer listed once a file is gone.
+    conn = client.app[JOBS_KEY].conn
+    conn.execute("UPDATE proposals SET detail = json_remove(detail, '$.behind')")
+    client.app[MATCH_KEY].proposals.touched(1)
+    assert (await said(client, "/api/libraries/1/left"))["files"] == left["files"]
+    (old / RIGHT / "03 Can't.mp3").unlink()
+    await posted(client, "/api/libraries/1/scan", {})
+    files = (await said(client, "/api/libraries/1/left"))["files"]
+    assert files == [f for f in left["files"] if f["folder"] != RIGHT]
+
+
+@pytest.mark.parametrize("mode", ["move", "copy"])
 async def test_a_release_used_takes_its_album_into_the_library(
     aiohttp_client: ClientMaker, tmp_path: Path, mode: str
 ) -> None:

@@ -16,7 +16,7 @@ import hashlib
 import os
 import shutil
 import struct
-from collections.abc import Callable, Container, Mapping
+from collections.abc import Callable, Container, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -522,6 +522,7 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         out["names"] = sorted(os.listdir(new))
     elif params.get("lands"):
         out["copied"] = {"files": _audio(new), "names": sorted(os.listdir(new))}
+        out["behind"] = _behind(here, params.get("pieces") or [], {p["source"] for p in plan})
     root_path = Path(params["root"])
     if stays:
         # Each other folder written in, read again: disc folders, another album's folder.
@@ -537,6 +538,19 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     if move:
         out["mode"] = "move"
     return out
+
+
+def _behind(here: Path, pieces: Sequence[str], went: set[Path]) -> list[str]:
+    """The music files of an album's folder that didn't go with a copy of it: those that
+    can't be read, and those on no track of its release (0072), named from its folder."""
+    return [
+        f"{piece}/{name}" if piece else name
+        for piece in ("", *pieces)
+        for name in sorted(os.listdir(here / piece))
+        if Path(name).suffix.lower() in matching.AUDIO
+        and not name.startswith(".")
+        and here / piece / name not in went
+    ]
 
 
 def _failed(album: Album, error: Exception) -> dict[str, Any]:
@@ -661,6 +675,9 @@ def _apply_parts(
             "names": sorted(os.listdir(made[0]["new"])),
         }
         out.update({"copied": read} if copy else read)
+    if made and copy and lands:
+        went = {p["source"] for p in plan}
+        out["behind"] = _behind(root / subject, params.get("pieces") or [], went)
     if params["mode"] == "move":
         out["mode"] = "move"
     return out

@@ -8,9 +8,12 @@
   import { go } from '../../lib/router.svelte.js';
   import MoveSheet from '../shared/MoveSheet.svelte';
   import Held from '../shared/Held.svelte';
+  import LeftSheet from './LeftSheet.svelte';
 
   /** The source whose albums are to go, and whether those that stayed are meant. @type {{ source: import('../../lib/moving.svelte.js').Source, stayed: boolean } | null} */
   let open = $state(null);
+  /** The source whose left files are listed. @type {import('../../lib/moving.svelte.js').Source | null} */
+  let listing = $state(null);
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
   const albums = (/** @type {number} */ x) => `${n(x)} ${x === 1 ? 'album' : 'albums'}`;
   const folders = (/** @type {number} */ x) => `${n(x)} ${x === 1 ? 'folder there isn’t' : 'folders there aren’t'}`;
@@ -58,9 +61,21 @@
         <p>{s.stayed === 1 ? 'It wasn’t' : 'They weren’t'} {s.mode === 'copy' ? 'copied' : 'moved'} out of <span class="cq-path">{s.folder}</span>, and nothing of {s.stayed === 1 ? 'it' : 'them'} was changed.</p>
       </section>
     {/if}
+    {#if s.behind}
+      <section class="mv is-few" aria-label="Music files left in the old folder">
+        <h2>{n(s.behind)} music {s.behind === 1 ? 'file was' : 'files were'} left in the old folder</h2>
+        <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (listing = s)}>See which…</button>
+        <p>Of the {albums(s.copied)} copied out of <span class="cq-path">{s.folder}</span>, every other music file is in the library.</p>
+      </section>
+    {/if}
   {/each}
 {/if}
 
+<Held of={listing}>
+  {#snippet children(it)}
+    <LeftSheet source={it} close={() => (listing = null)} />
+  {/snippet}
+</Held>
 <Held of={open}>
   {#snippet children(it)}
     <MoveSheet source={it.source} stayed={it.stayed} close={() => (open = null)} />

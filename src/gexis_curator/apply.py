@@ -554,7 +554,9 @@ def apply_hooks(service: ApplyService) -> Hooks:
                     job["id"],
                 )
                 service.proposals.set_state(
-                    found["id"], "applied", {**kept, "copied": detail["to"]}
+                    found["id"],
+                    "applied",
+                    {**kept, "copied": detail["to"], "behind": detail.get("behind") or []},
                 )
             else:
                 service.proposals.move(
@@ -879,7 +881,7 @@ def undo_hooks(service: ApplyService) -> Hooks:
             back = {
                 k: v
                 for k, v in found["detail"].items()
-                if k not in ("applied_by", "from", "copied")
+                if k not in ("applied_by", "from", "copied", "behind")
             }
             # Put back, the fields edited by hand have their old values again.
             by_hand = set((found.get("chosen") or {}).get("by_hand") or [])

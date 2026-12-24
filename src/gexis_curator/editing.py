@@ -45,6 +45,7 @@ from .matching import (
     Failed,
     choose_cover,
     dates_of,
+    given,
     path_for,
 )
 from .proposals import (
@@ -171,6 +172,11 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         try:
             media = MediaFile(str(path))
         except (FileTypeError, UnreadableFileError, OSError) as error:
+            if params.get("place"):
+                # Moved or copied into the library, the rest of the album goes, and a damaged
+                # file stays, as the sheet said; a disk that gives nothing stops it (0099).
+                given(path)
+                continue
             return {
                 "state": "refused",
                 "reason": f"{name} can’t be read ({type(error).__name__}), so the album "
@@ -197,6 +203,8 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
                 what = "release date" if year == "year" else "first release date"
                 return {"state": "refused", "reason": f"A {what} needs its year as well."}
         read.append((name, mine, now, after))
+    if names and not read:
+        return {"state": "refused", "reason": "None of its files can be read."}
     # Without an album artist, the names take the album's most common track artist, so a
     # loose album isn't filed under Unknown, and all of it stays in one folder.
     artists = Counter(str(a["artist"]) for _, _, _, a in read if _none(a.get("artist")) is not None)
