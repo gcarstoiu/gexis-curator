@@ -323,6 +323,7 @@
     const parts = [
       c.sure ? `${c.sure} sure of ${c.sure === 1 ? 'its' : 'their'} release, for Use` : '',
       c.pick ? `${c.pick} to pick a release for` : '',
+      c.loose ? `${c.loose} with loose tracks` : '',
       c.none ? `${c.none} with no match` : '',
       c.edited ? `${c.edited} edited by hand` : '',
       c.new ? `${c.new} not identified yet` : '',

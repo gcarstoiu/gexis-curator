@@ -4,6 +4,7 @@ An entry is added when George corrects Claude, when an approach fails, or when a
 
 | Date | What happened | Do instead |
 | --- | --- | --- |
+| 2026-12-24 | Asked how to handle folders of single tracks, Claude tried one: 60 tracks of 60 albums were offered a compilation none of them is on, at 32%, and Use would have written its tags into 48 files. Matching had only been tried on folders that are albums. | Try what the curator offers on what it can't handle too: a wrong folder, a mixed one, an empty one. A best guess is offered only where it explains most of the folder. |
 | 2026-12-24 | George's log showed Library failing: an album's page was left before an answer arrived, which then read an album that was gone. Two sheets had the same flaw. Every walk had waited for each page to settle. | Walk with every answer held back, leaving pages and closing sheets before it comes. A sheet opened for something is given it through `Held`. |
 | 2026-12-24 | The same log showed four pages failing on a locked database after an update: each made 4,049 summaries again, side by side. The walks before a release open one page at a time, on data already brought up to date. | After a change to what is kept, open several pages at once on data from the release before, with thousands of albums. |
 | 2026-12-24 | The log had been there since 19 December with undo's count taking 3 seconds, 44 times in one day; it was read only when something failed. | Whenever George sends diagnostics, count the slow requests by route first, whatever he sent them for. |

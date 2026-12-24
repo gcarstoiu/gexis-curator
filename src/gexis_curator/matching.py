@@ -32,7 +32,7 @@ from typing import Any
 
 import mutagen
 
-from . import credits, profiles, several
+from . import credits, loose, profiles, several
 from .limits import retry_after
 from .slots import SlotClient
 
@@ -886,7 +886,14 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         "recordings": sum(1 for r in recordings.values() if r),
         "heard": recordings,
     }
-    if matches and not params.get("release") and not params.get("whole"):
+    alone = not params.get("release") and not params.get("whole")
+    unsure = not (candidates and sure(candidates[0], threshold))
+    if alone and unsure and len(items) >= loose.SEVERAL:
+        tags = [{"album": item.get("album"), "artist": item.get("artist")} for item in items]
+        if (found_loose := loose.recognised(tags, candidates)) is not None:
+            # Loose tracks of many albums (decision 0097): no release is theirs.
+            return {**result, "state": "review", "loose": found_loose}
+    if matches and alone:
         two = _two_albums(matches[0], recordings, params, subject, threshold)
         if two is not None:
             # The first album's other releases stay among its candidates.

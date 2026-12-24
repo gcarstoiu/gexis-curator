@@ -19,7 +19,7 @@ import { match, loadProposals } from './matching.svelte.js';
  *   gives: { to: string, title: string, file: string, track: number | null, into: string }[], leave: boolean,
  *   parts: { release: Shown, to: string[], mapped: number }[], whole: boolean,
  *   pair: { with: string[], how: string, best: boolean, mode: string } | null, chose: boolean, keeps?: boolean,
- *   goes?: 'move' | 'copy' | null, copied?: string | null }} FolderRow
+ *   goes?: 'move' | 'copy' | null, copied?: string | null, loose?: { albums: number | null } | null }} FolderRow
  */
 
 // The rows as they came, replaced whole and never changed one by one: following each field of
@@ -46,6 +46,7 @@ export const CHIP_OF = {
   sure: 'sure', picked: 'sure',
   pick: 'pick', clash: 'pick', left: 'pick',
   none: 'none', failed: 'none',
+  loose: 'loose',
   working: 'busy', writing: 'busy', editing: 'busy',
   edited: 'edited',
   kept: 'kept',
@@ -62,6 +63,8 @@ export function stateOf(r) {
   if (r.state === 'new') return 'new';
   if (r.hand) return 'edited';
   if (r.state === 'sure' || r.state === 'picked') return r.pair && r.pair.how === 'wait' ? 'clash' : r.state;
+  // Single tracks of many albums (decision 0097): no release is offered for them.
+  if (r.state === 'review' && r.loose) return 'loose';
   if (r.state === 'review') return r.release ? 'pick' : 'none';
   if (r.state === 'empty' || r.state === 'skipped') return 'none';
   if (r.state === 'failed') return 'failed';
