@@ -442,9 +442,8 @@
 <div class="cq-page">
   <div class="cq-pagehead">
     <div style="min-width: 0;">
-      <span class="gx-label">Jobs</span>
-      <h1 class="cq-h1">What runs now</h1>
-      <p class="cq-hint" style="margin: 4px 0 0;">Each group is one thing started, by you or by a watched folder, with every job it takes. Finished jobs aren’t listed: what was written is in each album’s Changes, in Library, with Undo.</p>
+      <h1 class="cq-h1">Jobs</h1>
+      <p class="cq-sub" style="margin: 4px 0 0;">What runs now, and what waits to. What was written is in each album’s Changes, in Library, with Undo.</p>
     </div>
     {#if watching}
       <p class="jb-watch"><span class="jb-dot is-run"></span><span>Watching <span class="cq-path">{watching.folder}</span> {watching.every}</span></p>

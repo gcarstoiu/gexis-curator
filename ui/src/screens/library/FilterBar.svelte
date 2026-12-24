@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The Library's filter (Filters.dc.html, canvas version 127; decision 0053): the saved
      filters' menu, each condition as a chip that opens to change it, + Add a condition,
-     Save as… and Clear, then how many albums it shows; the panel below acts on them (decision 0079). -->
+     Save as… and Clear; then what the page puts in the same row: sort, layout and Select
+     (decision 0095). -->
 <script>
   import { onMount } from 'svelte';
   import { isOk } from '../../lib/api.js';
@@ -13,8 +14,8 @@
 
   /** @typedef {import('../../lib/filters.svelte.js').Cond} Cond */
   /** @type {{ albums: import('../../lib/albums.svelte.js').Album[], ctx: import('../../lib/filters.svelte.js').Context,
-   *   shown: number }} */
-  let { albums, ctx, shown } = $props();
+   *   children?: import('svelte').Snippet }} */
+  let { albums, ctx, children } = $props();
   let menu = $state(false);
   /** @type {{ index: number | null } | null} */
   let editing = $state(null);
@@ -66,7 +67,9 @@
       >Filters{#if label}<span class="fb-name"> · {label}</span>{/if} <small aria-hidden="true">▾</small></button
     >
     {#if menu}
+      <button type="button" class="fb-away" aria-label="Close the menu" onclick={() => (menu = false)}></button>
       <div class="fb-pop" role="menu" aria-label="Saved filters">
+        <button type="button" role="menuitem" class="fb-saved fb-new" onclick={() => ((menu = false), (editing = { index: null }))}><span>+ Add a condition</span></button>
         {#each filter.saved as f, i (f.name)}
           <button type="button" role="menuitem" class="fb-saved {f.name === filter.name ? 'is-on' : ''}" onclick={() => pick(f)}><span>{f.name}</span><small>{counts[i]}</small></button>
         {:else}
@@ -87,17 +90,13 @@
       ><button type="button" class="fb-x" aria-label={`Remove ${c.label} ${c.value}`} onclick={() => drop(c.i)}>×</button></span
     >
   {/each}
-  <button type="button" class="fb-add" onclick={() => (editing = { index: null })}>+ Add a condition</button>
+  <button type="button" class="fb-add {filter.conds.length ? '' : 'is-first'}" onclick={() => (editing = { index: null })}>+ Add a condition</button>
   {#if filter.conds.length}
-    <span class="fb-spacer"></span>
     {#if !filter.name || changed}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (sheet = 'save')}>Save as…</button>{/if}
     <button type="button" class="cq-btn cq-btn--quiet" onclick={clear}>Clear</button>
   {/if}
+  {#if children}<div class="fb-rest">{@render children()}</div>{/if}
 </div>
-<div class="fb-result">
-  <span class="fb-count">{filter.conds.length ? `${shown.toLocaleString('en-GB')} of ${albums.length.toLocaleString('en-GB')} albums` : `${albums.length.toLocaleString('en-GB')} albums`}</span>
-</div>
-
 {#if editing}
   <ConditionSheet {albums} {ctx} cond={editing.index != null ? filter.conds[editing.index] : null} {done} close={() => (editing = null)} />
 {/if}
@@ -109,7 +108,10 @@
 {/if}
 
 <style>
-  .fb-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; border-radius: 14px; background: var(--fill); box-shadow: var(--ring-ink); }
+  .fb-bar { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+  .fb-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-left: auto; }
+  .fb-away { position: fixed; inset: 0; z-index: 5; border: 0; background: transparent; cursor: default; }
+  .fb-new { color: var(--accent-lms); font-weight: 700; }
   .fb-menu { position: relative; }
   .fb-menubtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; max-width: 100%; }
   .fb-name { font-weight: 600; color: var(--ink-body); overflow-wrap: anywhere; }
@@ -125,7 +127,12 @@
   .fb-open span { color: var(--ink-body); }
   .fb-x { width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-muted); font: 700 18px var(--font-ui); cursor: pointer; }
   .fb-add { min-height: 44px; padding: 0 14px; border-radius: var(--r-pill); border: 1px dashed var(--line-strong); background: transparent; color: var(--accent-lms); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
-  .fb-spacer { flex: 1 1 auto; }
-  .fb-result { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between; }
-  .fb-count { font: 600 14px var(--font-mono); color: var(--ink-body); }
+  /* On a phone the first condition is added from the menu: Filters, sort and Select in one row. */
+  @media (max-width: 640px) {
+    .fb-add.is-first { display: none; }
+    .fb-rest { flex: 1 1 auto; flex-wrap: nowrap; justify-content: flex-end; }
+    .fb-rest :global(.lb-select) { flex: 1 1 60px; min-width: 0; }
+    .fb-rest :global(.cq-btn) { padding: 0 10px; }
+    .fb-rest :global(.cq-seg button) { padding: 0 9px; }
+  }
 </style>

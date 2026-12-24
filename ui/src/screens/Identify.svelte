@@ -172,7 +172,7 @@
         : st === 'none' ? (r.state === 'empty' ? 'None of its files can be read or matched' : 'Nothing on MusicBrainz looks like it, by its tags or by its sound')
         : st === 'failed' ? (r.error ? r.error.replace(/\.$/, '') : 'A service didn’t answer')
         : st === 'edited' || st === 'done' || st === 'ready' || st === 'going' || st === 'waiting' || st === 'kept' ? (c ? releaseLine(c) : ownLine(r))
-        : st === 'pick' ? why(r).split('. ')[0].replace(/\.$/, '')
+        : st === 'pick' ? (c ? releaseLine(c) + (two ? ` · and ${count(r.parts.length, 'other album')}` : '') : ownLine(r))
         : c ? releaseLine(c) + (two ? ` · and ${count(r.parts.length, 'other album')}` : '')
         : ownLine(r);
       // What the row says of how its folders make an album.
@@ -860,6 +860,11 @@
     .id-head { display: none; }
     .id-main { grid-template-columns: 40px minmax(0, 1fr); gap: 6px 10px; padding: 8px 12px 10px 4px; }
     .id-rel, .id-act { grid-column: 2; }
+    /* A row that can't be ticked keeps no room for the tick. */
+    .id-main:has(> .cq-check.is-none) { grid-template-columns: minmax(0, 1fr); padding-left: 12px; }
+    .id-main:has(> .cq-check.is-none) > .cq-check { display: none; }
+    .id-main:has(> .cq-check.is-none) > .id-rel, .id-main:has(> .cq-check.is-none) > .id-act { grid-column: 1; }
+    .id-chip { min-height: 44px; }
     .id-group { grid-template-columns: 40px minmax(0, 1fr); gap: 4px 10px; padding: 6px 12px 10px 4px; }
     .id-group > .cq-btn { grid-column: 2; justify-self: start; }
     .id-act { justify-content: flex-start; }

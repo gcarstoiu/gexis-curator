@@ -428,7 +428,11 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .lb-filt { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-muted); font-size: 14px; font-weight: 600; cursor: pointer; }
 .lb-filt b { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
 .lb-filt.is-on { background: var(--fill-press); color: var(--ink); border-color: rgba(126, 214, 188, 0.55); }
-.lb-browse { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.lb-page { gap: 16px; }
+.lb-browse { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.lb-browse > .lb-group:first-of-type { margin-top: 8px; }
+.lb-browse > .lb-group + .lb-group { margin-top: 16px; }
+.lb-found { margin: 0; font: 600 14px var(--font-mono); color: var(--ink-body); }
 .lb-group { display: flex; flex-direction: column; gap: 14px; }
 .lb-ghead { display: flex; align-items: baseline; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .lb-ghead h3 { margin: 0; font-size: 18px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
@@ -543,6 +547,8 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 }
 @media (max-width: 640px) {
   .lb-search { flex-basis: 100%; }
+  .lb-pagehead { flex-wrap: nowrap; align-items: flex-start; }
+  .lb-pagehead > .cq-btn { flex: none; }
   .lb-views { display: flex; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
   .lb-views button { white-space: nowrap; }
   .lb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
@@ -757,3 +763,7 @@ button.cq-tile::after { content: ''; position: absolute; top: 22px; right: 18px;
 .ta-bio .ta-text small { font-size: 13px; font-weight: 400; color: var(--ink-quiet); }
 .ta-bio .ta-lines { font-size: 14px; line-height: 1.45; color: var(--ink-body); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ta-badge { flex: none; align-self: flex-start; display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: var(--r-pill); background: var(--accent-lms); color: var(--ink-on-accent); font: 700 12px var(--font-ui); }
+/* A finger needs more room than a pointer: the small buttons beside text, on a touch screen. */
+@media (pointer: coarse) {
+  .jb-small, .jm-small, .lb-act .cq-btn { min-height: 44px; }
+}

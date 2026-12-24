@@ -56,7 +56,7 @@
       {#if shown}
         <div
           data-svalue
-          style="font-family: var(--font-mono); font-size: var(--t-mono); line-height: var(--lh-body); flex-shrink: 0; max-width: 100%; text-align: right; word-break: break-all; color: {pending
+          style="font-family: var(--font-mono); font-size: var(--t-mono); line-height: var(--lh-body); flex-shrink: 0; max-width: 100%; color: {pending
             ? 'var(--accent-warn)'
             : 'var(--ink-muted)'};"
         >
@@ -111,3 +111,17 @@
     {@render content()}
   </div>
 {/if}
+
+<style>
+  /* Here, not on the element: patterns.css puts it on a line of its own, to the left, where the
+     row is narrow, which a style on the element overruled (rc.25 check). */
+  [data-svalue] {
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  @container srow (max-width: 520px) {
+    [data-svalue] {
+      text-align: left;
+    }
+  }
+</style>

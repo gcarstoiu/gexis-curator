@@ -6,6 +6,7 @@
      and written at once, one album's (decisions 0079, 0081). They can be put back from Jobs. -->
 <script>
   import { onMount, tick } from 'svelte';
+  import Unsaved from './Unsaved.svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
   import { current } from '../../lib/library.svelte.js';
@@ -270,11 +271,17 @@
     say(`Started: write edits to ${detail.title} · ${changed === 1 ? '1 change' : changed + ' changes'} · progress in Jobs`);
     close();
   }
+  // Closing with changes in it asks first; Cancel throws them away, as it says.
+  let asking = $state(false);
+  function leave() {
+    if (changed && !busy) asking = true;
+    else close();
+  }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && (browsing ? (browsing = false) : close())} />
+<svelte:window onkeydown={(event) => event.key === 'Escape' && (browsing ? (browsing = false) : leave())} />
 
-<button type="button" class="cq-scrim" aria-label="Close the editor" onclick={close}></button>
+<button type="button" class="cq-scrim" aria-label="Close the editor" onclick={leave}></button>
 <div class="cq-sheet" role="dialog" aria-modal="true" aria-labelledby="ed-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap;">
@@ -288,7 +295,7 @@
             : 'Save writes the changes into its files now. The album’s Changes can undo it.'}
         </p>
       </div>
-      <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
+      <button type="button" class="cq-btn cq-btn--ghost" onclick={leave}>Close</button>
     </div>
 
     {#if !loaded}
@@ -485,12 +492,16 @@
     {/if}
     {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
 
-    <div class="ed-foot">
-      <span class="cq-hint">{busy ? 'Working out the changes from the files…' : changed === 0 ? 'No changes yet' : `${changed === 1 ? '1 change' : changed + ' changes'}, marked in teal`}</span>
-      <div class="cq-row" style="gap: 10px;">
-        <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
-        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !changed || !detail || unreadable.length > 0 || !!badDate} onclick={add}>Save</button>
+    {#if asking}
+      <Unsaved n={changed} keep={() => (asking = false)} discard={close} />
+    {:else}
+      <div class="ed-foot">
+        <span class="cq-hint">{busy ? 'Working out the changes from the files…' : changed === 0 ? 'No changes yet' : `${changed === 1 ? '1 change' : changed + ' changes'}, marked in teal`}</span>
+        <div class="cq-row" style="gap: 10px;">
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
+          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !changed || !detail || unreadable.length > 0 || !!badDate} onclick={add}>Save</button>
+        </div>
       </div>
-    </div>
+    {/if}
   </div>
 </div>

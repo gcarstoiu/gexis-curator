@@ -392,8 +392,9 @@
       <span class="gx-label">Library</span>
       <h1 class="cq-h1">{library?.name ?? ''}</h1>
       {#if library && described}
-        <!-- Joined with a non-breaking space before each dot, so a wrapped line never starts with one. -->
-        <p class="ho-facts">{[count(library.counts.albums, 'album'), count(library.counts.files, 'track'), size(library.counts.bytes), described.mode, `read by ${described.players}`].join('\u00a0· ')}</p>
+        <!-- Joined with a non-breaking space before each dot, so a wrapped line never starts with
+             one. How much it holds is in the figures below, once they are read. -->
+        <p class="ho-facts">{[...(hero.length ? [] : [count(library.counts.albums, 'album'), count(library.counts.files, 'track'), size(library.counts.bytes)]), described.mode, `read by ${described.players}`].join('\u00a0· ')}</p>
       {/if}
       <p class="cq-hint" style="margin-top: 4px;">
         {#if check?.finished}Checked {when(check.finished)} · the check writes nothing{:else if check?.active}Checking now · nothing is changed{:else}Not checked yet{/if}
