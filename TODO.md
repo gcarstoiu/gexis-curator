@@ -32,7 +32,9 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Review Claude's calls in [0092](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0092-a-librarys-albums-can-come-from-another-folder) (moving a library into another folder, and the clean copy), listed on its page.
 - [ ] Review Claude's calls in [0093](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0093-a-library-loading-has-its-pages-to-itself) (a library loading, and one removed), listed on its page.
 - [ ] Review Claude's calls in [0095](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0095-library-shows-its-albums-first) (Library's albums first, and the rest of the check of use), listed on its page: it changes the panel of actions he chose in 0079.
-- [ ] Say when release candidate 26 is tagged, with his findings on rc.25 and the check of performance and use (#162 to #164).
+- [ ] Review Claude's calls in [0096](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0096-what-the-log-showed) (four folders read at once, small covers kept), listed on its page.
+- [ ] Say when release candidate 26 is tagged, with his findings on rc.25, the check of performance and use, and what his log showed (#162 to #165).
+- [ ] After release candidate 26, say how long loading the library takes: it took 17 minutes, and reading four folders at once has only been timed on made-up delays.
 - [x] Pick one of the three takes on duplicate releases: A, on 23 December 2026 ([0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk)), with two copies both in Identify drawn after his question.
 - [ ] Review Claude's calls in [0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk) (duplicate releases), listed on its page.
 - [ ] Before deleting copies on Unraid, try one on a copy of an album made for it, with a backup at hand.

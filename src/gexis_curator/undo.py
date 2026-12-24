@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,9 @@ class UndoStore:
     def __init__(self, conn: sqlite3.Connection, images: Path) -> None:
         self.conn = conn
         self.images = images
+        # How many records were added up, the last of them, and what they hold (_bytes).
+        self._counted = (0, 0, 0)
+        self._adding = threading.Lock()
         images.mkdir(mode=0o700, exist_ok=True)
 
     def keep(self, record: dict[str, Any]) -> int:
@@ -162,16 +166,33 @@ class UndoStore:
     def space(self) -> dict[str, int]:
         """What undo holds on disk: the records' bytes and the images', and how many
         albums can still be put back."""
-        records = self.conn.execute(
-            "SELECT COALESCE(SUM(LENGTH(detail) + COALESCE(LENGTH(head), 0)"
-            " + COALESCE(LENGTH(tail), 0) + COALESCE(LENGTH(pages), 0)), 0) FROM undo"
-        ).fetchone()[0]
+        records = self._bytes()
         albums = self.conn.execute(
             "SELECT COUNT(DISTINCT job_id || ':' || folder) FROM undo"
             " WHERE state IN ('kept', 'written')"
         ).fetchone()[0]
         images = sum(p.stat().st_size for p in self.images.iterdir() if not p.name.startswith("."))
-        return {"bytes": int(records) + images, "albums": int(albums)}
+        return {"bytes": records + images, "albums": int(albums)}
+
+    def _bytes(self) -> int:
+        """What the records hold. A record keeps its size, so only those added since the last
+        time are read, unless some went: reading them all took 2 to 6 seconds each time a job
+        moved on (George's log of 24 December 2026)."""
+        with self._adding:
+            count, last, held = self._counted
+            now, top = self.conn.execute(
+                "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM undo"
+            ).fetchone()
+            size = (
+                "SELECT COUNT(*), COALESCE(SUM(LENGTH(detail) + COALESCE(LENGTH(head), 0)"
+                " + COALESCE(LENGTH(tail), 0) + COALESCE(LENGTH(pages), 0)), 0) FROM undo"
+                " WHERE id > ? AND id <= ?"
+            )
+            new, added = self.conn.execute(size, (last, top)).fetchone()
+            if now != count + new:
+                held, (_, added) = 0, self.conn.execute(size, (0, top)).fetchone()
+            self._counted = (int(now), int(top), int(held) + int(added))
+            return self._counted[2]
 
     def prune(self) -> None:
         """Forget what was put back, and images no record uses any more."""

@@ -5,6 +5,7 @@
      Phase 12 (K-ByHand.dc.html, canvas version 77). -->
 <script>
   import EditSheet from '../shared/EditSheet.svelte';
+  import Held from '../shared/Held.svelte';
   import MatchSheet from '../shared/MatchSheet.svelte';
   import TogetherSheet from '../health/TogetherSheet.svelte';
   import UnreadableSheet from '../health/UnreadableSheet.svelte';
@@ -146,15 +147,25 @@
   {#if nothing}<p class="cq-hint" style="margin: 0;">Nothing found: {nothing}.</p>{/if}
 </section>
 
-{#if together}
-  <TogetherSheet title={together.title} folders={together.folders} close={() => (together = null)} />
-{/if}
-{#if unreadable}
-  <UnreadableSheet folder={unreadable.folder} name={unreadable.name} why={unreadable.why} close={() => (unreadable = null)} />
-{/if}
-{#if editing}
-  <EditSheet folder={editing.folder} browse={editing.browse} close={() => (editing = null)} />
-{/if}
-{#if matching && library}
-  <MatchSheet library={library.id} folders={matching} close={() => (matching = null)} />
+<Held of={together}>
+  {#snippet children(it)}
+    <TogetherSheet title={it.title} folders={it.folders} close={() => (together = null)} />
+  {/snippet}
+</Held>
+<Held of={unreadable}>
+  {#snippet children(it)}
+    <UnreadableSheet folder={it.folder} name={it.name} why={it.why} close={() => (unreadable = null)} />
+  {/snippet}
+</Held>
+<Held of={editing}>
+  {#snippet children(at)}
+    <EditSheet folder={at.folder} browse={at.browse} close={() => (editing = null)} />
+  {/snippet}
+</Held>
+{#if library}
+  <Held of={matching}>
+    {#snippet children(folders)}
+      <MatchSheet library={library.id} folders={folders} close={() => (matching = null)} />
+    {/snippet}
+  </Held>
 {/if}

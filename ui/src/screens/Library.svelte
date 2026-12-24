@@ -15,6 +15,7 @@
   import LoadingCard from './shared/LoadingCard.svelte';
   import MatchSheet from './shared/MatchSheet.svelte';
   import EditSheet from './shared/EditSheet.svelte';
+  import Held from './shared/Held.svelte';
   import BulkEditSheet from './shared/BulkEditSheet.svelte';
   import FindArtSheet from './shared/FindArtSheet.svelte';
   import { go, route, openHere, goBack, stayHere } from '../lib/router.svelte.js';
@@ -530,7 +531,7 @@
   {#if list.length}<span class="lb-needs">{#each list as [id, label, lacks] (id)}<span class="lb-need" style="background: {COLOR[id]}26;" title="{label}: {lacks}">{@html icon(id)}<span class="cq-visually-hidden">{label}: {lacks}</span></span>{/each}</span>{/if}
 {/snippet}
 {#snippet cover(/** @type {Album} */ a, /** @type {string} */ none)}
-  {@const url = broken[a.folder] ? null : coverUrl(a)}
+  {@const url = broken[a.folder] ? null : coverUrl(a, true)}
   <span class="lb-cover {url ? '' : 'is-none'}"
     >{#if url}<img src={url} alt="" loading="lazy" onerror={() => (broken = { ...broken, [a.folder]: true })} />{:else}{none}{/if}{#if picking}<span
         class="lb-pick {picked.includes(a.folder) ? 'is-on' : ''}"
@@ -566,7 +567,7 @@
       <div class="rl-main">
         <div class="cq-stack" style="gap: 6px;">
           <h1 class="cq-h1" style="margin: 0; overflow-wrap: anywhere;">{album.title}</h1>
-          {#if credited.length > 1}<AlbumArtists folder={album.folder} title={album.title} part="credits" open={byArtist} />{:else if album.artist}<button type="button" class="lb-artistlink" onclick={() => byArtist()}>{album.artist}</button>{:else}<span class="cq-hint">No artist tag</span>{/if}
+          {#if credited.length > 1}<AlbumArtists folder={album?.folder ?? ''} title={album?.title ?? ''} part="credits" open={byArtist} />{:else if album.artist}<button type="button" class="lb-artistlink" onclick={() => byArtist()}>{album.artist}</button>{:else}<span class="cq-hint">No artist tag</span>{/if}
           <span class="cq-hint">{[album.year, album.genre, count(album.files, 'track'), minutes(album.seconds), album.formats.join(', ')].filter(Boolean).join(' · ')}</span>
         </div>
         <div class="cq-stack" style="gap: 6px;">
@@ -574,7 +575,7 @@
           <span class="cq-hint">{said?.line}</span>
           {#if album.unreadable}<span class="cq-hint cq-warn">{count(album.unreadable, 'file')} can’t be read.</span>{/if}
         </div>
-        {#if credited.length > 1}<AlbumArtists folder={album.folder} title={album.title} part="shown" open={byArtist} />{/if}
+        {#if credited.length > 1}<AlbumArtists folder={album?.folder ?? ''} title={album?.title ?? ''} part="shown" open={byArtist} />{/if}
         {#if actions.length}
           <div class="cq-actions">
             {#each actions as b, i (b.label)}
@@ -595,7 +596,7 @@
           </div>
           <p class="cq-hint" style="margin: 0;">{ownWaits ? `What ${NAMES[ownWaits] ?? 'an action'} found for this album waits to be written: write or discard it first. Covers and pictures are written at once.` : 'Each shows what it finds for this album, and writes it when you say so. Changes, below, can undo it.'}</p>
         </div>
-        <AlbumChanges folder={album.folder} title={album.title} />
+        <AlbumChanges folder={album?.folder ?? ''} title={album?.title ?? ''} />
         <div class="cq-stack" style="gap: 2px;">
           <span class="gx-label">Tracks · {album.files}</span>
           <div class="lb-trkhead" aria-hidden="true"><span>No.</span><span>Title · moods</span><span>BPM</span><span class="lb-key">Key</span><span title="Lyrics">Ly</span><span class="lb-len">Time</span></div>
@@ -836,41 +837,56 @@
 {#if asking}
   <CheckSheet go={checkNow} close={() => (asking = false)} />
 {/if}
-{#if editing}
-  <EditSheet folder={editing.folder} browse={editing.browse} track={editing.track} close={() => (editing = null)} />
-{/if}
-{#if together}
-  <BulkEditSheet folders={together} close={() => (together = null)} done={(job) => ((picking = false), (picked = []), job != null && (acting = { id: 'edit', albums: [], run: `job:${job}` }))} />
-{/if}
-{#if findingCover}
-  {@const a = findingCover}
-  <FindArtSheet
-    kind="cover"
-    folder={a.folder}
-    name={a.title}
-    sub={[a.artist, a.year, 'every service asked at once'].filter(Boolean).join(' · ')}
-    files={a.files}
-    now={coverUrl(a)}
-    close={() => (findingCover = null)}
-    done={loadAlbums}
-  />
-{/if}
+<Held of={editing}>
+  {#snippet children(at)}
+    <EditSheet folder={at.folder} browse={at.browse} track={at.track} close={() => (editing = null)} />
+  {/snippet}
+</Held>
+<Held of={together}>
+  {#snippet children(folders)}
+    <BulkEditSheet folders={folders} close={() => (together = null)} done={(job) => ((picking = false), (picked = []), job != null && (acting = { id: 'edit', albums: [], run: `job:${job}` }))} />
+  {/snippet}
+</Held>
+<Held of={findingCover}>
+  {#snippet children(a)}
+    <FindArtSheet
+      kind="cover"
+      folder={a.folder}
+      name={a.title}
+      sub={[a.artist, a.year, 'every service asked at once'].filter(Boolean).join(' · ')}
+      files={a.files}
+      now={coverUrl(a)}
+      close={() => (findingCover = null)}
+      done={loadAlbums}
+    />
+  {/snippet}
+</Held>
 
-{#if findingPicture}
-  <FindArtSheet kind="artist" mbid={findingPicture.mbid} name={findingPicture.name} sub="Every service asked at once · it is written into the artist’s folder" close={() => (findingPicture = null)} done={loadArtists} />
-{/if}
-{#if oneAct}
-  <OneActionSheet action={oneAct.action} album={oneAct.album} close={() => ((oneAct = null), loadAlbums())} />
-{/if}
-{#if matching && library}
-  <MatchSheet library={library.id} folders={matching} close={() => (matching = null)} started={() => ((picking = false), (picked = []))} />
+<Held of={findingPicture}>
+  {#snippet children(who)}
+    <FindArtSheet kind="artist" mbid={who.mbid} name={who.name} sub="Every service asked at once · it is written into the artist’s folder" close={() => (findingPicture = null)} done={loadArtists} />
+  {/snippet}
+</Held>
+<Held of={oneAct}>
+  {#snippet children(one)}
+    <OneActionSheet action={one.action} album={one.album} close={() => ((oneAct = null), loadAlbums())} />
+  {/snippet}
+</Held>
+{#if library}
+  <Held of={matching}>
+    {#snippet children(folders)}
+      <MatchSheet library={library.id} folders={folders} close={() => (matching = null)} started={() => ((picking = false), (picked = []))} />
+    {/snippet}
+  </Held>
 {/if}
 {#if matchingNew && library}
   <MatchSheet library={library.id} close={() => (matchingNew = false)} />
 {/if}
-{#if acting}
-  <RunSheet action={acting.id} albums={acting.albums} run={acting.run} close={() => ((acting = null), (picking = false), (picked = []))} />
-{/if}
+<Held of={acting}>
+  {#snippet children(run)}
+    <RunSheet action={run.id} albums={run.albums} run={run.run} close={() => ((acting = null), (picking = false), (picked = []))} />
+  {/snippet}
+</Held>
 {#if dupes}
   <DuplicatesSheet only={picking ? new Set(picked) : want || filter.conds.length ? new Set(shown.map((a) => a.folder)) : null} close={() => (dupes = false)} />
 {/if}

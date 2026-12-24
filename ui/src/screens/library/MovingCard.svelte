@@ -7,6 +7,7 @@
   import { left } from '../../lib/jobs.svelte.js';
   import { go } from '../../lib/router.svelte.js';
   import MoveSheet from '../shared/MoveSheet.svelte';
+  import Held from '../shared/Held.svelte';
 
   /** The source whose albums are to go, and whether those that stayed are meant. @type {{ source: import('../../lib/moving.svelte.js').Source, stayed: boolean } | null} */
   let open = $state(null);
@@ -60,9 +61,11 @@
   {/each}
 {/if}
 
-{#if open}
-  <MoveSheet source={open.source} stayed={open.stayed} close={() => (open = null)} />
-{/if}
+<Held of={open}>
+  {#snippet children(it)}
+    <MoveSheet source={it.source} stayed={it.stayed} close={() => (open = null)} />
+  {/snippet}
+</Held>
 
 <style>
   .mv,

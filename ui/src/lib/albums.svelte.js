@@ -80,13 +80,13 @@ export async function searchTracks(text) {
   return isOk(status) ? /** @type {Record<string, string>} */ (data.found) : {};
 }
 
-/** The album's cover as the page shows it, or null when it has none. @param {Album} album */
-export function coverUrl(album) {
+/** The album's cover as the page shows it, or null when it has none; small, as a list shows it (decision 0096). @param {Album} album @param {boolean} [small] */
+export function coverUrl(album, small = false) {
   const library = current();
   if (!library || (!album.cover_file && !album.embedded)) return null;
   // Changed with the cover, so a new one isn't hidden by the browser's copy.
   const v = `${album.cover_file ?? ''}${album.embedded}${album.state ?? ''}`;
-  return `/api/libraries/${library.id}/album/cover?${new URLSearchParams({ folder: album.folder, v })}`;
+  return `/api/libraries/${library.id}/album/cover?${new URLSearchParams({ folder: album.folder, v, ...(small ? { size: 'small' } : {}) })}`;
 }
 
 const PREVIEW = ['sure', 'picked', 'edited'];

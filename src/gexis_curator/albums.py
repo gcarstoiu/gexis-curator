@@ -12,7 +12,7 @@ import json
 import os
 import re
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -24,6 +24,7 @@ from mediafile import ImageType, MediaFile, UnreadableFileError
 from .answers import worked_out
 from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, band, describe, shown
+from .covers import COVERS_KEY
 from .listing import AUDIO
 from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, WAITS, MatchService, place, run_action
@@ -198,8 +199,12 @@ async def search_albums(request: web.Request) -> web.Response:
 
 def _folder(service: MatchService, library: dict[str, Any], folder: str) -> Path | None:
     """An album folder the index holds, inside the library's own folder."""
-    if folder not in service.libraries.covers(library["id"]):
+    if not service.libraries.cover_of(library["id"], folder)[0]:
         return None
+    return _inside(library, folder)
+
+
+def _inside(library: dict[str, Any], folder: str) -> Path | None:
     root = Path(os.path.realpath(library["folder"]))
     path = Path(os.path.realpath(root / folder))
     return path if path == root or root in path.parents else None
@@ -622,12 +627,16 @@ async def old_tags(request: web.Request) -> web.Response:
     return web.json_response({"tags": found, "keep": keep})
 
 
-def embedded(folder: Path) -> tuple[bytes, str] | None:
-    """The front cover embedded in the album's first file that has one."""
+def _audio_in(folder: Path) -> Iterator[Path]:
     for name in sorted(os.listdir(folder)):
         path = folder / name
-        if name.startswith(".") or path.suffix.lower() not in AUDIO or not path.is_file():
-            continue
+        if not name.startswith(".") and path.suffix.lower() in AUDIO and path.is_file():
+            yield path
+
+
+def embedded(folder: Path) -> tuple[bytes, str] | None:
+    """The front cover embedded in the album's first file that has one."""
+    for path in _audio_in(folder):
         try:
             images = MediaFile(str(path)).images or []
         except OSError, UnreadableFileError:
@@ -641,23 +650,57 @@ def embedded(folder: Path) -> tuple[bytes, str] | None:
 
 
 async def album_cover(request: web.Request) -> web.StreamResponse:
-    """The album's cover: the folder's cover file, else the one embedded in its files."""
+    """The album's cover: the folder's cover file, else the one embedded in its files. With
+    ?size=small, as a list shows it (decision 0096). Nothing here touches the music's disk
+    but in a thread: one that sleeps takes seconds to wake."""
     service, library = _service(request)
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    folder = request.query.get("folder", "")
-    covers = service.libraries.covers(library["id"])
+    number, folder = int(library["id"]), request.query.get("folder", "")
+    known, cover = service.libraries.cover_of(number, folder)
     # An album of disc folders (decision 0076): the first disc's cover, else its embedded one.
-    pieces = service.libraries.discs(library["id"]).get(folder)
-    if pieces:
-        folder = next((p for p in pieces if covers.get(p, (None, None))[0]), pieces[0])
-    path = _folder(service, library, folder)
-    if path is None or not path.is_dir():
+    if pieces := service.libraries.discs(number).get(folder):
+        covers = {p: service.libraries.cover_of(number, p)[1] for p in pieces}
+        folder = next((p for p in pieces if covers[p]), pieces[0])
+        known, cover = service.libraries.cover_of(number, folder)
+    if not known:
         return refuse("not found", NO_ALBUM, 404)
-    cover, _added = covers[folder]
+
+    def within() -> Path | None:
+        path = _inside(library, folder)
+        return path if path is not None and path.is_dir() else None
+
+    def written() -> int | None:
+        path = within()
+        if path is None:
+            return None
+        if cover and (path / cover).is_file():
+            return (path / cover).stat().st_mtime_ns
+        return next((p.stat().st_mtime_ns for p in _audio_in(path)), None)
+
+    def read() -> tuple[bytes, int] | None:
+        path, at = within(), written()
+        if path is None or at is None:
+            return None
+        if cover and (path / cover).is_file():
+            return (path / cover).read_bytes(), at
+        found = embedded(path)
+        return (found[0], at) if found else None
+
     headers = {"Cache-Control": "private, max-age=300"}
-    if cover and (path / cover).is_file():
-        return web.FileResponse(path / cover, headers=headers)
+    if request.query.get("size") == "small":
+        version = f"{cover}|{request.query.get('v', '')}"
+        small = await request.app[COVERS_KEY].small(number, folder, version, written, read)
+        if small is not None:
+            return web.FileResponse(small, headers=headers)
+    path = await asyncio.to_thread(within)
+    if path is None:
+        return refuse("not found", NO_ALBUM, 404)
+    if cover:
+        beside = path / cover
+        there: bool = await asyncio.to_thread(os.path.isfile, beside)
+        if there:
+            return web.FileResponse(beside, headers=headers)
     found = await asyncio.to_thread(embedded, path)
     if found is None:
         return refuse("no cover", "this album has no cover yet.", 404)

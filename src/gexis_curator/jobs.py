@@ -69,6 +69,12 @@ KINDS: Mapping[str, str] = {
 RUNNABLE = ("queued", "running")
 # Kinds whose results are only read again if a power cut loses them (db.relaxed).
 READING = frozenset({"scan"})
+# How many folders such a job reads at once, each in a worker of its own, and from how many
+# to read. Nearly all of its time is waiting for the disk: on George's server 16 ms for a
+# file that takes half of one to read, 17 minutes for 4,049 albums, a folder at a time
+# (his log of 24 December 2026). A check of a few folders isn't worth starting workers for.
+ABREAST = 4
+MANY = 24
 # The subject of a unit about the whole library: no album's folder, relative to it, is this.
 WHOLE = "/"
 # How many rows of a long list a worker is sent at once.
@@ -828,7 +834,9 @@ class Scheduler:
         if job["params"].get("listing"):
             await self._list(library, number, job)
         self._started(number, job)
-        while self.jobs.state(number) == "running":
+        if job["kind"] in READING:
+            await self._abreast(library, number, job)
+        while self.jobs.state(number) == "running" and not self.gone(library):
             unit = self.jobs.next_unit(number)
             if unit is None:
                 if self._kept_again(number, job):
@@ -879,6 +887,69 @@ class Scheduler:
                     continue
                 self._kept(job, subject, detail)
                 self._done(number, seq, outcome, detail)
+
+    async def _abreast(self, library: str, number: int, job: dict[str, Any]) -> None:
+        """A long check's folders, several at once. What is left when it returns, such as
+        after a pause, is the caller's: one folder at a time."""
+        left = (self.jobs.get(number) or job)["units"]
+        if left["total"] - left["done"] - left["failed"] < MANY:
+            return
+        hooks = self.hooks.get(job["kind"], Hooks())
+        taken: set[int] = set()
+        self.current[number] = []
+
+        async def lane(key: str) -> None:
+            while self.jobs.state(number) == "running":
+                unit = self.jobs.next_unit(number, taken)
+                if unit is None:
+                    return
+                seq, subject = unit
+                taken.add(seq)
+                self.current[number].append(subject)
+                try:
+                    params = dict(job["params"])
+                    if hooks.prepare:
+                        params.update(hooks.prepare(job, subject))
+                    worker = self.workers.get(key)
+                    if worker is None:
+                        worker = self.workers[key] = self._worker()
+                    outcome, detail, asked = await worker.run(job["kind"], subject, params)
+                    if self.gone(library):
+                        return
+                    self.jobs.count_requests(number, asked)
+                    if outcome == "failed":
+                        self._said(logging.WARNING, job, subject, "failed: %s", detail)
+                        if detail == "The worker stopped.":
+                            stopped = self.workers.pop(key, None)
+                            if stopped is not None:
+                                stopped.stop()
+                    with relaxed(self.jobs.conn):
+                        if hooks.record:
+                            try:
+                                detail = hooks.record(job, subject, outcome, detail)
+                            except Exception as error:
+                                log.exception(
+                                    "Job %d, unit %d: its result couldn't be kept",
+                                    number,
+                                    seq,
+                                    extra={"job": number, "names": self.about(job, subject)[2]},
+                                )
+                                outcome, detail = "failed", f"Its result couldn't be kept: {error}"
+                        self._done(number, seq, outcome, detail)
+                finally:
+                    taken.discard(seq)
+                    with contextlib.suppress(ValueError, KeyError):
+                        self.current[number].remove(subject)
+
+        keys = [library, *(f"{library}#{i}" for i in range(1, ABREAST))]
+        try:
+            await asyncio.gather(*(lane(key) for key in keys))
+        finally:
+            # The first is the library's own, which its next job may use.
+            for key in keys[1:]:
+                stopped = self.workers.pop(key, None)
+                if stopped is not None:
+                    await asyncio.to_thread(stopped.stop)
 
     async def _list(self, library: str, number: int, job: dict[str, Any]) -> None:
         """What a check does before its first unit: the library's folders listed by its
