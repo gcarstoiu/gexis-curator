@@ -24,7 +24,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Say when release candidate 23 is tagged, with duplicate releases (#151) and copies no longer called split albums (#152): tagged at George's word, 23 December 2026.
 - [x] Say when release candidate 24 is tagged, with his findings on rc.23 (#154 to #157): tagged at George's word, 23 December 2026.
 - [x] Say when release candidate 25 is tagged, with his findings on rc.24 (#159, #160): tagged at George's word, 24 December 2026.
-- [ ] Check release candidate 27 on Unraid, with what release candidates 22 to 26 brought: identifying a large library, Sort out on a folder of loose tracks, and moving a library into another folder, tried on a few albums first. Back up `/config` before updating: release candidate 26 can't open its database.
+- [ ] Check release candidate 28 on Unraid, with what release candidates 22 to 27 brought: identifying a large library, Sort out on a folder of loose tracks, and moving a library into another folder, tried on a few albums first. Back up `/config` before updating: release candidate 27 can't open its database.
 - [ ] Review Claude's calls in [0088](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0088-a-large-library-loads-while-you-go-on) (a large library loading), listed on its page.
 - [ ] Review Claude's calls in [0089](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0089-search-and-actions-on-library-alone) (a release on a page of its own), listed on its page.
 - [ ] Say whether folders belong to the library alone, as built from his finding ([0090](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0090-folders-are-the-librarys-alone)): it reverses part of 0070, which he chose.
@@ -40,7 +40,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Try Sort out… on a folder of single tracks, with the AcoustID key, and say how many it recognises and whether their albums are right.
 - [x] After release candidate 26, say how long loading the library takes: 12 minutes 21 seconds for 4,049 albums, by his log of 24 December 2026, against 16 minutes 54 one folder at a time. Much less of a gain than on made-up delays, where it took a quarter of the time.
 - [x] After release candidate 27, say how long identifying takes: 2 hours 40 minutes for 1,825 folders, 5.3 s each, by his log of 24 December 2026 ([0098](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0098-identifying-looks-for-no-covers-and-takes-four-folders-at-once)): 10.4 s a folder before, and at best what AcoustID allows, 3 files a second.
-- [ ] Say when release candidate 28 is tagged, with what his log on release candidate 27 showed (0099, 0100).
+- [x] Say when release candidate 28 is tagged, with what his log on release candidate 27 showed (0099, 0100) and his findings on many folders at once (0101): tagged at George's word, 24 December 2026.
+- [ ] Look at the canvas page "Matching by hand" and say whether it is what he meant (0102).
 - [ ] Review Claude's calls in [0099](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0099-a-damaged-file-is-left-out-of-identifying): a file that can't be read is left out of identifying, and Edit can leave it as it is.
 - [ ] Review Claude's calls in [0101](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0101-all-at-once-and-what-stays-behind) (all the sure folders at once, tracks by their release, what stays behind).
 - [x] Say how matching by hand should work: six answers on 24 December 2026, in [0102](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0102-matching-by-hand).
