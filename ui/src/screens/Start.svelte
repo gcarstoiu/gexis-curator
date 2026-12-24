@@ -5,15 +5,15 @@
   import { STEPS, KEYS } from './start/mock.js';
   import { players as offer } from '../lib/players.svelte.js';
   import LibraryForm from './shared/LibraryForm.svelte';
+  import LoadChoice from './shared/LoadChoice.svelte';
   import { api, isOk } from '../lib/api.js';
   import { addFault } from '../lib/library.svelte.js';
   import { go } from '../lib/router.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { DECLINED, EXPIRED, UNKNOWN, linker, saveKey } from '../lib/acoustid.svelte.js';
 
-  /** First start ends with 'open' (the library added, nothing read) or 'check' (its first
-      check started too); a log in ends with 'login'.
-      @type {{ mode?: 'first' | 'login', from?: number, done?: (how: 'open' | 'check' | 'login') => void }} */
+  /** First start ends with the library added and loading (rc.25 findings); a log in with null.
+      @type {{ mode?: 'first' | 'login', from?: number, done?: (added: { load: 'identify' | 'load', name: string, identifies: boolean } | null) => void }} */
   let { mode = 'first', from = 0, done } = $props();
 
   // A browser that set the password but has no library yet carries on at the library step.
@@ -25,6 +25,17 @@
   let browsing = $state('');
   let libraryFault = $state('');
   let key = $state('connect');
+  // The end of a key the curator has already: it is kept unless another is given.
+  let kept = $state('');
+  $effect(() => {
+    if (mode !== 'first' || session.state !== 'in') return;
+    api('/api/keys').then(({ status, data }) => {
+      if (!isOk(status) || !data.acoustid?.set || kept) return;
+      kept = data.acoustid.end ?? '';
+      key = 'keep';
+    });
+  });
+  const choices = $derived(kept ? [['keep', 'Keep the key you have', `•••• ${kept}, added before. Nothing to do.`, ''], ...KEYS.filter(([id]) => id !== 'skip')] : KEYS);
 
   // The AcoustID step, as drawn and approved on 15 December 2026.
   const LINK_MSG = { declined: DECLINED, expired: EXPIRED, unreachable: 'AcoustID couldn’t be reached. Try again in a minute, or choose Not now.' };
@@ -85,7 +96,7 @@
       loginPw = '';
       loginFault = '';
       session.state = 'in';
-      done?.('login');
+      done?.(null);
     } else if (status === 429) {
       loginFault = '';
       countDown(data.seconds ?? 30);
@@ -124,7 +135,7 @@
   const sumFolder = $derived(chosen.folder + (chosen.mode === 'inplace' ? '' : ' → ' + chosen.copy_to));
   const sumMode = $derived(chosen.mode === 'copy' ? 'Build a clean copy' : chosen.mode === 'move' ? 'Move into another folder' : 'Clean in place');
   const sumPlayer = $derived(offer.offered.filter((p) => chosen.players.includes(p.id)).map((p) => p.name).join(', '));
-  const sumKey = $derived(key === 'skip' ? 'Off until a key is added' : key === 'paste' ? `Your pasted key · •••• ${pastedEnd}` : 'Connected through acoustid.org');
+  const sumKey = $derived(key === 'skip' ? 'Off until a key is added' : key === 'keep' ? `Connected · •••• ${kept}` : key === 'paste' ? `Your pasted key · •••• ${pastedEnd}` : 'Connected through acoustid.org');
   // Connecting starts when the step shows with it chosen, and waits while another choice is picked.
   $effect(() => {
     const active = cur === 'key' && key === 'connect';
@@ -137,20 +148,18 @@
   const holdNext = $derived(cur === 'key' && ((key === 'connect' && link.state !== 'approved') || (key === 'paste' && paste === 'checking')));
 
 
-  /** Add the library, and with `check` start its first check (Phase 4). By default
-      nothing is read: the curator opens to look around (George, 16 December 2026). */
-  async function finish(/** @type {boolean} */ check) {
+  /** Add the library and load it, and identify its folders after, as New library does. @param {'identify' | 'load'} load */
+  async function finish(load) {
     if (busy) return;
     busy = true;
-    const { status, data } = await api('/api/libraries', chosen);
+    const { status, data } = await api('/api/libraries', { ...chosen, load });
     if (!isOk(status)) {
       busy = false;
       libraryFault = `${addFault(data)} Go back to the library step to change it.`;
       return;
     }
-    if (check) await api(`/api/libraries/${data.library.id}/scan`, {});
     busy = false;
-    done?.(check ? 'check' : 'open');
+    done?.({ load, name: data.library.name, identifies: data.identifies });
     step = 0;
   }
 
@@ -268,7 +277,7 @@
         <div class="cq-stack" style="gap: 14px;">
           <h1 class="cq-h1">Identify songs by their sound</h1>
           <p class="cq-sub" style="margin: 0;">AcoustID recognises files whose tags are wrong or missing. From 1 January 2027 it needs your own key.</p>
-          {#each KEYS as [id, title, note, noteCls] (id)}
+          {#each choices as [id, title, note, noteCls] (id)}
             <button type="button" class="cq-choice {key === id ? 'is-on' : ''}" onclick={() => (key = id)}><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{title}</strong><span class="cq-hint {noteCls}">{note}</span></span></button>
           {/each}
           {#if key === 'connect'}
@@ -304,33 +313,25 @@
         </div>
       {/if}
 
-      {#if cur === 'check'}
+      {#if cur === 'load'}
         <div class="cq-stack" style="gap: 14px;">
-          <h1 class="cq-h1">Ready to look around</h1>
-          <p class="cq-sub" style="margin: 0;">Nothing has been read or changed yet. Open the curator to look around first, or check the library now.</p>
+          <h1 class="cq-h1">Load your library</h1>
           <div class="cq-list">
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Library</span><span class="cq-path cq-after">{sumFolder}</span></div></div>
-            <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Mode</span><span class="cq-li__title">{sumMode}</span></div></div>
+            <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Files</span><span class="cq-li__title">{sumMode}</span></div></div>
             <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Players</span><span class="cq-li__title">{sumPlayer}</span></div></div>
-            <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">Fingerprints</span><span class="cq-li__title">{sumKey}</span></div></div>
+            <div class="cq-li"><div class="cq-li__main"><span class="cq-li__meta">AcoustID</span><span class="cq-li__title">{sumKey}</span></div></div>
           </div>
-          <p class="cq-hint" style="margin: 0;">Checking the library only reads: each file’s tags, covers and folder, for the health report. It changes nothing. Nothing is ever written until you have seen what changes. You can check it later from Home.</p>
           {#if libraryFault}<p class="cq-fielderr" role="alert">{libraryFault}</p>{/if}
+          <LoadChoice goes={chosen.mode === 'inplace' ? '' : chosen.mode} disabled={busy} back={() => ((step = 2), (libraryFault = ''))} add={finish} />
         </div>
       {/if}
 
-      {#if !(cur === 'lib' && browsing)}
+      {#if !(cur === 'lib' && browsing) && cur !== 'load'}
       <div class="cq-actions" style="justify-content: space-between;">
         {#if step > from}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (step = Math.max(from, step - 1))}>Back</button>{/if}
         <span></span>
-        {#if step === 3}
-          <div class="cq-row" style="gap: 10px; flex-wrap: wrap; justify-content: flex-end;">
-            <button type="button" class="cq-btn cq-btn--quiet" disabled={busy} onclick={() => finish(true)}>Check the library now</button>
-            <button type="button" class="cq-btn cq-btn--primary" disabled={busy} onclick={() => finish(false)}>Open the curator</button>
-          </div>
-        {:else}
           <button type="button" class="cq-btn cq-btn--primary" disabled={busy || holdNext || (cur === 'lib' && !libraryReady)} onclick={next}>{cur === 'key' && key === 'paste' && paste === 'checking' ? 'Checking with AcoustID…' : 'Continue'}</button>
-        {/if}
       </div>
       {/if}
     </div>

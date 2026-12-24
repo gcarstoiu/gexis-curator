@@ -5,6 +5,7 @@ one of its files is touched."""
 import asyncio
 import hashlib
 import shutil
+import threading
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -14,11 +15,12 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient
 from mediafile import MediaFile
 
-from gexis_curator import jobs
+from gexis_curator import jobs, removing
 from gexis_curator.access import Scrypt
-from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.app import CONFIG_KEY, JOBS_KEY, create_app
 from gexis_curator.config import Config
 from gexis_curator.jobs import SCHEDULER_KEY
+from gexis_curator.keys import KEYS_KEY
 from gexis_curator.library import SERVICE_KEY
 from gexis_curator.proposals import MATCH_KEY
 
@@ -71,6 +73,15 @@ async def started(
 async def idle(client: Client) -> None:
     for _ in range(600):
         if not client.app[JOBS_KEY].runnable():
+            return
+        await asyncio.sleep(0.05)
+    raise TimeoutError
+
+
+async def cleared(client: Client) -> None:
+    """What was kept of the libraries removed is gone too."""
+    for _ in range(600):
+        if not client.app[SERVICE_KEY].libraries.leaving:
             return
         await asyncio.sleep(0.05)
     raise TimeoutError
@@ -139,6 +150,7 @@ async def test_everything_kept_of_a_library_goes_and_no_file_is_touched(
     assert gone.status == 200
     assert (await gone.json())["profile"] == {"id": 1, "name": "Music"}
     assert await libraries(client) == [(2, "Vinyl")]
+    await cleared(client)
     assert rows_of(client, 1) == {} == rows_of(client, 3)
     assert rows_of(client, 2) == others
     assert snapshot(share) == before
@@ -173,6 +185,7 @@ async def test_what_only_looks_things_up_stops_and_its_worker_with_it(
     assert (what["jobs"], what["writing"]) == (1, None)
     async with asyncio.timeout(15):  # the look-up itself takes a minute
         assert (await client.post("/api/libraries/1/remove", json={})).status == 200
+        await cleared(client)
     assert "1" not in scheduler.running and "1" not in scheduler.workers
     assert rows_of(client, 1) == {} and await libraries(client) == [(2, "Vinyl")]
     # The other library goes on working.
@@ -216,26 +229,82 @@ async def test_the_last_library_can_go_and_first_start_makes_another(
     assert (made["library"]["id"], made["library"]["profile"]["name"]) == (3, "Music (2)")
 
 
-async def test_a_library_is_gone_for_everyone_while_its_rows_go(
+async def test_a_library_is_gone_at_once_and_its_rows_go_after(
     aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A large library's rows go in steps; no page meets half of it."""
+    """Removing answers before a large library's records are gone (decision 0093): no page
+    meets half of it, and its folder, name and profile are free already."""
     client = await started(aiohttp_client, tmp_path)
-    monkeypatch.setattr("gexis_curator.removing.STEP", 1)
-    seen: list[Any] = []
-    held = client.app[SERVICE_KEY].libraries
+    app = client.app
+    real, go_on = removing.Removals._emptied, threading.Event()
 
-    async def look() -> None:
-        while not held.leaving:
-            await asyncio.sleep(0)
-        while held.leaving:
-            seen.append([lib["id"] for lib in held.all(counts=False)])
-            await asyncio.sleep(0)
+    def held_up(self: removing.Removals, all_of: removing.Going) -> int:
+        go_on.wait(30)
+        return real(self, all_of)
 
-    looking = asyncio.create_task(look())
-    assert (await client.post("/api/libraries/1/remove", json={})).status == 200
-    await looking
-    assert seen and all(ids == [2] for ids in seen) and not held.leaving
+    monkeypatch.setattr(removing.Removals, "_emptied", held_up)
+    try:
+        async with asyncio.timeout(5):
+            assert (await client.post("/api/libraries/1/remove", json={})).status == 200
+        assert app[SERVICE_KEY].libraries.leaving == {1} and rows_of(client, 1)["files"] == 2
+        assert await libraries(client) == [(2, "Vinyl")]
+        for path in ("albums", "matches", "report", "removal"):
+            assert (await client.get(f"/api/libraries/1/{path}")).status == 404
+        jobs_shown = (await (await client.get("/api/jobs")).json())["jobs"]
+        assert {j["library"] for j in jobs_shown} == {"2"}
+        profiles = (await (await client.get("/api/profiles")).json())["profiles"]
+        assert {p["name"]: p["libraries"] for p in profiles}["Music"] == []
+        body = {"folder": str(tmp_path / "share" / "music"), "mode": "inplace", "profile": 1}
+        made = await (await client.post("/api/libraries", json=body)).json()
+        assert (made["library"]["id"], made["library"]["name"]) == (3, "Music")
+    finally:
+        go_on.set()
+    await cleared(client)
+    assert rows_of(client, 1) == {}
+    assert await libraries(client) == [(2, "Vinyl"), (3, "Music")]
+
+
+async def test_a_restart_carries_on_clearing_a_removed_library(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = await started(aiohttp_client, tmp_path)
+
+    def fails(_self: removing.Removals, _all_of: removing.Going) -> int:
+        raise OSError("the disk is full")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(removing.Removals, "_emptied", fails)
+        assert (await client.post("/api/libraries/1/remove", json={})).status == 200
+        await asyncio.sleep(0.2)
+    assert rows_of(client, 1)["files"] == 2
+    config = client.app[CONFIG_KEY]
+    await client.close()
+    again = await aiohttp_client(
+        create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached)
+    )
+    await again.post("/api/login", json={"password": PASSWORD})
+    assert await libraries(again) == [(2, "Vinyl")]
+    await cleared(again)
+    assert rows_of(again, 1) == {}
+
+
+async def test_keys_and_settings_stay_when_the_last_library_goes(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """George's rc.25 finding: the AcoustID key seemed gone with the last library."""
+    client = await started(aiohttp_client, tmp_path)
+    client.app[KEYS_KEY].keys.put("acoustid", "made-up-key-1234")
+    shown = await (await client.get("/api/libraries")).json()
+    assert shown["first"] is False
+    for library in (1, 2):
+        assert (await client.post(f"/api/libraries/{library}/remove", json={})).status == 200
+    await cleared(client)
+    keys = await (await client.get("/api/keys")).json()
+    assert keys["acoustid"] == {"set": True, "end": "1234"}
+    # The screens tell a curator whose libraries were removed from one never set up.
+    shown = await (await client.get("/api/libraries")).json()
+    assert (shown["libraries"], shown["first"]) == ([], False)
+    assert len((await (await client.get("/api/profiles")).json())["profiles"]) == 2
 
 
 async def test_a_profile_in_use_is_removed_by_giving_its_libraries_another(

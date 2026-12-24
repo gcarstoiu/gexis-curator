@@ -10,7 +10,7 @@
   import { PAGES, route, go } from './lib/router.svelte.js';
   import { toast, say, failure, dismiss } from './lib/toast.svelte.js';
   import { diagView } from './lib/diagnostics.svelte.js';
-  import { lib, current, shownLibrary, sourcesOf, loadLibraries, loadReport, WITH_REPORT, activity, loading, watch, unwatch } from './lib/library.svelte.js';
+  import { lib, current, shownLibrary, sourcesOf, loadLibraries, loadReport, WITH_REPORT, activity, loading, stillLoading, addedSaid, newLibrary, watch, unwatch } from './lib/library.svelte.js';
   import { match, follow, unfollow, loadProposals } from './lib/matching.svelte.js';
   import { moving, sources, toIdentify, loadMoving } from './lib/moving.svelte.js';
   import { carryOn } from './lib/duplicates.svelte.js';
@@ -26,6 +26,10 @@
   import Start from './screens/Start.svelte';
   import LibraryPicker from './screens/shared/LibraryPicker.svelte';
   import JobsMenu from './screens/shared/JobsMenu.svelte';
+  import JobsPanel from './screens/shared/JobsPanel.svelte';
+  import LoadingPage from './screens/shared/LoadingPage.svelte';
+  import NoLibrary from './screens/shared/NoLibrary.svelte';
+  import NewLibrarySheet from './screens/library/NewLibrarySheet.svelte';
 
   let menuOpen = $state(false);
 
@@ -41,8 +45,9 @@
       else if (data.state === 'login' && route.page !== 'login') go('login');
     });
   });
-  // Logged in: the library and its checks. Without a library, first start carries on
-  // at its library step (Phase 4).
+  // Logged in: the library and its checks. Where no library was ever added, first start
+  // carries on at its library step (Phase 4); once the last was removed, the curator stays
+  // open, with its profiles, keys and settings (decision 0093).
   $effect(() => {
     if (session.state !== 'in') {
       unwatch();
@@ -54,7 +59,7 @@
     listen();
     untrack(async () => {
       await loadLibraries();
-      if (!current()) {
+      if (!current() && lib.first) {
         if (route.page !== 'start') go('start');
         return;
       }
@@ -74,7 +79,8 @@
   // Identify: its proposals, and none of the other's meanwhile.
   let shownId = $state(/** @type {number | null} */ (null));
   $effect(() => {
-    const id = about?.id ?? null;
+    // 0 where there is none, so that the first one added is read at once.
+    const id = about?.id ?? (lib.loaded ? 0 : null);
     if (session.state !== 'in' || id === null) return;
     untrack(() => {
       if (shownId !== null && shownId !== id) {
@@ -98,8 +104,10 @@
   const live = $derived(!!now?.running);
   // Waiting for you (decision 0079): the albums Identify holds, and what Library's actions
   // found, which waits to be written (decision 0081).
-  const waiting = $derived(toIdentify() ?? match.identify ?? 0);
-  const ready = $derived((sources().length ? moving.own.edited : match.counts.edited) ?? 0);
+  // Neither while the library loads: what they count is still growing (decision 0093).
+  const still = $derived(stillLoading());
+  const waiting = $derived(!library || still ? 0 : (toIdentify() ?? match.identify ?? 0));
+  const ready = $derived(!library || still ? 0 : ((sources().length ? moving.own.edited : match.counts.edited) ?? 0));
   // Albums still to go into the library, said in place of its profile until they have.
   const toGo = $derived(sources().reduce((n, s) => n + s.ready + s.working, 0));
   // How many albums the library shown holds; while it loads, how many are read (rc.23 findings).
@@ -137,14 +145,18 @@
     act?.go();
   }
 
-  /** @param {'open' | 'check' | 'login'} how */
-  async function startDone(how) {
-    if (how !== 'login') {
+  // The pages about the library shown: while it loads they say how far it is, and nothing
+  // else; with no library, that there is none.
+  const ABOUT = ['home', 'health', 'identify', 'library'];
+
+  /** @param {{ load: 'identify' | 'load', name: string, identifies: boolean } | null} added what first start added; null for a log in */
+  async function startDone(added) {
+    if (added) {
       await loadLibraries();
       watch();
     }
     go('home');
-    say(how === 'check' ? 'Started: check the library · it only reads, and changes nothing' : how === 'open' ? 'Library added · nothing read yet · check it whenever you like' : 'Logged in');
+    say(added ? addedSaid(`${added.name} added · loading it`, added.load, added.identifies) : 'Logged in');
   }
 </script>
 
@@ -241,7 +253,9 @@
           </aside>
         {/if}
 
-        {#if route.page === 'home' || route.page === 'health'}<Home report={route.page === 'health'} />
+        {#if ABOUT.includes(route.page) && lib.loaded && !library}<NoLibrary title={pageName} />
+        {:else if ABOUT.includes(route.page) && (still || !lib.jobsAsked)}{#if still}<LoadingPage title={pageName} />{/if}
+        {:else if route.page === 'home' || route.page === 'health'}<Home report={route.page === 'health'} />
         {:else if route.page === 'identify'}<Identify />
         {:else if route.page === 'library'}<Library />
         {:else if route.page === 'jobs'}<Jobs />
@@ -275,6 +289,10 @@
   {#if picking}
     <LibraryPicker close={() => (picking = false)} />
   {/if}
+  {#if newLibrary.open && !outside}
+    <NewLibrarySheet close={() => (newLibrary.open = false)} />
+  {/if}
+  <JobsPanel />
 </div>
 
 <style>

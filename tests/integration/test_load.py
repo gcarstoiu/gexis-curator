@@ -152,7 +152,7 @@ async def test_without_musicbrainz_it_loads_and_says_nothing_is_identified(setup
 async def test_what_follows_is_one_of_the_two(setup: Setup) -> None:
     client, music = setup
     assert (await add(client, music, load="everything")).status == 422
-    assert (await (await client.get("/api/libraries")).json()) == {"libraries": []}
+    assert (await (await client.get("/api/libraries")).json())["libraries"] == []
     # As first start adds one: nothing is read until it is asked for.
     added = await add(client, music)
     assert added.status == 201 and (await added.json())["job"] is None

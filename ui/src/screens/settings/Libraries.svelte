@@ -6,7 +6,7 @@
 <script>
   import SettingRow from '../../lib/ds/SettingRow.svelte';
   import { onMount } from 'svelte';
-  import { lib, libraries, sourcesOf, loadLibraries } from '../../lib/library.svelte.js';
+  import { lib, libraries, sourcesOf, loadLibraries, newLibrary } from '../../lib/library.svelte.js';
   import { moving } from '../../lib/moving.svelte.js';
   import { profiles, loadProfiles } from '../../lib/profiles.svelte.js';
   import { players, loadPlayers, andList } from '../../lib/players.svelte.js';
@@ -14,8 +14,6 @@
   import LibraryProfileSheet from './LibraryProfileSheet.svelte';
   import ModeSheet from './ModeSheet.svelte';
   import RemoveLibrarySheet from './RemoveLibrarySheet.svelte';
-
-  const ACCENTS = ['var(--group-audio)', 'var(--group-sources)'];
 
   /** source: the folder its music comes from that is meant. @type {{ kind: 'profile' | 'mode' | 'watch' | 'remove', id: number, source?: number } | null} */
   let sheet = $state(null);
@@ -70,10 +68,14 @@
     What is each library’s own: its profile, what happens to its files and where they end up, and its watched folder. How its files are written is set by its profile, in Profiles. Libraries are added in Library.
   </p>
   <!-- A watched folder is set on the library its albums move into (decision 0056). -->
-  {#each libraries() as library, i (library.id)}
+  {#each libraries() as library (library.id)}
     {@const from = sourcesOf(library)}
     <div class="cq-card" style="gap: 8px;">
-      <SettingRow type="group" label={library.name} accent={ACCENTS[i % ACCENTS.length]} />
+      <!-- Removing takes only what the curator keeps, never the music (decision 0091). -->
+      <div class="lb-sethead">
+        <h2 class="cq-h2">{library.name}</h2>
+        <button type="button" class="cq-btn cq-btn--quiet cq-warn" aria-label="Remove {library.name}" onclick={() => (sheet = { kind: 'remove', id: library.id })}>Remove</button>
+      </div>
       <SettingRow type="choice" label="Profile" value={library.profile?.name ?? 'None'} note={profileNote(library)} marks="N" onTap={() => (sheet = { kind: 'profile', id: library.id })} />
       {#each from.length ? from : [null] as source (source?.id ?? 0)}
         <SettingRow
@@ -94,9 +96,15 @@
         marks="N"
         onTap={() => (sheet = { kind: 'watch', id: library.id })}
       />
-      <!-- Only what the curator keeps goes, never the music (decision 0091). -->
-      <div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost cq-warn" onclick={() => (sheet = { kind: 'remove', id: library.id })}>Remove {library.name} from the curator…</button></div>
     </div>
+  {:else}
+    {#if lib.loaded && !lib.failed}
+      <div class="cq-empty" style="margin: 12px auto;">
+        <h2 class="cq-h2" style="margin: 0;">No library yet</h2>
+        <p class="cq-sub" style="margin: 0;">Add the folder that holds your music. Your profiles, keys and settings are kept.</p>
+        <button type="button" class="cq-btn cq-btn--primary" onclick={() => (newLibrary.open = true)}>New library</button>
+      </div>
+    {/if}
   {/each}
 </div>
 
@@ -109,3 +117,17 @@
 {:else if open && sheet?.kind === 'watch'}
   <WatchSheet library={open} close={() => (sheet = null)} />
 {/if}
+
+<style>
+  .lb-sethead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .lb-sethead h2 {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+</style>

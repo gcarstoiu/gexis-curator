@@ -21,6 +21,9 @@ import { change } from '../screens/home/home.js';
 /** The job whose report the Jobs page opens on, as the drop-down's Report sets it. */
 export const jobsView = $state({ focus: /** @type {number | null} */ (null) });
 
+/** The jobs button's panel (JobsPanel.svelte), and the button it opened from: its edges in the window. */
+export const jobsMenu = $state({ open: false, place: /** @type {'top' | 'desk'} */ ('desk'), top: 0, right: 0 });
+
 // The sound analysis, the lyrics look-up and the models' download run beside a library's
 // other jobs (Phase 16).
 export const BESIDE = ['sound', 'models', 'lyrics'];
@@ -64,6 +67,13 @@ export function jobLists() {
     waiting: all.filter((j) => j.state === 'queued').reverse(),
     done: all.filter((j) => !isLive(j)),
   };
+}
+
+/** How many jobs run and wait, in words. */
+export function jobsSaid() {
+  const { live, waiting } = jobLists();
+  const waits = waiting.length + laterRows().length;
+  return [live.length ? `${live.length} running` : '', waits ? `${waits} waiting` : ''].filter(Boolean).join(' · ') || 'Nothing runs or waits';
 }
 
 /** Whose a job is, by its queue: a watched folder's says which folder; with several libraries, each says its own. @param {string} key */

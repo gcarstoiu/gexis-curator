@@ -3,7 +3,10 @@
 goes, and its music is never touched. What only reads or looks up for it stops by itself; a
 write under way ends first, since the file it is on would be left half told. Its watched
 folder goes with it, and the folders its music comes from (0092), one of which can also go
-alone; its profile stays."""
+alone; its profile stays.
+
+It is gone for everyone at once (0093); what was kept of it goes after, a little at a time
+and in a thread, since a large library's records take minutes on a slow disk."""
 
 from __future__ import annotations
 
@@ -11,8 +14,9 @@ import asyncio
 import logging
 import re
 import sqlite3
+import threading
 import time
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass
 
 from aiohttp import web
@@ -21,7 +25,6 @@ from . import job_names
 from .apply import APPLY_KEY
 from .artists import ARTISTS_KEY
 from .body import NO_LIBRARY, read_json, refuse
-from .db import relaxed
 from .editing import UPLOADS_KEY, prune_uploads
 from .jobs import SCHEDULER_KEY, Scheduler
 from .library import SERVICE_KEY, Libraries
@@ -31,9 +34,9 @@ log = logging.getLogger(__name__)
 
 # Jobs that write into music files, or beside them: never cut short.
 WRITES = frozenset({"apply", "undo", "delete-copies", "artist-files", "album-artist"})
-# How long reading and look-ups get to stop (seconds); and how many rows go at a time,
-# between which the screens are answered (decision 0088).
-PATIENCE = 20.0
+# How many rows go at a time: as many as go in about this long (seconds), at most this many.
+# A change made meanwhile waits for them.
+QUICK = 0.05
 STEP = 2000
 # The tables whose rows can be many: emptied in steps, before the library's row takes the rest.
 LONG = ("files", "folders", "proposals", "undo", "sound", "lyrics")
@@ -117,58 +120,117 @@ async def show_removal(request: web.Request) -> web.Response:
     )
 
 
-async def _stopped(scheduler: Scheduler | None, jobs: list[int], all_of: Going) -> bool:
-    """Every job of theirs cancelled, its worker stopped, and nothing of it in progress."""
-    if scheduler is None:
-        return True
-    for number in jobs:
-        scheduler.jobs.set_state(number, "cancelled")
-        for told in scheduler.cancelled:
-            told(number)
-    scheduler.repace()
-    # The scheduler itself lets go of a worker that stopped (Scheduler._units).
-    workers = [w for key, w in scheduler.workers.items() if all_of.has(key.split("#")[0])]
-    await asyncio.gather(*(asyncio.to_thread(w.stop) for w in workers))
-    until = time.monotonic() + PATIENCE
-    while any(all_of.has(queue) for queue in scheduler.running):
-        if time.monotonic() > until:
-            return False
-        await asyncio.sleep(0.05)
-    return True
+class Removals:
+    """The libraries removed whose records are still going, one after another; after a
+    restart, it carries on with them."""
 
+    def __init__(self, app: web.Application) -> None:
+        self.app = app
+        self.libraries: Libraries = app[SERVICE_KEY].libraries
+        self.wake = asyncio.Event()
+        # The service is stopping: what is left goes after its next start.
+        self.stopping = threading.Event()
 
-async def _emptied(conn: sqlite3.Connection, all_of: Going) -> None:
-    """Their rows, the long tables a step at a time, and their jobs with what they came to:
-    another library is never taken for this one, as numbers aren't used again
-    (Libraries.add), but the Jobs page would list a library that is gone."""
-    for library in all_of.ids:
-        for table in LONG:
-            while True:
-                with relaxed(conn):
-                    gone = conn.execute(
-                        f"DELETE FROM {table} WHERE rowid IN"  # noqa: S608
-                        f" (SELECT rowid FROM {table} WHERE library_id = ? LIMIT ?)",
-                        (library, STEP),
-                    ).rowcount
-                await asyncio.sleep(0)
-                if gone < STEP:
-                    break
-    numbers = [
-        int(n) for n, queue in conn.execute("SELECT id, library FROM jobs") if all_of.has(queue)
-    ]
-    for number in numbers:
+    @property
+    def scheduler(self) -> Scheduler:
+        return self.app[SCHEDULER_KEY]
+
+    def begin(self, all_of: Going) -> None:
+        """Gone for everyone; its jobs are cancelled, and the rest is left to run()."""
+        self._cancel(all_of)
+        self.libraries.leave(all_of.ids)
+        for each in all_of.ids:
+            self.app[WATCH_KEY].forget(each)
+        self.scheduler.jobs.changed(None)
+        self.wake.set()
+
+    def _cancel(self, all_of: Going) -> None:
+        for number, _kind in unfinished(self.libraries.conn, all_of):
+            self.scheduler.jobs.set_state(number, "cancelled")
+            for told in self.scheduler.cancelled:
+                told(number)
+        self.scheduler.repace()
+
+    async def run(self) -> None:
         while True:
-            with relaxed(conn):
-                gone = conn.execute(
-                    "DELETE FROM units WHERE rowid IN"
-                    " (SELECT rowid FROM units WHERE job_id = ? LIMIT ?)",
-                    (number, STEP),
-                ).rowcount
-            await asyncio.sleep(0)
-            if gone < STEP:
+            self.wake.clear()
+            if self.libraries.leaving:
+                all_of = Going(tuple(sorted(self.libraries.leaving)))
+                try:
+                    await self._clear(all_of)
+                except Exception:
+                    # Kept in the settings: tried again at the next removal, or start.
+                    log.exception("The records of removed libraries couldn't be cleared")
+            if not self.wake.is_set():
+                await self.wake.wait()
+
+    async def _clear(self, all_of: Going) -> None:
+        began = time.monotonic()
+        await self._stopped(all_of)
+        self._cancel(all_of)  # one that was being added as the library went
+        await self._stopped(all_of)
+        rows = await asyncio.to_thread(self._emptied, all_of)
+        for each in all_of.ids:
+            self.libraries.remove(each)
+        await asyncio.to_thread(_tidied, self.app)
+        for each in all_of.ids:
+            log.info(
+                "Library %d: what was kept of it is cleared, %d rows in %.1f s",
+                each,
+                rows,
+                time.monotonic() - began,
+                extra={"library": each},
+            )
+
+    async def _stopped(self, all_of: Going) -> None:
+        """Its workers stopped, and nothing of it in progress: what a worker hands back
+        meanwhile is kept for no one (Scheduler.gone)."""
+        scheduler = self.scheduler
+        # The scheduler itself lets go of a worker that stopped (Scheduler._units).
+        workers = [w for key, w in scheduler.workers.items() if all_of.has(key.split("#")[0])]
+        await asyncio.gather(*(asyncio.to_thread(w.stop) for w in workers))
+        while any(all_of.has(queue) for queue in scheduler.running):
+            await asyncio.sleep(0.05)
+
+    def _emptied(self, all_of: Going) -> int:
+        """The rows of the long tables, and the jobs with what they came to, in a thread: on
+        its own connection, so what is only read never waits for them."""
+        conn = self.libraries.conn
+        rows = 0
+        # Nothing here has to be on the disk at once: what a power cut brings back goes again.
+        conn.execute("PRAGMA synchronous = NORMAL")
+        try:
+            for library in all_of.ids:
+                for table in LONG:
+                    rows += self._delete(conn, table, "library_id", library)
+            for number, queue in conn.execute("SELECT id, library FROM jobs").fetchall():
+                if all_of.has(queue):
+                    rows += self._delete(conn, "units", "job_id", int(number))
+                    rows += self._delete(conn, "jobs", "id", int(number))
+        finally:
+            conn.execute("PRAGMA synchronous = FULL")
+        return rows
+
+    def _delete(self, conn: sqlite3.Connection, table: str, column: str, value: int) -> int:
+        """A table's rows of one library or job, some at a time."""
+        rows, step = 0, min(50, STEP)
+        while not self.stopping.is_set():
+            began = time.monotonic()
+            gone = conn.execute(
+                f"DELETE FROM {table} WHERE rowid IN"  # noqa: S608
+                f" (SELECT rowid FROM {table} WHERE {column} = ? LIMIT ?)",
+                (value, step),
+            ).rowcount
+            rows += gone
+            if gone < step:
                 break
-        conn.execute("DELETE FROM job_requests WHERE job_id = ?", (number,))
-        conn.execute("DELETE FROM jobs WHERE id = ?", (number,))
+            took = time.monotonic() - began
+            time.sleep(min(took, 0.2))  # room for what others write meanwhile
+            if took < QUICK / 2:
+                step = min(step * 2, STEP)
+            elif took > QUICK * 2:
+                step = max(step // 2, 1)
+        return rows
 
 
 def _tidied(app: web.Application) -> None:
@@ -176,13 +238,7 @@ def _tidied(app: web.Application) -> None:
     uploaded covers and artists' pictures."""
     service = app[APPLY_KEY]
     service.undo.prune()
-    kept = {
-        str(p["chosen"]["cover_path"])
-        for other in service.libraries.all(counts=False)
-        for p in service.proposals.all(other["id"])
-        if p["chosen"] and p["chosen"].get("cover_path")
-    }
-    prune_uploads(app[UPLOADS_KEY], kept)
+    prune_uploads(app[UPLOADS_KEY], set().union(*service.proposals.uploads().values()))
     conn, staging = service.libraries.conn, app[ARTISTS_KEY].staging
     if not staging.is_dir():
         return
@@ -209,35 +265,37 @@ async def remove_library(request: web.Request) -> web.Response:
             "a watched folder is turned off in the settings of the library it is watched for.",
             409,
         )
-    conn, scheduler = service.libraries.conn, request.app.get(SCHEDULER_KEY)
     all_of = going(service.libraries, library["id"])
-    jobs = unfinished(conn, all_of)
-    if writing(scheduler, jobs) is not None:
+    if (
+        writing(request.app.get(SCHEDULER_KEY), unfinished(service.libraries.conn, all_of))
+        is not None
+    ):
         return refuse(
             "writing",
             "files of it are being written now. Wait until that job has finished, or cancel it "
             "in Jobs, then remove the library.",
             409,
         )
-    if not await _stopped(scheduler, [n for n, _ in jobs], all_of):
-        return refuse(
-            "busy", "something of it is still under way. Try again in a minute: see Jobs.", 409
-        )
-    # Gone for everyone from here on; a job that came meanwhile, as from its watched folder,
-    # goes with it.
-    service.libraries.leaving.update(all_of.ids)
-    try:
-        await _stopped(scheduler, [n for n, _ in unfinished(conn, all_of)], all_of)
-        await _emptied(conn, all_of)
-        for each in reversed(all_of.ids):
-            service.libraries.remove(each)
-    finally:
-        service.libraries.leaving.difference_update(all_of.ids)
-    for each in all_of.ids:
-        request.app[WATCH_KEY].forget(each)
-    await asyncio.to_thread(_tidied, request.app)
+    request.app[REMOVALS_KEY].begin(all_of)
     log.info("Library %d removed from the curator", library["id"], extra={"library": library["id"]})
     return web.json_response({"removed": library["id"], "profile": library["profile"]})
+
+
+REMOVALS_KEY = web.AppKey("removals", Removals)
+
+
+def lifecycle() -> Callable[[web.Application], AsyncIterator[None]]:
+    async def run(app: web.Application) -> AsyncIterator[None]:
+        app[SCHEDULER_KEY].gone = lambda queue: (
+            (head := queue.split(":")[0]).isdigit()
+            and int(head) in app[SERVICE_KEY].libraries.leaving
+        )
+        task = asyncio.create_task(app[REMOVALS_KEY].run())
+        yield
+        app[REMOVALS_KEY].stopping.set()
+        task.cancel()
+
+    return run
 
 
 def add_routes(app: web.Application) -> None:

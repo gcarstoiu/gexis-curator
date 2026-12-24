@@ -646,6 +646,9 @@ class Scheduler:
         self.left: Callable[[int], Mapping[str, int]] = lambda _job: {}
         self.later: Callable[[], list[dict[str, Any]]] = lambda: []
         self.cancelled: list[Callable[[int], None]] = []
+        # Whether a queue is of a library the user removed (removing.py): what its worker
+        # still hands back is kept for no one, and its jobs are listed nowhere.
+        self.gone: Callable[[str], bool] = lambda _queue: False
         # Each job's units taken up again as their albums changed under them: how often,
         # and those being proposed again now.
         self.tries: dict[int, dict[int, int]] = {}
@@ -843,6 +846,8 @@ class Scheduler:
             self._said(logging.DEBUG, job, subject, "started")
             began = time.monotonic()
             outcome, detail, asked = await self.workers[library].run(job["kind"], subject, params)
+            if self.gone(library):
+                break
             self.jobs.count_requests(number, asked)
             if outcome == "failed":
                 self._said(logging.WARNING, job, subject, "failed: %s", detail)
@@ -883,7 +888,7 @@ class Scheduler:
         params = {**job["params"], "job": number}
         outcome, detail, _asked = await self.workers[library].run("listing", "", params)
         found = self.found.pop(number, {})
-        if self.jobs.state(number) == "cancelled":
+        if self.jobs.state(number) == "cancelled" or self.gone(library):
             return
         if outcome == "failed":
             if detail == "The worker stopped.":
@@ -916,7 +921,7 @@ class Scheduler:
     def has_stopped(self, number: int) -> None:
         """A cancelled job has nothing in progress any more."""
         job = self.jobs.get(number)
-        if job is not None:
+        if job is not None and not self.gone(job["library"]):
             self._tell(self.stopped, number, job)
 
     def _tell(
@@ -986,6 +991,8 @@ class Scheduler:
                     self._said(logging.DEBUG, job, subject, "started")
                     began = time.monotonic()
                     outcome, detail, asked = await current.run(job["kind"], subject, params)
+                    if self.gone(library):
+                        return
                     self.jobs.count_requests(number, asked)
                     if outcome != "failed":
                         took = time.monotonic() - began
@@ -1127,7 +1134,7 @@ def progress(jobs: Jobs, limiter: Limiter, job: dict[str, Any]) -> dict[str, Any
 
 async def list_jobs(request: web.Request) -> web.Response:
     scheduler = request.app[SCHEDULER_KEY]
-    shown = scheduler.jobs.all()
+    shown = [job for job in scheduler.jobs.all() if not scheduler.gone(job["library"])]
     for job in shown:
         if job["state"] in ("queued", "running", "paused"):
             job.update(progress(scheduler.jobs, scheduler.slots.limiter, job))

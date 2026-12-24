@@ -2,20 +2,21 @@
 <!-- New library (decision 0070; canvas page "Library profiles", option A): a sheet in three
      steps, a profile, the folder, the name. Its folders are chosen by browsing, as before
      (decision 0040); step 2 also asks what happens to the files there, and where copies go,
-     which is asked nowhere else (0090). Its last step (rc.21 findings; Find21.dc.html): Load and
-     identify, Load only, or Close, which adds nothing. It closes as soon as the library is
+     which is asked nowhere else (0090). Its last step: Back, Load and identify, or Load only
+     (rc.25 findings; Find25.dc.html). It closes as soon as the library is
      added (rc.23 findings; Find23.dc.html): loading carries on in the service, and
      identifying after it, with the browser closed. -->
 <script>
   import { onMount, untrack } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
-  import { landsIn, loadLibraries, showLibrary, pokeJobs, addFault, current } from '../../lib/library.svelte.js';
+  import { landsIn, loadLibraries, showLibrary, pokeJobs, addFault, addedSaid, current } from '../../lib/library.svelte.js';
   import { profiles, loadProfiles } from '../../lib/profiles.svelte.js';
   import { players, loadPlayers, andList } from '../../lib/players.svelte.js';
   import { TEMPLATE, example } from '../../lib/names.js';
   import Explorer from '../shared/Explorer.svelte';
   import FilesChoice from '../shared/FilesChoice.svelte';
+  import LoadChoice from '../shared/LoadChoice.svelte';
   import ProfileNameSheet from '../settings/ProfileNameSheet.svelte';
 
   /** @type {{ close: () => void }} */
@@ -75,7 +76,6 @@
     if (busy || !profile || !folder || !placed) return;
     busy = true;
     const body = { folder: folder.path, profile: profile.id, mode, load, ...(home ? {} : { name: name.trim() }), ...(goes ? { copy_to: dest } : {}) };
-    const written = profile.sure === 'apply' ? 'Sure releases are written once it has.' : 'Nothing is written until you use a release.';
     const { status, data } = await api('/api/libraries', body);
     if (!isOk(status)) {
       busy = false;
@@ -84,7 +84,7 @@
     }
     // Read before the sheet goes, and its words with it.
     const said = home ? `Loading ${folder.path}: its albums go into ${home.name}` : `${data.library.name} added · loading it`;
-    const text = load === 'load' ? `${said}. Nothing is looked up or changed.` : data.identifies ? `${said}, then identifying its folders. ${written}` : `${said}. Its folders can’t be identified yet: MusicBrainz is switched off in Plugins.`;
+    const text = addedSaid(said, load, data.identifies, profile.sure === 'apply');
     close();
     say(text);
     await Promise.all([loadLibraries(), pokeJobs()]);
@@ -195,14 +195,13 @@
           </dl>
         </div>
         {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
-        <div class="nl-acts">
-          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || (!home && !name.trim())} onclick={() => add('identify')}>Load and identify</button>
-          <span>Reads every file, then looks up on MusicBrainz each folder whose files don’t name a release yet. {profile.sure === 'apply' ? `Releases sure enough are written when it ends, as ${profile.name} says.` : 'A release is written only when you use it.'}</span>
-          <button type="button" class="cq-btn cq-btn--quiet" disabled={busy || (!home && !name.trim())} onclick={() => add('load')}>Load only</button>
-          <span>Reads every file. Nothing is looked up or changed. Albums whose files already name their release {goes ? `are ready to ${mode}` : 'show in Library'}; the rest wait in Identify.</span>
-          <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
-          <span>Closes this window. No library is added.</span>
-        </div>
+        <LoadChoice
+          sure={profile.sure === 'apply' ? profile.name : ''}
+          goes={goes ? mode : ''}
+          disabled={busy || (!home && !name.trim())}
+          back={() => ((step = 2), (fault = ''))}
+          {add}
+        />
       {/if}
     </div>
   {/if}
@@ -246,16 +245,6 @@
     border-style: dashed;
     background: transparent;
   }
-  .nl-acts {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 10px 14px;
-    align-items: center;
-  }
-  .nl-acts span {
-    font-size: 14px;
-    color: var(--ink-quiet);
-  }
   .nl-sum {
     display: flex;
     flex-direction: column;
@@ -294,13 +283,6 @@
     }
     .nl-sheet .cq-row .cq-btn {
       flex: 1 1 100%;
-    }
-    .nl-acts {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 6px;
-    }
-    .nl-acts span {
-      margin-bottom: 8px;
     }
   }
 </style>
