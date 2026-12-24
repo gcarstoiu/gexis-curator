@@ -930,7 +930,8 @@ def queue_apply(
     quick: bool = False,
     place: int | None = None,
 ) -> int:
-    """An apply job for these albums; after: the match whose sure albums they are;
+    """An apply job for these albums, whole, or in brief where only their tags are written;
+    after: the match whose sure albums they are;
     tags_only: Use's, which writes the release's tags only (decision 0079); quick: written
     as soon as possible, as one album's changes the user asked to write now are;
     place: the job that worked out where they go in the library their folder is kept for
@@ -949,7 +950,7 @@ def queue_apply(
         conn.execute("ROLLBACK")
         raise
     folders = [f["folder"] for f in chosen]
-    what = ordered(w for f in chosen for w in written_all(f["chosen"] or {}, tags_only))
+    what = ordered(w for f in chosen for w in written_all(f.get("chosen") or {}, tags_only))
     return service.jobs.add(
         service.write_queue(library, folders) if tags_only or quick else str(library["id"]),
         "apply",
@@ -1007,9 +1008,9 @@ def apply_sure(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], N
             return
         matched = {u["subject"] for u in service.jobs.results(int(job["id"]))}
         chosen = [
-            p
-            for p in service.proposals.all(library["id"], ("sure",))
-            if p["folder"] in matched and p["chosen"]
+            {**b, "library": library["id"]}
+            for b in service.proposals.briefs(library["id"], ("sure",))
+            if b["folder"] in matched and b["brief"].get("release")
         ]
         if chosen:
             # As Use does: the release's tags only (decision 0079).
@@ -1147,12 +1148,14 @@ async def use_many(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    wanted = {b["id"] for b in service.proposals.briefs(library["id"], USABLE)}
-    wanted &= {p for p in body["proposals"] if isinstance(p, int)}
+    wanted = {p for p in body["proposals"] if isinstance(p, int)}
+    # None is read whole: their tags are all that is written, and there can be thousands.
     chosen = [
-        p
-        for p in service.proposals.all(library["id"], USABLE, wanted)
-        if (p["chosen"] or {}).get("release") and service.place_of(p) == "identify"
+        found
+        for b in service.proposals.briefs(library["id"], USABLE)
+        if b["id"] in wanted
+        and b["brief"].get("release")
+        and service.place_of(found := {**b, "library": library["id"]}) == "identify"
     ]
     if not chosen:
         return refuse(

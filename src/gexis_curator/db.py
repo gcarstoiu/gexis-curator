@@ -396,12 +396,14 @@ SCHEMA: list[list[str]] = [
         "ALTER TABLE libraries ADD COLUMN loose TEXT",
         "ALTER TABLE libraries ADD COLUMN loose_ask INTEGER",
     ],
-    # 32: a proposal's small columns before its large ones (decision 0100). SQLite reads a row
-    # from its start, so that each list, which shows the small ones, read all of them: 71 MB
-    # for 1,824 albums. What AcoustID heard of each file is a column of its own, as no list
-    # shows it.
+    # 32: what the lists show of a proposal, and its large parts, apart (decision 0100): the
+    # releases it could be, what each changes, what AcoustID heard of its files, and what it
+    # was before an edit. SQLite reads a row from its start and writes it whole, so that every
+    # list read all of them, 71 MB for 1,824 albums, and each new state wrote an album's anew.
     [
-        """CREATE TABLE proposals_32 (
+        "DROP INDEX proposals_by_state",
+        "ALTER TABLE proposals RENAME TO proposals_31",
+        """CREATE TABLE proposals (
             id INTEGER PRIMARY KEY,
             library_id INTEGER NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
             folder TEXT NOT NULL,
@@ -410,19 +412,27 @@ SCHEMA: list[list[str]] = [
             updated TEXT NOT NULL,
             brief TEXT,
             detail TEXT,
-            heard TEXT,
+            UNIQUE (library_id, folder)
+        )""",
+        """CREATE TABLE proposal_parts (
+            id INTEGER PRIMARY KEY REFERENCES proposals (id) ON DELETE CASCADE,
             candidates TEXT NOT NULL,
             chosen TEXT,
             sorted TEXT,
-            UNIQUE (library_id, folder)
+            kept TEXT
         )""",
-        "INSERT INTO proposals_32 (id, library_id, folder, state, job_id, updated, brief, detail,"
-        " heard, candidates, chosen, sorted)"
+        # Other large parts of a detail stand apart from the next time it is written.
+        "INSERT INTO proposals (id, library_id, folder, state, job_id, updated, brief, detail)"
         " SELECT id, library_id, folder, state, job_id, updated, brief,"
-        " json_remove(detail, '$.heard'), json_extract(detail, '$.heard'), candidates, chosen,"
-        " sorted FROM proposals",
-        "DROP TABLE proposals",
-        "ALTER TABLE proposals_32 RENAME TO proposals",
+        " CASE WHEN json_type(detail, '$.heard') = 'object'"
+        " THEN json_set(detail, '$.heard', json('{\"_kept\": true}')) ELSE detail END"
+        " FROM proposals_31",
+        "INSERT INTO proposal_parts (id, candidates, chosen, sorted, kept)"
+        " SELECT id, candidates, chosen, sorted,"
+        " CASE WHEN json_type(detail, '$.heard') = 'object'"
+        " THEN json_object('heard', json_extract(detail, '$.heard')) END"
+        " FROM proposals_31",
+        "DROP TABLE proposals_31",
         "CREATE INDEX proposals_by_state ON proposals (library_id, state, updated, id)",
     ],
 ]
@@ -461,6 +471,11 @@ class SharedConnection(sqlite3.Connection):
                 self._others.append(conn)
         return conn
 
+    def within(self) -> bool:
+        """Whether the thread that asks is in a transaction."""
+        theirs = self._theirs()
+        return self.in_transaction if theirs is None else theirs.in_transaction
+
     def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
         theirs = self._theirs()
         if theirs is not None:
@@ -489,6 +504,23 @@ class SharedConnection(sqlite3.Connection):
         for conn in others:
             conn.close()
         super().close()
+
+
+@contextlib.contextmanager
+def whole(conn: sqlite3.Connection) -> Iterator[None]:
+    """What is written inside is kept together or not at all; inside a transaction already
+    under way, as part of that."""
+    within = conn.within() if isinstance(conn, SharedConnection) else conn.in_transaction
+    if within:
+        yield
+        return
+    conn.execute("BEGIN")
+    try:
+        yield
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
 
 
 @contextlib.contextmanager
