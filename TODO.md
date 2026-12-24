@@ -23,7 +23,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [ ] Update the notifications plugin to 0.2.0 (in the catalogue since 23 December 2026) and try the covers on the service he uses.
 - [x] Say when release candidate 23 is tagged, with duplicate releases (#151) and copies no longer called split albums (#152): tagged at George's word, 23 December 2026.
 - [x] Say when release candidate 24 is tagged, with his findings on rc.23 (#154 to #157): tagged at George's word, 23 December 2026.
-- [ ] Check release candidate 24 on Unraid, a large library's load above all, with what release candidates 22 and 23 brought.
+- [x] Say when release candidate 25 is tagged, with his findings on rc.24 (#159, #160): tagged at George's word, 24 December 2026.
+- [ ] Check release candidate 25 on Unraid, with what release candidates 22 to 24 brought: a large library's load, and moving a library into another folder, tried on a few albums first. Back up `/config` before updating: release candidate 24 can't open its database.
 - [ ] Review Claude's calls in [0088](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0088-a-large-library-loads-while-you-go-on) (a large library loading), listed on its page.
 - [ ] Review Claude's calls in [0089](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0089-search-and-actions-on-library-alone) (a release on a page of its own), listed on its page.
 - [ ] Say whether folders belong to the library alone, as built from his finding ([0090](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0090-folders-are-the-librarys-alone)): it reverses part of 0070, which he chose.
