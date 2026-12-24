@@ -3,7 +3,7 @@
 import { api, isOk } from './api.js';
 import { lib, current, stillLoading, sourcesOf, shownLibrary, working, whenJobsEnd } from './library.svelte.js';
 import { refreshMoving } from './moving.svelte.js';
-import { idleWait } from './live.svelte.js';
+import { idleWait, paceOf } from './live.svelte.js';
 import { profileQuery } from './profiles.svelte.js';
 import { route } from './router.svelte.js';
 import { LONG, EVERY, single } from './paced.js';
@@ -142,7 +142,7 @@ export function follow() {
   };
   step().finally(() => {
     clearTimeout(timer);
-    timer = setTimeout(follow, busy ? 2000 : idleWait());
+    timer = setTimeout(follow, paceOf(busy ? 2000 : idleWait()));
   });
 }
 
