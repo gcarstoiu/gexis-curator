@@ -782,11 +782,14 @@ def _items(
     """The album's files as beets reads them, less those left as they are (Phase 12). An
     album of disc folders (pieces, decision 0076) is read from each, every file named
     from the album's folder. Its tracks found in other folders (extra, decision 0078)
-    come too, named by their place in the library."""
-    from beets.library import Item
+    come too, named by their place in the library. A damaged file is left out, as beets'
+    own import leaves it: one of them held its whole folder back (rc.27 findings)."""
+    from beets.library import Item, ReadError
 
     found = []
     for path in extra:
+        if not (root / path).is_file():
+            continue  # its folder was renamed or moved meanwhile
         item = Item.from_path(str(root / path))
         item["curator_name"] = path
         item["curator_folder"] = path.rsplit("/", 1)[0] if "/" in path else ""
@@ -802,11 +805,25 @@ def _items(
                 or not (here / name).is_file()
             ):
                 continue
-            item = Item.from_path(str(here / name))
+            try:
+                item = Item.from_path(str(here / name))
+            except ReadError:
+                # One the disk doesn't give now isn't damaged: the folder is tried again.
+                _given(here / name)
+                continue
             if piece:
                 item["curator_name"] = named
             found.append(item)
     return found
+
+
+def _given(path: Path) -> None:
+    """Whether the disk gives a file at all: a share that doesn't answer fails the album."""
+    try:
+        with path.open("rb") as file:
+            file.read(1)
+    except OSError as error:
+        raise Failed(f"A file of it didn’t come from the disk: {error.strerror}.") from error
 
 
 def _recordings(items: Sequence[Any], params: Mapping[str, Any]) -> dict[str, list[str] | None]:
@@ -1019,11 +1036,19 @@ def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
     from beets.autotag.match import tag_album
 
     setup(slots, params["user_agent"], params.get("sources", ()), params.get("musicbrainz"))
-    items = _items(Path(params["root"]), subject, params.get("skip", ()), params.get("pieces", ()))
+    items = _items(
+        Path(params["root"]),
+        subject,
+        params.get("skip", ()),
+        params.get("pieces", ()),
+        params.get("extra", ()),
+    )
     if params.get("only"):
         # One album of a folder holding two (decision 0077): its files only.
         only = set(params["only"])
         items = [item for item in items if _name(item) in only]
+    if not items:
+        raise Failed("None of its files can be read.")
     recordings = _recordings(items, params)
     try:
         with _asking(first=None), _hearing(recordings):

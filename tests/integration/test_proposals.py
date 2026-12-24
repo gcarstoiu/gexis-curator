@@ -23,6 +23,7 @@ Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
 KINDS = {"match": "kinds_for_tests:fake_match", "pick": "kinds_for_tests:fake_pick"}
 RELEASE = "6d3f1a2b-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
+EAST = {"release": "east"}
 
 
 async def never_breached(_password: str) -> bool:
@@ -498,6 +499,44 @@ async def test_tracks_in_another_albums_folder_are_gathered_into_it(client: Clie
         True,
     )
     assert rows["Quiet"]["gives"] == []
+
+
+async def test_a_gathered_track_is_one_albums_and_comes_with_a_pick(client: Client) -> None:
+    """George's rc.27 log: two albums that miss one recording each took the same file, and
+    one it fitted on no track was matched with it again after every job. A track shown as an
+    album's own while a release is still to be picked was left out by the pick."""
+    library = (await (await client.get("/api/libraries")).json())["libraries"][0]
+    music = Path(library["folder"])
+    for album in ("Drift", "East", "West", "Zone"):
+        make(music / album / "01.mp3", title="tmp", album=album)
+    for name in ("n7.mp3", "n8.mp3"):
+        make(music / "Drift" / name, title="tmp", album="Drift")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+
+    def again() -> list[list[str]]:
+        jobs = client.app[JOBS_KEY]
+        made = [j for j in jobs.all() if j["kind"] == "match" and j["params"].get("extras")]
+        return [sorted(j["params"]["extras"]) for j in made]
+
+    assert again() == [["East", "Zone"]]
+    rows = await folder_rows(client)
+    pulls = [{"folder": "Drift", "file": "n7.mp3", "track": 2}]
+    assert (rows["East"]["state"], rows["East"]["pulls"]) == ("review", pulls)
+    assert rows["West"]["pulls"] == rows["Zone"]["pulls"] == []
+    assert [g["to"] for g in rows["Drift"]["gives"]] == ["East"]
+    # Nothing is left to gather, whatever is identified next.
+    await client.post("/api/libraries/1/match", json={"folders": ["Sure"]})
+    await idle(client)
+    assert len(again()) == 1
+    picked = await client.post(f"/api/proposals/{rows['East']['proposal']}/pick", json=EAST)
+    assert picked.status == 202
+    await idle(client)
+    rows = await folder_rows(client)
+    assert rows["East"]["state"] == "picked"
+    assert [p["file"] for p in rows["East"]["pulls"]] == ["n7.mp3"]
 
 
 async def test_a_folder_of_two_albums_shows_both_and_each_can_be_picked(client: Client) -> None:

@@ -299,7 +299,7 @@ export function tagRows(changes) {
 const MATCH_WHY = /** @type {Record<string, string>} */ ({
   new: 'not identified before',
   changed: 'changed since they were identified',
-  failed: 'a busy service couldn’t finish',
+  failed: 'not identified the last time',
   skipped: 'skipped before',
   again: 'chosen to identify again',
 });

@@ -723,6 +723,15 @@ class Libraries:
         if files:
             self.keep(library, folder, files)
 
+    def unread(self, library: int, folder: str) -> list[str]:
+        """The files of a folder that couldn't be read when it was last checked."""
+        rows = self.conn.execute(
+            "SELECT name FROM files WHERE library_id = ? AND folder = ? AND error IS NOT NULL"
+            " ORDER BY name",
+            (library, folder),
+        )
+        return [str(row[0]) for row in rows]
+
     def ignored(self, library: int) -> dict[str, set[str]]:
         """Files that can't be read and are left as they are, by album folder."""
         found: dict[str, set[str]] = {}

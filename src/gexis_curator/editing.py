@@ -131,7 +131,8 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     # folder (CD1/01 Star.flac), as matching and applying name them.
     for piece in params.get("pieces") or []:
         if (here / piece).is_dir():
-            names += [f"{piece}/{name}" for name in _audio(here / piece)]
+            named = [f"{piece}/{name}" for name in _audio(here / piece)]
+            names += [name for name in named if name not in params.get("skip", ())]
     gone = sorted(set(tracks) - set(names))
     if gone:
         return {"state": "refused", "reason": f"{gone[0]} is gone since the album was opened."}
@@ -173,7 +174,7 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             return {
                 "state": "refused",
                 "reason": f"{name} can’t be read ({type(error).__name__}), so the album "
-                "can’t be edited. Set it aside first, from the health report.",
+                "can’t be edited. In Edit you can say to leave the file as it is.",
             }
         there = set(old_tags(media)) if clean else set()
         waiting = list(base.get(name, {}).get("drop") or [])
@@ -371,7 +372,7 @@ def edit_hooks(service: MatchService) -> Hooks:
         landing = service.libraries.landing(library)
         return {
             **job["params"],
-            "skip": sorted(service.libraries.ignored(library["id"]).get(folder, set())),
+            "skip": sorted(service.left(library["id"], folder)),
             # Its disc folders, by their names inside the album's folder (decision 0076).
             "pieces": [
                 p.rsplit("/", 1)[-1]

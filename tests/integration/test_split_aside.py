@@ -214,6 +214,37 @@ async def test_a_file_left_as_it_is_is_no_longer_flagged(client: Client) -> None
     )
 
 
+async def test_identify_names_the_files_it_leaves_out(client: Client, tmp_path: Path) -> None:
+    """rc.27 findings: a row says which of its files can't be read; one left as it is isn't
+    named again, in an album of disc folders too, and editing skips it there."""
+    for disc in ("CD1", "CD2"):
+        song(tmp_path / "music" / "Low" / disc / "01.mp3", disc, 1, album="Low")
+    (tmp_path / "music" / "Low" / "CD2" / "02.mp3").write_bytes(b"not audio at all")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+
+    async def unread() -> dict[str, list[str]]:
+        rows = (await (await client.get("/api/libraries/1/matches")).json())["rows"]
+        return {r["folder"]: r["unread"] for r in rows if r["unread"]}
+
+    assert await unread() == {"Broken": ["02.mp3"], "Low": ["CD2/02.mp3"]}
+    for folder in ("Broken", "Low/CD2"):
+        body = {"folder": folder, "name": "02.mp3", "ignore": True}
+        assert (await post(client, "/api/libraries/1/leave", body))[0] == 200
+    assert await unread() == {}
+    album = await (await client.get("/api/libraries/1/album", params={"folder": "Low"})).json()
+    assert {f["name"]: f["ignored"] for f in album["files"]} == {
+        "CD1/01.mp3": False,
+        "CD2/01.mp3": False,
+        "CD2/02.mp3": True,
+    }
+    edit = {"folders": ["Low"], "album": {"genre": "Folk"}, "write": True}
+    assert (await post(client, "/api/libraries/1/edit", edit))[0] == 202
+    await idle(client)
+    changed = [MediaFile(str(tmp_path / "music" / "Low" / f"CD{n}" / "01.mp3")) for n in (1, 2)]
+    assert [m.genre for m in changed] == ["Folk", "Folk"]
+
+
 async def test_a_clean_copy_moves_no_original(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
     client = await make(aiohttp_client, tmp_path, mode="copy")
     assert await post(client, "/api/libraries/1/aside", {"folder": "Broken", "name": "02.mp3"}) == (

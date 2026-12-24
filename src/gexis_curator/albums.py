@@ -232,7 +232,7 @@ async def show_album(request: web.Request) -> web.Response:
     found = service.proposals.find(
         library["id"], service.album_of(library["id"]).get(folder, folder)
     )
-    left = service.libraries.ignored(library["id"]).get(folder, set())
+    left = service.left(library["id"], folder)
     # The album each track of a collection is from (decision 0097).
     of = (((found or {}).get("chosen") or {}).get("loose") or {}).get("of") or {}
     keep = ("title", "artist", "albumartist", "album", "track", "disc", "year", "genre")

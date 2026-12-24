@@ -28,6 +28,16 @@ def test_folders_paths_and_addresses_are_blanked() -> None:
     # An unquoted path may hold spaces: it is blanked to the line's end.
     assert cleaned("at /mnt/user/Music/A B/01.flac now\nnext") == "at <library 1>/…\nnext"
     assert cleaned("no file /srv/other/x.mp3 here") == "no file <path> here"
+    # Nor does an apostrophe end one, or a quote within a quoted one (rc.27 findings).
+    file = "/mnt/user/Music/It's A/I've B.mp3"
+    assert cleaned(f"reading {file}: {file}: can't sync") == "reading <library 1>/…: can't sync"
+    assert cleaned(f'gone: "{file}"') == 'gone: "<library 1>/…"'
+    assert cleaned("gone: '/mnt/user/Music/The Boys' Own/x.mp3'") == "gone: '<library 1>/…'"
+    assert cleaned("listing /mnt/user/Music/Can't Stop") == "listing <library 1>/…"
+    # Another folder whose name starts as the library's does, and one no longer known.
+    assert cleaned("/mnt/user/Music 2/A Band/x.mp3: gone") == "<path>: gone"
+    assert cleaned("/mnt/user/Old Songs/It's/x y.mp3: gone") == "<path>: gone"
+    assert cleaned("url: /release/1?inc=a (Caused by X)") == "url: <path> (Caused by X)"
     assert cleaned("in ~/music/x") == "in <path>"
     assert cleaned("sent to https://user:pw@gotify.lan:8080/message?token=abc") == (
         "sent to https://gotify.lan:8080"

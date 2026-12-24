@@ -317,6 +317,23 @@ async def test_the_page_reports_its_own_errors(client: Client) -> None:
     assert refused.status == 429
 
 
+async def test_what_an_earlier_version_left_of_a_name_stays_out_of_the_zip(
+    client: Client, tmp_path: Path
+) -> None:
+    """An apostrophe ended a path (rc.27 findings): the days kept from before go in without
+    what was left of a file's name, and whole otherwise."""
+    kept = {"seq": 1, "time": "2026-12-20T10:00:00.000+00:00", "level": "warning", "area": "Jobs"}
+    said = ["error reading <library 1>/…'ve Got It.mp3: can't sync", "'<library 1>/…' is gone"]
+    lines = [json.dumps({**kept, "message": m}, ensure_ascii=False) + "\n" for m in said]
+    lines.append("not an entry <library 1>/…'s\n")
+    (tmp_path / "config" / "logs" / "curator-2026-12-20-01.jsonl").write_text("".join(lines))
+    zipped = await client.get("/api/diagnostics/zip")
+    made = zipfile.ZipFile(io.BytesIO(await zipped.read()))
+    shown = made.read("logs/curator-2026-12-20-01.jsonl").decode().splitlines()
+    assert json.loads(shown[0]) == {**kept, "message": "error reading <library 1>/…"}
+    assert shown[1:] == [line.rstrip("\n") for line in lines[1:]]
+
+
 async def test_a_service_named_by_its_address_is_blanked_in_the_zip(client: Client) -> None:
     # A MusicBrainz mirror on the home network is a lane named by its IP address: the
     # screen shows it, the zip shows <ip> as the log does.
