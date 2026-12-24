@@ -24,7 +24,8 @@ export const match = $state({
   loaded: false,
   /** Changes whenever a proposal of the library shown does; null until they are read. @type {string | null} */
   mark: null,
-  /** @type {Summary[]} */
+  /** Those that wait to be written with what an action found (decision 0081): what the
+   *  screens show of them. The rest are counted; Identify's folders say what each is. @type {Summary[]} */
   proposals: [],
   /** @type {Record<string, number>} */
   counts: {},
@@ -32,8 +33,6 @@ export const match = $state({
   details: {},
   /** An album to open when Identify opens next (from the Library page). @type {number | null} */
   focus: null,
-  /** What still runs on each album folder: the sound analysis, the lyrics look-up (0066). @type {Record<string, string[]>} */
-  running: {},
   /** How many albums Identify holds (decision 0079), for Waiting for you. */
   identify: 0,
 });
@@ -46,14 +45,13 @@ let loadedAt = 0;
 export const loadProposals = single(async () => {
   const library = current();
   if (!library) return;
-  const { status, data } = await api(`/api/libraries/${library.id}/proposals`);
+  const { status, data } = await api(`/api/libraries/${library.id}/proposals?states=edited`);
   // Another page or library since: what it is about is asked for by itself.
   if (current()?.id !== library.id) return;
   if (isOk(status)) {
     match.proposals = data.proposals;
     match.counts = data.counts;
     match.identify = data.identify ?? 0;
-    match.running = data.running ?? {};
     changed = match.mark = data.changed;
     loadedAt = Date.now();
   }

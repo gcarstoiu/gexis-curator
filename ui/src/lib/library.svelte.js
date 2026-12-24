@@ -2,7 +2,7 @@
 // The library, its checks and its health report, from the service (Phase 4).
 // Jobs are asked for every 2 seconds while a job runs, and every 20 otherwise; every 60
 // while the service's events arrive, which say when to ask sooner (events.svelte.js).
-import { api, isOk } from './api.js';
+import { api, isOk, tagged } from './api.js';
 import { failed, sentence } from './toast.svelte.js';
 import { idleWait } from './live.svelte.js';
 import { single } from './paced.js';
@@ -34,6 +34,9 @@ import { nameOf, startedOf } from './jobNames.js';
 // The library every page shows, kept in this browser (ph-first-release).
 const SHOWN = 'curator.library';
 
+// The health report as it came, replaced whole (decision 0094).
+let report = $state.raw(/** @type {Report | null} */ (null));
+let previous = $state.raw(/** @type {Report | null} */ (null));
 export const lib = $state({
   loaded: false,
   /** The libraries couldn't be read, the last time they were asked for. */
@@ -51,10 +54,18 @@ export const lib = $state({
   jobsAsked: false,
   /** Albums asked for with a run that has ended, waiting for what another action found for them (rc.21 findings). @type {Later[]} */
   later: [],
-  /** @type {Report | null} */
-  report: null,
-  /** @type {Report | null} */
-  previous: null,
+  get report() {
+    return report;
+  },
+  set report(found) {
+    report = found;
+  },
+  get previous() {
+    return previous;
+  },
+  set previous(found) {
+    previous = found;
+  },
   /** The library the report is of, once it is read; null when it is to be read again. @type {number | null} */
   reportOf: null,
 });
@@ -159,15 +170,19 @@ export async function setWatch(id, folder, every) {
   return { ok: false, fault: sentence(result, WATCH_FAULTS[result.data?.error]?.(result.data) ?? 'The watched folder couldn’t be saved. Try again.') };
 }
 
+const ask = tagged();
+/** The library the report held is of, also once it is to be read again. */
+let reported = 0;
 export const loadReport = single(async () => {
   const library = current();
   if (!library) return;
-  const { status, data } = await api(`/api/libraries/${library.id}/report`);
+  const { status, data, same } = await ask(`/api/libraries/${library.id}/report`, reported === library.id && lib.report !== null);
   if (isOk(status)) {
     lib.report = data.report;
     lib.previous = data.previous;
-    lib.reportOf = library.id;
+    reported = library.id;
   }
+  if (same || isOk(status)) lib.reportOf = library.id;
 });
 
 // The pages that read the health report. A large library's is large: the others don't ask

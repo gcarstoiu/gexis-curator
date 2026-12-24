@@ -15,6 +15,7 @@ from typing import Any
 
 from aiohttp import web
 
+from .answers import worked_out
 from .body import NO_JOB, NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, album_is, read_json, refuse
 from .editing import UPLOADS_KEY, prune_uploads, restore
 from .job_names import ordered
@@ -1011,10 +1012,15 @@ async def undo_job(request: web.Request) -> web.Response:
 
 async def undo_space(request: web.Request) -> web.Response:
     service = request.app[APPLY_KEY]
-    jobs: dict[str, dict[str, int]] = {}
-    for library in service.libraries.all():
-        jobs.update({str(k): v for k, v in service.undo.jobs(library["id"]).items()})
-    return web.json_response({**service.undo.space(), "jobs": jobs})
+
+    def held() -> dict[str, Any]:
+        jobs: dict[str, dict[str, int]] = {}
+        for library in service.libraries.all(counts=False):
+            jobs.update({str(k): v for k, v in service.undo.jobs(library["id"]).items()})
+        return {**service.undo.space(), "jobs": jobs}
+
+    # Its images change with its records alone.
+    return await worked_out(request, held, lasting=True)
 
 
 async def clear_undo(request: web.Request) -> web.Response:

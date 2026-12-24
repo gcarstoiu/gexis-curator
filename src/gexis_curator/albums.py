@@ -21,7 +21,8 @@ from urllib.parse import urlsplit
 from aiohttp import ClientError, ClientSession, web
 from mediafile import ImageType, MediaFile, UnreadableFileError
 
-from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse, worked_out
+from .answers import worked_out
+from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, band, describe, shown
 from .listing import AUDIO
 from .outside import CLIENT_KEY
@@ -159,7 +160,7 @@ async def list_albums(request: web.Request) -> web.Response:
             asked,
         )
 
-    return await worked_out(lambda: {"albums": gather()})
+    return await worked_out(request, lambda: {"albums": gather()}, lasting=True)
 
 
 def searched(service: MatchService, library: int, text: str) -> dict[str, str]:
@@ -531,7 +532,7 @@ async def library_facts(request: web.Request) -> web.Response:
     service, library = _service(request)
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    return await worked_out(lambda: _facts_now(service, library["id"]))
+    return await worked_out(request, lambda: _facts_now(service, library["id"]), lasting=True)
 
 
 def _facts_now(service: MatchService, library: int) -> dict[str, Any]:

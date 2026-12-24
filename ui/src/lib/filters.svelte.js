@@ -2,6 +2,7 @@
 // The Library's filters (Filters.dc.html, canvas version 127; decision 0053): conditions on
 // what the album list already holds, every one of which must hold; a condition with several
 // values takes any of them. Saved filters are kept by the service, for every library.
+import { textOrder } from './sorting.js';
 import { api, isOk } from './api.js';
 import { creditedNames } from './artists.svelte.js';
 
@@ -121,7 +122,7 @@ function valued(of, label = (v) => v, order) {
       /** @type {Map<string, number>} */
       const n = new Map();
       for (const a of albums) for (const v of new Set((of(a) ?? []).map(String))) n.set(v, (n.get(v) ?? 0) + 1);
-      const sorted = [...n.entries()].sort(order ? (x, y) => order(x[0], y[0]) : (x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
+      const sorted = [...n.entries()].sort(order ? (x, y) => order(x[0], y[0]) : (x, y) => y[1] - x[1] || textOrder(x[0], y[0]));
       return sorted.map(([value, count]) => ({ value, label: label(value), n: count }));
     },
     /** @param {Album} a @param {Cond} c */
@@ -143,7 +144,7 @@ export const FIELDS = [
       /** @type {Map<string, number>} */
       const n = new Map();
       for (const a of albums) n.set(a.genre ?? '', (n.get(a.genre ?? '') ?? 0) + 1);
-      return [...n.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([value, count]) => ({ value, label: value || 'No genre', n: count }));
+      return [...n.entries()].sort((x, y) => y[1] - x[1] || textOrder(x[0], y[0])).map(([value, count]) => ({ value, label: value || 'No genre', n: count }));
     },
     test: (a, c) => (c.values ?? []).some((v) => low(v) === low(a.genre ?? '')),
   },
@@ -341,7 +342,7 @@ export function folderOptions(albums) {
       p = parent(p);
     }
   }
-  return [...n.entries()].sort((x, y) => x[0].localeCompare(y[0])).map(([path, e]) => ({ path, ...e }));
+  return [...n.entries()].sort((x, y) => textOrder(x[0], y[0])).map(([path, e]) => ({ path, ...e }));
 }
 
 /** Two condition lists alike, for telling a saved filter from a changed one. @param {Cond[]} x @param {Cond[]} y */

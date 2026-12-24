@@ -13,7 +13,6 @@
   import { go } from '../lib/router.svelte.js';
   import { say, failed } from '../lib/toast.svelte.js';
   import { lib, shownLibrary, showLibrary, identifyIn } from '../lib/library.svelte.js';
-  import { match } from '../lib/matching.svelte.js';
   import { undo, loadUndo, undoJob, jobUnits, albumName } from '../lib/applying.svelte.js';
   import {
     jobsView, jobGroups, groupTitle, groupLine, groupStamp, groupTroubled, chain, cancelGroup,
@@ -184,11 +183,8 @@
   const reportOf = (g) => (g.jobs.length === 1 ? g.root : chain(g).match ? null : g.root.kind === 'report' ? (g.jobs.find((j) => j.kind === 'scan') ?? g.root) : g.root);
   /** Whether one of a group's jobs opens a report of its own under it. @param {Job} j @param {Group} g */
   const ownReport = (j, g) => j !== reportOf(g) && (['match', 'apply', 'undo'].includes(j.kind) || j.units.failed > 0);
-  /** A name as Review knows it, else its folder's. @param {string} folder */
-  function titled(folder) {
-    const p = match.proposals.find((x) => x.folder === folder);
-    return p ? (p.artist ? p.artist + ' · ' : '') + p.title : albumName(folder);
-  }
+  /** An album by its tags, else by its folder. @param {Unit} u */
+  const titled = (u) => u.name ?? albumName(u.subject);
 
   /** The latest check's report, which only the latest check can open. @param {Job} j */
   const latestScan = (j) => j.kind === 'scan' && j.library === String(shownLibrary()?.id) && lib.jobs.find((x) => x.kind === 'scan' && x.library === j.library)?.id === j.id;
@@ -358,7 +354,7 @@
       <div class="jb-lines">
         <p class="jb-label">No answer, and why</p>
         {#each skipped.slice(0, 50) as u (u.seq)}
-          <div class="jb-line"><strong>{titled(u.subject)}</strong><span>{u.error ?? 'An outside service didn’t answer'}. Tried again in the next match.</span></div>
+          <div class="jb-line"><strong>{titled(u)}</strong><span>{u.error ?? 'An outside service didn’t answer'}. Tried again in the next match.</span></div>
         {/each}
         {#if skipped.length > 50}<p class="cq-hint" style="margin: 0;">And {skipped.length - 50} more, tried again in the next match too.</p>{/if}
       </div>
@@ -414,7 +410,7 @@
     <div class="jb-lines">
       <p class="jb-label">To pick a release, in Identify</p>
       {#each t.review.slice(0, 50) as u (u.seq)}
-        <div class="jb-line"><strong>{titled(u.subject)}</strong><span>no candidate sure enough</span></div>
+        <div class="jb-line"><strong>{titled(u)}</strong><span>no candidate sure enough</span></div>
       {/each}
       {#if t.review.length > 50}<p class="cq-hint" style="margin: 0;">And {t.review.length - 50} more, in Identify.</p>{/if}
     </div>
@@ -431,7 +427,7 @@
     <div class="jb-lines">
       <p class="jb-label">No answer, and why</p>
       {#each t.retry.slice(0, 50) as u (u.seq)}
-        <div class="jb-line"><strong>{titled(u.subject)}</strong><span>{u.error ?? 'An outside service didn’t answer'}. Tried again in the next match.</span></div>
+        <div class="jb-line"><strong>{titled(u)}</strong><span>{u.error ?? 'An outside service didn’t answer'}. Tried again in the next match.</span></div>
       {/each}
       {#if t.retry.length > 50}<p class="cq-hint" style="margin: 0;">And {t.retry.length - 50} more, tried again in the next match too.</p>{/if}
     </div>

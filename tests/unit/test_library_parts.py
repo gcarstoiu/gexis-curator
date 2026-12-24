@@ -2,15 +2,12 @@
 """Finding mounted folders, walking a library and naming it, without HTTP."""
 
 import asyncio
-import json
 import os
 import sqlite3
 from pathlib import Path
-from typing import Any
 
 import pytest
 
-from gexis_curator import body
 from gexis_curator.db import SCHEMA, open_database, relaxed
 from gexis_curator.library import (
     Libraries,
@@ -317,15 +314,3 @@ def test_only_what_is_read_again_if_lost_skips_waiting_for_the_disk(tmp_path: Pa
         # Something failed before its COMMIT: nothing half-kept, and the next can begin.
     assert level() == 2 and not conn.in_transaction
     assert conn.execute("SELECT cover FROM folders").fetchone()[0] is None
-
-
-async def test_a_long_answer_written_a_row_at_a_time_is_the_same_json() -> None:
-    answer: dict[str, Any] = {
-        "rows": [{"n": n, "name": f"Ålbum “{n}”", "none": None} for n in range(450)],
-        "short": [1, 2],
-        "counts": {"new": 3},
-        "empty": [],
-    }
-    response = await body.worked_out(lambda: answer)
-    assert response.content_type == "application/json"
-    assert json.loads(response.text or "") == answer

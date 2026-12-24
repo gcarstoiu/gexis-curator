@@ -381,6 +381,13 @@ SCHEMA: list[list[str]] = [
     # library of its own, like a watched folder's, and the one it is for. Libraries that build
     # a clean copy become that as the service starts (moving.adopt).
     ["ALTER TABLE libraries ADD COLUMN source_for INTEGER"],
+    # 30: how many proposals are in each state, and which albums can be undone, are asked for
+    # all the time (decision 0094): counted from an index, never from the rows, whose
+    # candidates and kept bytes fill several pages each.
+    [
+        "CREATE INDEX proposals_by_state ON proposals (library_id, state, updated, id)",
+        "CREATE INDEX undo_by_library ON undo (library_id, state, job_id, folder, created)",
+    ],
 ]
 
 
@@ -406,6 +413,7 @@ class SharedConnection(sqlite3.Connection):
         if conn is None:
             conn = sqlite3.connect(self._database, **self._kwargs)
             conn.execute("PRAGMA foreign_keys = ON")
+            conn.execute("PRAGMA cache_size = -8192")
             self._local.conn = conn
             with self._lock:
                 self._others.append(conn)
@@ -418,10 +426,20 @@ class SharedConnection(sqlite3.Connection):
         return super().execute(sql, parameters)
 
     def executemany(self, sql: str, parameters: Iterable[Any], /) -> sqlite3.Cursor:
+        """All of them, or none, and one wait for the disk: each on its own waited for it,
+        some minutes for 10,000 albums on a slow one (decision 0094)."""
         theirs = self._theirs()
-        if theirs is not None:
-            return theirs.executemany(sql, parameters)
-        return super().executemany(sql, parameters)
+        conn: sqlite3.Connection = super() if theirs is None else theirs  # type: ignore[assignment]
+        if self.in_transaction if theirs is None else theirs.in_transaction:
+            return conn.executemany(sql, parameters)
+        conn.execute("BEGIN")
+        try:
+            cursor = conn.executemany(sql, parameters)
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT")
+        return cursor
 
     def close(self) -> None:
         with self._lock:
@@ -458,6 +476,8 @@ def open_database(path: Path) -> sqlite3.Connection:
     os.chmod(path, 0o600)
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
+    # 32 MB of it kept in memory: the 2 MB it starts with are less than one long list reads.
+    conn.execute("PRAGMA cache_size = -32768")
     version = int(conn.execute("PRAGMA user_version").fetchone()[0])
     if version > len(SCHEMA):
         conn.close()

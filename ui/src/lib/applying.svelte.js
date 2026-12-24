@@ -5,7 +5,7 @@ import { lib, current } from './library.svelte.js';
 import { loadProposals } from './matching.svelte.js';
 import { fail } from './toast.svelte.js';
 
-/** @typedef {{ seq: number, subject: string, state: string, result: Record<string, any> | null, error: string | null }} Unit */
+/** @typedef {{ seq: number, subject: string, state: string, result: Record<string, any> | null, error: string | null, name?: string | null }} Unit */
 
 export const undo = $state({
   loaded: false,

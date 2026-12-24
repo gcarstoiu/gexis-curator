@@ -20,6 +20,7 @@
   import { go, route, openHere, goBack, stayHere } from '../lib/router.svelte.js';
   import { say, failed } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
+  import { nameOrder, textOrder } from '../lib/sorting.js';
   import { lib, current, latestCheck, checkLibrary, checkSaid, when, newLibrary } from '../lib/library.svelte.js';
   import MovingCard from './library/MovingCard.svelte';
   import { sources } from '../lib/moving.svelte.js';
@@ -204,13 +205,13 @@
   // each artist's picture (decision 0079).
   const needCtx = $derived({ template: library?.template, lyricsOn: lyrics.on, picture: ctx.picture });
   /** @param {string} x @param {string} y */
-  const text = (x, y) => (x === '' ? (y === '' ? 0 : 1) : y === '' ? -1 : x.localeCompare(y, undefined, { sensitivity: 'base' }));
+  const text = (x, y) => (x === '' ? (y === '' ? 0 : 1) : y === '' ? -1 : nameOrder(x, y));
   const ORDER = /** @type {Record<string, (x: Album, y: Album) => number>} */ ({
     artist: (x, y) => text(x.artist, y.artist) || (x.year ?? 9999) - (y.year ?? 9999) || text(x.title, y.title),
     album: (x, y) => text(x.title, y.title),
     new: (x, y) => (y.year ?? -1) - (x.year ?? -1) || text(x.title, y.title),
     old: (x, y) => (x.year ?? 9999) - (y.year ?? 9999) || text(x.title, y.title),
-    added: (x, y) => (y.added ?? '').localeCompare(x.added ?? '') || text(x.title, y.title),
+    added: (x, y) => textOrder(y.added ?? '', x.added ?? '') || text(x.title, y.title),
   });
   const shown = $derived([...applied(searched, filter.conds, ctx)].sort(ORDER[sort]));
 
@@ -247,7 +248,7 @@
       }
       const last = (/** @type {string} */ k) => (k.startsWith('No ') ? 1 : 0);
       all = [...map.keys()]
-        .sort((x, y) => last(x) - last(y) || (view === 'years' ? y.localeCompare(x) : x.localeCompare(y, undefined, { sensitivity: 'base' })))
+        .sort((x, y) => last(x) - last(y) || (view === 'years' ? y.localeCompare(x) : nameOrder(x, y)))
         .map((k) => ({ head: k, items: /** @type {Album[]} */ (map.get(k)) }));
     }
     let left = cap;

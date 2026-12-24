@@ -2,7 +2,7 @@
 // The Library page's data (Phase 12, decision 0040): every album of the library shown, as
 // the last check read it, and one album's tracks. A search through track titles and file
 // names asks the service; album and artist names, genres and folders are searched here.
-import { api, isOk } from './api.js';
+import { api, isOk, tagged } from './api.js';
 import { single } from './paced.js';
 import { sentence } from './toast.svelte.js';
 import { current } from './library.svelte.js';
@@ -24,14 +24,21 @@ import { current } from './library.svelte.js';
  * @typedef {Album & { path: string, files: Track[], proposal: { id: number, state: string, found: boolean, error: string | null } | null }} Detail
  */
 
+// The rows as they came, replaced whole and never changed one by one: following each field of
+// each of thousands of rows cost more than showing them (decision 0094).
+let list = $state.raw(/** @type {Album[]} */ ([]));
 export const albums = $state({
   loaded: false,
   /** The list couldn't be read, the last time it was asked for. */
   failed: false,
   /** @type {number | null} */
   library: null,
-  /** @type {Album[]} */
-  list: [],
+  get list() {
+    return list;
+  },
+  set list(rows) {
+    list = rows;
+  },
   /** @type {Record<string, Detail>} */
   details: {},
   /** An album another screen asked the Library to open, such as the log's Open the album. @type {string | null} */
@@ -41,17 +48,18 @@ export const albums = $state({
   act: null,
 });
 
+const ask = tagged();
 export const loadAlbums = single(async () => {
   const library = current();
   if (!library) return;
-  const { status, data } = await api(`/api/libraries/${library.id}/albums`);
+  const { status, data, same } = await ask(`/api/libraries/${library.id}/albums`, albums.loaded && albums.library === library.id);
   if (isOk(status)) {
     if (albums.library !== library.id) albums.details = {};
     albums.list = data.albums;
     albums.library = library.id;
     albums.loaded = true;
   }
-  albums.failed = !isOk(status);
+  albums.failed = !same && !isOk(status);
 });
 
 /** @param {string} folder */

@@ -32,8 +32,9 @@ from typing import Any
 from aiohttp import web
 
 from . import job_names
+from .answers import worked_out
 from .applying import cover_name, dimensions
-from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse, worked_out
+from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS
 from .deleting import (
     GONE,
@@ -1189,7 +1190,7 @@ async def show_duplicates(request: web.Request) -> web.Response:
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     detail = request.query.get("detail") == "1"
-    return await worked_out(lambda: _shown(service, library, detail))
+    return await worked_out(request, lambda: _shown(service, library, detail))
 
 
 async def keep_copies(request: web.Request) -> web.Response:

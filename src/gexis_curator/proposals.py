@@ -36,6 +36,7 @@ from typing import Any
 from aiohttp import web
 
 from . import profiles
+from .answers import worked_out
 from .body import (
     NO_LIBRARY,
     NO_PROFILE,
@@ -45,7 +46,6 @@ from .body import (
     read_json,
     refuse,
     why_held,
-    worked_out,
 )
 from .checks import LOSSLESS, describe
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
@@ -282,22 +282,22 @@ class Proposals:
             f"{k}:{v}" for k, v in sorted(counts.items())
         )
 
-    def briefs(self, library: int) -> list[dict[str, Any]]:
-        """Every proposal of a library as the lists show it, from its kept summary; one
-        written before the summary was kept gets it now."""
+    def briefs(self, library: int, states: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+        """Every proposal of a library, or those in these states, as the lists show it, from
+        its kept summary; one written before the summary was kept gets it now."""
+        marks = f" AND state IN ({', '.join('?' * len(states))})" if states else ""
         rows = self.conn.execute(
-            "SELECT id, folder, state, detail, brief, updated, job_id FROM proposals"
-            " WHERE library_id = ? ORDER BY folder",
-            (library,),
+            "SELECT id, folder, state, detail, brief, updated, job_id FROM proposals"  # noqa: S608
+            f" WHERE library_id = ?{marks} ORDER BY folder",
+            (library, *states),
         ).fetchall()
         out = []
+        fresh: list[tuple[str, int]] = []
         for pid, folder, state, detail, brief, updated, job in rows:
             if brief is None or json.loads(brief).get("v") != BRIEF_V:
                 full = self.get(pid) or {}
                 made = _brief(full.get("candidates") or [], full.get("chosen"))
-                self.conn.execute(
-                    "UPDATE proposals SET brief = ? WHERE id = ?", (json.dumps(made), pid)
-                )
+                fresh.append((json.dumps(made), pid))
             else:
                 made = json.loads(brief)
             out.append(
@@ -311,6 +311,8 @@ class Proposals:
                     "job": job,
                 }
             )
+        if fresh:
+            self.conn.executemany("UPDATE proposals SET brief = ? WHERE id = ?", fresh)
         return out
 
     def get(self, proposal: int) -> dict[str, Any] | None:
@@ -1551,13 +1553,16 @@ async def list_proposals(request: web.Request) -> web.Response:
         # How many albums Identify holds, for Waiting for you (decision 0079).
         identify = await asyncio.to_thread(service.to_identify, library["id"], changed)
         return web.json_response({"counts": counts, "changed": changed, "identify": identify})
-    return await worked_out(lambda: _listed(service, library["id"]))
+    # The screens show the changes an action found and hasn't written (decision 0081): only
+    # those are asked for, as the rest are thousands (0094).
+    states = tuple(s for s in request.query.get("states", "").split(",") if s)
+    return await worked_out(request, lambda: _listed(service, library["id"], states), lasting=True)
 
 
-def _listed(service: MatchService, library: int) -> dict[str, Any]:
-    """Every proposal of a library, in brief, with their counts."""
+def _listed(service: MatchService, library: int, states: tuple[str, ...] = ()) -> dict[str, Any]:
+    """Every proposal of a library, or those in these states, in brief, with their counts."""
     counts, changed = service.proposals.counts(library)
-    briefs = service.proposals.briefs(library)
+    briefs = service.proposals.briefs(library, states)
     names = service.libraries.named(library) if briefs else {}
     shown = [_summary(p, names) for p in briefs]
     # What found an album's waiting changes, and which action that was (decision 0081):
@@ -1588,7 +1593,11 @@ async def folder_matches(request: web.Request) -> web.Response:
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     return await worked_out(
-        lambda: _matched(service, library["id"], library["mode"] if library["source_for"] else None)
+        request,
+        lambda: _matched(
+            service, library["id"], library["mode"] if library["source_for"] else None
+        ),
+        lasting=True,
     )
 
 

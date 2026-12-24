@@ -39,7 +39,8 @@ from urllib.parse import quote
 from aiohttp import ClientError, ClientTimeout, web
 
 from . import fanart, theaudiodb
-from .body import NO_ARTIST, NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse, worked_out
+from .answers import worked_out
+from .body import NO_ARTIST, NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse
 from .checks import credits, release_of
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
@@ -1349,7 +1350,8 @@ async def list_artists(request: web.Request) -> web.Response:
         return refuse("not found", NO_LIBRARY, 404)
     # And each album credited to several artists, with the one shown with it (0080).
     return await worked_out(
-        lambda: {"artists": service.listed(library), "albums": service.shown(library["id"])}
+        request,
+        lambda: {"artists": service.listed(library), "albums": service.shown(library["id"])},
     )
 
 

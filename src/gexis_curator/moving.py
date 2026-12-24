@@ -18,8 +18,9 @@ from typing import Any
 
 from aiohttp import web
 
+from .answers import worked_out
 from .apply import written_all
-from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse, worked_out
+from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .editing import taken_up
 from .jobs import SCHEDULER_KEY, Jobs
 from .library import SERVICE_KEY, Libraries, LibraryService, chosen_destination, queue_check
@@ -238,7 +239,7 @@ async def show_sources(request: web.Request) -> web.Response:
         }
         return {"sources": out, "own": own}
 
-    return await worked_out(found)
+    return await worked_out(request, found)
 
 
 async def show_move(request: web.Request) -> web.Response:
@@ -283,7 +284,7 @@ async def show_move(request: web.Request) -> web.Response:
             "renames": source["mode"] == "move" and _mount(Path(source["folder"])) == _mount(to),
         }
 
-    return await worked_out(plan)
+    return await worked_out(request, plan)
 
 
 async def move_albums(request: web.Request) -> web.Response:
