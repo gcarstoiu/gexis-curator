@@ -649,6 +649,14 @@ async def edit_albums(request: web.Request) -> web.Response:
             "last check read it: moved or removed since. Run Check again, then edit.",
             422,
         )
+    if rename:
+        # A collection of loose tracks keeps its folder and its names (decision 0097).
+        loose = {f for f, p in found.items() if p and p["detail"].get("collection")}
+        folders = [f for f in folders if f not in loose]
+        if not folders:
+            return refuse(
+                "loose", "loose tracks keep the folder and the file names they have.", 409
+            )
     # Written at once (decision 0079): one album edited in Identify or in Library.
     write = bool(body.get("write"))
     if write and (len(folders) != 1 or rename or clean):

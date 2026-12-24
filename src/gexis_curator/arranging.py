@@ -1,0 +1,236 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What becomes of a folder of loose tracks (decision 0097), worked out from what matching
+found for each of them (loose.sorted_out), with nothing asked again. The albums nearly whole
+among them become albums of their own; the single tracks stay together as one collection, or
+go each to its own album, or to a folder of loose tracks for each artist."""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Collection, Mapping, Sequence
+from typing import Any
+
+from . import profiles
+from .matching import FIELDS, FILLED, path_for
+
+TOGETHER, ALBUMS, ARTIST = "together", "albums", "artist"
+WAYS = (TOGETHER, ALBUMS, ARTIST)
+# The album artist of a collection, and MusicBrainz's ID for it (its artist page, opened on
+# 24 December 2026).
+VARIOUS = "Various Artists"
+VARIOUS_ID = "89ad4ac3-39f7-470e-963a-56509c546377"
+# The album of each artist's single tracks.
+LOOSE = "Loose tracks"
+BY_ARTIST = f"%albumartist%/{LOOSE}/%title%"
+# What says which release a file is of: not written for a track that leaves its release.
+_RELEASE_ONLY = frozenset(
+    {
+        "label",
+        "country",
+        "catalognum",
+        "barcode",
+        "asin",
+        "media",
+        "albumstatus",
+        "albumdisambig",
+        "disctitle",
+        "script",
+        "language",
+    }
+)
+_NO_RELEASE: dict[str, Any] = {
+    "tracktotal": None,
+    "disc": None,
+    "disctotal": None,
+    "mb_releasetrackid": None,
+    "mb_albumid": None,
+    "mb_releasegroupid": None,
+}
+_NAMES = ("album", "albumartist", "albumartists", "track", "tracktotal", "disc", "disctotal")
+
+
+def _natural(name: str) -> list[tuple[int, int, str]]:
+    """File names in the order people number them: 2 before 10."""
+    return [
+        (0, int(part), "") if part.isdigit() else (1, 0, part)
+        for part in re.split(r"(\d+)", name.casefold())
+        if part
+    ]
+
+
+def _with(change: Mapping[str, Any], values: Mapping[str, Any]) -> dict[str, Any]:
+    """A file's change with other album-level tags than its release's."""
+    own = change["own"]
+    tags = [
+        t for t in change["tags"] if t["field"] not in values and t["field"] not in _RELEASE_ONLY
+    ]
+    tags += [
+        {"field": f, "from": own.get(f) or None, "to": to or None}
+        for f, to in values.items()
+        if (own.get(f) or None) != (to or None)
+    ]
+    names = {k: v for k, v in (change.get("names") or {}).items() if k not in _NAMES}
+    names.update({k: values[k] for k in _NAMES if values.get(k)})
+    return {**change, "tags": tags, "names": names}
+
+
+def _credited(change: dict[str, Any], printed: str, values: Sequence[str]) -> dict[str, Any]:
+    credit = change.get("credit")
+    if credit:
+        change["credit"] = {
+            **credit,
+            "albumartist": {"printed": printed, "values": list(values)},
+        }
+    return change
+
+
+def _together(changes: Sequence[Mapping[str, Any]], name: str) -> list[dict[str, Any]]:
+    """The single tracks as one collection by Various Artists. A track of it already keeps its
+    number; the others are numbered on, in the order of their files' names."""
+    ordered = sorted(changes, key=lambda c: _natural(c["file"]))
+    kept: dict[str, int] = {}
+    for change in ordered:
+        own = change["own"]
+        number = int(own.get("track") or 0)
+        if own.get("album") == name and own.get("comp") and number not in (0, *kept.values()):
+            kept[change["file"]] = number
+    last = max(kept.values(), default=0)
+    out = []
+    for change in ordered:
+        if change["file"] not in kept:
+            last += 1
+            kept[change["file"]] = last
+        values = {
+            **_NO_RELEASE,
+            "album": name,
+            "albumartist": VARIOUS,
+            "albumartists": [VARIOUS],
+            "albumartist_sort": VARIOUS,
+            "mb_albumartistid": VARIOUS_ID,
+            "mb_albumartistids": [VARIOUS_ID],
+            "albumtype": "compilation",
+            "albumtypes": ["compilation"],
+            "comp": True,
+            "track": kept[change["file"]],
+        }
+        out.append(_credited({**_with(change, values), "path": None}, VARIOUS, [VARIOUS]))
+    return out
+
+
+def _artist_of(change: Mapping[str, Any]) -> tuple[str, list[str], str | None]:
+    """Whose loose tracks a track goes with: its album's artist, or its own where the album is
+    by various artists. The names, and the MusicBrainz ID where the file's change has it."""
+    names = change.get("names") or {}
+    credit = change.get("credit") or {}
+    whose = "albumartist"
+    if str(names.get("albumartist") or VARIOUS) == VARIOUS:
+        whose = "artist"
+    said = credit.get(whose) or {}
+    printed = str(said.get("printed") or names.get(whose) or names.get("artist") or "")
+    values = [str(v) for v in said.get("values") or [] if v] or [printed]
+    found = {t["field"]: t["to"] for t in change["tags"]}
+    known = found.get("mb_artistid" if whose == "artist" else "mb_albumartistid")
+    if known is None and whose == "albumartist":
+        known = change["own"].get("mb_albumartistid")
+    return printed, values, str(known) if known else None
+
+
+def _by_artist(change: Mapping[str, Any]) -> dict[str, Any]:
+    printed, values, known = _artist_of(change)
+    tags = {
+        **_NO_RELEASE,
+        "album": LOOSE,
+        "albumartist": printed,
+        "albumartists": values,
+        "albumartist_sort": None,
+        "mb_albumartistid": known,
+        "mb_albumartistids": [known] if known else None,
+        "albumtype": None,
+        "albumtypes": None,
+        "comp": None,
+        "track": None,
+    }
+    return _credited(_with(change, tags), printed, values)
+
+
+def _placed(change: dict[str, Any], folder: str, template: str) -> dict[str, Any]:
+    file = str(change["file"])
+    old = f"{folder}/{file}" if folder else file
+    new = path_for(template, change.get("names") or {}, os.path.splitext(file)[1].lower())
+    return {**change, "path": {"from": old, "to": new} if new != old else None}
+
+
+def arranged(
+    found: Mapping[str, Any],
+    way: str,
+    name: str,
+    folder: str,
+    template: str,
+    forms: Mapping[str, Mapping[str, str]],
+    v23: bool,
+    whole: Collection[str] | None = None,
+) -> dict[str, Any]:
+    """What is written for a folder sorted out (loose.sorted_out) one of the three ways: the
+    changes of its files, and which of them go where. whole: the releases that become albums
+    of their own, of those nearly whole; every one of them by default. The second of two files
+    that would get one name stays as it is, and is said to (copies)."""
+    by_file = {c["file"]: c for c in found["changes"]}
+    # Which album each single track is from, which its tags no longer say: Library shows it.
+    of = {f: [g["title"], g["year"]] for g in found["groups"] for f in g["files"]}
+    parts: list[dict[str, Any]] = []
+    single: list[dict[str, Any]] = []
+    for group in found["groups"]:
+        mine = [by_file[f] for f in group["files"]]
+        apart = group["whole"] and (whole is None or group["release"] in whole)
+        if apart or way == ALBUMS:
+            made = [_placed(dict(c), folder, template) for c in mine]
+            kind = "album" if apart else "single"
+            parts.append({"kind": kind, "release": group["release"], "changes": made})
+        else:
+            single += mine
+    if single and way == TOGETHER:
+        parts.append({"kind": TOGETHER, "release": None, "changes": _together(single, name)})
+    elif single:
+        for change in sorted(single, key=lambda c: _natural(c["file"])):
+            made_one = _placed(_by_artist(change), folder, BY_ARTIST)
+            where = _parent(made_one, folder)
+            there = next((p for p in parts if p["kind"] == ARTIST and p["to"] == where), None)
+            if there is None:
+                there = {"kind": ARTIST, "release": None, "changes": [], "to": where}
+                parts.append(there)
+            there["changes"].append(made_one)
+    order = FIELDS + FILLED
+    changes: list[dict[str, Any]] = []
+    copies: list[str] = []
+    taken: set[str] = set()
+    for part in parts:
+        kept = []
+        for change in part.pop("changes"):
+            to = (change["path"] or {}).get("to")
+            if to is not None and to.casefold() in taken:
+                copies.append(change["file"])
+                continue
+            taken.add((to or "").casefold())
+            shaped = profiles.reshaped(change, forms, v23, order)
+            kept.append({k: v for k, v in shaped.items() if k != "own"})
+        part["files"] = [c["file"] for c in kept]
+        changes += kept
+    return {
+        "release": None,
+        "cover": None,
+        "changes": changes,
+        "loose": {
+            "way": way,
+            "name": name if way == TOGETHER else None,
+            "parts": [p for p in parts if p["files"]],
+            "of": {f: of[f] for p in parts if p["kind"] == TOGETHER for f in p["files"]},
+            "copies": copies,
+            "unknown": list(found["unknown"]),
+        },
+    }
+
+
+def _parent(change: Mapping[str, Any], folder: str) -> str:
+    path = change["path"]
+    return str(path["to"]).rsplit("/", 1)[0] if path else folder

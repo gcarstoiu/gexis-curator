@@ -42,6 +42,7 @@ from . import (
     plugins,
     proposals,
     removing,
+    sorting,
     sound,
     sources,
     watch,
@@ -480,6 +481,7 @@ def create_app(
     filters.add_routes(app)
     proposals.add_routes(app)
     apply.add_routes(app)
+    sorting.add_routes(app)
     players.add_routes(app)
     diagnostics.add_routes(app)
     app.router.add_route("*", "/api/{tail:.*}", api_not_found)

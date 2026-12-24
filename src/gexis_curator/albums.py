@@ -112,6 +112,8 @@ def listed(
                 "state": brief["state"] if brief else None,
                 "proposal": brief["id"] if brief else None,
                 "place": place(brief, releases.get(folder, False)),
+                # Loose tracks kept together, or an artist's (decision 0097).
+                "loose": bool(brief and brief["detail"].get("collection")),
                 # Disc folders it is in, which Rename puts in one (decision 0079); and, Use
                 # having written its tags only, its tracks in other albums' folders, which
                 # Rename brings to it, and the other albums its folder holds, which Rename
@@ -227,6 +229,8 @@ async def show_album(request: web.Request) -> web.Response:
         library["id"], service.album_of(library["id"]).get(folder, folder)
     )
     left = service.libraries.ignored(library["id"]).get(folder, set())
+    # The album each track of a collection is from (decision 0097).
+    of = (((found or {}).get("chosen") or {}).get("loose") or {}).get("of") or {}
     keep = ("title", "artist", "albumartist", "album", "track", "disc", "year", "genre")
     return web.json_response(
         {
@@ -245,6 +249,7 @@ async def show_album(request: web.Request) -> web.Response:
                     # Left as it is (Phase 12): matching and editing skip it.
                     "ignored": f["name"] in left,
                     "tags": {k: v for k, v in f["tags"].items() if k in keep},
+                    **({"of": of[f["name"]]} if f["name"] in of else {}),
                 }
                 for f in album["files"]
             ],

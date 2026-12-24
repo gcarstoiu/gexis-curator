@@ -75,6 +75,61 @@ def _candidate(release: str, distance: float) -> dict[str, Any]:
     }
 
 
+def _many() -> dict[str, Any]:
+    """Six files: three of four tracks of one album, a track each of two more, and one no one
+    knows; as loose.sorted_out gives them."""
+
+    def change(n: int, album: str, artist: str, year: int, track: int) -> dict[str, Any]:
+        new = {
+            "title": f"Track {n}",
+            "artist": artist,
+            "album": album,
+            "albumartist": artist,
+            "track": track,
+            "year": year,
+            "mb_albumid": f"release-{album}",
+            "mb_trackid": f"recording-{n}",
+        }
+        old = {"title": f"Song {n}", "artist": f"Artist {n}", "album": f"Album {n}"}
+        return {
+            "file": f"{n}.mp3",
+            "tags": [
+                {"field": f, "from": old.get(f), "to": to}
+                for f, to in new.items()
+                if old.get(f) != to
+            ],
+            "path": None,
+            "names": {k: v for k, v in new.items() if not k.startswith("mb_")},
+            "own": {"album": f"Album {n}"},
+        }
+
+    def group(album: str, artist: str, year: int, tracks: int, *files: int) -> dict[str, Any]:
+        return {
+            "release": f"release-{album}",
+            "title": album,
+            "artist": artist,
+            "year": year,
+            "tracks": tracks,
+            "files": [f"{n}.mp3" for n in files],
+            "whole": len(files) >= 3,
+            "how": ["sound"],
+        }
+
+    return {
+        "groups": [
+            group("Whole", "Duo", 2001, 4, 0, 1, 2),
+            group("Album 3", "Artist 3", 2003, 9, 3),
+            group("Album 4", "Artist 4", 2004, 9, 4),
+        ],
+        "changes": [
+            *(change(n, "Whole", "Duo", 2001, n + 1) for n in range(3)),
+            change(3, "Album 3", "Artist 3", 2003, 7),
+            change(4, "Album 4", "Artist 4", 2004, 7),
+        ],
+        "unknown": ["5.mp3"],
+    }
+
+
 def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
     """Stands in for matching.match_album, by the album folder's name."""
     seen = {"acoustid": bool(params.get("acoustid")), "files": 1, "recordings": 0}
@@ -83,7 +138,13 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     # Single tracks of many albums (decision 0097), until the user says it is one album.
     if subject == "Many":
         far = {**seen, "state": "review", "candidates": [_candidate("far", 0.68)]}
-        return far if params.get("whole") else {**far, "loose": {"albums": 57}}
+        if params.get("whole"):
+            return far
+        return {
+            **far,
+            "loose": {"albums": 3, "known": 5, "files": 6, "whole": 1},
+            "sorted": _many(),
+        }
     if subject == "Hard":
         return {
             **seen,
