@@ -95,6 +95,7 @@
     clash: { color: '#f2a48f', says: 'Same release twice', icon: 'pick' },
     left: { color: '#93a3ad', says: 'A copy, left as it is', icon: 'pick' },
     none: { color: '#b0bcc4', says: 'No match', icon: 'none' },
+    loose: { color: '#a9d4e8', says: 'Loose tracks', icon: 'loose' },
     failed: { color: '#f2a48f', says: 'Look-up failed', icon: 'none' },
     working: { color: '#9fb4e8', says: 'Looking up the release…', icon: 'busy' },
     writing: { color: '#9fb4e8', says: 'Writing tags…', icon: 'busy' },
@@ -111,6 +112,7 @@
     pick: '<path d="M4.5 18.5V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2h-9z"/><path d="M10 8.8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2"/><path d="M12 13.6v.1"/>',
     none: '<circle cx="12" cy="12" r="8.5"/><path d="M6.2 6.2l11.6 11.6"/>',
     new: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2.6 3"/>',
+    loose: '<circle cx="7" cy="8" r="3.2"/><circle cx="17" cy="7" r="3.2"/><circle cx="8.5" cy="17" r="3.2"/><circle cx="17.5" cy="16.5" r="3.2"/>',
     busy: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2.6 3"/><path d="M12 7.5V12l3 2"/>',
     edited: '<path d="M5 19l1.2-4.2L15.6 5.4a1.9 1.9 0 0 1 2.7 0l.3.3a1.9 1.9 0 0 1 0 2.7L9.2 17.8z"/><path d="M13.8 7.2l3 3"/>',
     done: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M9 13.2l2 2 4-4"/>',
@@ -121,6 +123,7 @@
     ['new', 'Not identified', '#8fc4d8'],
     ['sure', 'Sure', '#7ed6bc'],
     ['pick', 'Pick a release', '#e0a758'],
+    ['loose', 'Loose tracks', '#a9d4e8'],
     ['none', 'No match', '#b0bcc4'],
     ['edited', 'Edited', '#c8a2d8'],
     ['dupes', 'Duplicates', '#a9d4e8'],
@@ -167,9 +170,11 @@
         : st === 'picked' && c ? `Picked by you · ${score(c.distance)}%`
         : st === 'pick' && c ? `Pick a release · best ${score(c.distance)}%`
         : st === 'ready' ? `Identified · ready to ${r.goes}`
+        : st === 'loose' && r.loose?.albums ? `Loose tracks · from ${r.loose.albums} albums`
         : ST[st].says;
       const relSays =
         st === 'new' ? (r.title || r.artist ? `Its tags say ${ownLine(r)}` : 'Its files carry no album tags')
+        : st === 'loose' ? 'Single tracks of many albums: no one release is theirs'
         : st === 'none' ? (r.state === 'empty' ? 'None of its files can be read or matched' : 'Nothing on MusicBrainz looks like it, by its tags or by its sound')
         : st === 'failed' ? (r.error ? r.error.replace(/\.$/, '') : 'A service didn’t answer')
         : st === 'edited' || st === 'done' || st === 'ready' || st === 'going' || st === 'waiting' || st === 'kept' ? (c ? releaseLine(c) : ownLine(r))
@@ -418,6 +423,8 @@
    *  files, and what can be done. @param {typeof rows[number]} x */
   function opened(x) {
     const r = x.r;
+    // The releases it was compared with aren't its own (decision 0097).
+    if (x.st === 'loose') return { loading: false, blocks: [], tracks: [], tracksLabel: '' };
     const d = r.proposal != null ? match.details[r.proposal] : null;
     const p = d?.proposal;
     if (r.proposal != null && !p) return { loading: true, blocks: [], tracks: [], tracksLabel: '' };
@@ -497,6 +504,9 @@
       if (x.st === 'failed') acts.push({ label: 'Identify', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) });
       acts.push({ label: 'Edit', cls: x.st === 'failed' ? 'cq-btn--ghost' : 'cq-btn--primary', go: () => (editing = r.folder) });
       if (r.proposal != null) acts.push({ label: 'Paste a release link', cls: 'cq-btn--ghost', go: () => ((linking = r), (link = ''), (linkBad = false)) });
+    } else if (x.st === 'loose') {
+      note = `${r.loose?.albums ? `Its files name ${r.loose.albums} albums` : 'Its files are by many artists'}, and no release holds most of them, so none is offered: its tags would be written over tracks that aren’t its own.`;
+      acts.push({ label: 'It is one album', cls: 'cq-btn--ghost', go: () => one(r.folder, true) }, { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
     } else if (x.st === 'edited') {
       note = `Its tags were written by hand: ${x.relSays}. It stays here until you add it to Library.`;
       acts.push({ label: 'Add to Library', cls: 'cq-btn--primary', go: () => addToLibrary(r) }, { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
@@ -540,7 +550,7 @@
     if (r.apart && free && r.pieces.length <= 1) acts.push({ label: 'Join the discs again', cls: 'cq-btn--ghost', go: () => apart(/** @type {string} */ (r.apart), false) });
     if (r.pulls.length && free) acts.push(r.leave ? { label: 'Move them here', cls: 'cq-btn--ghost', go: () => leave(r.folder, false) } : { label: 'Leave them there', cls: 'cq-btn--ghost', go: () => leave(r.folder, true) });
     if (r.parts.length && free && !r.whole) acts.push({ label: 'Identify as one album', cls: 'cq-btn--ghost', go: () => one(r.folder, true) });
-    if (r.whole && free) acts.push({ label: 'Split into two albums', cls: 'cq-btn--ghost', go: () => one(r.folder, false) });
+    if (r.whole && free) acts.push({ label: r.parts.length ? 'Split into two albums' : 'It isn’t one album', cls: 'cq-btn--ghost', go: () => one(r.folder, false) });
     return { note, acts };
   }
 

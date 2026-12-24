@@ -38,6 +38,7 @@ from aiohttp import web
 from . import profiles
 from .answers import worked_out
 from .body import (
+    LOOSE,
     NO_LIBRARY,
     NO_PROFILE,
     NO_PROPOSAL,
@@ -666,6 +667,13 @@ class MatchService:
         joined = {p for pieces in discs.values() for p in pieces}
         return sorted([f for f in self.libraries.folders(library) if f not in joined] + list(discs))
 
+    def is_loose(self, found: Mapping[str, Any]) -> bool:
+        """Whether an album's folder holds loose tracks (decision 0097), and the user hasn't
+        said that it is one album."""
+        if not (found.get("detail") or {}).get("loose"):
+            return False
+        return found["folder"] not in self.libraries.hinted(int(found["library"]), "whole")
+
     def gathering(self, library: int) -> dict[str, dict[str, Any]]:
         """The albums with tracks in other albums' folders (decision 0078), and for each:
         the files, the release to match them on, and what AcoustID heard of them."""
@@ -1018,6 +1026,8 @@ def match_hooks(service: MatchService) -> Hooks:
             )
             return detail
         extra = {k: detail.get(k) for k in ("acoustid", "files", "recordings", "heard")}
+        if detail.get("loose"):
+            extra["loose"] = detail["loose"]
         extra["seen"] = service.libraries.signature(library, folder)
         chosen, hand = detail.get("chosen"), _hand(service, library, folder)
         if hand:
@@ -1649,6 +1659,8 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
                 "goes": goes if where == "library" and not detail.get("copied") else None,
                 "copied": detail.get("copied"),
                 "hand": bool(found and found["state"] == "applied" and not brief.get("release")),
+                # Single tracks of many albums (decision 0097): of how many, where known.
+                "loose": detail.get("loose") if folder not in whole else None,
                 "named": releases.get(folder, False),
                 "release": brief.get("chosen") or brief.get("top"),
                 "candidates": bool(brief.get("top")),
@@ -1802,6 +1814,8 @@ async def pick_candidate(request: web.Request) -> web.Response:
     release = release_id(body["release"], candidates)
     if release is None:
         return refuse("link", NOT_A_RELEASE, 422)
+    if service.is_loose(found):
+        return refuse("loose", LOOSE, 409)
     if found["state"] == "working":
         return refuse("working", album_is("working"), 409)
     return queue_pick(request, service, found, release, part)

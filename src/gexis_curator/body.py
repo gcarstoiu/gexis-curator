@@ -24,6 +24,10 @@ NO_PROPOSAL = (
     "that album no longer waits in Identify or to be written: something else changed it. "
     "Reload the page."
 )
+LOOSE = (
+    "that folder holds single tracks of many albums, so one release’s tags can’t be written over "
+    "them. If it is one album, say so on its row first."
+)
 NO_JOB = "that job isn’t there any more. Reload the page."
 NO_ARTIST = "that artist isn’t in the library any more. Reload the page."
 NO_PLUGIN = "that plugin isn’t installed any more. Reload the page."

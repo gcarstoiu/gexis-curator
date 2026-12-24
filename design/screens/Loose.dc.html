@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Loose tracks: a folder of tracks from many albums</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+.f24 { display: flex; flex-direction: column; }
+.f24 > .cq-frame { flex: 1 1 auto; min-height: 0; }
+.f24 .cq-side { position: static; height: auto; align-self: stretch; }
+.sp-brand { display: inline-flex; align-items: center; gap: 10px; }
+.sp-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+.sp-libbtn { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; }
+.sp-libbtn span { font-size: 13px; color: var(--ink-quiet); }
+.sp-toast { position: fixed; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 12px 20px; border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--lift-sm), var(--ring-strong); color: var(--ink); font-weight: 600; }
+
+/* Loading a library, said at the top of Library and Identify while it lasts */
+.ld { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 18px; align-items: center; padding: 16px 18px; border-radius: var(--r-lg); border: 1px solid rgba(126, 214, 188, 0.45); background: rgba(126, 214, 188, 0.07); }
+.ld-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.ld-head strong { font-size: 17px; color: var(--ink); }
+.ld-head span { font: 14px var(--font-mono); color: var(--ink-muted); }
+.ld .cq-bar { grid-column: 1 / -1; }
+.ld p { grid-column: 1 / -1; margin: 0; font-size: 15px; color: var(--ink-body); }
+.ld-find { position: relative; height: 6px; border-radius: 3px; background: rgba(233, 238, 242, 0.12); overflow: hidden; grid-column: 1 / -1; }
+.ld-find i { position: absolute; inset: 0 auto 0 0; width: 28%; border-radius: 3px; background: var(--accent-lms); animation: ldfind 1.6s ease-in-out infinite alternate; }
+@keyframes ldfind { from { left: 0; } to { left: 72%; } }
+@media (prefers-reduced-motion: reduce) { .ld-find i { animation: none; left: 36%; } }
+
+/* A list not here yet: its shape, and what is being read */
+.sk { display: flex; flex-direction: column; gap: 10px; }
+.sk-row { height: 62px; border-radius: var(--r-md, 12px); background: linear-gradient(90deg, rgba(233, 238, 242, 0.05), rgba(233, 238, 242, 0.09), rgba(233, 238, 242, 0.05)); }
+.sk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px; }
+.sk-card { aspect-ratio: 1; border-radius: 12px; background: linear-gradient(135deg, rgba(233, 238, 242, 0.05), rgba(233, 238, 242, 0.09)); }
+
+/* Library */
+.lx-tools { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.lx-search { flex: 1 1 280px; min-width: 0; display: block; }
+.lx-search input { width: 100%; box-sizing: border-box; }
+.lx-filter { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px; border-radius: var(--r-pill); border: 1px dashed var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; }
+.lx-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; padding: 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.lx-act { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: rgba(8, 12, 16, 0.28); }
+.lx-act strong { font-size: 15px; } .lx-act span { font-size: 13px; color: var(--ink-quiet); }
+.lx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 18px; }
+.lx-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.lx-card b { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lx-card span:last-child { font-size: 14px; color: var(--ink-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv { position: relative; display: block; overflow: hidden; aspect-ratio: 1; border-radius: 12px; background: var(--c1); }
+.cv::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 70% 30%, var(--c2) 0 34%, transparent 35%), linear-gradient(160deg, transparent 55%, rgba(0, 0, 0, 0.35)); }
+.lx-card:hover .cv { box-shadow: 0 0 0 2px var(--accent-lms); }
+.lx-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-body); font: inherit; font-size: 15px; cursor: pointer; }
+
+/* A release's own page */
+.rl { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); grid-template-areas: 'cover main' 'side main'; grid-template-rows: auto 1fr; gap: 20px 32px; align-items: start; }
+.rl > .cv { grid-area: cover; } .rl-side { grid-area: side; } .rl-main { grid-area: main; }
+.rl-side, .rl-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.rl-artist { align-self: flex-start; padding: 0; border: 0; background: none; color: #7ed6bc; font: 600 18px var(--font-ui); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.rl-facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; font-size: 14px; }
+.rl-facts dt { color: var(--ink-quiet); } .rl-facts dd { margin: 0; color: var(--ink-body); overflow-wrap: anywhere; }
+.rl-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.rl-act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--fill-card); }
+.rl-act div { display: flex; flex-direction: column; min-width: 0; } .rl-act span { font-size: 13px; color: var(--ink-quiet); }
+.rl-trk { display: grid; grid-template-columns: 28px minmax(0, 1fr) 44px 40px 48px; gap: 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.rl-trk > span:not(:nth-child(2)) { font: 13px var(--font-mono); color: var(--ink-quiet); text-align: right; } .rl-trk > span:first-child { text-align: left; }
+.rl-trk small { display: block; color: var(--ink-quiet); font-size: 13px; }
+.ar-head { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
+.ar-pic { width: 180px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #9fb4c8 0 22%, transparent 23%), radial-gradient(circle at 50% 100%, #9fb4c8 0 40%, transparent 41%), #33475a; }
+
+/* Identify's rows */
+.ix { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); border-left: 3px solid #8fc4d8; background: var(--fill-card); }
+.ix div { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .ix span { font-size: 14px; color: var(--ink-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ix em { font-style: normal; font-weight: 600; font-size: 14px; color: #8fc4d8; }
+.ix-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ix-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; }
+.ix-chip.is-on { border-color: var(--accent-lms); color: var(--ink); } .ix-chip b { font: 600 13px var(--font-mono); }
+
+/* New library */
+.nl { width: min(660px, calc(100% - 32px)); }
+.nl-steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.nl-step { display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-quiet); font: inherit; font-size: 14px; cursor: pointer; }
+.nl-step.is-on { border-color: var(--accent-lms); color: var(--ink); }
+.nl-act { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px 16px; align-items: center; }
+.nl-act span { font-size: 14px; color: var(--ink-quiet); }
+.nl-sum { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 6px 14px; margin: 0; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.35); font-size: 15px; }
+.nl-sum dt { color: var(--ink-quiet); } .nl-sum dd { margin: 0; overflow-wrap: anywhere; }
+.pk { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.28); }
+.pk div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nl-bg { filter: blur(1px); opacity: 0.5; pointer-events: none; }
+@media (max-width: 760px) {
+  .rl { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'cover' 'main' 'side'; grid-template-rows: none; } .rl > .cv { width: 220px; }
+  .ar-head { grid-template-columns: 96px minmax(0, 1fr); gap: 16px; } .ar-pic { width: 96px; }
+  .ix { grid-template-columns: minmax(0, 1fr); gap: 8px; } .nl-act { grid-template-columns: minmax(0, 1fr); } .nl-act .cq-btn { width: 100%; }
+  .lx-grid, .sk-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rl-trk { grid-template-columns: 24px minmax(0, 1fr) 48px; } .rl-trk .is-wide { display: none; }
+  .ld { grid-template-columns: minmax(0, 1fr); } .ld .cq-btn { order: 9; justify-self: start; border: 1px solid var(--line-strong); }
+}
+
+/* What waits in the old folder, at the top of Library */
+.mv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 20px; align-items: center; padding: 18px 20px; border-radius: var(--r-lg); border: 1px solid rgba(200, 162, 216, 0.5); background: rgba(200, 162, 216, 0.08); }
+.mv h2 { margin: 0; font-size: 18px; } .mv p { margin: 0; color: var(--ink-body); font-size: 15px; } .mv .cq-btn { grid-row: 1 / span 2; grid-column: 2; }
+.fl { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.fl > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.3); }
+.fl > span { align-self: center; color: var(--ink-quiet); font-size: 22px; }
+.ms-list { display: flex; flex-direction: column; border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden; }
+.ms-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 18px; padding: 11px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.ms-row:last-child { border-bottom: 0; } .ms-row.is-head { background: var(--fill-card); color: var(--ink-quiet); font-size: 13px; } .ms-row .cq-path { overflow-wrap: anywhere; } .ms-row .is-same { color: var(--ink-quiet); } .ms-row .is-stay { color: var(--accent-warn, #e0a758); }
+.st-card { display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: var(--r-card, 20px); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.st-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 18px; align-items: center; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: rgba(8, 12, 16, 0.22); }
+.st-row span { font-size: 14px; color: var(--ink-quiet); } .st-row > b { font: 15px var(--font-mono); color: var(--ink-muted); }
+.warnbox { margin: 0; padding: 12px 14px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); }
+.wide { width: min(760px, calc(100% - 32px)); }
+@media (max-width: 760px) { .mv { grid-template-columns: minmax(0, 1fr); } .mv .cq-btn { order: 3; grid-row: auto; grid-column: 1; justify-self: stretch; margin-top: 6px; } .fl { grid-template-columns: minmax(0, 1fr); } .fl > span { justify-self: center; transform: rotate(90deg); } .ms-row { grid-template-columns: minmax(0, 1fr); } .ms-row.is-head span:last-child { display: none; } .st-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* rc.25: a library loading has the page to itself */
+.lo { display: flex; flex-direction: column; gap: 16px; width: min(640px, 100%); margin: 48px auto 0; padding: 28px 30px; box-sizing: border-box; border-radius: var(--r-card, 20px); border: 1px solid rgba(126, 214, 188, 0.45); background: rgba(126, 214, 188, 0.07); }
+.lo h2 { margin: 0; font-size: 22px; } .lo p { margin: 0; color: var(--ink-body); }
+.lo-n { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; font: 15px var(--font-mono); color: var(--ink-muted); } .lo .cq-bar { height: 10px; }
+.la { display: flex; flex-wrap: wrap; gap: 10px; } .la-says { display: flex; flex-direction: column; gap: 8px; font-size: 15px; color: var(--ink-body); } .la-says p { margin: 0; }
+.st-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.jx { position: fixed; z-index: 31; top: 61px; left: 0; right: 0; padding: 14px 16px 16px; border-radius: 0 0 20px 20px; background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 10px; }
+.jx-scrim { position: fixed; inset: 0; z-index: 30; border: 0; background: rgba(8, 12, 16, 0.6); cursor: pointer; }
+.jx-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; } .jx-row .cq-bar { grid-column: 1 / -1; } .jx-row span { font-size: 14px; color: var(--ink-muted); } .jx-row div { display: flex; flex-direction: column; }
+.jx-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--fill-raised); color: var(--ink); font: 700 13px var(--font-mono); }
+.f24 .cq-mtop { z-index: 32; }
+@media (max-width: 760px) { .lo { margin-top: 20px; padding: 22px 18px; } .la .cq-btn { flex: 1 1 100%; } .la .is-back { order: 3; } }
+
+/* What the check of use found */
+.tb { position: sticky; top: 0; z-index: 11; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 32px; border-bottom: 1px solid var(--line-faint); background: rgba(16, 26, 33, 0.94); min-height: 44px; }
+.tb-say { font-size: 14px; color: var(--ink-muted); } .tb-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: 600 15px var(--font-ui); } .tb-pill b { font: 700 14px var(--font-mono); }
+.tb-jobs { margin-left: auto; }
+.r2 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .r2 .is-right { margin-left: auto; }
+.r2 select { min-height: 44px; }
+.can { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .can-l { font-size: 14px; color: var(--ink-quiet); margin-right: 4px; }
+.can-b { --c: #7ed6bc; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 8px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: 700 15px var(--font-ui); cursor: pointer; white-space: nowrap; }
+.can-b i { width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, var(--c) 24%, transparent); display: grid; place-items: center; } .can-b i::after { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.can-b b { font: 700 14px var(--font-mono); color: var(--ink-muted); } .can-b em { font-style: normal; font: 600 13px var(--font-ui); color: var(--accent-warn, #e0a758); }
+.can-b.is-off { background: transparent; border-style: dashed; color: var(--ink-quiet); font-weight: 600; } .can-b.is-off i { opacity: 0.45; }
+.can-b.is-run { border-color: rgba(126, 214, 188, 0.55); } .can-b.is-run b { color: var(--accent-lms); }
+.idr { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); } .idr:last-child { border-bottom: 0; } .idr div { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .idr small { font: 13px var(--font-mono); color: var(--ink-quiet); overflow-wrap: anywhere; } .idr em { font-style: normal; font-weight: 700; font-size: 14px; color: #e0a758; } .idr span { font-size: 14px; color: var(--ink-body); }
+.idl { border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); overflow: hidden; }
+.tabs1 { display: flex; overflow-x: auto; scrollbar-width: none; } .tabs1 button { white-space: nowrap; flex: none; }
+.sr { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: rgba(8, 12, 16, 0.22); } .sr span { font-size: 14px; color: var(--ink-quiet); } .sr b { font: 15px var(--font-mono); color: var(--ink-muted); overflow-wrap: anywhere; }
+.botbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 12; display: none; justify-content: center; padding: 10px; border-top: 1px solid var(--line-faint); background: rgba(16, 26, 33, 0.94); }
+.ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); } .ask strong { margin-right: auto; }
+@media (max-width: 999px) { .tb { display: none; } }
+@media (max-width: 760px) { .can { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; } .can-l { display: none; } .is-wide { display: none !important; } .idr { grid-template-columns: minmax(0, 1fr); gap: 8px; } .idr .cq-btn { justify-self: start; } .botbar { display: flex; } }
+
+.lt-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } .lt-sum div { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: rgba(8, 12, 16, 0.3); } .lt-sum b { font: 700 22px var(--font-mono); } .lt-sum span { font-size: 14px; color: var(--ink-quiet); }
+.lt-sec { display: flex; flex-direction: column; gap: 8px; } .lt-sec h3 { margin: 0; font-size: 16px; } .lt-sec > p { margin: 0; font-size: 14px; color: var(--ink-quiet); }
+.lt-list { border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden; }
+.lt-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 15px; } .lt-row:last-child { border-bottom: 0; } .lt-row div { display: flex; flex-direction: column; min-width: 0; } .lt-row small { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; } .lt-row > span { font: 13px var(--font-mono); color: var(--ink-muted); }
+.lt-box { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--line-strong); display: grid; place-items: center; font-size: 14px; } .lt-box.is-on { background: var(--accent-lms); border-color: var(--accent-lms); color: #0b1a16; }
+.lt-tag { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: var(--r-pill); border: 1px solid rgba(169, 212, 232, 0.5); color: #a9d4e8; font: 700 12px var(--font-mono); }
+.lt-trk { display: grid; grid-template-columns: 28px minmax(0, 1.2fr) minmax(0, 1fr) 48px; gap: 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 15px; } .lt-trk small { display: block; font-size: 13px; color: var(--ink-quiet); } .lt-trk > span:first-child, .lt-trk > span:last-child { font: 13px var(--font-mono); color: var(--ink-quiet); }
+.lt-switch { width: 48px; height: 28px; border-radius: 99px; background: rgba(126, 214, 188, 0.35); position: relative; flex: none; } .lt-switch::after { content: ''; position: absolute; right: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-lms); }
+.lt-foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-top: 12px; background: var(--bg-panel); }
+@media (max-width: 760px) { .lt-sum { grid-template-columns: minmax(0, 1fr); } .lt-sum div { flex-direction: row; align-items: baseline; gap: 10px; } .lt-trk { grid-template-columns: 24px minmax(0, 1fr) 44px; } .lt-trk .is-wide { display: none; } .nl { width: 100%; } }
+</style>
+</helmet>
+
+<div class="cq-app f24" style="min-height: 100vh;">
+  <div class="cq-mockbar" aria-label="Mock-up states"><span class="cq-mockbar__label">{{ mockLabel }}</span><sc-for list="{{ chips }}" as="c" hint-placeholder-count="3"><button type="button" class="cq-mockchip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></div>
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand sp-brand" style="padding: 0 12px;"><img class="sp-logo" src="{{ logo }}" alt=""><span>curator</span></div>
+      <div class="sp-libbtn"><strong>Music</strong><span>1,997 albums · Music</span></div>
+      <nav class="cq-navlist"><sc-for list="{{ nav }}" as="i" hint-placeholder-count="6"><button type="button" class="cq-navitem {{ i.cls }}">{{ i.label }}</button></sc-for></nav>
+    </aside>
+    <div style="min-width: 0;">
+      <header class="cq-mtop"><div class="cq-brand sp-brand"><img class="sp-logo" src="{{ logo }}" alt=""></div><span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">Music · {{ page }}</span><button type="button" class="cq-btn cq-btn--quiet">Menu</button></header>
+      <sc-if value="{{ v.identify }}" hint-placeholder-val="{{ true }}">
+        <div class="cq-page" style="max-width: none; gap: 16px;"><h1 class="cq-h1">Identify</h1>
+          <div class="idl">
+            <div class="idr"><div><strong>Downloads</strong><small>Downloads · 60 files</small></div><div><em style="color: #a9d4e8;">Loose tracks · from 57 albums</em><span>55 of 60 recognised · 2 albums nearly whole among them</span></div><button type="button" class="cq-btn cq-btn--primary" onClick="{{ open }}">Sort out…</button></div>
+            <div class="idr"><div><strong>Paper Lanterns</strong><small>Example Duo/Paper Lanterns · 4 files</small></div><div><em>Pick a release · best 88%</em><span>Paper Lanterns · Example Duo · 2008 · CD</span></div><button type="button" class="cq-btn cq-btn--quiet">Pick a release</button></div>
+          </div>
+        </div>
+      </sc-if>
+      <sc-if value="{{ v.settings }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-page"><div class="cq-pagehead"><h1 class="cq-h1">Settings</h1><div class="cq-seg"><button type="button" class="is-on">Libraries</button><button type="button">Profiles</button><button type="button">Sound</button><button type="button">Services and keys</button></div></div>
+          <div class="st-card"><div style="display: flex; justify-content: space-between; align-items: center;"><h2 class="cq-h2" style="margin: 0;">Music</h2><button type="button" class="cq-btn cq-btn--quiet cq-warn">Remove</button></div>
+            <div class="st-row"><div class="cq-stack" style="gap: 2px;"><strong>What happens to the files</strong><span>Tags, covers and names are written into the files themselves. Each album can be put back.</span></div><b>Cleaned in place ›</b></div>
+            <div class="st-row"><div class="cq-stack" style="gap: 2px;"><strong>Loose tracks</strong><span>What becomes of a folder that holds tracks of many albums.</span></div><b>{{ way.short }} ›</b></div>
+            <div class="st-row"><div class="cq-stack" style="gap: 2px;"><strong>Ask for each folder</strong><span>Sort out… lets you choose another way for that folder. Off, every folder follows the choice above.</span></div><span class="lt-switch" role="switch" aria-checked="true" aria-label="Ask for each folder"></span></div>
+          </div>
+        </div>
+      </sc-if>
+      <sc-if value="{{ v.album }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-page" style="max-width: none; gap: 16px;"><button type="button" class="lx-back">‹ Library</button>
+          <div class="cq-stack" style="gap: 6px;"><h1 class="cq-h1" style="margin: 0;">Downloads</h1><span class="cq-hint">Various Artists · 41 tracks · 2 h 38 min · MP3, FLAC</span><span><span class="lt-tag">Loose tracks</span></span></div>
+          <div><sc-for list="{{ tracks }}" as="t" hint-placeholder-count="6"><div class="lt-trk"><span>{{ t.n }}</span><span>{{ t.title }}<small>{{ t.artist }}</small></span><span class="is-wide">{{ t.album }}<small>{{ t.year }}</small></span><span>{{ t.len }}</span></div></sc-for></div>
+        </div>
+      </sc-if>
+    </div>
+  </div>
+  <sc-if value="{{ v.any }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-scrim" aria-label="Close" onClick="{{ shut }}"></button></sc-if>
+  <sc-if value="{{ v.sheet }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-modal cq-modal--tall wide" role="dialog" aria-modal="true" aria-label="Loose tracks in Downloads"><div class="cq-stack" style="gap: 18px;">
+      <div><h2 class="cq-h2" style="margin: 0;">Loose tracks in Downloads</h2><p class="cq-sub" style="margin: 4px 0 0;">60 files from 57 albums. Each was recognised on its own, by its sound and its tags.</p></div>
+      <div class="lt-sum"><div><b>17</b><span>belong to 2 albums nearly whole</span></div><div><b>38</b><span>single tracks of 55 albums</span></div><div><b>5</b><span>not recognised</span></div></div>
+      <div class="lt-sec"><h3>Nearly whole albums</h3><p>Each becomes an album of its own, in its own folder.</p><div class="lt-list"><div class="lt-row"><span class="lt-box is-on" aria-hidden="true">✓</span><div>Copper Hills · Saltwater Choir<small>2011 · 9 of its 12 tracks are here</small></div><span>9 files</span></div><div class="lt-row"><span class="lt-box is-on" aria-hidden="true">✓</span><div>Tin Roof · Kite Season<small>2003 · 8 of its 10 tracks are here</small></div><span>8 files</span></div></div></div>
+      <div class="lt-sec"><h3>The 38 single tracks</h3>
+        <sc-for list="{{ ways }}" as="w" hint-placeholder-count="3"><button type="button" class="cq-choice {{ w.cls }}" onClick="{{ w.go }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{{ w.label }}</strong><span class="cq-hint">{{ w.says }}</span></span></button></sc-for>
+        <sc-if value="{{ way.named }}" hint-placeholder-val="{{ true }}"><div class="cq-field"><label class="cq-label" for="ln">The collection’s name</label><input id="ln" class="cq-input" value="Downloads"></div></sc-if>
+        <div class="lt-list"><sc-for list="{{ moves }}" as="m" hint-placeholder-count="4"><div class="ms-row"><span class="cq-path">{{ m.from }}</span><span class="cq-path">{{ m.to }}</span></div></sc-for></div><p>The first 4 of 38. <button type="button" class="cq-btn cq-btn--ghost" style="min-height: 32px;">Show all</button></p>
+      </div>
+      <div class="lt-sec"><h3>Not recognised</h3><p>5 files keep their tags and stay in Downloads. Edit can name them by hand.</p></div>
+      <div class="lt-foot"><button type="button" class="cq-btn cq-btn--primary">{{ way.button }}</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ shut }}">Cancel</button><button type="button" class="cq-btn cq-btn--ghost">It is one album</button></div>
+    </div></div>
+  </sc-if>
+  <sc-if value="{{ v.choice }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-modal nl" role="dialog" aria-modal="true" aria-label="Loose tracks"><div class="cq-stack" style="gap: 16px;">
+      <h2 class="cq-h2" style="margin: 0;">Loose tracks</h2><p class="cq-sub" style="margin: 0;">For Music. A folder can hold single tracks of many albums. Tracks that make up most of an album become that album; this says what becomes of the rest.</p>
+      <sc-for list="{{ ways }}" as="w" hint-placeholder-count="3"><button type="button" class="cq-choice {{ w.cls }}" onClick="{{ w.go }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{{ w.label }}</strong><span class="cq-hint">{{ w.says }}</span></span></button></sc-for>
+      <div class="cq-row"><button type="button" class="cq-btn cq-btn--primary" onClick="{{ shut }}">Save</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ shut }}">Cancel</button></div>
+    </div></div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"option":{"editor":"text","default":"view=identify"},"$preview":{"width":1280,"height":1000}}'>
+const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe3c9"/><stop offset="1" stop-color="#3fae8f"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#t)"/><circle cx="56" cy="62" r="34" fill="#fff"/><circle cx="56" cy="62" r="11" fill="#123038"/><circle cx="56" cy="62" r="3.5" fill="#fff"/><path d="M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z" fill="#123038"/><circle cx="78" cy="88" r="3.5" fill="#8fe3c9"/></svg>';
+const LOGO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_SVG);
+const WAYS = [
+  ['together', 'Keep them together', 'One collection by Various Artists, in the folder they are in. Players show one entry. Each track gets its title, artist and year; its album is the collection.', 'Kept together'],
+  ['albums', 'Each in its own album', 'Every track goes to its album’s folder, with that album’s tags. Players show each album, most with a single track.', 'Own albums'],
+  ['artist', 'By artist', 'Each artist gets a folder called Loose tracks. Players show one more entry for each artist.', 'By artist']
+];
+const FILES = [['blue_ferry.mp3', 'Night Ferry', 'Saltwater Choir', 'Night Ferry', 2019], ['track07-final.mp3', 'Harbour Lights', 'Orla Vance', 'Harbour Lights', 1998], ['Slow Meridian (radio).flac', 'Slow Meridian', 'Kite Season', 'Slow Meridian', 2006], ['salt flats.mp3', 'Salt Flats', 'The Placeholders', 'Salt Flats', 2016]];
+const TRACKS = [['1', 'Night Ferry', 'Saltwater Choir', 'Night Ferry', '2019', '3:48'], ['2', 'Harbour Lights', 'Orla Vance', 'Harbour Lights', '1998', '4:12'], ['3', 'Slow Meridian', 'Kite Season', 'Slow Meridian', '2006', '5:03'], ['4', 'Salt Flats', 'The Placeholders', 'Salt Flats', '2016', '2:57'], ['5', 'Winter Fields', 'Orla Vance', 'Winter Fields', '2001', '3:31'], ['6', 'City of Glass', 'The Placeholders', 'City of Glass', '2020', '4:40']];
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const words = String(props.option || 'view=identify').split(/\s+/), word = (k, d) => { const w = words.find((x) => x.startsWith(k + '=')); return w ? w.slice(k.length + 1) : d; };
+    this.state = { view: word('view', 'identify'), sheet: word('sheet', ''), way: word('way', 'together') };
+  }
+  renderVals() {
+    const s = this.state, w = WAYS.find(([id]) => id === s.way) || WAYS[0], page = { identify: 'Identify', settings: 'Settings', album: 'Library' }[s.view];
+    const to = ([file, title, artist, album, year]) => { const ext = file.slice(file.lastIndexOf('.')); return s.way === 'together' ? title + ' · ' + artist + ' · ' + year : s.way === 'albums' ? artist + '/' + year + ' - ' + album + '/' + title + ext : artist + '/Loose tracks/' + title + ext; };
+    return {
+      logo: LOGO, page, mockLabel: 'Mock-up · Loose tracks', chips: s.sheet ? WAYS.map(([id, label]) => ({ label, cls: id === s.way ? 'is-on' : '', go: () => this.setState({ way: id }) })) : [],
+      v: { identify: s.view === 'identify', settings: s.view === 'settings', album: s.view === 'album', any: !!s.sheet, sheet: s.sheet === 'sort', choice: s.sheet === 'choice' },
+      nav: ['Home', 'Identify', 'Library', 'Jobs', 'Settings', 'Plugins'].map((label) => ({ label, cls: label === page ? 'is-on' : '' })),
+      way: { short: w[3], named: s.way === 'together', button: s.way === 'together' ? 'Write tags to 55 files, move 17' : 'Write tags to 55 files, and move them' },
+      ways: WAYS.map(([id, label, says]) => ({ label, says, cls: id === s.way ? 'is-on' : '', go: () => this.setState({ way: id }) })),
+      moves: FILES.map((f) => ({ from: f[0], to: to(f) })), tracks: TRACKS.map(([n, title, artist, album, year, len]) => ({ n, title, artist, album, year, len })),
+      open: () => this.setState({ sheet: 'sort' }), shut: () => this.setState({ sheet: '' })
+    };
+  }
+}
+</script>
+</body>
+</html>

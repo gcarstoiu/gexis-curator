@@ -80,6 +80,10 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     seen = {"acoustid": bool(params.get("acoustid")), "files": 1, "recordings": 0}
     if subject == "Busy":
         raise RuntimeError("Failed: MusicBrainz answered HTTP 503")
+    # Single tracks of many albums (decision 0097), until the user says it is one album.
+    if subject == "Many":
+        far = {**seen, "state": "review", "candidates": [_candidate("far", 0.68)]}
+        return far if params.get("whole") else {**far, "loose": {"albums": 57}}
     if subject == "Hard":
         return {
             **seen,

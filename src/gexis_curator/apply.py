@@ -16,7 +16,16 @@ from typing import Any
 from aiohttp import web
 
 from .answers import worked_out
-from .body import NO_JOB, NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, album_is, read_json, refuse
+from .body import (
+    LOOSE,
+    NO_JOB,
+    NO_LIBRARY,
+    NO_PROPOSAL,
+    UNEXPECTED,
+    album_is,
+    read_json,
+    refuse,
+)
 from .editing import UPLOADS_KEY, prune_uploads, restore
 from .job_names import ordered
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
@@ -888,6 +897,8 @@ async def use_release(request: web.Request) -> web.Response:
         return refuse("state", album_is(found["state"]), 409, state=found["state"])
     if service.place_of(found) != "identify":
         return refuse("state", "that album is in Library already. Reload the page.", 409)
+    if request.app[MATCH_KEY].is_loose(found):
+        return refuse("loose", LOOSE, 409)
     part = body.get("part") or 0
     parts = (found["chosen"] or {}).get("parts") or []
     if part and part >= len(parts):
