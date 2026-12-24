@@ -13,12 +13,12 @@
      compares the folders that are a release Library, or another folder here, has too, and can
      delete a copy (0087; design/screens/Dupes3.dc.html, take A). -->
 <script>
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick as settled, untrack } from 'svelte';
   import { api, isOk } from '../lib/api.js';
   import { say, failed } from '../lib/toast.svelte.js';
   import { go } from '../lib/router.svelte.js';
   import { lib, current, shownLibrary, sourcesOf, identifyIn, latestCheck, when, settingsView } from '../lib/library.svelte.js';
-  import { moving, sources } from '../lib/moving.svelte.js';
+  import { moving, sources, staysSay } from '../lib/moving.svelte.js';
   import MoveSheet from './shared/MoveSheet.svelte';
   import SortSheet from './identify/SortSheet.svelte';
   import { albums } from '../lib/albums.svelte.js';
@@ -57,7 +57,8 @@
     const first = sources().find((s) => s.identify);
     identifyIn.id = first ? first.library : moving.own.identify && sources().length ? (home?.id ?? null) : (sourcesOf(home)[0]?.id ?? null);
   });
-  let toMove = $state(/** @type {string | null} */ (null));
+  /** The albums about to go into the library, and all of them as []. */
+  let toMove = $state(/** @type {string[] | null} */ (null));
   let sorting = $state(/** @type {FolderRow | null} */ (null));
   const check = $derived(latestCheck());
   // How many rows show before "Show more", as Library does with albums: a library of
@@ -257,7 +258,7 @@
 
   // Ticked rows, and what can be done to them together.
   let ticked = $state(/** @type {string[]} */ ([]));
-  const tickable = $derived(shown.filter((x) => ['new', 'sure', 'picked', 'edited', 'failed', 'none'].includes(x.st)));
+  const tickable = $derived(shown.filter((x) => ['new', 'sure', 'picked', 'edited', 'failed', 'none', 'ready'].includes(x.st)));
   const canTickAll = $derived(new Set(tickable));
   const isTicked = $derived(new Set(ticked));
   const allOn = $derived(tickable.length > 0 && tickable.every((x) => isTicked.has(x.r.folder)));
@@ -267,7 +268,8 @@
     const fresh = tickedRows.filter((x) => ['new', 'failed', 'none'].includes(x.st));
     const edited = tickedRows.filter((x) => x.st === 'edited');
     const picks = tickedRows.filter((x) => x.st === 'pick' || x.st === 'clash');
-    return { sure, fresh, edited, picks };
+    const ready = tickedRows.filter((x) => x.st === 'ready');
+    return { sure, fresh, edited, picks, ready };
   });
   /** @param {string} folder */
   function tick(folder) {
@@ -310,7 +312,16 @@
   let identifying = $state(null);
   /** @type {string | null} */
   let editing = $state(null);
-  let usingMany = $state(false);
+  /** The folders whose release is about to be used at once: those ticked, or every sure one. @type {typeof rows | null} */
+  let usingMany = $state.raw(null);
+  // Every folder that is sure of its release, or had one picked, among those shown (0101).
+  const everySure = $derived(filter === 'sure' ? shown.filter((x) => (x.st === 'sure' || x.st === 'picked') && x.r.proposal != null) : []);
+  /** What of these folders' music stays where it is once their releases are used. @param {typeof rows} of */
+  function staying(of) {
+    const unread = of.reduce((n, x) => n + x.r.unread.length, 0);
+    const extra = of.reduce((n, x) => n + x.r.extra.filter((name) => !x.r.gives.some((g) => g.file === name)).length, 0);
+    return staysSay(unread, extra);
+  }
   /** @type {FolderRow | null} */
   let linking = $state(null);
   let link = $state('');
@@ -331,9 +342,9 @@
     await Promise.all([loadFolders(), loadProposals()]);
   }
   async function useMany() {
-    const ids = bulk.sure.map((x) => /** @type {number} */ (x.r.proposal));
+    const ids = (usingMany ?? []).map((x) => /** @type {number} */ (x.r.proposal));
     const result = await api(`/api/libraries/${library?.id ?? 0}/use`, { proposals: ids });
-    usingMany = false;
+    usingMany = null;
     if (!isOk(result.status)) {
       failed(result, 'Their tags weren’t written');
       return;
@@ -352,7 +363,7 @@
     }
     ticked = ticked.filter((f) => f !== r.folder);
     // From another folder it is Library's once it goes there: that is asked first (0092).
-    if (source && !many) toMove = r.folder;
+    if (source && !many) toMove = [r.folder];
     else say(source ? `${r.title || leaf(r.folder)} is ready to ${source.mode} into the library` : `${r.title || leaf(r.folder)} is in Library now`);
     await loadFolders();
   }
@@ -445,16 +456,13 @@
   function opened(x) {
     const r = x.r;
     // The releases it was compared with aren't its own (decision 0097).
-    if (x.st === 'loose') return { loading: false, blocks: [], tracks: [], tracksLabel: '' };
+    if (x.st === 'loose') return { loading: false, blocks: [] };
     const d = r.proposal != null ? match.details[r.proposal] : null;
     const p = d?.proposal;
-    if (r.proposal != null && !p) return { loading: true, blocks: [], tracks: [], tracksLabel: '' };
-    if (!p) return { loading: false, blocks: [], tracks: [], tracksLabel: '' };
+    if (r.proposal != null && !p) return { loading: true, blocks: [] };
+    if (!p) return { loading: false, blocks: [] };
     const parts = /** @type {any[]} */ (p.chosen?.parts ?? []);
     const busy = ['working', 'editing', 'applying', 'applied', 'up to date'].includes(p.state);
-    /** @type {{ n: string, title: string, file: string, level: number, missing?: boolean, stays?: boolean, away?: boolean }[]} */
-    let tracks = [];
-    let tracksLabel = '';
     const blocks = (parts.length ? parts : [null]).map((part, n) => {
       const cands = /** @type {any[]} */ (part ? (part.candidates ?? []) : (p.candidates ?? []));
       const usedRelease = part ? part.release : p.chosen?.release;
@@ -479,26 +487,31 @@
           pick: () => (viewing = { ...viewing, [key]: i }),
         };
       });
-      if (c && n === 0) {
-        tracksLabel = `${c.title}: its tracks and the folder’s files`;
+      /** @type {{ n: string, title: string, file: string, level: number, missing?: boolean, stays?: boolean, away?: boolean }[]} */
+      let tracks = [];
+      if (c) {
         tracks = [
           ...(c.files ?? []).map((/** @type {any} */ f) => ({ disc: f.disc ?? 1, n: String(f.track ?? ''), title: f.title ?? '', file: f.file, level: level(f), away: r.pulls.some((x) => `${x.folder}/${x.file}` === f.file) })),
           ...(c.missing ?? []).map((/** @type {any} */ t) => ({ disc: t.disc ?? 1, n: String(t.track ?? ''), title: t.title ?? '', file: 'No file', level: 0, missing: true })),
         ].sort((a, b) => a.disc - b.disc || Number(a.n) - Number(b.n));
         if (!(c.missing ?? []).length && c.missing_tracks) tracks.push({ n: '', title: `${count(c.missing_tracks, 'track')} of this release`, file: 'No file', level: 0, missing: true });
         for (const name of c.extra_files ?? []) tracks.push({ n: '', title: name, file: 'Fits no track · stays where it is', level: 0, stays: true });
-        for (const name of r.unread) tracks.push({ n: '', title: name, file: 'Can’t be read · stays where it is', level: 0, missing: true });
+        // Of the folder, not of either album in it.
+        for (const name of n ? [] : r.unread) tracks.push({ n: '', title: name, file: 'Can’t be read · stays where it is', level: 0, missing: true });
       }
       return {
         label: parts.length ? `Releases the ${count(part.files.length, 'file')} of ${(cands.find((x) => x.release === usedRelease) ?? best)?.title ?? ''} could be` : 'Releases it could be',
         cands: list,
+        at: v,
         chosen: c,
+        tracks,
+        tracksLabel: c ? `${c.title}: its tracks and the folder’s files` : '',
         part: n,
         canUse: !!c && !busy && (v !== used || ['sure', 'picked', 'review'].includes(p.state)),
         other: !!c && v !== used,
       };
     });
-    return { loading: false, blocks, tracks, tracksLabel };
+    return { loading: false, blocks };
   }
 
   /** The note and buttons of an opened row. @param {typeof rows[number]} x @param {ReturnType<typeof opened>} o */
@@ -506,6 +519,9 @@
     const r = x.r;
     /** @type {{ label: string, cls: string, go: () => void }[]} */
     const acts = [];
+    // Use, for each album of the folder: it stands with the tracks of the release in view.
+    /** @type {Record<number, { label: string, go: () => void }>} */
+    const uses = {};
     let note = '';
     const first = o.blocks[0];
     const c = first?.chosen;
@@ -513,10 +529,11 @@
       note = `${x.st === 'pick' ? `${why(r)} ` : ''}Use writes ${c.title}’s tags to the folder’s ${count(r.files - r.unread.length, 'file')} now, and the album moves to Library. Names, cover and the rest are done there, and its Changes can undo it.`;
       for (const bl of o.blocks) {
         if (!bl.canUse || !bl.chosen) continue;
-        acts.push({ label: `Use ${bl.chosen.title}`, cls: 'cq-btn--primary', go: () => use(r, bl.other || x.st === 'pick' ? bl.chosen.release : null, bl.part) });
+        uses[bl.part] = { label: `Use ${bl.chosen.title}`, go: () => use(r, bl.other || x.st === 'pick' ? bl.chosen.release : null, bl.part) };
         if (!r.parts.length) break;
       }
       acts.push({ label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
+      if (x.st !== 'sure' && r.proposal != null && !r.parts.length) acts.push({ label: 'Paste a release link', cls: 'cq-btn--ghost', go: () => ((linking = r), (link = ''), (linkBad = false)) });
       if (x.st === 'picked' && r.undo && r.proposal != null) acts.push({ label: 'Undo the pick', cls: 'cq-btn--ghost', go: () => undo(/** @type {number} */ (r.proposal)) });
     } else if (x.st === 'new') {
       note = `${x.relSays}. Identify looks it up on MusicBrainz and AcoustID; what it finds shows here.`;
@@ -566,7 +583,7 @@
       } });
     } else if (x.st === 'ready') {
       note = `It goes into ${library?.copy_to} when you say so, in a folder named by the library’s pattern, and shows in Library.`;
-      acts.push({ label: r.goes === 'copy' ? 'Copy…' : 'Move…', cls: 'cq-btn--primary', go: () => (toMove = r.folder) });
+      acts.push({ label: r.goes === 'copy' ? 'Copy…' : 'Move…', cls: 'cq-btn--primary', go: () => (toMove = [r.folder]) });
     } else if (x.st === 'going') {
       note = 'It is on its way into the library. Progress in Jobs.';
     } else if (x.st === 'done') {
@@ -580,7 +597,17 @@
     if (r.pulls.length && free) acts.push(r.leave ? { label: 'Move them here', cls: 'cq-btn--ghost', go: () => leave(r.folder, false) } : { label: 'Leave them there', cls: 'cq-btn--ghost', go: () => leave(r.folder, true) });
     if (r.parts.length && free && !r.whole) acts.push({ label: 'Identify as one album', cls: 'cq-btn--ghost', go: () => one(r.folder, true) });
     if (r.whole && free) acts.push({ label: r.parts.length ? 'Split into two albums' : 'It isn’t one album', cls: 'cq-btn--ghost', go: () => one(r.folder, false) });
-    return { note, acts };
+    return { note, acts, uses };
+  }
+
+  /** Another release in view: its tracks open under it on a phone, and what was open above it
+   *  closes, so the one tapped is kept where it was. @param {MouseEvent} event @param {() => void} pick */
+  async function look(event, pick) {
+    const card = /** @type {HTMLElement} */ (event.currentTarget);
+    const was = card.getBoundingClientRect().top;
+    pick();
+    await settled();
+    window.scrollBy(0, card.getBoundingClientRect().top - was);
   }
 
   /** The row's own button, in the closed row. @param {typeof rows[number]} x */
@@ -594,7 +621,7 @@
     if (x.st === 'none' && broken(r)) return null;
     if (x.st === 'none') return { label: 'Edit', cls: 'cq-btn--quiet', go: () => (editing = r.folder) };
     if (x.st === 'edited') return { label: 'Add to Library', cls: 'cq-btn--primary', go: () => addToLibrary(r) };
-    if (x.st === 'ready') return { label: r.goes === 'copy' ? 'Copy…' : 'Move…', cls: 'cq-btn--quiet', go: () => (toMove = r.folder) };
+    if (x.st === 'ready') return { label: r.goes === 'copy' ? 'Copy…' : 'Move…', cls: 'cq-btn--quiet', go: () => (toMove = [r.folder]) };
     if (x.st === 'done') return { label: 'Open in Library', cls: 'cq-btn--ghost', go: () => openInLibrary(r) };
     if (x.st === 'waiting') return { label: 'Open Library', cls: 'cq-btn--ghost', go: () => go('library') };
     return null;
@@ -643,35 +670,45 @@
         {#if o.loading}
           <p class="cq-hint">Reading what was found…</p>
         {:else}
+          <!-- The releases, and the tracks of the one in view: beside them, or on a phone under
+               the one chosen, with Use below (0069, 0101; design/screens/Many.dc.html). -->
           {#each o.blocks as bl (bl.part)}
             {#if bl.cands.length}
+              {@const go = bd.uses[bl.part]}
               <span class="gx-label">{bl.label}</span>
-              <div class="id-cands" role="radiogroup" aria-label={bl.label}>
-                {#each bl.cands as c, ci (ci)}
-                  <button type="button" role="radio" aria-checked={c.sel ? 'true' : 'false'} class="id-cand {c.sel ? 'is-on' : ''}" style="--st: {c.color};" onclick={c.pick}>
-                    <span class="id-pct">{c.pct}</span>
-                    <strong>{c.title}{#if c.inUse}<span class="id-inuse">In use</span>{/if}</strong>
-                    <span>{c.meta}</span>
-                    {#if c.says}<em>{c.says}</em>{/if}
-                  </button>
-                {/each}
+              <div class="id-pick" style="grid-template-rows: repeat({bl.cands.length}, auto) 1fr;">
+                <div class="id-cands" role="radiogroup" aria-label={bl.label}>
+                  {#each bl.cands as c, ci (ci)}
+                    <button type="button" role="radio" aria-checked={c.sel ? 'true' : 'false'} class="id-cand {c.sel ? 'is-on' : ''}" style="--st: {c.color}; order: {ci * 2};" onclick={(event) => look(event, c.pick)}>
+                      <span class="id-pct">{c.pct}</span>
+                      <strong>{c.title}{#if c.inUse}<span class="id-inuse">In use</span>{/if}</strong>
+                      <span>{c.meta}</span>
+                      {#if c.says}<em>{c.says}</em>{/if}
+                    </button>
+                  {/each}
+                </div>
+                <div class="id-side" style="order: {bl.at * 2 + 1}; grid-row: 1 / span {bl.cands.length + 1};">
+                  <div class="id-sidehead">
+                    <span class="gx-label">{bl.tracksLabel}</span>
+                    {#if go}<button type="button" class="cq-btn cq-btn--primary" onclick={go.go}>{go.label}</button>{/if}
+                  </div>
+                  {#if bl.tracks.length}
+                    <div class="id-tracks" role="table" aria-label={bl.tracksLabel}>
+                      <div class="id-trk is-head" role="row"><span role="columnheader">#</span><span role="columnheader">Track</span><span role="columnheader" class="id-fcol">File</span><span role="columnheader"></span></div>
+                      {#each bl.tracks as t, ti (ti)}
+                        <div class="id-trk {t.missing ? 'is-miss' : ''} {t.stays ? 'is-stray' : ''} {t.away ? 'is-away' : ''}" role="row">
+                          <span role="cell">{t.n}</span>
+                          <span role="cell">{t.title}<small class="id-fin">{t.file}</small></span>
+                          <small role="cell" class="id-fcol">{t.file}</small>
+                          <span role="cell">{#if t.level}<span class="id-meter lv{t.level}" role="img" aria-label={LEVELS[t.level]} title={LEVELS[t.level]}><i></i><i></i><i></i><i></i><i></i></span>{/if}</span>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
               </div>
             {/if}
           {/each}
-          {#if o.tracks.length}
-            <span class="gx-label">{o.tracksLabel}</span>
-            <div class="id-tracks" role="table" aria-label={o.tracksLabel}>
-              <div class="id-trk is-head" role="row"><span role="columnheader">#</span><span role="columnheader">Track</span><span role="columnheader" class="id-fcol">File</span><span role="columnheader"></span></div>
-              {#each o.tracks as t, ti (ti)}
-                <div class="id-trk {t.missing ? 'is-miss' : ''} {t.stays ? 'is-stray' : ''} {t.away ? 'is-away' : ''}" role="row">
-                  <span role="cell">{t.n}</span>
-                  <span role="cell">{t.title}<small class="id-fin">{t.file}</small></span>
-                  <small role="cell" class="id-fcol">{t.file}</small>
-                  <span role="cell">{#if t.level}<span class="id-meter lv{t.level}" role="img" aria-label={LEVELS[t.level]} title={LEVELS[t.level]}><i></i><i></i><i></i><i></i><i></i></span>{/if}</span>
-                </div>
-              {/each}
-            </div>
-          {/if}
           {#each x.notes as n, ni (ni)}<p class="cq-hint">{n}</p>{/each}
           {#if bd.note}<p class="cq-hint">{bd.note}</p>{/if}
           <AlbumChanges folder={x.r.folder} title={x.name} quiet={true} />
@@ -747,10 +784,24 @@
         {#if filter === 'todo'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Open Library</button>{/if}
       </div>
     {:else}
+      {#if everySure.length > 1 || (filter === 'ready' && source && shown.length > 1)}
+        {@const n = (everySure.length || shown.length).toLocaleString('en-GB')}
+        {@const goes = source ? `${source.mode === 'copy' ? 'copies' : 'moves'} it into ${source.copy_to}` : ''}
+        <div class="id-all">
+          {#if everySure.length}
+            <p><strong>{n} folders are sure of their release.</strong> Use writes each one’s tags{goes ? ` and ${goes}` : ''}.</p>
+            <button type="button" class="cq-btn cq-btn--primary" onclick={() => (usingMany = everySure)}>Use all {n}…</button>
+          {:else}
+            <p><strong>{n} albums are identified</strong> and ready to {source?.mode} into {source?.copy_to}.</p>
+            <button type="button" class="cq-btn cq-btn--primary" onclick={() => (toMove = [])}>{source?.mode === 'copy' ? 'Copy' : 'Move'} all {n}…</button>
+          {/if}
+        </div>
+      {/if}
       <div class="id-list">
         <div class="id-head">
           <button type="button" class="cq-check {allOn ? 'is-on' : ''}" aria-label="Tick every folder shown" onclick={() => (ticked = allOn ? [] : tickable.map((x) => x.r.folder))}><span class="cq-check__box"></span></button>
-          <span>Folder</span><span>Identified as</span><span></span>
+          <span class="id-wide">Folder</span><span class="id-wide">Identified as</span><span class="id-wide"></span>
+          <span class="id-every">Select all {tickable.length.toLocaleString('en-GB')}</span>
         </div>
         {#if by === 'none'}
           {#each list as x (x.r.folder)}{@render row(x)}{/each}
@@ -777,7 +828,8 @@
     {#if tickedRows.length}
       <div class="id-bulk" role="region" aria-label="Ticked folders">
         <span><b>{tickedRows.length}</b> ticked{bulk.picks.length ? ` · ${bulk.picks.length === 1 ? '1 needs' : `${bulk.picks.length} need`} a release picked on its own` : ''}</span>
-        {#if bulk.sure.length}<button type="button" class="cq-btn cq-btn--primary" onclick={() => (usingMany = true)}>Use {count(bulk.sure.length, 'sure release')}</button>{/if}
+        {#if bulk.sure.length}<button type="button" class="cq-btn cq-btn--primary" onclick={() => (usingMany = bulk.sure)}>Use {count(bulk.sure.length, 'sure release')}</button>{/if}
+        {#if bulk.ready.length && source}<button type="button" class="cq-btn cq-btn--primary" onclick={() => (toMove = bulk.ready.map((x) => x.r.folder))}>{source.mode === 'copy' ? 'Copy' : 'Move'} {count(bulk.ready.length, 'album')}…</button>{/if}
         {#if bulk.fresh.length}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (identifying = bulk.fresh.map((x) => x.r.folder))}>Identify {count(bulk.fresh.length, 'folder')}</button>{/if}
         {#if bulk.edited.length}<button type="button" class="cq-btn cq-btn--quiet" onclick={addMany}>Add {bulk.edited.length} to Library</button>{/if}
         <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (ticked = [])}>Clear</button>
@@ -802,17 +854,20 @@
   {/snippet}
 </Held>
 {#if usingMany}
+  {@const many = usingMany}
+  {@const stay = source ? staying(many) : ''}
   <ConfirmSheet
-    title="Use {count(bulk.sure.length, 'sure release')}?"
+    title="Use {count(many.length, 'sure release')}?"
     lines={[
-      `${source ? `They are ${source.mode === 'copy' ? 'copied' : 'moved'} into ${source.copy_to} now, with their tags written` : 'Their tags are written into their files now'}: ${listed(bulk.sure.slice(0, 3).map((x) => x.r.release?.title ?? leaf(x.r.folder)))}${bulk.sure.length > 3 ? ` and ${bulk.sure.length - 3} more` : ''}.`,
+      `${source ? `They are ${source.mode === 'copy' ? 'copied' : 'moved'} into ${source.copy_to} now, with their tags written` : 'Their tags are written into their files now'}: ${many.length > 3 ? `${many.slice(0, 3).map((x) => x.r.release?.title ?? leaf(x.r.folder)).join(', ')} and ${(many.length - 3).toLocaleString('en-GB')} more` : listed(many.map((x) => x.r.release?.title ?? leaf(x.r.folder)))}.`,
+      ...(stay ? [`${stay} Library lists them afterwards.`] : []),
       source ? 'Each gets the names of the library’s pattern. Covers and the rest are done in Library, where each album’s Changes can undo it.' : 'Names, covers and the rest are done in Library, where each album’s Changes can undo it.',
     ]}
     note=""
     confirm="Use them"
     ready={true}
     go={useMany}
-    close={() => (usingMany = false)}
+    close={() => (usingMany = null)}
   />
 {/if}
 {#if sorting && sorting.proposal != null}
@@ -820,7 +875,7 @@
   <SortSheet proposal={sorting.proposal} folder={r.folder || library?.name || ''} oneAlbum={() => one(r.folder, true)} done={() => Promise.all([loadFolders(), loadProposals()])} close={() => (sorting = null)} />
 {/if}
 {#if toMove !== null && source && source.mode !== 'inplace'}
-  <MoveSheet source={{ library: source.id, folder: source.folder, copy_to: source.copy_to ?? '', mode: source.mode }} folder={toMove} close={() => ((toMove = null), loadFolders())} />
+  <MoveSheet source={{ library: source.id, folder: source.folder, copy_to: source.copy_to ?? '', mode: source.mode }} folders={toMove.length ? toMove : null} close={() => ((toMove = null), (ticked = []), loadFolders())} />
 {/if}
 {#if linking}
   <button type="button" class="cq-scrim" aria-label="Cancel" onclick={() => (linking = null)}></button>
@@ -847,6 +902,10 @@
   .id-list { display: flex; flex-direction: column; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); overflow: hidden; }
   .id-head, .id-main { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.05fr) 176px; gap: 12px; align-items: center; padding: 6px 16px 6px 8px; }
   .id-head { border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-quiet); }
+  .id-every { display: none; font-size: 15px; }
+  .id-all { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid rgba(126, 214, 188, 0.45); background: rgba(126, 214, 188, 0.07); }
+  .id-all p { flex: 1 1 260px; margin: 0; font-size: 15px; color: var(--ink-body); overflow-wrap: anywhere; }
+  .id-all strong { color: var(--ink); }
   .id-row { --st: #93a3ad; border-bottom: 1px solid var(--line); }
   .id-list > .id-row:last-child, .id-list > [role='group']:last-child > :last-child { border-bottom: 0; }
   .id-row.is-open { background: color-mix(in srgb, var(--st) 6%, transparent); }
@@ -873,7 +932,13 @@
   .id-act .cq-btn { min-height: 40px; padding: 0 14px; font-size: 15px; }
   .id-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 18px 106px; }
   .id-body .cq-hint { margin: 0; }
-  .id-cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .id-pick { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 10px 16px; align-items: start; }
+  .id-cands { display: contents; }
+  .id-pick .id-cand { grid-column: 1; }
+  .id-side { grid-column: 2; position: sticky; top: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .id-sidehead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+  .id-sidehead .gx-label { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+  .id-sidehead .cq-btn { min-height: 42px; padding: 0 14px; font-size: 15px; overflow-wrap: anywhere; }
   .id-cand { --st: #7ed6bc; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--bg-panel); color: var(--ink); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
   .id-cand.is-on { border-color: var(--accent-lms); box-shadow: inset 0 0 0 1px var(--accent-lms); }
   .id-cand .id-pct { font: 700 20px var(--font-mono); color: var(--st); }
@@ -908,8 +973,18 @@
   .id-bulk > span { font-size: 15px; margin-right: auto; }
   .id-bulk b { font: 700 15px var(--font-mono); }
   .id-bulk .cq-btn { min-height: 42px; padding: 0 14px; font-size: 15px; }
+  @media (max-width: 900px) {
+    .id-pick { grid-template-columns: minmax(0, 1fr); }
+    /* Under the release chosen, and part of it. */
+    .id-pick .id-side { grid-column: 1; grid-row: auto !important; position: static; padding: 0 0 6px 10px; border-left: 2px solid var(--accent-lms); }
+    .id-sidehead { order: 2; }
+    .id-sidehead .gx-label { display: none; }
+    .id-sidehead .cq-btn { width: 100%; }
+  }
   @media (max-width: 640px) {
-    .id-head { display: none; }
+    .id-head { grid-template-columns: 40px minmax(0, 1fr); gap: 6px 10px; padding: 4px 12px 4px 4px; }
+    .id-head .id-wide { display: none; }
+    .id-head .id-every { display: block; }
     .id-main { grid-template-columns: 40px minmax(0, 1fr); gap: 6px 10px; padding: 8px 12px 10px 4px; }
     .id-rel, .id-act { grid-column: 2; }
     /* A row that can't be ticked keeps no room for the tick. */
