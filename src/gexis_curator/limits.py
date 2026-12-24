@@ -54,6 +54,9 @@ DEFAULT_INTERVAL = 1.0
 # A host that keeps refusing is still asked every 30 seconds, as the approved design says
 # of MusicBrainz when busy, and as Phase 0 resent (Finding 004).
 MAX_INTERVAL = 30.0
+# The first gap for a host asked without any, a MusicBrainz mirror, once it refuses: none
+# doubled is none, and a busy mirror was asked again at once (rc.27 findings).
+STEP = 0.5
 REFUSALS = frozenset({429, 503})
 
 log = logging.getLogger(__name__)
@@ -195,12 +198,13 @@ class Limiter:
         lane = self.lane(host)
         if status in REFUSALS:
             lane.refused_at = self.clock()
-            lane.interval = min(MAX_INTERVAL, max(lane.base, lane.interval * 2))
+            lane.interval = min(MAX_INTERVAL, max(lane.base, lane.interval * 2 or STEP))
             lane.next_at = max(lane.next_at, self.clock() + max(lane.interval, wait or 0.0))
         else:
             narrowed = lane.base + (lane.interval - lane.base) * 0.75
-            # Back at the published limit once within 1% of it.
-            lane.interval = lane.base if narrowed - lane.base < lane.base * 0.01 else narrowed
+            # Back at the published limit once within 1% of it, or a hundredth of a second.
+            near = max(lane.base * 0.01, 0.01)
+            lane.interval = lane.base if narrowed - lane.base < near else narrowed
         self._said(host, lane, status, took, waited)
 
     def _said(
@@ -223,13 +227,13 @@ class Limiter:
             return
         if result == "busy":
             log.warning(
-                "%s refused a request as busy (HTTP %d); it is asked once every %.0f s for now",
+                "%s refused a request as busy (HTTP %d); it is asked once every %g s for now",
                 name,
                 status,
-                lane.interval,
+                round(lane.interval, 1),
             )
         elif result == "unreachable":
-            log.warning("%s couldn’t be reached", name)
+            log.warning("%s didn’t answer a request", name)
         elif result == "refused":
             log.warning("%s refused a request (HTTP %d)", name, status)
         else:

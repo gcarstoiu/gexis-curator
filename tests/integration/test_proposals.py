@@ -581,6 +581,27 @@ async def test_a_folder_of_two_albums_shows_both_and_each_can_be_picked(client: 
     assert (await folder_rows(client))["Mixed"]["whole"] is True
 
 
+async def test_a_pick_reads_no_other_album_whole(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """George's rc.27 log: every page waited some seconds after each match and pick, while
+    all of a library's proposals were read whole to find copies bound for one folder."""
+    await client.post("/api/libraries/1/match", json={})
+    await idle(client)
+    service = client.app[MATCH_KEY]
+    whole: list[int] = []
+    get = service.proposals.get
+
+    def noted(proposal: int) -> dict[str, Any] | None:
+        whole.append(proposal)
+        return get(proposal)
+
+    monkeypatch.setattr(service.proposals, "get", noted)
+    changes = service.proposals.changes
+    service.pairs(1)
+    assert (whole, service.proposals.changes) == ([], changes)
+
+
 async def test_copies_bound_for_one_folder_follow_same_new_folder(client: Client) -> None:
     """Decision 0075: a FLAC and an MP3 copy of one release would be renamed into one
     folder. Left one where it is by default (the lossless copy moves); kept apart, the MP3
@@ -630,6 +651,10 @@ async def test_copies_bound_for_one_folder_follow_same_new_folder(client: Client
     assert [r["state"] for r in (await two()).values()] == ["review", "review"]
     await setting("leave")
     assert [r["state"] for r in (await two()).values()] == ["sure", "left"]
+    # Looked at again with nothing new, nothing is written.
+    changes = client.app[MATCH_KEY].proposals.changes
+    client.app[MATCH_KEY].pairs(1)
+    assert client.app[MATCH_KEY].proposals.changes == changes
     bad = await client.post(f"/api/matching?profile={profile}", json={"same": "maybe"})
     assert bad.status == 422
 

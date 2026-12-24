@@ -224,7 +224,7 @@ class SoundService:
         kept = self.sound.states(library)
         if "proposed" not in kept.values():
             return kept
-        found = {p["folder"]: p for p in self.matches.proposals.all(library)}
+        found = {f: {"state": s} for f, s in self.matches.proposals.states(library).items()}
         named = self.libraries.named(library)
         return {
             f: "again" if proposed_again(s, found.get(f), named.get(f)) else s
@@ -523,7 +523,7 @@ async def analyse(request: web.Request) -> web.Response:
         return refuse(
             "nothing",
             why_held(
-                service.matches.proposals.all(library["id"]),
+                service.matches.proposals.states(library["id"]),
                 set(service.libraries.folders(library["id"])),
                 body["folders"],
             )

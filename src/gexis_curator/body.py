@@ -5,6 +5,7 @@ section 4): JSON, an object with exactly the declared keys, each of the declared
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from aiohttp import web
@@ -97,15 +98,14 @@ async def read_json(
 
 
 def why_held(
-    proposals: list[dict[str, Any]],
+    state: Mapping[str, str],
     known: set[str],
     chosen: list[str],
     review_held: bool = True,
 ) -> str:
     """Why none of the chosen albums can be looked up, analysed or matched again: they wait
     in Review (not for a match), something else is changing them, or the index doesn't hold
-    them, counted."""
-    state = {p["folder"]: p["state"] for p in proposals}
+    them, counted. state: each proposal's, by its folder."""
     picked = list(dict.fromkeys(f for f in chosen if isinstance(f, str)))
     gone = sum(1 for f in picked if f not in known)
     review = sum(1 for f in picked if f in known and state.get(f) == "review") if review_held else 0

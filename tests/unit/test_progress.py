@@ -82,7 +82,10 @@ def test_a_host_refusing_lately_is_busy_whatever_its_gap(tmp_path: Path) -> None
     limiter.answered("mirror.local", 503)
     [service] = progress(jobs, limiter, jobs.get(job) or {})["services"]
     assert service["busy"] and service["seconds_left"] is None
+    # Answering again, it has no gap again either.
     now[0] += 31
+    for _ in range(20):
+        limiter.answered("mirror.local", 200)
     [service] = progress(jobs, limiter, jobs.get(job) or {})["services"]
     assert not service["busy"]
     assert service["seconds_left"] is None  # no limit: no time to give

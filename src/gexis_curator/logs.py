@@ -646,4 +646,7 @@ def in_worker(queue: Any, debug: bool) -> None:
     root.addHandler(QueueHandler(queue))
     root.setLevel(logging.WARNING)
     logging.getLogger("gexis_curator").setLevel(logging.DEBUG if debug else logging.INFO)
+    # Each request sent again, in urllib3's own terms: the limiter says it of the service.
+    quiet = logging.NOTSET if debug else logging.ERROR
+    logging.getLogger("urllib3.connectionpool").setLevel(quiet)
     logging.captureWarnings(True)

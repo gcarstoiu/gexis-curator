@@ -209,6 +209,22 @@ def release_id(text: str, candidates: Sequence[Mapping[str, Any]] = ()) -> str |
     return text if _LINK.fullmatch(text) else None
 
 
+# A proposal whole, as the store reads it, and how it is given.
+WHOLE = "id, library_id, folder, state, updated, detail, heard, candidates, chosen"
+_GIVEN = ("id", "library", *WHOLE.split(", ")[2:])
+
+
+def _apart(detail: Any) -> tuple[str, str | None]:
+    """What a proposal's detail is kept as: what AcoustID heard of its files, which no list
+    shows, in a column of its own (decision 0100). None where the detail doesn't say, as one
+    from a list doesn't: what was heard before stays."""
+    if not isinstance(detail, Mapping) or "heard" not in detail:
+        return json.dumps(detail), None
+    heard = detail["heard"]
+    light = {k: v for k, v in detail.items() if k != "heard"}
+    return json.dumps(light), json.dumps(heard) if heard else None
+
+
 def _quiet(_library: int | None = None) -> None:
     """A store's change, told to no one: until the service wires it (events.py)."""
 
@@ -250,12 +266,13 @@ class Proposals:
         """found: what was found for each track of a folder of loose ones (decision 0097)."""
         self.conn.execute(
             "INSERT INTO proposals"
-            " (library_id, folder, state, candidates, chosen, detail, job_id, updated, brief,"
-            " sorted)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " (library_id, folder, state, candidates, chosen, detail, heard, job_id, updated,"
+            " brief, sorted)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (library_id, folder) DO UPDATE SET"
             " state = excluded.state, candidates = excluded.candidates, chosen = excluded.chosen,"
-            " detail = excluded.detail, job_id = excluded.job_id, updated = excluded.updated,"
+            " detail = excluded.detail, heard = excluded.heard, job_id = excluded.job_id,"
+            " updated = excluded.updated,"
             " brief = excluded.brief, sorted = excluded.sorted",
             (
                 library,
@@ -263,7 +280,7 @@ class Proposals:
                 state,
                 json.dumps(candidates),
                 json.dumps(chosen) if chosen is not None else None,
-                json.dumps(detail),
+                *_apart(detail),
                 job,
                 _now(),
                 json.dumps(_brief(candidates, chosen)),
@@ -336,8 +353,7 @@ class Proposals:
 
     def get(self, proposal: int) -> dict[str, Any] | None:
         row = self.conn.execute(
-            "SELECT id, library_id, folder, state, candidates, chosen, detail, updated"
-            " FROM proposals WHERE id = ?",
+            f"SELECT {WHOLE} FROM proposals WHERE id = ?",  # noqa: S608
             (proposal,),
         ).fetchone()
         return self._shown(row) if row else None
@@ -357,19 +373,24 @@ class Proposals:
 
     def find(self, library: int, folder: str) -> dict[str, Any] | None:
         row = self.conn.execute(
-            "SELECT id, library_id, folder, state, candidates, chosen, detail, updated"
-            " FROM proposals WHERE library_id = ? AND folder = ?",
+            f"SELECT {WHOLE} FROM proposals WHERE library_id = ? AND folder = ?",  # noqa: S608
             (library, folder),
         ).fetchone()
         return self._shown(row) if row else None
 
-    def all(self, library: int) -> list[dict[str, Any]]:
-        rows = self.conn.execute(
-            "SELECT id, library_id, folder, state, candidates, chosen, detail, updated"
-            " FROM proposals WHERE library_id = ? ORDER BY folder",
-            (library,),
+    def all(
+        self, library: int, states: tuple[str, ...] = (), only: Collection[int] | None = None
+    ) -> list[dict[str, Any]]:
+        """Every proposal of a library whole, or those in these states, or only these: with
+        thousands of albums, ask for no more than are needed, and for briefs or states where
+        those do."""
+        marks = f" AND state IN ({', '.join('?' * len(states))})" if states else ""
+        found = self.conn.execute(
+            f"SELECT id FROM proposals WHERE library_id = ?{marks} ORDER BY folder",  # noqa: S608
+            (library, *states),
         ).fetchall()
-        return [self._shown(row) for row in rows]
+        each = (self.get(int(row[0])) for row in found if only is None or row[0] in only)
+        return [p for p in each if p is not None]
 
     def uploads(self) -> dict[str, set[str]]:
         """The covers uploaded for any library's albums, by where each album stands: the rest
@@ -391,8 +412,9 @@ class Proposals:
             )
         else:
             self.conn.execute(
-                "UPDATE proposals SET state = ?, detail = ?, updated = ? WHERE id = ?",
-                (state, json.dumps(detail), _now(), proposal),
+                "UPDATE proposals SET state = ?, detail = ?, heard = COALESCE(?, heard),"
+                " updated = ? WHERE id = ?",
+                (state, *_apart(detail), _now(), proposal),
             )
         self._told(self._of(proposal))
 
@@ -441,12 +463,12 @@ class Proposals:
         found = self.get(proposal)
         candidates = found["candidates"] if found else []
         self.conn.execute(
-            "UPDATE proposals SET state = ?, chosen = ?, detail = ?, updated = ?, brief = ?"
-            " WHERE id = ?",
+            "UPDATE proposals SET state = ?, chosen = ?, detail = ?,"
+            " heard = COALESCE(?, heard), updated = ?, brief = ? WHERE id = ?",
             (
                 state,
                 json.dumps(chosen) if chosen is not None else None,
-                json.dumps(detail),
+                *_apart(detail),
                 _now(),
                 json.dumps(_brief(candidates, chosen)),
                 proposal,
@@ -474,9 +496,9 @@ class Proposals:
             (folder, proposal, library),
         )
         self.conn.execute(
-            "UPDATE proposals SET library_id = ?, folder = ?, state = ?, detail = ?, updated = ?"
-            " WHERE id = ?",
-            (library, folder, state, json.dumps(detail), _now(), proposal),
+            "UPDATE proposals SET library_id = ?, folder = ?, state = ?, detail = ?,"
+            " heard = COALESCE(?, heard), updated = ? WHERE id = ?",
+            (library, folder, state, *_apart(detail), _now(), proposal),
         )
         self.conn.execute("COMMIT")
         self._told(library)
@@ -485,16 +507,12 @@ class Proposals:
 
     @staticmethod
     def _shown(row: tuple[Any, ...]) -> dict[str, Any]:
-        out = dict(
-            zip(
-                ("id", "library", "folder", "state", "candidates", "chosen", "detail", "updated"),
-                row,
-                strict=True,
-            )
-        )
+        out = dict(zip(_GIVEN, row, strict=True))
         out["candidates"] = json.loads(out["candidates"])
         out["chosen"] = json.loads(out["chosen"]) if out["chosen"] else None
         out["detail"] = json.loads(out["detail"]) if out["detail"] else {}
+        if heard := out.pop("heard"):
+            out["detail"]["heard"] = json.loads(heard)
         return out
 
 
@@ -806,14 +824,30 @@ class MatchService:
         and the other is left where it is (leave), the other gets a folder named after its
         format (apart), both wait in Review (wait), or both go in (together). The better
         copy: one written there already, else lossless, else the higher bit rate. What a
-        pair changed is put back first, so a copy no longer paired waits as it did."""
+        pair changed is put back first, so a copy no longer paired waits as it did.
+
+        Told of after every pick, on the service's own thread, where every page waits for
+        it: which albums share a folder is read from their briefs, and only those are read
+        whole. All of them were, some seconds with George's 1,131 (rc.27 findings)."""
         store = self.store(library)
         mode = SAME[0] if store is None else store.get(SAME_KEY, SAME[0])
-        members: list[dict[str, Any]] = []
+        near: dict[tuple[str, Any], list[dict[str, Any]]] = {}
         for b in self.proposals.briefs(library):
-            detail = b["detail"]
+            detail, brief = b["detail"], b["brief"]
             kept = b["state"] in ("sure", "picked", "left", "applied", "up to date")
             if not kept and not (b["state"] == "review" and detail.get("pair")):
+                continue
+            bound, release = brief.get("to") or [], brief.get("release")
+            if moved := detail.get("pair_chosen"):
+                bound, release = destinations(_part(moved, 0)), moved.get("release")
+            if release:
+                where = bound[0] if bound and bound[0] is not None else b["folder"]
+                near.setdefault((where.casefold(), release), []).append(b)
+        alike = [(b, len(each) > 1) for each in near.values() for b in each]
+        members: list[dict[str, Any]] = []
+        for b, several in alike:
+            detail = b["detail"]
+            if not several and not any(k.startswith("pair") for k in detail):
                 continue
             full = self.proposals.get(b["id"]) or {}
             chosen = detail.get("pair_chosen") or full.get("chosen")
@@ -837,6 +871,7 @@ class MatchService:
                         (f.get("disc") or 1, f.get("track")) for f in used.get("files") or []
                     },
                     "paired": any(k.startswith("pair") for k in detail),
+                    "now": (b["state"], full.get("chosen"), detail),
                 }
             )
         groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -854,7 +889,13 @@ class MatchService:
             settled.update(m["id"] for m in copies)
         for m in members:
             if m["paired"] and m["id"] not in settled and not m["written"]:
-                self.proposals.restore(m["id"], m["state"], m["chosen"], m["detail"])
+                self._waits(m, m["state"], m["chosen"], m["detail"])
+
+    def _waits(self, m: dict[str, Any], state: str, chosen: Any, detail: Any) -> None:
+        """How a copy waits from now on: written only where that is new, as each write has
+        every list worked out again."""
+        if (state, chosen, detail) != m["now"]:
+            self.proposals.restore(m["id"], state, chosen, detail)
 
     def _pair(self, library: int, copies: list[dict[str, Any]], mode: str) -> None:
         choice = next((m["choice"] for m in copies if m["choice"]), None) or mode
@@ -877,7 +918,7 @@ class MatchService:
             elif m is not best and choice in ("apart", "together"):
                 detail["pair_chosen"] = chosen
                 chosen = self._moved_apart(library, m, best, ranked, choice)
-            self.proposals.restore(m["id"], state, chosen, detail)
+            self._waits(m, state, chosen, detail)
 
     def _quality(self, library: int, m: dict[str, Any]) -> tuple[int, int]:
         """Lossless first, then the higher bit rate: lower sorts first."""
@@ -1592,7 +1633,7 @@ async def start_match(request: web.Request) -> web.Response:
         return refuse(
             "nothing",
             why_held(
-                service.proposals.all(library["id"]),
+                service.proposals.states(library["id"]),
                 set(service.libraries.folders(library["id"])),
                 chosen,
                 review_held=False,
@@ -1631,7 +1672,8 @@ async def match_plan(request: web.Request) -> web.Response:
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    return web.json_response(service.plan(library, folders))
+    # In a thread: it reads the names and sizes of every file (rc.27 findings).
+    return web.json_response(await asyncio.to_thread(service.plan, library, folders))
 
 
 async def show_matching(request: web.Request) -> web.Response:

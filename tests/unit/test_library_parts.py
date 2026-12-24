@@ -2,6 +2,7 @@
 """Finding mounted folders, walking a library and naming it, without HTTP."""
 
 import asyncio
+import json
 import os
 import sqlite3
 from pathlib import Path
@@ -156,6 +157,56 @@ def test_albums_known_before_schema_16_take_when_their_files_were_first_read(
     assert (
         upgraded.execute("SELECT added FROM folders").fetchone()[0] == "2026-12-01T09:00:00+00:00"
     )
+
+
+def test_a_proposal_kept_before_schema_32_is_as_it_was(tmp_path: Path) -> None:
+    """Its small columns come first now, and what AcoustID heard stands apart (0100): given
+    whole as before, left out of the lists, and kept when a list's detail is written back."""
+    from gexis_curator.proposals import Proposals
+
+    path = tmp_path / "curator.db"
+    conn = sqlite3.connect(path, isolation_level=None)
+    for statements in SCHEMA[:31]:
+        for statement in statements:
+            conn.execute(statement)
+    conn.execute("PRAGMA user_version = 31")
+    conn.execute(
+        "INSERT INTO libraries (name, folder, mode, players, created)"
+        " VALUES ('M', '/m', 'inplace', '[]', 'x')"
+    )
+    heard = {"1.mp3": ["rec-1"], "2.mp3": None}
+    for pid, folder, detail in (
+        (7, "A", json.dumps({"seen": "s", "heard": heard})),
+        (9, "B", json.dumps({"heard": None})),
+        (10, "C", None),
+    ):
+        conn.execute(
+            "INSERT INTO proposals (id, library_id, folder, state, candidates, chosen, detail,"
+            " job_id, updated, brief, sorted) VALUES (?, 1, ?, 'sure', '[]', '{}', ?, 3, 'then',"
+            " NULL, '{}')",
+            (pid, folder, detail),
+        )
+    conn.close()
+    upgraded = open_database(path)
+    columns = [row[1] for row in upgraded.execute("PRAGMA table_info(proposals)")]
+    assert columns.index("detail") < columns.index("candidates") < columns.index("chosen")
+    assert upgraded.execute("PRAGMA foreign_key_check").fetchall() == []
+    store = Proposals(upgraded)
+    found = store.get(7)
+    assert found is not None and found["detail"] == {"seen": "s", "heard": heard}
+    assert (found["library"], found["folder"], found["updated"]) == (1, "A", "then")
+    assert [p["detail"] for p in store.all(1)][1:] == [{}, {}]
+    assert [p["id"] for p in store.all(1, ("sure",), {9, 10})] == [9, 10]
+    assert store.all(1, ("review",)) == []
+    brief = store.briefs(1)[0]
+    assert brief["detail"] == {"seen": "s"}
+    store.set_state(7, "review", {**brief["detail"], "more": 1})
+    again = store.get(7)
+    assert again is not None and again["detail"] == {"seen": "s", "more": 1, "heard": heard}
+    # Matched anew, it has what was heard then.
+    store.keep(1, "A", "failed", [], None, {"error": "x"}, 4)
+    failed = store.get(7)
+    assert failed is not None and failed["detail"] == {"error": "x"}
 
 
 def test_files_left_as_they_are_follow_an_album_only_where_they_went(tmp_path: Path) -> None:
