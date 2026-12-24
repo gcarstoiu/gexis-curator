@@ -679,6 +679,13 @@ def _apply_loose(subject: str, params: Mapping[str, Any], slots: SlotClient) -> 
     for change in params["changes"]:
         # Compared without the case, as a share may (Windows, macOS).
         to = target / change["path"]["to"] if change["path"] else target / subject / change["file"]
+        if change.get("home") and (here / change["file"]).is_file():
+            # A track an album in Library misses: tagged as the album's other tracks are.
+            theirs = _as_album(here / change["file"], to.parent, change)
+            if theirs is None:
+                taken.append(change["file"])
+                continue
+            change = theirs
         if to != here / change["file"] and _is_taken(to):
             taken.append(change["file"])
         else:
@@ -754,6 +761,83 @@ def _apply_loose(subject: str, params: Mapping[str, Any], slots: SlotClient) -> 
     if move:
         out["mode"] = "move"
     return out
+
+
+# What an album's tracks have in common, which one more track of it takes from them.
+_SHARED = (
+    "album",
+    "albumartist_sort",
+    "disctotal",
+    "year",
+    "month",
+    "day",
+    "original_year",
+    "original_month",
+    "original_day",
+    "albumtype",
+    "albumtypes",
+    "comp",
+    "label",
+    "country",
+    "catalognum",
+    "barcode",
+    "asin",
+    "media",
+    "script",
+    "language",
+    "albumstatus",
+    "albumdisambig",
+    "mb_albumid",
+    "mb_releasegroupid",
+    "mb_albumartistid",
+    "mb_albumartistids",
+)
+
+
+def _as_album(source: Path, folder: Path, change: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A loose track's change with the tags of the album it goes to, as the tracks there have
+    them now, edits by hand included; None when none of them names that release any more."""
+    home = change["home"]
+    beside = None
+    for name in sorted(os.listdir(folder)) if folder.is_dir() else ():
+        if name.startswith(".") or Path(name).suffix.lower() not in matching.AUDIO:
+            continue
+        with contextlib.suppress(Exception):  # one that can't be read says nothing
+            media = MediaFile(str(folder / name))
+            if media.mb_albumid != home["release"]:
+                continue
+            # One of the same disc says how many tracks that disc has.
+            if beside is None or (media.disc or 1) == home["disc"]:
+                beside = (folder / name, media)
+            if (media.disc or 1) == home["disc"]:
+                break
+    if beside is None:
+        return None
+    path, media = beside
+    own = MediaFile(str(source))
+    values: dict[str, Any] = {f: getattr(media, f, None) for f in _SHARED}
+    same_disc = (media.disc or 1) == home["disc"]
+    values.update(
+        track=home["track"],
+        tracktotal=media.tracktotal if same_disc else None,
+        # A disc number only where the album's tracks have one.
+        disc=home["disc"] if media.disc else None,
+        mb_releasetrackid=None,
+    )
+    tags = [t for t in change["tags"] if t["field"] not in values and t["field"] != "albumartist"]
+    for field, to in values.items():
+        now = getattr(own, field, None)
+        if not _same(now, to):
+            tags.append({"field": field, "from": now, "to": to})
+    credited, now_credited = several.read(path), several.read(source)
+
+    def said(values: list[str]) -> Any:
+        return values[0] if len(values) == 1 else (values or None)
+
+    now, to = said(now_credited.get("albumartist") or []), said(credited.get("albumartist") or [])
+    if not _same(now, to):
+        tags.append({"field": "albumartist", "from": now, "to": to})
+    return {**change, "tags": tags}
 
 
 def _is_taken(path: Path) -> bool:

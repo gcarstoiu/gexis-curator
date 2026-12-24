@@ -152,7 +152,7 @@ body { margin: 0; }
 @media (max-width: 999px) { .tb { display: none; } }
 @media (max-width: 760px) { .can { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; } .can-l { display: none; } .is-wide { display: none !important; } .idr { grid-template-columns: minmax(0, 1fr); gap: 8px; } .idr .cq-btn { justify-self: start; } .botbar { display: flex; } }
 
-.lt-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } .lt-sum div { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: rgba(8, 12, 16, 0.3); } .lt-sum b { font: 700 22px var(--font-mono); } .lt-sum span { font-size: 14px; color: var(--ink-quiet); }
+.lt-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; } .lt-sum div { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: rgba(8, 12, 16, 0.3); } .lt-sum b { font: 700 22px var(--font-mono); } .lt-sum span { font-size: 14px; color: var(--ink-quiet); }
 .lt-sec { display: flex; flex-direction: column; gap: 8px; } .lt-sec h3 { margin: 0; font-size: 16px; } .lt-sec > p { margin: 0; font-size: 14px; color: var(--ink-quiet); }
 .lt-list { border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden; }
 .lt-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 15px; } .lt-row:last-child { border-bottom: 0; } .lt-row div { display: flex; flex-direction: column; min-width: 0; } .lt-row small { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; } .lt-row > span { font: 13px var(--font-mono); color: var(--ink-muted); }
@@ -204,12 +204,13 @@ body { margin: 0; }
   <sc-if value="{{ v.sheet }}" hint-placeholder-val="{{ false }}">
     <div class="cq-modal cq-modal--tall wide" role="dialog" aria-modal="true" aria-label="Loose tracks in Downloads"><div class="cq-stack" style="gap: 18px;">
       <div><h2 class="cq-h2" style="margin: 0;">Loose tracks in Downloads</h2><p class="cq-sub" style="margin: 4px 0 0;">60 files from 57 albums. Each was recognised on its own, by its sound and its tags.</p></div>
-      <div class="lt-sum"><div><b>17</b><span>belong to 2 albums nearly whole</span></div><div><b>38</b><span>single tracks of 55 albums</span></div><div><b>5</b><span>not recognised</span></div></div>
+      <div class="lt-sum"><div><b>17</b><span>belong to 2 albums nearly whole</span></div><div><b>3</b><span>missing from 2 albums in Library</span></div><div><b>35</b><span>single tracks of 53 albums</span></div><div><b>5</b><span>not recognised</span></div></div>
       <div class="lt-sec"><h3>Nearly whole albums</h3><p>Each becomes an album of its own, in its own folder.</p><div class="lt-list"><div class="lt-row"><span class="lt-box is-on" aria-hidden="true">✓</span><div>Copper Hills · Saltwater Choir<small>2011 · 9 of its 12 tracks are here</small></div><span>9 files</span></div><div class="lt-row"><span class="lt-box is-on" aria-hidden="true">✓</span><div>Tin Roof · Kite Season<small>2003 · 8 of its 10 tracks are here</small></div><span>8 files</span></div></div></div>
-      <div class="lt-sec"><h3>The 38 single tracks</h3>
+      <div class="lt-sec"><h3>Missing from albums in Library</h3><p>Each goes into that album’s folder, with its tags. Unticked, it goes with the single tracks.</p><div class="lt-list"><div class="lt-row"><span class="lt-box is-on" aria-hidden="true">✓</span><div>Paper Lanterns · Example Duo<small>2008 · tracks 4 and 9, which it lacks</small></div><span>2 files</span></div><div class="lt-row"><span class="lt-box is-on" aria-hidden="true">✓</span><div>Quiet Rivers · Orla Vance<small>2013 · track 1, which it lacks</small></div><span>1 file</span></div></div></div>
+      <div class="lt-sec"><h3>The 35 single tracks</h3>
         <sc-for list="{{ ways }}" as="w" hint-placeholder-count="3"><button type="button" class="cq-choice {{ w.cls }}" onClick="{{ w.go }}"><span class="cq-radio" aria-hidden="true"></span><span style="display: flex; flex-direction: column; gap: 2px;"><strong>{{ w.label }}</strong><span class="cq-hint">{{ w.says }}</span></span></button></sc-for>
         <sc-if value="{{ way.named }}" hint-placeholder-val="{{ true }}"><div class="cq-field"><label class="cq-label" for="ln">The collection’s name</label><input id="ln" class="cq-input" value="Downloads"></div></sc-if>
-        <div class="lt-list"><sc-for list="{{ moves }}" as="m" hint-placeholder-count="4"><div class="ms-row"><span class="cq-path">{{ m.from }}</span><span class="cq-path">{{ m.to }}</span></div></sc-for></div><p>The first 4 of 38. <button type="button" class="cq-btn cq-btn--ghost" style="min-height: 32px;">Show all</button></p>
+        <div class="lt-list"><sc-for list="{{ moves }}" as="m" hint-placeholder-count="4"><div class="ms-row"><span class="cq-path">{{ m.from }}</span><span class="cq-path">{{ m.to }}</span></div></sc-for></div><p>The first 4 of 35. <button type="button" class="cq-btn cq-btn--ghost" style="min-height: 32px;">Show all</button></p>
       </div>
       <div class="lt-sec"><h3>Not recognised</h3><p>5 files keep their tags and stay in Downloads. Edit can name them by hand.</p></div>
       <div class="lt-foot"><button type="button" class="cq-btn cq-btn--primary">{{ way.button }}</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ shut }}">Cancel</button><button type="button" class="cq-btn cq-btn--ghost">It is one album</button></div>
@@ -247,7 +248,7 @@ class Component extends DCLogic {
       logo: LOGO, page, mockLabel: 'Mock-up · Loose tracks', chips: s.sheet ? WAYS.map(([id, label]) => ({ label, cls: id === s.way ? 'is-on' : '', go: () => this.setState({ way: id }) })) : [],
       v: { identify: s.view === 'identify', settings: s.view === 'settings', album: s.view === 'album', any: !!s.sheet, sheet: s.sheet === 'sort', choice: s.sheet === 'choice' },
       nav: ['Home', 'Identify', 'Library', 'Jobs', 'Settings', 'Plugins'].map((label) => ({ label, cls: label === page ? 'is-on' : '' })),
-      way: { short: w[3], named: s.way === 'together', button: s.way === 'together' ? 'Write tags to 55 files, move 17' : 'Write tags to 55 files, and move them' },
+      way: { short: w[3], named: s.way === 'together', button: s.way === 'together' ? 'Write tags to 55 files, move 20' : 'Write tags to 55 files, and move them' },
       ways: WAYS.map(([id, label, says]) => ({ label, says, cls: id === s.way ? 'is-on' : '', go: () => this.setState({ way: id }) })),
       moves: FILES.map((f) => ({ from: f[0], to: to(f) })), tracks: TRACKS.map(([n, title, artist, album, year, len]) => ({ n, title, artist, album, year, len })),
       open: () => this.setState({ sheet: 'sort' }), shut: () => this.setState({ sheet: '' })

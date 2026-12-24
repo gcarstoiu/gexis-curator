@@ -672,6 +672,41 @@ class MatchService:
         same = settled(each, found["chosen"] or {}, folder, template, forms, v23)
         return found if same else None
 
+    def lacking(self, library: int) -> list[dict[str, Any]]:
+        """The albums in Library that miss tracks of the release they are identified as, and
+        which: loose tracks elsewhere may be those (decision 0097). An album of disc folders,
+        and a track the album got since, are left out."""
+        joined = self.libraries.discs(library)
+        out = []
+        for brief in self.proposals.briefs(library, ("applied", "up to date")):
+            used = brief["brief"].get("chosen") or {}
+            if not used.get("missing_tracks") or brief["folder"] in joined:
+                continue
+            album = self.libraries.album(library, brief["folder"])
+            full = self.proposals.get(brief["id"]) or {}
+            release = (full.get("chosen") or {}).get("release")
+            shown: dict[str, Any] = next(
+                (c for c in full.get("candidates") or [] if c["release"] == release), {}
+            )
+            there = {
+                (f.get("tags") or {}).get("mb_trackid") for f in (album or {}).get("files") or []
+            }
+            missing = [t for t in shown.get("missing") or [] if t.get("recording") not in there]
+            if album is None or not missing:
+                continue
+            out.append(
+                {
+                    "folder": brief["folder"],
+                    "release": release,
+                    **{k: shown.get(k) for k in ("title", "artist", "year", "tracks")},
+                    "discs": max(
+                        t.get("disc") or 1 for t in (*missing, *(shown.get("files") or []))
+                    ),
+                    "missing": missing,
+                }
+            )
+        return out
+
     def reasons(self, library: dict[str, Any]) -> dict[str, str]:
         """What a match takes (Phase 8, M13), and why: albums with no proposal yet (new),
         those a busy service made fail (failed), those skipped in review (skipped, asked

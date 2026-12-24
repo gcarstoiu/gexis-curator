@@ -4,13 +4,15 @@ with it, writing one of them, and a library's own choice of way."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
 from .apply import APPLY_KEY, ApplyService, queue_apply
-from .arranging import WAYS, arranged
+from .arranging import WAYS, arranged, homes_of
 from .body import NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, album_is, read_json, refuse
 from .players import ID3_DEFAULT
 from .proposals import MATCH_KEY, TEMPLATE
@@ -59,12 +61,29 @@ def _chosen(
     way: str,
     name: str,
     whole: list[str] | None,
+    homes: list[dict[str, Any]],
 ) -> dict[str, Any]:
     landing = service.libraries.landing(library)
     forms, _ = request.app[MATCH_KEY].forms(library)
     template = str(landing.get("template") or TEMPLATE)
     v23 = (landing.get("id3") or ID3_DEFAULT) == "2.3"
-    return arranged(each, way, name, found["folder"], template, forms, v23, whole)
+    return arranged(each, way, name, found["folder"], template, forms, v23, whole, homes)
+
+
+def _homes(
+    service: ApplyService, request: web.Request, library: dict[str, Any], each: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The albums in Library that miss tracks of the folder. An album is named from the folder
+    the files are written under: one outside it can't get any."""
+    landing = service.libraries.landing(library)
+    out = []
+    for home in homes_of(each, request.app[MATCH_KEY].lacking(landing["id"])):
+        to = Path(landing["folder"]) / home["folder"]
+        target = Path(library["copy_to"] or library["folder"])
+        if to.is_relative_to(target):
+            relative = to.relative_to(target).as_posix()
+            out.append({**home, "to": "" if relative == "." else relative})
+    return out
 
 
 async def show(request: web.Request) -> web.Response:
@@ -75,11 +94,13 @@ async def show(request: web.Request) -> web.Response:
     service, library, found, each = got
     landing = service.libraries.landing(library)
     name = _name(found, library)
+    # The library’s incomplete albums are read for it: in a thread, as there can be many.
+    homes = await asyncio.to_thread(_homes, service, request, library, each)
     ways = {}
     for way in WAYS:
         # None of the nearly whole albums apart, so that the sheet can say where every track
         # would go whichever of them the user leaves among the single ones.
-        plan = _chosen(service, request, library, found, each, way, name, [])
+        plan = _chosen(service, request, library, found, each, way, name, [], [])
         ways[way] = {
             "moves": [
                 {
@@ -100,6 +121,7 @@ async def show(request: web.Request) -> web.Response:
             "way": landing["loose"],
             "ask": landing["loose_ask"],
             "groups": each["groups"],
+            "homes": homes,
             "unknown": each["unknown"],
             "ways": ways,
             # Whether what is written goes into another folder: moved there, or copied.
@@ -111,7 +133,9 @@ async def show(request: web.Request) -> web.Response:
 async def write(request: web.Request) -> web.Response:
     """Write a folder of loose tracks one of the three ways."""
     body = await read_json(
-        request, {"way": str, "name": str, "whole": list}, optional=("way", "name", "whole")
+        request,
+        {"way": str, "name": str, "whole": list, "homes": list},
+        optional=("way", "name", "whole", "homes"),
     )
     got = _found(request)
     if isinstance(got, web.Response):
@@ -131,7 +155,10 @@ async def write(request: web.Request) -> web.Response:
     whole = body.get("whole")
     if whole is not None and not all(isinstance(r, str) for r in whole):
         return refuse("whole", UNEXPECTED, 422)
-    chosen = _chosen(service, request, library, found, each, way, name, whole)
+    homes = await asyncio.to_thread(_homes, service, request, library, each)
+    if (asked := body.get("homes")) is not None:
+        homes = [h for h in homes if h["folder"] in asked]
+    chosen = _chosen(service, request, library, found, each, way, name, whole, homes)
     service.proposals.choose(found["id"], chosen)
     fresh = service.proposals.get(found["id"])
     assert fresh is not None
