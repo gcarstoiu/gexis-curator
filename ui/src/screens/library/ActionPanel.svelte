@@ -3,8 +3,9 @@
      canvas version 212): what the albums shown could use, after search and filter, or, while
      albums are selected, the selected ones; its heading says which. Each action takes only the
      albums that need it, and its sheet says first what it does; what it finds waits in the
-     sheet that started it (decision 0081). While selecting, the panel stays in view: under the bars on a computer, above
-     Waiting for you on a phone, with a count on each action. -->
+     sheet that started it (decision 0081). Until albums are selected it is one row, each action
+     with how many albums need it; its sheet says the rest (0095). While selecting, the panel stays
+     in view: under the bars on a computer, above Waiting for you on a phone. -->
 <script>
   import { ACTIONS, COLOR, icon, standing } from '../../lib/actions.js';
   import { runs } from '../../lib/runs.svelte.js';
@@ -26,23 +27,41 @@
         : 'Tap albums to select them'
       : `What the ${count(albums.length, 'album')}${filtered ? ' shown' : ''} could use`,
   );
-  const lead = $derived(
-    selecting
-      ? 'Each acts on the selected albums that need it. What it finds shows in its sheet, and nothing is written until you say Write.'
-      : `Each acts on the albums ${filtered ? 'shown' : 'here'} that need it. What it finds shows in its sheet, and nothing is written until you say Write. To act on a few, select them; on one, open it.`,
-  );
+  const lead = 'Each acts on the selected albums that need it. What it finds shows in its sheet, and nothing is written until you say Write.';
+  const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
+  /** An action in a word or two, for the row: its whole sentence is its title. @param {import('../../lib/runs.svelte.js').Run | null} run @param {number} k @param {number} w @param {boolean} silent */
+  const inShort = (run, k, w, silent) => ({
+    short: run ? (run.state === 'finding' ? `${run.paused ? 'paused' : 'finding'} ${n(run.done)} of ${n(run.total)}` : `${n(run.total)} found`) : silent ? 'off' : k ? n(k) : w ? '' : 'done',
+    wait: w && !run ? `${n(w)} wait` : '',
+  });
   const tiles = $derived(
     ACTIONS.map(([id, label]) => {
       // An action that runs, or whose finds wait to be written, opens that run (0081).
       // Albums it leaves out for now are said, with why (rc.21 findings).
-      const { run, takes, k, says, more, on } = standing(id, albums, ctx, runs());
+      const { run, takes, k, w, silent, says, more, on } = standing(id, albums, ctx, runs());
       const off = !run && (none || !on);
-      return { id, label, says: !run && none ? 'Select albums first' : says, more: none ? '' : more, off, k: k || takes.length, takes, run: run?.key ?? '' };
+      return { id, label, says: !run && none ? 'Select albums first' : says, more: none ? '' : more, off, k: k || takes.length, takes, run: run?.key ?? '', ...inShort(run, k, w, silent) };
     }),
   );
+  // Those with something to do first.
+  const row = $derived([...tiles.filter((t) => !t.off), ...tiles.filter((t) => t.off)]);
 </script>
 
-<section class="lp-panel {selecting ? 'is-sel' : ''}" aria-label={head}>
+{#if !selecting}
+  <div class="lp-row" role="group" aria-label={head}>
+    <span class="lp-say">Could use</span>
+    {#each row as t (t.id)}
+      <button type="button" class="lp-chip {t.run ? 'is-busy' : ''}" disabled={t.off} title="{t.says}{t.more ? `, ${t.more}` : ''}" aria-label="{t.label}: {t.says}{t.more ? `, ${t.more}` : ''}" onclick={() => open(t.id, t.takes, t.run)}>
+        <span class="lp-ico" style="background: {COLOR[t.id]}26;">{@html icon(t.id)}</span>{t.label}{#if t.short}<b>{t.short}</b>{/if}{#if t.wait}<em>{t.wait}</em>{/if}
+      </button>
+    {/each}
+    <!-- Releases Library holds more than once (decision 0087), beside the actions. -->
+    <button type="button" class="lp-chip" disabled={duplicates.off} title={duplicates.says} aria-label="Duplicates: {duplicates.says}" onclick={openDuplicates}>
+      <span class="lp-ico" style="background: {COLOR.dupes}26;">{@html icon('dupes')}</span>Duplicates<b>{duplicates.n ? n(duplicates.n) : duplicates.says.startsWith('Not offered') ? 'off' : 'none'}</b>
+    </button>
+  </div>
+{:else}
+<section class="lp-panel is-sel" aria-label={head}>
   <div class="lp-head">
     <h2 class="lp-title">{head}</h2>
     {#if selecting}
@@ -57,7 +76,7 @@
       <button type="button" class="lp-tile {t.run ? 'is-busy' : ''}" disabled={t.off} aria-label="{t.label}: {t.says}{t.more ? `, ${t.more}` : ''}" onclick={() => open(t.id, t.takes, t.run)}>
         <span class="lp-ico" style="background: {COLOR[t.id]}26;">{@html icon(t.id)}</span>
         <span class="lp-tt"><strong>{t.label}</strong><small>{t.says}</small>{#if t.more}<small class="lp-more">{t.more}</small>{/if}</span>
-        {#if selecting && !t.off}<b class="lp-n" aria-hidden="true">{t.k}</b>{/if}
+        {#if selecting && !t.off && t.k}<b class="lp-n" aria-hidden="true">{t.k}</b>{/if}
       </button>
     {/each}
     <!-- Releases Library holds more than once (decision 0087), beside the actions. -->
@@ -68,8 +87,23 @@
     </button>
   </div>
 </section>
+{/if}
 
 <style>
+  .lp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .lp-say { margin-right: 4px; font-size: 14px; color: var(--ink-quiet); }
+  .lp-chip { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 7px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+  .lp-chip b { font: 700 14px var(--font-mono); color: var(--ink-muted); }
+  .lp-chip em { font-style: normal; font-size: 13px; font-weight: 600; color: var(--accent-warn); }
+  .lp-chip.is-busy { border-color: rgba(126, 214, 188, 0.55); }
+  .lp-chip.is-busy b { color: var(--accent-lms); }
+  .lp-chip:disabled { border-style: dashed; background: transparent; color: var(--ink-quiet); font-weight: 600; cursor: default; }
+  .lp-chip:disabled .lp-ico { opacity: 0.5; }
+  .lp-chip:disabled b { color: var(--ink-quiet); font-weight: 600; }
+  .lp-chip .lp-ico { width: 30px; height: 30px; border-radius: 50%; }
+  @media (hover: hover) {
+    .lp-chip:not(:disabled):hover { background: var(--fill-raised); }
+  }
   .lp-panel { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--r-xl); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.28); }
   .lp-panel.is-sel { position: sticky; top: 72px; z-index: 7; background: var(--bg-panel); border-color: rgba(126, 214, 188, 0.55); box-shadow: var(--lift-modal); }
   .lp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
@@ -101,6 +135,9 @@
     .lp-panel.is-sel { top: 136px; }
   }
   @media (max-width: 640px) {
+    /* One row, read along with a finger, to the screen's edges. */
+    .lp-row { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 0 16px; scrollbar-width: none; }
+    .lp-say { display: none; }
     .lp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .lp-tile { padding: 12px; gap: 6px; }
     .lp-panel.is-sel { top: auto; bottom: 80px; order: 9; padding: 12px; }

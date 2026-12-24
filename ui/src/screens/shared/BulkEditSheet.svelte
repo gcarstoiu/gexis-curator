@@ -4,6 +4,7 @@
      its value; one they differ in shows Mixed and changes only once something is typed. -->
 <script>
   import { onMount } from 'svelte';
+  import Unsaved from './Unsaved.svelte';
   import { say, fail } from '../../lib/toast.svelte.js';
   import { loadProposals } from '../../lib/matching.svelte.js';
   import { albums, loadAlbums, sendEdit } from '../../lib/albums.svelte.js';
@@ -51,11 +52,17 @@
     done?.(result.job ?? null);
     close();
   }
+  // Closing with changes in it asks first; Cancel throws them away, as it says.
+  let asking = $state(false);
+  function leave() {
+    if (n && !busy) asking = true;
+    else close();
+  }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
+<svelte:window onkeydown={(event) => event.key === 'Escape' && leave()} />
 
-<button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
+<button type="button" class="cq-scrim" aria-label="Close" onclick={leave}></button>
 <div class="cq-sheet" role="dialog" aria-modal="true" aria-labelledby="bk-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap;">
@@ -63,7 +70,7 @@
         <h2 id="bk-title" class="cq-h2" style="margin: 0;">Edit {count(folders.length, 'album')}</h2>
         <p class="cq-sub" style="margin: 0;">Only what you change here changes; everything else stays as each album has it. The changes are worked out next, for you to check and write.</p>
       </div>
-      <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
+      <button type="button" class="cq-btn cq-btn--ghost" onclick={leave}>Close</button>
     </div>
     <div class="lb-names">
       {#each chosen.slice(0, 24) as a (a.folder)}<span class="lb-tag">{a.title}</span>{/each}
@@ -87,12 +94,16 @@
       <p class="cq-hint" style="margin: 0;">Some of them are identified as MusicBrainz releases. What you change here stays changed: identifying them again later doesn’t put the releases’ values back.</p>
     {/if}
     {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
-    <div class="ed-foot">
-      <span class="cq-hint">{busy ? 'Working out the changes from the files…' : n === 0 ? 'No changes yet' : `${count(n, 'field')} on ${count(folders.length, 'album')}, marked in teal`}</span>
-      <div class="cq-row" style="gap: 10px;">
-        <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
-        <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !n} onclick={add}>Work out the changes</button>
+    {#if asking}
+      <Unsaved n={n} keep={() => (asking = false)} discard={close} />
+    {:else}
+      <div class="ed-foot">
+        <span class="cq-hint">{busy ? 'Working out the changes from the files…' : n === 0 ? 'No changes yet' : `${count(n, 'field')} on ${count(folders.length, 'album')}, marked in teal`}</span>
+        <div class="cq-row" style="gap: 10px;">
+          <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
+          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !n} onclick={add}>Work out the changes</button>
+        </div>
       </div>
-    </div>
+    {/if}
   </div>
 </div>

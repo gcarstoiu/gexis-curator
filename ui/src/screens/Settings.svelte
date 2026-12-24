@@ -80,6 +80,13 @@
   let mirror = $state(/** @type {string | null} */ (null));
   let mirrorSheet = $state(false);
 
+  /** @param {HTMLElement} node @param {boolean} on */
+  function inView(node, on) {
+    const show = (/** @type {boolean} */ is) => is && node.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    show(on);
+    return { update: show };
+  }
+
   /** @param {boolean} ask */
   async function askAtHome(ask) {
     if (!ask) {
@@ -122,9 +129,9 @@
     <div>
       <h1 class="cq-h1">Settings</h1>
     </div>
-    <div class="cq-seg" role="tablist" aria-label="Settings sections">
+    <div class="cq-seg st-tabs" role="tablist" aria-label="Settings sections">
       {#each TABS as [id, label] (id)}
-        <button type="button" role="tab" aria-selected={tab === id} class={tab === id ? 'is-on' : ''} onclick={() => (tab = id)}>{label}</button>
+        <button type="button" role="tab" aria-selected={tab === id} class={tab === id ? 'is-on' : ''} onclick={() => (tab = id)} use:inView={tab === id}>{label}</button>
       {/each}
     </div>
   </div>
@@ -139,19 +146,6 @@
 
   {#if tab === 'diagnostics'}
     <Diagnostics />
-  {/if}
-
-  {#if tab === 'matching'}
-    <!-- Matching's settings (K-Threshold.dc.html, K-Sure.dc.html; decision 0041). -->
-    <div class="cq-card" style="gap: 8px;">
-      <SettingRow type="group" label="Identify" accent="var(--group-display)" />
-      {#if mirror}
-        <SettingRow type="readonly" label="Gap between MusicBrainz requests" value="None" note="Your mirror is asked as fast as it answers. Set in Services and keys." marks="N" />
-      {:else}
-        <SettingRow type="number" label="Gap between MusicBrainz requests" value="2 s" note="Never below 1 s, MusicBrainz’s limit. Leaves room for other tools on the same connection." marks="R" />
-      {/if}
-    </div>
-    <p class="cq-hint">How close a release must come to be sure, and what a sure release waits for, are set in each profile, in Profiles.</p>
   {/if}
 
   {#if tab === 'sound'}
@@ -278,6 +272,19 @@
 </div>
 
 <style>
+  /* One row on a phone, as Library's views: the tab open is brought into view. */
+  @media (max-width: 640px) {
+    .st-tabs {
+      flex-wrap: nowrap;
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .st-tabs button {
+      flex: none;
+      white-space: nowrap;
+    }
+  }
   .st-bar { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); overflow: hidden; margin: 0 4px 6px; }
   .st-bar > i { display: block; height: 100%; background: var(--accent-lms); border-radius: 99px; transition: width 0.4s ease; }
 </style>

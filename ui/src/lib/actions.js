@@ -129,7 +129,7 @@ export function standing(id, albums, ctx, all) {
           ? `${k} ${k === 1 ? 'artist' : 'artists'} without a picture`
           : `${k} ${lacks}`;
   const takes = [...need, ...(keeps ? wait.filter((a) => !asked.includes(a)) : need.length ? wait : [])];
-  return { run, need, k, silent, says, more: run || k > 0 ? more : '', takes, on: !!run || (!silent && takes.length > 0) };
+  return { run, need, k, w: silent ? 0 : w, silent, says, more: run || k > 0 ? more : '', takes, on: !!run || (!silent && takes.length > 0) };
 }
 
 /**

@@ -108,6 +108,9 @@
   const still = $derived(stillLoading());
   const waiting = $derived(!library || still ? 0 : (toIdentify() ?? match.identify ?? 0));
   const ready = $derived(!library || still ? 0 : ((sources().length ? moving.own.edited : match.counts.edited) ?? 0));
+  // Neither is said on the page it opens, which holds what it counts (decision 0095).
+  const toDo = $derived(route.page === 'identify' ? 0 : waiting);
+  const toWrite = $derived(route.page === 'library' ? 0 : ready);
   // Albums still to go into the library, said in place of its profile until they have.
   const toGo = $derived(sources().reduce((n, s) => n + s.ready + s.working, 0));
   // How many albums the library shown holds; while it loads, how many are read (rc.23 findings).
@@ -172,7 +175,7 @@
 {/snippet}
 
 {#snippet card()}
-  {#if now}
+  {#if now && now.state !== 'finished'}
     <div class="cq-sidefoot">
       <span class="gx-label">Now</span>
       {#if now.finding}<div class="cq-finding" aria-hidden="true"><i></i></div>{:else}<div class="cq-bar {now.bar}" aria-hidden="true"><span style="width: {now.pct};"></span></div>{/if}
@@ -222,24 +225,26 @@
         </header>
         <!-- Waiting for you, on every page (decisions 0071, 0079): under the top bar on a
              computer, at the bottom of the screen on a phone, within reach of a thumb. -->
-        {#if waiting || ready}
+        {#if toDo || toWrite}
           <div class="ap-wait" role="region" aria-label="Waiting for you">
             <span class="ap-waitlabel">Waiting for you</span>
-            {#if waiting}
+            {#if toDo}
               <button type="button" class="ap-pill" onclick={() => go('identify')}
                 ><span class="ap-pico" style="background: #7ed6bc26;">{@html WAIT_ICON.identify}</span><b>{waiting}</b><span>to identify</span></button
               >
             {/if}
-            {#if ready}
+            {#if toWrite}
               <!-- What Library's actions found waits in the sheet that started it (decision 0081). -->
               <button type="button" class="ap-pill" onclick={() => go('library')}
                 ><span class="ap-pico" style="background: #7ed6bc26;">{@html WAIT_ICON.apply}</span><b>{ready}</b><span><span class="ap-ready">ready</span> to write</span></button
               >
             {/if}
+            <!-- On a computer, the jobs button at the top right of every page (rc.10 findings, option D). -->
+            <div class="ap-waitjobs"><JobsMenu place="desk" /></div>
           </div>
+        {:else}
+          <div class="ap-deskbar"><JobsMenu place="desk" /></div>
         {/if}
-        <!-- On a computer, the jobs button at the top right of every page (rc.10 findings, option D). -->
-        <div class="ap-deskbar"><JobsMenu place="desk" /></div>
 
         {#if menuOpen}
           <button type="button" class="cq-scrim" aria-label="Close the menu" onclick={() => (menuOpen = false)}></button>
@@ -263,7 +268,7 @@
         {:else if route.page === 'plugins'}<Plugins />
         {/if}
         <!-- Room for the waiting bar at the bottom of a phone's screen. -->
-        {#if waiting || ready}<div class="ap-waitspace" aria-hidden="true"></div>{/if}
+        {#if toDo || toWrite}<div class="ap-waitspace" aria-hidden="true"></div>{/if}
       </div>
     </div>
   {/if}
@@ -307,7 +312,8 @@
   .ap-pill b { font: 700 14px var(--font-mono); }
   .ap-pico { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; }
   .ap-pico :global(svg) { width: 17px; height: 17px; display: block; }
-  .ap-deskbar { position: relative; z-index: 10; display: flex; justify-content: flex-end; padding: 16px 32px 0; margin-bottom: -28px; max-width: 1240px; }
+  .ap-waitjobs { margin-left: auto; }
+  .ap-deskbar { position: relative; z-index: 10; display: flex; justify-content: flex-end; padding: 10px 32px 0; margin-bottom: -18px; }
   .ap-libbtn { position: relative; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 36px 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
   .ap-libbtn::after { content: ''; position: absolute; top: 50%; right: 16px; width: 7px; height: 7px; margin-top: -6px; border-right: 2px solid var(--ink-quiet); border-bottom: 2px solid var(--ink-quiet); transform: rotate(45deg); }
   .ap-libbtn strong { font-size: 16px; overflow-wrap: anywhere; }
@@ -321,7 +327,7 @@
     .ap-libbtn:hover, .ap-topname:hover { background: var(--fill-raised); }
   }
   @media (max-width: 999px) {
-    .ap-deskbar { display: none; }
+    .ap-deskbar, .ap-waitjobs { display: none; }
     .ap-wait { top: 61px; padding: 10px 16px; }
   }
   @media (max-width: 640px) {

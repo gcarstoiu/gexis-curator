@@ -7,7 +7,7 @@ import { profiles, loadProfiles } from './profiles.svelte.js';
 import { live } from './live.svelte.js';
 import { current, shownLibrary, sourcesOf, pokeJobs, loadLibraries, reportChanged } from './library.svelte.js';
 import { refreshMoving } from './moving.svelte.js';
-import { refresh } from './matching.svelte.js';
+import { follow, refresh } from './matching.svelte.js';
 import { loadArtists } from './artists.svelte.js';
 
 /** @type {EventSource | null} */
@@ -89,20 +89,43 @@ function open() {
   });
 }
 
+function shut() {
+  source?.close();
+  source = null;
+  live.connected = false;
+}
+
+// A tab nobody looks at hears nothing: a browser keeps at most six connections to one address,
+// so six tabs that each listened left none for anything else, and a seventh never opened
+// (rc.25 check). Looked at again, it listens and reads what may have changed meanwhile.
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let away;
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(away);
+  if (!wanted) return;
+  if (document.hidden) {
+    away = setTimeout(shut, 5000);
+    return;
+  }
+  if (source) return;
+  open();
+  void Promise.all([loadLibraries(), pokeJobs(), refresh(), profiles.loaded ? loadProfiles() : null]);
+  follow();
+});
+
 /** Hear the service's events while logged in. */
 export function listen() {
   wanted = true;
-  open();
+  if (!document.hidden) open();
 }
 
 export function unlisten() {
   wanted = false;
+  clearTimeout(away);
   clearTimeout(reopen);
   for (const key of Object.keys(soon)) {
     clearTimeout(soon[key]);
     delete soon[key];
   }
-  source?.close();
-  source = null;
-  live.connected = false;
+  shut();
 }

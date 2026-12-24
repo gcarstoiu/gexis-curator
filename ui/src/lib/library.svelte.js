@@ -4,7 +4,7 @@
 // while the service's events arrive, which say when to ask sooner (events.svelte.js).
 import { api, isOk, tagged } from './api.js';
 import { failed, sentence } from './toast.svelte.js';
-import { idleWait } from './live.svelte.js';
+import { idleWait, paceOf } from './live.svelte.js';
 import { single } from './paced.js';
 import { route } from './router.svelte.js';
 import { nameOf, startedOf } from './jobNames.js';
@@ -369,7 +369,7 @@ async function read() {
   // Every 2 seconds while any job runs, so its progress per service stays current.
   const busy = !!now || lib.jobs.some((j) => j.state === 'running' || j.state === 'queued');
   clearTimeout(timer);
-  if (watching) timer = setTimeout(poll, busy ? 2000 : idleWait());
+  if (watching) timer = setTimeout(poll, paceOf(busy ? 2000 : idleWait()));
 }
 
 /** Keep the jobs current while logged in. */

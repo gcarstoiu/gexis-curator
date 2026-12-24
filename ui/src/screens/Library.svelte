@@ -263,7 +263,7 @@
   const more = $derived(Math.max(0, shown.length - cap));
 
   /** @param {number} n @param {string} one @param {string} [many] */
-  const count = (n, one, many) => `${n} ${n === 1 ? one : (many ?? one + 's')}`;
+  const count = (n, one, many) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : (many ?? one + 's')}`;
   /** @param {Album} a */
   function meta(a) {
     return [a.artist || 'No artist tag', a.year].filter(Boolean).join(' · ');
@@ -275,9 +275,8 @@
   const from = $derived(sources()[0] ?? null);
   const headline = $derived(
     [
-      library?.name ?? '',
-      !here ? '' : identified.length ? `${count(identified.length, 'album')} by ${count(artists, 'artist')}, each identified` : from ? `no album in ${library?.folder} yet` : 'no album identified yet',
-      !here ? '' : checkedAt ? `as read by the check on ${when(checkedAt)}` : 'not checked yet',
+      !here ? (library?.name ?? '') : identified.length ? `${count(identified.length, 'album')} by ${count(artists, 'artist')}` : from ? `no album in ${library?.folder} yet` : 'no album identified yet',
+      !here ? '' : checkedAt ? `checked ${when(checkedAt)}` : 'not checked yet',
     ]
       .filter(Boolean)
       .join(' · '),
@@ -663,8 +662,8 @@
     </article>
   </div>
 {:else}
-<div class="cq-page" style="max-width: none;">
-  <div class="cq-pagehead">
+<div class="cq-page lb-page" style="max-width: none;">
+  <div class="cq-pagehead lb-pagehead">
     <div class="cq-stack" style="gap: 4px;">
       <h1 class="cq-h1">Library</h1>
       <p class="cq-sub" style="margin: 0;">{headline}</p>
@@ -712,39 +711,35 @@
     </div>
   {:else}
     <div class="lb-browse">
-        <div class="cq-stack" style="gap: 14px;">
-          <div class="lb-tools">
-            <label class="lb-search">
-              <span class="cq-visually-hidden">Search</span>
-              <input class="cq-input" type="search" bind:value={q} placeholder="Search albums, artists, tracks and file names" spellcheck="false" />
-              {#if q}<button type="button" class="lb-clear" onclick={() => (q = '')}>Clear</button>{/if}
-            </label>
-            <div class="cq-seg lb-views" role="tablist" aria-label="View">
-              {#each VIEWS as [id, label] (id)}
-                <button type="button" role="tab" aria-selected={view === id ? 'true' : 'false'} class={view === id ? 'is-on' : ''} onclick={() => (view = id)}>{label}</button>
-              {/each}
-            </div>
+        <!-- What finds and orders the albums, in two rows, and what they could use in one: the
+             albums come first (decision 0095; Better25.dc.html). -->
+        <div class="lb-tools">
+          <label class="lb-search">
+            <span class="cq-visually-hidden">Search</span>
+            <input class="cq-input" type="search" bind:value={q} placeholder="Search albums, artists, tracks and file names" spellcheck="false" />
+            {#if q}<button type="button" class="lb-clear" onclick={() => (q = '')}>Clear</button>{/if}
+          </label>
+          <div class="cq-seg lb-views" role="tablist" aria-label="View">
+            {#each VIEWS as [id, label] (id)}
+              <button type="button" role="tab" aria-selected={view === id ? 'true' : 'false'} class={view === id ? 'is-on' : ''} onclick={() => (view = id)}>{label}</button>
+            {/each}
           </div>
-          {#if view !== 'artists'}
-          <div class="lb-tools" style="justify-content: flex-end;">
-            <div class="lb-tools">
-              <label class="lb-sort"
-                ><span class="cq-hint">Sort</span>
-                <select class="lb-select" bind:value={sort}>
-                  {#each SORTS as [id, label] (id)}<option value={id}>{label}</option>{/each}
-                </select>
-              </label>
-              <div class="cq-seg" role="group" aria-label="Layout">
-                <button type="button" class={layout === 'covers' ? 'is-on' : ''} onclick={() => setLayout('covers')}>Covers</button>
-                <button type="button" class={layout === 'list' ? 'is-on' : ''} onclick={() => setLayout('list')}>List</button>
-              </div>
-              <button type="button" class="cq-btn cq-btn--ghost" onclick={togglePicking}>{picking ? 'Done' : 'Select'}</button>
-            </div>
-          </div>
-          {/if}
-          <FilterBar albums={searched} {ctx} shown={shown.length} />
-          {#if want}<p class="cq-hint" style="margin: 0;">{count(shown.length, 'album')} for “{q.trim()}”</p>{/if}
         </div>
+        <FilterBar albums={searched} {ctx}>
+          {#if view !== 'artists'}
+            <select class="lb-select" aria-label="Sort" bind:value={sort}>
+              {#each SORTS as [id, label] (id)}<option value={id}>{label}</option>{/each}
+            </select>
+            <div class="cq-seg" role="group" aria-label="Layout">
+              <button type="button" class={layout === 'covers' ? 'is-on' : ''} onclick={() => setLayout('covers')}>Covers</button>
+              <button type="button" class={layout === 'list' ? 'is-on' : ''} onclick={() => setLayout('list')}>List</button>
+            </div>
+            <button type="button" class="cq-btn cq-btn--ghost" onclick={togglePicking}>{picking ? 'Done' : 'Select'}</button>
+          {/if}
+        </FilterBar>
+        {#if want || filter.conds.length}
+          <p class="lb-found" role="status">{shown.length.toLocaleString('en-GB')} of {count(identified.length, 'album')}{want ? ` for “${q.trim()}”` : ''}</p>
+        {/if}
 
         <!-- One place to act on several albums (decision 0079): the albums shown, or those selected. -->
         {#if shown.length || picking}

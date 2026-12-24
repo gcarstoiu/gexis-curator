@@ -4,7 +4,6 @@
 export const TABS = [
   ['libraries', 'Libraries'],
   ['profiles', 'Profiles'],
-  ['matching', 'Identify'],
   ['sound', 'Sound'],
   ['keys', 'Services and keys'],
   ['undo', 'Undo'],
