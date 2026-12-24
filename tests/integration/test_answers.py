@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
 
@@ -108,4 +109,41 @@ async def test_an_answer_from_the_database_is_kept_until_anything_there_changes(
     conn.execute("INSERT INTO settings VALUES ('b', '1')")
     assert len(await asyncio.gather(*(rows() for _ in range(5)))) == 5
     assert asked == 4
+    conn.close()
+
+
+async def test_many_rows_are_kept_all_or_none(tmp_path: Path) -> None:
+    """Rows handed over together wait for the disk once, not once each."""
+    conn = open_database(tmp_path / "curator.db")
+
+    def fill() -> None:
+        rows = [("a", "1"), ("b", "2"), ("a", "3")]
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.executemany("INSERT INTO settings VALUES (?, ?)", rows)
+
+    fill()
+    await asyncio.to_thread(fill)  # a thread has a connection of its own
+    assert conn.execute("SELECT COUNT(*) FROM settings").fetchone()[0] == 0
+    assert conn.executemany("INSERT INTO settings VALUES (?, '')", [("a",), ("b",)]).rowcount == 2
+    # Inside a transaction, it is that one's.
+    conn.execute("BEGIN")
+    conn.executemany("INSERT INTO settings VALUES (?, '')", [("c",)])
+    conn.execute("ROLLBACK")
+    assert conn.execute("SELECT COUNT(*) FROM settings").fetchone()[0] == 2
+    conn.close()
+
+
+async def test_counts_and_undo_are_asked_of_an_index_alone(tmp_path: Path) -> None:
+    """Asked for all the time, they never read the rows, which fill several pages each."""
+    conn = open_database(tmp_path / "curator.db")
+    for query in (
+        "SELECT state, COUNT(*), MAX(updated), MAX(id) FROM proposals"
+        " WHERE library_id = 1 GROUP BY state",
+        "SELECT job_id, COUNT(DISTINCT folder) FROM undo WHERE library_id = 1"
+        " AND state IN ('kept', 'written') GROUP BY job_id",
+        "SELECT COUNT(DISTINCT library_id || ':' || folder) FROM undo"
+        " WHERE state IN ('kept', 'written') AND library_id IN (1)",
+    ):
+        plan = " ".join(str(r[3]) for r in conn.execute(f"EXPLAIN QUERY PLAN {query}"))
+        assert "COVERING INDEX" in plan, plan
     conn.close()

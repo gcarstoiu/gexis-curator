@@ -98,6 +98,7 @@ async def test_files_read_before_are_read_once_more(client: Client) -> None:
     conn = client.app[MATCH_KEY].libraries.conn
     conn.execute("UPDATE files SET extra = NULL, read_v = 1")
     conn.execute("UPDATE folders SET named = NULL")
+    client.app[MATCH_KEY].libraries.touched(1)  # as whatever changes the index does
     assert not (await albums(client))["Band/2001 - One"]["read"]
     # The check's sheet says how many files it reads once more.
     readable = conn.execute("SELECT COUNT(*) FROM files WHERE error IS NULL").fetchone()[0]
