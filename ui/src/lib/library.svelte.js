@@ -17,7 +17,8 @@ import { nameOf, startedOf } from './jobNames.js';
  *   players: string[], player_names: string[], favour: string | null, id3: string, template: string | null,
  *   set_by: number | null, several: Several,
  *   counts: { albums: number, files: number, bytes: number, stale?: number }, profile: { id: number, name: string } | null,
- *   watched_for?: number | null, every?: number | null, watch?: Watch | null, source_for?: number | null }} Library
+ *   watched_for?: number | null, every?: number | null, watch?: Watch | null, source_for?: number | null,
+ *   loose: import('./loose.svelte.js').Way, loose_ask: boolean }} Library
  * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null }} Watch
  * @typedef {{ id: number, library: string, kind: string, state: string, created: string,
  *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } ,

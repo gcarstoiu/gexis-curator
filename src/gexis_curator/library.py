@@ -362,7 +362,7 @@ class Libraries:
         " CASE WHEN p.id IS NULL THEN l.template ELSE p.template END,"
         " CASE WHEN p.id IS NULL THEN l.id3 ELSE p.id3 END,"
         " CASE WHEN p.id IS NULL THEN l.favour ELSE p.favour END,"
-        " l.watched_for, l.every, l.source_for, p.id, p.name"
+        " l.watched_for, l.every, l.source_for, l.loose, l.loose_ask, p.id, p.name"
         " FROM libraries l LEFT JOIN library_profiles p ON p.id = l.profile_id"
     )
 
@@ -442,6 +442,8 @@ class Libraries:
                     "watched_for",
                     "every",
                     "source_for",
+                    "loose",
+                    "loose_ask",
                     "profile_id",
                     "profile_name",
                 ),
@@ -450,6 +452,9 @@ class Libraries:
             )
         )
         library["players"] = json.loads(library["players"])
+        # What becomes of a folder of loose tracks, and whether to ask for each (0097).
+        library["loose"] = library["loose"] or "together"
+        library["loose_ask"] = library["loose_ask"] != 0
         profile_id, profile_name = library.pop("profile_id"), library.pop("profile_name")
         library["profile"] = (
             {"id": profile_id, "name": profile_name} if profile_id is not None else None
@@ -486,6 +491,13 @@ class Libraries:
     def set_template(self, library: int, template: str | None) -> None:
         """The naming template; None for the default."""
         self._write(library, {"template": template})
+
+    def set_loose(self, library: int, way: str, ask: bool) -> None:
+        """What becomes of its folders of loose tracks (decision 0097)."""
+        self.conn.execute(
+            "UPDATE libraries SET loose = ?, loose_ask = ? WHERE id = ?", (way, int(ask), library)
+        )
+        self.changed(library)
 
     def set_mode(self, library: int, mode: str, copy_to: Path | None) -> None:
         """What happens to a library's files, and where its copies go: its own, never its

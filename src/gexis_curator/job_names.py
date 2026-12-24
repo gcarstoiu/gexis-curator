@@ -14,6 +14,7 @@ from typing import Any
 # order a job writing several names them.
 WRITES: dict[str, str] = {
     "identify": "release tags",
+    "sort": "loose tracks",
     "edit": "edits",
     "rename": "new names",
     "move": "albums moved",
@@ -69,6 +70,8 @@ def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
         # A watched folder's albums: tagged, named and moved into the library it is watched
         # for; or those of the folder its music comes from, moved or copied.
         return "Tag and move" if params.get("moves") else "Tag and copy", into
+    if what == ["sort"]:
+        return "Sort out the loose tracks of", _count(total, "folder")
     if what == ["rename"]:
         return "Rename", albums
     if what == ["clean"]:
@@ -87,6 +90,8 @@ def _undo(params: Mapping[str, Any], total: int) -> tuple[str, str]:
     what = ordered(params.get("what") or [])
     if "move" in what or "copy" in what:
         return "Undo the move of" if "move" in what else "Remove the copies of", albums
+    if what == ["sort"]:
+        return "Put back the loose tracks of", _count(total, "folder")
     return f"Undo {written(params.get('what') or [])} in", albums
 
 

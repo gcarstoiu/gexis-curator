@@ -341,8 +341,14 @@
   const read = $derived(release && album && release.folder === album.folder ? Object.fromEntries(release.files.map((f) => [f.name, f])) : {});
   /** @param {any} v */
   const list = (v) => (Array.isArray(v) ? v : v ? String(v).split(/;\s*/) : []).filter(Boolean);
+  // A collection's tracks by their number; the files not recognised after them (0097).
+  const inOrder = $derived.by(() => {
+    const files = detail?.files ?? [];
+    if (!album?.loose || !files.some((f) => f.of)) return files;
+    return [...files.filter((f) => f.of).sort((a, b) => (a.tags.track ?? 0) - (b.tags.track ?? 0)), ...files.filter((f) => !f.of)];
+  });
   const tracks = $derived(
-    (detail?.files ?? []).map((f) => {
+    inOrder.map((f) => {
       const t = read[f.name]?.tags ?? null;
       return {
         name: f.name,
@@ -353,6 +359,8 @@
         bpm: t?.bpm ? String(t.bpm) : '',
         key: t?.initial_key ?? '',
         moods: list(t?.mood),
+        // In a collection of loose tracks, whose each is and the album it is from (0097).
+        whose: album?.loose ? [t?.artist || f.tags.artist, f.of ? `from ${f.of[0]}${f.of[1] ? ` (${f.of[1]})` : ''}` : ''].filter(Boolean).join(' · ') : '',
         lyrics: /** @type {string} */ (read[f.name]?.lyrics ?? ''),
         file: read[f.name] ?? null,
       };
@@ -463,6 +471,8 @@
       if (id === 'rename' && miss && (a.discs ?? 0) > 1) says = `In ${a.discs} disc folders; Rename puts them in one`;
       else if (id === 'rename' && (a.strays ?? 0) > 0) says = `${a.strays === 1 ? '1 of its tracks is' : `${a.strays} of its tracks are`} in another album’s folder; Rename brings ${a.strays === 1 ? 'it' : 'them'} here`;
       else if (id === 'rename' && (a.split ?? 0) > 0) says = 'Its folder holds another album too; Rename puts each in its own folder';
+      if (a.loose && id === 'rename') [says, go] = ['Loose tracks keep their folder and their file names', null];
+      if (a.loose && id === 'covers' && !a.cover_file && !a.embedded) says = 'A collection has no cover of its own; you can choose one';
       if (id === 'clean' && !a.old_read) says = 'Its old tags aren’t read yet';
       const found = run?.action === id;
       if (found) [says, btn, go] = ['Found, not written yet', 'Open', () => (acting = { id, albums: [], run: run?.key ?? '' })];
@@ -472,7 +482,8 @@
       if (id === 'artists') {
         says = name ? `${name} ${miss ? no : yes}` : 'No artist tag';
         go = name && mbid ? () => (findingPicture = { name, mbid }) : null;
-        if (name && !mbid) says = 'Its files name no MusicBrainz artist';
+        if (a.loose && name === 'Various Artists') [says, go] = ['Its tracks are by different artists', null];
+        else if (name && !mbid) says = 'Its files name no MusicBrainz artist';
       }
       const off = busy || (waits && !found && !['covers', 'artists'].includes(id));
       return { id, label, says, done: (!miss && !found) || go === null, btn, go, off, found };
@@ -605,7 +616,7 @@
               {@const isOpen = openTrack === t.name}
               <button type="button" class="lb-trk2 {isOpen ? 'is-open' : ''}" aria-expanded={isOpen ? 'true' : 'false'} disabled={t.bad} onclick={() => (openTrack = isOpen ? null : t.name)}>
                 <span class="lb-num">{t.num}</span>
-                <span class="lb-tt"><span class={t.bad ? 'cq-warn' : ''}>{t.title}</span>{#if t.moods.length}<small>{t.moods.join(', ').toLowerCase()}</small>{/if}</span>
+                <span class="lb-tt"><span class={t.bad ? 'cq-warn' : ''}>{t.title}</span>{#if t.whose}<small>{t.whose}</small>{/if}{#if t.moods.length}<small>{t.moods.join(', ').toLowerCase()}</small>{/if}</span>
                 <span class="lb-num">{t.bpm}</span>
                 <span class="lb-num lb-key">{t.key}</span>
                 <span class="lb-ly {t.lyrics ? 'is-' + t.lyrics : 'is-none'}" title={t.lyrics === 'synced' ? 'Synced lyrics' : t.lyrics === 'plain' ? 'Plain lyrics' : 'No lyrics'}>{t.lyrics === 'synced' ? 'S' : t.lyrics === 'plain' ? 'P' : '–'}</span>

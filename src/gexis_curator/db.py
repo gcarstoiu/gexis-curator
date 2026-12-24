@@ -389,6 +389,13 @@ SCHEMA: list[list[str]] = [
         "CREATE INDEX proposals_by_state ON proposals (library_id, state, updated, id)",
         "CREATE INDEX undo_by_library ON undo (library_id, state, job_id, folder, created)",
     ],
+    # 31: loose tracks (decision 0097): what was found for each track of such a folder, which
+    # only sorting it out reads; and what becomes of them in a library, and whether to ask.
+    [
+        "ALTER TABLE proposals ADD COLUMN sorted TEXT",
+        "ALTER TABLE libraries ADD COLUMN loose TEXT",
+        "ALTER TABLE libraries ADD COLUMN loose_ask INTEGER",
+    ],
 ]
 
 

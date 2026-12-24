@@ -132,6 +132,7 @@ AUDIO = frozenset(
 )
 LOOKUP = "https://api.acoustid.org/v2/lookup"
 COVERS = "https://coverartarchive.org/release/{}"
+MB_SITE = "https://musicbrainz.org"
 # beets' chroma plugin keeps AcoustID's best result only from this score (beetsplug/chroma.py).
 MIN_SCORE = 0.5
 # The source beets has always had; any other is a plugin's (Phase 10).
@@ -857,6 +858,17 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     if not items:
         return {"state": "empty", "candidates": []}
     recordings = _recordings(items, params)
+    if params.get("loose") and not params.get("whole"):
+        # Kept together before (decision 0097): no album to look for, only its tracks.
+        return {
+            "state": "review",
+            "candidates": [],
+            "acoustid": bool(params.get("acoustid")),
+            "files": len(items),
+            "recordings": sum(1 for r in recordings.values() if r),
+            "heard": recordings,
+            **_loose(items, recordings, params, subject),
+        }
     threshold = float(params["threshold"])
     try:
         if params.get("release"):
@@ -890,9 +902,9 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     unsure = not (candidates and sure(candidates[0], threshold))
     if alone and unsure and len(items) >= loose.SEVERAL:
         tags = [{"album": item.get("album"), "artist": item.get("artist")} for item in items]
-        if (found_loose := loose.recognised(tags, candidates)) is not None:
+        if loose.recognised(tags, candidates):
             # Loose tracks of many albums (decision 0097): no release is theirs.
-            return {**result, "state": "review", "loose": found_loose}
+            return {**result, "state": "review", **_loose(items, recordings, params, subject)}
     if matches and alone:
         two = _two_albums(matches[0], recordings, params, subject, threshold)
         if two is not None:
@@ -906,6 +918,44 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     else:
         result["state"] = "review"
     return result
+
+
+def _loose(
+    items: Sequence[Any],
+    recordings: Mapping[str, list[str] | None],
+    params: Mapping[str, Any],
+    subject: str,
+) -> dict[str, Any]:
+    """Each track of a folder of loose tracks recognised on its own (decision 0097)."""
+    from beets.autotag import Source
+    from beets.autotag.match import tag_album
+
+    server = params.get("musicbrainz")
+    base = f"{'https' if server.get('https') else 'http'}://{server['host']}" if server else MB_SITE
+
+    def lookup(some: Sequence[Any], release: str) -> Any:
+        why: Exception | None = None
+        for _ in range(loose.Asked.TRIES):
+            try:
+                with _asking(first=True):
+                    found = tag_album(Source.from_items(some), search_ids=[release]).candidates
+                return next(iter(found), None)
+            except Exception as error:  # a busy service: asked again, as Asked does
+                why = error
+        raise Failed(f"{type(why).__name__}: {why}") from why
+
+    # Covers are Library's to add (decision 0079).
+    plain_params = {**params, "covers": False}
+    found = loose.sorted_out(
+        items,
+        recordings,
+        loose.Asked(f"{base}/ws/2/", _session(), Failed),
+        lookup,
+        lambda match: _proposal(match, {}, plain_params, subject),
+        _name,
+        params.get("loose_of"),
+    )
+    return {"loose": loose.summary(found), "sorted": found}
 
 
 # A folder's files a release leaves over make a second album only when there are this many:

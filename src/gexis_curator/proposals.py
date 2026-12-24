@@ -37,6 +37,7 @@ from aiohttp import web
 
 from . import profiles
 from .answers import worked_out
+from .arranging import settled
 from .body import (
     LOOSE,
     NO_LIBRARY,
@@ -244,15 +245,18 @@ class Proposals:
         chosen: Any,
         detail: Any,
         job: int | None,
+        found: Mapping[str, Any] | None = None,
     ) -> None:
+        """found: what was found for each track of a folder of loose ones (decision 0097)."""
         self.conn.execute(
             "INSERT INTO proposals"
-            " (library_id, folder, state, candidates, chosen, detail, job_id, updated, brief)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " (library_id, folder, state, candidates, chosen, detail, job_id, updated, brief,"
+            " sorted)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (library_id, folder) DO UPDATE SET"
             " state = excluded.state, candidates = excluded.candidates, chosen = excluded.chosen,"
             " detail = excluded.detail, job_id = excluded.job_id, updated = excluded.updated,"
-            " brief = excluded.brief",
+            " brief = excluded.brief, sorted = excluded.sorted",
             (
                 library,
                 folder,
@@ -263,9 +267,23 @@ class Proposals:
                 job,
                 _now(),
                 json.dumps(_brief(candidates, chosen)),
+                json.dumps(found) if found is not None else None,
             ),
         )
         self._told(library)
+
+    def found(self, proposal: int) -> dict[str, Any] | None:
+        """What was found for each track of a folder of loose ones (decision 0097)."""
+        row = self.conn.execute("SELECT sorted FROM proposals WHERE id = ?", (proposal,)).fetchone()
+        return dict(json.loads(row[0])) if row and row[0] else None
+
+    def choose(self, proposal: int, chosen: Mapping[str, Any]) -> None:
+        """What is to be written for a folder sorted out."""
+        self.conn.execute(
+            "UPDATE proposals SET chosen = ?, brief = ?, updated = ? WHERE id = ?",
+            (json.dumps(chosen), json.dumps(_brief([], chosen)), _now(), proposal),
+        )
+        self._told(self._of(proposal))
 
     def counts(self, library: int) -> tuple[dict[str, int], str]:
         """How many proposals are in each state, and a mark that changes whenever one
@@ -608,6 +626,8 @@ class MatchService:
             "pieces": [p.rsplit("/", 1)[-1] for p in pieces],
             # A folder holding two albums matched as one, as the user chose (decision 0077).
             "whole": folder in self.libraries.hinted(library["id"], "whole"),
+            # Loose tracks kept together before (decision 0097): each looked at on its own.
+            **self._collection(library["id"], folder),
             "forms": forms,
             "v23": v23,
             "user_agent": USER_AGENT,
@@ -631,6 +651,26 @@ class MatchService:
             # Switched-on sources from plugin folders, asked after MusicBrainz (Phase 10).
             "sources": [s for s in self.plugins.running("metadata_source") if not s["builtin"]],
         }
+
+    def _collection(self, library: int, folder: str) -> dict[str, Any]:
+        """Whether a folder is loose tracks kept together, and the release each was from."""
+        if folder not in self.libraries.hinted(library, "loose"):
+            return {}
+        found = self.proposals.find(library, folder) or {}
+        of = ((found.get("chosen") or {}).get("loose") or {}).get("of") or {}
+        return {"loose": True, "loose_of": {f: said[2] for f, said in of.items()}}
+
+    def settled(self, library: int, folder: str, each: Mapping[str, Any]) -> dict[str, Any] | None:
+        """A collection in Library looked at again, with nothing to change: its proposal, to
+        stay as it was; None for any other."""
+        found = self.proposals.find(library, folder)
+        home = self.libraries.get(library)
+        if home is None or found is None or not found["detail"].get("collection"):
+            return None
+        forms, v23 = self.forms(home)
+        template = str(self.libraries.landing(home).get("template") or TEMPLATE)
+        same = settled(each, found["chosen"] or {}, folder, template, forms, v23)
+        return found if same else None
 
     def reasons(self, library: dict[str, Any]) -> dict[str, str]:
         """What a match takes (Phase 8, M13), and why: albums with no proposal yet (new),
@@ -1029,6 +1069,17 @@ def match_hooks(service: MatchService) -> Hooks:
         if detail.get("loose"):
             extra["loose"] = detail["loose"]
         extra["seen"] = service.libraries.signature(library, folder)
+        each = detail.get("sorted")
+        same = service.settled(library, folder, each) if each else None
+        if same is not None:
+            # Loose tracks kept together, and nothing new in them (decision 0097).
+            # What was found before it was written stays, for after an Undo.
+            kept = {**same["detail"], "seen": extra["seen"]}
+            first = service.proposals.found(same["id"])
+            service.proposals.keep(
+                library, folder, "applied", [], same["chosen"], kept, job["id"], first
+            )
+            return {"state": "up to date"}
         chosen, hand = detail.get("chosen"), _hand(service, library, folder)
         if hand:
             extra["hand"] = hand
@@ -1046,7 +1097,9 @@ def match_hooks(service: MatchService) -> Hooks:
             extra.update(
                 {k: v for k, v in before["detail"].items() if k in ("before_pick", "hand")}
             )
-        service.proposals.keep(library, folder, state, candidates, chosen, extra, job["id"])
+        service.proposals.keep(
+            library, folder, state, candidates, chosen, extra, job["id"], detail.get("sorted")
+        )
         return {"state": state}
 
     return Hooks(prepare=prepare, record=record)

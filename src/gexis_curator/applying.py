@@ -23,6 +23,7 @@ from typing import Any
 from mediafile import Image, ImageType, MediaFile
 
 from . import credits, matching, several, writing
+from .listing import cover_file
 from .scan import read_file
 from .slots import SlotClient
 from .tags import remove_old
@@ -435,6 +436,8 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         return {"state": "refused", "reason": "The album no longer waits to be written."}
     if params.get("aside"):
         return set_aside(subject, params, slots)
+    if params.get("loose"):
+        return _apply_loose(subject, params, slots)
     root, target = Path(params["root"]), Path(params["target"])
     copy = params["mode"] == "copy"
     move = params["mode"] == "move"
@@ -661,6 +664,110 @@ def _apply_parts(
     if params["mode"] == "move":
         out["mode"] = "move"
     return out
+
+
+def _apply_loose(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """A folder of loose tracks (decision 0097): the albums nearly whole among them into
+    their folders, and the single tracks where the way chosen puts them, whole or not at all.
+    A track whose name is taken where it would go stays, with its tags as they are: one of
+    hundreds doesn't hold the rest up."""
+    root, target = Path(params["root"]), Path(params["target"])
+    copy, move = params["mode"] == "copy", params["mode"] == "move"
+    here = root / subject
+    taken: list[str] = []
+    changes = []
+    for change in params["changes"]:
+        # Compared without the case, as a share may (Windows, macOS).
+        to = target / change["path"]["to"] if change["path"] else target / subject / change["file"]
+        if to != here / change["file"] and _is_taken(to):
+            taken.append(change["file"])
+        else:
+            changes.append(change)
+    try:
+        plan = _plan(root, target, subject, changes, copy, move=move, several=True)
+        _check(plan, copy)
+    except Refused as error:
+        return {"state": "refused", "reason": str(error)}
+    album = Album(subject, params, slots)
+    counts = {"written": 0, "renamed": 0, "moved": 0}
+    made: list[tuple[dict[str, Any], Path]] = []
+    came = {p["source"].parent for p in plan} if plan and not copy else {here}
+    try:
+        for part in params["loose"]["parts"]:
+            files = set(part["files"])
+            mine = [p for p in plan if p["key"] in files]
+            if not mine:
+                continue
+            # The cover an album's files all carry, read while they are where they were.
+            cover = _embedded(mine) if part["kind"] in ("album", "single") else None
+            done = _write(album, mine, None, bool(params.get("id3v23")), copy)
+            counts["written"] += done["written"]
+            counts["renamed"] += done["renamed"]
+            new = mine[0]["dest"].parent
+            if part["kind"] == "together":
+                made += [(part, f) for f in sorted({p["dest"].parent for p in mine})]
+                if copy or move:
+                    # The collection's folder goes into the library, with what else it holds.
+                    planned = {p["source"] for p in plan} | album.sidecars
+                    counts["moved"] = _extras(
+                        album, here, target / subject, copy, root, planned, leaves=True
+                    )
+                continue
+            if cover and not _has_cover(new):
+                _cover_file(album, new / cover_name(cover), cover)
+            made.append((part, new))
+        if not copy:
+            _tidy(album, here, root)
+    except Exception as error:
+        return _failed(album, error)
+    out: dict[str, Any] = {
+        "state": "applied",
+        "from": subject,
+        "to": subject,
+        "cover": None,
+        "cover_note": "",
+        **counts,
+        "taken": taken,
+        # Each other folder its tracks went to.
+        "also_to": [
+            {
+                "kind": part["kind"],
+                "release": part["release"],
+                "to": folder.relative_to(target).as_posix() if folder != target else "",
+                "files": _audio(folder),
+                "names": sorted(os.listdir(folder)),
+            }
+            for part, folder in made
+            if folder not in came
+        ],
+    }
+    if not copy:
+        # What is left where they came from: the folder, or its disc folders.
+        out["here"] = [
+            {
+                "folder": _folder_of(root, folder),
+                "files": _audio(folder) if folder.is_dir() else [],
+                "names": sorted(os.listdir(folder)) if folder.is_dir() else [],
+            }
+            for folder in sorted(came)
+        ]
+    if move:
+        out["mode"] = "move"
+    return out
+
+
+def _is_taken(path: Path) -> bool:
+    if os.path.lexists(path):
+        return True
+    try:
+        names = os.listdir(path.parent)
+    except OSError:
+        return False
+    return path.name.casefold() in {n.casefold() for n in names}
+
+
+def _has_cover(folder: Path) -> bool:
+    return cover_file(os.listdir(folder)) is not None
 
 
 def _write(
@@ -1032,6 +1139,17 @@ def undo_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         out["read"] = [
             {"folder": f, "files": _audio(root / f) if (root / f).is_dir() else []}
             for f in params["read"]
+        ]
+    if params.get("others") is not None:
+        # The folders loose tracks went to (decision 0097), and what is in them now.
+        out["others"] = [
+            {
+                **other,
+                "files": _audio(where) if where.is_dir() else [],
+                "names": sorted(os.listdir(where)) if where.is_dir() else [],
+            }
+            for other in params["others"]
+            for where in [Path(other["root"]) / other["folder"]]
         ]
     if params.get("root"):
         folder = Path(params["root"]) / subject

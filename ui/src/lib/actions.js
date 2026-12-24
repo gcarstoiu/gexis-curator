@@ -57,11 +57,15 @@ export function namedFolder(a, template) {
  */
 export function couldUse(a, id, ctx) {
   // Its disc folders, its tracks in other folders and a second album in its folder too.
+  // Loose tracks kept together keep their folder and their names (decision 0097).
+  // They have no cover of their own to look for either.
+  if ((id === 'rename' || id === 'covers') && a.loose) return false;
   if (id === 'rename') return namedFolder(a, ctx.template) !== a.folder || (a.discs ?? 0) > 1 || (a.strays ?? 0) > 0 || (a.split ?? 0) > 0;
   if (id === 'covers') return !a.cover_file && !a.embedded;
   if (id === 'clean') return !!a.old_read && (a.old ?? 0) > 0;
   if (id === 'sound') return a.analysed == null;
   if (id === 'lyrics') return ctx.lyricsOn && (!a.looked || (a.words?.notlooked ?? 0) > 0);
+  if (id === 'artists' && a.loose && a.artist === 'Various Artists') return false;
   if (id === 'artists') return unpictured(a, ctx).length > 0;
   return false;
 }
