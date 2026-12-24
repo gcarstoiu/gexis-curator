@@ -610,8 +610,22 @@ def _zipped(contents: dict[str, str], files: list[Path]) -> bytes:
             made.writestr(name, text)
         for path in files:
             with contextlib.suppress(OSError):
-                made.write(path, f"logs/{path.name}")
+                made.writestr(f"logs/{path.name}", _mended(path.read_text(encoding="utf-8")))
     return out.getvalue()
+
+
+def _mended(kept: str) -> str:
+    """A day of the log, less what an earlier version left of a name (rc.27 findings)."""
+    lines = kept.splitlines(keepends=True)
+    for n, line in enumerate(lines):
+        if "/…'" in line or '/…\\"' in line:
+            with contextlib.suppress(ValueError):
+                entry = json.loads(line)
+                for key in ("message", "detail"):
+                    if key in entry:
+                        entry[key] = logs.mended(entry[key])
+                lines[n] = json.dumps(entry, ensure_ascii=False) + "\n"
+    return "".join(lines)
 
 
 # ── The API ────────────────────────────────────────────────────────────────────

@@ -27,7 +27,7 @@ import math
 import os
 import re
 import sqlite3
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
@@ -605,17 +605,11 @@ class MatchService:
         # Names follow the library the files are written to ([0023]), and so do players.
         landing = self.libraries.landing(library)
         forms, v23 = self.forms(library)
-        ignored = self.libraries.ignored(library["id"])
         # An album of disc folders (decision 0076): read from each, named from its folder.
         pieces = self.libraries.discs(library["id"]).get(folder) or []
-        skip = (
-            {f"{p.rsplit('/', 1)[-1]}/{n}" for p in pieces for n in ignored.get(p, set())}
-            if pieces
-            else ignored.get(folder, set())
-        )
         return {
             # Files that can't be read and are left as they are (Phase 12): not matched.
-            "skip": sorted(skip),
+            "skip": sorted(self.left(library["id"], folder)),
             "pieces": [p.rsplit("/", 1)[-1] for p in pieces],
             # A folder holding two albums matched as one, as the user chose (decision 0077).
             "whole": folder in self.libraries.hinted(library["id"], "whole"),
@@ -633,6 +627,15 @@ class MatchService:
             # Switched-on sources from plugin folders, asked after MusicBrainz (Phase 10).
             "sources": [s for s in self.plugins.running("metadata_source") if not s["builtin"]],
         }
+
+    def left(self, library: int, folder: str) -> set[str]:
+        """An album's files left as they are (Phase 12), named from its folder; in one of disc
+        folders each is named by its disc's (decision 0076)."""
+        ignored = self.libraries.ignored(library)
+        pieces = self.libraries.discs(library).get(folder) or []
+        if not pieces:
+            return ignored.get(folder, set())
+        return {f"{p.rsplit('/', 1)[-1]}/{n}" for p in pieces for n in ignored.get(p, set())}
 
     def cover_sources(self, library: int) -> dict[str, Any]:
         """Where a cover is looked for: the user's order of sources (Phase 15, 0044), with
@@ -755,6 +758,14 @@ class MatchService:
         if not giving or not wanting:
             return {}
         leave = self.libraries.hinted(library, "leave")
+        # A track is one album's: those another has already aren't offered again.
+        has: dict[str, list[str]] = {}
+        tried: dict[str, list[str]] = {}
+        for b in live:
+            gathered = gathered_of(b, used(b).get("release"))
+            tried[b["folder"]] = gathered.get("left") or []
+            if b["folder"] not in leave:
+                has[b["folder"]] = paths_of(gathered) or paths_of({"files": b["brief"]["pulls"]})
         albums = []
         for b in {x["id"]: x for x in giving + wanting}.values():
             full = self.proposals.get(b["id"]) or {}
@@ -773,11 +784,14 @@ class MatchService:
                     "heard": (full.get("detail") or {}).get("heard") or {},
                     "tags": {f["name"]: f["tags"] for f in files},
                     "leave": b["folder"] in leave,
+                    "tried": tried[b["folder"]],
                 }
             )
         by = {a["folder"]: a for a in albums}
         out = {}
-        for folder, paths in strays(albums).items():
+        for folder, new in strays(albums, {p for each in has.values() for p in each}).items():
+            # With those it has already, as it is matched with all of them.
+            paths = has.get(folder, []) + new
             heard = dict(by[folder]["heard"])
             for path in paths:
                 home, _, name = path.rpartition("/")
@@ -1075,14 +1089,24 @@ def match_hooks(service: MatchService) -> Hooks:
         library = job["params"]["library"]
         gathered = bool(job["params"].get("extras"))
         before = service.proposals.find(library, folder) if gathered else None
-        if gathered and (
-            outcome != "done"
-            or not detail.get("candidates")
-            or before is None
-            or before["state"] not in ("sure", "picked", "review")
-        ):
-            # Its tracks couldn't be gathered: it waits as it did (decision 0078).
-            return {"state": before["state"] if before else "failed"}
+        came: dict[str, Any] = {}
+        if gathered:
+            waits = before is not None and before["state"] in ("sure", "picked", "review")
+            if waits and outcome == "done":
+                came = came_in(
+                    detail,
+                    job["params"]["extras"].get(folder) or [],
+                    (job["params"].get("releases") or {}).get(folder),
+                )
+                known = gathered_of(before, came["release"]).get("left") or []
+                came["left"] = sorted({*came["left"], *known})
+                if not came["files"] and before is not None:
+                    # None of them fits after all: it waits as it did, and isn't asked again.
+                    kept = {**before["detail"], "gathered": came}
+                    service.proposals.set_state(before["id"], before["state"], kept)
+            if not waits or not came.get("files"):
+                # Its tracks couldn't be gathered: it waits as it did (decision 0078).
+                return {"state": before["state"] if before else "failed"}
         if outcome != "done":
             service.proposals.keep(
                 library, folder, "failed", [], None, {"error": plain(str(detail))}, job["id"]
@@ -1120,6 +1144,7 @@ def match_hooks(service: MatchService) -> Hooks:
             extra.update(
                 {k: v for k, v in before["detail"].items() if k in ("before_pick", "hand")}
             )
+            extra["gathered"] = came
         service.proposals.keep(
             library, folder, state, candidates, chosen, extra, job["id"], detail.get("sorted")
         )
@@ -1226,6 +1251,9 @@ def pick_hooks(service: MatchService) -> Hooks:
         seen = service.libraries.signature(library["id"], folder)
         if params.get("acoustid") and detail.get("heard") and seen and detail.get("seen") == seen:
             params["heard"] = detail["heard"]
+        # Its tracks found in other folders are shown as its own, and come with it (0078).
+        if folder not in service.libraries.hinted(library["id"], "leave"):
+            params["extra"] = paths_of(gathered_of(found, job["params"].get("release")))
         return params
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
@@ -1372,17 +1400,49 @@ def _plain(text: Any) -> str:
     return re.sub(r"\W+", "", str(text or "")).casefold()
 
 
-def strays(albums: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:
+def gathered_of(found: Mapping[str, Any] | None, release: Any) -> dict[str, Any]:
+    """What was gathered for an album from other folders (decision 0078), while it is on the
+    release it was gathered for: its files there, and those that fit no track after all."""
+    gathered = ((found or {}).get("detail") or {}).get("gathered") or {}
+    return dict(gathered) if release and gathered.get("release") == release else {}
+
+
+def paths_of(gathered: Mapping[str, Any]) -> list[str]:
+    """The files gathered, by their place in the library."""
+    each = gathered.get("files") or []
+    return [f"{f['folder']}/{f['file']}" if f["folder"] else f["file"] for f in each]
+
+
+def came_in(detail: Mapping[str, Any], paths: Sequence[str], release: Any) -> dict[str, Any]:
+    """Which of the files an album was matched again with are on a track of the release. The
+    others are no files of its folder, and aren't listed as such."""
+    first: dict[str, Any] = next(iter(detail.get("candidates") or []), {})
+    on = {f["file"]: f.get("track") for f in first.get("files") or []}
+    if first.get("extra_files"):
+        first["extra_files"] = [f for f in first["extra_files"] if f not in paths]
+    return {
+        "release": first.get("release") or release,
+        "files": [
+            {"folder": p.rpartition("/")[0], "file": p.rpartition("/")[2], "track": on[p]}
+            for p in paths
+            if p in on
+        ],
+        "left": [p for p in paths if p not in on],
+    }
+
+
+def strays(albums: Sequence[Mapping[str, Any]], held: Collection[str] = ()) -> dict[str, list[str]]:
     """Tracks of an album stored in another album's folder (decision 0078): files on no
     track of their own folder's release that fit a track another album has no file for.
     By what AcoustID heard of them where it was asked, else by their tags: the album and
     its artist, and the track's title. Each album: its folder, the files on no track
     (extra), what AcoustID heard (heard), their tags (tags), the tracks it has no file
     for (missing: title, recording), its release's title and artist, and whether the user
-    chose to leave its tracks where they are (leave). Gives each album the files it gets,
-    by their place in the library."""
+    chose to leave its tracks where they are (leave), and the files that fit none of them
+    when it was matched with them (tried). held: the files another album has already. Gives
+    each album the files it gets, by their place in the library."""
     out: dict[str, list[str]] = {}
-    taken: set[str] = set()
+    taken = set(held)
     for album in albums:
         missing = album.get("missing") or []
         if album.get("leave") or not missing:
@@ -1394,7 +1454,7 @@ def strays(albums: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:
                 continue
             for name in other.get("extra") or []:
                 path = f"{other['folder']}/{name}" if other["folder"] else name
-                if path in taken:
+                if path in taken or path in (album.get("tried") or ()):
                     continue
                 heard = (other.get("heard") or {}).get(name)
                 tags = (other.get("tags") or {}).get(name) or {}
@@ -1704,6 +1764,7 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
     # Whether each album's files name a release: with its state, where it is shown (0079).
     releases = service.named_releases(library)
     keeps = service.keeps(library)
+    ignored = service.libraries.ignored(library)
     rows = []
     for folder in sorted(service.albums(library), key=lambda f: f.casefold()):
         pieces = discs.get(folder) or []
@@ -1724,6 +1785,15 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
                 "artist": named.get("artist") or "",
                 "year": named.get("year"),
                 "files": named.get("files", 0),
+                # Those that can't be read, which identifying leaves out, but for any the user
+                # said to leave as they are (rc.27 findings).
+                "unread": [
+                    f"{p.rsplit('/', 1)[-1]}/{name}" if pieces else name
+                    for p, n in zip(pieces or [folder], each, strict=True)
+                    if n.get("unreadable")
+                    for name in service.libraries.unread(library, p)
+                    if name not in ignored.get(p, ())
+                ],
                 "formats": named.get("formats") or [],
                 "proposal": found["id"] if found else None,
                 "state": found["state"] if found else "new",
@@ -1755,7 +1825,9 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
                 "apart": apart.get(folder),
                 # Its tracks in other albums' folders, and the files of other albums it
                 # holds (decision 0078); whether the user chose to leave them.
-                "pulls": brief.get("pulls") or [],
+                "pulls": brief.get("pulls")
+                or gathered_of(found, (brief.get("top") or {}).get("release")).get("files")
+                or [],
                 "gives": [],
                 "leave": folder in leave,
                 "parts": [

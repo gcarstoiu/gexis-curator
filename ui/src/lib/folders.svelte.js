@@ -12,7 +12,7 @@ import { match, loadProposals } from './matching.svelte.js';
  *   acoustid: { files: number, agree: number }, country?: string | null, tracks?: number, media?: string | null,
  *   missing_tracks?: number }} Shown
  * @typedef {{ folder: string, title: string, artist: string, year: number | null, files: number, formats: string[],
- *   proposal: number | null, state: string, place: 'identify' | 'library', hand: boolean, named: boolean,
+ *   unread: string[], proposal: number | null, state: string, place: 'identify' | 'library', hand: boolean, named: boolean,
  *   release: Shown | null, candidates: boolean, to: string[], mapped: number,
  *   extra: string[], error: string | null, undo: boolean, pieces: string[], piece_files: number[], apart: string | null,
  *   pulls: { folder: string, file: string, track: number | null }[],

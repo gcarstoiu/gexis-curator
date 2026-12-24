@@ -742,6 +742,63 @@ def test_tracks_in_another_albums_folder_are_found_by_sound_or_by_tags() -> None
     }
     # Left where they are, as the user chose.
     assert strays([{**north, "leave": True}, quiet]) == {}
+    # One another album has already, and one that fitted no track when it was tried.
+    gull, shore = (f"Paper Boats/Quiet Hours/{n}" for n in quiet["extra"][:2])
+    assert strays([north, quiet], held={gull}) == {"Harbour Lights/North Pier": [shore]}
+    assert strays([{**north, "tried": [gull, shore]}, quiet]) == {}
+
+
+def test_what_an_album_was_matched_again_with_is_told_apart() -> None:
+    """Which files from other folders are on a track of its release, and which on none:
+    those aren't listed as files of its own folder (rc.27 findings)."""
+    from gexis_curator.proposals import came_in, gathered_of, paths_of
+
+    first = {
+        "release": "r1",
+        "files": [{"file": "01.mp3", "track": 1}, {"file": "B/x/2.mp3", "track": 2}],
+        "extra_files": ["memo.mp3", "B/x/9.mp3"],
+    }
+    came = came_in({"candidates": [first]}, ["B/x/2.mp3", "B/x/9.mp3"], "r1")
+    assert came == {
+        "release": "r1",
+        "files": [{"folder": "B/x", "file": "2.mp3", "track": 2}],
+        "left": ["B/x/9.mp3"],
+    }
+    assert first["extra_files"] == ["memo.mp3"]
+    assert paths_of(came) == ["B/x/2.mp3"]
+    assert paths_of({"files": [{"folder": "", "file": "2.mp3"}]}) == ["2.mp3"]
+    # On another release than the one they were gathered for, they aren't its files.
+    assert gathered_of({"detail": {"gathered": came}}, "r1") == came
+    assert gathered_of({"detail": {"gathered": came}}, "r2") == gathered_of(None, "r1") == {}
+    assert came_in({}, ["B/x/2.mp3"], "r1")["left"] == ["B/x/2.mp3"]
+
+
+def test_a_damaged_file_is_left_out_and_a_disk_that_fails_is_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One damaged file held its whole folder back (rc.27 findings); a share that doesn't
+    answer still fails the album, to be tried again. A file gathered and moved since is
+    left out too."""
+    import os
+    import shutil
+
+    os.environ["BEETSDIR"] = str(tmp_path / "beets")
+    folder = tmp_path / "Low"
+    folder.mkdir()
+    silence = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
+    shutil.copyfile(silence / "silence.mp3", folder / "01.mp3")
+    (folder / "02.mp3").write_bytes(b"no sound in it")
+    assert [matching._name(i) for i in matching._items(tmp_path, "Low")] == ["01.mp3"]
+    assert [matching._name(i) for i in matching._items(tmp_path, "Low", extra=["Gone/3.mp3"])] == [
+        "01.mp3"
+    ]
+
+    def dead(*_: Any, **__: Any) -> None:
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(Path, "open", dead)
+    with pytest.raises(matching.Failed, match="didn’t come from the disk: Input/output error"):
+        matching._items(tmp_path, "Low")
 
 
 def test_a_folder_of_two_albums_is_split_only_when_both_are_sure(

@@ -187,6 +187,25 @@
   const matched = $derived(!!detail?.matched);
   // Files left as they are don't count: the worker skips them.
   const unreadable = $derived((detail?.files ?? []).filter((f) => f.error && !f.ignored).map((f) => f.name));
+  /** They are skipped from now on; in an album of disc folders, each is its disc's. */
+  async function leaveThem() {
+    if (!detail) return;
+    busy = true;
+    const own = detail.folder;
+    const named = [...unreadable];
+    for (const file of named) {
+      const at = file.lastIndexOf('/');
+      const where = { folder: at < 0 ? own : `${own ? `${own}/` : ''}${file.slice(0, at)}`, name: file.slice(at + 1) };
+      const result = await api(`/api/libraries/${library?.id}/leave`, { ...where, ignore: true });
+      if (!isOk(result.status)) {
+        fault = sentence(result, 'That wasn’t kept. Try again.');
+        busy = false;
+        return;
+      }
+    }
+    for (const f of detail.files) if (named.includes(f.name)) f.ignored = true;
+    busy = false;
+  }
   const hasCover = $derived(!!detail && (!!detail.cover_file || detail.embedded > 0));
   const nowCover = $derived(detail && hasCover ? coverUrl(detail) : null);
 
@@ -302,10 +321,12 @@
       <p class="cq-hint">Opening the album…</p>
     {:else if detail}
       {#if unreadable.length}
-        <p class="cq-fielderr" role="alert" style="margin: 0;">
-          {unreadable.join(', ')}
-          can’t be read, so the album can’t be edited until {unreadable.length === 1 ? 'it is' : 'they are'} set aside or replaced: the health report’s “Albums with files that can’t be read” says how.
-        </p>
+        <!-- Left as they are here: a folder that music is copied or moved from has no health
+             report to say it in (0099; design/screens/Damaged.dc.html). -->
+        <div class="ed-unread" role="alert">
+          <p>{unreadable.join(', ')} can’t be read, so the album can’t be edited with {unreadable.length === 1 ? 'it' : 'them'}. Left as {unreadable.length === 1 ? 'it is, it stays where it is' : 'they are, they stay where they are'}, and editing skips {unreadable.length === 1 ? 'it' : 'them'}.</p>
+          <button type="button" class="cq-btn cq-btn--quiet" disabled={busy} onclick={leaveThem}>Leave {unreadable.length === 1 ? 'it as it is' : 'them as they are'}</button>
+        </div>
       {/if}
       {#if matched}
         <p class="cq-hint" style="margin: 0;">Its tags come from a MusicBrainz release. What you change here stays changed: matching it again later doesn’t put the release’s values back.</p>
@@ -505,3 +526,8 @@
     {/if}
   </div>
 </div>
+
+<style>
+  .ed-unread { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); }
+  .ed-unread p { flex: 1 1 320px; margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+</style>

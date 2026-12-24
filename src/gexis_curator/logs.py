@@ -144,9 +144,18 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 _IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
 # A path: a slash at a word's start, but not the curator's own routes (/api/…, /{tail},
-# and what follows a placeholder: {id}/album).
+# and what follows a placeholder: {id}/album); its first word, the rest by _path_end.
 _PATH = re.compile(r"(?<![\w.:/<>~}-])/(?!api/|\{)[^\s'\"<>,;)\]]+")
 _HOME = re.compile(r"(?<![\w/])~/[^\s'\"<>,;)\]]*")
+# The end of a file's name: an ending music folders hold, with nothing of a name after it.
+_FILE_END = re.compile(
+    r"\.(?:mp3|flac|og[ga]|opus|m4[ab]|mp4|aac|wav|aiff?|wma|ape|wv|mpc|ds[fd]|lrc|txt|cue|log"
+    r"|m3u8?|pls|pdf|nfo|jpe?g|png|gif|webp|bmp|tiff?|json|xml|db|zip)(?=[:'\"),;\]]|\s*$)",
+    re.IGNORECASE,
+)
+# What the log held before a path ended where it does now: the rest of a name with an
+# apostrophe in it (rc.27 findings).
+_CUT = re.compile(r"(?<=/…)['\"](?=\w)")
 _FRAME = re.compile(r'\s*File "([^"]+)", line (\d+), in (\S+)')
 
 
@@ -154,6 +163,40 @@ def _ipv6(found: re.Match[str]) -> str:
     text = found.group(0)
     # Times (12:30:05) have colons too: an address has "::" or at least six groups.
     return "<ip>" if "::" in text or text.count(":") >= 5 else text
+
+
+def _path_end(text: str, at: int) -> int:
+    """Where the path that starts at `at` ends. Names hold spaces and apostrophes, so not at
+    the first of either: at the quote that closes it, else after its file's ending, else with
+    the line."""
+    line = text.find("\n", at)
+    line = len(text) if line < 0 else line
+    quote = text[at - 1] if at and text[at - 1] in "'\"" else None
+    if quote:
+        ends = [m.start() for m in re.compile(quote + r"(?!\w)").finditer(text, at, line)]
+    else:
+        ends = [m.end() for m in _FILE_END.finditer(text, at, line)]
+    return ends[-1] if ends else line
+
+
+def _paths(text: str, start: re.Pattern[str], label: str, whole: bool = True) -> str:
+    """Each path that starts as said, by its label. whole: all of it is known to be one; else
+    its first word is, and the rest only where more of a path follows on the line."""
+    out, at = [], 0
+    while found := start.search(text, at):
+        end = found.end()
+        if whole or "/" in _URL.sub("", text[end:].split("\n", 1)[0]):
+            end = max(end, _path_end(text, found.start()))
+        out += [text[at : found.start()], label]
+        at = end
+    return "".join([*out, text[at:]])
+
+
+def mended(text: str) -> str:
+    """An entry written before, less what was left of a name in it."""
+    while found := _CUT.search(text):
+        text = text[: found.start()] + text[_path_end(text, found.end()) :]
+    return text
 
 
 @dataclass
@@ -173,11 +216,10 @@ class Cleaner:
 
         text = scrub_keys(text)
         for path, label in self.roots:
-
-            def rooted(found: re.Match[str], label: str = label, path: str = path) -> str:
-                return label if found.group(0) == path else label + "/…"
-
-            text = re.sub(re.escape(path) + r"(?:/[^'\"\n]*)?", rooted, text)
+            here = r"(?<!\w)" + re.escape(path)
+            text = _paths(text, re.compile(here + "/"), label + "/…")
+            # The folder itself, not another whose name starts as its own does.
+            text = label.join(re.split(here + r"(?![\w/-]| [^\n]*/)", text))
         # The names an entry is about: its album's folder, artist and titles; never inside
         # what is already blanked.
         wanted = sorted(
@@ -199,8 +241,8 @@ class Cleaner:
             ),
             text,
         )
-        text = _HOME.sub("<path>", text)
-        return _PATH.sub("<path>", text)
+        text = _paths(text, _HOME, "<path>", whole=False)
+        return _paths(text, _PATH, "<path>", whole=False)
 
 
 def reduce_traceback(text: str) -> str:

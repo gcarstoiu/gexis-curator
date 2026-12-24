@@ -214,6 +214,28 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         missing = [{"track": 2, "disc": 1, "title": "Two", "length": 1.0, "recording": "rec-2"}]
         lacking = {**_candidate("north", 0.2), "missing_tracks": 1, "missing": missing}
         return {**seen, "state": "review", "candidates": [lacking, _candidate("north-b", 0.3)]}
+    # East and West both lack the track that sits in Drift's folder, which only one of them
+    # gets; Zone lacks another there, which fits no track of it after all (rc.27 findings).
+    if subject in ("East", "West", "Zone"):
+        lacks = {"track": 2, "disc": 1, "title": "Two", "length": 1.0}
+        lacks["recording"] = "rec-8" if subject == "Zone" else "rec-7"
+        near = {**_candidate(subject.lower(), 0.2), "missing_tracks": 1, "missing": [lacks]}
+        near["files"] = [{"file": "01.mp3", "track": 1}]
+        if params.get("extra") and subject == "Zone":
+            near["extra_files"] = list(params["extra"])
+        elif params.get("extra"):
+            came = [{"file": f, "track": 2} for f in params["extra"]]
+            near.update(missing_tracks=0, missing=[], files=[*near["files"], *came])
+        return {**seen, "state": "review", "candidates": [near], "heard": {}}
+    if subject == "Drift":
+        found = {**_candidate("drift", 0.01), "extra_files": ["n7.mp3", "n8.mp3"]}
+        return {
+            **seen,
+            "state": "sure",
+            "candidates": [found],
+            "chosen": _chosen("drift", changed=True),
+            "heard": {"n7.mp3": ["rec-7"], "n8.mp3": ["rec-8"]},
+        }
     # Two copies of one release bound for one folder (decision 0075): a FLAC and an MP3.
     if subject in ("Lanterns", "Lanterns MP3"):
         ext = ".mp3" if subject.endswith("MP3") else ".flac"
@@ -270,6 +292,11 @@ def fake_pick(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> di
             {"file": f, "tags": [], "path": {"from": f"{subject}/{f}", "to": f"C/{f}"}}
             for f in params["only"]
         ]
+    for path in params.get("extra") or []:
+        # Its tracks from other folders come with it (decision 0078).
+        folder, _, name = path.rpartition("/")
+        to = {"from": path, "to": f"{subject}/{name}"}
+        chosen["changes"].append({"file": name, "folder": folder, "tags": [], "path": to})
     return {"state": "picked", "candidate": _candidate(release, 0.2), "chosen": chosen}
 
 

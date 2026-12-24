@@ -8,7 +8,8 @@
      folders make albums (disc folders, two albums in one folder, tracks in another album's
      folder, copies of one release: 0075 to 0078) is said in each row, as Library's Folders
      view said it (0073). Group by puts the rows under their artist or the folder they sit in,
-     to identify one at a time (0084; design/screens/IdentGroup.dc.html, option a). Duplicates
+     to identify one at a time (0084; design/screens/IdentGroup.dc.html, option a). A file that
+     can't be read is left out and named (0099; design/screens/Damaged.dc.html). Duplicates
      compares the folders that are a release Library, or another folder here, has too, and can
      delete a copy (0087; design/screens/Dupes3.dc.html, take A). -->
 <script>
@@ -157,6 +158,8 @@
 
   /** A release in one line: title, artist, year, format. @param {any} c */
   const releaseLine = (c) => [c.title, c.artist, c.year ?? '', c.media ?? ''].filter(Boolean).join(' · ');
+  /** Whether nothing in a folder can be read: there is nothing to identify or edit. @param {FolderRow} r */
+  const broken = (r) => r.files > 0 && r.unread.length === r.files;
   /** The album's own tags, in one line. @param {FolderRow} r */
   const ownLine = (r) => [r.artist, r.title, r.year ?? ''].filter(Boolean).join(' · ');
 
@@ -190,7 +193,7 @@
       const relSays =
         st === 'new' ? (r.title || r.artist ? `Its tags say ${ownLine(r)}` : 'Its files carry no album tags')
         : st === 'loose' ? (r.error ? `Not written: ${r.error.replace(/\.$/, '')}` : looseSays(r.loose))
-        : st === 'none' ? (r.state === 'empty' ? 'None of its files can be read or matched' : 'Nothing on MusicBrainz looks like it, by its tags or by its sound')
+        : st === 'none' ? (broken(r) ? 'None of its files can be read' : r.state === 'empty' ? 'None of its files can be read or matched' : 'Nothing on MusicBrainz looks like it, by its tags or by its sound')
         : st === 'failed' ? (r.error ? r.error.replace(/\.$/, '') : 'A service didn’t answer')
         : st === 'edited' || st === 'done' || st === 'ready' || st === 'going' || st === 'waiting' || st === 'kept' ? (c ? releaseLine(c) : ownLine(r))
         : st === 'pick' ? (c ? releaseLine(c) + (two ? ` · and ${count(r.parts.length, 'other album')}` : '') : ownLine(r))
@@ -208,10 +211,13 @@
       if (r.gives.length) notes.push(`Its folder also holds ${count(r.gives.length, 'track')} of ${r.gives[0].title}, which ${r.gives.length === 1 ? 'goes' : 'go'} to that album when it is renamed.`);
       const stays = r.extra.filter((name) => !r.gives.some((g) => g.file === name));
       if (stays.length && ['sure', 'picked', 'pick'].includes(st)) notes.push(`${listed(stays)} ${stays.length === 1 ? 'fits' : 'fit'} no track of the release and ${stays.length === 1 ? 'stays' : 'stay'} where ${stays.length === 1 ? 'it is' : 'they are'}.`);
+      // Each on its own row of the track list too, in opened().
+      if (r.unread.length) notes.unshift(`${listed(r.unread)} can’t be read, so identifying leaves ${r.unread.length === 1 ? 'it' : 'them'} out, and ${r.unread.length === 1 ? 'it stays where it is. The curator can’t repair it; a new copy from the original source can.' : 'they stay where they are. The curator can’t repair them; new copies from the original source can.'}`);
       const pathSays = [
         joined ? `${r.folder} · ${r.pieces.map(leaf).join(' + ')}` : r.folder,
         ...away,
         count(r.files, 'file'),
+        r.unread.length ? `${r.unread.length} can’t be read` : '',
         joined ? 'disc folders of one release' : away.length ? `its tracks are in ${count(away.length + 1, 'folder')}` : '',
       ].filter(Boolean).join(' · ');
       return { r, st, cat: CHIP_OF[st], color: ST[st].color, icon: ST[st].icon, stSays, relSays, notes, pathSays, name: joined ? leaf(r.folder) : leaf(r.folder) || library?.name || '' };
@@ -481,6 +487,7 @@
         ].sort((a, b) => a.disc - b.disc || Number(a.n) - Number(b.n));
         if (!(c.missing ?? []).length && c.missing_tracks) tracks.push({ n: '', title: `${count(c.missing_tracks, 'track')} of this release`, file: 'No file', level: 0, missing: true });
         for (const name of c.extra_files ?? []) tracks.push({ n: '', title: name, file: 'Fits no track · stays where it is', level: 0, stays: true });
+        for (const name of r.unread) tracks.push({ n: '', title: name, file: 'Can’t be read · stays where it is', level: 0, missing: true });
       }
       return {
         label: parts.length ? `Releases the ${count(part.files.length, 'file')} of ${(cands.find((x) => x.release === usedRelease) ?? best)?.title ?? ''} could be` : 'Releases it could be',
@@ -503,7 +510,7 @@
     const first = o.blocks[0];
     const c = first?.chosen;
     if (['sure', 'picked', 'pick'].includes(x.st) && c) {
-      note = `${x.st === 'pick' ? `${why(r)} ` : ''}Use writes ${c.title}’s tags to the folder’s ${count(r.files, 'file')} now, and the album moves to Library. Names, cover and the rest are done there, and its Changes can undo it.`;
+      note = `${x.st === 'pick' ? `${why(r)} ` : ''}Use writes ${c.title}’s tags to the folder’s ${count(r.files - r.unread.length, 'file')} now, and the album moves to Library. Names, cover and the rest are done there, and its Changes can undo it.`;
       for (const bl of o.blocks) {
         if (!bl.canUse || !bl.chosen) continue;
         acts.push({ label: `Use ${bl.chosen.title}`, cls: 'cq-btn--primary', go: () => use(r, bl.other || x.st === 'pick' ? bl.chosen.release : null, bl.part) });
@@ -514,6 +521,8 @@
     } else if (x.st === 'new') {
       note = `${x.relSays}. Identify looks it up on MusicBrainz and AcoustID; what it finds shows here.`;
       acts.push({ label: 'Identify', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) }, { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
+    } else if (x.st === 'none' && broken(r)) {
+      note = '';
     } else if (x.st === 'none' || x.st === 'failed') {
       note = x.st === 'failed' ? `The last look-up failed${r.error ? `: ${r.error.replace(/\.$/, '')}` : ''}. Identify tries again.` : `${x.relSays}. Edit its tags yourself, every field; the folder stays here until you add it to Library. Or paste the link of the release it is.`;
       if (x.st === 'failed') acts.push({ label: 'Identify', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) });
@@ -582,6 +591,7 @@
     if (x.st === 'loose' && sortable(r)) return { label: 'Sort out…', cls: 'cq-btn--primary', go: () => (sorting = r) };
     if (x.st === 'pick' || x.st === 'clash' || x.st === 'left') return { label: openFolder === r.folder ? 'Close' : x.st === 'pick' ? 'Pick a release' : 'Choose', cls: 'cq-btn--quiet', go: () => toggle(r.folder) };
     if (x.st === 'kept') return { label: openFolder === r.folder ? 'Close' : 'Choose', cls: 'cq-btn--ghost', go: () => toggle(r.folder) };
+    if (x.st === 'none' && broken(r)) return null;
     if (x.st === 'none') return { label: 'Edit', cls: 'cq-btn--quiet', go: () => (editing = r.folder) };
     if (x.st === 'edited') return { label: 'Add to Library', cls: 'cq-btn--primary', go: () => addToLibrary(r) };
     if (x.st === 'ready') return { label: r.goes === 'copy' ? 'Copy…' : 'Move…', cls: 'cq-btn--quiet', go: () => (toMove = r.folder) };
