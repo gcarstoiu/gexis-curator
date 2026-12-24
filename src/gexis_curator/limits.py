@@ -134,6 +134,8 @@ class Limiter:
         self.intervals = dict(intervals)
         # Limits plugins ask for, for hosts they name (the wiki's Plugin contract page).
         self.asked: dict[str, float] = {}
+        # How hosts of the user's own are named, such as a MusicBrainz mirror (mirror.py).
+        self.names: dict[str, str] = {}
         self.clock = clock
         self.lanes: dict[str, _Lane] = {}
         self._order = itertools.count()
@@ -201,13 +203,12 @@ class Limiter:
             lane.interval = lane.base if narrowed - lane.base < lane.base * 0.01 else narrowed
         self._said(host, lane, status, took, waited)
 
-    @staticmethod
     def _said(
-        host: str, lane: _Lane, status: int, took: float | None, waited: float | None
+        self, host: str, lane: _Lane, status: int, took: float | None, waited: float | None
     ) -> None:
         """Each answer at Debug; a service turning busy, unreachable or refusing as a
         Warning, and answering again as Info: once each, not for every request."""
-        name = named(host)
+        name = self.names.get(host) or named(host)
         if log.isEnabledFor(logging.DEBUG):
             log.debug(
                 "%s answered %s%s%s",

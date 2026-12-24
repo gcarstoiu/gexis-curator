@@ -158,6 +158,7 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
   - Not tried with a real AcoustID key: recognising the tracks by sound was tested with the recording given.
   - Not built: Sort out for several folders at once.
   3. Single tracks missing from an album in Library are offered to go there (`arranging.homes_of`, `MatchService.lacking`), with the tags of the tracks beside them (`applying._as_album`) (#169). Only albums identified by the curator, and not one of disc folders.
+- Identifying ([0098](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0098-identifying-looks-for-no-covers-and-takes-four-folders-at-once), 24 December 2026): George found that identifying 1,825 folders was to take five hours, and that it looked for covers. It takes four folders at once now (`jobs.SEVERAL`, `Scheduler._abreast`), and looks for no covers, which is Covers' (`MatchService.cover_sources`) (#170). AcoustID's 3 requests a second are the limit now, one for each file.
 
 **Phase 18 (`ph-first-release`)** started on 16 December 2026 as Phase 12, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
 

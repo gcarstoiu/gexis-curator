@@ -602,16 +602,9 @@ class MatchService:
         """What a match or pick unit needs: the keys travel to the worker only, never to a log."""
         on = {p.id for p in self.plugins.scan()[0] if self.plugins.on(p)}
         user_key = self.keys.keys.get("acoustid")
-        album = self.libraries.album(library["id"], folder)
-        # The Cover Art Archive is asked only when a file has no cover of its own; one
-        # every file carries is kept, and saved to the folder when applied (Phase 6).
-        every_file = album is not None and all(
-            f.get("images") for f in album["files"] if not f.get("error")
-        )
         # Names follow the library the files are written to ([0023]), and so do players.
         landing = self.libraries.landing(library)
         forms, v23 = self.forms(library)
-        cover_keys = {name: self.keys.keys.get(name) for name in ("fanart", "theaudiodb")}
         ignored = self.libraries.ignored(library["id"])
         # An album of disc folders (decision 0076): read from each, named from its folder.
         pieces = self.libraries.discs(library["id"]).get(folder) or []
@@ -633,23 +626,22 @@ class MatchService:
             "user_agent": USER_AGENT,
             "template": landing.get("template") or TEMPLATE,
             "threshold": self.threshold(library["id"]),
-            # A cover is looked for only when the files don't all carry one: from the order
-            # of sources (Phase 15, 0044); the Cover Art Archive only while its plugin is on.
-            "covers": not every_file,
-            "cover_order": [
-                s
-                for s in used(
-                    self.store(library["id"]), "cover", {k: bool(v) for k, v in cover_keys.items()}
-                )
-                if s != "caa" or self.plugins.is_on("caa")
-            ],
-            "keys": cover_keys,
             "acoustid": {"app": self.keys.app_key, "user": user_key}
             if "acoustid" in on and user_key and self.keys.app_key
             else None,
             "musicbrainz": self.server(),
             # Switched-on sources from plugin folders, asked after MusicBrainz (Phase 10).
             "sources": [s for s in self.plugins.running("metadata_source") if not s["builtin"]],
+        }
+
+    def cover_sources(self, library: int) -> dict[str, Any]:
+        """Where a cover is looked for: the user's order of sources (Phase 15, 0044), with
+        their keys; the Cover Art Archive only while its plugin is on."""
+        keys = {name: self.keys.keys.get(name) for name in ("fanart", "theaudiodb")}
+        order = used(self.store(library), "cover", {k: bool(v) for k, v in keys.items()})
+        return {
+            "cover_order": [s for s in order if s != "caa" or self.plugins.is_on("caa")],
+            "keys": keys,
         }
 
     def _collection(self, library: int, folder: str) -> dict[str, Any]:
@@ -1050,7 +1042,6 @@ class MatchService:
             "sources": sources,
             "mirror": params["musicbrainz"] is not None,
             "acoustid": params["acoustid"] is not None,
-            "covers": bool(params["cover_order"]),
             "seconds": round(each * len(reasons)) if each is not None else None,
             "basis": basis,
             # Whether its sure matches are applied when it ends, not left in the preview.
@@ -1072,9 +1063,6 @@ def match_hooks(service: MatchService) -> Hooks:
         # The threshold the match started with, though the setting changes meanwhile.
         if "threshold" in job["params"]:
             params["threshold"] = job["params"]["threshold"]
-        # Steps of a recipe left out (decision 0071).
-        if job["params"].get("covers") is False:
-            params["covers"] = False
         # Matched again with its tracks from other folders, on its release (decision 0078).
         extras = job["params"].get("extras")
         if extras:
@@ -1507,8 +1495,8 @@ async def start_match(request: web.Request) -> web.Response:
     service = request.app[MATCH_KEY]
     body = await read_json(
         request,
-        {"folders": list, "covers": bool, "names": bool},
-        optional=("folders", "covers", "names"),
+        {"folders": list, "names": bool},
+        optional=("folders", "names"),
     )
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
@@ -1563,7 +1551,7 @@ async def start_match(request: web.Request) -> web.Response:
             "threshold": service.threshold(library["id"]),
             "apply": service.applies(library["id"]),
             # A recipe's steps left out (decision 0071): no cover looked for, no new names.
-            **{k: False for k in ("covers", "names") if body.get(k) is False},
+            **({"names": False} if body.get("names") is False else {}),
         },
     )
     if SCHEDULER_KEY in request.app:

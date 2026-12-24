@@ -595,17 +595,16 @@ async def test_copies_bound_for_one_folder_follow_same_new_folder(client: Client
     assert bad.status == 422
 
 
-async def test_a_recipe_can_leave_covers_and_names_out_of_a_match(client: Client) -> None:
-    """Decision 0071: Tidy new music's steps; unticked, the match looks for no cover and
-    proposes no new names."""
-    started = await client.post("/api/libraries/1/match", json={"covers": False, "names": False})
+async def test_a_recipe_can_leave_names_out_of_a_match(client: Client) -> None:
+    """Decision 0071: Tidy new music's steps; unticked, the match proposes no new names."""
+    started = await client.post("/api/libraries/1/match", json={"names": False})
     job = (await answered(started))["job"]
-    assert (job["params"]["covers"], job["params"]["names"]) == (False, False)
+    assert job["params"]["names"] is False
     await idle(client)
     plain = await client.post("/api/libraries/1/match", json={"folders": ["Sure"]})
     params = (await answered(plain))["job"]["params"]
-    assert "covers" not in params and "names" not in params
-    bad = await client.post("/api/libraries/1/match", json={"covers": "no"})
+    assert "names" not in params
+    bad = await client.post("/api/libraries/1/match", json={"names": "no"})
     assert bad.status == 400
 
 

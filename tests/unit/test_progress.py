@@ -6,8 +6,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from gexis_curator.db import open_database
-from gexis_curator.jobs import Jobs, plain, progress, service_name
-from gexis_curator.limits import Limiter
+from gexis_curator.jobs import Jobs, plain, progress
+from gexis_curator.limits import Limiter, named
 
 
 def jobs_with(tmp_path: Path, total: int, finished: list[str]) -> tuple[Jobs, int]:
@@ -60,9 +60,18 @@ def test_a_job_with_nothing_done_has_no_estimate(tmp_path: Path) -> None:
 
 
 def test_hosts_are_named_as_their_services() -> None:
-    assert service_name("musicbrainz.org") == "MusicBrainz"
-    assert service_name("ia601605.us.archive.org") == "Cover Art Archive"
-    assert service_name("example.org") == "example.org"
+    assert named("musicbrainz.org") == "MusicBrainz"
+    assert named("ia601605.us.archive.org") == "Cover Art Archive"
+    assert named("example.org") == "example.org"
+
+
+def test_the_user_s_mirror_is_named_as_that(tmp_path: Path) -> None:
+    jobs, job = jobs_with(tmp_path, 4, ["2026-12-15T22:00:00+00:00"])
+    jobs.count_requests(job, {"192.0.2.7": 6})
+    limiter = Limiter()
+    limiter.names["192.0.2.7"] = "MusicBrainz (your mirror)"
+    [service] = progress(jobs, limiter, jobs.get(job) or {})["services"]
+    assert service["name"] == "MusicBrainz (your mirror)"
 
 
 def test_a_host_refusing_lately_is_busy_whatever_its_gap(tmp_path: Path) -> None:
