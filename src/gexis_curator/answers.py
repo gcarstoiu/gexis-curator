@@ -84,14 +84,23 @@ class Answers:
             task = self.coming.get(key)
             if task is None:
                 task = self.coming[key] = asyncio.create_task(asyncio.to_thread(_answer, work))
-                task.add_done_callback(lambda _done: self.coming.pop(key, None))
+                task.add_done_callback(lambda done: self._came(key, done))
             # One screen going away doesn't take it from another that waits for it.
-            kept = (version, await asyncio.shield(task))
-            self.kept[asked] = kept
-            while len(self.kept) > KEPT:
-                self.kept.popitem(last=False)
+            return _sent(request, await asyncio.shield(task))
         self.kept.move_to_end(asked)
         return _sent(request, kept[1])
+
+    def _came(self, key: tuple[str, tuple[int, int]], done: asyncio.Task[Answer]) -> None:
+        """Kept in the moment it stops coming: asked for between the two, it would be worked
+        out again."""
+        self.coming.pop(key, None)
+        if done.cancelled() or done.exception() is not None:
+            return
+        asked, version = key
+        self.kept[asked] = (version, done.result())
+        self.kept.move_to_end(asked)
+        while len(self.kept) > KEPT:
+            self.kept.popitem(last=False)
 
 
 ANSWERS_KEY = web.AppKey("answers", Answers)
