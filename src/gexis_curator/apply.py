@@ -231,6 +231,16 @@ def _went(library: int, source_for: int | None, result: Mapping[str, Any]) -> in
     return int(into) if into is not None else library
 
 
+def _places(own: int, source_for: int | None, result: Mapping[str, Any]) -> list[tuple[int, str]]:
+    """Where an apply left what it wrote: one folder; or, for loose tracks sorted out, every
+    folder they went to (decision 0097)."""
+    loose = result.get("loose")
+    if loose:
+        return [(int(o["library"]), str(o["folder"])) for o in (loose["home"], *loose["others"])]
+    to = result.get("to")
+    return [(_went(own, source_for, result), str(to))] if to else []
+
+
 def album_history(service: ApplyService, library: int, folder: str) -> list[dict[str, Any]]:
     """What was written to an album that can still be undone, newest first (decision
     0081): each apply's job, what it wrote, when, and the folder its undo records name,
@@ -250,9 +260,9 @@ def album_history(service: ApplyService, library: int, folder: str) -> list[dict
         own = of[job]
         for unit in service.jobs.results(job):
             result = unit["result"] or {}
-            subject, to = unit["subject"], result.get("to")
-            landed = (_went(own, homes[own], result), to)
-            if (own, subject) not in names and not (to and landed in names):
+            subject = unit["subject"]
+            landed = _places(own, homes[own], result)
+            if (own, subject) not in names and not names.intersection(landed):
                 continue
             if (job, subject) in kept:
                 out.append(
@@ -262,6 +272,8 @@ def album_history(service: ApplyService, library: int, folder: str) -> list[dict
                         "what": result.get("what") or _guessed(result),
                         "wrote": result.get("wrote") or [result.get("what") or _guessed(result)],
                         "when": kept[(job, subject)],
+                        # Undone, all of the folder's tracks go back, not this album's alone.
+                        **({"files": result.get("written")} if result.get("loose") else {}),
                     }
                 )
             names.add((own, subject))
@@ -279,10 +291,9 @@ def changed_since(service: ApplyService, of: Mapping[str, Any], folders: list[st
     now: dict[int, dict[str, str]] = {}
     for unit in service.jobs.results(of["id"]):
         result, folder = unit["result"] or {}, str(unit["subject"])
-        to = result.get("to")
-        went = _went(own, library.get("source_for"), result)
-        if folder in asked and to is not None and (went != own or to != folder):
-            now.setdefault(went, {})[str(to)] = folder
+        for went, to in _places(own, library.get("source_for"), result):
+            if folder in asked and (went, to) != (own, folder):
+                now.setdefault(went, {})[to] = folder
     later: set[str] = set()
     for home, names in now.items():
         kept = service.undo.albums(home)
@@ -660,7 +671,9 @@ def _sorted(
         rest = {"albums": None, "left": len(left)}
         service.proposals.set_state(found["id"], "review", {**base, "seen": seen, "loose": rest})
     else:
-        service.proposals.set_state(found["id"], "applied", {**base, "added": True})
+        # Nothing is left of the folder, or it was copied and is done with (0092).
+        gone = {"copied": others[0]["folder"]} if job["params"].get("copies") and others else {}
+        service.proposals.set_state(found["id"], "applied", {**base, "added": True, **gone})
     return {
         "state": "applied",
         "mode": "copy" if job["params"].get("copies") else detail.get("mode") or "inplace",

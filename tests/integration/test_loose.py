@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
 from mediafile import MediaFile
@@ -23,8 +24,11 @@ SUMMARY = {"albums": 3, "known": 5, "files": 6, "whole": 1}
 PASSWORD = "a fairly long test passphrase"
 
 
-async def started(aiohttp_client: ClientMaker, tmp_path: Path) -> Client:
-    folder = tmp_path / "music" / "Many"
+async def started(
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str = "inplace", at: str = "music"
+) -> Client:
+    """The folder in a library cleaned where it is, or in one that goes into tmp_path/new."""
+    folder = tmp_path / at / "Many"
     folder.mkdir(parents=True)
     for n in range(6):
         shutil.copyfile(SILENCE, folder / f"{n}.mp3")
@@ -42,7 +46,10 @@ async def started(aiohttp_client: ClientMaker, tmp_path: Path) -> Client:
         create_app(config, cost=Scrypt(n=2**10), breach_check=fine, kinds=kinds)
     )
     await client.post("/api/setup", json={"password": PASSWORD, "again": PASSWORD})
-    body = {"folder": str(tmp_path / "music"), "mode": "inplace", "players": ["lyrion"]}
+    body = {"folder": str(tmp_path / at), "mode": mode, "players": ["lyrion"]}
+    if mode != "inplace":
+        (tmp_path / "music" / "new").mkdir()
+        body.update(folder=str(tmp_path / "music" / "old"), copy_to=str(tmp_path / "music" / "new"))
     await client.post("/api/libraries", json={**body, "load": "load"})
     await idle(client)
     return client
@@ -138,6 +145,11 @@ async def matched_again(client: Client) -> int:
     return int(answer["job"]["units"]["total"])
 
 
+async def changes(client: Client, folder: str) -> list[dict[str, Any]]:
+    answer = await client.get("/api/libraries/1/album/changes", params={"folder": folder})
+    return list((await answer.json())["changes"])
+
+
 async def albums(client: Client) -> dict[str, dict[str, Any]]:
     listed = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
     return {a["folder"]: a for a in listed if a["place"] == "library"}
@@ -217,6 +229,22 @@ async def test_each_loose_track_goes_to_its_own_album(
         "Artist 4/2004 - Album 4",
         "Duo/2001 - Whole",
     }
+    # Each album it made names it among its changes, and can undo all of it; once something was
+    # written to one of them since, that comes first.
+    for folder in ("Artist 3/2003 - Album 3", "Duo/2001 - Whole", "Many"):
+        listed = await changes(client, folder)
+        assert [(c["job"], c["folder"], c["what"], c["files"]) for c in listed] == [
+            (answer["job"]["id"], "Many", "sort", 5)
+        ]
+    body = {"folders": ["Artist 3/2003 - Album 3"], "album": {"genre": "Folk"}, "write": True}
+    assert (await client.post("/api/libraries/1/edit", json=body)).status == 202
+    await idle(client)
+    refused = await client.post(f"/api/jobs/{answer['job']['id']}/undo", json={})
+    assert (refused.status, (await refused.json())["error"]) == (409, "later")
+    [later, _] = await changes(client, "Artist 3/2003 - Album 3")
+    undo = {"folder": later["folder"]}
+    assert (await client.post(f"/api/jobs/{later['job']}/undo", json=undo)).status == 202
+    await idle(client)
     # What no one knew stays in Identify, and says so.
     found = await row(client)
     assert (found["place"], found["loose"]) == ("identify", {"albums": None, "left": 1})
@@ -307,3 +335,67 @@ async def test_the_sheet_says_where_each_track_goes(
     music = held(tmp_path / "music")
     assert music["Many/3.mp3"][:2] == ("Song 3", "Album 3")
     assert music["Artist 4/Loose tracks/Track 4.mp3"][:2] == ("Track 4", "Loose tracks")
+
+
+@pytest.mark.parametrize("mode", ["move", "copy"])
+@pytest.mark.parametrize("way", ["together", "albums", "artist"])
+async def test_loose_tracks_go_into_the_library_their_folder_is_kept_for(
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str, way: str
+) -> None:
+    client = await started(aiohttp_client, tmp_path, mode, "music/old")
+    old, new = tmp_path / "music" / "old", tmp_path / "music" / "new"
+    (old / "Many" / "notes.txt").write_text("mine")
+    libraries = (await (await client.get("/api/libraries")).json())["libraries"]
+    home = next(lib for lib in libraries if not lib["source_for"])["id"]
+    source = next(lib for lib in libraries if lib["source_for"])["id"]
+    before = {p.name: p.read_bytes() for p in (old / "Many").iterdir()}
+
+    async def there(library: int) -> dict[str, dict[str, Any]]:
+        listed = await (await client.get(f"/api/libraries/{library}/matches")).json()
+        return {r["folder"]: r for r in listed["rows"]}
+
+    await client.post(f"/api/libraries/{source}/match", json={})
+    await idle(client)
+    found = (await there(source))["Many"]
+    said = await (await client.get(f"/api/proposals/{found['proposal']}/sort")).json()
+    assert said["lands"] == mode
+    answer = await client.post(f"/api/proposals/{found['proposal']}/sort", json={"way": way})
+    assert answer.status == 202
+    job = (await answer.json())["job"]["id"]
+    await idle(client)
+    whole = {f"Duo/2001 - Whole/{n + 1:02d} Track {n}.mp3" for n in range(3)}
+    singles = {
+        "together": {"Many/3.mp3", "Many/4.mp3"},
+        "albums": {
+            "Artist 3/2003 - Album 3/07 Track 3.mp3",
+            "Artist 4/2004 - Album 4/07 Track 4.mp3",
+        },
+        "artist": {
+            "Artist 3/Loose tracks/Track 3.mp3",
+            "Artist 4/Loose tracks/Track 4.mp3",
+        },
+    }[way]
+    assert set(held(new)) == whole | singles
+    # The collection's folder takes what else it held; otherwise that stays with the rest.
+    assert (new / "Many" / "notes.txt").exists() == (way == "together")
+    if mode == "copy":
+        assert {p.name: p.read_bytes() for p in (old / "Many").iterdir()} == before
+    else:
+        assert set(held(old)) == {"Many/5.mp3"}
+    listed = (await (await client.get(f"/api/libraries/{home}/albums")).json())["albums"]
+    shown = {a["folder"]: (a["place"], a["loose"]) for a in listed}
+    folders = {f.rsplit("/", 1)[0] for f in whole | singles}
+    assert shown == {f: ("library", way != "albums" and "Whole" not in f) for f in folders}
+    row = (await there(source)).get("Many")
+    if mode == "copy":
+        # Copied, so there is nothing more to do with it here.
+        assert row is not None and row["copied"] and row["goes"] is None
+    elif way != "together":
+        assert row is not None and row["loose"] == {"albums": None, "left": 1}
+    assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
+    await idle(client)
+    assert {p.name: p.read_bytes() for p in (old / "Many").iterdir()} == before
+    assert held(new) == {}
+    row = (await there(source))["Many"]
+    assert (row["state"], row["place"], row["loose"]) == ("review", "identify", SUMMARY)
+    assert await there(home) == {}

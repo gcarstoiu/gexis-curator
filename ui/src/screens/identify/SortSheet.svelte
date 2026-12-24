@@ -163,7 +163,7 @@
           <details class="so-more"><summary>Show {plan.unknown.length === 1 ? 'it' : 'them'}</summary>{#each plan.unknown.slice(0, 500) as f (f)}<span class="cq-path">{f}</span>{/each}</details>
         </section>
       {/if}
-      <p class="cq-hint" style="margin: 0;">{plan.lands ? `What is written is ${going} into the library. ` : ''}Undo, in Jobs, puts all of it back.</p>
+      <p class="cq-hint" style="margin: 0;">{plan.lands ? `What is written is ${going} into the library. ` : ''}Undo puts all of it back: it is in the Changes of each album this makes, in Library.</p>
     {:else if !fault}
       <p class="cq-hint" role="status" style="margin: 0;">Working out what the folder holds…</p>
     {/if}

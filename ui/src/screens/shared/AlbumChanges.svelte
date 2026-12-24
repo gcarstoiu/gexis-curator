@@ -30,7 +30,7 @@
     aside: ['clean', 'Set aside · a file moved out'],
     changes: ['apply', 'Changes written'],
   });
-  /** @typedef {{ job: number, folder: string, what: string, wrote?: string[], when: string }} Change */
+  /** @typedef {{ job: number, folder: string, what: string, wrote?: string[], when: string, files?: number }} Change */
   /** What a write was, by the action, or by each of several whose finds were written at once. @param {Change} c */
   const labelOf = (c) => {
     const each = (c.wrote ?? []).map((w) => (WHAT[w] ?? WHAT.changes)[1].split(' · ')[0]);
@@ -67,7 +67,7 @@
     undoing = null;
     if (!c) return;
     const result = await undoJob(c.job, c.folder);
-    if (isOk(result.status)) say(`${startedOf(result.data.job, title)} · progress in Jobs`);
+    if (isOk(result.status)) say(`${startedOf(result.data.job, c.what === 'sort' ? c.folder : title)} · progress in Jobs`);
     else failed(result, `${title} wasn’t put back`);
     load();
   }
@@ -101,6 +101,8 @@
       ? ['The album goes back to the folder it came from, with the names it had there.', 'What was written to it since then has to be undone first.']
       : undoing.what === 'copy'
         ? ['The copy is removed. The original stays where it is.', 'What was written to the copy since then has to be undone first.']
+        : undoing.what === 'sort'
+          ? [`All ${undoing.files ?? ''} files sorted out of ${undoing.folder} go back to it, with the tags and names they had: not only those of ${title}.`, 'What was written to any of them since then has to be undone first.']
         : [`Its files get back what they had before ${whenOf(undoing.when).replace(/^Today /, 'today at ').replace(/^Yesterday /, 'yesterday at ')}.`, 'A file changed since then is left as it is, and a message names it.']}
     confirm="Undo"
     go={undoChange}
