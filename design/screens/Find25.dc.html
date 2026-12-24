@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rc.25 findings: a library loading, the last step, removing, the jobs panel</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+.f24 { display: flex; flex-direction: column; }
+.f24 > .cq-frame { flex: 1 1 auto; min-height: 0; }
+.f24 .cq-side { position: static; height: auto; align-self: stretch; }
+.sp-brand { display: inline-flex; align-items: center; gap: 10px; }
+.sp-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+.sp-libbtn { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; }
+.sp-libbtn span { font-size: 13px; color: var(--ink-quiet); }
+.sp-toast { position: fixed; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 12px 20px; border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--lift-sm), var(--ring-strong); color: var(--ink); font-weight: 600; }
+
+/* Loading a library, said at the top of Library and Identify while it lasts */
+.ld { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 18px; align-items: center; padding: 16px 18px; border-radius: var(--r-lg); border: 1px solid rgba(126, 214, 188, 0.45); background: rgba(126, 214, 188, 0.07); }
+.ld-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.ld-head strong { font-size: 17px; color: var(--ink); }
+.ld-head span { font: 14px var(--font-mono); color: var(--ink-muted); }
+.ld .cq-bar { grid-column: 1 / -1; }
+.ld p { grid-column: 1 / -1; margin: 0; font-size: 15px; color: var(--ink-body); }
+.ld-find { position: relative; height: 6px; border-radius: 3px; background: rgba(233, 238, 242, 0.12); overflow: hidden; grid-column: 1 / -1; }
+.ld-find i { position: absolute; inset: 0 auto 0 0; width: 28%; border-radius: 3px; background: var(--accent-lms); animation: ldfind 1.6s ease-in-out infinite alternate; }
+@keyframes ldfind { from { left: 0; } to { left: 72%; } }
+@media (prefers-reduced-motion: reduce) { .ld-find i { animation: none; left: 36%; } }
+
+/* A list not here yet: its shape, and what is being read */
+.sk { display: flex; flex-direction: column; gap: 10px; }
+.sk-row { height: 62px; border-radius: var(--r-md, 12px); background: linear-gradient(90deg, rgba(233, 238, 242, 0.05), rgba(233, 238, 242, 0.09), rgba(233, 238, 242, 0.05)); }
+.sk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px; }
+.sk-card { aspect-ratio: 1; border-radius: 12px; background: linear-gradient(135deg, rgba(233, 238, 242, 0.05), rgba(233, 238, 242, 0.09)); }
+
+/* Library */
+.lx-tools { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.lx-search { flex: 1 1 280px; min-width: 0; display: block; }
+.lx-search input { width: 100%; box-sizing: border-box; }
+.lx-filter { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px; border-radius: var(--r-pill); border: 1px dashed var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; }
+.lx-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; padding: 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.lx-act { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: rgba(8, 12, 16, 0.28); }
+.lx-act strong { font-size: 15px; } .lx-act span { font-size: 13px; color: var(--ink-quiet); }
+.lx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 18px; }
+.lx-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.lx-card b { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lx-card span:last-child { font-size: 14px; color: var(--ink-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv { position: relative; display: block; overflow: hidden; aspect-ratio: 1; border-radius: 12px; background: var(--c1); }
+.cv::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 70% 30%, var(--c2) 0 34%, transparent 35%), linear-gradient(160deg, transparent 55%, rgba(0, 0, 0, 0.35)); }
+.lx-card:hover .cv { box-shadow: 0 0 0 2px var(--accent-lms); }
+.lx-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-body); font: inherit; font-size: 15px; cursor: pointer; }
+
+/* A release's own page */
+.rl { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); grid-template-areas: 'cover main' 'side main'; grid-template-rows: auto 1fr; gap: 20px 32px; align-items: start; }
+.rl > .cv { grid-area: cover; } .rl-side { grid-area: side; } .rl-main { grid-area: main; }
+.rl-side, .rl-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.rl-artist { align-self: flex-start; padding: 0; border: 0; background: none; color: #7ed6bc; font: 600 18px var(--font-ui); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.rl-facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; font-size: 14px; }
+.rl-facts dt { color: var(--ink-quiet); } .rl-facts dd { margin: 0; color: var(--ink-body); overflow-wrap: anywhere; }
+.rl-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.rl-act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--fill-card); }
+.rl-act div { display: flex; flex-direction: column; min-width: 0; } .rl-act span { font-size: 13px; color: var(--ink-quiet); }
+.rl-trk { display: grid; grid-template-columns: 28px minmax(0, 1fr) 44px 40px 48px; gap: 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.rl-trk > span:not(:nth-child(2)) { font: 13px var(--font-mono); color: var(--ink-quiet); text-align: right; } .rl-trk > span:first-child { text-align: left; }
+.rl-trk small { display: block; color: var(--ink-quiet); font-size: 13px; }
+.ar-head { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
+.ar-pic { width: 180px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #9fb4c8 0 22%, transparent 23%), radial-gradient(circle at 50% 100%, #9fb4c8 0 40%, transparent 41%), #33475a; }
+
+/* Identify's rows */
+.ix { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); border-left: 3px solid #8fc4d8; background: var(--fill-card); }
+.ix div { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .ix span { font-size: 14px; color: var(--ink-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ix em { font-style: normal; font-weight: 600; font-size: 14px; color: #8fc4d8; }
+.ix-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ix-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; }
+.ix-chip.is-on { border-color: var(--accent-lms); color: var(--ink); } .ix-chip b { font: 600 13px var(--font-mono); }
+
+/* New library */
+.nl { width: min(660px, calc(100% - 32px)); }
+.nl-steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.nl-step { display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-quiet); font: inherit; font-size: 14px; cursor: pointer; }
+.nl-step.is-on { border-color: var(--accent-lms); color: var(--ink); }
+.nl-act { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px 16px; align-items: center; }
+.nl-act span { font-size: 14px; color: var(--ink-quiet); }
+.nl-sum { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 6px 14px; margin: 0; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.35); font-size: 15px; }
+.nl-sum dt { color: var(--ink-quiet); } .nl-sum dd { margin: 0; overflow-wrap: anywhere; }
+.pk { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.28); }
+.pk div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nl-bg { filter: blur(1px); opacity: 0.5; pointer-events: none; }
+@media (max-width: 760px) {
+  .rl { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'cover' 'main' 'side'; grid-template-rows: none; } .rl > .cv { width: 220px; }
+  .ar-head { grid-template-columns: 96px minmax(0, 1fr); gap: 16px; } .ar-pic { width: 96px; }
+  .ix { grid-template-columns: minmax(0, 1fr); gap: 8px; } .nl-act { grid-template-columns: minmax(0, 1fr); } .nl-act .cq-btn { width: 100%; }
+  .lx-grid, .sk-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rl-trk { grid-template-columns: 24px minmax(0, 1fr) 48px; } .rl-trk .is-wide { display: none; }
+  .ld { grid-template-columns: minmax(0, 1fr); } .ld .cq-btn { order: 9; justify-self: start; border: 1px solid var(--line-strong); }
+}
+
+/* What waits in the old folder, at the top of Library */
+.mv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 20px; align-items: center; padding: 18px 20px; border-radius: var(--r-lg); border: 1px solid rgba(200, 162, 216, 0.5); background: rgba(200, 162, 216, 0.08); }
+.mv h2 { margin: 0; font-size: 18px; } .mv p { margin: 0; color: var(--ink-body); font-size: 15px; } .mv .cq-btn { grid-row: 1 / span 2; grid-column: 2; }
+.fl { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.fl > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.3); }
+.fl > span { align-self: center; color: var(--ink-quiet); font-size: 22px; }
+.ms-list { display: flex; flex-direction: column; border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden; }
+.ms-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 18px; padding: 11px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.ms-row:last-child { border-bottom: 0; } .ms-row.is-head { background: var(--fill-card); color: var(--ink-quiet); font-size: 13px; } .ms-row .cq-path { overflow-wrap: anywhere; } .ms-row .is-same { color: var(--ink-quiet); } .ms-row .is-stay { color: var(--accent-warn, #e0a758); }
+.st-card { display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: var(--r-card, 20px); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.st-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 18px; align-items: center; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: rgba(8, 12, 16, 0.22); }
+.st-row span { font-size: 14px; color: var(--ink-quiet); } .st-row > b { font: 15px var(--font-mono); color: var(--ink-muted); }
+.warnbox { margin: 0; padding: 12px 14px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); }
+.wide { width: min(760px, calc(100% - 32px)); }
+@media (max-width: 760px) { .mv { grid-template-columns: minmax(0, 1fr); } .mv .cq-btn { order: 3; grid-row: auto; grid-column: 1; justify-self: stretch; margin-top: 6px; } .fl { grid-template-columns: minmax(0, 1fr); } .fl > span { justify-self: center; transform: rotate(90deg); } .ms-row { grid-template-columns: minmax(0, 1fr); } .ms-row.is-head span:last-child { display: none; } .st-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* rc.25: a library loading has the page to itself */
+.lo { display: flex; flex-direction: column; gap: 16px; width: min(640px, 100%); margin: 48px auto 0; padding: 28px 30px; box-sizing: border-box; border-radius: var(--r-card, 20px); border: 1px solid rgba(126, 214, 188, 0.45); background: rgba(126, 214, 188, 0.07); }
+.lo h2 { margin: 0; font-size: 22px; } .lo p { margin: 0; color: var(--ink-body); }
+.lo-n { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; font: 15px var(--font-mono); color: var(--ink-muted); } .lo .cq-bar { height: 10px; }
+.la { display: flex; flex-wrap: wrap; gap: 10px; } .la-says { display: flex; flex-direction: column; gap: 8px; font-size: 15px; color: var(--ink-body); } .la-says p { margin: 0; }
+.st-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.jx { position: fixed; z-index: 31; top: 61px; left: 0; right: 0; padding: 14px 16px 16px; border-radius: 0 0 20px 20px; background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 10px; }
+.jx-scrim { position: fixed; inset: 0; z-index: 30; border: 0; background: rgba(8, 12, 16, 0.6); cursor: pointer; }
+.jx-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; } .jx-row .cq-bar { grid-column: 1 / -1; } .jx-row span { font-size: 14px; color: var(--ink-muted); } .jx-row div { display: flex; flex-direction: column; }
+.jx-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--fill-raised); color: var(--ink); font: 700 13px var(--font-mono); }
+.f24 .cq-mtop { z-index: 32; }
+@media (max-width: 760px) { .lo { margin-top: 20px; padding: 22px 18px; } .la .cq-btn { flex: 1 1 100%; } .la .is-back { order: 3; } }
+</style>
+</helmet>
+
+<div class="cq-app f24" style="min-height: 100vh;">
+  <div class="cq-mockbar" aria-label="Mock-up states"><span class="cq-mockbar__label">{{ mockLabel }}</span>
+    <sc-for list="{{ chips }}" as="c" hint-placeholder-count="3"><button type="button" class="cq-mockchip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for>
+  </div>
+  <sc-if value="{{ v.start }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-centre"><div class="cq-panel">
+      <div class="cq-row" style="justify-content: space-between;"><div class="cq-brand">gexis <span>curator</span></div><span class="cq-mono cq-quiet" style="font-size: 14px;">Step 4 of 4</span></div>
+      <div class="cq-steps" aria-label="Steps"><span class="cq-step is-done">Password</span><span class="cq-step is-done">Library</span><span class="cq-step is-done">Fingerprints</span><span class="cq-step is-on">Load</span></div>
+      <div class="cq-stack" style="gap: 14px;"><h1 class="cq-h1">Load your library</h1>
+        <dl class="nl-sum"><dt>Folder</dt><dd class="cq-path">/music</dd><dt>Files</dt><dd>Cleaned in place</dd><dt>Players</dt><dd>Lyrion</dd><dt>AcoustID</dt><dd>Connected · •••• 4kQz</dd></dl>
+        <div class="la-says"><p><strong>Load and identify</strong> reads every file, then looks up on MusicBrainz each folder whose files don’t name a release yet. A release is written only when you use it.</p><p><strong>Load only</strong> reads every file. Nothing is looked up or changed.</p></div>
+      </div>
+      <div class="la"><button type="button" class="cq-btn cq-btn--ghost is-back">Back</button><button type="button" class="cq-btn cq-btn--primary" onClick="{{ load }}">Load and identify</button><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ load }}">Load only</button></div>
+    </div></div>
+  </sc-if>
+  <sc-if value="{{ v.frame }}" hint-placeholder-val="{{ true }}">
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand sp-brand" style="padding: 0 12px;"><img class="sp-logo" src="{{ logo }}" alt=""><span>curator</span></div>
+      <sc-if value="{{ side.lib }}" hint-placeholder-val="{{ true }}"><div class="sp-libbtn"><strong>Music</strong><span>{{ side.says }}</span></div></sc-if>
+      <nav class="cq-navlist"><sc-for list="{{ nav }}" as="i" hint-placeholder-count="6"><button type="button" class="cq-navitem {{ i.cls }}" onClick="{{ i.go }}">{{ i.label }}</button></sc-for></nav>
+      <sc-if value="{{ side.now }}" hint-placeholder-val="{{ true }}"><div class="cq-sidefoot"><span class="gx-label">Now</span><div class="cq-bar" aria-hidden="true"><span style="width: {{ ld.pct }};"></span></div><span class="cq-quiet">Loading Music · {{ ld.short }}</span></div></sc-if>
+    </aside>
+    <div style="min-width: 0;">
+      <header class="cq-mtop"><div class="cq-brand sp-brand"><img class="sp-logo" src="{{ logo }}" alt=""></div><span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">{{ top }}</span><sc-if value="{{ side.now }}" hint-placeholder-val="{{ true }}"><button type="button" class="jx-btn" aria-label="Jobs: 1 running" onClick="{{ jobs }}">1</button></sc-if><button type="button" class="cq-btn cq-btn--quiet">Menu</button></header>
+      <sc-if value="{{ v.loading }}" hint-placeholder-val="{{ true }}">
+        <div class="cq-page" style="max-width: none;"><h1 class="cq-h1">{{ page }}</h1>
+          <section class="lo" role="status" aria-label="Loading Music"><h2>{{ ld.title }}</h2>
+            <sc-if value="{{ ld.finding }}" hint-placeholder-val="{{ false }}"><div class="ld-find" aria-hidden="true"><i></i></div></sc-if>
+            <sc-if value="{{ ld.reading }}" hint-placeholder-val="{{ true }}"><div class="cq-bar {{ ld.idle }}" aria-hidden="true"><span style="width: {{ ld.pct }};"></span></div></sc-if>
+            <div class="lo-n"><span>{{ ld.far }}</span><span>{{ ld.left }}</span></div>
+            <p>{{ ld.says }}</p>
+            <sc-if value="{{ ld.paused }}" hint-placeholder-val="{{ false }}"><div><button type="button" class="cq-btn cq-btn--primary" onClick="{{ resume }}">Resume</button></div></sc-if>
+          </section>
+        </div>
+      </sc-if>
+      <sc-if value="{{ v.none }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-page" style="max-width: none;"><h1 class="cq-h1">{{ page }}</h1>
+          <div class="cq-empty" style="margin: 48px auto 0;"><h2 class="cq-h2" style="margin: 0;">No library yet</h2><p class="cq-sub" style="margin: 0;">Add the folder that holds your music. Your profiles, keys and settings are kept.</p><button type="button" class="cq-btn cq-btn--primary">New library</button></div>
+        </div>
+      </sc-if>
+      <sc-if value="{{ v.settings }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-page">
+          <div class="cq-pagehead"><h1 class="cq-h1">Settings</h1><div class="cq-seg"><button type="button" class="is-on">Libraries</button><button type="button">Profiles</button><button type="button">Identify</button><button type="button">Sound</button><button type="button">Undo</button></div></div>
+          <div class="st-card"><div class="st-head"><span class="gx-label">Music</span><button type="button" class="cq-btn cq-btn--quiet cq-warn" onClick="{{ openRemove }}">Remove</button></div>
+            <div class="st-row"><div class="cq-stack" style="gap: 2px;"><strong>Profile</strong><span>Written for Lyrion. Another profile works its waiting albums out again, with no new look-ups.</span></div><b>Music ›</b></div>
+            <div class="st-row"><div class="cq-stack" style="gap: 2px;"><strong>What happens to the files</strong><span>Tags, covers and names are written into the files themselves. Each album can be put back.</span></div><b>Cleaned in place ›</b></div>
+            <div class="st-row"><div class="cq-stack" style="gap: 2px;"><strong>Watched folder</strong><span>New albums that land there are identified, and moved into Music.</span></div><b>Off ›</b></div>
+          </div>
+        </div>
+      </sc-if>
+    </div>
+  </div>
+  </sc-if>
+  <sc-if value="{{ sh.jobs }}" hint-placeholder-val="{{ false }}"><button type="button" class="jx-scrim" aria-label="Close the jobs" onClick="{{ closeSheet }}"></button><div class="jx" role="dialog" aria-label="Jobs"><div class="st-head"><strong style="font-size: 18px;">Jobs</strong><span class="cq-hint">1 running</span></div><div class="jx-row"><div><strong>Load Music</strong><span>6,420 of 10,000 folders · about 4 min left</span></div><button type="button" class="cq-btn cq-btn--ghost">Pause</button><div class="cq-bar" aria-hidden="true"><span style="width: 64%;"></span></div></div><button type="button" class="cq-btn cq-btn--quiet">All jobs</button></div></sc-if>
+  <sc-if value="{{ sh.any }}" hint-placeholder-val="{{ false }}"><button type="button" class="cq-scrim" aria-label="Close" onClick="{{ closeSheet }}"></button></sc-if>
+  <sc-if value="{{ sh.last }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-modal nl" role="dialog" aria-modal="true" aria-label="New library"><div class="cq-stack" style="gap: 16px;">
+      <h2 class="cq-h2" style="margin: 0;">New library</h2>
+      <div class="nl-steps"><button type="button" class="nl-step">1 · Profile</button><button type="button" class="nl-step">2 · Folder</button><button type="button" class="nl-step is-on">3 · Name</button></div>
+      <div class="cq-field"><label class="cq-label" for="nn">Name</label><input id="nn" class="cq-input" value="Music"></div>
+      <dl class="nl-sum"><dt>Folder</dt><dd class="cq-path">/music</dd><dt>Files</dt><dd>Cleaned in place</dd><dt>Profile</dt><dd>Music</dd><dt>Players</dt><dd>Lyrion</dd></dl>
+      <div class="la-says"><p><strong>Load and identify</strong> reads every file, then looks up on MusicBrainz each folder whose files don’t name a release yet. A release is written only when you use it.</p><p><strong>Load only</strong> reads every file. Nothing is looked up or changed.</p></div>
+      <div class="la"><button type="button" class="cq-btn cq-btn--ghost is-back" onClick="{{ closeSheet }}">Back</button><button type="button" class="cq-btn cq-btn--primary" onClick="{{ load }}">Load and identify</button><button type="button" class="cq-btn cq-btn--quiet" onClick="{{ load }}">Load only</button></div>
+    </div></div>
+  </sc-if>
+  <sc-if value="{{ sh.remove }}" hint-placeholder-val="{{ false }}">
+    <div class="cq-modal nl" role="dialog" aria-modal="true" aria-label="Remove Music"><div class="cq-stack" style="gap: 14px;">
+      <h2 class="cq-h2" style="margin: 0;">Remove Music?</h2>
+      <p class="cq-sub" style="margin: 0;"><strong>No music file is touched.</strong> Everything in <span class="cq-path">/music</span> stays as it is now.</p>
+      <p class="cq-sub" style="margin: 0;">What the curator knows of it goes: 2,312 folders as read, what was found for them, its health report and its jobs. Its profile, Music, stays, and so do your keys and settings.</p>
+      <p class="warnbox">What the curator wrote to 1,997 of its albums can’t be undone any more.</p>
+      <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet cq-warn" onClick="{{ didRemove }}">Remove</button><button type="button" class="cq-btn cq-btn--ghost" onClick="{{ closeSheet }}">Cancel</button></div>
+    </div></div>
+  </sc-if>
+  <sc-if value="{{ toast.on }}" hint-placeholder-val="{{ false }}"><div class="sp-toast" role="status">{{ toast.text }}</div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"option":{"editor":"text","default":"view=loading page=Library"},"$preview":{"width":1280,"height":900}}'>
+const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe3c9"/><stop offset="1" stop-color="#3fae8f"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#t)"/><circle cx="56" cy="62" r="34" fill="#fff"/><circle cx="56" cy="62" r="11" fill="#123038"/><circle cx="56" cy="62" r="3.5" fill="#fff"/><path d="M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z" fill="#123038"/><circle cx="78" cy="88" r="3.5" fill="#8fe3c9"/></svg>';
+const LOGO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_SVG);
+const LOADS = {
+  finding: { title: 'Loading Music', finding: true, pct: '0%', short: '3,180 folders so far', far: '3,180 folders found so far', left: '', says: 'First its folders are found, then every file in them is read. Nothing is changed.' },
+  reading: { title: 'Loading Music', reading: true, pct: '64%', short: '6,420 of 10,000', far: '6,420 of 10,000 folders read', left: 'about 4 min left', says: 'Every file is read once. Nothing is changed. You can close the page: loading carries on.' },
+  paused: { title: 'Loading Music is paused', reading: true, idle: 'cq-bar--idle', paused: true, pct: '64%', short: 'paused at 6,420 of 10,000', far: 'paused at 6,420 of 10,000 folders', left: '', says: 'It carries on from the next folder.' }
+};
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const words = String(props.option || 'view=loading page=Library').split(/\s+/);
+    const word = (key, dflt) => { const w = words.find((x) => x.startsWith(key + '=')); return w ? w.slice(key.length + 1) : dflt; };
+    this.state = { view: word('view', 'loading'), page: word('page', 'Library'), at: word('state', 'reading'), sheet: word('sheet', ''), toast: '' };
+  }
+  componentWillUnmount() { clearTimeout(this.timer); }
+  say(text) { clearTimeout(this.timer); this.setState({ toast: text }); this.timer = setTimeout(() => this.setState({ toast: '' }), 4200); }
+  renderVals() {
+    const s = this.state, loading = s.view === 'loading', ld = LOADS[s.at] || LOADS.reading, page = s.view === 'settings' ? 'Settings' : s.page;
+    const chips = loading ? [['finding', 'Finding its folders'], ['reading', 'Reading its files'], ['paused', 'Paused']].map(([k, label]) => ({ label, cls: s.at === k ? 'is-on' : '', go: () => this.setState({ at: k }) })) : [];
+    return {
+      logo: LOGO, chips, page, ld, top: s.view === 'none' || s.view === 'last' ? page : 'Music · ' + page,
+      mockLabel: 'Mock-up · ' + ({ loading: 'A library while it loads', settings: 'Settings, Libraries', none: 'The last library removed', start: 'First start, the last step', last: 'New library, the last step' }[s.view] || ''),
+      v: { start: s.view === 'start', frame: s.view !== 'start', loading, none: s.view === 'none' || s.view === 'last', settings: s.view === 'settings' },
+      side: { lib: s.view !== 'none' && s.view !== 'last', now: loading, says: loading ? (s.at === 'finding' ? 'loading' : '6,420 albums so far') : '2,312 albums · Music' },
+      nav: ['Home', 'Identify', 'Library', 'Jobs', 'Settings', 'Plugins'].map((label) => ({ label, cls: label === page ? 'is-on' : '', go: () => ['Home', 'Identify', 'Library'].includes(label) && s.view !== 'settings' && this.setState({ page: label }) })),
+      sh: { any: ['last', 'remove'].includes(s.sheet), jobs: s.sheet === 'jobs', last: s.sheet === 'last', remove: s.sheet === 'remove' },
+      jobs: () => this.setState({ sheet: s.sheet === 'jobs' ? '' : 'jobs' }), openRemove: () => this.setState({ sheet: 'remove' }), closeSheet: () => this.setState({ sheet: '' }),
+      load: () => { this.setState({ view: 'loading', page: 'Library', at: 'finding', sheet: '' }); this.say('Music added · loading it'); }, resume: () => this.setState({ at: 'reading' }),
+      didRemove: () => { this.setState({ sheet: '', view: 'none', page: 'Library' }); this.say('Music removed · no music file was touched'); },
+      toast: { on: !!s.toast, text: s.toast }
+    };
+  }
+}
+</script>
+</body>
+</html>

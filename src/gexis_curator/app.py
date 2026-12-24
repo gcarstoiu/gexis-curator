@@ -422,6 +422,9 @@ def create_app(
         )
     )
     app.cleanup_ctx.append(watch.poller())
+    # Libraries removed whose records are still going (decision 0093).
+    app[removing.REMOVALS_KEY] = removing.Removals(app)
+    app.cleanup_ctx.append(removing.lifecycle())
     app.on_cleanup.append(close_database)
     app.on_response_prepare.append(_add_security_headers)
     app.router.add_get("/api/health", health)

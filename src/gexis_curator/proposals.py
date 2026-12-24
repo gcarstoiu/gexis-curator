@@ -350,6 +350,18 @@ class Proposals:
         ).fetchall()
         return [self._shown(row) for row in rows]
 
+    def uploads(self) -> dict[str, set[str]]:
+        """The covers uploaded for any library's albums, by where each album stands: the rest
+        of what a proposal holds isn't read, as every library's together is large."""
+        found: dict[str, set[str]] = {}
+        for state, path in self.conn.execute(
+            "SELECT DISTINCT state, json_extract(chosen, '$.cover_path') FROM proposals"
+            " WHERE chosen IS NOT NULL"
+        ):
+            if path:
+                found.setdefault(str(state), set()).add(str(path))
+        return found
+
     def set_state(self, proposal: int, state: str, detail: Any = None) -> None:
         if detail is None:
             self.conn.execute(

@@ -47,6 +47,8 @@ log = logging.getLogger(__name__)
 MODES = ("inplace", "copy", "move")
 # The setting that holds the highest number of a library removed.
 LAST = "libraries.last"
+# The setting that lists the libraries removed whose rows are still going (removing.py).
+LEAVING = "libraries.leaving"
 # What the folder a library's music comes from is called; the screens name it by its path.
 _OLD = " (old folder)"
 # Mount points that are the system's, not the user's.
@@ -303,9 +305,10 @@ class Libraries:
         # over while a library loads (rc.23 findings).
         self.stamps: dict[int, int] = {}
         self._folders: dict[int, tuple[int, list[str]]] = {}
-        # Libraries being removed (removing.py): gone for everyone who asks, while their
-        # rows go a step at a time.
-        self.leaving: set[int] = set()
+        # Libraries the user removed (removing.py): gone for everyone who asks, while their
+        # rows go a step at a time; kept, so that a restart carries on with them.
+        kept = conn.execute("SELECT value FROM settings WHERE key = ?", (LEAVING,)).fetchone()
+        self.leaving: set[int] = {int(i) for i in json.loads(kept[0])} if kept else set()
         self._discs: dict[int, tuple[int, dict[str, list[str]]]] = {}
         self._credited: dict[int, tuple[int, list[dict[str, Any]]]] = {}
 
@@ -324,7 +327,7 @@ class Libraries:
     ) -> int:
         """A library; with a profile, how its files are written is the profile's
         (decision 0070) and players aren't read."""
-        taken = [str(r[0]) for r in self.conn.execute("SELECT name FROM libraries")]
+        taken = [str(r[0]) for r in self.conn.execute("SELECT name FROM libraries") if r[0]]
         # A number is never used again: a page still open on a library that was removed, and
         # what the log says of it, would take the new one for it (decision 0091).
         last = self.conn.execute("SELECT value FROM settings WHERE key = ?", (LAST,)).fetchone()
@@ -358,6 +361,14 @@ class Libraries:
         " l.watched_for, l.every, l.source_for, p.id, p.name"
         " FROM libraries l LEFT JOIN library_profiles p ON p.id = l.profile_id"
     )
+
+    def first(self) -> bool:
+        """Whether no library was ever added: first start asks for one (decision 0093)."""
+        return not self.conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM libraries)"
+            " OR EXISTS (SELECT 1 FROM settings WHERE key = ?)",
+            (LAST,),
+        ).fetchone()[0]
 
     def all(self, counts: bool = True) -> list[dict[str, Any]]:
         """Every library; without its counts, which read the whole index, when they
@@ -809,8 +820,31 @@ class Libraries:
             (LAST, str(library)),
         )
         self.conn.execute("DELETE FROM libraries WHERE id = ?", (library,))
+        if library in self.leaving:
+            self._leaving(self.leaving - {library})
         self.touched(library)
         self.changed(library)
+
+    def _leaving(self, which: set[int]) -> None:
+        self.leaving = which
+        self.conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+            (LEAVING, json.dumps(sorted(which))),
+        )
+
+    def leave(self, gone: Iterable[int]) -> None:
+        """Libraries the user removed: gone from here on for everyone, their folders, names
+        and profile free at once, though their rows take a while to go (removing.py)."""
+        ids = list(gone)
+        self._leaving(self.leaving | set(ids))
+        for library in ids:
+            self.conn.execute(
+                "UPDATE libraries SET folder = ?, name = '', profile_id = NULL,"
+                " watched_for = NULL, source_for = NULL WHERE id = ?",
+                (f"removed:{library}", library),
+            )
+            self.touched(library)
+            self.changed(library)
 
     def _follow(
         self, library: int, gone: str, into: int, folder: str, files: list[dict[str, Any]]
@@ -1280,7 +1314,7 @@ async def list_libraries(request: web.Request) -> web.Response:
         if lib["id"] in watches:
             out["watch"] = watches[lib["id"]]
         shown.append(out)
-    return web.json_response({"libraries": shown})
+    return web.json_response({"libraries": shown, "first": service.libraries.first()})
 
 
 async def add_library(request: web.Request) -> web.Response:

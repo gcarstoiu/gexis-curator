@@ -16,16 +16,15 @@
   import { api, isOk } from '../lib/api.js';
   import { say, failed } from '../lib/toast.svelte.js';
   import { go } from '../lib/router.svelte.js';
-  import { lib, current, shownLibrary, sourcesOf, identifyIn, latestCheck, loading, when, settingsView } from '../lib/library.svelte.js';
+  import { lib, current, shownLibrary, sourcesOf, identifyIn, latestCheck, when, settingsView } from '../lib/library.svelte.js';
   import { moving, sources } from '../lib/moving.svelte.js';
   import MoveSheet from './shared/MoveSheet.svelte';
   import { albums } from '../lib/albums.svelte.js';
   import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts, grouped } from '../lib/folders.svelte.js';
   import { match, loadDetail, loadProposals, region, differs, score, needed } from '../lib/matching.svelte.js';
-  import { paced, filling, follower } from '../lib/paced.js';
+  import { paced, follower } from '../lib/paced.js';
   import CheckSheet from './shared/CheckSheet.svelte';
   import ListWait from './shared/ListWait.svelte';
-  import LoadingCard from './shared/LoadingCard.svelte';
   import MatchSheet from './shared/MatchSheet.svelte';
   import EditSheet from './shared/EditSheet.svelte';
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
@@ -80,11 +79,6 @@
       } else if (due) reread.soon();
     });
   });
-  // While the library loads, the list fills; not under a reader who is further down it, or
-  // has a folder open.
-  const going = $derived(loading());
-  const grows = $derived(!!going && !going.finding);
-  $effect(() => (grows ? untrack(() => filling(loadFolders, () => !openFolder && window.scrollY < 400)) : undefined));
   // The list of the library shown is here; until then nothing is said about it.
   const here = $derived(folders.loaded && folders.library === library?.id);
 
@@ -583,7 +577,7 @@
   });
   const total = $derived(by === 'none' ? shown.length : groups.reduce((n, g) => n + (g.open ? g.rows.length : 0), 0));
   const more = $derived(Math.max(0, total - (by === 'none' ? list.length : parts.reduce((n, g) => n + g.show.length, 0))));
-  const checkedSays = $derived(going ? '' : check ? `Checked ${when(check.finished)}${counts.new ? ` · ${count(counts.new, 'folder')} not identified` : ''}` : 'Not checked yet');
+  const checkedSays = $derived(check ? `Checked ${when(check.finished)}${counts.new ? ` · ${count(counts.new, 'folder')} not identified` : ''}` : 'Not checked yet');
 </script>
 
 {#snippet row(/** @type {typeof rows[number]} */ x)}
@@ -662,7 +656,7 @@
         {/if}
       </p>
     </div>
-    {#if !going}<div class="id-checked"><span>{checkedSays}</span><button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Check again</button></div>{/if}
+    <div class="id-checked"><span>{checkedSays}</span><button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Check again</button></div>
   </div>
 
   {#if sides.length}
@@ -674,9 +668,7 @@
     </div>
   {/if}
 
-  <LoadingCard says="Folders whose files don’t name a release show here as they are read. The others {source ? `are ready to ${source.mode} into ${source.copy_to}` : 'go straight to Library'}." />
-
-  {#if !here && !going?.finding}
+  {#if !here}
     <ListWait what="list of folders" failed={folders.failed} again={loadFolders} />
   {:else if unchecked}
     <div class="cq-empty">
@@ -708,9 +700,9 @@
       <IdentifyCopies />
     {:else if shown.length === 0}
       <div class="cq-empty" style="margin: 12px auto;">
-        <h2 class="cq-h2" style="margin: 0;">{filter !== 'todo' ? 'No folder here' : going ? 'Nothing to identify so far' : 'Every folder is identified'}</h2>
-        <p class="cq-sub" style="margin: 0;">{filter !== 'todo' ? 'Choose another state above.' : !going ? (counts.ready ? `${counts.ready === 1 ? '1 of them is' : `${counts.ready} of them are`} ready to ${source?.mode ?? 'move'} into the library: Library does it for all at once.` : 'Every album is in Library. Folders added later show here after the next check.') : going.finding || !going.read ? 'The curator is still looking through the library’s folders.' : 'Each folder read so far names its release. This page fills as the rest are read.'}</p>
-        {#if filter === 'todo' && !going}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Open Library</button>{/if}
+        <h2 class="cq-h2" style="margin: 0;">{filter !== 'todo' ? 'No folder here' : 'Every folder is identified'}</h2>
+        <p class="cq-sub" style="margin: 0;">{filter !== 'todo' ? 'Choose another state above.' : counts.ready ? `${counts.ready === 1 ? '1 of them is' : `${counts.ready} of them are`} ready to ${source?.mode ?? 'move'} into the library: Library does it for all at once.` : 'Every album is in Library. Folders added later show here after the next check.'}</p>
+        {#if filter === 'todo'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Open Library</button>{/if}
       </div>
     {:else}
       <div class="id-list">

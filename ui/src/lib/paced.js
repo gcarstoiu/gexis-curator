@@ -82,31 +82,3 @@ export function paced(load, rows) {
     },
   };
 }
-
-/**
- * Read a list again and again while its library fills it: 5 seconds after the last time, or
- * ten times as long as it took where that is more, so that a slow server has room for the
- * rest; and not while `may` says no, as when the reader is further down it.
- * @param {() => Promise<unknown>} load @param {() => boolean} may @returns {() => void} stops it
- */
-export function filling(load, may) {
-  let stopped = false;
-  /** @type {ReturnType<typeof setTimeout> | undefined} */
-  let timer;
-  const next = (/** @type {number} */ wait) => {
-    timer = setTimeout(async () => {
-      let rest = 1000;
-      if (may()) {
-        const began = Date.now();
-        await load();
-        rest = Math.max(5000, 10 * (Date.now() - began));
-      }
-      if (!stopped) next(rest);
-    }, wait);
-  };
-  next(1500);
-  return () => {
-    stopped = true;
-    clearTimeout(timer);
-  };
-}

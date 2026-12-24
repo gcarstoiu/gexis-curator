@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Matching's proposals, for Identify and Library's check and write (Phase 5; decisions 0079, 0081).
 import { api, isOk } from './api.js';
-import { lib, current, loading, sourcesOf, shownLibrary, working, whenJobsEnd } from './library.svelte.js';
+import { lib, current, stillLoading, sourcesOf, shownLibrary, working, whenJobsEnd } from './library.svelte.js';
 import { refreshMoving } from './moving.svelte.js';
 import { idleWait } from './live.svelte.js';
 import { profileQuery } from './profiles.svelte.js';
@@ -129,9 +129,11 @@ export function follow() {
     !!match.counts.editing ||
     !!match.counts.applying;
   const step = async () => {
-    if (!library) return;
+    // Nothing of a library shows while it is still being loaded (decision 0093); it is read
+    // once the check has ended (refresh, below).
+    if (!library || stillLoading()) return;
     if (sourcesOf(shownLibrary()).length) refreshMoving();
-    if ((!busy && !loading()) || !match.loaded) return loadProposals();
+    if (!busy || !match.loaded) return loadProposals();
     const { status, data } = await api(`/api/libraries/${library.id}/proposals?counts=1`);
     if (!isOk(status) || current()?.id !== library.id) return;
     match.counts = data.counts;
@@ -142,8 +144,7 @@ export function follow() {
   };
   step().finally(() => {
     clearTimeout(timer);
-    // While a library loads, what Identify holds grows without a proposal changing.
-    timer = setTimeout(follow, busy ? 2000 : loading() ? EVERY : idleWait());
+    timer = setTimeout(follow, busy ? 2000 : idleWait());
   });
 }
 

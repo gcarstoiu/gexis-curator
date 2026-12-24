@@ -147,7 +147,8 @@
    so a phone wrapped it into a tall bubble); rounded by half a line's height, so one line is a
    pill and more lines a box with room inside (rc.11 findings). */
 .cq-toasts { position: fixed; z-index: 40; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(28px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; }
-.cq-toasts > * { pointer-events: auto; }
+/* A message lets a tap through to what is under it, but for its button; an error stays until closed. */
+.cq-toasts > .cq-errtoast, .cq-toasts > .cq-toast > button { pointer-events: auto; }
 .ap-toastbtn { margin-left: 14px; min-height: 36px; padding: 0 14px; border: 0; border-radius: var(--r-md); background: var(--fill-raised); color: var(--accent-lms); font: inherit; font-weight: 700; cursor: pointer; }
 .cq-toast { width: fit-content; max-width: 760px; box-sizing: border-box; padding: 12px 18px; border-radius: 24px; background: linear-gradient(var(--scrim-strong), var(--scrim-strong)), var(--bg-base); box-shadow: var(--lift-sm), var(--ring); color: var(--ink); font-weight: 600; line-height: 1.4; text-wrap: pretty; }
 /* An error's: the same ground, an amber mark and edge; it stays until Close (ErrorToasts.dc.html).

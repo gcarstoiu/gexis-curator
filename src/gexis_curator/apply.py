@@ -1023,12 +1023,8 @@ async def clear_undo(request: web.Request) -> web.Response:
     service = request.app[APPLY_KEY]
     await read_json(request, {})
     service.undo.clear(service.busy())
-    kept = {
-        str(p["chosen"]["cover_path"])
-        for library in service.libraries.all(counts=False)
-        for p in service.proposals.all(library["id"])
-        if p["chosen"] and p["chosen"].get("cover_path") and p["state"] in (*IN_PREVIEW, "applying")
-    }
+    covers = service.proposals.uploads()
+    kept = set().union(*(covers.get(state, set()) for state in (*IN_PREVIEW, "applying")))
     prune_uploads(request.app[UPLOADS_KEY], kept)
     return web.json_response(service.undo.space())
 

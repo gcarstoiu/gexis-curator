@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Remove a library from the curator (decision 0091; Find24.dc.html): what goes, that no music
-     file is touched, and what can't be undone any more, said first. -->
+     file is touched, and what can't be undone any more, said first. It goes at once: what was
+     kept of it is cleared afterwards (0093; Find25.dc.html). -->
 <script>
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
@@ -46,13 +47,13 @@
       return;
     }
     const shown = shownLibrary()?.id === id;
-    await Promise.all([loadLibraries(), loadProfiles()]);
-    busy = false;
+    // Gone from this page before its libraries are read again; profiles and jobs follow.
+    lib.libraries = lib.libraries.filter((l) => l.id !== id && l.source_for !== id && l.watched_for !== id);
     close();
     if (shown && libraries().length) showLibrary(libraries()[0].id);
-    pokeJobs();
-    // Without a library left, the curator asks for the first one again.
-    if (!lib.libraries.length) go('start');
+    // Without a library left, Library offers a new one: profiles, keys and settings stay.
+    if (!libraries().length) go('library');
+    void Promise.all([loadLibraries(), loadProfiles(), pokeJobs()]);
     say(`${name} removed · no music file was touched${profile ? ` · its profile, ${profile.name}, stays` : ''}`);
   }
 </script>
@@ -62,10 +63,10 @@
 <button type="button" class="cq-scrim" aria-label="Close" onclick={() => !busy && close()}></button>
 <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="rl-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 14px;">
-    <h2 id="rl-title" class="cq-h2" style="overflow-wrap: anywhere;">Remove {library.name} from the curator?</h2>
+    <h2 id="rl-title" class="cq-h2" style="overflow-wrap: anywhere;">Remove {library.name}?</h2>
     <p class="cq-sub" style="margin: 0;"><strong>No music file is touched.</strong> Everything in {#each places as place, i (place)}{i === 0 ? '' : i === places.length - 1 ? ' and ' : ', '}<span class="cq-path" style="overflow-wrap: anywhere;">{place}</span>{/each} stays as it is now.</p>
     {#if what}
-      <p class="cq-sub" style="margin: 0;">What the curator knows of it goes: {goes}.{library.profile ? ` Its profile, ${library.profile.name}, stays.` : ''}</p>
+      <p class="cq-sub" style="margin: 0;">What the curator knows of it goes: {goes}.{library.profile ? ` Its profile, ${library.profile.name}, stays, and so do your keys and settings.` : ''}</p>
       {#if what.undo}<p class="rl-warn">What the curator wrote to {n(what.undo)} of its albums can’t be undone any more.</p>{/if}
       {#if what.writing}<p class="cq-fielderr" role="alert" style="margin: 0;">Its files are being written now ({what.writing}). Wait until that has finished, or cancel it in Jobs, then remove the library.</p>{/if}
     {:else if !fault}
@@ -73,7 +74,7 @@
     {/if}
     {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
     <div class="cq-row">
-      <button type="button" class="cq-btn cq-btn--quiet cq-warn" disabled={busy || !what || !!what.writing} onclick={remove}>{busy ? 'Removing…' : `Remove ${library.name}`}</button>
+      <button type="button" class="cq-btn cq-btn--quiet cq-warn" disabled={busy || !what || !!what.writing} onclick={remove}>{busy ? 'Removing…' : 'Remove'}</button>
       <button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={close}>Cancel</button>
     </div>
   </div>

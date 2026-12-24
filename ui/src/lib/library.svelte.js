@@ -36,6 +36,10 @@ const SHOWN = 'curator.library';
 
 export const lib = $state({
   loaded: false,
+  /** The libraries couldn't be read, the last time they were asked for. */
+  failed: false,
+  /** No library was ever added: first start asks for one (rc.25 findings). */
+  first: false,
   /** @type {number | null} */
   shown: Number(localStorage.getItem(SHOWN)) || null,
   /** @type {Library[]} */
@@ -43,6 +47,8 @@ export const lib = $state({
   /** @type {Job[]} */
   jobs: [],
   jobsLoaded: false,
+  /** The jobs were asked for once, whatever came of it. */
+  jobsAsked: false,
   /** Albums asked for with a run that has ended, waiting for what another action found for them (rc.21 findings). @type {Later[]} */
   later: [],
   /** @type {Report | null} */
@@ -118,7 +124,9 @@ export async function loadLibraries() {
       const home = l.source_for ? all.find((t) => t.id === l.source_for) : null;
       return home ? { ...l, name: home.name, profile: home.profile, players: home.players, player_names: home.player_names, template: home.template } : l;
     });
+    lib.first = !!data.first;
   }
+  lib.failed = !isOk(status);
   lib.loaded = true;
 }
 
@@ -220,6 +228,22 @@ export function loading() {
   };
 }
 
+/**
+ * The page's library while its files are loaded for the first time: Home, Identify and
+ * Library then show how far it is and nothing else (decision 0093), so that nothing is
+ * started on part of it. Null for a library in use that more albums now come into from
+ * another folder: only that folder is being read.
+ */
+export function stillLoading() {
+  const now = loading();
+  const library = current();
+  if (!now || !library) return null;
+  const scan = latestCheck()?.scan;
+  if (!scan || scan.library === String(library.id)) return now;
+  const used = lib.jobs.some((j) => j.library === String(library.id) && j.kind === 'scan' && j.state === 'finished' && !!j.finished && j.finished < scan.created);
+  return used ? null : now;
+}
+
 /** @param {string | null} iso @returns {string} as 14 December, 21:40 */
 export function when(iso) {
   if (!iso) return '';
@@ -319,6 +343,7 @@ async function read() {
     lib.later = data.later ?? [];
     lib.jobsLoaded = true;
   }
+  lib.jobsAsked = true;
   const now = latestCheck()?.active;
   const over = lib.jobs.filter((j) => before.has(j.id) && (j.state === 'finished' || j.state === 'cancelled'));
   if ((was && !now) || over.some((j) => ['apply', 'undo', 'delete-copies'].includes(j.kind))) await loadLibraries();
@@ -392,6 +417,16 @@ const ADD_FAULTS = /** @type {Record<string, (name: string) => string>} */ ({
   readonly: () => 'That folder is mounted read-only, so the library can only build a clean copy.',
   copy_to: () => 'Albums can’t go to that folder. Choose another.',
 });
+
+/**
+ * What is said of a library just added. @param {string} loading what is being loaded, as "Music added · loading it"
+ * @param {'identify' | 'load'} load @param {boolean} identifies whether the service can identify @param {boolean} [sure] whether sure releases are written by themselves
+ */
+export function addedSaid(loading, load, identifies, sure = false) {
+  if (load === 'load') return `${loading}. Nothing is looked up or changed.`;
+  if (!identifies) return `${loading}. Its folders can’t be identified yet: MusicBrainz is switched off in Plugins.`;
+  return `${loading}, then identifying its folders. ${sure ? 'Sure releases are written once it has.' : 'Nothing is written until you use a release.'}`;
+}
 
 /** Why the service refused a library, in words (decision 0040). @param {Record<string, any>} data */
 export function addFault(data) {

@@ -9,7 +9,7 @@
   import { say } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { lib, current, sourcesOf, latestCheck, loading, loadLibraries, checkLibrary, checkSaid, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
+  import { lib, current, sourcesOf, latestCheck, checkLibrary, checkSaid, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
   import { size } from '../lib/applying.svelte.js';
   import CheckSheet from './shared/CheckSheet.svelte';
   import RunningNow from './shared/RunningNow.svelte';
@@ -20,7 +20,7 @@
   import { sources } from '../lib/moving.svelte.js';
   import { ACTIONS, COLOR, icon, standing } from '../lib/actions.js';
   import { runs } from '../lib/runs.svelte.js';
-  import { follower, filling } from '../lib/paced.js';
+  import { follower } from '../lib/paced.js';
   import Report from './home/Report.svelte';
   import MovingCard from './library/MovingCard.svelte';
   import { count } from './home/home.js';
@@ -90,10 +90,6 @@
   $effect(() => {
     if (asked(library?.id ?? null, lib.jobsLoaded ? `${finishedJobs}` : null, null)) untrack(loadAside);
   });
-  // While the library loads, its figures and what is to do grow (rc.23 findings).
-  const grows = $derived(!!loading() && !loading()?.finding);
-  $effect(() => (grows ? untrack(() => filling(async () => void (await Promise.all([loadLibraries(), loadAside()])), () => window.scrollY < 400)) : undefined));
-
   // The health report's address opens Home at the report.
   $effect(() => {
     if (!atReport || !report) return;
@@ -400,7 +396,7 @@
         <p class="ho-facts">{[count(library.counts.albums, 'album'), count(library.counts.files, 'track'), size(library.counts.bytes), described.mode, `read by ${described.players}`].join('\u00a0· ')}</p>
       {/if}
       <p class="cq-hint" style="margin-top: 4px;">
-        {#if check?.finished}Checked {when(check.finished)} · the check writes nothing{:else if check?.active}{loading() ? 'Loading' : 'Checking'} now · nothing is changed{:else}Not checked yet{/if}
+        {#if check?.finished}Checked {when(check.finished)} · the check writes nothing{:else if check?.active}Checking now · nothing is changed{:else}Not checked yet{/if}
       </p>
     </div>
     <div class="cq-row ho-pagehead-acts">
@@ -519,7 +515,7 @@
           {:else}
             <div class="hc-id is-off">
               <span class="ho-num">0</span>
-              <span class="hc-todo__main"><span class="hc-todo__title">Nothing to identify{loading() ? ' so far' : ''}</span><span class="hc-todo__meta">{loading() ? 'The library is still being loaded. Folders that need a release show in Identify as they are read.' : 'Every album is in Library. New folders show up in Identify after the next check.'}</span></span>
+              <span class="hc-todo__main"><span class="hc-todo__title">Nothing to identify</span><span class="hc-todo__meta">Every album is in Library. New folders show up in Identify after the next check.</span></span>
             </div>
           {/if}
           <!-- Then those identified that are still to go into the library (decision 0092). -->
@@ -568,7 +564,7 @@
             {/each}
           </div>
         {:else if !standingShown}
-          <p class="cq-hint" style="margin: 0;">{!read ? 'Reading what is to do…' : loading() ? 'Nothing to do so far: the library is still being loaded.' : `Nothing waits for you${report ? '' : ' yet'}.`}</p>
+          <p class="cq-hint" style="margin: 0;">{!read ? 'Reading what is to do…' : `Nothing waits for you${report ? '' : ' yet'}.`}</p>
         {/if}
       </section>
 

@@ -1,15 +1,14 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- A library being loaded, at the top of Library and Identify while it lasts (rc.23
-     findings; Find23.dc.html): first the folders found so far, then how many are read and
-     about how long is left, and where their albums show. -->
+<!-- At the top of Library: another folder its albums come from too, being read for the first
+     time while the library itself is in use (decision 0092). A library that is still being
+     loaded shows LoadingPage in place of its pages (0093). -->
 <script>
   import { go } from '../../lib/router.svelte.js';
-  import { loading, current } from '../../lib/library.svelte.js';
+  import { lib, loading, latestCheck } from '../../lib/library.svelte.js';
   import { left } from '../../lib/jobs.svelte.js';
 
-  /** @type {{ says: string }} */
-  let { says } = $props();
   const now = $derived(loading());
+  const source = $derived(now ? lib.libraries.find((l) => String(l.id) === latestCheck()?.scan.library) : null);
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
   const far = $derived.by(() => {
     if (!now) return '';
@@ -23,14 +22,14 @@
 
 {#if now}
   <div class="ld" role="status">
-    <div class="ld-head"><strong>Loading {current()?.name ?? 'the library'}</strong><span>{far}</span></div>
+    <div class="ld-head"><strong>Loading <span class="cq-path">{source?.folder ?? ''}</span></strong><span>{far}</span></div>
     <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('jobs')}>Open Jobs</button>
     {#if now.finding && !now.paused}
       <div class="cq-finding" aria-hidden="true"><i></i></div>
     {:else}
       <div class="cq-bar {now.paused ? 'cq-bar--idle' : ''}" aria-hidden="true"><span style="width: {now.pct}%;"></span></div>
     {/if}
-    <p>{says}</p>
+    <p>Its albums whose files name their release are ready to {source?.mode === 'copy' ? 'copy' : 'move'} once it has loaded. The rest wait in Identify.</p>
   </div>
 {/if}
 
@@ -57,7 +56,7 @@
     color: var(--ink);
     overflow-wrap: anywhere;
   }
-  .ld-head span {
+  .ld-head > span {
     font: 14px var(--font-mono);
     color: var(--ink-muted);
   }

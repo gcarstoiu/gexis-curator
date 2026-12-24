@@ -2,8 +2,8 @@
 <!-- A list that isn't here yet, or couldn't be read (rc.23 findings; Find23.dc.html): its
      shape and what is being read, never that it is empty. -->
 <script>
-  /** @type {{ what: string, failed?: boolean, covers?: boolean, again?: () => void, quiet?: boolean }} */
-  let { what, failed = false, covers = false, again, quiet = false } = $props();
+  /** @type {{ what: string, failed?: boolean, covers?: boolean, again?: () => void }} */
+  let { what, failed = false, covers = false, again } = $props();
 </script>
 
 {#if failed}
@@ -13,7 +13,7 @@
     <button type="button" class="cq-btn cq-btn--quiet" onclick={again}>Try again</button>
   </div>
 {:else}
-  {#if !quiet}<p class="cq-hint" role="status" style="margin: 0;">Reading the {what}…</p>{/if}
+  <p class="cq-hint" role="status" style="margin: 0;">Reading the {what}…</p>
   <div class={covers ? 'lw-grid' : 'lw-rows'} aria-hidden="true">
     {#each { length: covers ? 12 : 6 } as _, i (i)}<div class={covers ? 'lw-card' : 'lw-row'}></div>{/each}
   </div>
