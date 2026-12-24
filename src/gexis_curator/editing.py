@@ -716,24 +716,8 @@ async def edit_albums(request: web.Request) -> web.Response:
 
 
 def taken_up(service: MatchService, library: int, folders: list[str]) -> None:
-    """These albums are being worked on from here, and what each waited with is kept for
-    it: all at once, as thousands one by one would hold the screens up."""
-    conn = service.proposals.conn
-    conn.execute("BEGIN")
-    try:
-        for folder in folders:
-            found = service.proposals.find(library, folder)
-            before = as_it_waits(found)
-            if found:
-                detail = {**found["detail"], "pre_edit": before}
-                service.proposals.set_state(found["id"], "editing", detail)
-            else:
-                nothing = {"pre_edit": None}
-                service.proposals.keep(library, folder, "editing", [], None, nothing, None)
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
+    """These albums are being worked on from here."""
+    service.proposals.take_up(library, folders)
 
 
 def _wait(

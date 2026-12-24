@@ -50,6 +50,7 @@ from .body import (
     why_held,
 )
 from .checks import LOSSLESS, describe
+from .db import whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
 from .library import Libraries, disc_groups
@@ -209,20 +210,50 @@ def release_id(text: str, candidates: Sequence[Mapping[str, Any]] = ()) -> str |
     return text if _LINK.fullmatch(text) else None
 
 
-# A proposal whole, as the store reads it, and how it is given.
-WHOLE = "id, library_id, folder, state, updated, detail, heard, candidates, chosen"
-_GIVEN = ("id", "library", *WHOLE.split(", ")[2:])
+# A proposal whole, as the store reads it from its two tables, and how it is given.
+WHOLE = (
+    "SELECT p.id, p.library_id, p.folder, p.state, p.updated, p.detail, x.kept, x.candidates,"
+    " x.chosen FROM proposals p JOIN proposal_parts x ON x.id = p.id"
+)
+_GIVEN = ("id", "library", "folder", "state", "updated", "detail", "kept", "candidates", "chosen")
+# What of a proposal's detail is large, or can be, and stands apart with its candidates and
+# changes (decision 0100): what AcoustID heard of each file, and what the album had before an
+# edit, a pick or a pair. The lists get a mark in its place, with the little they need of it.
+LARGE = ("heard", "pre_edit", "before_edit", "before_pick", "pair_chosen")
+MARK = "_kept"
+# The mark of an album being edited: its changes from before are those the store still has.
+AS_IT_IS = "_as_it_is"
 
 
-def _apart(detail: Any) -> tuple[str, str | None]:
-    """What a proposal's detail is kept as: what AcoustID heard of its files, which no list
-    shows, in a column of its own (decision 0100). None where the detail doesn't say, as one
-    from a list doesn't: what was heard before stays."""
-    if not isinstance(detail, Mapping) or "heard" not in detail:
-        return json.dumps(detail), None
-    heard = detail["heard"]
-    light = {k: v for k, v in detail.items() if k != "heard"}
-    return json.dumps(light), json.dumps(heard) if heard else None
+def _marked(key: str, large: Mapping[str, Any]) -> dict[str, Any]:
+    """What the lists get in place of a large part."""
+    if key == "heard":
+        return {MARK: True}
+    if key == "pair_chosen":
+        return {MARK: True, "release": large.get("release"), "to": destinations(_part(large, 0))}
+    chosen = large.get("chosen")
+    return {
+        MARK: True,
+        "state": large.get("state"),
+        "chosen": {"release": chosen.get("release")} if chosen else None,
+    }
+
+
+def _apart(detail: Any) -> tuple[Any, dict[str, Any], list[str]]:
+    """A proposal's detail as the lists get it; its large parts; and those it only has the
+    mark of, as one from a list does, which stay as they are kept."""
+    if not isinstance(detail, Mapping):
+        return detail, {}, []
+    light, large, same = dict(detail), {}, []
+    for key in LARGE:
+        value = detail.get(key)
+        if not isinstance(value, Mapping) or not value:
+            continue
+        if value.get(MARK):
+            same.append(key)
+        else:
+            large[key], light[key] = value, _marked(key, value)
+    return light, large, same
 
 
 def _quiet(_library: int | None = None) -> None:
@@ -264,43 +295,119 @@ class Proposals:
         found: Mapping[str, Any] | None = None,
     ) -> None:
         """found: what was found for each track of a folder of loose ones (decision 0097)."""
-        self.conn.execute(
-            "INSERT INTO proposals"
-            " (library_id, folder, state, candidates, chosen, detail, heard, job_id, updated,"
-            " brief, sorted)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-            " ON CONFLICT (library_id, folder) DO UPDATE SET"
-            " state = excluded.state, candidates = excluded.candidates, chosen = excluded.chosen,"
-            " detail = excluded.detail, heard = excluded.heard, job_id = excluded.job_id,"
-            " updated = excluded.updated,"
-            " brief = excluded.brief, sorted = excluded.sorted",
-            (
-                library,
-                folder,
-                state,
-                json.dumps(candidates),
-                json.dumps(chosen) if chosen is not None else None,
-                *_apart(detail),
-                job,
-                _now(),
-                json.dumps(_brief(candidates, chosen)),
-                json.dumps(found) if found is not None else None,
-            ),
-        )
+        light, large, same = _apart(detail)
+        with whole(self.conn):
+            row = self.conn.execute(
+                "INSERT INTO proposals (library_id, folder, state, job_id, updated, brief, detail)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (library_id, folder) DO UPDATE SET state = excluded.state,"
+                " job_id = excluded.job_id, updated = excluded.updated, brief = excluded.brief,"
+                " detail = excluded.detail RETURNING id",
+                (
+                    library,
+                    folder,
+                    state,
+                    job,
+                    _now(),
+                    json.dumps(_brief(candidates, chosen)),
+                    json.dumps(light),
+                ),
+            ).fetchone()
+            self.conn.execute(
+                "INSERT INTO proposal_parts (id, candidates, chosen, sorted, kept)"
+                " VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET"
+                " candidates = excluded.candidates, chosen = excluded.chosen,"
+                " sorted = excluded.sorted, kept = excluded.kept",
+                (
+                    row[0],
+                    json.dumps(candidates),
+                    json.dumps(chosen) if chosen is not None else None,
+                    json.dumps(found) if found is not None else None,
+                    self._kept(int(row[0]), large, same),
+                ),
+            )
+        self._told(library)
+
+    def _kept(self, proposal: int, large: dict[str, Any], same: list[str]) -> str | None:
+        """The large parts of a detail to keep: those given, and those only marked in it."""
+        if same:
+            row = self.conn.execute(
+                "SELECT kept FROM proposal_parts WHERE id = ?", (proposal,)
+            ).fetchone()
+            old = json.loads(row[0]) if row and row[0] else {}
+            large = {**large, **{k: old[k] for k in same if k in old}}
+        return json.dumps(large) if large else None
+
+    def _detail(self, proposal: int, detail: Any) -> str:
+        """An album's detail written: its large parts to their place, only where they are not
+        there already. Gives what the lists get."""
+        light, large, same = _apart(detail)
+        had = self.conn.execute("SELECT detail FROM proposals WHERE id = ?", (proposal,)).fetchone()
+        before = json.loads(had[0]) if had and had[0] else {}
+        marked = {k for k in LARGE if isinstance(before, dict) and before.get(k)}
+        if large or marked - set(same):
+            self.conn.execute(
+                "UPDATE proposal_parts SET kept = ? WHERE id = ?",
+                (self._kept(proposal, large, same), proposal),
+            )
+        return json.dumps(light)
+
+    def take_up(self, library: int, folders: Sequence[str]) -> None:
+        """These albums are being edited from here, and what each waited with is kept for it:
+        all at once, as thousands one by one would hold the screens up, and none read whole:
+        their changes from before stay where they are until the edit writes its own."""
+        with whole(self.conn):
+            for folder in folders:
+                row = self.conn.execute(
+                    "SELECT id, state, detail, brief FROM proposals"
+                    " WHERE library_id = ? AND folder = ?",
+                    (library, folder),
+                ).fetchone()
+                if row is None:
+                    self.keep(library, folder, "editing", [], None, {"pre_edit": None}, None)
+                    continue
+                proposal, state, text, brief = row
+                detail = json.loads(text) if text else {}
+                if state == "edited" or brief is None:
+                    found = self.get(proposal) or {}
+                    detail = {**found["detail"], "pre_edit": as_it_waits(found)}
+                    self.set_state(proposal, "editing", detail)
+                    continue
+                release = json.loads(brief).get("release")
+                before = {
+                    MARK: True,
+                    AS_IT_IS: True,
+                    "state": state,
+                    "chosen": {"release": release},
+                }
+                self.conn.execute(
+                    "UPDATE proposals SET state = 'editing', detail = ?, updated = ? WHERE id = ?",
+                    (json.dumps({**detail, "pre_edit": before}), _now(), proposal),
+                )
         self._told(library)
 
     def found(self, proposal: int) -> dict[str, Any] | None:
         """What was found for each track of a folder of loose ones (decision 0097)."""
-        row = self.conn.execute("SELECT sorted FROM proposals WHERE id = ?", (proposal,)).fetchone()
+        row = self.conn.execute(
+            "SELECT sorted FROM proposal_parts WHERE id = ?", (proposal,)
+        ).fetchone()
         return dict(json.loads(row[0])) if row and row[0] else None
 
     def choose(self, proposal: int, chosen: Mapping[str, Any]) -> None:
         """What is to be written for a folder sorted out."""
-        self.conn.execute(
-            "UPDATE proposals SET chosen = ?, brief = ?, updated = ? WHERE id = ?",
-            (json.dumps(chosen), json.dumps(_brief([], chosen)), _now(), proposal),
-        )
+        with whole(self.conn):
+            self.conn.execute(
+                "UPDATE proposals SET brief = ?, updated = ? WHERE id = ?",
+                (json.dumps(_brief([], chosen)), _now(), proposal),
+            )
+            self._chosen(proposal, chosen)
         self._told(self._of(proposal))
+
+    def _chosen(self, proposal: int, chosen: Any) -> None:
+        self.conn.execute(
+            "UPDATE proposal_parts SET chosen = ? WHERE id = ?",
+            (json.dumps(chosen) if chosen is not None else None, proposal),
+        )
 
     def counts(self, library: int) -> tuple[dict[str, int], str]:
         """How many proposals are in each state, and a mark that changes whenever one
@@ -352,10 +459,7 @@ class Proposals:
         return out
 
     def get(self, proposal: int) -> dict[str, Any] | None:
-        row = self.conn.execute(
-            f"SELECT {WHOLE} FROM proposals WHERE id = ?",  # noqa: S608
-            (proposal,),
-        ).fetchone()
+        row = self.conn.execute(f"{WHOLE} WHERE p.id = ?", (proposal,)).fetchone()
         return self._shown(row) if row else None
 
     def states(self, library: int) -> dict[str, str]:
@@ -373,8 +477,7 @@ class Proposals:
 
     def find(self, library: int, folder: str) -> dict[str, Any] | None:
         row = self.conn.execute(
-            f"SELECT {WHOLE} FROM proposals WHERE library_id = ? AND folder = ?",  # noqa: S608
-            (library, folder),
+            f"{WHOLE} WHERE p.library_id = ? AND p.folder = ?", (library, folder)
         ).fetchone()
         return self._shown(row) if row else None
 
@@ -397,8 +500,8 @@ class Proposals:
         of what a proposal holds isn't read, as every library's together is large."""
         found: dict[str, set[str]] = {}
         for state, path in self.conn.execute(
-            "SELECT DISTINCT state, json_extract(chosen, '$.cover_path') FROM proposals"
-            " WHERE chosen IS NOT NULL"
+            "SELECT DISTINCT p.state, json_extract(x.chosen, '$.cover_path') FROM proposals p"
+            " JOIN proposal_parts x ON x.id = p.id WHERE x.chosen IS NOT NULL"
         ):
             if path:
                 found.setdefault(str(state), set()).add(str(path))
@@ -411,11 +514,11 @@ class Proposals:
                 (state, _now(), proposal),
             )
         else:
-            self.conn.execute(
-                "UPDATE proposals SET state = ?, detail = ?, heard = COALESCE(?, heard),"
-                " updated = ? WHERE id = ?",
-                (state, *_apart(detail), _now(), proposal),
-            )
+            with whole(self.conn):
+                self.conn.execute(
+                    "UPDATE proposals SET state = ?, detail = ?, updated = ? WHERE id = ?",
+                    (state, self._detail(proposal, detail), _now(), proposal),
+                )
         self._told(self._of(proposal))
 
     def reshape(
@@ -443,16 +546,12 @@ class Proposals:
             state = found["state"]
             if state in ("sure", "up to date"):
                 state = _state({"state": "sure", "chosen": chosen})
-            self.conn.execute(
-                "UPDATE proposals SET chosen = ?, state = ?, updated = ?, brief = ? WHERE id = ?",
-                (
-                    json.dumps(chosen),
-                    state,
-                    _now(),
-                    json.dumps(_brief(found["candidates"], chosen)),
-                    found["id"],
-                ),
-            )
+            with whole(self.conn):
+                self.conn.execute(
+                    "UPDATE proposals SET state = ?, updated = ?, brief = ? WHERE id = ?",
+                    (state, _now(), json.dumps(_brief(found["candidates"], chosen)), found["id"]),
+                )
+                self._chosen(found["id"], chosen)
             changed += 1
         if changed:
             self._told(library)
@@ -462,18 +561,13 @@ class Proposals:
         """An album back to how it waited before an edit (Phase 12)."""
         found = self.get(proposal)
         candidates = found["candidates"] if found else []
-        self.conn.execute(
-            "UPDATE proposals SET state = ?, chosen = ?, detail = ?,"
-            " heard = COALESCE(?, heard), updated = ?, brief = ? WHERE id = ?",
-            (
-                state,
-                json.dumps(chosen) if chosen is not None else None,
-                *_apart(detail),
-                _now(),
-                json.dumps(_brief(candidates, chosen)),
-                proposal,
-            ),
-        )
+        brief = json.dumps(_brief(candidates, chosen))
+        with whole(self.conn):
+            self.conn.execute(
+                "UPDATE proposals SET state = ?, detail = ?, updated = ?, brief = ? WHERE id = ?",
+                (state, self._detail(proposal, detail), _now(), brief, proposal),
+            )
+            self._chosen(proposal, chosen)
         self._told(self._of(proposal))
 
     def forget(self, proposal: int) -> None:
@@ -488,19 +582,18 @@ class Proposals:
         """The album's folder changed (applied in place, or put back): its proposal follows;
         into another library, for an album moved there from a watched folder."""
         was = self._of(proposal)
-        self.conn.execute("BEGIN")
         if library is None:
             library = was
-        self.conn.execute(
-            "DELETE FROM proposals WHERE folder = ? AND id != ? AND library_id = ?",
-            (folder, proposal, library),
-        )
-        self.conn.execute(
-            "UPDATE proposals SET library_id = ?, folder = ?, state = ?, detail = ?,"
-            " heard = COALESCE(?, heard), updated = ? WHERE id = ?",
-            (library, folder, state, *_apart(detail), _now(), proposal),
-        )
-        self.conn.execute("COMMIT")
+        with whole(self.conn):
+            self.conn.execute(
+                "DELETE FROM proposals WHERE folder = ? AND id != ? AND library_id = ?",
+                (folder, proposal, library),
+            )
+            self.conn.execute(
+                "UPDATE proposals SET library_id = ?, folder = ?, state = ?, detail = ?,"
+                " updated = ? WHERE id = ?",
+                (library, folder, state, self._detail(proposal, detail), _now(), proposal),
+            )
         self._told(library)
         if was != library:
             self._told(was)
@@ -510,9 +603,14 @@ class Proposals:
         out = dict(zip(_GIVEN, row, strict=True))
         out["candidates"] = json.loads(out["candidates"])
         out["chosen"] = json.loads(out["chosen"]) if out["chosen"] else None
-        out["detail"] = json.loads(out["detail"]) if out["detail"] else {}
-        if heard := out.pop("heard"):
-            out["detail"]["heard"] = json.loads(heard)
+        detail = out["detail"] = json.loads(out["detail"]) if out["detail"] else {}
+        kept = json.loads(text) if (text := out.pop("kept")) else {}
+        for key in [k for k in LARGE if isinstance(detail.get(k), dict) and detail[k].get(MARK)]:
+            mark = detail.pop(key)
+            if mark.get(AS_IT_IS):
+                detail[key] = {"state": mark["state"], "chosen": out["chosen"]}
+            elif key in kept:
+                detail[key] = kept[key]
         return out
 
 
@@ -839,7 +937,8 @@ class MatchService:
                 continue
             bound, release = brief.get("to") or [], brief.get("release")
             if moved := detail.get("pair_chosen"):
-                bound, release = destinations(_part(moved, 0)), moved.get("release")
+                bound = moved["to"] if moved.get(MARK) else destinations(_part(moved, 0))
+                release = moved.get("release")
             if release:
                 where = bound[0] if bound and bound[0] is not None else b["folder"]
                 near.setdefault((where.casefold(), release), []).append(b)
@@ -850,6 +949,7 @@ class MatchService:
             if not several and not any(k.startswith("pair") for k in detail):
                 continue
             full = self.proposals.get(b["id"]) or {}
+            detail = full.get("detail") or {}
             chosen = detail.get("pair_chosen") or full.get("chosen")
             if not chosen or not chosen.get("release"):
                 continue

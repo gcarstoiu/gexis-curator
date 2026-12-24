@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -159,12 +160,9 @@ def test_albums_known_before_schema_16_take_when_their_files_were_first_read(
     )
 
 
-def test_a_proposal_kept_before_schema_32_is_as_it_was(tmp_path: Path) -> None:
-    """Its small columns come first now, and what AcoustID heard stands apart (0100): given
-    whole as before, left out of the lists, and kept when a list's detail is written back."""
-    from gexis_curator.proposals import Proposals
-
-    path = tmp_path / "curator.db"
+def _proposals_31(path: Path, rows: list[tuple[int, str, str, Any, Any]]) -> None:
+    """A database as schema 31 left it, with these proposals: number, folder, state, what was
+    chosen, detail."""
     conn = sqlite3.connect(path, isolation_level=None)
     for statements in SCHEMA[:31]:
         for statement in statements:
@@ -174,39 +172,106 @@ def test_a_proposal_kept_before_schema_32_is_as_it_was(tmp_path: Path) -> None:
         "INSERT INTO libraries (name, folder, mode, players, created)"
         " VALUES ('M', '/m', 'inplace', '[]', 'x')"
     )
-    heard = {"1.mp3": ["rec-1"], "2.mp3": None}
-    for pid, folder, detail in (
-        (7, "A", json.dumps({"seen": "s", "heard": heard})),
-        (9, "B", json.dumps({"heard": None})),
-        (10, "C", None),
-    ):
+    for pid, folder, state, chosen, detail in rows:
+        texts = [json.dumps(v) if v is not None else None for v in (chosen, detail)]
         conn.execute(
             "INSERT INTO proposals (id, library_id, folder, state, candidates, chosen, detail,"
-            " job_id, updated, brief, sorted) VALUES (?, 1, ?, 'sure', '[]', '{}', ?, 3, 'then',"
-            " NULL, '{}')",
-            (pid, folder, detail),
+            " job_id, updated, brief, sorted) VALUES (?, 1, ?, ?, '[]', ?, ?, 3, 'then', NULL,"
+            " '{\"files\": 1}')",
+            (pid, folder, state, *texts),
         )
     conn.close()
+
+
+def test_a_proposal_kept_before_schema_32_is_as_it_was(tmp_path: Path) -> None:
+    """Its large parts stand apart now (0100): given whole as before, only marked in the
+    lists, and kept when a detail from a list is written back."""
+    from gexis_curator.proposals import Proposals
+
+    path = tmp_path / "curator.db"
+    heard = {"1.mp3": ["rec-1"], "2.mp3": None}
+    old = {"seen": "s", "heard": heard}
+    rows: list[tuple[int, str, str, Any, Any]] = [
+        (7, "A", "sure", {"release": "r", "changes": []}, old),
+        (9, "B", "sure", None, {"heard": None}),
+        (10, "C", "sure", None, None),
+    ]
+    _proposals_31(path, rows)
     upgraded = open_database(path)
-    columns = [row[1] for row in upgraded.execute("PRAGMA table_info(proposals)")]
-    assert columns.index("detail") < columns.index("candidates") < columns.index("chosen")
     assert upgraded.execute("PRAGMA foreign_key_check").fetchall() == []
     store = Proposals(upgraded)
     found = store.get(7)
     assert found is not None and found["detail"] == {"seen": "s", "heard": heard}
     assert (found["library"], found["folder"], found["updated"]) == (1, "A", "then")
-    assert [p["detail"] for p in store.all(1)][1:] == [{}, {}]
+    assert found["chosen"] == {"release": "r", "changes": []} and store.found(7) == {"files": 1}
+    assert [p["detail"] for p in store.all(1)][1:] == [{"heard": None}, {}]
     assert [p["id"] for p in store.all(1, ("sure",), {9, 10})] == [9, 10]
     assert store.all(1, ("review",)) == []
-    brief = store.briefs(1)[0]
-    assert brief["detail"] == {"seen": "s"}
+    [brief] = [b for b in store.briefs(1) if b["id"] == 7]
+    assert "rec-1" not in json.dumps(brief["detail"])
     store.set_state(7, "review", {**brief["detail"], "more": 1})
     again = store.get(7)
     assert again is not None and again["detail"] == {"seen": "s", "more": 1, "heard": heard}
-    # Matched anew, it has what was heard then.
+    # Matched anew, it has what was heard then; and what is large goes with its album.
     store.keep(1, "A", "failed", [], None, {"error": "x"}, 4)
     failed = store.get(7)
     assert failed is not None and failed["detail"] == {"error": "x"}
+    store.forget(7)
+    assert [r[0] for r in upgraded.execute("SELECT id FROM proposal_parts ORDER BY id")] == [9, 10]
+
+
+def test_what_is_large_of_a_proposal_stands_apart(tmp_path: Path) -> None:
+    """What an album had before an edit, a pick or a pair holds each file's changes: the lists
+    get where it stood and its release (0100)."""
+    from gexis_curator.proposals import Proposals
+
+    libraries, library = _index(tmp_path)
+    store = Proposals(libraries.conn)
+    path = {"from": "A/1.mp3", "to": "New/1.mp3"}
+    chosen = {"release": "r", "changes": [{"file": "1.mp3", "tags": [], "path": path}]}
+    waits = {"state": "applied", "chosen": chosen}
+    detail = {"pair": {"how": "apart"}, "pair_chosen": chosen, "before_pick": waits}
+    store.keep(library, "A", "sure", [], chosen, detail, None)
+    [brief] = store.briefs(library)
+    assert "1.mp3" not in json.dumps(brief["detail"])
+    assert brief["detail"]["pair_chosen"]["to"] == ["New"]
+    assert brief["detail"]["before_pick"]["chosen"] == {"release": "r"}
+    whole = store.find(library, "A")
+    assert whole is not None and whole["detail"] == detail
+    # One part gone, the other as it was, though the list only had its mark.
+    left = {k: v for k, v in brief["detail"].items() if k != "pair_chosen"}
+    store.set_state(brief["id"], "sure", left)
+    whole = store.find(library, "A")
+    assert whole is not None and whole["detail"] == {k: detail[k] for k in ("pair", "before_pick")}
+
+
+def test_albums_taken_up_keep_what_they_waited_with(tmp_path: Path) -> None:
+    """Edited from here on (0100): an album's changes from before are given with it, and not
+    written a second time; one that waited with an edit already, whole; one never matched."""
+    from gexis_curator.proposals import Proposals
+
+    libraries, library = _index(tmp_path)
+    store = Proposals(libraries.conn)
+    chosen = {"release": "r", "changes": [{"file": "1.mp3", "tags": [], "path": None}]}
+    store.keep(library, "A", "applied", [], chosen, {"tags_only": True, "heard": {"1": []}}, 1)
+    store.keep(library, "B", "edited", [], chosen, {"pre_edit": None}, 2)
+    store.take_up(library, ["A", "B", "New"])
+    assert store.states(library) == dict.fromkeys(("A", "B", "New"), "editing")
+    a, b, new = (store.find(library, f) or {} for f in ("A", "B", "New"))
+    assert a["detail"] == {
+        "tags_only": True,
+        "heard": {"1": []},
+        "pre_edit": {"state": "applied", "chosen": chosen},
+    }
+    before = {"state": "edited", "chosen": chosen, "pre_edit": None}
+    assert b["detail"] == {"pre_edit": before}
+    assert new["detail"] == {"pre_edit": None}
+    kept = store.conn.execute("SELECT kept FROM proposal_parts WHERE id = ?", (a["id"],))
+    assert "1.mp3" not in kept.fetchone()[0]
+    # The edit writes its own, and what was before it stays with the album.
+    store.keep(library, "A", "edited", [], {**chosen, "by_hand": ["genre"]}, a["detail"], 3)
+    done = store.find(library, "A") or {}
+    assert done["chosen"]["by_hand"] == ["genre"] and done["detail"] == a["detail"]
 
 
 def test_files_left_as_they_are_follow_an_album_only_where_they_went(tmp_path: Path) -> None:

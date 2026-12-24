@@ -42,6 +42,9 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] After release candidate 27, say how long identifying takes: 2 hours 40 minutes for 1,825 folders, 5.3 s each, by his log of 24 December 2026 ([0098](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0098-identifying-looks-for-no-covers-and-takes-four-folders-at-once)): 10.4 s a folder before, and at best what AcoustID allows, 3 files a second.
 - [ ] Say when release candidate 28 is tagged, with what his log on release candidate 27 showed (0099, 0100).
 - [ ] Review Claude's calls in [0099](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0099-a-damaged-file-is-left-out-of-identifying): a file that can't be read is left out of identifying, and Edit can leave it as it is.
+- [ ] Review Claude's calls in [0101](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0101-all-at-once-and-what-stays-behind) (all the sure folders at once, tracks by their release, what stays behind).
+- [x] Say how matching by hand should work: six answers on 24 December 2026, in [0102](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0102-matching-by-hand).
+- [ ] Review Claude's calls in 0102: releases found by sound too, and a corrected name used for the search alone.
 - [ ] After release candidate 28, identify the 11 folders that failed again, and say whether Library and Identify still take seconds to open.
 - [ ] Review Claude's call in [0098](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0098-identifying-looks-for-no-covers-and-takes-four-folders-at-once): albums copied or moved into a library arrive without a looked-up cover; Covers finds it.
 - [x] Pick one of the three takes on duplicate releases: A, on 23 December 2026 ([0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk)), with two copies both in Identify drawn after his question.
