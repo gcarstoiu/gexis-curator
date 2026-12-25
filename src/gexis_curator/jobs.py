@@ -91,6 +91,7 @@ WHY = {
 }
 
 RUNNABLE = ("queued", "running")
+STOPPED = "The worker stopped."
 # Kinds whose results are only read again if a power cut loses them (db.relaxed).
 READING = frozenset({"scan"})
 # Kinds that take several folders at once, each in a worker of its own, how many, and from how
@@ -679,7 +680,7 @@ class Worker:
         try:
             return await asyncio.to_thread(self._asked, kind, subject, dict(params))
         except EOFError, OSError:
-            return ("failed", "The worker stopped.", {})
+            return ("failed", STOPPED, {})
 
     def _asked(
         self, kind: str, subject: str, params: dict[str, Any]
@@ -1152,23 +1153,13 @@ class Scheduler:
     ) -> tuple[str, Any]:
         """One thing done by a worker (key), and its result kept."""
         hooks = self.hooks.get(job["kind"], Hooks())
-        params = dict(job["params"])
-        if hooks.prepare and hooks.whole:
-            params.update(await asyncio.to_thread(hooks.prepare, job, subject))
-        elif hooks.prepare:
-            params.update(hooks.prepare(job, subject))
-        if key not in self.workers:
-            self.workers[key] = made()
         self._said(logging.DEBUG, job, subject, "started")
         began = time.monotonic()
-        outcome, detail, asked = await self.workers[key].run(job["kind"], subject, params)
+        outcome, detail = await self._asked(key, number, job, subject, made)
         if self.gone(str(job["library"])):
             return outcome, detail
-        self.jobs.count_requests(number, asked)
         if outcome == "failed":
             self._said(logging.INFO, job, subject, "failed: %s", plain(str(detail)))
-            if detail == "The worker stopped." and (stopped := self.workers.pop(key, None)):
-                await asyncio.to_thread(stopped.stop)
         else:
             self._said(logging.DEBUG, job, subject, "done in %.1f s", time.monotonic() - began)
         with self._lasting(job):
@@ -1187,6 +1178,38 @@ class Scheduler:
                         extra={"job": number, "names": self.about(job, subject)[2]},
                     )
                     outcome, detail = "failed", f"Its result couldn't be kept: {error}"
+        return outcome, detail
+
+    async def _asked(
+        self,
+        key: str,
+        number: int,
+        job: dict[str, Any],
+        subject: str,
+        made: Callable[[], Worker],
+    ) -> tuple[str, Any]:
+        """A worker's answer (key). One that was stopped under it, as by a system short of
+        memory, or as the service itself is being stopped, is asked once more, by another:
+        what it had half written is put back first, as after a restart."""
+        hooks = self.hooks.get(job["kind"], Hooks())
+        for once_more in (True, False):
+            params = dict(job["params"])
+            if hooks.prepare and hooks.whole:
+                params.update(await asyncio.to_thread(hooks.prepare, job, subject))
+            elif hooks.prepare:
+                params.update(hooks.prepare(job, subject))
+            if key not in self.workers:
+                self.workers[key] = made()
+            outcome, detail, asked = await self.workers[key].run(job["kind"], subject, params)
+            if self.gone(str(job["library"])):
+                break
+            self.jobs.count_requests(number, asked)
+            if detail != STOPPED:
+                break
+            if (stopped := self.workers.pop(key, None)) is not None:
+                await asyncio.to_thread(stopped.stop)
+            if once_more:
+                self._said(logging.WARNING, job, subject, "its worker stopped; once more")
         return outcome, detail
 
     def _lasting(self, job: dict[str, Any]) -> contextlib.AbstractContextManager[None]:
@@ -1213,22 +1236,11 @@ class Scheduler:
                 taken.add(seq)
                 self.current[number].append(subject)
                 try:
-                    params = dict(job["params"])
-                    if hooks.prepare:
-                        params.update(hooks.prepare(job, subject))
-                    worker = self.workers.get(key)
-                    if worker is None:
-                        worker = self.workers[key] = self._worker()
-                    outcome, detail, asked = await worker.run(job["kind"], subject, params)
+                    outcome, detail = await self._asked(key, number, job, subject, self._worker)
                     if self.gone(library):
                         return
-                    self.jobs.count_requests(number, asked)
                     if outcome == "failed":
                         self._said(logging.INFO, job, subject, "failed: %s", plain(str(detail)))
-                        if detail == "The worker stopped.":
-                            stopped = self.workers.pop(key, None)
-                            if stopped is not None:
-                                stopped.stop()
                     with self._lasting(job):
                         if hooks.record:
                             try:

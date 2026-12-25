@@ -24,6 +24,7 @@ from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.apply import APPLY_KEY
 from gexis_curator.config import Config
+from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.keys import KEYS_KEY
 
 Client = TestClient[web.Request, web.Application]
@@ -511,3 +512,30 @@ async def test_a_stop_in_the_middle_of_all_of_them(
     await again.idle()
     assert again.left() == []
     assert snapshot(again.root) == before
+
+
+@pytest.mark.parametrize("curator", ["inplace"], indirect=True)
+async def test_workers_killed_under_all_of_them(curator: Curator) -> None:
+    """The system stops the workers, as one short of memory does, again and again while six
+    actions are under way: each unit is done by another worker, and once."""
+    folders = await folders_of(curator)
+    heard, before = sounds(curator.root), snapshot(curator.root)
+    started = [await curator.start(action, folders) for action in CHECKS]
+    jobs, scheduler = curator.client.app[JOBS_KEY], curator.client.app[SCHEDULER_KEY]
+    for after in (6, 20, 34):
+        while sum(j["units"]["done"] for j in jobs.all() if j["id"] in started) < after:
+            await asyncio.sleep(0.01)
+        for worker in list(scheduler.workers.values()):
+            worker.process.kill()
+    await curator.idle()
+    assert curator.failures() == []
+    for check in CHECKS.values():
+        check(curator)
+    assert sounds(curator.root) == heard
+    for job in reversed(started[:-1]):
+        await curator.ask(f"/api/jobs/{job}/undo", {})
+        await curator.idle()
+    await curator.ask("artists/put-back", {})
+    await curator.idle()
+    assert curator.left() == []
+    assert snapshot(curator.root) == before
