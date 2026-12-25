@@ -53,6 +53,7 @@ def test_no_release_named_no_cover_found(tmp_path: Path, monkeypatch: pytest.Mon
     assert result == {
         "state": "refused",
         "reason": "Its files name no MusicBrainz release, which covers are found by.",
+        "code": "none",
     }
     wanted = {"source": "MusicBrainz", "release": "rel-1", "release_group": None}
     result = editing.edit_album("A", params(tmp_path, cover_for=wanted), NO_SLOTS)

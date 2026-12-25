@@ -162,20 +162,17 @@ async def test_old_tags_are_listed_cleared_and_put_back(client: Client, tmp_path
     assert response.status == 202
     await idle(client)
     found = client.app[MATCH_KEY].proposals.find(1, "Tapes")
-    assert found is not None and found["state"] == "edited"
+    assert found is not None and found["state"] == "applied"
     assert {c["file"]: c.get("drop") for c in found["chosen"]["changes"]} == {
         "01.mp3": ["COMM:iTunNORM:eng", "TXXX:Tagging time"],
         "02.flac": ["RIPPING TOOL"],
     }
-    assert sums(here) == before  # nothing written yet
     # What was left unticked is remembered.
     again = await (
         await client.post("/api/libraries/1/old-tags", json={"folders": ["Tapes"]})
     ).json()
     assert again["keep"] == keep
 
-    assert (await client.post(f"/api/proposals/{found['id']}/apply", json={})).status == 202
-    await idle(client)
     assert list(read_file(here / "01.mp3")["other"]) == ["TSSE"]
     assert read_file(here / "02.flac")["other"] == {
         "DISCOGS_RELEASE_ID": "4417630",
@@ -306,3 +303,35 @@ async def test_home_counts_every_key_moods_and_where_lyrics_stand(client: Client
     listed = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
     tapes = next(a for a in listed if a["folder"] == "Tapes")
     assert tapes["words"]["waiting"] == 0 and tapes["words"]["notlooked"] == 1
+
+
+async def test_an_album_in_disc_folders_is_one_album(client: Client, tmp_path: Path) -> None:
+    """Asked for by itself, its old tags are found (rc.29 findings: none were); and the
+    health report counts it once, with no disc missing though its tags name none."""
+    for disc in ("CD1", "CD2"):
+        album(tmp_path / "music" / "Set" / disc)
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    answer = await client.post("/api/libraries/1/old-tags", json={"folders": ["Set"]})
+    tags = {t["name"]: t for t in (await answer.json())["tags"]}
+    assert (tags["RIPPING TOOL"]["files"], tags["RIPPING TOOL"]["albums"]) == (2, 1)
+    assert tags["RIPPING TOOL"]["example"] == "EAC"
+    body = {"folders": ["Set"], "album": {}, "clean": ["RIPPING TOOL"], "keep": []}
+    assert (await client.post("/api/libraries/1/edit", json=body)).status == 202
+    await idle(client)
+    for disc in ("CD1", "CD2"):
+        held: Any = FLAC(str(tmp_path / "music" / "Set" / disc / "02.flac"))  # type: ignore[no-untyped-call]
+        assert "RIPPING TOOL" not in held
+    report = await (await client.get("/api/libraries/1/report")).json()
+    report = report.get("report") or report
+    assert report["summary"]["albums"] == 3
+    by_name = {s["section"]: s["findings"] for s in report["sections"]}
+    assert [f for f in by_name["tracks"] if f["album"].startswith("Set")] == []
+    # Found by a track's title, and shown with its first disc's cover.
+    (tmp_path / "music" / "Set" / "CD1" / "cover.jpg").write_bytes(b"\xff\xd8\xff\xe0 made up")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    found = await (await client.get("/api/libraries/1/albums/search?q=two")).json()
+    assert set(found["found"]) == {"Tapes", "Set"}
+    shown = await (await client.get("/api/libraries/1/album?folder=Set")).json()
+    assert shown["cover_file"] == "cover.jpg" and shown["added"]

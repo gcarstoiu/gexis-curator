@@ -7,7 +7,8 @@
   import { go } from '../../lib/router.svelte.js';
   import { api, isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
-  import { jobName, nowLine, againLine, leftLine, pct, left, liveLine } from '../../lib/jobs.svelte.js';
+  import { jobName, nowLine, pct, left, liveLine } from '../../lib/jobs.svelte.js';
+  import { actionOf } from '../../lib/runs.svelte.js';
   import SectionLabel from '../../lib/ds/SectionLabel.svelte';
 
   /** Compact: Home's rail (option C, canvas version 136; decision 0056), every job, no card.
@@ -19,7 +20,7 @@
 
   const runs = $derived(
     lib.jobs
-      .filter((j) => ['running', 'queued', 'paused'].includes(j.state) && (compact || !OWN_CARD.includes(j.kind)))
+      .filter((j) => ['running', 'queued', 'paused'].includes(j.state) && (compact || !OWN_CARD.includes(j.kind) || !!actionOf(j)))
       .map((j) => {
         const { done, total } = j.units;
         const held = j.waiting !== undefined;
@@ -45,8 +46,6 @@
           pct: pct(j),
           waiting: held || j.state === 'paused',
           meta: meta.join(' · '),
-          again: j.state === 'running' ? againLine(j) : '',
-          left: leftLine(j),
         };
       }),
   );
@@ -66,8 +65,6 @@
       <span class="rn-num">{r.finding ? '' : `${r.pct}%`}</span>
       {#if r.finding}<span class="cq-finding rn-find" aria-hidden="true"><i></i></span>{:else}<span class="rn-bar {r.waiting ? 'is-wait' : ''}" role="progressbar" aria-label={r.title} aria-valuenow={r.pct} aria-valuemin="0" aria-valuemax="100"><i style="width: {r.pct}%"></i></span>{/if}
       <span class="rn-meta">{[r.num, r.meta].filter(Boolean).join(' · ')}</span>
-      {#if r.again}<span class="rn-meta">{r.again}</span>{/if}
-      {#if r.left}<span class="rn-meta is-left">{r.left}</span>{/if}
     </button>
   {:else}
     <p class="cq-hint" style="margin: 0;">Nothing is running.</p>
@@ -86,8 +83,6 @@
           <span class="rn-num">{r.num}</span>
           <div class="rn-bar {r.waiting ? 'is-wait' : ''}" role="progressbar" aria-label={r.title} aria-valuenow={r.pct} aria-valuemin="0" aria-valuemax="100"><i style="width: {r.pct}%"></i></div>
           {#if r.meta}<span class="rn-meta">{r.meta}</span>{/if}
-          {#if r.again}<span class="rn-meta">{r.again}</span>{/if}
-          {#if r.left}<span class="rn-meta is-left">{r.left}</span>{/if}
           {#if actions}
             <span class="rn-acts">
               <button type="button" class="cq-btn cq-btn--ghost" onclick={() => act(r.id, r.state === 'paused' ? 'resume' : 'pause')}>{r.state === 'paused' ? 'Resume' : 'Pause'}</button>
@@ -112,7 +107,6 @@
   .rn-bar.is-wait > i { background: var(--ink-quiet); }
   .rn-find { display: block; grid-column: 1 / -1; }
   .rn-meta { grid-column: 1 / -1; font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
-  .rn-meta.is-left { color: var(--accent-warn); }
   .rn-acts { grid-column: 1 / -1; display: flex; gap: 6px; }
   .rn-mini { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
   .rn-mini:last-of-type { border-bottom: 0; }

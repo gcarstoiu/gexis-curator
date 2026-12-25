@@ -16,7 +16,6 @@ from gexis_curator import lyrics
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
-from gexis_curator.lyrics import LYRICS_KEY
 from gexis_curator.proposals import MATCH_KEY
 
 Client = TestClient[web.Request, web.Application]
@@ -111,7 +110,7 @@ async def test_lyrics_are_off_until_turned_on(setup: tuple[Client, Lrclib]) -> N
     assert not lrclib.asked
 
 
-async def test_found_lyrics_wait_in_the_preview_then_are_written(
+async def test_found_lyrics_are_written_at_once(
     setup: tuple[Client, Lrclib], tmp_path: Path
 ) -> None:
     client, lrclib = setup
@@ -126,7 +125,7 @@ async def test_found_lyrics_wait_in_the_preview_then_are_written(
     titles = [q["track_name"] for q in lrclib.asked]
     assert "Kept" not in titles and lrclib.asked[0]["album_name"] == "Album"
     found = client.app[MATCH_KEY].proposals.find(1, "Album")
-    assert found is not None and found["state"] == "edited" and found["chosen"]["lyrics"]
+    assert found is not None and found["state"] == "applied" and found["chosen"]["lyrics"]
     changes = {c["file"]: c for c in found["chosen"]["changes"]}
     assert changes["01 Sung.flac"]["sidecars"] == [{"ext": ".lrc", "text": SYNCED + "\n"}]
     assert changes["02 Spoken.mp3"]["sidecars"] == [{"ext": ".txt", "text": "words\n"}]
@@ -140,56 +139,12 @@ async def test_found_lyrics_wait_in_the_preview_then_are_written(
         "03 Hummed.ogg": "instrumental",
         "04 Kept.m4a": "kept",
     }
-    assert (await client.post(f"/api/proposals/{found['id']}/apply", json={})).status == 202
-    await idle(client)
     album = tmp_path / "music" / "Album"
     assert MediaFile(str(album / "01 Sung.flac")).lyrics == SYNCED
     assert (album / "01 Sung.lrc").read_text() == SYNCED + "\n"
     assert (album / "02 Spoken.txt").read_text() == "words\n"
     assert not (album / "03 Hummed.lrc").exists()
     assert (await (await client.get("/api/libraries/1/lyrics")).json())["albums"] == 0
-
-
-async def test_lyrics_kept_while_the_album_was_busy_are_proposed_by_themselves(
-    setup: tuple[Client, Lrclib],
-) -> None:
-    """George's diagnostics, 18 December 2026: lyrics found while their album was busy
-    waited for a look-up started by hand. Now, once nothing else works on the library, a
-    run of their own looks them up again (the album may have changed under the first) and
-    proposes them."""
-    client, lrclib = setup
-    await client.post("/api/lyrics?profile=1", json={"on": True})
-    assert (await client.post("/api/libraries/1/lyrics", json={})).status == 202
-    await idle(client)
-    proposals = client.app[MATCH_KEY].proposals
-    found = proposals.find(1, "Album")
-    assert found is not None
-    # As a look-up that ended while the album was being written leaves it.
-    proposals.forget(found["id"])
-    store = client.app[LYRICS_KEY].lyrics
-    kept = store.get(1, "Album")
-    assert kept is not None
-    store.keep(1, "Album", "waiting", kept["tracks"])
-    asked = len(lrclib.asked)
-    jobs = client.app[JOBS_KEY]
-    first = jobs.newest("1:lyrics")
-    await client.post("/api/libraries/1/scan", json={})
-    for _ in range(200):
-        held = [j for j in jobs.all() if j["params"].get("held")]
-        if held and held[0]["state"] == "finished" and not jobs.runnable():
-            break
-        await asyncio.sleep(0.05)
-    assert [(j["kind"], j["params"].get("group"), j["outcomes"]) for j in held] == [
-        ("lyrics", first, {"proposed": 1})
-    ]
-    again = proposals.find(1, "Album")
-    assert again is not None and again["state"] == "edited" and again["chosen"]["lyrics"]
-    assert len(lrclib.asked) > asked
-    # Nothing waits now: the next job's end starts no other.
-    await client.post("/api/libraries/1/scan", json={})
-    await idle(client)
-    await asyncio.sleep(0.2)
-    assert len([j for j in jobs.all() if j["params"].get("held")]) == 1
 
 
 async def test_chosen_albums_are_looked_up_again(setup: tuple[Client, Lrclib]) -> None:
@@ -237,7 +192,7 @@ async def test_one_album_asked_for_now_is_looked_up_on_its_own(
     assert job["library"] == "1:you" and job["params"]["now"] is True
     await idle(client)
     found = client.app[MATCH_KEY].proposals.find(1, "Album")
-    assert found is not None and found["state"] == "edited"
+    assert found is not None and found["state"] == "applied"
     # With several albums, "now" is ignored: they go to the library's own look-up.
     several = await client.post(
         "/api/libraries/1/lyrics", json={"folders": ["Album", "Album"], "now": True}
@@ -246,21 +201,21 @@ async def test_one_album_asked_for_now_is_looked_up_on_its_own(
     await idle(client)
 
 
-async def test_lyrics_discarded_are_looked_up_again(
+async def test_lyrics_undone_are_looked_up_again(
     setup: tuple[Client, Lrclib], tmp_path: Path
 ) -> None:
-    """rc.20 findings: lyrics proposed and discarded count as not looked up, in the album
-    list and in the library's facts, and the next run asks for them again."""
+    """rc.20 findings: lyrics written and undone count as not looked up, in the album list
+    and in the library's facts, and the next run asks for them again."""
     client, lrclib = setup
     await client.post("/api/lyrics?profile=1", json={"on": True})
-    await client.post("/api/libraries/1/lyrics", json={})
+    started = await client.post("/api/libraries/1/lyrics", json={})
+    job = (await started.json())["job"]["id"]
     await idle(client)
-    found = client.app[MATCH_KEY].proposals.find(1, "Album")
-    assert found is not None and found["state"] == "edited"
     [album] = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
-    assert album["words"]["waiting"] == 2 and album["words"]["notlooked"] == 0
-    out = await client.post("/api/libraries/1/unedit", json={"proposals": [found["id"]]})
-    assert (await out.json()) == {"discarded": 1}
+    assert album["words"]["waiting"] == 0 and album["words"]["notlooked"] == 0
+    assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
+    await idle(client)
+    assert client.app[MATCH_KEY].proposals.find(1, "Album") is None
     assert (await (await client.get("/api/libraries/1/lyrics")).json())["albums"] == 1
     [album] = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
     assert album["words"]["waiting"] == 0 and album["words"]["notlooked"] == 2
@@ -271,7 +226,7 @@ async def test_lyrics_discarded_are_looked_up_again(
     await idle(client)
     assert len(lrclib.asked) > asked
     found = client.app[MATCH_KEY].proposals.find(1, "Album")
-    assert found is not None and found["state"] == "edited" and found["chosen"]["lyrics"]
+    assert found is not None and found["state"] == "applied" and found["chosen"]["lyrics"]
 
 
 def test_a_look_up_kept_from_before_is_asked_again_once_its_files_lack_it() -> None:

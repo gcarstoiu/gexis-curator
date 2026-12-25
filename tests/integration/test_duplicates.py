@@ -279,9 +279,12 @@ async def test_a_copy_something_works_on_can_t_go(library: Library) -> None:
         # Nor can the other go in its favour while it is written or edited.
         assert ("why" in await library.plan(FLAC, MP3)) == (state != "edited")
     proposals.forget(proposals.find(1, MP3)["id"])  # type: ignore[index]
-    job = library.client.app[JOBS_KEY].add("1:sound", "sound", [MP3], {"library": 1})
+    # One of Library's actions holds an album only while it is on it (decision 0107).
+    job = library.client.app[JOBS_KEY].add(
+        "1:sound", "apply", [MP3], {"library": 1, "find": "sound"}
+    )
     library.client.app[JOBS_KEY].set_state(job, "paused")
-    assert "analysed" in (await library.plan(MP3, FLAC))["why"]
+    assert "why" not in await library.plan(MP3, FLAC)
     assert "why" not in await library.plan(FLAC, MP3)
 
 
@@ -503,7 +506,7 @@ async def test_a_file_shown_as_staying_stays_though_its_mark_is_gone(library: Li
 
 
 async def test_what_the_curator_kept_for_the_copy_goes_with_it(library: Library) -> None:
-    """Its undo records, finds, marks and what was asked for; the kept album's stay, and
+    """Its undo records, finds and marks; the kept album's stay, and
     nothing offers an undo of the delete."""
     match = library.client.app[MATCH_KEY]
     for folder in (MP3, FLAC):
@@ -530,7 +533,6 @@ async def test_what_the_curator_kept_for_the_copy_goes_with_it(library: Library)
         for table, columns, values in (
             ("sound", "state, result, analysed", ("proposed", "{}", "now")),
             ("lyrics", "state, result, looked", ("proposed", "{}", "now")),
-            ("asked", "action, waits, created", ("lyrics", "sound", "now")),
             ("ignored", "name, created", ("x.mp3", "now")),
             ("folder_hints", "hint, created", ("whole", "now")),
             ("kept_copies", "release, created", ("rel-z", "now")),
@@ -551,13 +553,12 @@ async def test_what_the_curator_kept_for_the_copy_goes_with_it(library: Library)
         "proposals",
         "sound",
         "lyrics",
-        "asked",
         "ignored",
         "folder_hints",
         "kept_copies",
     ):
         assert library.rows(table, mine) == 0, table
-        assert library.rows(table, kept) == (0 if table == "asked" else 1), table
+        assert library.rows(table, kept) == 1, table
     [job] = [j for j in library.client.app[JOBS_KEY].all() if j["kind"] == "delete-copies"]
     assert job["name"] == {"act": "Delete", "what": "1 folder from disk"}
     assert (await library.client.post(f"/api/jobs/{job['id']}/undo", json={})).status == 404

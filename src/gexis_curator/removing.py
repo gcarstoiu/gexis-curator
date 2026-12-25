@@ -148,8 +148,6 @@ class Removals:
     def _cancel(self, all_of: Going) -> None:
         for number, _kind in unfinished(self.libraries.conn, all_of):
             self.scheduler.jobs.set_state(number, "cancelled")
-            for told in self.scheduler.cancelled:
-                told(number)
         self.scheduler.repace()
 
     async def run(self) -> None:

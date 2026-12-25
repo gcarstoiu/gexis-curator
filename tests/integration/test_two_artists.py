@@ -96,25 +96,16 @@ async def test_each_artist_is_listed_looked_up_and_shown_as_picked(
     ]
     assert albums[DUETS]["shown"] == ROOF and not albums[DUETS]["picked"]
 
-    # Both are looked up; Kite Season, with no folder and no album shown with it, is kept
-    # in the curator with nothing waiting to be written.
+    # Both are looked up. Kite Season, with no folder and no album shown with it, is kept in
+    # the curator. Tin Roof's folder is written, and the album shown with it: no folder.jpg
+    # there.
+    (duets / "folder.jpg").write_bytes(b"the album's own cover")
     await client.post("/api/libraries/1/artists/look-up", json={})
     await idle(client)
     artists, _ = await shown(client)
-    assert artists[ROOF]["state"] == "found" and artists[ROOF]["detail"]["waiting"] == [
-        "picture",
-        "bio",
-    ]
-    assert artists[KITE]["state"] == "found" and artists[KITE]["detail"]["waiting"] == []
+    assert artists[ROOF]["state"] == "written" and artists[ROOF]["detail"]["waiting"] == []
+    assert artists[KITE]["state"] == "kept" and artists[KITE]["detail"]["waiting"] == []
     assert [b["source"] for b in artists[KITE]["detail"]["bios"]] == ["Wikipedia", "TheAudioDB"]
-
-    # Writing Tin Roof writes its folder, and the album shown with it: no folder.jpg there.
-    (duets / "folder.jpg").write_bytes(b"the album's own cover")
-    written = await client.post(
-        "/api/libraries/1/artists/apply", json={"artists": [artists[ROOF]["id"]]}
-    )
-    assert written.status == 202
-    await idle(client)
     assert (tmp_path / "music" / "Tin Roof" / "folder.jpg").is_file()
     assert (duets / "artist.jpg").read_bytes() == b"\xff\xd8\xff\xe0 picture"
     assert (
@@ -190,13 +181,11 @@ async def test_an_album_waiting_in_identify_is_not_written_into(
 ) -> None:
     duets = tmp_path / "music" / DUETS
     proposals = client.app[MATCH_KEY].proposals
-    await client.post("/api/libraries/1/artists/look-up", json={})
-    await idle(client)
     # Identified again, it waits in Identify: Library doesn't act on it (decision 0079).
     proposals.keep(1, DUETS, "review", [], None, {}, None)
     artists, albums = await shown(client)
     assert artists[ROOF]["shown"] == [] and not albums[DUETS]["in_library"]
-    await client.post("/api/libraries/1/artists/apply", json={"artists": [artists[ROOF]["id"]]})
+    await client.post("/api/libraries/1/artists/look-up", json={})
     await idle(client)
     assert (tmp_path / "music" / "Tin Roof" / "folder.jpg").is_file()
     assert not (duets / "artist.jpg").exists()
@@ -229,9 +218,6 @@ async def test_the_users_own_file_in_the_album_is_never_replaced(
     duets = tmp_path / "music" / DUETS
     (duets / "artist.jpg").write_bytes(b"the user's own")
     await client.post("/api/libraries/1/artists/look-up", json={})
-    await idle(client)
-    artists, _ = await shown(client)
-    await client.post("/api/libraries/1/artists/apply", json={"artists": [artists[ROOF]["id"]]})
     await idle(client)
     assert (duets / "artist.jpg").read_bytes() == b"the user's own"
     _, albums = await shown(client)

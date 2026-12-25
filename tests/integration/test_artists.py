@@ -15,7 +15,9 @@ from audio_for_tests import make
 
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.artists import ARTISTS_KEY, artist_files, artist_hooks, file_hooks, wanted_of
 from gexis_curator.config import Config
+from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.keys import KEYS_KEY
 
 Client = TestClient[web.Request, web.Application]
@@ -86,45 +88,33 @@ async def test_artists_their_folders_and_what_is_looked_up(client: Client) -> No
     }
     assert every[OTHER]["has"] == ["folder.jpg", "artist.jpg", "artist.nfo"]
     plan = await (await client.get("/api/libraries/1/artists/plan")).json()
-    # Only Band: Other has its files already, Spread has no folder of its own.
-    assert (plan["artists"], plan["without_folder"], plan["mirror"]) == (1, 1, False)
+    # Other has its files already; Spread is looked up though it has no folder of its own.
+    assert (plan["artists"], plan["without_folder"], plan["mirror"]) == (2, 1, False)
     # No keys: fanart.tv and TheAudioDB are left out of the order.
     assert plan["order"] == {"picture": ["commons"], "background": [], "biography": ["wikipedia"]}
     started = await client.post("/api/libraries/1/artists/look-up", json={})
     assert started.status == 202
     await idle(client)
     band = (await listed(client))[BAND]
-    assert band["state"] == "found" and band["detail"]["picture"]["source"] == "Wikimedia Commons"
+    assert band["state"] == "written" and band["detail"]["picture"]["source"] == "Wikimedia Commons"
     assert band["detail"]["name"] == "Band"
     picture = await client.get(f"/api/artists/{band['id']}/picture")
     assert picture.status == 200 and await picture.read() == b"\xff\xd8\xff\xe0 picture"
     assert (await client.get(f"/api/artists/{band['id']}/background")).status == 404
-    # Found once, it isn't looked up again until it is written or removed.
-    again = await client.post("/api/libraries/1/artists/look-up", json={})
-    assert (again.status, await again.json()) == (
-        409,
-        {
-            "error": "nothing",
-            "message": "every artist with a folder of its own has its picture and biography "
-            "already, or has them waiting to be written.",
-        },
-    )
+    # Looked up once, it isn't again, but for one nothing was found for.
+    again = await client.post("/api/libraries/1/artists/look-up", json={"artists": [BAND]})
+    assert again.status == 202  # asked for by name, as Try again does
+    await idle(client)
+    plan = await (await client.get("/api/libraries/1/artists/plan")).json()
+    assert plan["artists"] == 1  # Spread, which nothing was found for
 
 
 async def test_an_artist_look_up_refused_says_why(client: Client) -> None:
     """Look up on chosen albums whose artists can't be looked up says which condition
     failed, counted (decision 0061): never "the albums may be busy"."""
-    spread = await client.post("/api/libraries/1/artists/look-up", json={"folders": ["One/A"]})
-    assert (spread.status, (await spread.json())["message"]) == (
-        409,
-        "1 artist has its albums in more than one folder, and pictures are written into the "
-        "one folder of the artist’s own.",
-    )
     # A folder whose album has no MusicBrainz artist, beside one of an artist being written.
     band = (await listed(client))[BAND]
     assert band["folder"] == "Band"
-    from gexis_curator.artists import ARTISTS_KEY
-
     store = client.app[ARTISTS_KEY].artists
     store.keep(1, BAND, "writing", {"name": "Band"})
     both = await client.post(
@@ -132,7 +122,7 @@ async def test_an_artist_look_up_refused_says_why(client: Client) -> None:
     )
     assert (both.status, (await both.json())["message"]) == (
         409,
-        "1 album has no MusicBrainz artist yet: match and apply it first; "
+        "1 album has no MusicBrainz artist yet: identify it first; "
         "1 artist is being written now: see Jobs.",
     )
 
@@ -167,8 +157,9 @@ async def test_the_order_of_sources_and_the_keys_reach_the_look_up(client: Clien
     await client.post("/api/libraries/1/artists/look-up", json={})
     await idle(client)
     [job] = [j for j in client.app[JOBS_KEY].all() if j["kind"] == "artists"]
-    [unit] = client.app[JOBS_KEY].results(job["id"])
-    assert unit["subject"] == BAND
+    unit, spread = client.app[JOBS_KEY].results(job["id"])
+    assert (unit["subject"], unit["result"]["state"]) == (BAND, "written")
+    assert (spread["subject"], spread["result"]["state"]) == (SPREAD, "nothing")
     # The keys reached the worker, but not the job's record.
     assert "FANARTKEY" not in str(job["params"]) and "FANARTKEY" not in str(unit["result"])
 
@@ -179,10 +170,6 @@ async def test_found_artists_are_written_never_over_a_file_and_put_back(
     band = tmp_path / "music" / "Band"
     (band / "artist.jpg").write_bytes(b"the user's own")
     await client.post("/api/libraries/1/artists/look-up", json={})
-    await idle(client)
-    found = (await listed(client))[BAND]
-    written = await client.post("/api/libraries/1/artists/apply", json={"artists": [found["id"]]})
-    assert written.status == 202
     await idle(client)
     after = (await listed(client))[BAND]
     assert after["state"] == "written"
@@ -197,8 +184,6 @@ async def test_found_artists_are_written_never_over_a_file_and_put_back(
     assert "<formed>2001</formed>" in info and "made up &amp; &lt;tested&gt;." in info
     assert "Biography: Wikipedia, https://en.wikipedia.org/wiki/Band, CC BY-SA 4.0" in info
     assert "Picture: A, CC0, Wikimedia Commons" in info
-    # Written, it can't be removed from the preview or looked up again until put back.
-    assert (await client.post(f"/api/artists/{found['id']}/again", json={})).status == 409
     # Put back: a file changed since is kept.
     (band / "artist.nfo").write_text("edited by the user")
     back = await client.post("/api/libraries/1/artists/put-back", json={})
@@ -212,20 +197,84 @@ async def test_found_artists_are_written_never_over_a_file_and_put_back(
     assert again["state"] == "undone" and again["detail"]["changed_since"] == ["artist.nfo"]
     assert again["detail"]["waiting"] == []
     plan = await (await client.get("/api/libraries/1/artists/plan")).json()
-    assert plan["artists"] == 1
+    assert plan["artists"] == 2
 
 
-async def test_an_artist_is_removed_from_the_preview_or_looked_up_again(client: Client) -> None:
-    await client.post("/api/libraries/1/artists/look-up", json={})
+async def test_an_artist_without_a_folder_is_kept_in_the_curator(client: Client) -> None:
+    """Decision 0107: every artist is looked up. One without a folder of its own keeps what
+    was found in the curator, says so, and is looked up again once it has one."""
+    service = client.app[ARTISTS_KEY]
+    hooks = artist_hooks(service)
+    assert hooks.record is not None and hooks.then is not None
+    job = {"id": 9, "kind": "artists", "params": {"library": 1, "names": {SPREAD: "Spread"}}}
+    bio = {"text": "Made up.", "source": "Wikipedia", "page": "", "licence": ""}
+    came = hooks.record(job, SPREAD, "done", {"state": "found", "facts": {}, "bio": bio})
+    assert came["state"] == "kept" and "without its name" in came["reason"]
+    assert hooks.then(job, SPREAD, came) == []
+    spread = (await listed(client))[SPREAD]
+    assert (spread["state"], spread["detail"]["waiting"]) == ("kept", [])
+    library = service.libraries.get(1)
+    assert library is not None
+    assert SPREAD not in [a["mbid"] for a in service.wanted(library)]
+    every = service.listed(library)
+    for artist in every:
+        artist["folder"] = artist["folder"] or "Spread"
+    assert SPREAD in [a["mbid"] for a in wanted_of(every)]
+
+
+async def test_what_was_found_before_is_written_at_the_next_start(
+    client: Client, tmp_path: Path
+) -> None:
+    """A version before 0107 left artists' finds waiting for a second go-ahead."""
+    from gexis_curator.artists import adopt
+
+    service = client.app[ARTISTS_KEY]
+    bio = {"text": "Made up.", "source": "Wikipedia", "page": "", "licence": ""}
+    service.artists.keep(1, BAND, "found", {"facts": {"name": "Band"}, "bio": bio})
+    service.artists.keep(1, SPREAD, "found", {"facts": {}, "bio": bio, "waiting": []})
+    adopt(service)
+    client.app[SCHEDULER_KEY].poke()
     await idle(client)
-    found = (await listed(client))[BAND]
-    assert (await client.post(f"/api/artists/{found['id']}/dismiss", json={})).status == 200
-    assert (await listed(client))[BAND]["state"] == "dismissed"
-    plan = await (await client.get("/api/libraries/1/artists/plan")).json()
-    assert plan["artists"] == 0
-    assert (await client.post(f"/api/artists/{found['id']}/again", json={})).status == 200
-    assert (await listed(client))[BAND]["state"] is None
-    plan = await (await client.get("/api/libraries/1/artists/plan")).json()
-    assert plan["artists"] == 1
-    nothing = await client.post("/api/libraries/1/artists/apply", json={})
-    assert (nothing.status, await answered(nothing)) == (409, {"error": "nothing"})
+    assert "Made up." in (tmp_path / "music" / "Band" / "artist.nfo").read_text()
+    states = {k: a["state"] for k, a in (await listed(client)).items()}
+    assert states == {BAND: "written", OTHER: None, SPREAD: "kept"}
+
+
+async def test_a_stop_just_after_writing_leaves_no_file_that_looks_like_the_users(
+    client: Client, tmp_path: Path
+) -> None:
+    """The worker wrote an artist's files and the service stopped before it was told: at the
+    next start they are still the curator's, to be put back; the user's own never are."""
+    band = tmp_path / "music" / "Band"
+    service = client.app[ARTISTS_KEY]
+    (band / "folder.jpg").write_bytes(b"the user's own")
+    bio = {"text": "Made up.", "source": "Wikipedia", "page": "", "licence": ""}
+    service.artists.keep(1, BAND, "writing", {"facts": {"name": "Band"}, "bio": bio})
+    number = service.artists.all(1)[BAND]["id"]
+    hooks = file_hooks(service)
+    assert hooks.prepare is not None and hooks.record is not None
+    job: dict[str, Any] = {
+        "id": 9,
+        "library": "1:artists",
+        "kind": "artist-files",
+        "params": {"library": 1, "action": "write", "topics": ["bio"]},
+    }
+    params = {**job["params"], **hooks.prepare(job, str(number))}
+    artist_files(str(number), params, None)  # type: ignore[arg-type]
+    assert (band / "artist.nfo").is_file()
+    # Not told. The artist is looked up again at the next start, and what was found written.
+    look_up = artist_hooks(service)
+    assert look_up.record is not None
+    ask = {**job, "kind": "artists", "params": {"library": 1}}
+    found = {"state": "found", "facts": {"name": "Band"}, "bio": bio}
+    assert look_up.record(ask, BAND, "done", found)["state"] == "found"
+    params = {**job["params"], **hooks.prepare(job, str(number))}
+    done = artist_files(str(number), params, None)  # type: ignore[arg-type]
+    hooks.record(job, str(number), "done", done)
+    assert [w["name"] for w in done["written"]] == ["artist.nfo"]
+    detail = service.artists.all(1)[BAND]["detail"]
+    assert "meant" not in detail and detail["written_in"] == "Band"
+    await client.post("/api/libraries/1/artists/put-back", json={})
+    await idle(client)
+    assert not (band / "artist.nfo").exists()
+    assert (band / "folder.jpg").read_bytes() == b"the user's own"

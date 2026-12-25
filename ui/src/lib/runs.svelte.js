@@ -1,68 +1,72 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What Library's actions find for several albums, by the run that found it (decision 0081):
-// a run still finding (its job), or one whose results wait to be checked and written in the
-// sheet that started it, shown as a chip on Library until then.
-import { match } from './matching.svelte.js';
+// Library's actions under way, and those that ended and haven't been looked at (decision
+// 0107): each finds something for an album and writes it before the next, so that a run is
+// going or done, and never waits for a second go-ahead.
 import { lib, current } from './library.svelte.js';
-import { artists as artistInfo, waitingOf } from './artists.svelte.js';
 
 /**
- * @typedef {{ key: string, job: number | null, action: string, state: 'finding' | 'ready',
- *   done: number, total: number, paused: boolean, proposals: any[], artists: import('./artists.svelte.js').Artist[] }} Run
+ * @typedef {{ key: string, job: number, action: string, state: 'going' | 'done', done: number, total: number,
+ *   paused: boolean, written: number, without: number, failed: number }} Run
  */
 
-/** The kinds of job that find something for several albums to check and write. */
-const KINDS = ['edit', 'sound', 'lyrics', 'artists'];
 const LIVE = ['running', 'queued', 'paused'];
+const SEEN = 'curator.runs.seen';
+// A run that ended longer ago says no more on Library; Jobs has it.
+const DAY = 86400000;
 
-/** Which action a job is, as the service names it (proposals.run_action). @param {any} job */
-export function actionOf(job) {
-  const p = job?.params ?? {};
-  if (job?.kind === 'edit') return p.rename ? 'rename' : p.clean ? 'clean' : p.find_cover ? 'covers' : 'edit';
-  return String(job?.kind ?? 'edit');
+let seen = $state(/** @type {number[]} */ (JSON.parse(localStorage.getItem(SEEN) ?? '[]')));
+/** A run that ended was looked at: its chip goes. @param {number} job */
+export function sawRun(job) {
+  if (seen.includes(job)) return;
+  seen = [...seen, job].slice(-200);
+  localStorage.setItem(SEEN, JSON.stringify(seen));
 }
 
-/** Whether a job belongs to this library and is a run (not one album's, not an edit written at once). @param {any} j @param {number} library */
-function isRun(j, library) {
-  const p = j.params ?? {};
-  return KINDS.includes(j.kind) && String(j.library).split(':')[0] === String(library) && !p.now && !p.write && !p.held;
+/** Which of Library's actions a job is, or '' for any other. @param {any} job */
+export const actionOf = (job) => (job?.kind === 'artists' ? 'artists' : job?.kind === 'apply' ? String(job.params?.find ?? '') : '');
+
+/** What a run's albums or artists came to, by the state each unit names. @param {any} j */
+function counts(j) {
+  const o = j.outcomes ?? {};
+  const n = (/** @type {string[]} */ ...states) => states.reduce((sum, s) => sum + (o[s] ?? 0), 0);
+  const written = n('applied', 'written');
+  const without = n('nothing', 'no old tags', 'already named', 'kept');
+  return { written, without, failed: Math.max(0, (j.units?.done ?? 0) + (j.units?.failed ?? 0) - written - without) };
 }
 
-/** The library's runs: those finding, then those ready, newest first. @returns {Run[]} */
+/** @param {any} j @returns {Run} */
+export const runOfJob = (j) => ({
+  key: `job:${j.id}`,
+  job: j.id,
+  action: actionOf(j),
+  state: LIVE.includes(j.state) ? 'going' : 'done',
+  done: (j.units?.done ?? 0) + (j.units?.failed ?? 0),
+  total: j.units?.total ?? 0,
+  paused: j.state === 'paused',
+  ...counts(j),
+});
+
+/** The library's runs: those going, then those done and not looked at yet, the newest of each
+ * action. One album's own, from its panel, are its sheet's. @returns {Run[]} */
 export function runs() {
   const library = current();
   if (!library) return [];
-  /** @type {Run[]} */
-  const out = [];
-  const finding = new Set();
-  for (const j of lib.jobs) {
-    if (!LIVE.includes(j.state) || !isRun(j, library.id)) continue;
-    finding.add(j.id);
-    out.push({ key: `job:${j.id}`, job: j.id, action: actionOf(j), state: 'finding', done: j.units?.done ?? 0, total: j.units?.total ?? 0, paused: j.state === 'paused', proposals: [], artists: [] });
+  const mine = lib.jobs.filter((j) => String(j.library).split(':')[0] === String(library.id) && actionOf(j) && !j.params?.now);
+  const going = mine.filter((j) => LIVE.includes(j.state)).map(runOfJob);
+  /** @type {Set<string>} */
+  const had = new Set(going.map((r) => r.action));
+  const ended = [];
+  for (const j of [...mine].sort((a, b) => b.id - a.id)) {
+    const action = actionOf(j);
+    if (LIVE.includes(j.state) || had.has(action)) continue;
+    had.add(action);
+    if (!seen.includes(j.id) && j.finished && Date.now() - Date.parse(j.finished) < DAY && (j.units?.done || j.units?.failed)) ended.push(runOfJob(j));
   }
-  /** @type {Map<string, Run>} */
-  const ready = new Map();
-  for (const p of match.proposals) {
-    if (p.state !== 'edited' || p.alone || finding.has(p.job)) continue;
-    // An album whose finds were discarded, with another action's from before still waiting,
-    // is that action's.
-    const j = p.job == null ? null : lib.jobs.find((x) => x.id === p.job);
-    const own = p.job != null && (!j || !KINDS.includes(j.kind) || actionOf(j) === (p.action ?? 'edit'));
-    const key = own ? `job:${p.job}` : `found:${p.action ?? 'edit'}`;
-    const run = ready.get(key) ?? { key, job: own ? (p.job ?? null) : null, action: p.action ?? 'edit', state: /** @type {const} */ ('ready'), done: 0, total: 0, paused: false, proposals: [], artists: [] };
-    run.proposals.push(p);
-    run.done = run.total = run.proposals.length;
-    ready.set(key, run);
-  }
-  out.push(...[...ready.values()].sort((x, y) => (y.job ?? 0) - (x.job ?? 0)));
-  // Artist pictures and biographies found, written per artist: one run (decision 0064).
-  const found = artistInfo.list.filter((a) => a.state === 'found' && waitingOf(a).length);
-  const looking = out.some((r) => r.action === 'artists' && r.state === 'finding');
-  if (found.length && !looking) out.push({ key: 'artists', job: null, action: 'artists', state: 'ready', done: found.length, total: found.length, paused: false, proposals: [], artists: found });
-  return out;
+  return [...going, ...ended];
 }
 
-/** The run an album's waiting changes belong to, if any. @param {string} folder */
-export function runOf(folder) {
-  return runs().find((r) => r.proposals.some((p) => p.folder === folder)) ?? null;
+/** A run by its key, also one looked at before. @param {string} key @returns {Run | null} */
+export function runOfKey(key) {
+  const job = lib.jobs.find((j) => `job:${j.id}` === key);
+  return job ? runOfJob(job) : null;
 }

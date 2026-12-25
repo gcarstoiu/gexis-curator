@@ -27,12 +27,12 @@ from mediafile import MediaFile
 
 from . import lrc
 from .answers import worked_out
-from .asked import Waiting
 from .body import NO_ALBUM, NO_LIBRARY, NO_PROFILE, read_json, refuse, why_held
 from .editing import edit_album, tracks_of
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
 from .lrc import LINE
+from .one_go import OneGo, start
 from .outside import USER_AGENT
 from .proposals import IN_PREVIEW, TEMPLATE, WAITS, MatchService, as_it_waits
 from .settings import Settings, asked
@@ -274,8 +274,6 @@ class LyricsService:
     jobs: Jobs
     settings: Settings
     api: str = API
-    # Keeps the albums asked for that have to wait (asked.py); set when the app is made.
-    waits: Waiting | None = None
 
     def on(self, library: int) -> bool:
         """Whether a library's profile has lyrics on (decision 0070)."""
@@ -296,7 +294,7 @@ class LyricsService:
             for f, s in kept.items()
         }
 
-    def wanted(self, library: int, held: tuple[str, ...] = HELD) -> list[str]:
+    def wanted(self, library: int, held: tuple[str, ...] = IDENTIFYING) -> list[str]:
         """Albums not looked up yet, or looked up with what was found still to propose, or
         to be looked up again."""
         kept, states = self.states(library), self.matches.proposals.states(library)
@@ -329,7 +327,9 @@ class LyricsService:
                 return job
         return None
 
-    def picked(self, library: int, folders: list[Any], held: tuple[str, ...] = HELD) -> list[str]:
+    def picked(
+        self, library: int, folders: list[Any], held: tuple[str, ...] = IDENTIFYING
+    ) -> list[str]:
         """Albums the user chose, looked up again: those the library has, and none busy."""
         known, states = (
             set(self.libraries.albums_in(library)),
@@ -342,7 +342,23 @@ class LyricsService:
         ]
 
 
-def lyrics_hooks(service: LyricsService) -> Hooks:
+def _none_new(tracks: Mapping[str, Mapping[str, Any]]) -> str:
+    """Why a look-up added nothing to an album, by what was found for its tracks."""
+    states = {str(t.get("state")) for t in tracks.values()}
+    have = bool(states & {"kept", "plain kept"})
+    if states & {"none", "long"}:
+        lacking = "the tracks without lyrics" if have else "its tracks"
+        return f"LRCLIB has none for {lacking}."
+    if have:
+        return "Its tracks have lyrics already, and LRCLIB has no better ones."
+    if states == {"instrumental"}:
+        return "LRCLIB says it is instrumental."
+    if "unnamed" in states:
+        return "Its files have no title or artist to look up."
+    return "Its files can’t be read." if states == {"unreadable"} else "LRCLIB has nothing to add."
+
+
+def lyrics_hooks(service: LyricsService, one: OneGo) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.get(job["params"]["library"])
         if library is None:
@@ -366,8 +382,6 @@ def lyrics_hooks(service: LyricsService) -> Hooks:
         library = job["params"]["library"]
         if outcome != "done" or not isinstance(detail, dict) or detail.get("state") != "looked":
             return detail
-        if service.waits is not None:
-            service.waits.asked.forget(library, "lyrics", [folder])
         found = service.matches.proposals.find(library, folder)
         tracks = detail["tracks"]
         edit = detail.get("edit")
@@ -378,7 +392,7 @@ def lyrics_hooks(service: LyricsService) -> Hooks:
             or not any(c["tags"] or c["path"] or c.get("sidecars") for c in changes)
         ):
             service.lyrics.keep(library, folder, "nothing", tracks)
-            return {"state": "nothing"}
+            return {"state": "nothing", "reason": _none_new(tracks)}
         if (found and found["state"] in HELD) or _token(found) != detail.get("token"):
             service.lyrics.keep(library, folder, "waiting", tracks)
             return {"state": "waiting"}
@@ -415,7 +429,7 @@ def lyrics_hooks(service: LyricsService) -> Hooks:
     def again(job: dict[str, Any], folder: str) -> bool:
         return service.free(int(job["params"]["library"]), folder)
 
-    return Hooks(prepare=prepare, record=record, again=again)
+    return Hooks(prepare=prepare, record=record, again=again, then=one.then)
 
 
 LYRICS_KEY = web.AppKey("lyrics", LyricsService)
@@ -475,11 +489,9 @@ async def find_lyrics(request: web.Request) -> web.Response:
     # One album from its page (0079): on the user's queue, not behind a look-up under way.
     now = bool(body.get("now")) and len(body.get("folders") or []) == 1
     running = None if now else service.running(library["id"])
-    # Several albums: those another action's finds wait for are kept for later (asked.py).
-    held = HELD if now or service.waits is None else IDENTIFYING
     if "folders" in body:
         # Chosen albums are looked up again, joining a look-up in progress (rc.6 findings).
-        folders = service.picked(library["id"], body["folders"], held)
+        folders = service.picked(library["id"], body["folders"])
     else:
         if running:
             return refuse(
@@ -487,11 +499,8 @@ async def find_lyrics(request: web.Request) -> web.Response:
                 "a lyrics look-up of this library is already under way. It carries on in Jobs.",
                 409,
             )
-        folders = service.wanted(library["id"], held)
-    waits: dict[str, str] = {}
-    if service.waits is not None and not now:
-        folders, waits = service.waits.split(library["id"], "lyrics", folders)
-    if not folders and not waits:
+        folders = service.wanted(library["id"])
+    if not folders:
         return refuse(
             "nothing",
             why_held(
@@ -503,27 +512,15 @@ async def find_lyrics(request: web.Request) -> web.Response:
             else "every album has been looked up already. Choose albums to look them up again.",
             422,
         )
-    job = None
     if running:
+        # Joins the run under way.
         service.jobs.append(running["id"], folders)
-        job = running["id"]
-    elif not folders:
-        pass  # every one waits
-    elif now:
-        params = {"library": library["id"], "now": True}
-        job = service.jobs.add(f"{library['id']}:you", "lyrics", folders, params)
+        job = int(running["id"])
     else:
-        job = service.jobs.add(
-            f"{library['id']}:lyrics", "lyrics", folders, {"library": library["id"]}
-        )
-    if waits and service.waits is not None:
-        service.waits.asked.keep(library["id"], "lyrics", waits, job)
+        job = start(service.jobs, library["id"], "lyrics", folders, now=now)
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
-    started = service.jobs.get(job) if job is not None else None
-    return web.json_response(
-        {"job": started, "albums": len(folders), "waiting": len(waits)}, status=202
-    )
+    return web.json_response({"job": service.jobs.get(job), "albums": len(folders)}, status=202)
 
 
 async def album_lyrics(request: web.Request) -> web.Response:

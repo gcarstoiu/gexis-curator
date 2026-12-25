@@ -7,11 +7,10 @@
 <script>
   import { onMount } from 'svelte';
   import { go, route } from '../../lib/router.svelte.js';
-  import { jobsMenu, jobLists, jobName, jobsSaid, liveLine, canCancel, act, pct, watchLine, laterRows, forgetLater } from '../../lib/jobs.svelte.js';
+  import { jobsMenu, jobLists, jobName, jobsSaid, liveLine, canCancel, act, pct, watchLine } from '../../lib/jobs.svelte.js';
 
   const lists = $derived(jobLists());
   // Albums asked for that wait for something to be written first: listed, not counted as jobs.
-  const later = $derived(laterRows());
   const watching = $derived(watchLine());
   const close = () => (jobsMenu.open = false);
   // Another page shown, or the window another size: the panel closes.
@@ -52,12 +51,6 @@
       <div class="jm-row">
         <div class="jm-main"><strong>{jobName(j)}</strong><span>{liveLine(j)}</span></div>
         {#if canCancel(j)}<button type="button" class="cq-btn cq-btn--ghost jm-small" onclick={() => act(j, 'cancel')}>Cancel</button>{/if}
-      </div>
-    {/each}
-    {#each later as r (r.key)}
-      <div class="jm-row">
-        <div class="jm-main"><strong>{r.title}</strong><span>{r.line}</span></div>
-        <button type="button" class="cq-btn cq-btn--ghost jm-small" onclick={() => forgetLater(r.later)}>Cancel</button>
       </div>
     {/each}
     {#if watching}

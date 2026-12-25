@@ -8,7 +8,8 @@
 import { lib, current, libraries, pokeJobs } from './library.svelte.js';
 import { api, isOk } from './api.js';
 import { say, failed } from './toast.svelte.js';
-import { nameOf, saidOf, laterLine, waitsFor } from './jobNames.js';
+import { nameOf, saidOf } from './jobNames.js';
+import { actionOf } from './runs.svelte.js';
 import { change } from '../screens/home/home.js';
 
 /** @typedef {import('./library.svelte.js').Job} Job */
@@ -24,15 +25,15 @@ export const jobsView = $state({ focus: /** @type {number | null} */ (null) });
 /** The jobs button's panel (JobsPanel.svelte), and the button it opened from: its edges in the window. */
 export const jobsMenu = $state({ open: false, place: /** @type {'top' | 'desk'} */ ('desk'), top: 0, right: 0 });
 
-// The sound analysis, the lyrics look-up and the models' download run beside a library's
-// other jobs (Phase 16).
-export const BESIDE = ['sound', 'models', 'lyrics'];
+/** Whether a job runs beside a library's others: Library's actions, each on its own (decision
+ * 0107), and the models' download. @param {Job} j */
+export const isBeside = (j) => j.kind === 'models' || !!actionOf(j);
 // A check, a match, an apply and putting back carry on from the next album when resumed;
 // they are paused, never cancelled, as the Jobs page always offered.
 const PAUSE_ONLY = ['scan', 'match', 'apply', 'undo'];
 const UNIT = /** @type {Record<string, [string, string]>} */ ({ artists: ['artist', 'artists'], 'artist-files': ['artist', 'artists'], 'album-artist': ['album', 'albums'], models: ['file', 'files'], 'delete-copies': ['folder', 'folders'] });
 // What a running job does to the files, as the Jobs page said it.
-const DOING = /** @type {Record<string, string>} */ ({ scan: 'nothing is changed', match: 'nothing is written', apply: 'each file written to a copy, checked and swapped in', undo: 'each file checked, then put back as it was', sound: 'nothing is written until you write it', models: 'from essentia.upf.edu', lyrics: 'nothing is written until you write it', artists: 'nothing is written until you write it', 'delete-copies': 'each folder and the copy kept looked at once more just before it goes' });
+const DOING = /** @type {Record<string, string>} */ ({ scan: 'nothing is changed', match: 'nothing is written', apply: 'each album written, and its old tags kept for Undo', undo: 'each file checked, then put back as it was', models: 'from essentia.upf.edu', artists: 'each written as soon as something is found', 'delete-copies': 'each folder and the copy kept looked at once more just before it goes' });
 const LIVE = ['running', 'paused', 'queued'];
 
 /** @param {number} n @param {string} kind */
@@ -72,7 +73,7 @@ export function jobLists() {
 /** How many jobs run and wait, in words. */
 export function jobsSaid() {
   const { live, waiting } = jobLists();
-  const waits = waiting.length + laterRows().length;
+  const waits = waiting.length;
   return [live.length ? `${live.length} running` : '', waits ? `${waits} waiting` : ''].filter(Boolean).join(' · ') || 'Nothing runs or waits';
 }
 
@@ -111,10 +112,10 @@ export function liveLine(j) {
   if (j.state === 'paused') return `Paused at ${far}; it carries on from the next`;
   // Held by its schedule, set in Settings → Sound (decision 0047).
   if (j.waiting !== undefined) return `${far} · ${j.waiting ? `waits until ${j.waiting}, as set in Settings → Sound` : 'paused in Settings → Sound'}`;
-  if (j.state === 'queued') return BESIDE.includes(j.kind) ? 'Starting · it runs beside the other jobs' : 'Waits for the job before it';
+  if (j.state === 'queued') return isBeside(j) ? (lib.jobs.some((x) => x.library === j.library && x.id < j.id && LIVE.includes(x.state)) ? 'Waits for the same action before it' : 'Starting · it runs beside the other jobs') : 'Waits for the job before it';
   const parts = [far];
   // Its albums that changed under it, being proposed again from what was kept.
-  if (j.again) parts.push(j.kind === 'sound' ? `last ${j.again} being proposed` : `last ${j.again} being looked up again`);
+  if (j.again) parts.push(`last ${j.again} being taken up again`);
   if (j.seconds_left != null && done < total) parts.push(left(j.seconds_left));
   const busy = (j.services ?? []).filter((s) => s.busy).map((s) => s.name);
   if (busy.length) parts.push(`waiting for ${busy.join(' and ')}`);
@@ -130,36 +131,6 @@ export function nowLine(j) {
   return doing ? doing[0].toUpperCase() + doing.slice(1) : '';
 }
 
-/** What a run says of its albums that changed under it, while they are proposed again. @param {Job} j */
-export function againLine(j) {
-  if (!j.again) return '';
-  const n = `${j.again} ${j.again === 1 ? 'album' : 'albums'} changed while ${j.again === 1 ? 'it was' : 'they were'}`;
-  return j.kind === 'sound'
-    ? `${n} analysed. ${j.again === 1 ? 'Its result is' : 'Their results are'} proposed now, without analysing ${j.again === 1 ? 'it' : 'them'} again.`
-    : `${n} looked up. ${j.again === 1 ? 'It is' : 'They are'} looked up again now.`;
-}
-
-/** What a run says of the albums it was asked for that wait for something else to be written first. @param {Job} j */
-export const leftLine = (j) => (j.left ? laterLine(j.kind, j.left, 'more ') : '');
-
-/**
- * The albums asked for with a run that has ended, still waiting: a row for each library's
- * action, named as the job they become (rc.21 findings).
- */
-export const laterRows = () =>
-  lib.later.map((l) => {
-    const name = whose(String(l.library));
-    return { key: `${l.library}:${l.action}`, later: l, who: name, title: name ? `${nameOf(l)} · ${name}` : nameOf(l), line: `Once ${waitsFor(l.waits)} for ${l.albums === 1 ? 'it' : 'them'} is written or discarded` };
-  });
-
-/** Leave them be: they are no longer looked up or analysed by themselves. @param {import('./library.svelte.js').Later} l */
-export async function forgetLater(l) {
-  const result = await api(`/api/libraries/${l.library}/asked/forget`, { action: l.action });
-  if (isOk(result.status)) say(`Cancelled: ${saidOf(l)}`);
-  else failed(result, `“${nameOf(l)}” wasn’t cancelled`);
-  await pokeJobs();
-}
-
 /** A finished job in one line, from what its units came to. @param {Job} j */
 export function outcome(j) {
   const o = j.outcomes ?? {};
@@ -168,6 +139,7 @@ export function outcome(j) {
   // A check after an apply often finds every album already read: the apply reads what it wrote.
   if (j.kind === 'scan') return j.units.done ? `${units(j.units.done, 'scan')} read · nothing changed${failed}` : `Nothing new or changed to read${failed}`;
   if (j.kind === 'match') return `${units(j.units.total, 'match')} · ${change(j)?.meta ?? ''}`;
+  if (actionOf(j)) return change(j)?.meta ?? '';
   if (j.kind === 'apply') {
     const not = (o['not applied'] ?? 0) + j.units.failed;
     const done = j.params?.place === 'move' ? 'moved' : j.params?.place === 'copy' ? 'copied' : 'written';
@@ -177,14 +149,6 @@ export function outcome(j) {
     const part = o['partly undone'] ?? 0;
     return `${units(o.undone ?? 0, 'undo')} put back${part ? ` · ${part} in part` : ''}${failed}`;
   }
-  if (j.kind === 'sound' || j.kind === 'lyrics') {
-    const what = j.kind === 'sound' ? 'tempo, key or moods' : 'lyrics';
-    const parts = [`${units(j.units.done, j.kind)} ${j.kind === 'sound' ? 'analysed' : 'looked up'}`];
-    // One album asked for from its panel shows what was found in its own sheet (0079).
-    if (o.proposed) parts.push(j.params?.now ? `${what} found for its album` : `${o.proposed} with ${what} found, not written yet`);
-    if (o.nothing) parts.push(`${o.nothing} with nothing to add`);
-    return parts.join(' · ') + failed;
-  }
   if (j.kind === 'report') return `The health report wasn’t written${failed}`;
   if (j.kind === 'models') return `Downloaded${failed}`;
   // Artist look-ups, artist files, new names and old tags: as Home's latest changes say them.
@@ -193,10 +157,10 @@ export function outcome(j) {
 }
 
 /** Whether a finished job left something for a person: failures, albums not applied. @param {Job} j */
-export const troubled = (j) => j.state === 'cancelled' || j.units.failed > 0 || (j.kind === 'apply' && (j.outcomes?.['not applied'] ?? 0) > 0);
+export const troubled = (j) => j.state === 'cancelled' || j.units.failed > 0 || (j.kind === 'apply' && (j.outcomes?.['not applied'] ?? 0) + (j.outcomes?.['not edited'] ?? 0) > 0);
 
 /** @param {Job} j */
-export const canCancel = (j) => j.state === 'queued' || !PAUSE_ONLY.includes(j.kind);
+export const canCancel = (j) => j.state === 'queued' || !!actionOf(j) || !PAUSE_ONLY.includes(j.kind);
 
 /** Pause, resume or cancel a job; what is in progress always finishes. @param {Job} j @param {'pause' | 'resume' | 'cancel'} action */
 export async function act(j, action) {
@@ -206,7 +170,7 @@ export async function act(j, action) {
     await pokeJobs();
     return;
   }
-  const album = PAUSE_ONLY.includes(j.kind);
+  const album = PAUSE_ONLY.includes(j.kind) && !actionOf(j);
   say(
     action === 'cancel'
       ? `Cancelled: ${saidOf(j)} · what is in progress finishes first`

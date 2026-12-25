@@ -1928,7 +1928,7 @@ def _listed(service: MatchService, library: int, states: tuple[str, ...] = ()) -
         "changed": changed,
         "proposals": shown,
         # What still runs on these albums, which the preview says before applying (0066).
-        "running": service.jobs.pending_subjects([f"{library}:sound", f"{library}:lyrics"]),
+        "running": service.jobs.coming(library),
         "identify": service.to_identify(library, changed),
     }
 

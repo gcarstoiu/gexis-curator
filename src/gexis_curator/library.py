@@ -32,7 +32,7 @@ from aiohttp import web
 from .answers import worked_out
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import BUILT_IN, describe
-from .db import relaxed
+from .db import relaxed, whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .listing import Listing
 from .loose import plain
@@ -298,6 +298,21 @@ def _quiet(_library: int | None = None) -> None:
 # and those the disk failed for ("[Errno 5] Input/output error"), which may be well now. One
 # such failure kept a file unreadable for as long as nothing changed it (decision 0105).
 _AGAIN = "COALESCE((error IS NULL AND read_v < ?) OR error LIKE '%[Errno %', 0)"
+
+
+def _of_discs(folder: str, discs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """An album of disc folders (0076): its files named from the album's folder, CD1/…."""
+    files = [
+        {**f, "name": f"{disc['folder'].rsplit('/', 1)[-1]}/{f['name']}"}
+        for disc in discs
+        for f in disc["files"]
+    ]
+    return {
+        "folder": folder,
+        "cover": next((d["cover"] for d in discs if d["cover"]), None),
+        "files": files,
+        "pieces": [d["folder"] for d in discs],
+    }
 
 
 class Libraries:
@@ -572,26 +587,25 @@ class Libraries:
 
     def _brought(self, library: int, step: Compared) -> None:
         """One step of bringing the index in line with a walk."""
-        self.conn.execute("BEGIN")
-        self.conn.executemany(
-            "DELETE FROM files WHERE library_id = ? AND folder = ? AND name = ?",
-            [(library, folder, name) for folder, name in step.gone],
-        )
-        self.conn.executemany(
-            "UPDATE folders SET named = NULL WHERE library_id = ? AND folder = ?",
-            [(library, folder) for folder in dict.fromkeys(f for f, _ in step.gone)],
-        )
-        self.conn.executemany(
-            "DELETE FROM folders WHERE library_id = ? AND folder = ?",
-            [(library, folder) for folder in step.left],
-        )
-        now = _now()
-        self.conn.executemany(
-            "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)"
-            " ON CONFLICT (library_id, folder) DO UPDATE SET cover = excluded.cover",
-            [(library, folder, cover, now) for folder, cover in step.covers],
-        )
-        self.conn.execute("COMMIT")
+        with whole(self.conn):
+            self.conn.executemany(
+                "DELETE FROM files WHERE library_id = ? AND folder = ? AND name = ?",
+                [(library, folder, name) for folder, name in step.gone],
+            )
+            self.conn.executemany(
+                "UPDATE folders SET named = NULL WHERE library_id = ? AND folder = ?",
+                [(library, folder) for folder in dict.fromkeys(f for f, _ in step.gone)],
+            )
+            self.conn.executemany(
+                "DELETE FROM folders WHERE library_id = ? AND folder = ?",
+                [(library, folder) for folder in step.left],
+            )
+            now = _now()
+            self.conn.executemany(
+                "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)"
+                " ON CONFLICT (library_id, folder) DO UPDATE SET cover = excluded.cover",
+                [(library, folder, cover, now) for folder, cover in step.covers],
+            )
         self.touched(library)
 
     def plan(self, library: int, found: Mapping[str, Listing]) -> list[str]:
@@ -631,42 +645,41 @@ class Libraries:
         """What was read of a folder's files, and its summary (named) with it: worked out
         when the screens next asked, a library being loaded was summed up again and again
         while they waited (rc.23 findings)."""
-        self.conn.execute("BEGIN")
-        self.conn.executemany(
-            "INSERT INTO files (library_id, folder, name, size, mtime_ns, format, length, tags,"
-            " images, front, error, read_at, extra, read_v)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-            " ON CONFLICT (library_id, folder, name) DO UPDATE SET size = excluded.size,"
-            " mtime_ns = excluded.mtime_ns, format = excluded.format, length = excluded.length,"
-            " tags = excluded.tags, images = excluded.images, front = excluded.front,"
-            " error = excluded.error, read_at = excluded.read_at, extra = excluded.extra,"
-            " read_v = excluded.read_v",
-            [
-                (
-                    library,
-                    folder,
-                    f["name"],
-                    f["size"],
-                    f["mtime_ns"],
-                    f.get("format"),
-                    f.get("length"),
-                    json.dumps(f.get("tags", {})),
-                    f.get("images", 0),
-                    int(bool(f.get("front"))),
-                    f.get("error"),
-                    _now(),
-                    json.dumps(f["extra"]) if f.get("extra") is not None else None,
-                    int(f.get("read_v") or 1),
-                )
-                for f in files
-            ],
-        )
-        album = next(iter(self.albums(library, only=folder)), None)
-        self.conn.execute(
-            "UPDATE folders SET named = ? WHERE library_id = ? AND folder = ?",
-            (json.dumps(describe(album)) if album else None, library, folder),
-        )
-        self.conn.execute("COMMIT")
+        with whole(self.conn):
+            self.conn.executemany(
+                "INSERT INTO files (library_id, folder, name, size, mtime_ns, format, length, tags,"
+                " images, front, error, read_at, extra, read_v)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (library_id, folder, name) DO UPDATE SET size = excluded.size,"
+                " mtime_ns = excluded.mtime_ns, format = excluded.format, length = excluded.length,"
+                " tags = excluded.tags, images = excluded.images, front = excluded.front,"
+                " error = excluded.error, read_at = excluded.read_at, extra = excluded.extra,"
+                " read_v = excluded.read_v",
+                [
+                    (
+                        library,
+                        folder,
+                        f["name"],
+                        f["size"],
+                        f["mtime_ns"],
+                        f.get("format"),
+                        f.get("length"),
+                        json.dumps(f.get("tags", {})),
+                        f.get("images", 0),
+                        int(bool(f.get("front"))),
+                        f.get("error"),
+                        _now(),
+                        json.dumps(f["extra"]) if f.get("extra") is not None else None,
+                        int(f.get("read_v") or 1),
+                    )
+                    for f in files
+                ],
+            )
+            album = next(iter(self.albums(library, only=folder)), None)
+            self.conn.execute(
+                "UPDATE folders SET named = ? WHERE library_id = ? AND folder = ?",
+                (json.dumps(describe(album)) if album else None, library, folder),
+            )
         self.touched(library)
 
     def moved(
@@ -682,31 +695,30 @@ class Libraries:
         index, and its new one comes in as just read. Files left as they are follow it.
         Disc folders joined into the album (pieces) leave the index too; the check that
         follows an apply reads what stayed in them."""
-        self.conn.execute("BEGIN")
-        for piece in pieces:
-            for table in ("files", "folders"):
+        with whole(self.conn):
+            for piece in pieces:
+                for table in ("files", "folders"):
+                    self.conn.execute(
+                        f"DELETE FROM {table} WHERE library_id = ? AND folder = ?",  # noqa: S608
+                        (library, piece),
+                    )
+            if gone != folder:
+                self._follow(library, gone, library, folder, files)
+            # When the album first came in stays with it (the Library page's Recently added).
+            first = self.conn.execute(
+                "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
+            ).fetchone()
+            for old in {gone, folder}:
                 self.conn.execute(
-                    f"DELETE FROM {table} WHERE library_id = ? AND folder = ?",  # noqa: S608
-                    (library, piece),
+                    "DELETE FROM files WHERE library_id = ? AND folder = ?", (library, old)
                 )
-        if gone != folder:
-            self._follow(library, gone, library, folder, files)
-        # When the album first came in stays with it (the Library page's Recently added).
-        first = self.conn.execute(
-            "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
-        ).fetchone()
-        for old in {gone, folder}:
+                self.conn.execute(
+                    "DELETE FROM folders WHERE library_id = ? AND folder = ?", (library, old)
+                )
             self.conn.execute(
-                "DELETE FROM files WHERE library_id = ? AND folder = ?", (library, old)
+                "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)",
+                (library, folder, cover, first[0] if first and first[0] else _now()),
             )
-            self.conn.execute(
-                "DELETE FROM folders WHERE library_id = ? AND folder = ?", (library, old)
-            )
-        self.conn.execute(
-            "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)",
-            (library, folder, cover, first[0] if first and first[0] else _now()),
-        )
-        self.conn.execute("COMMIT")
         self.keep(library, folder, files)
 
     def replace(
@@ -947,28 +959,33 @@ class Libraries:
         """An album moved into another library (a watched folder's, applied; or put back):
         it leaves this library's index for that one's, with what was found for it, and so do
         the disc folders it was made of (pieces)."""
-        self.conn.execute("BEGIN")
-        for piece in pieces:
-            for table in ("files", "folders"):
-                self.conn.execute(
-                    f"DELETE FROM {table} WHERE library_id = ? AND folder = ?",  # noqa: S608
-                    (library, piece),
-                )
-        self._follow(library, gone, into, folder, files)
-        first = self.conn.execute(
-            "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
-        ).fetchone()
-        self.conn.execute("DELETE FROM files WHERE library_id = ? AND folder = ?", (library, gone))
-        self.conn.execute(
-            "DELETE FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
-        )
-        self.conn.execute("DELETE FROM files WHERE library_id = ? AND folder = ?", (into, folder))
-        self.conn.execute("DELETE FROM folders WHERE library_id = ? AND folder = ?", (into, folder))
-        self.conn.execute(
-            "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)",
-            (into, folder, cover, first[0] if first and first[0] else _now()),
-        )
-        self.conn.execute("COMMIT")
+        with whole(self.conn):
+            for piece in pieces:
+                for table in ("files", "folders"):
+                    self.conn.execute(
+                        f"DELETE FROM {table} WHERE library_id = ? AND folder = ?",  # noqa: S608
+                        (library, piece),
+                    )
+            self._follow(library, gone, into, folder, files)
+            first = self.conn.execute(
+                "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
+            ).fetchone()
+            self.conn.execute(
+                "DELETE FROM files WHERE library_id = ? AND folder = ?", (library, gone)
+            )
+            self.conn.execute(
+                "DELETE FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
+            )
+            self.conn.execute(
+                "DELETE FROM files WHERE library_id = ? AND folder = ?", (into, folder)
+            )
+            self.conn.execute(
+                "DELETE FROM folders WHERE library_id = ? AND folder = ?", (into, folder)
+            )
+            self.conn.execute(
+                "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)",
+                (into, folder, cover, first[0] if first and first[0] else _now()),
+            )
         self.touched(library)
         self.keep(into, folder, files)
 
@@ -1253,6 +1270,9 @@ class Libraries:
                 "SELECT named FROM folders WHERE library_id = ? AND folder = ?", (library, folder)
             ).fetchone()
             named = json.loads(row[0]) if row and row[0] else {}
+            if row and not named:
+                # Just written: its name is worked out again only as a list asks for it.
+                named = self.named_one(library, folder) or {}
             out.append(str(named.get("title") or folder.rsplit("/", 1)[-1] or folder))
         return out
 
@@ -1263,14 +1283,15 @@ class Libraries:
         pieces = self.discs(library).get(folder)
         if not pieces:
             return None
-        # An album of disc folders (0076): its files named from the album's folder, CD1/….
-        files, cover = [], None
-        for piece in pieces:
-            for disc in self.albums(library, only=piece):
-                cover = cover or disc["cover"]
-                leaf = piece.rsplit("/", 1)[-1]
-                files += [{**f, "name": f"{leaf}/{f['name']}"} for f in disc["files"]]
-        return {"folder": folder, "cover": cover, "files": files, "pieces": pieces}
+        return _of_discs(folder, [d for p in pieces for d in self.albums(library, only=p)])
+
+    def joined(self, library: int) -> list[dict[str, Any]]:
+        """albums(), with those made of disc folders joined into one each (0076)."""
+        rows = {a["folder"]: a for a in self.albums(library)}
+        for folder, pieces in self.discs(library).items():
+            if found := [rows.pop(p) for p in pieces if p in rows]:
+                rows[folder] = _of_discs(folder, found)
+        return list(rows.values())
 
     def number(self, library: int, folder: str) -> int | None:
         """The album's number, as the log names it (decision 0061): its folder's row,
@@ -1334,7 +1355,7 @@ def report_hooks(libraries: Libraries, plugins: PluginService) -> Hooks:
 
     def prepare(job: dict[str, Any], _subject: str) -> dict[str, Any]:
         library = job["params"]["library"]
-        return {"albums": libraries.albums(library), "plugins": plugins.running("report_check")}
+        return {"albums": libraries.joined(library), "plugins": plugins.running("report_check")}
 
     def record(job: dict[str, Any], _subject: str, outcome: str, detail: Any) -> Any:
         if outcome != "done":

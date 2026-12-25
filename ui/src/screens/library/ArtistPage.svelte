@@ -31,7 +31,7 @@
     if (!releaseTypes.loaded) loadReleaseTypes();
   });
   // A picture written, or put back, shows here once its job ends (decision 0064).
-  const filesEnded = $derived(lib.jobs.filter((j) => ['artist-files', 'album-artist'].includes(j.kind) && !['queued', 'running', 'paused'].includes(j.state)).length);
+  const filesEnded = $derived(lib.jobs.filter((j) => ['artists', 'artist-files', 'album-artist'].includes(j.kind) && !['queued', 'running', 'paused'].includes(j.state)).length);
   let seenEnded = -1;
   $effect(() => {
     const ended = filesEnded;
@@ -121,12 +121,11 @@
 
   const chip = $derived.by(() => {
     if (!who) return null;
-    if (!who.folder) return { text: 'no folder of its own', cls: '' };
-    if (who.has.some((f) => f === 'folder.jpg' || f === 'artist.jpg') && who.state !== 'found') return { text: 'picture in its folder', cls: 'cq-chip--ok' };
-    if (who.state === 'found') return { text: 'found, not written yet', cls: '' };
+    if (who.has.some((f) => f === 'folder.jpg' || f === 'artist.jpg')) return { text: 'picture in its folder', cls: 'cq-chip--ok' };
     if (who.state === 'writing') return { text: 'being written', cls: 'cq-chip--ok' };
     if (who.state === 'nothing') return { text: 'no picture found', cls: '' };
     if (who.state === 'failed') return { text: 'look-up failed', cls: 'cq-chip--warn' };
+    if (who.detail?.picture) return { text: 'picture kept in the curator', cls: '' };
     return { text: 'no picture yet', cls: '' };
   });
   async function putBack() {
@@ -163,7 +162,7 @@
       {/if}
       {#if who?.detail?.bio}<p class="ap-bio">{who.detail.bio.text}</p>{/if}
       {#if who?.detail}<p class="ap-credit">{credits(who)}</p>{/if}
-      {#if mbid && (who?.folder || (who?.shared ?? []).length)}
+      {#if mbid && who}
         <div class="ta-defaults" role="group" aria-label="Shown for {name}">
           <div class="ta-def">
             {#if pic}<img class="ta-face" src={pic} alt="" onerror={() => (picBroken = true)} />{:else}<span class="ta-face" style="background: {shade(name)};" aria-hidden="true">{initials(name)}</span>{/if}
@@ -181,9 +180,7 @@
       <div class="cq-row" style="gap: 10px; flex-wrap: wrap;">
         <button type="button" class="cq-btn cq-btn--primary" disabled={!own.length} onclick={() => select(own.map((a) => a.folder))}>Select albums</button>
         {#if mbid}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (finding = true)}>Find a picture…</button>{/if}
-        <!-- What the curator wrote can be put back while something else of it still waits (0064). -->
         {#if who && who.state !== 'writing' && ((who.detail?.written ?? []).length || (who.wrote ?? []).length)}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Put back</button>{/if}
-        {#if who?.state === 'found'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Check and write</button>{/if}
       </div>
       {#if !mbid}<p class="cq-hint" style="margin: 0;">Its facts, picture and the rest of its discography need its MusicBrainz artist, which none of its albums’ files name yet: Identify again on one of them finds it.</p>{/if}
     </div>

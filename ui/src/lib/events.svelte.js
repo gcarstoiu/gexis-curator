@@ -8,7 +8,9 @@ import { live } from './live.svelte.js';
 import { current, shownLibrary, sourcesOf, pokeJobs, loadLibraries, reportChanged } from './library.svelte.js';
 import { refreshMoving } from './moving.svelte.js';
 import { follow, refresh } from './matching.svelte.js';
-import { loadArtists } from './artists.svelte.js';
+import { artists, loadArtists } from './artists.svelte.js';
+import { albums } from './albums.svelte.js';
+import { paced } from './paced.js';
 
 /** @type {EventSource | null} */
 let source = null;
@@ -40,6 +42,10 @@ function eachSecond(key, then) {
     Math.max(150, (lately[key] ?? 0) + 1000 - Date.now()),
   );
 }
+
+// A look-up tells of an artist every second for hours: a large library's list of them, which
+// takes half a second to make, is read as its albums' is.
+const artistsAgain = paced(loadArtists, () => Math.max(artists.list.length, albums.list.length));
 
 /** The library an event is about, by its number, or null. @param {MessageEvent} event */
 function libraryOf(event) {
@@ -77,7 +83,7 @@ function open() {
     if (from.length && [shownLibrary(), ...from].some((l) => l?.id === libraryOf(event))) eachSecond('moving', refreshMoving);
   });
   source.addEventListener('artists', (event) => {
-    if (ours(event)) shortly('artists', loadArtists);
+    if (ours(event)) shortly('artists', artistsAgain.soon);
   });
   source.addEventListener('report', (event) => {
     if (ours(event)) shortly('report', reportChanged);

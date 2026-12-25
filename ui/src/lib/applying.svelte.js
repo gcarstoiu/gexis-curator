@@ -24,7 +24,6 @@ async function polled() {
   const { status, data } = await api('/api/jobs');
   if (isOk(status)) {
     lib.jobs = data.jobs;
-    lib.later = data.later ?? [];
   }
 }
 

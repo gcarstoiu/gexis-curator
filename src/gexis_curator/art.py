@@ -824,13 +824,6 @@ async def choose_artist(request: web.Request) -> web.Response:
         return found
     if body["topic"] not in TOPICS:
         return refuse("topic", UNEXPECTED, 422)
-    if found["entry"]["folder"] is None and not found["entry"].get("shared"):
-        return refuse(
-            "folder",
-            "this artist has no folder of its own holding only its albums, where its pictures "
-            "are written. Put its albums in one first.",
-            409,
-        )
     art = request.app[ART_KEY]
     path = art.cached(body["id"]) if _KEY.match(body["id"]) else None
     if path is None:
@@ -862,13 +855,6 @@ async def upload_artist(request: web.Request) -> web.Response:
     topic = request.query.get("topic", "")
     if topic not in TOPICS:
         return refuse("topic", UNEXPECTED, 422)
-    if found["entry"]["folder"] is None and not found["entry"].get("shared"):
-        return refuse(
-            "folder",
-            "this artist has no folder of its own holding only its albums, where its pictures "
-            "are written. Put its albums in one first.",
-            409,
-        )
     if request.content_type != "image/jpeg":
         return refuse("kind", "an artist’s pictures are written as JPEG. Choose a JPEG.", 415)
     data = bytearray()

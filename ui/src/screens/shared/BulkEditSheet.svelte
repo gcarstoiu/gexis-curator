@@ -37,7 +37,7 @@
     if (busy || !n) return;
     busy = true;
     fault = '';
-    const result = await sendEdit({ folders, album: changes });
+    const result = await sendEdit({ folders, album: changes, write: true });
     busy = false;
     await Promise.all([loadAlbums(), loadProposals()]);
     if (!result.edited) {
@@ -48,7 +48,6 @@
       // Some albums couldn't take the edit: said until closed, with why (decision 0061).
       fail([{ head: `${count(result.refused.length, 'album wasn’t', 'albums weren’t')} edited:`, text: result.refused[0] }]);
     }
-    // What was worked out opens to check and write, as Library's actions do (decision 0081).
     done?.(result.job ?? null);
     close();
   }
@@ -68,7 +67,7 @@
     <div class="cq-row" style="justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap;">
       <div class="cq-stack" style="gap: 4px;">
         <h2 id="bk-title" class="cq-h2" style="margin: 0;">Edit {count(folders.length, 'album')}</h2>
-        <p class="cq-sub" style="margin: 0;">Only what you change here changes; everything else stays as each album has it. The changes are worked out next, for you to check and write.</p>
+        <p class="cq-sub" style="margin: 0;">Only what you change here changes; everything else stays as each album has it. The changes are written at once; each album’s Changes can undo them.</p>
       </div>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={leave}>Close</button>
     </div>

@@ -37,13 +37,13 @@
   import RunSheet from './library/RunSheet.svelte';
   import AlbumChanges from './shared/AlbumChanges.svelte';
   import AlbumArtists from './library/AlbumArtists.svelte';
-  import { runs, runOf } from '../lib/runs.svelte.js';
+  import { runs, sawRun } from '../lib/runs.svelte.js';
   import OneActionSheet from './library/OneActionSheet.svelte';
-  import { COLOR, ACTIONS, icon, couldUse } from '../lib/actions.js';
+  import { COLOR, ACTIONS, icon, couldUse, namedFolder } from '../lib/actions.js';
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import ArtistGrid from './library/ArtistGrid.svelte';
   import ArtistPage from './library/ArtistPage.svelte';
-  import { artists as artistInfo, loadArtists, creditsOf, pictureIn } from '../lib/artists.svelte.js';
+  import { artists as artistInfo, loadArtists, creditsOf, pictureIn, byVarious } from '../lib/artists.svelte.js';
   import { filter, applied } from '../lib/filters.svelte.js';
 
   /** @typedef {import('../lib/albums.svelte.js').Album} Album */
@@ -92,7 +92,8 @@
   // An action's run for several albums, its sheet open (decision 0081): a new one with its
   // albums, or one already finding or ready.
   let acting = $state(/** @type {{ id: string, albums: Album[], run: string } | null} */ (null));
-  const allRuns = $derived(runs());
+  // Those under way are in the row of actions; what ended and wasn't looked at is said here.
+  const ended = $derived(runs().filter((r) => r.state === 'done'));
   // Again when another library is shown, a check finishes, or a proposal changes.
   const check = $derived(latestCheck());
   // A cover written by hand shows once its job ends (decision 0064).
@@ -298,22 +299,47 @@
     return { says: `${count(here.length, 'release')} ${here.some((r) => r.copies.length > 2) ? 'more than once' : 'twice'} · ${count(spare, 'copy', 'copies')} to choose from`, off: false, n: here.length };
   });
 
-  // The album open.
-  const album = $derived(sel === null ? null : (albums.list.find((a) => a.folder === sel) ?? null));
-  // One renamed while it is open has another folder, one the list didn't have: it stays open
-  // there. One that is gone gives its place back to the list, not to another copy of it.
-  /** @type {{ album: Album, folders: Set<string> } | null} */
-  let last = null;
+  // The album open. One missing from the list is shown as it was while something works on the
+  // library: a rename undone puts its files into folders that are read a moment later.
+  let held = $state.raw(/** @type {Album | null} */ (null));
+  const listed = $derived(sel === null ? null : (albums.list.find((a) => a.folder === sel) ?? null));
+  const album = $derived(listed ?? (held !== null && held.folder === sel ? held : null));
+  /** @type {Set<string>} */
+  let folders = new Set();
   $effect(() => {
-    if (album) {
-      last = { album, folders: new Set(albums.list.map((a) => a.folder)) };
+    if (listed) {
+      const now = listed;
+      folders = new Set(albums.list.map((a) => a.folder));
+      untrack(() => (held = now));
       return;
     }
     if (sel === null || !here) return;
-    const was = last;
-    const now = was ? albums.list.filter((a) => !was.folders.has(a.folder) && a.title === was.album.title && a.artist === was.album.artist && a.files === was.album.files) : [];
-    untrack(() => stayHere(now.length === 1 ? { from: 'Library', ...route.opened, album: now[0].folder } : null));
+    // Renamed while it is open, it has another folder, one the list didn't have: it stays
+    // open there. One that is gone gives its place back to the list, not to another copy.
+    const was = untrack(() => held);
+    const now = was ? albums.list.filter((a) => !folders.has(a.folder) && a.title === was.title && a.artist === was.artist && a.files === was.files) : [];
+    if (now.length === 1) untrack(() => stayHere({ from: 'Library', ...route.opened, album: now[0].folder }));
+    else if (was?.folder !== sel) untrack(() => stayHere(null));
+    else {
+      const folder = sel;
+      untrack(() => lookedFor(folder));
+    }
   });
+  let looking = '';
+  /** @param {string} folder */
+  async function lookedFor(folder) {
+    if (looking === folder) return;
+    looking = folder;
+    for (let i = 0; i < 6 && sel === folder && !listed; i++) {
+      await new Promise((r) => setTimeout(r, 800));
+      const busy = lib.jobs.some((j) => ['queued', 'running'].includes(j.state));
+      if (sel !== folder || listed) break;
+      await loadAlbums();
+      if (!busy) break;
+    }
+    looking = '';
+    if (sel === folder && !listed) stayHere(null);
+  }
   // Its release, read from the files when it opens (Phase 14, decision 0042).
   let release = $state(/** @type {{ folder: string, facts: string[][], release: string, files: any[] } | null} */ (null));
   // The track opened in the album's panel: every tag and its lyrics (decision 0056).
@@ -429,32 +455,24 @@
     const again = { label: a.matched || a.state ? 'Identify again' : 'Identify', go: () => (matching = [a.folder]) };
     const edit = { label: 'Edit', go: () => (editing = { folder: a.folder, browse: false }) };
     if (['working', 'editing', 'applying'].includes(a.state ?? '')) return [];
-    if (a.state === 'edited') {
-      // What an action found for it waits to be written, in that action's sheet (0081).
-      const r = runOf(a.folder);
-      return r ? [{ label: 'Check and write', go: () => (acting = { id: r.action, albums: [], run: r.key }) }, edit] : [edit];
-    }
     // What was found for it waits in Identify (decision 0079).
     if (['sure', 'picked', 'review'].includes(a.state ?? '')) return [{ label: 'Open Identify', go: () => go('identify') }, edit];
     return [edit, again];
   });
   // For this album (decision 0079; IdentLibAC.dc.html): each action, what the album has of
-  // it, and its button; each shows what it finds and writes it when the user says.
+  // it, and its button; each writes what it finds, and shows it (0107).
   const SAYS = /** @type {Record<string, [string, string, string]>} */ ({
-    rename: ['Named differently from the library’s pattern', 'Named by the library’s pattern', 'Rename…'],
+    rename: ['Named differently from the library’s pattern', 'Named by the library’s pattern', 'Rename'],
     covers: ['No front cover yet', 'Has a front cover', 'Find a cover…'],
     clean: ['Old tags left by other programs', 'No old tags left', 'Clean up…'],
-    sound: ['Not analysed yet', 'Analysed', 'Analyse…'],
-    lyrics: ['Not looked up yet', 'Looked up for every track', 'Find lyrics…'],
+    sound: ['Not analysed yet', 'Analysed', 'Analyse'],
+    lyrics: ['Not looked up yet', 'Looked up for every track', 'Find lyrics'],
     artists: ['has no picture yet', 'has a picture', 'Find a picture…'],
   });
   const ownActs = $derived.by(() => {
     const a = album;
     if (!a) return [];
     const busy = ['working', 'editing', 'applying'].includes(a.state ?? '');
-    // What an action found for it waits to be written first: these write at once (0081).
-    const waits = a.state === 'edited';
-    const run = waits ? runOf(a.folder) : null;
     // The artist whose picture goes with the album: for one credited to several, the one
     // shown with it (decision 0080), never the credit as a whole (rc.20 findings).
     const shared = artistInfo.albums[a.folder];
@@ -474,22 +492,22 @@
       if (a.loose && id === 'rename') [says, go] = ['Loose tracks keep their folder and their file names', null];
       if (a.loose && id === 'covers' && !a.cover_file && !a.embedded) says = 'A collection has no cover of its own; you can choose one';
       if (id === 'clean' && !a.old_read) says = 'Its old tags aren’t read yet';
-      const found = run?.action === id;
-      if (found) [says, btn, go] = ['Found, not written yet', 'Open', () => (acting = { id, albums: [], run: run?.key ?? '' })];
+      // A run under way has yet to come to it.
+      const coming = !!a.asked?.includes(id);
+      if (coming) says = 'Its turn comes in the run under way';
+      if (id === 'rename' && miss && !(a.discs || a.strays || a.split)) says = `${no}: its folder becomes ${namedFolder(a, library?.template)}`;
       if (id === 'covers') go = () => (findingCover = a);
       if (id === 'lyrics' && !lyrics.on) [says, go] = ['Turned off in the library’s profile', null];
       else if (id === 'lyrics' && a.looked && a.looked.instrumental >= a.files) [says, go] = ['Instrumental: none needed', null];
       if (id === 'artists') {
         says = name ? `${name} ${miss ? no : yes}` : 'No artist tag';
         go = name && mbid ? () => (findingPicture = { name, mbid }) : null;
-        if (a.loose && name === 'Various Artists') [says, go] = ['Its tracks are by different artists', null];
+        if (byVarious(a)) [says, go] = ['Its tracks are by different artists', null];
         else if (name && !mbid) says = 'Its files name no MusicBrainz artist';
       }
-      const off = busy || (waits && !found && !['covers', 'artists'].includes(id));
-      return { id, label, says, done: (!miss && !found) || go === null, btn, go, off, found };
+      return { id, label, says, done: !miss || go === null, btn, go, off: busy || coming };
     });
   });
-  const ownWaits = $derived(album?.state === 'edited' ? (runOf(album.folder)?.action ?? 'edit') : '');
   const NAMES = /** @type {Record<string, string>} */ ({ ...Object.fromEntries(ACTIONS.map(([id, label]) => [id, label])), edit: 'Edit together' });
 
   /** The artist's page: the album's, or one of those it is credited to (decision 0080). @param {string} [name] */
@@ -605,7 +623,7 @@
               </div>
             {/each}
           </div>
-          <p class="cq-hint" style="margin: 0;">{ownWaits ? `What ${NAMES[ownWaits] ?? 'an action'} found for this album waits to be written: write or discard it first. Covers and pictures are written at once.` : 'Each shows what it finds for this album, and writes it when you say so. Changes, below, can undo it.'}</p>
+          <p class="cq-hint" style="margin: 0;">Each writes what it finds for this album, and shows it. Changes, below, can undo it.</p>
         </div>
         <AlbumChanges folder={album?.folder ?? ''} title={album?.title ?? ''} />
         <div class="cq-stack" style="gap: 2px;">
@@ -686,16 +704,19 @@
     <!-- New library, from a profile (decision 0070). -->
     <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (newLibrary.open = true)}>New library</button>
   </div>
-  {#if allRuns.length}
-    <!-- What an action found and hasn't written, or is still finding (decision 0081). -->
-    <div class="lb-runs" role="group" aria-label="Found, not written yet">
-      {#each allRuns as r (r.key)}
-        <button type="button" class="lb-run {r.state === 'ready' ? '' : 'is-busy'}" onclick={() => (acting = { id: r.action, albums: [], run: r.key })}>
+  {#if ended.length}
+    <!-- Actions that ended and weren't looked at (decision 0107). -->
+    <div class="lb-runs" role="group" aria-label="Actions just done">
+      {#each ended as r (r.key)}
+        <button type="button" class="lb-run" onclick={() => (acting = { id: r.action, albums: [], run: r.key })}>
           <span class="lb-actico" style="background: {COLOR[r.action] ?? '#9fb4e8'}26;">{@html icon(r.action in COLOR ? r.action : 'apply')}</span>
-          <span class="lb-runtext"><strong>{NAMES[r.action] ?? r.action} · {count(r.total, r.action === 'artists' ? 'artist' : 'album')}</strong><em>{r.state === 'ready' ? 'ready · nothing written yet' : `${r.paused ? 'paused' : 'finding'} · ${r.done} of ${r.total}`}</em></span>
-          <span class="lb-runopen">Open</span>
+          <span class="lb-runtext"><strong>{NAMES[r.action] ?? r.action} · {count(r.total, r.action === 'artists' ? 'artist' : 'album')}</strong><em>done · {r.written.toLocaleString('en-GB')} written{r.failed ? ` · ${r.failed.toLocaleString('en-GB')} not` : ''}</em></span>
+          <span class="lb-runopen">See</span>
         </button>
       {/each}
+      {#if ended.length > 1}
+        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => ended.forEach((r) => sawRun(r.job))}>Clear these</button>
+      {/if}
     </div>
   {/if}
 
@@ -858,7 +879,7 @@
 </Held>
 <Held of={together}>
   {#snippet children(folders)}
-    <BulkEditSheet folders={folders} close={() => (together = null)} done={(job) => ((picking = false), (picked = []), job != null && (acting = { id: 'edit', albums: [], run: `job:${job}` }))} />
+    <BulkEditSheet folders={folders} close={() => (together = null)} done={() => ((picking = false), (picked = []))} />
   {/snippet}
 </Held>
 <Held of={findingCover}>
@@ -898,7 +919,7 @@
 {/if}
 <Held of={acting}>
   {#snippet children(run)}
-    <RunSheet action={run.id} albums={run.albums} run={run.run} close={() => ((acting = null), (picking = false), (picked = []))} />
+    <RunSheet action={run.id} albums={run.albums} run={run.run} close={() => ((acting = null), (picking = false), (picked = []))} show={(folders) => ((picking = true), (picked = folders), openHere(null))} />
   {/snippet}
 </Held>
 {#if dupes}

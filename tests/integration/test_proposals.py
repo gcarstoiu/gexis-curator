@@ -681,18 +681,16 @@ def tagged(path: Path, album: str, track: int, title: str) -> None:
 
 
 async def renamed(client: Client, folder: str) -> dict[str, Any]:
-    """Library's Rename for one album, then written at once (decision 0079)."""
+    """Library's Rename for one album, written at once (decision 0107)."""
     started = await client.post(
         "/api/libraries/1/edit", json={"folders": [folder], "album": {}, "rename": True}
     )
     job = (await answered(started))["job"]
     await idle(client)
     [unit] = client.app[JOBS_KEY].results(job["id"])
-    found = client.app[MATCH_KEY].proposals.find(1, folder)
-    assert found is not None and found["state"] == "edited", unit
-    applying = await client.post(f"/api/proposals/{found['id']}/apply?now=1", json={})
-    assert applying.status == 202
-    await idle(client)
+    assert unit["result"]["state"] == "applied", unit
+    found = client.app[MATCH_KEY].proposals.find(1, unit["result"]["to"])
+    assert found is not None and found["state"] == "applied", unit
     return found
 
 
@@ -781,40 +779,3 @@ async def albums_of(client: Client) -> list[dict[str, Any]]:
         "albums"
     ]
     return listed
-
-
-async def test_a_run_waits_grouped_by_its_job_and_can_be_discarded(client: Client) -> None:
-    """Decision 0081: what one of Library's actions finds for several albums waits with
-    the job and action that found it, as its sheet groups it; Discard puts all back. One
-    album asked for from its panel is marked alone."""
-    library = (await (await client.get("/api/libraries")).json())["libraries"][0]
-    music = Path(library["folder"])
-    for name in ("R1", "R2"):
-        make(music / name / "01.mp3", title="tmp", album=name)
-        tagged(music / name / "01.mp3", name, 1, "One")
-    await client.post("/api/libraries/1/scan", json={})
-    await idle(client)
-    started = await client.post(
-        "/api/libraries/1/edit", json={"folders": ["R1", "R2"], "album": {}, "rename": True}
-    )
-    job = (await answered(started))["job"]["id"]
-    await idle(client)
-    rows = by_folder(await proposals(client))
-    assert {f: (rows[f]["state"], rows[f]["job"], rows[f]["action"]) for f in ("R1", "R2")} == {
-        "R1": ("edited", job, "rename"),
-        "R2": ("edited", job, "rename"),
-    }
-    assert rows["R1"]["alone"] is False
-    discarded = await client.post(
-        "/api/libraries/1/unedit", json={"proposals": [rows["R1"]["id"], rows["R2"]["id"]]}
-    )
-    assert await answered(discarded) == {"discarded": 2}
-    rows = by_folder(await proposals(client))
-    assert "R1" not in rows and "R2" not in rows
-    alone = await client.post(
-        "/api/libraries/1/edit",
-        json={"folders": ["R1"], "album": {}, "rename": True, "now": True},
-    )
-    await answered(alone)
-    await idle(client)
-    assert by_folder(await proposals(client))["R1"]["alone"] is True

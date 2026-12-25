@@ -20,7 +20,6 @@ from . import (
     apply,
     art,
     artists,
-    asked,
     catalogue,
     covers,
     diagnostics,
@@ -39,6 +38,7 @@ from . import (
     mirror,
     moving,
     notify,
+    one_go,
     players,
     plugins,
     proposals,
@@ -58,7 +58,9 @@ from .apply import (
     apply_sure,
     edits_written,
     undo_hooks,
+    undone_at,
     use_picked,
+    write_waiting,
 )
 from .body import refuse
 from .breach import seen_in_breach
@@ -68,7 +70,7 @@ from .db import open_database
 from .editing import UPLOADS_KEY, edit_hooks
 from .editing import add_routes as add_edit_routes
 from .folders import add_routes as add_browse_routes
-from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler, held_results
+from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .keys import KEYS_KEY, Keys, KeyService
 from .library import (
     SERVICE_KEY,
@@ -157,6 +159,7 @@ async def screens(request: web.Request) -> web.StreamResponse:
 
 LIMITER_KEY = web.AppKey("limiter", Limiter)
 JOBS_KEY = web.AppKey("jobs", Jobs)
+ONE_KEY = web.AppKey("one_go", one_go.OneGo)
 
 
 async def _client(app: web.Application) -> AsyncIterator[None]:
@@ -174,6 +177,8 @@ def _describer(app: web.Application) -> Any:
             return [str(names.get(s, s)) for s in subjects]
         if job["kind"] == "models":
             return [Path(s).name for s in subjects]
+        if job["kind"] == "report":
+            return []  # the whole library, which its name says
         head = str(job["library"]).split(":")[0]
         if not head.isdigit():
             return subjects
@@ -212,10 +217,8 @@ def _queue(
         scheduler.finished.extend(finished)
         scheduler.stopped.extend(stopped or [])
         scheduler.paces.update(paces or {})
-        waits = app[asked.WAITING_KEY]
-        scheduler.looks.append(waits.look)
-        scheduler.left, scheduler.later = waits.of_run, waits.later
-        scheduler.cancelled.append(waits.asked.forget_run)
+        scheduler.held, scheduler.there = app[ONE_KEY].held, app[ONE_KEY].there
+        scheduler.at_now = undone_at(app[JOBS_KEY])
         scheduler.describe = _describer(app)
         scheduler.called = _caller(app)
         # The log names units by number, and workers send their records to it (0061).
@@ -227,6 +230,8 @@ def _queue(
             log.info(said)
         duplicates.recover(app[duplicates.DUPLICATES_KEY])
         moving.adopt(app[SERVICE_KEY], app[MATCH_KEY])
+        one_go.adopt(app[MATCH_KEY], app[JOBS_KEY], write_waiting(app[APPLY_KEY]))
+        artists.adopt(app[artists.ARTISTS_KEY])
         task = asyncio.create_task(scheduler.run())
         yield
         task.cancel()
@@ -330,12 +335,14 @@ def create_app(
     app[SERVICE_KEY].players = app[PLAYERS_KEY].ids
     app[SERVICE_KEY].shown = app[PLAYERS_KEY].shown
     app[MATCH_KEY].forms = app[PLAYERS_KEY].forms
+    # What Library's actions find is written album by album (decision 0107).
+    one = app[ONE_KEY] = one_go.OneGo(app[MATCH_KEY])
     hooks = {
         "scan": scan_hooks(libraries),
         "report": report_hooks(libraries, app[PLUGINS_KEY]),
         "match": match_hooks(app[MATCH_KEY]),
         "pick": pick_hooks(app[MATCH_KEY]),
-        "edit": edit_hooks(app[MATCH_KEY]),
+        "edit": edit_hooks(app[MATCH_KEY], one),
         "artists": artists.artist_hooks(app[artists.ARTISTS_KEY]),
         "artist-files": artists.file_hooks(app[artists.ARTISTS_KEY]),
         "album-artist": artists.album_hooks(app[artists.ARTISTS_KEY]),
@@ -353,7 +360,7 @@ def create_app(
     app[NOTIFY_KEY] = Notifications(
         app[PLUGINS_KEY], libraries, app[JOBS_KEY], Results(conn), app[MATCH_KEY].proposals
     )
-    hooks["apply"] = apply_hooks(app[APPLY_KEY])
+    hooks["apply"] = apply_hooks(app[APPLY_KEY], one)
     hooks["undo"] = undo_hooks(app[APPLY_KEY])
     # The sound analysis (Phase 16): MTG's models, once downloaded, in /config/models.
     app[sound.SOUND_KEY] = sound.SoundService(
@@ -364,24 +371,16 @@ def create_app(
         settings,
         config.config_dir / "models" / "essentia",
     )
-    hooks["sound"] = sound.sound_hooks(app[sound.SOUND_KEY])
+    hooks["sound"] = sound.sound_hooks(app[sound.SOUND_KEY], one)
     # Lyrics from LRCLIB (Phase 17), off until the user turns them on.
     app[lyrics.LYRICS_KEY] = lyrics.LyricsService(
         lyrics.Lyrics(conn), app[MATCH_KEY], libraries, app[JOBS_KEY], settings, lyrics_api
     )
-    hooks["lyrics"] = lyrics.lyrics_hooks(app[lyrics.LYRICS_KEY])
+    hooks["lyrics"] = lyrics.lyrics_hooks(app[lyrics.LYRICS_KEY], one)
     # The folder a library's music comes from (decision 0092).
     app[moving.MOVING_KEY] = moving.MovingService(libraries, app[JOBS_KEY], app[MATCH_KEY])
     # A watched folder for each library's new music (decision 0056).
     app[watch.WATCH_KEY] = watch.WatchService(libraries, app[JOBS_KEY], app[MATCH_KEY], undo)
-    # Albums asked for lyrics or a sound analysis that wait for what another action found
-    # to be written, taken up once it is (rc.21 findings).
-    waits = app[asked.WAITING_KEY] = asked.Waiting(
-        asked.Asked(conn), app[JOBS_KEY], app[MATCH_KEY].proposals, libraries
-    )
-    waits.asked.changed = live.store("jobs")
-    waits.finders.update(sound=app[sound.SOUND_KEY], lyrics=app[lyrics.LYRICS_KEY])
-    app[sound.SOUND_KEY].waits = app[lyrics.LYRICS_KEY].waits = waits
     # A release in more than one folder, and deleting a copy (decision 0087).
     copies = app[duplicates.DUPLICATES_KEY] = duplicates.DuplicateService(
         app[MATCH_KEY],
@@ -398,6 +397,7 @@ def create_app(
         "undo.written": undo.written,
         "undo.marked": undo.marked,
         "undo.starting": undo.starting,
+        "undo.renewed": undo.renewed,
         "deleting.note": copies.deletions.note,
     }
 
@@ -436,13 +436,6 @@ def create_app(
                 watch.finished(app[watch.WATCH_KEY]),
                 duplicates.copies_deleted(copies),
                 check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon),
-                held_results("sound", app[JOBS_KEY], app[sound.SOUND_KEY].waiting, lambda _l: True),
-                held_results(
-                    "lyrics",
-                    app[JOBS_KEY],
-                    app[lyrics.LYRICS_KEY].waiting,
-                    app[lyrics.LYRICS_KEY].on,
-                ),
             ],  # type: ignore[arg-type]
             {"sound": sound.make_pace(app[sound.SOUND_KEY])},
             [
@@ -479,7 +472,6 @@ def create_app(
     library_profiles.add_routes(app)
     sound.add_routes(app)
     lyrics.add_routes(app)
-    asked.add_routes(app)
     duplicates.add_routes(app)
     watch.add_routes(app)
     filters.add_routes(app)

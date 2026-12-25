@@ -105,26 +105,13 @@ def _artist(
 def test_why_no_artist_can_be_looked_up_each_condition() -> None:
     # An album without a MusicBrainz album artist: in no artist's albums.
     assert why_none([], ["Folder/Album"]) == (
-        "1 album has no MusicBrainz artist yet: match and apply it first."
-    )
-    # An artist whose folder holds another's albums, or albums not matched yet.
-    shared = [_artist("a", ["Mixed/One"], None)]
-    assert why_none(shared, ["Mixed/One"]) == (
-        "1 artist shares its folder with other artists’ albums or albums not identified yet, and "
-        "pictures are written into a folder of the artist’s own."
-    )
-    # An artist whose albums are in two folders.
-    spread = [_artist("b", ["X/One", "Y/Two"], None)]
-    assert why_none(spread, ["X/One"]) == (
-        "1 artist has its albums in more than one folder, and pictures are written into the "
-        "one folder of the artist’s own."
+        "1 album has no MusicBrainz artist yet: identify it first."
     )
     # An artist being written now.
     writing = [_artist("c", ["C/One"], "C", "writing")]
     assert why_none(writing, ["C/One"]) == "1 artist is being written now: see Jobs."
-    # Several at once, counted.
-    every = [*shared, *spread, _artist("d", ["Mixed/Two"], None)]
-    said = why_none(every, ["Mixed/One", "Mixed/Two", "X/One", "Loose/Album", "Loose/Other"])
-    assert said.startswith("2 albums have no MusicBrainz artist yet: match and apply them first; ")
-    assert "2 artists share their folders" in said
-    assert "1 artist has its albums in more than one folder" in said
+    # Both, counted.
+    assert why_none(writing, ["C/One", "Loose/Album", "Loose/Other"]) == (
+        "2 albums have no MusicBrainz artist yet: identify them first; "
+        "1 artist is being written now: see Jobs."
+    )

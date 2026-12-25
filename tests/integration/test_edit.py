@@ -235,11 +235,6 @@ async def test_an_edit_goes_on_top_of_a_match_waiting_in_the_preview(client: Cli
     assert all(c["path"] is None for c in found["chosen"]["changes"])
     assert found["chosen"]["release"] == "rel-1"
     assert found["chosen"]["cover"] == chosen["cover"]
-    # Taken back, the match waits as it did.
-    back = await client.post(f"/api/proposals/{found['id']}/unedit", json={})
-    assert back.status == 200
-    found = proposal(client, "Garage Tapes")
-    assert found is not None and (found["state"], found["chosen"]) == ("sure", chosen)
 
 
 @pytest.mark.parametrize(
@@ -355,9 +350,6 @@ async def test_a_cover_from_the_folders_or_uploaded(client: Client, tmp_path: Pa
     assert status == 202
     found = proposal(client, "Garage Tapes")
     assert found is not None and found["chosen"]["cover_path"] == str(scan)
-    await client.post(f"/api/proposals/{found['id']}/unedit", json={})
-    # It had no proposal before the edit, and has none again.
-    assert proposal(client, "Garage Tapes") is None
     image = png(800, 800)
     upload = await client.post("/api/uploads", data=image, headers={"Content-Type": "image/png"})
     assert upload.status == 201
@@ -574,15 +566,16 @@ async def test_new_names_by_the_librarys_names(client: Client) -> None:
         u["subject"]: u["result"]["state"] for u in client.app[JOBS_KEY].results(data["job"]["id"])
     }
     assert states == {
-        "Garage Tapes": "edited",
-        "Other": "edited",
+        "Garage Tapes": "applied",
+        "Other": "applied",
         "Band/2020 - Tidy": "already named",
     }
-    other = proposal(client, "Other")
-    assert other is not None and other["state"] == "edited"
-    paths = sorted(c["path"]["to"] for c in other["chosen"]["changes"])
+    assert proposal(client, "Other") is None
+    renamed = proposal(client, "Someone/Garage Tapes")
+    assert renamed is not None and renamed["state"] == "applied"
+    paths = sorted(c["path"]["to"] for c in renamed["chosen"]["changes"])
     assert paths == ["Someone/Garage Tapes/01.mp3", "Someone/Garage Tapes/02.flac"]
-    assert all(not c["tags"] for c in other["chosen"]["changes"])
+    assert all(not c["tags"] for c in renamed["chosen"]["changes"])
     # The album named already is left without a trace.
     assert proposal(client, "Band/2020 - Tidy") is None
 
