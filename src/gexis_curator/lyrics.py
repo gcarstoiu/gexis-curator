@@ -342,6 +342,22 @@ class LyricsService:
         ]
 
 
+def _none_new(tracks: Mapping[str, Mapping[str, Any]]) -> str:
+    """Why a look-up added nothing to an album, by what was found for its tracks."""
+    states = {str(t.get("state")) for t in tracks.values()}
+    have = bool(states & {"kept", "plain kept"})
+    if states & {"none", "long"}:
+        lacking = "the tracks without lyrics" if have else "its tracks"
+        return f"LRCLIB has none for {lacking}."
+    if have:
+        return "Its tracks have lyrics already, and LRCLIB has no better ones."
+    if states == {"instrumental"}:
+        return "LRCLIB says it is instrumental."
+    if "unnamed" in states:
+        return "Its files have no title or artist to look up."
+    return "Its files can’t be read." if states == {"unreadable"} else "LRCLIB has nothing to add."
+
+
 def lyrics_hooks(service: LyricsService, one: OneGo) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.get(job["params"]["library"])
@@ -376,7 +392,7 @@ def lyrics_hooks(service: LyricsService, one: OneGo) -> Hooks:
             or not any(c["tags"] or c["path"] or c.get("sidecars") for c in changes)
         ):
             service.lyrics.keep(library, folder, "nothing", tracks)
-            return {"state": "nothing"}
+            return {"state": "nothing", "reason": _none_new(tracks)}
         if (found and found["state"] in HELD) or _token(found) != detail.get("token"):
             service.lyrics.keep(library, folder, "waiting", tracks)
             return {"state": "waiting"}

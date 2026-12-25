@@ -463,7 +463,7 @@ class SharedConnection(sqlite3.Connection):
         if conn is None:
             # Its turn to write may take a while to come: nothing waits for a thread but the
             # answer it works out, and after 5 seconds, SQLite's own patience, that failed.
-            conn = sqlite3.connect(self._database, timeout=60, **self._kwargs)
+            conn = sqlite3.connect(self._database, **{**self._kwargs, "timeout": 60})
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute("PRAGMA cache_size = -8192")
             self._local.conn = conn
@@ -489,7 +489,7 @@ class SharedConnection(sqlite3.Connection):
         conn: sqlite3.Connection = super() if theirs is None else theirs  # type: ignore[assignment]
         if self.in_transaction if theirs is None else theirs.in_transaction:
             return conn.executemany(sql, parameters)
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")
         try:
             cursor = conn.executemany(sql, parameters)
         except BaseException:
@@ -509,12 +509,15 @@ class SharedConnection(sqlite3.Connection):
 @contextlib.contextmanager
 def whole(conn: sqlite3.Connection) -> Iterator[None]:
     """What is written inside is kept together or not at all; inside a transaction already
-    under way, as part of that."""
+    under way, as part of that. Its turn to write is taken as it begins: one that read first
+    and wrote then was refused at once ("database is locked") when a thread had written in
+    between, however long it would have waited; and left open after such an error, nothing
+    more was kept until a restart (seen as six actions ran at once)."""
     within = conn.within() if isinstance(conn, SharedConnection) else conn.in_transaction
     if within:
         yield
         return
-    conn.execute("BEGIN")
+    conn.execute("BEGIN IMMEDIATE")
     try:
         yield
     except BaseException:
@@ -543,7 +546,7 @@ def relaxed(conn: sqlite3.Connection) -> Iterator[None]:
 def open_database(path: Path) -> SharedConnection:
     """Open the database, creating or upgrading it to the current schema."""
     conn = sqlite3.connect(
-        path, isolation_level=None, check_same_thread=False, factory=SharedConnection
+        path, isolation_level=None, check_same_thread=False, timeout=30, factory=SharedConnection
     )
     # It holds logins and keys: readable by the service's user only, whatever the umask.
     # SQLite gives its -wal and -shm files the same permissions.

@@ -158,12 +158,14 @@ def searched(service: MatchService, library: int, text: str) -> dict[str, str]:
     such track, as "Track 3: Neon" or "File: 03 neon.mp3"."""
     wanted = text.casefold()
     found: dict[str, str] = {}
+    album_of = service.album_of(library)  # disc folders joined into an album (0076)
     rows = service.libraries.conn.execute(
         "SELECT folder, name, json_extract(tags, '$.title'), json_extract(tags, '$.track')"
         " FROM files WHERE library_id = ? ORDER BY folder, name",
         (library,),
     )
-    for folder, name, title, track in rows:
+    for home, name, title, track in rows:
+        folder = album_of.get(home, home)
         if folder in found:
             continue
         if title and wanted in str(title).casefold():
@@ -186,13 +188,6 @@ async def search_albums(request: web.Request) -> web.Response:
     return web.json_response({"found": found})
 
 
-def _folder(service: MatchService, library: dict[str, Any], folder: str) -> Path | None:
-    """An album folder the index holds, inside the library's own folder."""
-    if not service.libraries.cover_of(library["id"], folder)[0]:
-        return None
-    return _inside(library, folder)
-
-
 def _inside(library: dict[str, Any], folder: str) -> Path | None:
     root = Path(os.path.realpath(library["folder"]))
     path = Path(os.path.realpath(root / folder))
@@ -210,7 +205,10 @@ async def show_album(request: web.Request) -> web.Response:
         return refuse("not found", NO_ALBUM, 404)
     # An album of disc folders (decision 0076) has no summary of its own: worked out here.
     named = shown(service.libraries.named_one(library["id"], folder) or describe(album))
-    cover, added = service.libraries.covers(library["id"]).get(folder, (None, None))
+    covers = service.libraries.covers(library["id"])
+    held = [covers[f] for f in album.get("pieces") or [folder] if f in covers]
+    cover = next((c for c, _ in held if c), None)
+    added = held[0][1] if held else None
     # A disc folder joined into an album has that album's proposal (decision 0076).
     found = service.proposals.find(
         library["id"], service.album_of(library["id"]).get(folder, folder)
@@ -612,7 +610,7 @@ async def old_tags(request: web.Request) -> web.Response:
     wanted = set(chosen)
 
     def gather() -> list[dict[str, Any]]:
-        albums = [a for a in service.libraries.albums(library["id"]) if a["folder"] in wanted]
+        albums = [a for a in service.libraries.joined(library["id"]) if a["folder"] in wanted]
         return old_in(Path(library["folder"]), albums)
 
     found = await asyncio.to_thread(gather)

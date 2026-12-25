@@ -43,7 +43,7 @@
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import ArtistGrid from './library/ArtistGrid.svelte';
   import ArtistPage from './library/ArtistPage.svelte';
-  import { artists as artistInfo, loadArtists, creditsOf, pictureIn } from '../lib/artists.svelte.js';
+  import { artists as artistInfo, loadArtists, creditsOf, pictureIn, byVarious } from '../lib/artists.svelte.js';
   import { filter, applied } from '../lib/filters.svelte.js';
 
   /** @typedef {import('../lib/albums.svelte.js').Album} Album */
@@ -299,22 +299,47 @@
     return { says: `${count(here.length, 'release')} ${here.some((r) => r.copies.length > 2) ? 'more than once' : 'twice'} · ${count(spare, 'copy', 'copies')} to choose from`, off: false, n: here.length };
   });
 
-  // The album open.
-  const album = $derived(sel === null ? null : (albums.list.find((a) => a.folder === sel) ?? null));
-  // One renamed while it is open has another folder, one the list didn't have: it stays open
-  // there. One that is gone gives its place back to the list, not to another copy of it.
-  /** @type {{ album: Album, folders: Set<string> } | null} */
-  let last = null;
+  // The album open. One missing from the list is shown as it was while something works on the
+  // library: a rename undone puts its files into folders that are read a moment later.
+  let held = $state.raw(/** @type {Album | null} */ (null));
+  const listed = $derived(sel === null ? null : (albums.list.find((a) => a.folder === sel) ?? null));
+  const album = $derived(listed ?? (held !== null && held.folder === sel ? held : null));
+  /** @type {Set<string>} */
+  let folders = new Set();
   $effect(() => {
-    if (album) {
-      last = { album, folders: new Set(albums.list.map((a) => a.folder)) };
+    if (listed) {
+      const now = listed;
+      folders = new Set(albums.list.map((a) => a.folder));
+      untrack(() => (held = now));
       return;
     }
     if (sel === null || !here) return;
-    const was = last;
-    const now = was ? albums.list.filter((a) => !was.folders.has(a.folder) && a.title === was.album.title && a.artist === was.album.artist && a.files === was.album.files) : [];
-    untrack(() => stayHere(now.length === 1 ? { from: 'Library', ...route.opened, album: now[0].folder } : null));
+    // Renamed while it is open, it has another folder, one the list didn't have: it stays
+    // open there. One that is gone gives its place back to the list, not to another copy.
+    const was = untrack(() => held);
+    const now = was ? albums.list.filter((a) => !folders.has(a.folder) && a.title === was.title && a.artist === was.artist && a.files === was.files) : [];
+    if (now.length === 1) untrack(() => stayHere({ from: 'Library', ...route.opened, album: now[0].folder }));
+    else if (was?.folder !== sel) untrack(() => stayHere(null));
+    else {
+      const folder = sel;
+      untrack(() => lookedFor(folder));
+    }
   });
+  let looking = '';
+  /** @param {string} folder */
+  async function lookedFor(folder) {
+    if (looking === folder) return;
+    looking = folder;
+    for (let i = 0; i < 6 && sel === folder && !listed; i++) {
+      await new Promise((r) => setTimeout(r, 800));
+      const busy = lib.jobs.some((j) => ['queued', 'running'].includes(j.state));
+      if (sel !== folder || listed) break;
+      await loadAlbums();
+      if (!busy) break;
+    }
+    looking = '';
+    if (sel === folder && !listed) stayHere(null);
+  }
   // Its release, read from the files when it opens (Phase 14, decision 0042).
   let release = $state(/** @type {{ folder: string, facts: string[][], release: string, files: any[] } | null} */ (null));
   // The track opened in the album's panel: every tag and its lyrics (decision 0056).
@@ -477,7 +502,7 @@
       if (id === 'artists') {
         says = name ? `${name} ${miss ? no : yes}` : 'No artist tag';
         go = name && mbid ? () => (findingPicture = { name, mbid }) : null;
-        if (a.loose && name === 'Various Artists') [says, go] = ['Its tracks are by different artists', null];
+        if (byVarious(a)) [says, go] = ['Its tracks are by different artists', null];
         else if (name && !mbid) says = 'Its files name no MusicBrainz artist';
       }
       return { id, label, says, done: !miss || go === null, btn, go, off: busy || coming };
@@ -689,6 +714,9 @@
           <span class="lb-runopen">See</span>
         </button>
       {/each}
+      {#if ended.length > 1}
+        <button type="button" class="cq-btn cq-btn--ghost" onclick={() => ended.forEach((r) => sawRun(r.job))}>Clear these</button>
+      {/if}
     </div>
   {/if}
 

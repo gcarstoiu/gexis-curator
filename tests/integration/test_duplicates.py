@@ -279,9 +279,12 @@ async def test_a_copy_something_works_on_can_t_go(library: Library) -> None:
         # Nor can the other go in its favour while it is written or edited.
         assert ("why" in await library.plan(FLAC, MP3)) == (state != "edited")
     proposals.forget(proposals.find(1, MP3)["id"])  # type: ignore[index]
-    job = library.client.app[JOBS_KEY].add("1:sound", "sound", [MP3], {"library": 1})
+    # One of Library's actions holds an album only while it is on it (decision 0107).
+    job = library.client.app[JOBS_KEY].add(
+        "1:sound", "apply", [MP3], {"library": 1, "find": "sound"}
+    )
     library.client.app[JOBS_KEY].set_state(job, "paused")
-    assert "analysed" in (await library.plan(MP3, FLAC))["why"]
+    assert "why" not in await library.plan(MP3, FLAC)
     assert "why" not in await library.plan(FLAC, MP3)
 
 

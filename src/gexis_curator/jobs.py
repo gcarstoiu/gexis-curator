@@ -30,7 +30,7 @@ from aiohttp import web
 from . import job_names, worker
 from .answers import worked_out
 from .body import NO_JOB, read_json, refuse
-from .db import relaxed
+from .db import relaxed, whole
 from .limits import Limiter
 from .limits import named as service_name
 from .slots import SlotServer
@@ -176,18 +176,17 @@ class Jobs:
     def add(
         self, library: str, kind: str, subjects: list[str], params: Mapping[str, Any] | None = None
     ) -> int:
-        self.conn.execute("BEGIN")
-        cursor = self.conn.execute(
-            "INSERT INTO jobs (library, kind, state, params, created)"
-            " VALUES (?, ?, 'queued', ?, ?)",
-            (library, kind, json.dumps(params or {}), _now()),
-        )
-        job = int(cursor.lastrowid or 0)
-        self.conn.executemany(
-            "INSERT INTO units (job_id, seq, subject, state) VALUES (?, ?, ?, 'pending')",
-            [(job, seq, subject) for seq, subject in enumerate(subjects)],
-        )
-        self.conn.execute("COMMIT")
+        with whole(self.conn):
+            cursor = self.conn.execute(
+                "INSERT INTO jobs (library, kind, state, params, created)"
+                " VALUES (?, ?, 'queued', ?, ?)",
+                (library, kind, json.dumps(params or {}), _now()),
+            )
+            job = int(cursor.lastrowid or 0)
+            self.conn.executemany(
+                "INSERT INTO units (job_id, seq, subject, state) VALUES (?, ?, ?, 'pending')",
+                [(job, seq, subject) for seq, subject in enumerate(subjects)],
+            )
         self.changed(None)
         return job
 
@@ -219,13 +218,11 @@ class Jobs:
         with relaxed(self.conn):
             self.conn.execute("DELETE FROM units WHERE job_id = ?", (job,))
         for at in range(0, len(subjects), STEP):
-            with relaxed(self.conn):
-                self.conn.execute("BEGIN")
+            with relaxed(self.conn), whole(self.conn):
                 self.conn.executemany(
                     "INSERT INTO units (job_id, seq, subject, state) VALUES (?, ?, ?, 'pending')",
                     [(job, at + i, s) for i, s in enumerate(subjects[at : at + STEP])],
                 )
-                self.conn.execute("COMMIT")
             await asyncio.sleep(0)
         self.conn.execute(
             "UPDATE jobs SET params = json_remove(params, '$.listing') WHERE id = ?", (job,)
@@ -1605,11 +1602,16 @@ WITHOUT = frozenset({"nothing", "no old tags", "already named"})
 _NAMED = 3
 
 
+_OF_A_FILE = re.compile(r".{1,300}?\.\w{2,5}: (.+)", re.DOTALL)
+_REASONS = 12
+
+
 def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """What an action's albums or artists came to: how many written, without anything to
     write, kept in the curator or not written; and why, each reason with those it is for."""
     counts = {"written": 0, "without": 0, "kept": 0, "failed": 0, "left": 0}
     whys: dict[tuple[str, str], list[str]] = {}
+    whole: dict[tuple[str, str], str] = {}
     for unit in units:
         result = unit["result"] if isinstance(unit["result"], dict) else {}
         state = result.get("state")
@@ -1623,13 +1625,27 @@ def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         counts[kind] += 1
         why = plain(str(unit["error"] or "")) if unit["state"] == "failed" else ""
         why = why or str(result.get("reason") or "No reason was given.")
-        whys.setdefault((kind, why), []).append(str(unit["subject"]))
-    order = ("failed", "kept", "without")
-    rows = sorted(whys.items(), key=lambda kv: (order.index(kv[0][0]), -len(kv[1])))
+        # The same reason for many albums is one, though each names its own file.
+        named = _OF_A_FILE.match(why)
+        key = (kind, named[1][0].upper() + named[1][1:] if named else why)
+        whole.setdefault(key, why)
+        whys.setdefault(key, []).append(str(unit["subject"]))
+    rows = []
+    for kind in ("failed", "kept", "without"):
+        mine = sorted((r for r in whys.items() if r[0][0] == kind), key=lambda r: -len(r[1]))
+        rows += mine[:_REASONS]
+        # Many albums, each with a reason of its own: the first dozen, and the rest as one.
+        if rest := [s for _, subjects in mine[_REASONS:] for s in subjects]:
+            rows.append(((kind, "Other reasons, each for an album or a few."), rest))
     return {
         **counts,
         "whys": [
-            {"kind": kind, "why": why, "n": len(subjects), "subjects": subjects}
+            {
+                "kind": kind,
+                "why": whole.get((kind, why), why) if len(subjects) == 1 else why,
+                "n": len(subjects),
+                "subjects": subjects,
+            }
             for (kind, why), subjects in rows
         ],
     }

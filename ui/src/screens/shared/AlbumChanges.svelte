@@ -6,7 +6,9 @@
   import { untrack } from 'svelte';
   import ConfirmSheet from './ConfirmSheet.svelte';
   import { api, isOk } from '../../lib/api.js';
-  import { current } from '../../lib/library.svelte.js';
+  import { current, lib } from '../../lib/library.svelte.js';
+  import { albums } from '../../lib/albums.svelte.js';
+  import { match } from '../../lib/matching.svelte.js';
   import { undoJob } from '../../lib/applying.svelte.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { say, failed } from '../../lib/toast.svelte.js';
@@ -49,6 +51,14 @@
   $effect(() => {
     void folder;
     changes = [];
+  });
+  // Again as something is written: an action's sheet over it, or one for many albums.
+  const ended = $derived(lib.jobs.filter((j) => ['finished', 'cancelled', 'failed'].includes(j.state)).length);
+  $effect(() => {
+    void folder;
+    void ended;
+    void albums.list;
+    void match.mark;
     untrack(() => load());
   });
   /** @param {string} iso */

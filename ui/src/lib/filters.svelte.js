@@ -4,7 +4,7 @@
 // values takes any of them. Saved filters are kept by the service, for every library.
 import { textOrder } from './sorting.js';
 import { api, isOk } from './api.js';
-import { creditedNames } from './artists.svelte.js';
+import { creditedNames, unpictured } from './artists.svelte.js';
 
 /** @typedef {import('./albums.svelte.js').Album} Album */
 /**
@@ -261,7 +261,7 @@ export const FIELDS = [
       // Each artist an album is credited to, when several (decision 0080; rc.20 findings).
       ['saved', 'Saved', (a, ctx) => creditedNames(a).some((n) => ctx.picture(n) === 'saved')],
       ['kept', 'Kept in the curator', (a, ctx) => creditedNames(a).some((n) => ctx.picture(n) === 'kept')],
-      ['none', 'None', (a, ctx) => creditedNames(a).some((n) => !!n && ctx.picture(n) === 'none')],
+      ['none', 'None', (a, ctx) => unpictured(a, ctx.picture).length > 0],
     ]),
   },
   {

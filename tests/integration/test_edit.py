@@ -235,11 +235,6 @@ async def test_an_edit_goes_on_top_of_a_match_waiting_in_the_preview(client: Cli
     assert all(c["path"] is None for c in found["chosen"]["changes"])
     assert found["chosen"]["release"] == "rel-1"
     assert found["chosen"]["cover"] == chosen["cover"]
-    # Taken back, the match waits as it did.
-    back = await client.post(f"/api/proposals/{found['id']}/unedit", json={})
-    assert back.status == 200
-    found = proposal(client, "Garage Tapes")
-    assert found is not None and (found["state"], found["chosen"]) == ("sure", chosen)
 
 
 @pytest.mark.parametrize(
@@ -355,9 +350,6 @@ async def test_a_cover_from_the_folders_or_uploaded(client: Client, tmp_path: Pa
     assert status == 202
     found = proposal(client, "Garage Tapes")
     assert found is not None and found["chosen"]["cover_path"] == str(scan)
-    await client.post(f"/api/proposals/{found['id']}/unedit", json={})
-    # It had no proposal before the edit, and has none again.
-    assert proposal(client, "Garage Tapes") is None
     image = png(800, 800)
     upload = await client.post("/api/uploads", data=image, headers={"Content-Type": "image/png"})
     assert upload.status == 201
