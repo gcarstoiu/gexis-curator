@@ -49,15 +49,19 @@
     // Folders of the library's that are there already, as far as its list is here: an album
     // is never put into one, nor two of these into one.
     const home = shownLibrary();
-    const taken = new Set(inLibrary.library === home?.id && home?.folder === plan.to ? inLibrary.list.map((a) => a.folder) : []);
+    // Another edition of an album there gets a folder beside it (decision 0108).
+    const { there, releases } = plan;
+    const taken = new Map(inLibrary.library === home?.id && home?.folder === plan.to ? inLibrary.list.map((a) => [a.folder, there[a.folder] ?? '']) : []);
     const going = [
-      ...sure.map((r) => ({ from: r.folder, to: r.to[0] ?? r.folder })),
-      ...folders.map((from) => ({ from, to: names.has(from) ? namedFolder(/** @type {any} */ (names.get(from)), template) : from })),
+      ...sure.map((r) => ({ from: r.folder, to: r.to[0] ?? r.folder, release: r.release?.release ?? '' })),
+      ...folders.map((from) => ({ from, to: names.has(from) ? namedFolder(/** @type {any} */ (names.get(from)), template) : from, release: releases[from] ?? '' })),
     ];
-    const all = going.map(({ from, to }) => {
-      const stays = taken.has(to);
-      taken.add(to);
-      return { from, to, same: to === from, stays };
+    const all = going.map(({ from, to, release }) => {
+      const its = taken.get(to);
+      const beside = !!its && !!release && its !== release;
+      const stays = its !== undefined && !beside;
+      if (its === undefined) taken.set(to, release);
+      return { from, to, same: to === from, stays, beside };
     });
     // Those that would stay come first, as they are what to look at.
     return [...all.filter((r) => r.stays), ...all.filter((r) => !r.stays)];
@@ -75,6 +79,7 @@
   ]);
   let which = $state(false);
   const stays = $derived(rows.filter((r) => r.stays).length);
+  const beside = $derived(rows.filter((r) => r.beside).length);
   const renamed = $derived(rows.filter((r) => !r.same && !r.stays).length);
   const act = $derived(copy ? 'Copy' : 'Move');
   const all = $derived(folders.length + sure.length);
@@ -89,6 +94,7 @@
       { num: sure.length, label: sure.length === 1 ? 'gets its release’s tags' : 'get their release’s tags', hint: `${sure.length === 1 ? 'it is sure of it' : 'they are sure of them'}, or you picked ${sure.length === 1 ? 'it' : 'them'}` },
       { num: folders.length, label: folders.length === 1 ? 'keeps its tags' : 'keep their tags', hint: `${folders.length === 1 ? 'it names its' : 'they name their'} release already` },
       { num: stays, label: stays === 1 ? 'stays' : 'stay', hint: `${stays === 1 ? 'its folder is' : 'their folders are'} in the library already` },
+      { num: beside, label: beside === 1 ? 'goes beside another edition' : 'go beside another edition', hint: `in ${beside === 1 ? 'a folder of its own' : 'folders of their own'}` },
     ].filter((t) => t.num),
   );
 
@@ -133,7 +139,7 @@
       <div class="ms-list">
         <div class="ms-row is-head"><span>Now, in {plan.folder}</span><span>After, in {plan.to}</span></div>
         {#each rows.slice(0, cap) as r (r.from)}
-          <div class="ms-row"><span class="cq-path">{r.from}</span><span class="cq-path {r.same || r.stays ? 'is-same' : ''}">{r.stays ? `stays: ${r.to} is there already` : r.same ? 'same name' : r.to}</span></div>
+          <div class="ms-row"><span class="cq-path">{r.from}</span><span class="cq-path {r.same || r.stays ? 'is-same' : ''}">{r.stays ? `stays: ${r.to} is there already` : r.beside ? `${r.to} (…), beside another edition` : r.same ? 'same name' : r.to}</span></div>
         {/each}
       </div>
       {#if rows.length > cap}

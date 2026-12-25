@@ -61,6 +61,10 @@ def _always() -> bool:
     return True
 
 
+def _never(_library: int) -> bool:
+    return False
+
+
 @dataclass
 class ApplyService:
     proposals: Proposals
@@ -69,6 +73,8 @@ class ApplyService:
     undo: UndoStore
     # Whether the Cover Art Archive plugin is on; set when the app is made.
     covers: Callable[[], bool] = _always
+    # Whether a library's profile keeps copies of a release apart (0075); set the same way.
+    apart: Callable[[int], bool] = _never
 
     def busy(self) -> set[int]:
         return {j["id"] for j in self.jobs.runnable() if j["kind"] in ("apply", "undo")}
@@ -521,6 +527,8 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             and landing["id"] != library["id"]
             and service.libraries.is_the_artists(library["id"], folder),
             "place": found["chosen"].get("place"),
+            # The same release there already: beside it, as asked or as the profile says.
+            "beside": bool(job["params"].get("beside")) or service.apart(int(landing["id"])),
             "changes": found["chosen"]["changes"],
             # A Cover Art Archive cover only while its plugin is on; fanart.tv's and
             # TheAudioDB's follow the order of sources (Phase 15).
@@ -1141,13 +1149,15 @@ def queue_apply(
     tags_only: bool = False,
     quick: bool = False,
     place: int | None = None,
+    beside: bool = False,
 ) -> int:
     """An apply job for these albums, whole, or in brief where only their tags are written;
     after: the match whose sure albums they are;
     tags_only: Use's, which writes the release's tags only (decision 0079); quick: written
     as soon as possible, as one album's changes the user asked to write now are;
     place: the job that worked out where they go in the library their folder is kept for
-    (decision 0092), which Jobs shows it with."""
+    (decision 0092), which Jobs shows it with;
+    beside: into a folder beside the same release, where that is there already (0108)."""
     with whole(service.proposals.conn):  # a library's thousands would hold the screens up
         for found in chosen:
             # Where the album is shown while it is written: where it was (decision 0079).
@@ -1178,6 +1188,7 @@ def queue_apply(
             **({"copies": True} if library["mode"] == "copy" and library["copy_to"] else {}),
             **({"place": library["mode"], "group": place} if place is not None else {}),
             **({"after": after} if after is not None else {}),
+            **({"beside": True} if beside else {}),
             **({"tags_only": True} if tags_only else {}),
         },
     )
@@ -1297,7 +1308,8 @@ def edits_written(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]]
         ]
         if edited:
             place = int(job["id"]) if job["params"].get("place") else None
-            queue_apply(service, library, edited, quick=place is None, place=place)
+            beside = bool(job["params"].get("beside"))
+            queue_apply(service, library, edited, quick=place is None, place=place, beside=beside)
             scheduler.poke()
 
     return finished
@@ -1389,7 +1401,7 @@ async def use_many(request: web.Request) -> web.Response:
     """Use the releases of several albums in Identify at once (decision 0079): those sure
     of their release, or with one picked; the others are left as they are."""
     service = request.app[APPLY_KEY]
-    body = await read_json(request, {"proposals": list})
+    body = await read_json(request, {"proposals": list, "beside": bool}, optional=("beside",))
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
@@ -1406,7 +1418,8 @@ async def use_many(request: web.Request) -> web.Response:
         return refuse(
             "nothing", "none of those albums has a release to use now. Reload the page.", 409
         )
-    job = queue_apply(service, library, chosen, tags_only=True)
+    beside = bool(body.get("beside"))
+    job = queue_apply(service, library, chosen, tags_only=True, beside=beside)
     service.poke(request)
     return web.json_response({"job": service.jobs.get(job), "albums": len(chosen)}, status=202)
 

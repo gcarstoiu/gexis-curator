@@ -13,7 +13,7 @@ import { size } from './applying.svelte.js';
  * @typedef {{ albums: number, tracks: number, covers: number, made: number, scans: number, lyrics: number, artist: number, other: number, bytes: number }} Carried what went with the albums, by kind (0104)
  * @typedef {{ folder: string, file: string, why: 'unread' | 'extra', of: string | null }} Left a music file that stays, and why
  * @typedef {{ mode: 'move' | 'copy', folder: string, to: string, ready: string[], stayed: { folder: string, reason: string }[],
- *   behind: Left[], waiting: number, sizes: Record<string, number>, free: number | null, renames: boolean }} Plan
+ *   behind: Left[], waiting: number, sizes: Record<string, number>, free: number | null, renames: boolean, there: Record<string, string>, releases: Record<string, string> }} Plan
  */
 
 export const moving = $state({

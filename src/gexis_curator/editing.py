@@ -29,7 +29,7 @@ from typing import Any
 from aiohttp import web
 from mediafile import FileTypeError, MediaFile, UnreadableFileError
 
-from . import mend, several
+from . import beside, mend, several
 from .applying import dimensions, numbered
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .folders import COVER_IMAGES, LARGEST
@@ -286,6 +286,10 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         # The same track twice, or tracks whose tags don't tell them apart: each keeps a name
         # of its own, as files put together do. Refused, the whole album stayed (rc.29).
         _apart(changes, targets, subject)
+    if asked and not params.get("place"):
+        # Each album of a folder holding two by itself (0077).
+        for part in params.get("parts") or [names]:
+            _not_into_another(root, subject, [c for c in changes if c["file"] in part])
     if not params.get("find_cover"):
         return {
             "state": "edited",
@@ -319,6 +323,36 @@ def _ending(root: Path, file: str) -> str:
 
 def _disc(value: Any) -> int:
     return int(value) if str(value or "").isdigit() else 0
+
+
+def _not_into_another(root: Path, subject: str, changes: list[dict[str, Any]]) -> None:
+    """Rename never puts an album into a folder that holds another's music (decision 0108):
+    it gets a folder beside that one, or stays in the one it has there already."""
+    moved = [c for c in changes if c["path"]]
+    parents = {
+        (c["path"]["to"] if c["path"] else f"{c.get('folder', subject)}/{c['file']}").rpartition(
+            "/"
+        )[0]
+        for c in changes
+    }
+    if not moved or not all(parents):
+        return
+    top = os.path.commonpath(parents)
+    mine = [root / c.get("folder", subject) / c["file"] for c in changes]
+    if top in (subject, "") or subject.startswith(f"{top}/"):
+        return
+    if not (there := beside.others(root / top, mine)):
+        return
+    if beside.is_beside(subject, top):
+        new = subject
+    else:
+        own = beside.about(mine[0], changes[0]["tags"])
+        new = beside.name(root / top, own, beside.about(there[0])).relative_to(root).as_posix()
+    for change in moved:
+        path = change["path"]
+        path["to"] = new + path["to"][len(top) :]
+        if path["to"] == path["from"]:
+            change["path"] = None
 
 
 def _apart(changes: list[dict[str, Any]], targets: list[str], subject: str) -> None:

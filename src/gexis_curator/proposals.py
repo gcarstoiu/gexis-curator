@@ -728,6 +728,11 @@ class MatchService:
         """The settings a library's matches follow: its profile's (decision 0070)."""
         return self.settings.of_library(library) if self.settings is not None else None
 
+    def same(self, library: int) -> str:
+        """What becomes of two copies of one release for one folder (decision 0075)."""
+        store = self.store(library)
+        return SAME[0] if store is None else str(store.get(SAME_KEY, SAME[0]))
+
     def threshold(self, library: int) -> float:
         store = self.store(library)
         return THRESHOLD if store is None else float(store.get(THRESHOLD_KEY, THRESHOLD))
@@ -968,8 +973,7 @@ class MatchService:
         Told of after every pick, on the service's own thread, where every page waits for
         it: which albums share a folder is read from their briefs, and only those are read
         whole. All of them were, some seconds with George's 1,131 (rc.27 findings)."""
-        store = self.store(library)
-        mode = SAME[0] if store is None else store.get(SAME_KEY, SAME[0])
+        mode = self.same(library)
         near: dict[tuple[str, Any], list[dict[str, Any]]] = {}
         for b in self.proposals.briefs(library):
             detail, brief = b["detail"], b["brief"]
@@ -1973,8 +1977,22 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
     stay = service.libraries.hinted(library, "stay")
     rows = []
 
-    def stuck(found: Mapping[str, Any] | None, folder: str, going: bool) -> dict[str, str] | None:
-        """Why an album asked to be written, or to go into the library, wasn't (0105)."""
+    home = int((service.libraries.landing(service.libraries.get(library) or {}) or {}).get("id", 0))
+
+    def stuck(found: Mapping[str, Any] | None, folder: str, going: bool) -> dict[str, Any] | None:
+        """Why an album asked to be written, or to go into the library, wasn't (0105); and
+        what the one in its folder there is, if one is (0108)."""
+        why = _why_not(found, folder, going)
+        if why and why["at"]:
+            named = service.libraries.album(home, why["at"])
+            files = [f for f in (named or {}).get("files") or [] if not f.get("error")]
+            formats = sorted({str(f.get("format") or "").upper() for f in files} - {""})
+            why["there"] = {"files": len(files), "formats": formats}
+        return why
+
+    def _why_not(
+        found: Mapping[str, Any] | None, folder: str, going: bool
+    ) -> dict[str, Any] | None:
         if is_stuck(found):
             detail = (found or {})["detail"]
             return {

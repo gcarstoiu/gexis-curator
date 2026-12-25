@@ -762,6 +762,14 @@ class Libraries:
         )
         return [(str(folder), str(name)) for folder, name in rows]
 
+    def release_ids(self, library: int) -> dict[str, str]:
+        """The release each album's files name, by the album's folder, where they do; an
+        album of disc folders by its first disc."""
+        named = self.named(library)
+        firsts = {album: pieces[0] for album, pieces in self.discs(library).items()}
+        found = {f: (named.get(firsts.get(f, f)) or {}).get("release") for f in [*named, *firsts]}
+        return {folder: str(release) for folder, release in found.items() if release}
+
     def errors(self, library: int) -> list[tuple[str, str]]:
         """What the reader said of each file that couldn't be read, by the file's name."""
         return [

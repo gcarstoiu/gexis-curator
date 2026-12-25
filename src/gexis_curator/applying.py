@@ -29,7 +29,7 @@ from typing import Any
 import mutagen
 from mediafile import Image, ImageType, MediaFile, UnreadableFileError
 
-from . import copying, credits, in_place, matching, mend, several, writing
+from . import beside, copying, credits, in_place, matching, mend, several, writing
 from .listing import COVER_NAMES as PLAYED_COVERS
 from .listing import IMAGES, cover_file
 from .scan import read_file
@@ -257,6 +257,32 @@ class Album:
         record["detail"] = record["detail"] | detail
 
 
+def _beside(plan: list[dict[str, Any]], top: Path, target: Path, aside: bool) -> None:
+    """A folder beside the one that is there already, for another edition of its album or as
+    the user asked; else the album stays where it is, and says why."""
+    where = top.relative_to(target).as_posix()
+    if top == target:
+        raise Refused("Its folder is in the library already. Nothing was written.", "there")
+    there = beside.others(top, ())
+    mine = beside.about(plan[0]["source"], plan[0]["tags"])
+    theirs = beside.about(there[0]) if there else {"release": "", "edition": "", "format": ""}
+    one, other = mine["release"], theirs["release"]
+    if not (aside or (one and other and one != other)):
+        why = (
+            f"The same release is already in the library, in {where}"
+            if one and one == other
+            else f"{where} is already in the library"
+            if there
+            else f"A folder {where} is already in the library, without music"
+        )
+        raise Refused(
+            f"{why}, so the album stays where it is. Nothing was written.", "there", where
+        )
+    new = beside.name(top, mine, theirs)
+    for p in plan:
+        p["dest"] = new / p["dest"].relative_to(top)
+
+
 def _again(edited: bool) -> str:
     return "was edited. Edit it again." if edited else "was identified. Identify it again."
 
@@ -271,11 +297,13 @@ def _plan(
     move: bool = False,
     several: bool = False,
     apart: bool = False,
+    aside: bool = False,
 ) -> list[dict[str, Any]]:
     """Each file's source, new place and tag changes, in an order where no file is
     moved onto a name another file still holds. Moved from another folder into the library,
     every file goes into its folder, and never into an album folder already there (apart),
-    nor is an album copied into one when the user has them all copied."""
+    nor is an album copied into one when the user has them all copied: another edition of
+    what is there gets a folder beside it (0108), and so does the same release (aside)."""
     here = root / subject
     plan = []
     for change in changes:
@@ -306,17 +334,10 @@ def _plan(
     renamed = any(change["path"] for change in changes)
     if not copy and not several and renamed and len({d.parent for d in dests}) > 1:
         raise Refused("The naming template puts the album’s files in several folders.")
-    for parent in dict.fromkeys(d.parent for d in dests) if apart else ():
-        # Names without a folder put the files in the library's own, which is there.
-        if parent == target or not os.path.lexists(parent):
-            continue
-        where = parent.relative_to(target).as_posix()
-        raise Refused(
-            f"{where} is already in the library, so the album stays where it is. "
-            "Nothing was written.",
-            "there",
-            where,
-        )
+    # Names without a folder put the files in the library's own, which is there.
+    parents = [p for p in dict.fromkeys(d.parent for d in dests) if p != target] if apart else []
+    if parents and any(os.path.lexists(p) for p in parents):
+        _beside(plan, Path(os.path.commonpath(parents)), target, aside)
     taken = {p["source"] for p in plan}
     for p in plan:
         if p["dest"] != p["source"] and p["dest"] not in taken and os.path.lexists(p["dest"]):
@@ -553,7 +574,10 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     try:
         several = bool(parts) or tags_only
         apart = move or bool(params.get("place"))
-        plan = _plan(root, target, subject, params["changes"], copy, edited, move, several, apart)
+        aside = bool(params.get("beside"))
+        plan = _plan(
+            root, target, subject, params["changes"], copy, edited, move, several, apart, aside
+        )
         _check(plan, copy, edited)
         if parts:
             for part in parts:

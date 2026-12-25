@@ -4,6 +4,7 @@
 // show what they find and write it at once; several albums' are checked and written in their sheet (0081).
 import { pathFor, TEMPLATE } from './names.js';
 import { unpictured } from './artists.svelte.js';
+import { albums } from './albums.svelte.js';
 
 /** @type {Record<string, string>} */
 export const PATHS = {
@@ -46,6 +47,19 @@ export function namedFolder(a, template) {
   return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
 }
 
+/** @type {{ of: import('./albums.svelte.js').Album[] | null, folders: Set<string> }} */
+let seen = { of: null, folders: new Set() };
+/** Whether an album's folder has the name the pattern gives it, or that with something in
+ *  brackets after it where another album has the name (decision 0108).
+ * @param {import('./albums.svelte.js').Album} a @param {string | null | undefined} template */
+function named(a, template) {
+  const wanted = namedFolder(a, template);
+  if (wanted === a.folder) return true;
+  if (!a.folder.startsWith(`${wanted} (`) || !a.folder.endsWith(')') || a.folder.includes('/', wanted.length)) return false;
+  if (seen.of !== albums.list) seen = { of: albums.list, folders: new Set(albums.list.map((x) => x.folder)) };
+  return seen.folders.has(wanted);
+}
+
 /**
  * Whether an album could use an action: named differently from the library's pattern (its
  * folder, as the album list knows it), without a cover, with old tags, not analysed, with
@@ -59,7 +73,7 @@ export function couldUse(a, id, ctx) {
   // Loose tracks kept together keep their folder and their names (decision 0097).
   // They have no cover of their own to look for either.
   if ((id === 'rename' || id === 'covers') && a.loose) return false;
-  if (id === 'rename') return namedFolder(a, ctx.template) !== a.folder || (a.discs ?? 0) > 1 || (a.strays ?? 0) > 0 || (a.split ?? 0) > 0;
+  if (id === 'rename') return !named(a, ctx.template) || (a.discs ?? 0) > 1 || (a.strays ?? 0) > 0 || (a.split ?? 0) > 0;
   if (id === 'covers') return !a.cover_file && !a.embedded;
   if (id === 'clean') return !!a.old_read && (a.old ?? 0) > 0;
   if (id === 'sound') return a.analysed == null;

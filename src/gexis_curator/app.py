@@ -356,6 +356,7 @@ def create_app(
         app[JOBS_KEY],
         undo,
         covers=lambda: app[PLUGINS_KEY].is_on("caa"),
+        apart=lambda library: app[MATCH_KEY].same(library) == "apart",
     )
     app[NOTIFY_KEY] = Notifications(
         app[PLUGINS_KEY], libraries, app[JOBS_KEY], Results(conn), app[MATCH_KEY].proposals
