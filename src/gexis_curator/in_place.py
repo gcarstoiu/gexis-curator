@@ -97,6 +97,8 @@ def worked_out(path: Path, edit: Callable[[Path], None]) -> Change | None:
         if not stat.S_ISREG(there.st_mode) or there.st_nlink != 1 or not os.access(path, os.W_OK):
             return None
         where = writing.layout(path)
+        if where.mended is not None:
+            return None  # its beginning is made anew
         head, tail = writing.envelope(path, where)
         with _stand_in(path, there.st_size, where) as other:
             audio = _pieces(other, where)

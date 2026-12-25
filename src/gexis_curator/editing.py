@@ -29,7 +29,7 @@ from typing import Any
 from aiohttp import web
 from mediafile import FileTypeError, MediaFile, UnreadableFileError
 
-from . import several
+from . import mend, several
 from .applying import dimensions, numbered
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .folders import COVER_IMAGES, LARGEST
@@ -248,7 +248,7 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
                 "Edit the album first, or identify it again.",
             }
         old = f"{where[name]}/{name}" if name in where else f"{subject}/{name}" if subject else name
-        new = path_for(template, made, os.path.splitext(name)[1].lower()) if rename else old
+        new = path_for(template, made, _ending(root, old)) if rename else old
         change: dict[str, Any] = {
             "file": name,
             "tags": tags,
@@ -310,6 +310,11 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         why = "None of your cover sources has one for its release."
         return {"state": "refused", "reason": why, "code": "none"}
     return {"state": "edited", "changes": changes, "cover_found": found}
+
+
+def _ending(root: Path, file: str) -> str:
+    """The ending a file's new name gets: its own, or that of the sort of file it is."""
+    return mend.ending(root / file)
 
 
 def _disc(value: Any) -> int:

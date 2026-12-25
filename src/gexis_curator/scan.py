@@ -29,6 +29,10 @@ from .tags import old_tags
 # artists, each shown with their own picture (decision 0080): the next check reads it once more.
 READ_VERSION = 5
 
+# A file that couldn't be read before version 2 of trying is tried again: files that play are
+# opened though mutagen alone doesn't (mend.py).
+TRIED = 2
+
 # How many folders a check hands to the service at once while it finds them.
 AT_ONCE = 250
 
@@ -62,6 +66,7 @@ def read_file(path: Path) -> dict[str, Any]:
         media = _opened(path)
     except (FileTypeError, UnreadableFileError) as error:
         entry["error"] = f"{type(error).__name__}: {error}"
+        entry["read_v"] = TRIED
         return entry
     tags = {}
     for field in FIELDS:

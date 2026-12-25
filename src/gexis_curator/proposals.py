@@ -646,7 +646,9 @@ def _renamed(change: dict[str, Any], folder: str, template: str) -> dict[str, An
     if names is None:
         return change
     old = f"{folder}/{change['file']}" if folder else change["file"]
-    new = path_for(template, names, os.path.splitext(change["file"])[1].lower())
+    # As the match named it: another sort's ending was put right there (mend.py).
+    asked = (change.get("path") or {}).get("to") or change["file"]
+    new = path_for(template, names, os.path.splitext(asked)[1].lower())
     return {**change, "path": {"from": old, "to": new} if new != old else None}
 
 

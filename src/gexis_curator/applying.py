@@ -26,9 +26,10 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+import mutagen
 from mediafile import Image, ImageType, MediaFile, UnreadableFileError
 
-from . import copying, credits, in_place, matching, several, writing
+from . import copying, credits, in_place, matching, mend, several, writing
 from .listing import COVER_NAMES as PLAYED_COVERS
 from .listing import IMAGES, cover_file
 from .scan import read_file
@@ -1057,6 +1058,17 @@ def _write(
     return {"written": written, "renamed": renamed}
 
 
+def _to_mend(source: Path) -> bool:
+    try:
+        return mend.of(mutagen.File(str(source))) is not None
+    except mutagen.MutagenError, OSError:
+        return False
+
+
+def _nothing(_copy: Path) -> None:
+    """No tag changes."""
+
+
 def _names(error: Exception, source: Path) -> None:
     """Which file an error is about, for the reason the screens give."""
     if not hasattr(error, "curator_file"):
@@ -1078,6 +1090,8 @@ def _copy_tracks(
     for p in plan:
         changes = p["tags"] or p.get("drop") or cover is not None
         edit = _edit(p["tags"], cover, v23, p.get("drop")) if changes else None
+        if edit is None and _to_mend(p["source"]):
+            edit = _nothing  # its copy begins as it should, whatever its tags
         copier.add(p["source"], p["dest"], edit)
         for path, ext in _sidecars_of(p["source"]):
             album.sidecars.add(path)

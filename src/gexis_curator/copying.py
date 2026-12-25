@@ -27,7 +27,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from . import writing
+from . import mend, writing
 
 log = logging.getLogger(__name__)
 
@@ -178,6 +178,8 @@ class Copier:
                 raise NotWhole("what was read back isn’t what was copied")
             return {"sha_after": whole}
         where = writing.layout(source)
+        if where.mended is not None:
+            return self._mended(source, temp, edit, where)
         with self._reading:
             began = time.monotonic()
             # An Ogg file's audio is compared page by page, so as the copy has it.
@@ -188,6 +190,23 @@ class Copier:
             if as_read.sha256 != whole:
                 raise NotWhole("what was read back isn’t what was copied")
             audio = as_read.digest
+        writing.same_owner(source, temp)
+        edit(temp)
+        after = writing.examine(temp)
+        if after.digest != audio:
+            raise writing.AudioChanged("writing the tags would have changed the audio")
+        return {"digest": audio, "sha_after": after.sha256}
+
+    def _mended(
+        self, source: Path, temp: Path, edit: Edit, where: writing.Layout
+    ) -> dict[str, Any]:
+        """The copy of a file that doesn't begin as it should, which does (mend.py)."""
+        assert where.mended is not None
+        with self._reading:
+            began = time.monotonic()
+            audio = writing.examine(source, where).digest
+            mend.write(source, temp, where.mended)
+            self._spent("read", began)
         writing.same_owner(source, temp)
         edit(temp)
         after = writing.examine(temp)

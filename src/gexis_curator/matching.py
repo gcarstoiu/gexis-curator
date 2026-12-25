@@ -32,7 +32,7 @@ from typing import Any
 
 import mutagen
 
-from . import credits, loose, profiles, several, wider
+from . import credits, loose, mend, profiles, several, wider
 from .limits import retry_after
 from .slots import SlotClient
 
@@ -697,7 +697,8 @@ def changes(
             old_path, name = name, name.rsplit("/", 1)[-1]
         else:
             old_path = f"{folder}/{name}" if folder else name
-        new_path = path_for(template, after, os.path.splitext(name)[1].lower())
+        where = item.path.decode("utf-8", "surrogateescape") if item.path else name
+        new_path = path_for(template, after, mend.ending(Path(where)))
         out.append(
             {
                 "file": name,
