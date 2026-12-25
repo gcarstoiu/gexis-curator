@@ -233,6 +233,8 @@ Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 QUIET = ("/api/diagnostics/log", "/api/diagnostics/status")
 # Open for as long as a page is (events.py): long by design, so never a slow request.
 STREAMS = ("/api/events",)
+# Answered once MusicBrainz has answered, each of whose answers is logged with its time.
+ASKING = ("/api/libraries/{id}/find", "/api/libraries/{id}/find/editions")
 
 
 @web.middleware
@@ -254,7 +256,7 @@ async def requests_logged(request: web.Request, handler: Handler) -> web.StreamR
         took = time.monotonic() - began
         route = _route(request)
         failed = status >= 500 and status != 499
-        slow = took > logs.SLOW and route not in STREAMS
+        slow = took > logs.SLOW and route not in (*STREAMS, *ASKING)
         level = logging.WARNING if failed or slow else logging.DEBUG
         quiet = level == logging.DEBUG and request.method == "GET" and route in QUIET
         if not quiet and web_log.isEnabledFor(level):

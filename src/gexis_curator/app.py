@@ -28,6 +28,7 @@ from . import (
     events,
     fanart,
     filters,
+    finding,
     jobs,
     keys,
     library,
@@ -480,6 +481,7 @@ def create_app(
     watch.add_routes(app)
     filters.add_routes(app)
     proposals.add_routes(app)
+    finding.add_routes(app)
     apply.add_routes(app)
     sorting.add_routes(app)
     players.add_routes(app)

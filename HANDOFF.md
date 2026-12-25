@@ -1,6 +1,6 @@
 # Handoff
 
-As of 24 December 2026.
+As of 25 December 2026.
 
 ## Where we are
 
@@ -167,7 +167,11 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
   - Release candidate 27 can't open a database of schema 32.
   - To be seen on his server: whether the lists are as fast there. Its slow reads were only made up here.
 - Release candidate 28 is tagged on 24 December 2026 on b865a73 at George's word, with what release candidate 27's log showed (#173, #174, #176) and his findings of that evening (#175), after main's checks had passed. Its publish passed first time: a draft release with its two source archives, and the image 0.1.0-rc.28 on ghcr. The image upgraded a schema 31 database of 1,824 proposals, and loaded, identified, used and copied eleven freely licensed albums, the originals unchanged. Its database is schema 32, which release candidate 27 can't open.
-- **Next: matching by hand** ([0102](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0102-matching-by-hand)), decided in an interview George asked for on 24 December 2026: one sheet with artist and album, the artist's albums, editions, the same wrong name in other folders, a file's track changed by hand, and Use from the sheet; and releases found by what AcoustID heard. To be drawn on the canvas first. Drawn on the canvas page "Matching by hand" (`Hand.dc.html`), for George to look at before it is built.
+- Matching by hand ([0102](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0102-matching-by-hand)), decided in an interview on 24 December 2026, and built on 25 December once George had agreed to the drawing (`Hand.dc.html`), with Identify looking further by itself ([0103](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0103-identify-looks-further)) (#178):
+  1. **Find the release…** (`FindSheet.svelte`, `finding.py`): albums by corrected names or all of an artist's, editions, files put on other tracks (`matching._paired`), the same wrong name in other folders, Use, and the next folder. Its questions go to a worker of their own that stays a minute (`Scheduler.ask`).
+  2. Identify by itself (`wider.py`, `matching._looked_for`): an album whose tracks name guests is looked for by its artist, where beets looked among Various Artists alone; every edition of the album found; the albums the sound is on; names nearly right; and the folder's and files' names where the tags are empty or of no use. Of 1,200 made-up folders, badly tagged in ten ways, the right album came first for 691 before and 1,194 now.
+  3. **Identify all N again…** under Pick a release and No match.
+  - To be seen on George's server: how many of his 683 folders to pick are found once he identifies them again.
 
 **Phase 18 (`ph-first-release`)** started on 16 December 2026 as Phase 12, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
 

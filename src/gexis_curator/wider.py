@@ -23,8 +23,7 @@ SOUNDED = 4
 # How many pages of a recording's releases, and of an album's editions (500 tracks a page).
 SOUND_PAGES = 3
 EDITION_PAGES = 2
-# How much of two names is the same where one is the other misspelled: two letters swapped in a
-# name of four leave this much.
+# How much of two names is the same where one is the other misspelled.
 ALIKE = 0.75
 # How many albums each way gives, whose editions are then compared with the files.
 ALBUMS = 2
@@ -83,12 +82,17 @@ def _parts(name: str) -> list[str]:
         pieces = [_spaced(p) for p in name.split("-")]
         return [p for p in pieces[:2] if p]
     text = " ".join(_BESIDE.sub(" ", _spaced(name)).split())
-    pieces = [p.strip(" .-") for p in _DASH.split(f" {text} ".replace(" - ", "  -  "))]
-    named = [p for p in pieces if p and not re.fullmatch(_YEAR, p)]
+    pieces = [
+        p for p in (p.strip(" .-") for p in _DASH.split(f" {text} ".replace(" - ", "  -  "))) if p
+    ]
+    named = [p for p in pieces if not re.fullmatch(_YEAR, p)]
+    if len(named) == 1 and named[0] == pieces[0] and len(pieces) > 1:
+        # Artist - 1999, or Artist - 1982 - 1999: the last is the album.
+        named = [named[0], pieces[-1]]
     if named:
         first = re.sub(rf"^{_YEAR}\s*[-–.]\s*(?=\S)", "", named[0])
         return [first, *named[1:]]
-    return [p for p in pieces if p] or [_spaced(name).strip()]
+    return pieces or [_spaced(name).strip()]
 
 
 def of_folder(folder: str) -> tuple[str, str, int]:
@@ -116,9 +120,26 @@ _NUMBER_FIRST = re.compile(
 _NUMBER_LATER = re.compile(r".*?\s-\s(?:\d[-.] ?)?(\d{1,3})\s*[-.]?\s+(?:-\s+)?(.+)")
 
 
+def _counted(stems: Mapping[str, str]) -> dict[str, tuple[int, str]] | None:
+    """Files called alike but for a number, such as rip_01b and rip_02b: that number, and no
+    title, which would be compared with the release's; None for files named otherwise."""
+    if len(stems) < 2 or len({re.sub(r"\d+", "0", stem) for stem in stems.values()}) > 1:
+        return None
+    numbers = {name: [int(n) for n in re.findall(r"\d+", stem)] for name, stem in stems.items()}
+    differ = [i for i, each in enumerate(zip(*numbers.values(), strict=True)) if len(set(each)) > 1]
+    if not differ:
+        return None
+    # The last that differs: the first is the disc's. A camera's 2034 is no track's.
+    return {
+        n: (each[differ[-1]] if each[differ[-1]] < 100 else 0, "") for n, each in numbers.items()
+    }
+
+
 def of_files(names: Sequence[str]) -> dict[str, tuple[int, str]]:
     """The track number and title each file's name says, 0 and "" where it says none."""
     stems = {n: _spaced(n.rsplit("/", 1)[-1].rpartition(".")[0]).strip() for n in names}
+    if (counted := _counted(stems)) is not None:
+        return counted
     out: dict[str, tuple[int, str]] = {}
     for pattern in (_NUMBER_FIRST, _NUMBER_LATER):
         found = {n: pattern.fullmatch(stem) for n, stem in stems.items()}
@@ -144,7 +165,7 @@ def of_files(names: Sequence[str]) -> dict[str, tuple[int, str]]:
 # Albums ----------------------------------------------------------------------------------
 
 
-def _spread(names: Sequence[str], count: int) -> list[str]:
+def spread(names: Sequence[str], count: int) -> list[str]:
     """This many of the names, from the first to the last."""
     if len(names) <= count:
         return list(names)
@@ -154,7 +175,7 @@ def _spread(names: Sequence[str], count: int) -> list[str]:
 def by_sound(ask: Asked, heard: Mapping[str, Sequence[str] | None]) -> list[Group]:
     """The albums most of the files AcoustID recognised are on, the likeliest first."""
     known = sorted(name for name, recordings in heard.items() if recordings)
-    asked = _spread(known, SOUNDED)
+    asked = spread(known, SOUNDED)
     on: Counter[str] = Counter()
     albums: dict[str, Group] = {}
     for name in asked:
@@ -170,17 +191,35 @@ def by_sound(ask: Asked, heard: Mapping[str, Sequence[str] | None]) -> list[Grou
     ]
 
 
-def words(name: str, close: bool = False) -> str:
+def words(name: str, close: bool = False) -> list[str]:
     """A name's words for MusicBrainz's search; close: also spelled slightly differently."""
-    found = re.findall(r"\w+", name)
+    # O'Neill is one word of MusicBrainz's.
+    found = re.findall(r"\w+(?:['’]\w+)*", name)
     if not close:
-        return " ".join(found)
-    # Within one letter for a short word, two for a longer one.
-    return " ".join(w if len(w) < 3 else f"{w}~{1 if len(w) < 6 else 2}" for w in found)
+        return found
+    # Within one letter for a short word, two for a longer one. And as it is, as a name that
+    # isn't written in words, such as a Japanese one, is only found so.
+    return [w if len(w) < 2 else f"({w} OR {w}~{1 if len(w) < 6 else 2})" for w in found]
+
+
+def named(artist: str, album: str, close: bool = False) -> str:
+    """What MusicBrainz is asked for the releases of these names: every word of the artist's,
+    and the more of the album's the better."""
+    parts = [
+        f"artist:({' AND '.join(words(artist, close))})" if words(artist) else "",
+        f"release:({' '.join(words(album, close))})" if words(album) else "",
+    ]
+    return " AND ".join(p for p in parts if p)
 
 
 def alike(one: Any, other: Any) -> float:
-    return SequenceMatcher(None, plain(one), plain(other), autojunk=False).ratio()
+    """How much of two names is the same, from 0 to 1. Enough where only two letters of a
+    short one are swapped, or one name holds the other, as a duo's does each of its two."""
+    a, b = plain(one), plain(other)
+    ratio = SequenceMatcher(None, a, b, autojunk=False).ratio()
+    short, long = sorted((a, b), key=len)
+    enough = bool(a) and (sorted(a) == sorted(b) or (len(short) > 3 and short in long))
+    return max(ratio, ALIKE) if enough else ratio
 
 
 def credited(release: Mapping[str, Any]) -> str:
@@ -190,26 +229,33 @@ def credited(release: Mapping[str, Any]) -> str:
     )
 
 
-def by_names(ask: Asked, artist: str, album: str) -> list[Group]:
-    """The albums whose names are nearly these: a letter missing, doubled or swapped."""
+def by_names(ask: Asked, artist: str, album: str, files: int) -> list[Group]:
+    """The albums whose names are nearly these: a letter missing, doubled or swapped. Those
+    with as many tracks as there are files come first of the ones as near."""
     album = re.sub(r"\s*[(\[][^()\[\]]*[)\]]\s*$", "", album) or album
     if not words(artist) or not words(album):
         return []
-    who = " AND ".join(words(artist, close=True).split())
-    found = ask.get(
-        "release", query=f"artist:({who}) AND release:({words(album, close=True)})", limit=PAGE
+
+    def close(query: str) -> list[Group]:
+        releases = ask.get("release", query=query, limit=PAGE).get("releases") or []
+        near: dict[str, float] = {}
+        for release in releases:
+            key = str((release.get("release-group") or {}).get("id"))
+            fits = min(alike(release.get("title"), album), alike(credited(release), artist))
+            near[key] = max(near.get(key, 0.0), fits)
+        albums = groups_of(releases)
+
+        def order(key: str) -> tuple[Any, ...]:
+            other = all(r["tracks"] != files for r in albums[key]["releases"].values())
+            return (-round(near[key], 1), other, plainest(albums[key]))
+
+        ranked = sorted((k for k in albums if near.get(k, 0.0) >= ALIKE), key=order)
+        return [albums[key] for key in ranked[:ALBUMS]]
+
+    # A short name has too many near it for the search to try them all: then by the album.
+    return close(named(artist, album, close=True)) or close(
+        f"{named('', album, close=True)} AND tracks:{files}"
     )
-    near: dict[str, float] = {}
-    for release in found.get("releases") or []:
-        key = str((release.get("release-group") or {}).get("id"))
-        fits = min(alike(release.get("title"), album), alike(credited(release), artist))
-        near[key] = max(near.get(key, 0.0), fits)
-    albums = groups_of(found.get("releases") or [])
-    close = [key for key in albums if near.get(key, 0.0) >= ALIKE]
-    return [
-        albums[key]
-        for key in sorted(close, key=lambda k: (-round(near[k], 2), plainest(albums[k])))[:ALBUMS]
-    ]
 
 
 def editions(ask: Asked, group: str, pages: int = EDITION_PAGES) -> tuple[list[Any], int]:

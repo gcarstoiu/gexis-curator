@@ -22,6 +22,8 @@ from gexis_curator import matching, wider
         ("Example Duo/Paper Lanterns/CD1", ("Example Duo", "Paper Lanterns", 0)),
         ("Example Duo/1999 (1982) [24bit 96kHz]", ("Example Duo", "1999", 1982)),
         ("Example Duo/Paper Lanterns (Live)", ("Example Duo", "Paper Lanterns (Live)", 0)),
+        ("Example Duo/Example Duo - 1982 - 1999", ("Example Duo", "1999", 1982)),
+        ("Example Duo - 1999", ("Example Duo", "1999", 0)),
         ("Paper Lanterns", ("", "Paper Lanterns", 0)),
         ("", ("", "", 0)),
     ],
@@ -46,6 +48,10 @@ def test_a_folder_s_name_says_its_artist_album_and_year(
         (["01_first_light.mp3", "02_paper_boats.mp3"], [(1, "first light"), (2, "paper boats")]),
         (["Track 01.mp3", "Track 02.mp3"], [(1, ""), (2, "")]),
         (["01.mp3", "02.mp3"], [(1, ""), (2, "")]),
+        (["track_01b.mp3", "track_02b.mp3"], [(1, ""), (2, "")]),
+        (["Rip 2008 1-01.mp3", "Rip 2008 2-02.mp3"], [(1, ""), (2, "")]),
+        (["DSC_2034.mp3", "DSC_2035.mp3"], [(0, ""), (0, "")]),
+        (["same.mp3", "same.flac"], [(0, "same"), (0, "same")]),
         # A title that starts with a number, in a folder whose files aren't numbered.
         (["7 Days.mp3", "Hello.mp3", "Goodbye.mp3"], [(0, "7 Days"), (0, "Hello"), (0, "Goodbye")]),
     ],
@@ -115,35 +121,61 @@ def test_the_album_most_of_the_sound_is_on() -> None:
     assert wider.by_sound(ask, {}) == []
 
 
+def release(rid: str, title: str, artist: str, of: str, tracks: int = 6) -> dict[str, Any]:
+    return {
+        "id": rid,
+        "title": title,
+        "status": "Official",
+        "artist-credit": [{"name": artist}],
+        "release-group": {"id": of, "title": title, "primary-type": "Album"},
+        "media": [{"track-count": tracks}],
+    }
+
+
+class Search:
+    """MusicBrainz's search stood in: an answer to each query, in turn."""
+
+    def __init__(self, *answers: list[dict[str, Any]]) -> None:
+        self.answers = list(answers)
+        self.asked: list[str] = []
+
+    def get(self, _path: str, **params: Any) -> dict[str, Any]:
+        self.asked.append(params["query"])
+        return {"releases": self.answers.pop(0)}
+
+
 def test_names_spelled_slightly_differently() -> None:
-    def release(rid: str, title: str, artist: str, of: str) -> dict[str, Any]:
-        return {
-            "id": rid,
-            "title": title,
-            "status": "Official",
-            "artist-credit": [{"name": artist}],
-            "release-group": {"id": of, "title": title, "primary-type": "Album"},
-            "media": [{"track-count": 6}],
-        }
+    ask: Any = Search(
+        [
+            release("1", "Lantern Paper", "Example Trio", "other"),
+            release("2", "Paper Lanterns", "Example Duo", "longer", 9),
+            release("3", "Paper Lanterns", "Example Duo", "right"),
+            release("4", "Paper Lanterns", "Somebody Else", "namesake"),
+        ]
+    )
+    found = wider.by_names(ask, "Exmple Duo", "Paper Lantrens (Deluxe)", 6)
+    # Of those as near, the one with as many tracks as there are files first.
+    assert [g["group"] for g in found] == ["right", "longer"]
+    assert ask.asked == [
+        "artist:((Exmple OR Exmple~2) AND (Duo OR Duo~1))"
+        " AND release:((Paper OR Paper~1) (Lantrens OR Lantrens~2))"
+    ]
+    assert wider.by_names(ask, "", "Paper Lanterns", 6) == [] and len(ask.asked) == 1
 
-    asked: list[str] = []
 
-    class Search:
-        def get(self, path: str, **params: Any) -> dict[str, Any]:
-            asked.append(params["query"])
-            return {
-                "releases": [
-                    release("1", "Lantern Paper", "Example Trio", "other"),
-                    release("2", "Paper Lanterns", "Example Duo", "right"),
-                    release("3", "Paper Lanterns", "Somebody Else", "namesake"),
-                ]
-            }
+def test_a_short_artist_s_name_spelled_wrong_is_found_by_the_album() -> None:
+    ask: Any = Search([], [release("1", "Lateral", "Tool", "right"), release("2", "L", "X", "no")])
+    assert [g["group"] for g in wider.by_names(ask, "Tol", "Laterla", 6)] == ["right"]
+    assert ask.asked[1] == "release:((Laterla OR Laterla~2)) AND tracks:6"
 
-    ask: Any = Search()
-    found = wider.by_names(ask, "Exmple Duo", "Paper Lantrens (Deluxe)")
-    assert [g["group"] for g in found] == ["right"]
-    assert asked == ["artist:(Exmple~2 AND Duo~1) AND release:(Paper~1 Lantrens~2)"]
-    assert wider.by_names(ask, "", "Paper Lanterns") == [] and len(asked) == 1
+
+def test_how_much_of_two_names_is_the_same() -> None:
+    assert wider.alike("Paper Lanterns", "paper lanterns!") == 1
+    assert wider.alike("YMO", "YOM") >= wider.ALIKE  # two letters swapped
+    assert wider.alike("Example Duo", "Example Duo & A Friend") >= wider.ALIKE
+    assert wider.alike("Air", "Fairground Attraction") < wider.ALIKE
+    assert wider.alike("Paper Lanterns", "Lantern Paper") < wider.ALIKE
+    assert wider.words("Sharon O’Neill's 2nd") == ["Sharon", "O’Neill's", "2nd"]
 
 
 # With beets -----------------------------------------------------------------------------
@@ -187,6 +219,30 @@ def test_an_album_with_a_guest_is_not_looked_for_among_various_artists() -> None
     assert matching._Folder(items, {}).source.va_likely is True
 
 
+def test_files_without_titles_or_numbers_go_by_their_length_and_order() -> None:
+    from beets.autotag import match as beets_match
+    from beets.autotag.hooks import TrackInfo
+
+    matching._weigh_fingerprints()
+    items = files("DSC_2034.mp3", "DSC_2035.mp3", "DSC_2036.mp3", "DSC_2037.mp3")
+    # All within the 10 seconds beets takes for the same length; the last two as long.
+    for item, length in zip(items, (204.0, 209.0, 201.0, 201.0), strict=True):
+        item["length"] = length
+    tracks = [
+        TrackInfo(title=t, track_id=t, index=n, length=length)
+        for n, (t, length) in enumerate((("W", 201.0), ("X", 204.5), ("Y", 201.0), ("Z", 208.0)), 1)
+    ]
+    with matching._hearing({}, items):
+        pairs, _, _ = beets_match.assign_items(items, tracks)
+    on = {matching._name(i): t.title for i, t in pairs}
+    assert on == {
+        "DSC_2034.mp3": "X",
+        "DSC_2035.mp3": "Z",
+        "DSC_2036.mp3": "W",
+        "DSC_2037.mp3": "Y",
+    }
+
+
 # The order of the search -----------------------------------------------------------------
 
 
@@ -210,6 +266,7 @@ class Looked:
 
     def __init__(self, named: list[Any], **more: Any) -> None:
         self.named, self.more = named, more
+        self.items = files("01.mp3")
         self.asked: list[str] = []
         self.recordings: dict[str, Any] = more.get("heard", {})
         source = matching._Folder(files("01.mp3", artist="Example Duo", album="Lamps"), {}).source
@@ -222,7 +279,12 @@ class Looked:
         return self.named if first else self.more.get("others", [])
 
     def editions(self, listed: Any) -> list[Any]:
+        for one in listed:
+            one.listed = self
         return list(listed)
+
+    def by_its_name(self) -> Any:
+        return self.more.get("instead")
 
 
 @pytest.fixture
@@ -233,7 +295,7 @@ def wide(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
         gives["asked"].append("sound")
         return list(gives["sound"])
 
-    def by_names(_ask: Any, _artist: str, _album: str) -> list[Any]:
+    def by_names(_ask: Any, _artist: str, _album: str, _files: int) -> list[Any]:
         gives["asked"].append("names")
         return list(gives["names"])
 
@@ -282,6 +344,44 @@ def test_a_match_far_off_is_looked_for_by_sound_then_by_names(wide: dict[str, An
     assert wide["asked"] == ["sound", "names", "right"]
     wide.update(names=[], asked=[])
     assert looked(Looked([])) == []
+
+
+def test_a_folder_s_name_is_tried_where_its_tags_find_nothing_near(wide: dict[str, Any]) -> None:
+    named = Looked([])
+    wide["names"] = [group("right", "r1")]
+    wide["editions"]["right"] = [match("r1", 0.02, "right")]
+    folder = Looked([match("wrong", 0.6, "other")], heard={}, instead=named)
+    folder.source = folder.source._replace(name="")  # nothing to look for by its tags
+    # Sure: what is written comes from the release itself, looked up by the same names.
+    assert looked(folder) == [("r1", 0.0), ("wrong", 0.6)]
+    assert named.asked == ["release r1"] and wide["asked"] == ["sound", "names", "right"]
+
+
+def test_what_was_heard_is_compared_by_the_folder_s_name_too(
+    wide: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named = Looked([])
+    monkeypatch.setattr(named, "editions", lambda _listed: [match("r1", 0.1, "right")])
+    folder = Looked([match("wrong", 0.6, "other")], heard={"01.mp3": ["rec"]}, instead=named)
+    wide["sound"] = [group("right", "r1")]
+    wide["editions"]["right"] = [match("r1", 0.2, "right")]
+    assert looked(folder) == [("r1", 0.1), ("wrong", 0.6)]
+    # The album's editions are asked for once, and no other name is looked for.
+    assert wide["asked"] == ["sound", "right"]
+
+
+def test_what_a_folder_s_name_says_in_place_of_useless_tags() -> None:
+    items = files("01.mp3", artist="www.example.com", album="New Folder", title="A")
+    folder = matching._Folder(items, {}, "Example Duo/Paper Lanterns (2008)")
+    assert folder.source.name == "New Folder"
+    named = folder.by_its_name()
+    assert named is not None and named.said == {"artist": "Example Duo", "album": "Paper Lanterns"}
+    assert (named.source.artist, named.source.name) == ("Example Duo", "Paper Lanterns")
+    # The same names, none, or names typed by the user: there is nothing else to try.
+    same = files("01.mp3", artist="Example Duo", album="Paper lanterns", title="A")
+    assert matching._Folder(same, {}, "Example Duo/Paper Lanterns").by_its_name() is None
+    assert matching._Folder(items, {}, "").by_its_name() is None
+    assert matching._Folder(items, {}, "A/B", {"artist": "Example Duo"}).by_its_name() is None
 
 
 def test_what_was_heard_overrules_a_near_match(wide: dict[str, Any]) -> None:

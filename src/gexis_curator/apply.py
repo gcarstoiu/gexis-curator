@@ -27,6 +27,7 @@ from .body import (
     refuse,
 )
 from .editing import UPLOADS_KEY, prune_uploads, restore
+from .finding import by_hand
 from .job_names import ordered
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .library import Libraries
@@ -1107,7 +1108,11 @@ async def use_release(request: web.Request) -> web.Response:
     """Use (decision 0079): the release an album in Identify is identified as, or another of
     its candidates or a pasted link, its tags written into the files at once."""
     service = request.app[APPLY_KEY]
-    body = await read_json(request, {"release": str, "part": int}, optional=("release", "part"))
+    body = await read_json(
+        request,
+        {"release": str, "part": int, "pairs": dict, "said": dict},
+        optional=("release", "part", "pairs", "said"),
+    )
     found = service.proposals.get(int(request.match_info["pid"]))
     if found is None:
         return refuse("not found", NO_PROPOSAL, 404)
@@ -1130,9 +1135,14 @@ async def use_release(request: web.Request) -> web.Response:
         release = release_id(body["release"], candidates)
         if release is None:
             return refuse("link", NOT_A_RELEASE, 422)
-        if release != in_use or found["state"] not in USABLE:
-            # Another release than the one in use: looked up first, then written.
-            return queue_pick(request, request.app[MATCH_KEY], found, release, part, use=True)
+        chosen = by_hand(body)
+        if isinstance(chosen, str):
+            return refuse("pairs", chosen, 422)
+        if release != in_use or found["state"] not in USABLE or chosen.get("pairs"):
+            # Another release than the one in use, or its files on other tracks: looked up
+            # first, then written.
+            matches = request.app[MATCH_KEY]
+            return queue_pick(request, matches, found, release, part, use=True, by_hand=chosen)
     if found["state"] not in USABLE or not found["chosen"] or not in_use:
         return refuse("nothing", "that album has no release to use yet. Pick one first.", 409)
     job = queue_apply(service, library, [found], tags_only=True)

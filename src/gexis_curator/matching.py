@@ -233,8 +233,21 @@ def _weigh_fingerprints() -> None:
         return found
 
     track_distance.weighs_fingerprints = True  # type: ignore[attr-defined]
+
+    def nearest(item: Any, track_info: Any, incl_artist: bool = False) -> float:
+        """What a file and a track are apart, to pair them by. beets takes lengths up to 10
+        seconds apart for the same, so files without titles or numbers were on any track of
+        about their length: of tracks as near otherwise, the nearest in length and order."""
+        apart = float(track_distance(item, track_info, incl_artist))
+        if track_info.length and item.length:
+            apart += min(abs(item.length - track_info.length), 10.0) / 1000
+        at = (getattr(_heard, "order", None) or {}).get(_name(item))
+        if at is not None and track_info.index:
+            apart += min(abs(at - track_info.index), 10) / 5000
+        return apart
+
     weighed.track_distance = track_distance  # type: ignore[attr-defined]
-    beets_match.track_distance = track_distance  # type: ignore[attr-defined]
+    beets_match.track_distance = nearest  # type: ignore[assignment, attr-defined]
 
 
 class _hearing:
@@ -247,10 +260,12 @@ class _hearing:
         self.recordings = recordings
         self.bare = [i for i in items if not i.get("track") or wider.blank(i.get("title"))]
         self.names = wider.of_files([_name(i) for i in items]) if self.bare else {}
+        # Where each stands among the files, for those without a track number.
+        self.order = {_name(i): n for n, i in enumerate(items, 1)} if self.bare else {}
         self.had: list[tuple[Any, Any, Any]] = []
 
     def __enter__(self) -> None:
-        _heard.files = self.recordings
+        _heard.files, _heard.order = self.recordings, {}
         for item in self.bare:
             track, title = self.names[_name(item)]
             self.had.append((item, item.get("title"), item.get("track")))
@@ -258,9 +273,11 @@ class _hearing:
                 item["title"] = title
             if track and not item.get("track"):
                 item["track"] = track
+            if not item.get("track"):
+                _heard.order[_name(item)] = self.order[_name(item)]
 
     def __exit__(self, *_: object) -> None:
-        _heard.files = None
+        _heard.files = _heard.order = None
         for item, title, track in self.had:
             item["title"], item["track"] = title, track
         self.had = []
@@ -802,13 +819,14 @@ class _Folder:
     ) -> None:
         from beets.autotag import Source
 
-        self.items, self.recordings = list(items), recordings
+        self.items, self.recordings, self.subject = list(items), recordings, subject
+        self.said = dict(said or {})
         source = Source.from_items(self.items)
         artist, album, year = wider.of_folder(subject)
         names = {
             "artist": artist if wider.blank(source.artist) else "",
             "album": album if wider.blank(source.name) else "",
-            **{k: str(v) for k, v in (said or {}).items() if k in ("artist", "album") and v},
+            **{k: str(v) for k, v in self.said.items() if k in ("artist", "album") and v},
         }
         data = type(source.data)({**source.data, **{k: v for k, v in names.items() if v}})
         if not data.get("year"):
@@ -818,6 +836,16 @@ class _Folder:
         self.source = source._replace(
             artist=names["artist"] or source.artist, name=names["album"] or source.name, data=data
         )
+
+    def by_its_name(self) -> _Folder | None:
+        """The same files, looked for by what the folder's name says in place of the tags,
+        where the two differ: a tag can be of no use without being empty."""
+        artist, album, _ = wider.of_folder(self.subject)
+        named = {"artist": artist or self.source.artist, "album": album}
+        was = {"artist": self.source.artist, "album": self.source.name}
+        if self.said or not album or all(wider.alike(named[k], was[k]) == 1 for k in was):
+            return None
+        return _Folder(self.items, self.recordings, self.subject, named)
 
     def found(self, first: bool | None, release: str | None = None) -> list[Any]:
         """The releases beets finds by the folder's names, or the one given, by distance."""
@@ -832,7 +860,7 @@ class _Folder:
 
     def editions(self, listed: Sequence[Mapping[str, Any]]) -> list[Any]:
         """These releases, as MusicBrainz lists them with their tracks, set against the
-        folder's files. They lack the credits of one looked up by itself."""
+        folder's files. They lack the credits of one looked up by itself (listed)."""
         from beets.autotag.match import _add_candidate
 
         plugin = next(s for s in _ready["sources"] if s.data_source == MUSICBRAINZ)
@@ -842,6 +870,8 @@ class _Folder:
                 if wider.readable(release):
                     whole = plugin.mb_api._normalize_data(wider.completed(dict(release)))
                     _add_candidate(self.source, out, plugin.album_info(whole))
+        for match in out.values():
+            match.listed = self
         return list(out.values())
 
 
@@ -989,6 +1019,10 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         "recordings": sum(1 for r in recordings.values() if r),
         "heard": recordings,
     }
+    by = getattr(matches[0], "listed", None) if matches else None
+    if by is not None and by is not folder:
+        # Its folder's name found it, not its tags: it is looked for by that from now on.
+        result["said"] = by.said
     alone = not params.get("release") and not params.get("whole")
     unsure = not (candidates and sure(candidates[0], threshold))
     if alone and unsure and len(items) >= loose.SEVERAL:
@@ -1037,6 +1071,41 @@ def _whole(match: Any) -> bool:
     return not match.extra_items and not match.extra_tracks
 
 
+def _paired(match: Any, pairs: Mapping[str, Sequence[int] | None], source: Any) -> None:
+    """A release's files on the tracks the user gave them (disc and number), or on none
+    (decision 0102). A file not named keeps its track, unless another has it now."""
+    from beets.autotag.distance import distance
+
+    tracks = {
+        (t.medium or 1, t.medium_index or t.index): t
+        for t in [*match.mapping.values(), *match.extra_tracks]
+    }
+    asked = {name: (at[0], at[1]) for name, at in pairs.items() if at is not None}
+    if not all(at in tracks for at in asked.values()):
+        raise Failed("Its tracks have changed on MusicBrainz since they were listed.")
+    given = {name: tracks[at] for name, at in asked.items()}
+    taken = {id(track) for track in given.values()}
+    mapping = {}
+    items = [*match.mapping, *match.extra_items]
+    for item in items:
+        if _name(item) in pairs:
+            track = given.get(_name(item))
+        else:
+            track = match.mapping.get(item)
+            track = None if id(track) in taken else track
+        if track is not None:
+            mapping[item] = track
+    if not mapping:
+        raise Failed("None of its files is on a track of the release.")
+    held = {id(track) for track in mapping.values()}
+    match.mapping = mapping
+    match.extra_items = [item for item in items if item not in mapping]
+    match.extra_tracks = [track for track in tracks.values() if id(track) not in held]
+    match.distance = distance(
+        source.data, match.info, list(mapping.items()), len(match.extra_items)
+    )
+
+
 def _looked_for(folder: _Folder, params: Mapping[str, Any], threshold: float) -> list[Any]:
     """The releases a folder could be, nearest first. By its names; where those give none that
     is surely it, or one with other tracks, by what else says it (_wider); and by the other
@@ -1048,9 +1117,11 @@ def _looked_for(folder: _Folder, params: Mapping[str, Any], threshold: float) ->
     found = _shortlist(folder.found(True))
     if not (certain(found) and _whole(found[0])):
         found = _shortlist([*found, *_wider(folder, found, params)])
-        if certain(found) and found[0].info.get("curator_listed"):
+        if certain(found) and (by := getattr(found[0], "listed", None)) is not None:
             # What is to be written comes from the release itself, its credits with it.
-            again = folder.found(True, found[0].info.album_id)
+            again = by.found(True, found[0].info.album_id)
+            for match in again:
+                match.listed = by
             found = _shortlist([*again, *(found[1:] if again else found)])
     if not certain(found):
         found = _shortlist([*found, *folder.found(False)])
@@ -1060,31 +1131,39 @@ def _looked_for(folder: _Folder, params: Mapping[str, Any], threshold: float) ->
 def _wider(folder: _Folder, found: Sequence[Any], params: Mapping[str, Any]) -> list[Any]:
     """Releases the folder's names didn't give (decision 0103): every edition of the album
     found, and where that is no near match, or not what AcoustID heard, of the albums its
-    sound is on or whose names are nearly the same."""
+    sound is on or whose names are nearly the same, by its tags and then by its folder."""
     ask = _musicbrainz(params)
     best = next((m for m in found if m.info.data_source == MUSICBRAINZ), None)
     groups: list[str] = []
     near = False
     if best is not None:
-        heard = describe(best, folder.recordings)["acoustid"]
-        near = float(best.distance) <= wider.NEAR and heard["agree"] * 2 >= heard["files"]
+        known = describe(best, folder.recordings)["acoustid"]
+        near = float(best.distance) <= wider.NEAR and known["agree"] * 2 >= known["files"]
         if best.info.get("releasegroup_id") and float(best.distance) <= loose.FAR:
             groups.append(str(best.info.releasegroup_id))
+    heard: list[loose.Group] = []
     if not near:
-        others = wider.by_sound(ask, folder.recordings)
-        if not others and not (
-            wider.blank(folder.source.artist) or wider.blank(folder.source.name)
-        ):
-            others = wider.by_names(ask, folder.source.artist, folder.source.name)
-        groups = [str(album["group"]) for album in others] + groups
-    out = []
-    for group in dict.fromkeys(groups):
-        listed, _ = wider.editions(ask, group)
-        matches = folder.editions(listed)
-        for match in matches:
-            match.info["curator_listed"] = True
-        out += _shortlist(matches)
+        heard = wider.by_sound(ask, folder.recordings)
+        groups = [str(album["group"]) for album in heard or _alike(ask, folder)] + groups
+    out: list[Any] = []
+    listed = {group: wider.editions(ask, group)[0] for group in dict.fromkeys(groups)}
+    for releases in listed.values():
+        out += _shortlist(folder.editions(releases))
+    named = None if near else folder.by_its_name()
+    if named is not None and heard:
+        for album in heard:
+            out += _shortlist(named.editions(listed[str(album["group"])]))
+    elif named is not None and not any(float(m.distance) <= wider.NEAR for m in out):
+        for album in _alike(ask, named):
+            out += _shortlist(named.editions(wider.editions(ask, str(album["group"]))[0]))
     return out
+
+
+def _alike(ask: loose.Asked, folder: _Folder) -> list[loose.Group]:
+    artist, album = folder.source.artist, folder.source.name
+    if wider.blank(artist) or wider.blank(album):
+        return []
+    return wider.by_names(ask, artist, album, len(folder.items))
 
 
 def _loose(
@@ -1192,6 +1271,9 @@ def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
         raise Failed(f"{type(error).__name__}: {error}") from error
     if not matches:
         return {"state": "not found", "release": params["release"]}
+    if params.get("pairs"):
+        with _hearing(recordings, items):
+            _paired(matches[0], params["pairs"], folder.source)
     return {
         "state": "picked",
         "candidate": describe(matches[0], recordings),

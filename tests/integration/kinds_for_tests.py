@@ -190,6 +190,8 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     if subject == "Hard":
         return {
             **seen,
+            "asked": {k: params.get(k) for k in ("said", "heard")},
+            "heard": {"01.mp3": ["rec-1"], "02.mp3": []},
             "state": "review",
             "candidates": [_candidate("hard-a", 0.3), _candidate("hard-b", 0.31)],
         }
@@ -286,6 +288,9 @@ def fake_pick(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> di
     if release.startswith("00000000"):
         return {"state": "not found", "release": release}
     chosen = _chosen(release, changed=True)
+    if params.get("said") or params.get("pairs"):
+        # Found by hand (decision 0102): what came with it, to be checked.
+        chosen["asked"] = {"said": params.get("said"), "pairs": params.get("pairs")}
     if params.get("only"):
         # One album of a folder holding two: its files only.
         chosen["changes"] = [
@@ -298,6 +303,17 @@ def fake_pick(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> di
         to = {"from": path, "to": f"{subject}/{name}"}
         chosen["changes"].append({"file": name, "folder": folder, "tags": [], "path": to})
     return {"state": "picked", "candidate": _candidate(release, 0.2), "chosen": chosen}
+
+
+def given(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """Stands in for finding's units (decision 0102): gives back what it was asked with, and
+    by which worker."""
+    if params.get("artist") == "Nobody answers":
+        raise RuntimeError("Failed: MusicBrainz answered HTTP 503")
+    if params.get("artist") == "Slow":
+        time.sleep(0.6)
+    kept = ("artist", "album", "files", "by", "group", "said", "heard", "root", "pieces")
+    return {"folder": subject, "worker": os.getpid(), **{k: params.get(k) for k in kept}}
 
 
 def fake_artist(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
