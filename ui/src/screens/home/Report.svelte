@@ -47,7 +47,7 @@
   let matching = $state(null);
   /** @type {{ title: string, folders: string[] } | null} */
   let together = $state(null);
-  /** @type {{ folder: string, name: string, why: string } | null} */
+  /** @type {{ folder: string, name: string } | null} */
   let unreadable = $state(null);
 
   /** @param {string} section @param {import('../../lib/library.svelte.js').Finding} f */
@@ -58,9 +58,7 @@
     }
     if (section === 'unreadable' && f.file) {
       const name = f.file;
-      // The reader's own words, without its error's name and the file's path.
-      const why = f.message.slice(f.message.lastIndexOf(': ') + 2).trim();
-      return { label: 'Choose', go: () => (unreadable = { folder: f.album, name, why: `It couldn’t be read: ${why}.` }) };
+      return { label: 'Choose', go: () => (unreadable = { folder: f.album, name }) };
     }
     if (section === 'split') {
       // A part moved since the check has no button until checked again.
@@ -154,7 +152,7 @@
 </Held>
 <Held of={unreadable}>
   {#snippet children(it)}
-    <UnreadableSheet folder={it.folder} name={it.name} why={it.why} close={() => (unreadable = null)} />
+    <UnreadableSheet folder={it.folder} name={it.name} close={() => (unreadable = null)} />
   {/snippet}
 </Held>
 <Held of={editing}>

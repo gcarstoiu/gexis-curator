@@ -59,7 +59,7 @@ def read_file(path: Path) -> dict[str, Any]:
     stat = path.stat()
     entry: dict[str, Any] = {"name": path.name, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
     try:
-        media = MediaFile(str(path))
+        media = _opened(path)
     except (FileTypeError, UnreadableFileError) as error:
         entry["error"] = f"{type(error).__name__}: {error}"
         return entry
@@ -85,6 +85,28 @@ def read_file(path: Path) -> dict[str, Any]:
         read_v=READ_VERSION,
     )
     return entry
+
+
+def _opened(path: Path) -> MediaFile:
+    """The file opened; once more after a moment where the disk failed, unless it fails for
+    every file, as a share that is away does."""
+    try:
+        media = MediaFile(str(path))
+    except (FileTypeError, UnreadableFileError) as error:
+        if "[Errno " not in str(error) or _FAILED[-2:] == [True, True]:
+            raise
+        time.sleep(1)
+        try:
+            media = MediaFile(str(path))
+        except FileTypeError, UnreadableFileError:
+            _FAILED.append(True)
+            raise
+    _FAILED.clear()
+    return media
+
+
+# Whether the last files read failed twice (_opened).
+_FAILED: list[bool] = []
 
 
 def _credited(media: MediaFile) -> list[str]:

@@ -47,9 +47,13 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Say how matching by hand should work: six answers on 24 December 2026, in [0102](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0102-matching-by-hand).
 - [ ] Review Claude's calls in 0102: releases found by sound too, a corrected name used for the search alone, and those listed on its page since it was built.
 - [ ] Review Claude's calls in [0103](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0103-identify-looks-further) (what Identify goes by where a folder's tags don't find its release).
-- [ ] Say when release candidate 29 is tagged, with matching by hand and Identify looking further (#178).
+- [ ] Say when release candidate 29 is tagged, with matching by hand and Identify looking further (#178), and his findings on copying (#179).
+- [ ] Review Claude's calls in [0104](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0104-copying-goes-on-while-the-disk-writes) (how files are copied, what goes with an album) and [0105](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0105-what-couldnt-be-copied-says-so) (what couldn't be copied, quarantine), listed on their pages.
+- [ ] After release candidate 29: Try again under Not copied, and say what is left there and why; open Can't be read, and say whether what it says of the files is right.
+- [ ] After release candidate 29, send the log of a long copy: it says how long it read and how long it waited for the disk.
 - [ ] After release candidate 29, identify the folders to pick again (Identify all N again…), and say how many are left.
-- [ ] After release candidate 28, identify the 11 folders that failed again, and say whether Library and Identify still take seconds to open.
+- [x] After release candidate 28, identify the 11 folders that failed again: 7 to pick a release for, and 4 with no file that can be read, by his log of 25 December 2026.
+- [ ] Say whether Library and Identify still take seconds to open, with release candidate 28 or later.
 - [ ] Review Claude's call in [0098](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0098-identifying-looks-for-no-covers-and-takes-four-folders-at-once): albums copied or moved into a library arrive without a looked-up cover; Covers finds it.
 - [x] Pick one of the three takes on duplicate releases: A, on 23 December 2026 ([0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk)), with two copies both in Identify drawn after his question.
 - [ ] Review Claude's calls in [0087](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0087-duplicate-releases-deleted-from-disk) (duplicate releases), listed on its page.
@@ -102,6 +106,8 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 
 - [x] Albums with two artists (0080), built in #138 and #139: each artist with their own picture, biography and page; per album, which artist leads; per artist, which picture and biography; artist.jpg + artist.nfo in the album's folder. Drawn on the canvas page "Albums with two artists"; built after 0081.
 - [x] Name the audio files that fit no track on the album's row, and say they stay where they are (0072), in the folders view George picks: Library → Folders (0073).
+- [ ] Clean up's list of old tags reads every file of the albums chosen: 7.4 seconds in George's log of 25 December 2026, with a copy running. The index has their names already; only an example of each needs a file.
+- [ ] Moving albums between two mounts still copies and checks one file at a time (`writing._across`): give it the way of `copying.py`.
 - [ ] A Clean up run started on folders in Identify before 0079, once written, marks them Edited in Identify, as if edited by hand (seen in the walk before rc.21). Check whether George's diagnostics hold such runs before changing anything.
 - [ ] Update Pillow once a version fixes GHSA-rr9w-vmjp-9cg9 (in ImageMath, which the curator doesn't use).
 - [x] Sign and publish the catalogue after gexis-curator-plugins #8: serial 6, 23 December 2026.

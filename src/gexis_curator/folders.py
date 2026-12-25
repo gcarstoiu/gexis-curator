@@ -35,7 +35,7 @@ COUNTED = 300
 HEADER = 262144
 # An image larger than this isn't offered as a cover.
 LARGEST = 32 * 1024 * 1024
-PURPOSES = ("library", "copies", "cover")
+PURPOSES = ("library", "copies", "cover", "quarantine")
 
 
 def _count(path: Path) -> dict[str, int]:
@@ -73,7 +73,8 @@ def _image(path: Path) -> dict[str, Any] | None:
 
 class Rules:
     """What may be chosen for one purpose: a library's folder, where copies go (outside
-    the library's own folder, `exclude`), or a cover image (anything may be opened)."""
+    the library's own folder, `exclude`), where files that can't be read go (outside every
+    library, decision 0105), or a cover image (anything may be opened)."""
 
     def __init__(
         self, purpose: str, libraries: Sequence[Mapping[str, Any]], exclude: Path | None
@@ -97,6 +98,14 @@ class Rules:
                 "library": name,
                 "open": "no" if fault not in ("", "holds") else "yes",
             }
+        if self.purpose == "quarantine":
+            fault, name = library_fault(folder, self.libraries)
+            if fault == "holds":
+                fault = ""  # a folder beside the libraries, such as the one they are in
+            if not fault and not os.access(folder, os.W_OK):
+                fault = "readonly"
+            opens = "no" if fault in ("taken", "inside") else "yes"
+            return {"why": fault, "library": name if fault else "", "open": opens}
         return {"why": "", "library": "", "open": "yes"}
 
     def note(self, folder: Path) -> str:

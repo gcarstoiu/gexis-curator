@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Copying albums into the library: what goes, what waits, what could not</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/designsystem-0d24b8/styles.css">
+<script src="ds/designsystem-0d24b8/_ds_bundle.js"></script>
+<link rel="stylesheet" href="curator.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Nunito+Sans:wght@300..800&amp;display=swap">
+<style>
+body { margin: 0; }
+.f24 { display: flex; flex-direction: column; }
+.f24 > .cq-frame { flex: 1 1 auto; min-height: 0; }
+.f24 .cq-side { position: static; height: auto; align-self: stretch; }
+.sp-brand { display: inline-flex; align-items: center; gap: 10px; }
+.sp-logo { width: 28px; height: 28px; border-radius: 7px; flex: none; display: block; }
+.sp-libbtn { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; text-align: left; }
+.sp-libbtn span { font-size: 13px; color: var(--ink-quiet); }
+.sp-toast { position: fixed; z-index: 40; left: 50%; bottom: 28px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 12px 20px; border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--lift-sm), var(--ring-strong); color: var(--ink); font-weight: 600; }
+
+/* Loading a library, said at the top of Library and Identify while it lasts */
+.ld { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 18px; align-items: center; padding: 16px 18px; border-radius: var(--r-lg); border: 1px solid rgba(126, 214, 188, 0.45); background: rgba(126, 214, 188, 0.07); }
+.ld-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.ld-head strong { font-size: 17px; color: var(--ink); }
+.ld-head span { font: 14px var(--font-mono); color: var(--ink-muted); }
+.ld .cq-bar { grid-column: 1 / -1; }
+.ld p { grid-column: 1 / -1; margin: 0; font-size: 15px; color: var(--ink-body); }
+.ld-find { position: relative; height: 6px; border-radius: 3px; background: rgba(233, 238, 242, 0.12); overflow: hidden; grid-column: 1 / -1; }
+.ld-find i { position: absolute; inset: 0 auto 0 0; width: 28%; border-radius: 3px; background: var(--accent-lms); animation: ldfind 1.6s ease-in-out infinite alternate; }
+@keyframes ldfind { from { left: 0; } to { left: 72%; } }
+@media (prefers-reduced-motion: reduce) { .ld-find i { animation: none; left: 36%; } }
+
+/* A list not here yet: its shape, and what is being read */
+.sk { display: flex; flex-direction: column; gap: 10px; }
+.sk-row { height: 62px; border-radius: var(--r-md, 12px); background: linear-gradient(90deg, rgba(233, 238, 242, 0.05), rgba(233, 238, 242, 0.09), rgba(233, 238, 242, 0.05)); }
+.sk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px; }
+.sk-card { aspect-ratio: 1; border-radius: 12px; background: linear-gradient(135deg, rgba(233, 238, 242, 0.05), rgba(233, 238, 242, 0.09)); }
+
+/* Library */
+.lx-tools { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.lx-search { flex: 1 1 280px; min-width: 0; display: block; }
+.lx-search input { width: 100%; box-sizing: border-box; }
+.lx-filter { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px; border-radius: var(--r-pill); border: 1px dashed var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; }
+.lx-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; padding: 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.lx-act { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: rgba(8, 12, 16, 0.28); }
+.lx-act strong { font-size: 15px; } .lx-act span { font-size: 13px; color: var(--ink-quiet); }
+.lx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 18px; }
+.lx-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.lx-card b { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lx-card span:last-child { font-size: 14px; color: var(--ink-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv { position: relative; display: block; overflow: hidden; aspect-ratio: 1; border-radius: 12px; background: var(--c1); }
+.cv::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 70% 30%, var(--c2) 0 34%, transparent 35%), linear-gradient(160deg, transparent 55%, rgba(0, 0, 0, 0.35)); }
+.lx-card:hover .cv { box-shadow: 0 0 0 2px var(--accent-lms); }
+.lx-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-body); font: inherit; font-size: 15px; cursor: pointer; }
+
+/* A release's own page */
+.rl { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); grid-template-areas: 'cover main' 'side main'; grid-template-rows: auto 1fr; gap: 20px 32px; align-items: start; }
+.rl > .cv { grid-area: cover; } .rl-side { grid-area: side; } .rl-main { grid-area: main; }
+.rl-side, .rl-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.rl-artist { align-self: flex-start; padding: 0; border: 0; background: none; color: #7ed6bc; font: 600 18px var(--font-ui); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.rl-facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; font-size: 14px; }
+.rl-facts dt { color: var(--ink-quiet); } .rl-facts dd { margin: 0; color: var(--ink-body); overflow-wrap: anywhere; }
+.rl-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.rl-act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--fill-card); }
+.rl-act div { display: flex; flex-direction: column; min-width: 0; } .rl-act span { font-size: 13px; color: var(--ink-quiet); }
+.rl-trk { display: grid; grid-template-columns: 28px minmax(0, 1fr) 44px 40px 48px; gap: 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.rl-trk > span:not(:nth-child(2)) { font: 13px var(--font-mono); color: var(--ink-quiet); text-align: right; } .rl-trk > span:first-child { text-align: left; }
+.rl-trk small { display: block; color: var(--ink-quiet); font-size: 13px; }
+.ar-head { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
+.ar-pic { width: 180px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #9fb4c8 0 22%, transparent 23%), radial-gradient(circle at 50% 100%, #9fb4c8 0 40%, transparent 41%), #33475a; }
+
+/* Identify's rows */
+.ix { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); border-left: 3px solid #8fc4d8; background: var(--fill-card); }
+.ix div { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .ix span { font-size: 14px; color: var(--ink-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ix em { font-style: normal; font-weight: 600; font-size: 14px; color: #8fc4d8; }
+.ix-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ix-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; }
+.ix-chip.is-on { border-color: var(--accent-lms); color: var(--ink); } .ix-chip b { font: 600 13px var(--font-mono); }
+
+/* New library */
+.nl { width: min(660px, calc(100% - 32px)); }
+.nl-steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.nl-step { display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-quiet); font: inherit; font-size: 14px; cursor: pointer; }
+.nl-step.is-on { border-color: var(--accent-lms); color: var(--ink); }
+.nl-act { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px 16px; align-items: center; }
+.nl-act span { font-size: 14px; color: var(--ink-quiet); }
+.nl-sum { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 6px 14px; margin: 0; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.35); font-size: 15px; }
+.nl-sum dt { color: var(--ink-quiet); } .nl-sum dd { margin: 0; overflow-wrap: anywhere; }
+.pk { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.28); }
+.pk div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nl-bg { filter: blur(1px); opacity: 0.5; pointer-events: none; }
+@media (max-width: 760px) {
+  .rl { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'cover' 'main' 'side'; grid-template-rows: none; } .rl > .cv { width: 220px; }
+  .ar-head { grid-template-columns: 96px minmax(0, 1fr); gap: 16px; } .ar-pic { width: 96px; }
+  .ix { grid-template-columns: minmax(0, 1fr); gap: 8px; } .nl-act { grid-template-columns: minmax(0, 1fr); } .nl-act .cq-btn { width: 100%; }
+  .lx-grid, .sk-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rl-trk { grid-template-columns: 24px minmax(0, 1fr) 48px; } .rl-trk .is-wide { display: none; }
+  .ld { grid-template-columns: minmax(0, 1fr); } .ld .cq-btn { order: 9; justify-self: start; border: 1px solid var(--line-strong); }
+}
+
+/* What waits in the old folder, at the top of Library */
+.mv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 20px; align-items: center; padding: 18px 20px; border-radius: var(--r-lg); border: 1px solid rgba(200, 162, 216, 0.5); background: rgba(200, 162, 216, 0.08); }
+.mv h2 { margin: 0; font-size: 18px; } .mv p { margin: 0; color: var(--ink-body); font-size: 15px; } .mv .cq-btn { grid-row: 1 / span 2; grid-column: 2; }
+.fl { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.fl > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.3); }
+.fl > span { align-self: center; color: var(--ink-quiet); font-size: 22px; }
+.ms-list { display: flex; flex-direction: column; border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden; }
+.ms-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 18px; padding: 11px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.ms-row:last-child { border-bottom: 0; } .ms-row.is-head { background: var(--fill-card); color: var(--ink-quiet); font-size: 13px; } .ms-row .cq-path { overflow-wrap: anywhere; } .ms-row .is-same { color: var(--ink-quiet); } .ms-row .is-stay { color: var(--accent-warn, #e0a758); }
+.st-card { display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: var(--r-card, 20px); border: 1px solid var(--line-strong); background: var(--fill-card); }
+.st-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 18px; align-items: center; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: rgba(8, 12, 16, 0.22); }
+.st-row span { font-size: 14px; color: var(--ink-quiet); } .st-row > b { font: 15px var(--font-mono); color: var(--ink-muted); }
+.warnbox { margin: 0; padding: 12px 14px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); }
+.wide { width: min(760px, calc(100% - 32px)); }
+@media (max-width: 760px) { .mv { grid-template-columns: minmax(0, 1fr); } .mv .cq-btn { order: 3; grid-row: auto; grid-column: 1; justify-self: stretch; margin-top: 6px; } .fl { grid-template-columns: minmax(0, 1fr); } .fl > span { justify-self: center; transform: rotate(90deg); } .ms-row { grid-template-columns: minmax(0, 1fr); } .ms-row.is-head span:last-child { display: none; } .st-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* rc.25: a library loading has the page to itself */
+.lo { display: flex; flex-direction: column; gap: 16px; width: min(640px, 100%); margin: 48px auto 0; padding: 28px 30px; box-sizing: border-box; border-radius: var(--r-card, 20px); border: 1px solid rgba(126, 214, 188, 0.45); background: rgba(126, 214, 188, 0.07); }
+.lo h2 { margin: 0; font-size: 22px; } .lo p { margin: 0; color: var(--ink-body); }
+.lo-n { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; font: 15px var(--font-mono); color: var(--ink-muted); } .lo .cq-bar { height: 10px; }
+.la { display: flex; flex-wrap: wrap; gap: 10px; } .la-says { display: flex; flex-direction: column; gap: 8px; font-size: 15px; color: var(--ink-body); } .la-says p { margin: 0; }
+.st-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.jx { position: fixed; z-index: 31; top: 61px; left: 0; right: 0; padding: 14px 16px 16px; border-radius: 0 0 20px 20px; background: var(--bg-panel); box-shadow: var(--lift-modal), var(--ring-strong); display: flex; flex-direction: column; gap: 10px; }
+.jx-scrim { position: fixed; inset: 0; z-index: 30; border: 0; background: rgba(8, 12, 16, 0.6); cursor: pointer; }
+.jx-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; } .jx-row .cq-bar { grid-column: 1 / -1; } .jx-row span { font-size: 14px; color: var(--ink-muted); } .jx-row div { display: flex; flex-direction: column; }
+.jx-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--fill-raised); color: var(--ink); font: 700 13px var(--font-mono); }
+.f24 .cq-mtop { z-index: 32; }
+@media (max-width: 760px) { .lo { margin-top: 20px; padding: 22px 18px; } .la .cq-btn { flex: 1 1 100%; } .la .is-back { order: 3; } }
+
+/* What the check of use found */
+.tb { position: sticky; top: 0; z-index: 11; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 32px; border-bottom: 1px solid var(--line-faint); background: rgba(16, 26, 33, 0.94); min-height: 44px; }
+.tb-say { font-size: 14px; color: var(--ink-muted); } .tb-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: 600 15px var(--font-ui); } .tb-pill b { font: 700 14px var(--font-mono); }
+.tb-jobs { margin-left: auto; }
+.r2 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .r2 .is-right { margin-left: auto; }
+.r2 select { min-height: 44px; }
+.can { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .can-l { font-size: 14px; color: var(--ink-quiet); margin-right: 4px; }
+.can-b { --c: #7ed6bc; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 8px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: 700 15px var(--font-ui); cursor: pointer; white-space: nowrap; }
+.can-b i { width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, var(--c) 24%, transparent); display: grid; place-items: center; } .can-b i::after { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.can-b b { font: 700 14px var(--font-mono); color: var(--ink-muted); } .can-b em { font-style: normal; font: 600 13px var(--font-ui); color: var(--accent-warn, #e0a758); }
+.can-b.is-off { background: transparent; border-style: dashed; color: var(--ink-quiet); font-weight: 600; } .can-b.is-off i { opacity: 0.45; }
+.can-b.is-run { border-color: rgba(126, 214, 188, 0.55); } .can-b.is-run b { color: var(--accent-lms); }
+.idr { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); } .idr:last-child { border-bottom: 0; } .idr div { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .idr small { font: 13px var(--font-mono); color: var(--ink-quiet); overflow-wrap: anywhere; } .idr em { font-style: normal; font-weight: 700; font-size: 14px; color: #e0a758; } .idr span { font-size: 14px; color: var(--ink-body); }
+.idl { border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--fill-card); overflow: hidden; }
+.tabs1 { display: flex; overflow-x: auto; scrollbar-width: none; } .tabs1 button { white-space: nowrap; flex: none; }
+.sr { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: rgba(8, 12, 16, 0.22); } .sr span { font-size: 14px; color: var(--ink-quiet); } .sr b { font: 15px var(--font-mono); color: var(--ink-muted); overflow-wrap: anywhere; }
+.botbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 12; display: none; justify-content: center; padding: 10px; border-top: 1px solid var(--line-faint); background: rgba(16, 26, 33, 0.94); }
+.ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); } .ask strong { margin-right: auto; }
+@media (max-width: 999px) { .tb { display: none; } }
+@media (max-width: 760px) { .can { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; } .can-l { display: none; } .is-wide { display: none !important; } .idr { grid-template-columns: minmax(0, 1fr); gap: 8px; } .idr .cq-btn { justify-self: start; } .botbar { display: flex; } }
+
+.lt-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; } .lt-sum div { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: rgba(8, 12, 16, 0.3); } .lt-sum b { font: 700 22px var(--font-mono); } .lt-sum span { font-size: 14px; color: var(--ink-quiet); }
+.lt-sec { display: flex; flex-direction: column; gap: 8px; } .lt-sec h3 { margin: 0; font-size: 16px; } .lt-sec > p { margin: 0; font-size: 14px; color: var(--ink-quiet); }
+.lt-list { border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden; }
+.lt-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 15px; } .lt-row:last-child { border-bottom: 0; } .lt-row div { display: flex; flex-direction: column; min-width: 0; } .lt-row small { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; } .lt-row > span { font: 13px var(--font-mono); color: var(--ink-muted); }
+.lt-box { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--line-strong); display: grid; place-items: center; font-size: 14px; } .lt-box.is-on { background: var(--accent-lms); border-color: var(--accent-lms); color: #0b1a16; }
+.lt-tag { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: var(--r-pill); border: 1px solid rgba(169, 212, 232, 0.5); color: #a9d4e8; font: 700 12px var(--font-mono); }
+.lt-trk { display: grid; grid-template-columns: 28px minmax(0, 1.2fr) minmax(0, 1fr) 48px; gap: 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 15px; } .lt-trk small { display: block; font-size: 13px; color: var(--ink-quiet); } .lt-trk > span:first-child, .lt-trk > span:last-child { font: 13px var(--font-mono); color: var(--ink-quiet); }
+.lt-switch { width: 48px; height: 28px; border-radius: 99px; background: rgba(126, 214, 188, 0.35); position: relative; flex: none; } .lt-switch::after { content: ''; position: absolute; right: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-lms); }
+.lt-foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-top: 12px; background: var(--bg-panel); }
+@media (max-width: 760px) { .lt-sum { grid-template-columns: minmax(0, 1fr); } .lt-sum div { flex-direction: row; align-items: baseline; gap: 10px; } .lt-trk { grid-template-columns: 24px minmax(0, 1fr) 44px; } .lt-trk .is-wide { display: none; } .nl { width: 100%; } }
+
+.un-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 18px; border-bottom: 1px solid var(--line); background: rgba(224, 167, 88, 0.05); }
+.un-body p { margin: 0; font-size: 15px; color: var(--ink-body); overflow-wrap: anywhere; }
+.un-cand { display: flex; flex-direction: column; gap: 3px; width: min(300px, 100%); box-sizing: border-box; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--accent-lms); background: var(--bg-panel); } .un-cand b { font: 700 20px var(--font-mono); color: #b9d98c; } .un-cand span { font-size: 13px; color: var(--ink-quiet); }
+.un-trks { padding: 4px 12px; border-radius: var(--r-lg); background: rgba(8, 12, 16, 0.3); }
+.un-trk { display: grid; grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--line-faint); font-size: 14px; } .un-trk:last-child { border-bottom: 0; } .un-trk small { font: 12px var(--font-mono); color: var(--ink-quiet); overflow-wrap: anywhere; } .un-trk.is-miss small, .un-trk.is-bad small { color: var(--accent-warn, #e0a758); font: 13px var(--font-ui); } .un-trk > span:first-child { font: 13px var(--font-mono); color: var(--ink-quiet); text-align: right; } .un-trk.is-bad > span:nth-child(2) { color: var(--ink-muted); overflow-wrap: anywhere; }
+.idr small.is-bad, .idr .is-bad { color: var(--accent-warn, #e0a758); }
+.un-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); } .un-ask p { margin: 0; flex: 1 1 320px; font-size: 15px; overflow-wrap: anywhere; }
+
+.ma-chips { display: flex; flex-wrap: wrap; gap: 8px; } .ma-chip { --c: #93a3ad; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 14px; } .ma-chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); } .ma-chip b { font: 700 13px var(--font-mono); color: var(--ink-muted); } .ma-chip.is-on { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
+.ma-all { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid rgba(126, 214, 188, 0.45); background: rgba(126, 214, 188, 0.07); } .ma-all p { margin: 0; flex: 1 1 260px; font-size: 15px; color: var(--ink-body); } .ma-all strong { color: var(--ink); }
+.ma-tick { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--ink-quiet); } .ma-box { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--line-strong); flex: none; }
+.pk { display: grid; grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; gap: 10px 16px; align-items: start; padding: 4px 16px 18px; }
+.pk-card { grid-column: 1; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-strong); background: var(--bg-panel); color: var(--ink); font: inherit; text-align: left; cursor: pointer; } .pk-card.is-on { border-color: var(--accent-lms); box-shadow: inset 0 0 0 1px var(--accent-lms); } .pk-card b { font: 700 20px var(--font-mono); color: #b9d98c; } .pk-card span { font-size: 13px; color: var(--ink-quiet); }
+.pk-side { grid-column: 2; grid-row: 1 / span 4; position: sticky; top: 12px; display: flex; flex-direction: column; gap: 10px; } .pk-side .cq-btn { align-self: flex-start; }
+.pk-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; } .pk-head strong { font-size: 16px; }
+@media (max-width: 760px) { .pk { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .pk-side { grid-column: 1; grid-row: auto; position: static; margin-top: -4px; padding: 0 0 8px 12px; border-left: 2px solid var(--accent-lms); } .pk-head strong { display: none; } .pk-head { order: 2; } .pk-head .cq-btn { width: 100%; } }
+.lf-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 18px; padding: 11px 16px; border-bottom: 1px solid var(--line); font-size: 14px; } .lf-row:last-child { border-bottom: 0; } .lf-row small { font: 13px var(--font-mono); color: var(--ink-quiet); overflow-wrap: anywhere; display: block; } @media (max-width: 760px) { .lf-row { grid-template-columns: minmax(0, 1fr); } }
+.lf-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } .lf-sum div { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: rgba(8, 12, 16, 0.3); } .lf-sum b { font: 700 22px var(--font-mono); } .lf-sum span { font-size: 14px; color: var(--ink-quiet); } @media (max-width: 760px) { .lf-sum { grid-template-columns: minmax(0, 1fr); } .lf-sum div { flex-direction: row; align-items: baseline; gap: 10px; } }
+
+.cp-tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.cp-tile { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: rgba(8, 12, 16, 0.3); } .cp-tile b { font: 700 22px var(--font-mono); color: var(--ink); } .cp-tile span { font-size: 14px; color: var(--ink-body); } .cp-tile small { font-size: 13px; color: var(--ink-quiet); }
+.cp-why { display: flex; flex-direction: column; border-radius: 12px; border: 1px solid var(--line-strong); overflow: hidden; background: var(--bg-panel); }
+.cp-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 4px 18px; align-items: center; padding: 11px 16px; border-bottom: 1px solid var(--line); font-size: 15px; } .cp-row:last-child { border-bottom: 0; } .cp-row small { display: block; font: 13px var(--font-mono); color: var(--ink-quiet); overflow-wrap: anywhere; } .cp-row > span { color: var(--ink-body); } .cp-row .cq-btn { min-height: 40px; padding: 0 14px; font-size: 15px; }
+.cp-lead { margin: 0; font-size: 15px; color: var(--ink-body); }
+.cp-stuck { border-color: rgba(242, 164, 143, 0.5) !important; background: rgba(242, 164, 143, 0.07) !important; }
+.cp-ly { margin: 0; padding: 12px 14px; border-radius: 12px; background: rgba(8, 12, 16, 0.3); font-size: 15px; line-height: 1.6; white-space: pre-line; color: var(--ink-body); }
+.cp-trk { display: grid; grid-template-columns: 30px minmax(0, 1fr) 30px 50px; gap: 12px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--line); font-size: 15px; } .cp-trk > :first-child, .cp-trk > :last-child { font: 13px var(--font-mono); color: var(--ink-quiet); } .cp-trk > :last-child { text-align: right; } .cp-trk i { font: 700 12px var(--font-mono); font-style: normal; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; background: rgba(126, 214, 188, 0.18); color: #7ed6bc; } .cp-trk i.is-p { background: rgba(143, 196, 216, 0.16); color: #8fc4d8; } .cp-trk i.is-n { background: none; color: var(--ink-quiet); }
+.cp-open { display: flex; flex-direction: column; gap: 10px; padding: 12px 4px 16px 46px; border-bottom: 1px solid var(--line); }
+.cp-path { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.28); }
+@media (max-width: 760px) { .cp-row { grid-template-columns: minmax(0, 1fr); gap: 8px; } .cp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cp-open { padding-left: 4px; } }
+</style>
+</helmet>
+<div class="cq-app f24" style="min-height: 100vh;">
+  <div class="cq-frame">
+    <aside class="cq-side" aria-label="Sections">
+      <div class="cq-brand sp-brand" style="padding: 0 12px;"><img class="sp-logo" src="{{ logo }}" alt=""><span>curator</span></div>
+      <div class="sp-libbtn"><strong>Music</strong><span>412 albums · Music clean</span></div>
+      <nav class="cq-navlist"><sc-for list="{{ nav }}" as="i" hint-placeholder-count="6"><button type="button" class="cq-navitem {{ i.cls }}">{{ i.label }}</button></sc-for></nav>
+    </aside>
+    <div style="min-width: 0;">
+      <header class="cq-mtop"><div class="cq-brand sp-brand"><img class="sp-logo" src="{{ logo }}" alt=""></div><span class="cq-quiet" style="flex: 1 1 auto; text-align: center;">Music · {{ page }}</span><button type="button" class="cq-btn cq-btn--quiet">Menu</button></header>
+      <sc-if value="{{ v.identify }}" hint-placeholder-val="{{ true }}">
+        <div class="cq-page" style="max-width: none; gap: 16px;"><h1 class="cq-h1">Identify</h1>
+          <div class="ma-chips"><sc-for list="{{ chips }}" as="c" hint-placeholder-count="6"><button type="button" class="ma-chip {{ c.cls }}" style="--c: {{ c.color }};" onClick="{{ c.go }}"><i></i>{{ c.label }} <b>{{ c.n }}</b></button></sc-for></div>
+          <sc-if value="{{ is.todo }}" hint-placeholder-val="{{ true }}"><div class="ma-all"><p><strong>3,207 albums are ready to copy into Music clean.</strong> 1,128 are sure of their release, and get its tags as they are copied. 2,079 name their release in their tags already: those stay as they are.</p><button type="button" class="cq-btn cq-btn--primary">Copy all 3,207…</button></div></sc-if>
+          <sc-if value="{{ is.way }}" hint-placeholder-val="{{ false }}"><div class="ma-all"><p><strong>3,207 albums are on their way into Music clean.</strong> 412 are there. Nothing more is needed for the others: each goes when its turn comes.</p><button type="button" class="cq-btn cq-btn--quiet">Open Jobs</button></div></sc-if>
+          <sc-if value="{{ is.stuck }}" hint-placeholder-val="{{ false }}"><div class="ma-all cp-stuck"><p><strong>22 albums weren’t copied.</strong> Nothing of them was changed. Each says why.</p><button type="button" class="cq-btn cq-btn--quiet">Try all 22 again…</button></div></sc-if>
+          <sc-if value="{{ is.unread }}" hint-placeholder-val="{{ false }}"><div class="ma-all" style="border-color: rgba(224, 167, 88, 0.45); background: rgba(224, 167, 88, 0.08);"><p><strong>23 music files can’t be read.</strong> Each was read again just now, from beginning to end: what is wrong is in the file itself, unless it says the disk failed.</p><button type="button" class="cq-btn cq-btn--ghost">Read them again</button><button type="button" class="cq-btn cq-btn--primary">Put them in quarantine…</button></div></sc-if>
+          <sc-if value="{{ is.rows }}" hint-placeholder-val="{{ true }}"><div class="idl"><sc-for list="{{ rows }}" as="r" hint-placeholder-count="5"><div class="idr"><div><strong>{{ r.name }}</strong><small>{{ r.path }}</small></div><div><em style="color: {{ r.color }};">{{ r.st }}</em><span>{{ r.says }}</span></div><button type="button" class="cq-btn {{ r.cls }}">{{ r.act }}</button></div></sc-for></div></sc-if>
+          <sc-if value="{{ is.unread }}" hint-placeholder-val="{{ false }}"><div class="cp-why"><sc-for list="{{ unread }}" as="u" hint-placeholder-count="5"><div class="cp-row"><div>{{ u.file }}<small>{{ u.folder }}</small></div><span>{{ u.why }}</span><small>{{ u.size }}</small></div></sc-for></div></sc-if>
+        </div>
+      </sc-if>
+      <sc-if value="{{ v.library }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-page" style="max-width: none; gap: 16px;"><h1 class="cq-h1">Library</h1>
+          <section class="ld" role="status"><div class="ld-head"><strong>Copying into <span class="cq-path">/music/clean</span></strong><span>412 of 3,207 albums · about 5 h left</span></div><button type="button" class="cq-btn cq-btn--ghost">Open Jobs</button><div class="cq-bar" aria-hidden="true"><span style="width: 13%;"></span></div><p>Each album shows here once it is there. You can go on using the curator, or close the page.</p></section>
+          <section class="mv" style="border-color: var(--line-strong); background: var(--fill-card);"><h2>22 albums weren’t copied</h2><button type="button" class="cq-btn cq-btn--quiet">See why, in Identify</button><p>They are still only in <span class="cq-path">/music/old</span>, and nothing of them was changed.</p></section>
+        </div>
+      </sc-if>
+      <sc-if value="{{ v.job }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-page" style="max-width: none; gap: 16px;"><h1 class="cq-h1">Jobs</h1>
+          <section class="ld"><div class="ld-head"><strong>Tag and copy 1,128 albums into the library</strong><span>412 of 1,128 · about 1 h 20 min left</span></div><button type="button" class="cq-btn cq-btn--ghost">Close</button><div class="cq-bar" aria-hidden="true"><span style="width: 36%;"></span></div>
+            <p class="cp-lead"><strong>Copied so far.</strong> Everything an album’s folder holds goes with its tracks. These covers, booklets and pictures were in the old folder already: they are copied as they are, and none is looked for.</p>
+            <div class="cp-tiles"><sc-for list="{{ tiles }}" as="t" hint-placeholder-count="6"><div class="cp-tile"><b>{{ t.n }}</b><span>{{ t.label }}</span><small>{{ t.hint }}</small></div></sc-for></div>
+            <p class="cp-lead" style="margin-top: 6px;"><strong>Not copied, and why</strong></p>
+            <div class="cp-why" style="grid-column: 1 / -1;"><sc-for list="{{ whys }}" as="w" hint-placeholder-count="3"><div class="cp-row"><div><strong>{{ w.n }}</strong></div><span>{{ w.why }}</span><button type="button" class="cq-btn cq-btn--ghost">{{ w.act }}</button></div></sc-for></div>
+            <p class="cp-lead" style="margin-top: 6px;"><strong>Copied</strong></p>
+            <div class="cp-why" style="grid-column: 1 / -1;"><sc-for list="{{ copied }}" as="w" hint-placeholder-count="3"><div class="cp-row"><div><strong>{{ w.name }}</strong><small>{{ w.to }}</small></div><span>{{ w.what }}</span><button type="button" class="cq-btn cq-btn--ghost">Undo</button></div></sc-for></div>
+          </section>
+          <section class="mv" style="border-color: var(--line-strong); background: var(--fill-card);"><h2>Copy 2,079 albums into the library</h2><span class="cq-quiet">Waits for the job before it</span></section>
+        </div>
+      </sc-if>
+      <sc-if value="{{ v.lyrics }}" hint-placeholder-val="{{ false }}">
+        <div class="cq-page" style="max-width: 860px; gap: 12px;"><h1 class="cq-h1" style="font-size: 26px;">Quiet Rivers <span class="cq-quiet" style="font-size: 17px;">Orla Vance · 2011</span></h1>
+          <div><sc-for list="{{ trks }}" as="t" hint-placeholder-count="4"><div class="cp-trk"><span>{{ t.n }}</span><span>{{ t.title }}</span><i class="{{ t.cls }}">{{ t.ly }}</i><span>{{ t.len }}</span></div>
+            <sc-if value="{{ t.open }}" hint-placeholder-val="{{ false }}"><div class="cp-open"><span class="gx-label">Lyrics · from the file beside it, 02 Tide.lrc</span><p class="cp-ly">0:12.40  The water keeps the names we gave
+0:16.90  and gives them back in spring
+0:22.10  I learned the river by its bends</p><div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet">Edit this track</button></div></div></sc-if></sc-for></div>
+        </div>
+      </sc-if>
+    </div>
+  </div>
+  <sc-if value="{{ v.go }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close"></button>
+    <div class="cq-modal wide" role="dialog" aria-modal="true" aria-label="Copy 3,207 albums"><div class="cq-stack" style="gap: 14px;">
+      <h2 class="cq-h2" style="margin: 0;">Copy 3,207 albums</h2>
+      <p class="cq-sub" style="margin: 0;">From <span class="cq-path">/music/old</span> into <span class="cq-path">/music/clean</span>, each in a folder named by the library’s pattern.</p>
+      <div class="cp-tiles"><div class="cp-tile"><b>1,128</b><span>get their release’s tags</span><small>in their copies; they are sure of it</small></div><div class="cp-tile"><b>2,079</b><span>keep their tags</span><small>they name their release already</small></div><div class="cp-tile"><b>14</b><span>stay</span><small>their folders are in the library already</small></div></div>
+      <p class="cq-sub" style="margin: 0;">Every file is copied and checked, and the originals are left as they are. That is 933 GB, with 14.9 TB free there. Covers, booklets, lyrics and the artist’s own pictures go with them.</p>
+      <div class="cq-actions"><button type="button" class="cq-btn cq-btn--primary">Copy 3,207 albums</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+    </div></div>
+  </sc-if>
+  <sc-if value="{{ v.quarantine }}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="cq-scrim" aria-label="Close"></button>
+    <div class="cq-modal wide" role="dialog" aria-modal="true" aria-label="Put 23 files in quarantine"><div class="cq-stack" style="gap: 14px;">
+      <h2 class="cq-h2" style="margin: 0;">Put 23 files in quarantine</h2>
+      <p class="cq-sub" style="margin: 0;">They are together in one folder, outside the library, so that you can look at them and no player finds them. Each is in a folder named as its album’s is now, with a list of what is wrong with each.</p>
+      <div class="cp-path"><span class="cq-path">/music/Quarantine</span><button type="button" class="cq-btn cq-btn--ghost">Change…</button></div>
+      <p class="cq-sub" style="margin: 0;"><strong>They are copied there.</strong> <span class="cq-path">/music/old</span> only gives its albums to the library, and nothing in it is moved or changed. The curator stops listing them.</p>
+      <p class="cq-hint" style="margin: 0;">In a library the curator changes, they are moved there instead, and each album’s Changes can bring them back.</p>
+      <div class="cq-actions"><button type="button" class="cq-btn cq-btn--primary">Copy 23 files there</button><button type="button" class="cq-btn cq-btn--ghost">Cancel</button></div>
+    </div></div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"option":{"editor":"text","default":"view=todo"},"$preview":{"width":1280,"height":820}}'>
+const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe3c9"/><stop offset="1" stop-color="#3fae8f"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#t)"/><circle cx="56" cy="62" r="34" fill="#fff"/><circle cx="56" cy="62" r="11" fill="#123038"/><circle cx="56" cy="62" r="3.5" fill="#fff"/><path d="M80 72h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H80l-12-16z" fill="#123038"/><circle cx="78" cy="88" r="3.5" fill="#8fe3c9"/></svg>';
+const LOGO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_SVG);
+const NAV = ['Home', 'Identify', 'Library', 'Jobs', 'Settings', 'Plugins'];
+const C = { sure: '#7ed6bc', ready: '#8fc4d8', pick: '#e0a758', none: '#b0bcc4', stuck: '#f2a48f', way: '#9fb4e8', done: '#93a3ad' };
+const CHIPS = {
+  before: [['todo', 'To do', '3,890', C.done], ['sure', 'Sure', '1,128', C.sure], ['ready', 'Ready to copy', '2,079', C.ready], ['pick', 'Pick a release', '640', C.pick], ['none', 'No match', '43', C.none], ['unread', 'Can’t be read', '23', C.pick]],
+  after: [['todo2', 'To do', '705', C.done], ['pick', 'Pick a release', '640', C.pick], ['none', 'No match', '43', C.none], ['stuck', 'Not copied', '22', C.stuck], ['unread', 'Can’t be read', '23', C.pick], ['way', 'On their way', '2,773', C.way], ['done', 'In Library', '412', C.done]]
+};
+const ROWS = {
+  todo: [['Kite Season', 'Tin Roof/Kite Season · 10 files', C.sure, 'Sure · 99%', 'Kite Season · Tin Roof · 2003 · CD', 'Use', 'cq-btn--primary'], ['Quiet Rivers', 'Orla Vance/Quiet Rivers · 9 files', C.ready, 'Ready to copy', 'Its tags name its release: Quiet Rivers · Orla Vance · 2011', 'Copy…', 'cq-btn--quiet'], ['Copper Hills', 'Saltwater Choir/Copper Hills · 12 files', C.ready, 'Ready to copy', 'Its tags name its release: Copper Hills · Saltwater Choir · 2011', 'Copy…', 'cq-btn--quiet'], ['Paper Lanterns', 'Example Duo/Paper Lanterns · 5 files · 1 can’t be read', C.pick, 'Pick a release · best 91%', 'Paper Lanterns · Example Duo · 2008 · CD', 'Pick a release', 'cq-btn--quiet'], ['bootleg 7', 'Unsorted/bootleg 7 · 14 files', C.none, 'No match', 'Nothing on MusicBrainz looks like it, by its tags or by its sound', 'Find the release…', 'cq-btn--quiet']],
+  way: [['Kite Season', 'Tin Roof/Kite Season · 10 files', C.way, 'Being copied…', 'Kite Season · Tin Roof · 2003 · CD', 'Open Jobs', 'cq-btn--ghost'], ['Quiet Rivers', 'Orla Vance/Quiet Rivers · 9 files', C.way, 'Waits its turn', 'Quiet Rivers · Orla Vance · 2011', 'Open Jobs', 'cq-btn--ghost'], ['Copper Hills', 'Saltwater Choir/Copper Hills · 12 files', C.way, 'Waits its turn', 'Copper Hills · Saltwater Choir · 2011', 'Open Jobs', 'cq-btn--ghost']],
+  stuck: [['Low Tide (2)', 'Marram/Low Tide (2) · 11 files', C.stuck, 'Not copied', 'Marram/2009 - Low Tide is in the library already, from another folder', 'See both copies', 'cq-btn--quiet'], ['Sand and Stone', 'Tin Roof/Sand and Stone · 8 files', C.stuck, 'Not copied', '05 Ebb.flac: the disk gave an error (Input/output error)', 'Try again', 'cq-btn--quiet'], ['Blue Hour', 'Orla Vance/Blue Hour · 10 files', C.stuck, 'Not copied', '03 Reeds.mp3 changed since the album was identified', 'Identify again', 'cq-btn--quiet']]
+};
+const TILES = [['5,812', 'tracks', '118 GB'], ['398', 'covers', '14 more were made from the tracks’ own'], ['96', 'booklets and scans', ''], ['210', 'lyrics files', ''], ['64', 'artist pictures and biographies', 'in the artists’ folders'], ['331', 'other files', 'such as .cue and .log']];
+const UNREAD = [['04. Quiet Harbour.mp3', 'Example Duo/Paper Lanterns', 'It holds only zeros: the copy or download that made it never finished.', '8.1 MB'], ['02 - Tide.mp3', 'Orla Vance/Quiet Rivers', 'It is a FLAC file, named .mp3. With the ending .flac it can be read.', '24.6 MB'], ['07 Reeds.flac', 'Tin Roof/Kite Season', 'It ends within its header: 60 bytes are all there is of it.', '60 bytes'], ['11 Sand.mp3', 'Marram/Low Tide', 'The disk gave an error 3.2 MB into it (Input/output error). Read it again; if it stays, check the disk.', '9.4 MB'], ['12 Bonus.mp3', 'Marram/Low Tide', 'It is a web page, not music.', '4 KB']];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { view: '' }; }
+  renderVals() {
+    const o = String((this.props && this.props.option) || 'view=todo');
+    const view = this.state.view || (o.match(/view=(\w+)/) || [])[1] || 'todo';
+    const identify = ['todo', 'way', 'stuck', 'unread', 'go', 'quarantine'].includes(view);
+    const page = identify ? 'Identify' : view === 'job' ? 'Jobs' : 'Library';
+    const base = view === 'go' ? 'todo' : view === 'quarantine' ? 'unread' : view;
+    const set = ['way', 'stuck'].includes(base) ? 'after' : 'before';
+    const goes = { todo: 'todo', way: 'way', stuck: 'stuck', unread: 'unread' };
+    return {
+      logo: LOGO, page,
+      v: { identify, library: view === 'library', job: view === 'job', lyrics: view === 'lyrics', go: view === 'go', quarantine: view === 'quarantine' },
+      is: { todo: base === 'todo', way: base === 'way', stuck: base === 'stuck', unread: base === 'unread', rows: base !== 'unread' },
+      nav: NAV.map((label) => ({ label, cls: label === page ? 'is-on' : '' })),
+      chips: CHIPS[set].map(([id, label, n, color]) => ({ label, n, color, cls: id === base ? 'is-on' : '', go: () => goes[id] && this.setState({ view: goes[id] }) })),
+      rows: (ROWS[base] || []).map(([name, path, color, st, says, act, cls]) => ({ name, path, color, st, says, act, cls })),
+      tiles: TILES.map(([n, label, hint]) => ({ n, label, hint })),
+      whys: [['13 albums', 'are in the library already, from another folder', 'See them'], ['2 albums', 'have a file the disk gave an error for', 'See them'], ['1 album', 'has a file that changed since it was identified', 'See it']].map(([n, why, act]) => ({ n, why, act })),
+      copied: [['Kite Season', 'Tin Roof/2003 - Kite Season', '10 tracks · 1 cover · 6 scans'], ['Quiet Rivers', 'Orla Vance/2011 - Quiet Rivers', '9 tracks · 1 cover · 9 lyrics files · the artist’s picture'], ['Copper Hills', 'Saltwater Choir/2011 - Copper Hills', '12 tracks · a cover made from the tracks’ own · 2 other files']].map(([name, to, what]) => ({ name, to, what })),
+      unread: UNREAD.map(([file, folder, why, size]) => ({ file, folder, why, size })),
+      trks: [['1', 'First Light', 'P', 'is-p', '3:41', false], ['2', 'Tide', 'S', '', '4:05', true], ['3', 'Lantern Street', '–', 'is-n', '2:58', false], ['4', 'Home by Six', 'S', '', '5:12', false]].map(([n, title, ly, cls, len, open]) => ({ n, title, ly, cls, len, open }))
+    };
+  }
+}
+</script>
+</body>
+</html>

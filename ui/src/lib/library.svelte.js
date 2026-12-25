@@ -98,7 +98,7 @@ export const libraries = () => lib.libraries.filter((l) => !l.watched_for && !l.
 export const landsIn = (folder, id) => (folder ? (libraries().find((l) => l.id !== id && (folder === l.folder || folder.startsWith(l.folder + '/'))) ?? null) : null);
 
 // The folder Identify shows, where the library's music comes from another (decision 0092).
-export const identifyIn = $state({ id: /** @type {number | null} */ (null) });
+export const identifyIn = $state({ id: /** @type {number | null} */ (null), show: '' });
 
 /** What this page is about: the library shown; on Identify, the folder its music comes from,
  *  whose folders are identified there, or the library's own, as picked on the page. */
@@ -277,16 +277,21 @@ export const working = () => {
   return lib.jobs.some((j) => mine.has(j.library.split(':')[0]) && isWork(j) && ['running', 'queued', 'paused'].includes(j.state));
 };
 
-/** The job that takes the shown library's albums out of the folder its music comes from, while it runs or waits. */
-export const movingJob = () => {
+/** The jobs that take the shown library's albums out of the folder its music comes from, while they run or wait: the one that runs first. */
+export const movingJobs = () => {
   const mine = queues(shownLibrary());
-  return lib.jobs.find((j) => mine.has(j.library.split(':')[0]) && j.params?.place && ['running', 'queued', 'paused'].includes(j.state)) ?? null;
+  const first = (/** @type {Job} */ j) => (j.state === 'running' ? 0 : j.state === 'paused' ? 1 : 2);
+  return lib.jobs
+    .filter((j) => mine.has(j.library.split(':')[0]) && (j.params?.place || (j.kind === 'apply' && (j.params?.copies || j.params?.moves))) && ['running', 'queued', 'paused'].includes(j.state))
+    .sort((a, b) => first(a) - first(b) || a.id - b.id);
 };
 
 /** A running match, apply, undo or delete, as the shell shows it; else the check's progress. */
 export function activity() {
   const mine = queues(shownLibrary());
-  const running = lib.jobs.find((j) => mine.has(j.library.split(':')[0]) && isWork(j) && ['running', 'queued', 'paused'].includes(j.state));
+  // The one that runs, before any that waits its turn or is paused.
+  const working = lib.jobs.filter((j) => mine.has(j.library.split(':')[0]) && isWork(j));
+  const running = ['running', 'paused', 'queued'].map((state) => working.find((j) => j.state === state)).find(Boolean);
   if (!running) return progress();
   const { done, total } = running.units;
   const pct = `${total ? Math.round((100 * done) / total) : 0}%`;

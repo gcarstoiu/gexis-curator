@@ -4,6 +4,7 @@ an album is applied whole or put back, covers follow the rules (Phase 6, criteri
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import shutil
 from pathlib import Path
@@ -96,14 +97,16 @@ def test_an_album_that_fails_half_way_is_put_back(
     def failing(*args: Any) -> writing.Examined:
         calls.append(args)
         if len(calls) == 3:
-            raise OSError("No space left on device")
+            raise OSError(errno.ENOSPC, "No space left on device")
         return real(*args)
 
     monkeypatch.setattr(writing, "write_copy", failing)
     slots = Slots()
     result = applying.apply_album("Old", params(tmp_path), slots)  # type: ignore[arg-type]
     assert result["state"] == "failed"
-    assert result["reason"] == "OSError: No space left on device (what was written was put back)"
+    assert result["reason"] == (
+        "c.ogg: there is no room left on the disk. What was written was put back."
+    )
     assert {r["outcome"] for r in result["results"]} == {"undone"}
     assert snapshot(tmp_path) == before
     assert not (tmp_path / "New").exists()
@@ -148,6 +151,7 @@ def test_files_that_would_swap_names_are_refused(tmp_path: Path) -> None:
     assert result == {
         "state": "refused",
         "reason": "The album’s files would swap names. Nothing was written.",
+        "code": "names",
     }
     assert snapshot(tmp_path) == before
 

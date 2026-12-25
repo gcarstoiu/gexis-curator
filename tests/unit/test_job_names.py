@@ -6,7 +6,7 @@ import pytest
 from gexis_curator import job_names, jobs
 
 # Units outside any job: a job that isn't there has no name.
-OUTSIDE = {"notify", "listing", "find", "editions", "heard"}
+OUTSIDE = {"notify", "listing", "find", "editions", "heard", "unread"}
 
 
 @pytest.mark.parametrize("kind", sorted(set(jobs.KINDS) - OUTSIDE))

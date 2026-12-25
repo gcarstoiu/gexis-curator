@@ -100,6 +100,11 @@ class UndoStore:
                 "UPDATE undo SET state = ?, changed = ? WHERE id = ?", (state, _now(), record)
             )
 
+    def marked(self, results: list[dict[str, Any]]) -> None:
+        """What putting records back came to, for each."""
+        for result in results:
+            self.mark(result["id"], result["outcome"], result["note"] or None)
+
     def folders(self, job: int) -> list[str]:
         """The albums a job changed that can still be put back."""
         rows = self.conn.execute(

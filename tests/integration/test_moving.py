@@ -167,7 +167,9 @@ async def test_every_identified_album_goes_whatever_it_is_named(
     plan = await said(client, "/api/libraries/1/move")
     assert sorted(plan["ready"]) == sorted([RIGHT, WRONG, DISCS])
     assert (plan["stayed"], plan["waiting"], plan["renames"]) == ([], 0, mode == "move")
-    assert plan["bytes"] == sum(p.stat().st_size for p in old.rglob("*.mp3") if OTHER not in str(p))
+    # Each album's own, those of its disc folders together.
+    sizes = {a: sum(p.stat().st_size for p in (old / a).rglob("*.mp3")) for a in plan["sizes"]}
+    assert plan["sizes"] == sizes and set(sizes) == {RIGHT, WRONG, DISCS, OTHER}
     assert plan["free"] > 0 and snapshot(old) == before and albums_in(new) == []
 
     job = await moved(client)

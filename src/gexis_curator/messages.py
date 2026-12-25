@@ -69,10 +69,10 @@ _WHAT: dict[str, tuple[str, str, str, str]] = {
         "have the files moved into them",
     ),
     "aside": (
-        "Files set aside",
-        "Set aside undone",
-        "had a file moved out of it",
-        "had files moved out of them",
+        "Files put in quarantine",
+        "Files out of quarantine",
+        "had a file that can’t be read put in quarantine",
+        "had files that can’t be read put in quarantine",
     ),
     "changes": ("Changes written", "Changes undone", "was written", "were written"),
 }
@@ -215,7 +215,6 @@ def _apply(units: Sequence[Mapping[str, Any]], facts: Facts, after: bool) -> tup
             "Albums moved": "Album moved",
             "Albums copied": "Album copied",
             "Covers written": "Cover written",
-            "Files set aside": "File set aside",
         }.get(title, title)
     return title + (f", {len(left):,} failed" if left else ""), " ".join(said)
 

@@ -5,13 +5,15 @@
 import { api, isOk } from './api.js';
 import { shownLibrary, sourcesOf, whenJobsEnd, pokeJobs, loadLibraries } from './library.svelte.js';
 import { single } from './paced.js';
+import { size } from './applying.svelte.js';
 
 /**
  * @typedef {{ library: number, folder: string, copy_to: string, mode: 'move' | 'copy', there: boolean, ready: number,
- *   stayed: number, working: number, copied: number, behind: number, identify: number, back: boolean }} Source
+ *   stayed: number, working: number, copied: number, behind: number, identify: number, sure: number, stuck: number, back: boolean }} Source
+ * @typedef {{ albums: number, tracks: number, covers: number, made: number, scans: number, lyrics: number, artist: number, other: number, bytes: number }} Carried what went with the albums, by kind (0104)
  * @typedef {{ folder: string, file: string, why: 'unread' | 'extra', of: string | null }} Left a music file that stays, and why
  * @typedef {{ mode: 'move' | 'copy', folder: string, to: string, ready: string[], stayed: { folder: string, reason: string }[],
- *   behind: Left[], waiting: number, bytes: number, free: number | null, renames: boolean }} Plan
+ *   behind: Left[], waiting: number, sizes: Record<string, number>, free: number | null, renames: boolean }} Plan
  */
 
 export const moving = $state({
@@ -77,10 +79,34 @@ export function staysSay(unread, extra) {
 export const whyLeft = (left) => (left.why === 'unread' ? 'It can’t be read' : left.of ? `It fits no track of ${left.of}` : 'It fits no track of the album');
 
 /** What is still only in the folder music comes from. @param {number} source
- *  @returns {Promise<{ folder: string, files: Left[], identify: number, stayed: number, ready: number } | null>} */
+ *  @returns {Promise<{ folder: string, files: Left[], identify: number, stayed: number, ready: number, carried: Carried } | null>} */
 export async function whatIsLeft(source) {
   const { status, data } = await api(`/api/libraries/${source}/left`);
   return isOk(status) ? /** @type {any} */ (data) : null;
+}
+
+/**
+ * What went with the albums' tracks, one figure for each kind (decision 0104): it says that
+ * covers and the rest were there already, as they are only looked for in Library.
+ * @param {Carried} c @returns {{ num: number, label: string, hint: string }[]}
+ */
+export function carriedTiles(c) {
+  const n = (/** @type {number} */ x, /** @type {string} */ one, /** @type {string} */ many) => (x === 1 ? one : many);
+  const more = c.made ? `${c.made.toLocaleString('en-GB')} more ${n(c.made, 'was', 'were')} made from the tracks’ own` : '';
+  return [
+    { num: c.tracks, label: n(c.tracks, 'track', 'tracks'), hint: c.bytes ? size(c.bytes) : '' },
+    { num: c.covers, label: n(c.covers, 'cover', 'covers'), hint: more },
+    { num: c.scans, label: n(c.scans, 'booklet or scan', 'booklets and scans'), hint: '' },
+    { num: c.lyrics, label: n(c.lyrics, 'lyrics file', 'lyrics files'), hint: '' },
+    { num: c.artist, label: n(c.artist, 'artist picture or biography', 'artist pictures and biographies'), hint: c.artist ? 'from the artists’ folders' : '' },
+    { num: c.other, label: n(c.other, 'other file', 'other files'), hint: c.other ? 'such as .cue and .log' : '' },
+  ];
+}
+/** What went with one album, in a line. @param {any} r an album's result */
+export function carriedLine(r) {
+  const w = r.with ?? {};
+  const say = (/** @type {number} */ x, /** @type {string} */ one, /** @type {string} */ many) => (x ? `${x} ${x === 1 ? one : many}` : '');
+  return [say(r.written, 'track', 'tracks'), say(w.covers, 'cover', 'covers'), r.cover_of ? 'a cover made from the tracks’ own' : '', say(w.scans, 'booklet or scan', 'booklets and scans'), say(w.lyrics, 'lyrics file', 'lyrics files'), w.artist ? 'the artist’s own files' : '', say(w.other, 'other file', 'other files')].filter(Boolean).join(' · ');
 }
 
 /** What moving a source's albums would do. @param {number} source @returns {Promise<Plan | null>} */

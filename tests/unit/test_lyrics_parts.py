@@ -108,15 +108,15 @@ def test_apply_writes_a_lyrics_file_and_undo_removes_it(tmp_path: Path) -> None:
         "tags": [{"field": "lyrics", "from": None, "to": SYNCED}],
         "sidecars": [{"ext": ".lrc", "text": SYNCED + "\n"}],
     }
-    _one(album, plan, None, False, False)
+    _one(album, plan, None, False)
     side = path.with_suffix(".lrc")
     assert side.read_text() == SYNCED + "\n" and MediaFile(str(path)).lyrics == SYNCED
     # Never over a file already there.
     side.write_text("someone else's\n")
-    _one(album, {**plan, "tags": []}, None, False, False)
+    _one(album, {**plan, "tags": []}, None, False)
     assert side.read_text() == "someone else's\n"
     side.unlink()
-    _one(album, {**plan, "tags": []}, None, False, False)
+    _one(album, {**plan, "tags": []}, None, False)
     undo_records(list(reversed(album.done)), album.images)
     assert not side.exists()
 
@@ -127,7 +127,7 @@ def test_a_renamed_track_takes_its_lyrics_files(tmp_path: Path) -> None:
     path.with_suffix(".txt").write_text("words")
     album = _album(tmp_path)
     dest = tmp_path / "01 Song.flac"
-    _one(album, {"source": path, "dest": dest, "tags": [], "sidecars": []}, None, False, False)
+    _one(album, {"source": path, "dest": dest, "tags": [], "sidecars": []}, None, False)
     assert dest.with_suffix(".lrc").read_text() == SYNCED
     assert dest.with_suffix(".txt").read_text() == "words"
     assert not path.with_suffix(".lrc").exists() and path.with_suffix(".lrc") in album.sidecars
@@ -141,6 +141,38 @@ def test_one_lyrics_frame_in_an_mp3(tmp_path: Path) -> None:
     tags.save()
     album = _album(tmp_path)
     plan = {"source": path, "dest": path, "tags": [{"field": "lyrics", "from": None, "to": SYNCED}]}
-    _one(album, plan, None, False, False)
+    _one(album, plan, None, False)
     frames = mutagen.id3.ID3(str(path)).getall("USLT")  # type: ignore[no-untyped-call]
     assert [f.text for f in frames] == [SYNCED]
+
+
+def test_lyrics_that_are_not_in_the_tag_are_shown_from_where_they_are(tmp_path: Path) -> None:
+    """The page marked a track as having lyrics, and showed none (rc.28 findings)."""
+    path = _track(tmp_path, "silence.mp3")
+    assert lrc.elsewhere(path, None, []) is None
+    path.with_suffix(".txt").write_text("words\n")
+    assert lrc.elsewhere(path, None, []) == {"text": "words", "from": path.stem + ".txt"}
+    assert lrc.elsewhere(path, "in the tag", []) is None
+    # Synced ones come first, over plain ones in the tag.
+    frame = mutagen.id3.SYLT(  # type: ignore[no-untyped-call]
+        encoding=3, lang="eng", format=2, type=1, text=[("One", 1000), ("Two", 62500)]
+    )
+    said = {"text": "[00:01.00] One\n[01:02.50] Two", "from": "SYLT"}
+    assert lrc.elsewhere(path, "in the tag", [frame]) == said
+    assert lrc.is_synced(said["text"])
+    path.with_suffix(".lrc").write_text(SYNCED)
+    found = lrc.elsewhere(path, "in the tag", [frame])
+    assert found == {"text": SYNCED.strip(), "from": path.stem + ".lrc"}
+    # Whatever the page marks, it has something to show for.
+    for text, frames in ((None, []), ("a line", []), (None, [frame])):
+        kind = lrc.held(path, text, bool(frames))
+        assert bool(kind) == bool(lrc.elsewhere(path, text, frames) or text)
+
+
+def test_a_frame_of_syllables_reads_as_lines(tmp_path: Path) -> None:
+    pieces = [("\nThe ", 1000), ("wa", 1200), ("ter", 1400), ("\nkeeps", 2000)]
+    frame = mutagen.id3.SYLT(  # type: ignore[no-untyped-call]
+        encoding=3, lang="eng", format=2, type=1, text=pieces
+    )
+    found = lrc.elsewhere(tmp_path / "x.mp3", None, [frame])
+    assert found is not None and found["text"] == "[00:01.00] The water\n[00:02.00] keeps"

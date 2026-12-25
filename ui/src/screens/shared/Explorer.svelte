@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The folder explorer (design/screens/Explorer.dc.html, canvas version 83; decision 0040):
-     a library's folder, where its copies go, or an image for an album's cover, chosen by
+     a library's folder, where its copies go, where files that can't be read go (0105), or an
+     image for an album's cover, chosen by
      opening folders inside the ones mounted into the container. The service says what may
      be chosen and why not (src/gexis_curator/folders.py). -->
 <script>
@@ -14,7 +15,7 @@
    * @typedef {{ folders: number, music: number, images: number, writable: boolean, into: string, why: string, library: string }} Here
    * @typedef {{ path: string | null, crumbs: { name: string, path: string }[], folders: Row[], images: Picture[], more: number, here: Here | null }} Shown
    */
-  /** @type {{ purpose: 'library' | 'copies' | 'cover', start?: string, exclude?: string,
+  /** @type {{ purpose: 'library' | 'copies' | 'cover' | 'quarantine', start?: string, exclude?: string,
    *   pick: (chosen: { path: string, writable?: boolean, into?: string, name?: string, width?: number, height?: number }) => void,
    *   cancel: () => void }} */
   let { purpose, start = '', exclude = '', pick, cancel } = $props();
@@ -60,7 +61,7 @@
       taken: `Already the ${r.library} library`,
       inside: `Inside the ${r.library} library`,
       holds: `Holds the ${r.library} library`,
-      readonly: 'Read-only: copies can’t be written here',
+      readonly: purpose === 'quarantine' ? 'Read-only: nothing can be written here' : 'Read-only: copies can’t be written here',
       own: 'This library’s own folder',
       gone: 'Can’t be opened',
     })[r.why] ?? '';
@@ -90,9 +91,10 @@
     if (purpose === 'cover') return image && image.width !== image.height ? 'It isn’t square: players show it cropped or with bars.' : '';
     if (atRoot || !here) return '';
     if (here.why === 'taken') return `Already the ${here.library} library.`;
+    if (here.why === 'inside' && purpose === 'quarantine') return `Inside the ${here.library} library, where players find what is in it.`;
     if (here.why === 'inside') return `Inside the ${here.library} library: a folder inside a library can’t be one.`;
     if (here.why === 'holds') return `It holds the ${here.library} library: a library can’t hold another.`;
-    if (here.why === 'readonly') return 'Read-only: copies can’t be written here.';
+    if (here.why === 'readonly') return purpose === 'quarantine' ? 'Read-only: nothing can be written here.' : 'Read-only: copies can’t be written here.';
     if (here.why === 'own') return 'This library’s own folder.';
     if (purpose === 'library' && !here.writable) return 'Read-only: a library here can only build a clean copy into another folder.';
     if (purpose === 'copies' && here.into) return `Into the ${here.into} library: written the way it is.`;

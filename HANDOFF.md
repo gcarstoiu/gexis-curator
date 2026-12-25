@@ -172,6 +172,15 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
   2. Identify by itself (`wider.py`, `matching._looked_for`): an album whose tracks name guests is looked for by its artist, where beets looked among Various Artists alone; every edition of the album found; the albums the sound is on; names nearly right; and the folder's and files' names where the tags are empty or of no use. Of 1,200 made-up folders, badly tagged in ten ways, the right album came first for 691 before and 1,194 now.
   3. **Identify all N again…** under Pick a release and No match.
   - To be seen on George's server: how many of his 683 folders to pick are found once he identifies them again.
+- George's findings on copying with release candidate 28, and its log ([0104](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0104-copying-goes-on-while-the-disk-writes), [0105](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0105-what-couldnt-be-copied-says-so), 25 December 2026, #179). Of 1,128 albums he had tagged and copied, 19 weren't, and 22 of the next 966:
+  1. 14 were in the library already. The other 27 fit three faults of the curator's own, found from the log and made again with made-up files: the hidden name a file has while it is written lost its ending, so a FLAC that begins with ID3 tags was read as an MP3 (`writing.beside`); a tag such as "Ann; Bob" was read as two names when identifying and one when writing (`applying._unchanged`); and an ID3v1 tag a few bytes short, or a FLAC block that states a wrong length, was taken for audio (`writing._short_id3v1`, `_flac`).
+  2. An album that isn't written has a state of its own, with why (`stuck`, `proposals.is_stuck`, `Jobs.stayed`). It came back among the sure ones, and he asked for it again.
+  3. Identify has every album that can go, with one button (`MoveSheet` with `sure`), those on their way, and those that couldn't. Library points to it.
+  4. Copying (`copying.py`): the next file is read while the last ones wait for the disk; a copy no tag of which changes is made byte for byte; a disk that fails is asked twice more. Many albums go on a queue of their own (`<library>:copy`). A restart half way through an album puts that album back first (`applying._taken_back`): before, half of it stayed and it was refused as being there already.
+  5. What went with the tracks is counted by kind (`Jobs.carried`), and an artist's own files go too (`Libraries.is_the_artists`).
+  6. Files that can't be read say what is wrong (`unread.py`), and go into quarantine: moved, or copied out of a folder that is only copied from. It took the place of `.set-aside`.
+  7. A track shows lyrics that are in a file beside it (`lrc.elsewhere`). A job says once, as one warning, how many albums it couldn't write and why; each is an Info entry.
+  - To be seen on George's server: how much faster copying is there. The log now says how long a copy read and how long it waited for the disk.
 
 **Phase 18 (`ph-first-release`)** started on 16 December 2026 as Phase 12, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
 

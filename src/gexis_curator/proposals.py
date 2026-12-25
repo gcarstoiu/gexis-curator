@@ -130,6 +130,18 @@ USABLE = ("sure", "picked", "edited")
 IDENTIFYING = ("sure", "review", "picked", "working", "skipped", "failed", "empty", "left")
 
 
+def is_stuck(found: Mapping[str, Any] | None) -> bool:
+    """Whether an album whose release was used couldn't be written (decision 0105): it says
+    so, and why, rather than being among the sure ones again."""
+    return bool(
+        found and found["state"] in USABLE and (found.get("detail") or {}).get("apply_error")
+    )
+
+
+# States in which an album is being looked up, edited or written.
+_UNDER_WAY = ("working", "editing", "applying")
+
+
 def place(found: Mapping[str, Any] | None, matched: bool) -> str:
     """'identify' or 'library' for an album: its proposal (None if it was never matched)
     and whether its files name a MusicBrainz release. While an album is written, it stays
@@ -270,6 +282,11 @@ class Proposals:
 
     def touched(self, library: int) -> None:
         """Something the lists read beside the proposals changed: the copies the user keeps."""
+        self._told(library)
+
+    def told(self, library: int) -> None:
+        """The lists changed by something other than a proposal, such as a file no longer
+        listed among those that can't be read."""
         self._told(library)
 
     def _told(self, library: int | None) -> None:
@@ -1122,7 +1139,9 @@ class MatchService:
         if kept is None or kept[0] != key:
             beside = self.keeps(library)
             places = self.places(library).items()
-            kept = (key, sum(1 for f, p in places if p == "identify" and f not in beside))
+            busy = {f for f, s in self.proposals.states(library).items() if s in _UNDER_WAY}
+            there = [f for f, p in places if p == "identify" and f not in busy]
+            kept = (key, sum(1 for f in there if f not in beside))
             self._identify[library] = kept
         return kept[1]
 
@@ -1449,6 +1468,7 @@ def pick_hooks(service: MatchService) -> Hooks:
         extra = {
             **found["detail"],
             "pick_error": None,
+            "apply_error": None,
             "seen": service.libraries.signature(library, folder),
             **({"heard": detail["heard"]} if detail.get("heard") is not None else {}),
         }
@@ -1946,7 +1966,23 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
     releases = service.named_releases(library)
     keeps = service.keeps(library)
     ignored = service.libraries.ignored(library)
+    stayed = service.jobs.stayed(library) if goes else {}
+    stay = service.libraries.hinted(library, "stay")
     rows = []
+
+    def stuck(found: Mapping[str, Any] | None, folder: str, going: bool) -> dict[str, str] | None:
+        """Why an album asked to be written, or to go into the library, wasn't (0105)."""
+        if is_stuck(found):
+            detail = (found or {})["detail"]
+            return {
+                "why": detail["apply_error"],
+                "code": detail.get("apply_code") or "other",
+                "at": detail.get("apply_at") or "",
+            }
+        if not going or folder not in stayed or (found and found["state"] in _UNDER_WAY):
+            return None
+        return dict(zip(("why", "code", "at"), stayed[folder], strict=True))
+
     for folder in sorted(service.albums(library), key=lambda f: f.casefold()):
         pieces = discs.get(folder) or []
         each = [names.get(p) or {} for p in pieces] if pieces else [names.get(folder) or {}]
@@ -1984,6 +2020,7 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
                 # Identified and still to go into the library, moved or copied; and the album
                 # its copy is there (decision 0092).
                 "goes": goes if where == "library" and not detail.get("copied") else None,
+                "stuck": stuck(found, folder, where == "library" and not detail.get("copied")),
                 "copied": detail.get("copied"),
                 "hand": bool(found and found["state"] == "applied" and not brief.get("release")),
                 # Single tracks of many albums (decision 0097): of how many, where known.
@@ -2021,6 +2058,7 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
                 "chose": bool(detail.get("pair_choice")),
                 # Kept beside a copy in Library, as the user chose (decision 0087).
                 "keeps": folder in keeps,
+                "stays": folder in stay,
             }
         )
     at = {r["folder"]: r for r in rows}
@@ -2055,6 +2093,14 @@ async def folder_hint(request: web.Request) -> web.Response:
         if folder not in service.albums(library["id"]):
             return refuse("folder", UNEXPECTED, 422)
         service.libraries.hint(library["id"], folder, hint, on)
+        return web.json_response({"folders": [folder]})
+    if hint == "stay":
+        # An album that couldn't go into the library left where it is, and no longer listed
+        # among those that couldn't, such as another copy of one there (decision 0105).
+        if folder not in service.albums(library["id"]):
+            return refuse("folder", UNEXPECTED, 422)
+        service.libraries.hint(library["id"], folder, hint, on)
+        service.proposals.told(library["id"])
         return web.json_response({"folders": [folder]})
     joined = disc_groups(service.libraries.folders(library["id"]), ())
     if hint != "apart" or folder not in joined:

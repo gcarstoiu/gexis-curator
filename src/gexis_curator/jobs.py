@@ -70,6 +70,22 @@ KINDS: Mapping[str, str] = {
     "lyrics": "gexis_curator.lyrics:look_up",
     # Decision 0087: one copy of a release that is there twice, deleted from the disk.
     "delete-copies": "gexis_curator.deleting:delete_copy",
+    # Decision 0105: what is wrong with the files that can't be read; outside any job.
+    "unread": "gexis_curator.unread:look",
+}
+
+# Why albums weren't written, by the word a worker gives (applying._code), as the end of a
+# job's entry in the log says it after how many.
+WHY = {
+    "there": "in the library already",
+    "changed": "changed since identified",
+    "gone": "with a file gone",
+    "names": "whose names clash",
+    "file": "with a file that can't be written",
+    "disk": "the disk failed for",
+    "room": "there was no room for",
+    "service": "a service didn't answer for",
+    "other": "for another reason",
 }
 
 RUNNABLE = ("queued", "running")
@@ -97,6 +113,32 @@ STEP = 1000
 _CLASS = re.compile(r"[A-Z][A-Za-z]*: ")
 # urllib3's words for a host that didn't answer at all.
 _UNREACHABLE = re.compile(r"HTTPS?ConnectionPool\(host='([^']+)'.*(Max retries exceeded|timed out)")
+
+
+# What a copied album's result says went with it, by its place in the result.
+_CARRIED = {
+    "tracks": "written",
+    "covers": "with.covers",
+    "scans": "with.scans",
+    "lyrics": "with.lyrics",
+    "artist": "with.artist",
+    "other": "with.other",
+    "bytes": "took.bytes",
+    "read": "took.read",
+    "disk": "took.disk",
+}
+
+
+def _took(carried: Mapping[str, float]) -> str:
+    """What copying took, for the end of a job's entry: how much, and how long it read and
+    waited for the disk, of which the longer is what a faster disk would shorten."""
+    if not carried.get("bytes"):
+        return ""
+    return (
+        f"; {carried['bytes'] / 1e9:,.1f} GB in {carried['tracks']:,.0f} tracks:"
+        f" {carried['read'] / 60:,.0f} min reading, {carried['disk'] / 60:,.0f} min until the"
+        " disk had it, both at once"
+    )
 
 
 def plain(error: str) -> str:
@@ -473,6 +515,64 @@ class Jobs:
             for seq, subject, state, result, error in rows
         ]
 
+    def whys(self, job: int) -> list[tuple[str, int]]:
+        """Why its albums weren't written, by a word for each reason, the most first."""
+        rows = self.conn.execute(
+            "SELECT COALESCE(json_extract(result, '$.code'), 'other'), COUNT(*) FROM units"
+            " WHERE job_id = ? AND json_extract(result, '$.state') IN ('not applied', 'not edited')"
+            " GROUP BY 1 ORDER BY 2 DESC, 1",
+            (job,),
+        ).fetchall()
+        return [(str(code), int(n)) for code, n in rows]
+
+    def carried(self, job: int) -> dict[str, float]:
+        """What a job's albums took with them, added up (decision 0104): tracks, and covers,
+        scans, lyrics and the rest by kind; and what copying took."""
+        return self._carried("job_id = ?", job)
+
+    def carried_from(self, library: int) -> dict[str, float]:
+        """What went with every album copied or moved out of a folder (carried)."""
+        return self._carried(
+            "job_id IN (SELECT id FROM jobs WHERE kind = 'apply' AND library IN (?, ?, ?)"
+            " AND (json_extract(params, '$.copies') OR json_extract(params, '$.moves')))",
+            str(library),
+            f"{library}:you",
+            f"{library}:copy",
+        )
+
+    def _carried(self, where: str, *of: Any) -> dict[str, float]:
+        sums = ", ".join(
+            f"COALESCE(SUM(json_extract(result, '$.{path}')), 0)" for path in _CARRIED.values()
+        )
+        row = self.conn.execute(
+            f"SELECT COUNT(*), {sums},"  # noqa: S608
+            " COALESCE(SUM(json_extract(result, '$.cover_of') = 'tracks'), 0)"
+            f" FROM units WHERE {where} AND json_extract(result, '$.state') = 'applied'",
+            of,
+        ).fetchone()
+        return dict(zip(("albums", *_CARRIED, "made"), row, strict=True))
+
+    def stayed(self, library: int) -> dict[str, tuple[str, str, str]]:
+        """Why each album asked to go into the library its folder is kept for (decision 0092)
+        stayed, by what its last move or copy came to: in words, as a word (WHY), and the
+        library's folder that was in the way, if one was."""
+        out: dict[str, tuple[str, str, str]] = {}
+        for folder, state, result, error in self.conn.execute(
+            "SELECT u.subject, u.state, u.result, u.error FROM units u JOIN jobs j ON"
+            " j.id = u.job_id WHERE j.library IN (?, ?, ?) AND j.kind IN ('edit', 'apply')"
+            " AND json_extract(j.params, '$.place') IS NOT NULL"
+            " AND u.state IN ('done', 'failed') ORDER BY j.id",
+            (str(library), f"{library}:you", f"{library}:copy"),
+        ):
+            came = json.loads(result) if result else {}
+            why = plain(str(error)) if state == "failed" else came.get("reason")
+            if why:
+                code, at = str(came.get("code") or "other"), str(came.get("at") or "")
+                out[str(folder)] = (str(why), code, at)
+            else:
+                out.pop(str(folder), None)
+        return out
+
     def set_state(self, job: int, state: str) -> None:
         now = _now()
         self.conn.execute(
@@ -687,11 +787,11 @@ class Scheduler:
     def _kept(self, job: dict[str, Any], subject: str, detail: Any) -> None:
         """A unit that ran but did nothing, such as an album not applied: its reason in the
         log, which only the Jobs page showed (George's rc.15 diagnostics)."""
-        said = ("not applied", "refused", "partly deleted")
+        said = ("not applied", "not edited", "refused", "partly deleted")
         if isinstance(detail, dict) and detail.get("state") in said:
             why = detail.get("reason") or "no reason given"
             state = CAME.get(detail["state"], detail["state"])
-            self._said(logging.WARNING, job, subject, "%s: %s", state, why)
+            self._said(logging.INFO, job, subject, "%s: %s", state, why)
 
     def _said(self, level: int, job: dict[str, Any], subject: str, text: str, *args: Any) -> None:
         """A unit's entry: its subject by number, never by name."""
@@ -739,11 +839,17 @@ class Scheduler:
             f"{n} {CAME.get(state, state)}"
             for state, n in sorted((shown.get("outcomes") or {}).items())
         ]
-        log.info(
-            "Job %d finished: %s, %s",
+        # One warning for all it couldn't do, with why: an entry each, at Info, says which.
+        # Each was a warning of its own (George's findings of 25 December 2026).
+        whys = [f"{n} {WHY.get(code, WHY['other'])}" for code, n in self.jobs.whys(number)]
+        log.log(
+            logging.WARNING if whys or units["failed"] else logging.INFO,
+            "Job %d finished: %s, %s%s%s",
             number,
             job_names.said(shown["name"]),
             ", ".join([*(came or [f"{units['done']} done"]), f"{units['failed']} failed"]),
+            f" ({', '.join(whys)})" if whys else "",
+            _took(self.jobs.carried(number)),
             extra={"job": number, **_library_of(job)},
         )
 
@@ -862,7 +968,7 @@ class Scheduler:
                 break
             self.jobs.count_requests(number, asked)
             if outcome == "failed":
-                self._said(logging.WARNING, job, subject, "failed: %s", detail)
+                self._said(logging.INFO, job, subject, "failed: %s", detail)
                 if detail == "The worker stopped.":
                     self.workers.pop(library).stop()
             else:
@@ -924,7 +1030,7 @@ class Scheduler:
                         return
                     self.jobs.count_requests(number, asked)
                     if outcome == "failed":
-                        self._said(logging.WARNING, job, subject, "failed: %s", detail)
+                        self._said(logging.INFO, job, subject, "failed: %s", detail)
                         if detail == "The worker stopped.":
                             stopped = self.workers.pop(key, None)
                             if stopped is not None:
@@ -1078,7 +1184,7 @@ class Scheduler:
                         took = time.monotonic() - began
                         self._said(logging.DEBUG, job, subject, "done in %.1f s", took)
                     if outcome == "failed":
-                        self._said(logging.WARNING, job, subject, "failed: %s", detail)
+                        self._said(logging.INFO, job, subject, "failed: %s", detail)
                         if detail == "The worker stopped.":
                             stopped = self.workers.pop(key, None)
                             if stopped is not None:
@@ -1327,7 +1433,12 @@ async def job_units(request: web.Request) -> web.Response:
     def units() -> dict[str, Any]:
         found = jobs.results(number)
         names = called(job, [u["subject"] for u in found])
-        return {"units": [{**u, "name": names.get(u["subject"])} for u in found]}
+        return {
+            "units": [{**u, "name": names.get(u["subject"])} for u in found],
+            # What its albums took with them, and why others weren't written (0104, 0105).
+            "carried": jobs.carried(number),
+            "whys": [{"code": code, "n": n} for code, n in jobs.whys(number)],
+        }
 
     return await worked_out(request, units, lasting=True)
 
