@@ -141,8 +141,8 @@ def tracks(albums: Sequence[Album]) -> list[Finding]:
         if not numbered:
             continue
         # A file without a disc number, of an album in disc folders, is on its folder's.
-        parts = {f["name"].split("/")[0] for f in files if "/" in f["name"]}
-        in_order = sorted(parts, key=lambda name: (len(name), name))
+        within = {f["name"].split("/")[0] for f in files if "/" in f["name"]}
+        in_order = sorted(within, key=lambda name: (len(name), name))
         by_folder = {name: n for n, name in enumerate(in_order, 1)}
         discs: dict[int, list[Mapping[str, Any]]] = {}
         for f in numbered:
