@@ -763,6 +763,13 @@ class MatchService:
             "keys": keys,
         }
 
+    def heard(
+        self, library: int, folder: str, detail: Mapping[str, Any]
+    ) -> dict[str, list[str] | None]:
+        """What AcoustID told of a folder's files the last time, while they are as they were."""
+        seen = self.libraries.signature(library, folder)
+        return dict(detail.get("heard") or {}) if seen and detail.get("seen") == seen else {}
+
     def _collection(self, library: int, folder: str) -> dict[str, Any]:
         """Whether a folder is loose tracks kept together, and the release each was from."""
         if folder not in self.libraries.hinted(library, "loose"):
@@ -1224,6 +1231,11 @@ def match_hooks(service: MatchService) -> Hooks:
             params["extra"] = extras.get(folder) or []
             params["release"] = (job["params"].get("releases") or {}).get(folder)
             params["heard"] = (job["params"].get("heard") or {}).get(folder) or {}
+        elif params["acoustid"]:
+            # Identified again: only the files it didn't know are asked about (decision 0102).
+            detail = (service.proposals.find(library["id"], folder) or {}).get("detail") or {}
+            heard = service.heard(library["id"], folder, detail)
+            params["heard"] = {name: known for name, known in heard.items() if known}
         return params
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
@@ -1389,9 +1401,8 @@ def pick_hooks(service: MatchService) -> Hooks:
         # What AcoustID told the match, while the album's files are as the match read them.
         found = service.proposals.find(library["id"], folder)
         detail = (found or {}).get("detail") or {}
-        seen = service.libraries.signature(library["id"], folder)
-        if params.get("acoustid") and detail.get("heard") and seen and detail.get("seen") == seen:
-            params["heard"] = detail["heard"]
+        if params["acoustid"] and (heard := service.heard(library["id"], folder, detail)):
+            params["heard"] = heard
         # Its tracks found in other folders are shown as its own, and come with it (0078).
         if folder not in service.libraries.hinted(library["id"], "leave"):
             params["extra"] = paths_of(gathered_of(found, job["params"].get("release")))
