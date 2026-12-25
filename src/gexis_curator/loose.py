@@ -237,10 +237,10 @@ class Asked:
             why = f"MusicBrainz answered HTTP {answer.status_code}"
         raise self.failed(why)
 
-    def albums(self, recording: str) -> dict[str, Group]:
+    def albums(self, recording: str, pages: int = PAGES) -> dict[str, Group]:
         """The albums a recording is on, with their releases."""
         releases: list[Mapping[str, Any]] = []
-        for page in range(PAGES):
+        for page in range(pages):
             found = self.get(
                 "release",
                 recording=recording,

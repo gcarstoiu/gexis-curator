@@ -59,16 +59,13 @@ def asked(
         return Proposal([m for name in names for m in answers[name]])
 
     monkeypatch.setattr(beets.autotag.match, "tag_album", tag_album)
-    import beets.autotag
+    from beets.library import Item
 
-    class Items:
-        @staticmethod
-        def from_items(items: Any) -> Any:
-            return items
-
-    monkeypatch.setattr(beets.autotag, "Source", Items)
+    items = [Item(path=str(tmp_path / "01 Morning.flac").encode(), title="Morning", track=1)]
     monkeypatch.setattr(matching, "setup", lambda *_a, **_k: None)
-    monkeypatch.setattr(matching, "_items", lambda *_a: ["the album's items"])
+    monkeypatch.setattr(matching, "_items", lambda *_a: items)
+    # What MusicBrainz gives beyond the names is test_wider's.
+    monkeypatch.setattr(matching, "_wider", lambda *_a: [])
     monkeypatch.setattr(matching, "_recordings", lambda *_a: {})
     monkeypatch.setitem(matching._ready, "sources", [Source("MusicBrainz"), Source("Discogs")])
     monkeypatch.setitem(matching._active, "now", matching._ready["sources"])

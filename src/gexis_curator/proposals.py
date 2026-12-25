@@ -470,6 +470,14 @@ class Proposals:
             ).fetchall()
         )
 
+    def known(self, library: int, folder: str) -> dict[str, Any]:
+        """What the lists get of a folder's detail: read for each folder a job is on, where
+        the rest of its proposal isn't needed."""
+        row = self.conn.execute(
+            "SELECT detail FROM proposals WHERE library_id = ? AND folder = ?", (library, folder)
+        ).fetchone()
+        return dict(json.loads(row[0]) or {}) if row and row[0] else {}
+
     def job_of(self, proposal: int) -> int | None:
         """The job that found an album's proposal, if one did."""
         row = self.conn.execute("SELECT job_id FROM proposals WHERE id = ?", (proposal,)).fetchone()
@@ -762,6 +770,19 @@ class MatchService:
             "cover_order": [s for s in order if s != "caa" or self.plugins.is_on("caa")],
             "keys": keys,
         }
+
+    def before(self, library: int, folder: str) -> dict[str, Any]:
+        """What the last look-up left of a folder, while its files are as they were then:
+        the names the user typed for it (said, decision 0102), and what AcoustID told of its
+        files (heard)."""
+        detail = self.proposals.known(library, folder)
+        kept = {k: detail[k] for k in ("said", "heard") if detail.get(k)}
+        if not kept or detail.get("seen") != self.libraries.signature(library, folder):
+            return {}
+        if "heard" in kept:
+            whole = self.proposals.find(library, folder) or {}
+            kept["heard"] = (whole.get("detail") or {}).get("heard") or {}
+        return kept
 
     def _collection(self, library: int, folder: str) -> dict[str, Any]:
         """Whether a folder is loose tracks kept together, and the release each was from."""
@@ -1218,12 +1239,19 @@ def match_hooks(service: MatchService) -> Hooks:
         # The threshold the match started with, though the setting changes meanwhile.
         if "threshold" in job["params"]:
             params["threshold"] = job["params"]["threshold"]
+        before = service.before(library["id"], folder)
+        # Looked for by the names the user corrected, now or before (decision 0102).
+        params["said"] = {**before.get("said", {}), **(job["params"].get("said") or {})}
         # Matched again with its tracks from other folders, on its release (decision 0078).
         extras = job["params"].get("extras")
         if extras:
             params["extra"] = extras.get(folder) or []
             params["release"] = (job["params"].get("releases") or {}).get(folder)
             params["heard"] = (job["params"].get("heard") or {}).get(folder) or {}
+        elif params["acoustid"]:
+            # Identified again: only the files it didn't know are asked about (decision 0102).
+            heard = before.get("heard") or {}
+            params["heard"] = {name: known for name, known in heard.items() if known}
         return params
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
@@ -1248,12 +1276,18 @@ def match_hooks(service: MatchService) -> Hooks:
             if not waits or not came.get("files"):
                 # Its tracks couldn't be gathered: it waits as it did (decision 0078).
                 return {"state": before["state"] if before else "failed"}
+        typed: dict[str, Any] = {}
+        said = {**service.before(library, folder).get("said", {}), **job["params"].get("said", {})}
+        if said:
+            typed = {"said": said, "seen": service.libraries.signature(library, folder)}
         if outcome != "done":
-            service.proposals.keep(
-                library, folder, "failed", [], None, {"error": plain(str(detail))}, job["id"]
-            )
+            failed = {"error": plain(str(detail)), **typed}
+            service.proposals.keep(library, folder, "failed", [], None, failed, job["id"])
             return detail
         extra = {k: detail.get(k) for k in ("acoustid", "files", "recordings", "heard")}
+        extra.update(typed)
+        if detail.get("said"):
+            extra["said"] = detail["said"]
         if detail.get("loose"):
             extra["loose"] = detail["loose"]
         extra["seen"] = service.libraries.signature(library, folder)
@@ -1388,10 +1422,10 @@ def pick_hooks(service: MatchService) -> Hooks:
         params = service.params(library, folder)
         # What AcoustID told the match, while the album's files are as the match read them.
         found = service.proposals.find(library["id"], folder)
-        detail = (found or {}).get("detail") or {}
-        seen = service.libraries.signature(library["id"], folder)
-        if params.get("acoustid") and detail.get("heard") and seen and detail.get("seen") == seen:
-            params["heard"] = detail["heard"]
+        before = service.before(library["id"], folder)
+        if params["acoustid"] and before.get("heard"):
+            params["heard"] = before["heard"]
+        params["said"] = {**before.get("said", {}), **(job["params"].get("said") or {})}
         # Its tracks found in other folders are shown as its own, and come with it (0078).
         if folder not in service.libraries.hinted(library["id"], "leave"):
             params["extra"] = paths_of(gathered_of(found, job["params"].get("release")))
@@ -1418,6 +1452,9 @@ def pick_hooks(service: MatchService) -> Hooks:
             "seen": service.libraries.signature(library, folder),
             **({"heard": detail["heard"]} if detail.get("heard") is not None else {}),
         }
+        before = service.before(library, folder).get("said", {})
+        if said := {**before, **(job["params"].get("said") or {})}:
+            extra["said"] = said
         chosen = service.kept(library, folder, detail["chosen"], extra.get("hand") or [])
         part = job["params"].get("part")
         was = found["chosen"] or {}
@@ -1696,8 +1733,8 @@ async def start_match(request: web.Request) -> web.Response:
     service = request.app[MATCH_KEY]
     body = await read_json(
         request,
-        {"folders": list, "names": bool},
-        optional=("folders", "names"),
+        {"folders": list, "names": bool, "artist": str},
+        optional=("folders", "names", "artist"),
     )
     library = service.libraries.get(int(request.match_info["id"]))
     if library is None:
@@ -1753,6 +1790,8 @@ async def start_match(request: web.Request) -> web.Response:
             "apply": service.applies(library["id"]),
             # A recipe's steps left out (decision 0071): no cover looked for, no new names.
             **({"names": False} if body.get("names") is False else {}),
+            # Their artist's name as the user corrected it, for the search (decision 0102).
+            **({"said": {"artist": body["artist"].strip()}} if body.get("artist") else {}),
         },
     )
     if SCHEDULER_KEY in request.app:
@@ -2060,8 +2099,10 @@ def queue_pick(
     release: str,
     part: int = 0,
     use: bool = False,
+    by_hand: Mapping[str, Any] | None = None,
 ) -> web.Response:
-    """Look up a release for an album; use: written as soon as it is found (decision 0079)."""
+    """Look up a release for an album; use: written as soon as it is found (decision 0079);
+    by_hand: the names it was found by, and the files paired with its tracks (0102)."""
     library = service.libraries.get(found["library"])
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
@@ -2076,6 +2117,7 @@ def queue_pick(
         "root": library["folder"],
         "release": release,
         **({"use": True} if use else {}),
+        **(by_hand or {}),
     }
     parts = (found["chosen"] or {}).get("parts") or []
     if parts:

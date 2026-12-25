@@ -11,7 +11,8 @@
      to identify one at a time (0084; design/screens/IdentGroup.dc.html, option a). A file that
      can't be read is left out and named (0099; design/screens/Damaged.dc.html). Duplicates
      compares the folders that are a release Library, or another folder here, has too, and can
-     delete a copy (0087; design/screens/Dupes3.dc.html, take A). -->
+     delete a copy (0087; design/screens/Dupes3.dc.html, take A). A folder's release can be found by
+     hand, by the names the user types (0102; identify/FindSheet.svelte). -->
 <script>
   import { onMount, tick as settled, untrack } from 'svelte';
   import { api, isOk } from '../lib/api.js';
@@ -21,6 +22,7 @@
   import { moving, sources, staysSay } from '../lib/moving.svelte.js';
   import MoveSheet from './shared/MoveSheet.svelte';
   import SortSheet from './identify/SortSheet.svelte';
+  import FindSheet from './identify/FindSheet.svelte';
   import { albums } from '../lib/albums.svelte.js';
   import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts, grouped } from '../lib/folders.svelte.js';
   import { match, loadDetail, loadProposals, region, differs, score, needed } from '../lib/matching.svelte.js';
@@ -60,6 +62,8 @@
   /** The albums about to go into the library, and all of them as []. */
   let toMove = $state(/** @type {string[] | null} */ (null));
   let sorting = $state(/** @type {FolderRow | null} */ (null));
+  // The folder whose release is looked for by hand (decision 0102).
+  let finding = $state.raw(/** @type {FolderRow | null} */ (null));
   const check = $derived(latestCheck());
   // How many rows show before "Show more", as Library does with albums: a library of
   // thousands of folders opens at once (rc.23 findings).
@@ -174,6 +178,19 @@
     if (l?.files === undefined) return 'Single tracks of many albums: no one release is theirs';
     if (!l.known) return 'None of its files was recognised on its own';
     return `${l.known} of ${l.files} recognised${l.whole ? ` · ${count(l.whole, 'album')} nearly whole among them` : ''}`;
+  }
+  /** Whether a folder's release can be looked for by hand: it was identified, and isn't two
+   *  albums (0077) or loose tracks (0097). @param {FolderRow} r */
+  const findable = (r) => r.proposal != null && !r.parts.length && !broken(r);
+  // What the folders left to match by hand still are, by their chip.
+  const LEFT = /** @type {Record<string, string>} */ ({ pick: 'are still to pick', none: 'have no match yet' });
+  /** The folders one after another, as the page lists them: those that need a release too.
+   *  @param {FolderRow} r */
+  function lineOf(r) {
+    const cat = CHIP_OF[stateOf(r)];
+    if (!LEFT[cat]) return { rows: [r], left: '' };
+    const all = by === 'none' ? shown : groups.flatMap((g) => g.rows);
+    return { rows: all.filter((x) => x.cat === cat && x.st !== 'clash' && x.st !== 'left' && findable(x.r)).map((x) => x.r), left: LEFT[cat] };
   }
   /** Whether a row's tracks can be sorted out: each was looked at on its own. @param {FolderRow} r */
   const sortable = (r) => r.proposal != null && !!r.loose?.known && !r.loose.left;
@@ -316,6 +333,8 @@
   let usingMany = $state.raw(null);
   // Every folder that is sure of its release, or had one picked, among those shown (0101).
   const everySure = $derived(filter === 'sure' ? shown.filter((x) => (x.st === 'sure' || x.st === 'picked') && x.r.proposal != null) : []);
+  // Those left without a sure release, to be looked for again together (0102).
+  const afresh = $derived(LEFT[filter] ? shown.filter((x) => ['pick', 'none', 'failed'].includes(x.st) && !broken(x.r)).map((x) => x.r.folder) : []);
   /** What of these folders' music stays where it is once their releases are used. @param {typeof rows} of */
   function staying(of) {
     const unread = of.reduce((n, x) => n + x.r.unread.length, 0);
@@ -532,6 +551,7 @@
         uses[bl.part] = { label: `Use ${bl.chosen.title}`, go: () => use(r, bl.other || x.st === 'pick' ? bl.chosen.release : null, bl.part) };
         if (!r.parts.length) break;
       }
+      if (findable(r)) acts.push({ label: 'Find the release…', cls: x.st === 'pick' ? 'cq-btn--quiet' : 'cq-btn--ghost', go: () => (finding = r) });
       acts.push({ label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
       if (x.st !== 'sure' && r.proposal != null && !r.parts.length) acts.push({ label: 'Paste a release link', cls: 'cq-btn--ghost', go: () => ((linking = r), (link = ''), (linkBad = false)) });
       if (x.st === 'picked' && r.undo && r.proposal != null) acts.push({ label: 'Undo the pick', cls: 'cq-btn--ghost', go: () => undo(/** @type {number} */ (r.proposal)) });
@@ -541,9 +561,10 @@
     } else if (x.st === 'none' && broken(r)) {
       note = '';
     } else if (x.st === 'none' || x.st === 'failed') {
-      note = x.st === 'failed' ? `The last look-up failed${r.error ? `: ${r.error.replace(/\.$/, '')}` : ''}. Identify tries again.` : `${x.relSays}. Edit its tags yourself, every field; the folder stays here until you add it to Library. Or paste the link of the release it is.`;
+      note = x.st === 'failed' ? `The last look-up failed${r.error ? `: ${r.error.replace(/\.$/, '')}` : ''}. Identify tries again.` : `${x.relSays}. Find the release looks again by the names you type. Or edit its tags yourself, every field; the folder then stays here until you add it to Library.`;
       if (x.st === 'failed') acts.push({ label: 'Identify', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) });
-      acts.push({ label: 'Edit', cls: x.st === 'failed' ? 'cq-btn--ghost' : 'cq-btn--primary', go: () => (editing = r.folder) });
+      if (findable(r)) acts.push({ label: 'Find the release…', cls: x.st === 'failed' ? 'cq-btn--ghost' : 'cq-btn--primary', go: () => (finding = r) });
+      acts.push({ label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
       if (r.proposal != null) acts.push({ label: 'Paste a release link', cls: 'cq-btn--ghost', go: () => ((linking = r), (link = ''), (linkBad = false)) });
     } else if (x.st === 'loose') {
       note = r.loose?.left
@@ -619,7 +640,7 @@
     if (x.st === 'pick' || x.st === 'clash' || x.st === 'left') return { label: openFolder === r.folder ? 'Close' : x.st === 'pick' ? 'Pick a release' : 'Choose', cls: 'cq-btn--quiet', go: () => toggle(r.folder) };
     if (x.st === 'kept') return { label: openFolder === r.folder ? 'Close' : 'Choose', cls: 'cq-btn--ghost', go: () => toggle(r.folder) };
     if (x.st === 'none' && broken(r)) return null;
-    if (x.st === 'none') return { label: 'Edit', cls: 'cq-btn--quiet', go: () => (editing = r.folder) };
+    if (x.st === 'none') return findable(r) ? { label: 'Find the release…', cls: 'cq-btn--quiet', go: () => (finding = r) } : { label: 'Edit', cls: 'cq-btn--quiet', go: () => (editing = r.folder) };
     if (x.st === 'edited') return { label: 'Add to Library', cls: 'cq-btn--primary', go: () => addToLibrary(r) };
     if (x.st === 'ready') return { label: r.goes === 'copy' ? 'Copy…' : 'Move…', cls: 'cq-btn--quiet', go: () => (toMove = [r.folder]) };
     if (x.st === 'done') return { label: 'Open in Library', cls: 'cq-btn--ghost', go: () => openInLibrary(r) };
@@ -784,6 +805,13 @@
         {#if filter === 'todo'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('library')}>Open Library</button>{/if}
       </div>
     {:else}
+      {#if afresh.length > 1}
+        {@const n = afresh.length.toLocaleString('en-GB')}
+        <div class="id-all">
+          <p><strong>{n} folders {LEFT[filter]}.</strong> {filter === 'pick' ? 'Pick' : 'Find'} each one’s release, or have them all looked for again.</p>
+          <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (identifying = afresh)}>Identify all {n} again…</button>
+        </div>
+      {/if}
       {#if everySure.length > 1 || (filter === 'ready' && source && shown.length > 1)}
         {@const n = (everySure.length || shown.length).toLocaleString('en-GB')}
         {@const goes = source ? `${source.mode === 'copy' ? 'copies' : 'moves'} it into ${source.copy_to}` : ''}
@@ -870,6 +898,11 @@
     close={() => (usingMany = null)}
   />
 {/if}
+<Held of={finding}>
+  {#snippet children(r)}
+    <FindSheet library={library?.id ?? 0} row={r} goes={source?.mode === 'copy' || source?.mode === 'move' ? source.mode : null} queue={lineOf} done={() => Promise.all([loadFolders(), loadProposals()])} close={() => (finding = null)} />
+  {/snippet}
+</Held>
 {#if sorting && sorting.proposal != null}
   {@const r = sorting}
   <SortSheet proposal={sorting.proposal} folder={r.folder || library?.name || ''} oneAlbum={() => one(r.folder, true)} done={() => Promise.all([loadFolders(), loadProposals()])} close={() => (sorting = null)} />

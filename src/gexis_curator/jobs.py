@@ -47,6 +47,11 @@ KINDS: Mapping[str, str] = {
     # Phase 5: match an album; look up the release the user chose for it.
     "match": "gexis_curator.matching:match_album",
     "pick": "gexis_curator.matching:pick",
+    # Decision 0102: the albums that fit names the user types, an album's editions against a
+    # folder's files, and who its sound says it is by; asked by the sheet, outside any job.
+    "find": "gexis_curator.finding:search",
+    "editions": "gexis_curator.finding:editions",
+    "heard": "gexis_curator.finding:heard",
     # Phase 6: write an album's chosen changes; put an album back from its undo record.
     "apply": "gexis_curator.applying:apply_album",
     "undo": "gexis_curator.applying:undo_album",
@@ -80,6 +85,9 @@ READING = frozenset({"scan"})
 SEVERAL = READING | {"match"}
 ABREAST = 4
 MANY = 24
+# How long a worker that answers what the user asks stays for the next: beets takes a second
+# or two to start, and a search by hand asks several times in a row (decision 0102).
+STAYS = 60.0
 # The subject of a unit about the whole library: no album's folder, relative to it, is this.
 WHOLE = "/"
 # How many rows of a long list a worker is sent at once.
@@ -632,6 +640,9 @@ class Scheduler:
         # Told of each job cancelled, once the unit it was on has ended.
         self.stopped: list[Callable[[Scheduler, dict[str, Any]], None]] = []
         self.calls = asyncio.Lock()
+        # One question at a time for each worker that stays, and when each leaves (ask).
+        self.asking: dict[str, asyncio.Lock] = {}
+        self.leaving: dict[str, asyncio.TimerHandle] = {}
         # Kinds that run several units at once, on a schedule (Pace); and why a paced job
         # waits now, by job: the time it may carry on, or "" while paused by its schedule.
         self.paces: dict[str, Callable[[], Pace]] = {}
@@ -1125,9 +1136,44 @@ class Scheduler:
                 self.workers.pop(key, None)
                 await asyncio.to_thread(worker.stop)
 
+    async def ask(
+        self, key: str, kind: str, subject: str, params: Mapping[str, Any]
+    ) -> tuple[str, Any, dict[str, int]]:
+        """A unit outside any job that the user waits for, its requests ahead of every
+        job's; its worker (`key`) stays a while for the next. Given up, it still ends
+        before that worker is asked again."""
+        return await asyncio.shield(asyncio.create_task(self._ask(key, kind, subject, params)))
+
+    async def _ask(
+        self, key: str, kind: str, subject: str, params: Mapping[str, Any]
+    ) -> tuple[str, Any, dict[str, int]]:
+        async with self.asking.setdefault(key, asyncio.Lock()):
+            if (timer := self.leaving.pop(key, None)) is not None:
+                timer.cancel()
+            if key not in self.workers:
+                self.workers[key] = self._worker(urgent=True)
+            outcome = await self.workers[key].run(kind, subject, params)
+            if outcome[1] == "The worker stopped.":
+                await self._leaves(key)
+            else:
+                self.leaving[key] = asyncio.get_running_loop().call_later(
+                    STAYS, lambda: asyncio.ensure_future(self._leaves(key))
+                )
+            return outcome
+
+    async def _leaves(self, key: str) -> None:
+        """A worker that stayed for the next question goes."""
+        self.leaving.pop(key, None)
+        worker = self.workers.pop(key, None)
+        if worker is not None:
+            await asyncio.to_thread(worker.stop)
+
     async def stop(self) -> None:
         """Stop with the service. The unit in progress is abandoned, and done again at
         the next start."""
+        for timer in self.leaving.values():
+            timer.cancel()
+        self.leaving.clear()
         tasks = list(self.running.values())
         for task in tasks:
             task.cancel()
