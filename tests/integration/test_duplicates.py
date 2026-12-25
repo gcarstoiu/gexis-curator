@@ -267,7 +267,7 @@ async def test_a_copy_something_works_on_can_t_go(library: Library) -> None:
     proposals = library.client.app[MATCH_KEY].proposals
     chosen: dict[str, Any] = {"release": "rel-a", "changes": [], "cover": None}
     for state, says in (
-        ("edited", "changes waiting to be written"),
+        ("edited", "being written"),
         ("editing", "being edited"),
         ("applying", "being written"),
     ):

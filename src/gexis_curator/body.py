@@ -39,7 +39,7 @@ NO_FOLDER = "that folder can’t be found. It may have been moved, removed or un
 _WHERE = {
     "sure": "waits in Identify for Use",
     "picked": "waits in Identify for Use",
-    "edited": "has changes waiting to be written, on Library",
+    "edited": "is being written now: see Jobs",
     "review": "waits in Identify: pick its release there first",
     "working": "is being looked up in Identify: wait for it to finish",
     "failed": "waits in Identify: no answer came when it was identified",

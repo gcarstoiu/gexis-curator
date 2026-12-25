@@ -143,9 +143,6 @@
       {#if rows.length > cap}
         <p class="cq-hint" style="margin: 0;">The first {n(cap)} of {n(rows.length)}. <button type="button" class="cq-btn cq-btn--ghost" style="min-height: 32px;" onclick={() => (cap += STEP)}>Show {n(Math.min(STEP, rows.length - cap))} more</button></p>
       {/if}
-      {#if plan.waiting && folders.length === plan.ready.length}
-        <p class="ms-note">What an action found for {plan.waiting === 1 ? '1 of them' : `${n(plan.waiting)} of them`} waits to be written: it is written as {plan.waiting === 1 ? 'the album goes' : 'they go'}.</p>
-      {/if}
       <p class="cq-sub" style="margin: 0;">
         {#if copy}Every file is copied and checked, and the originals are left as they are.{:else if plan.renames}Both folders are on one mount, so each album takes a moment.{:else}The two folders are mounted separately, so each file is copied and checked before the old one goes.{/if}
         {written ? ` That is ${size(bytes)}${plan.free !== null ? `, with ${size(plan.free)} free there` : ''}.` : ''}
@@ -211,13 +208,6 @@
   .ms-behind { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); }
   .ms-behind p { margin: 0; }
   .ms-behind strong { font-weight: 600; }
-  .ms-note {
-    margin: 0;
-    padding: 12px 14px;
-    border-radius: 12px;
-    background: rgba(143, 196, 216, 0.1);
-    border: 1px solid rgba(143, 196, 216, 0.4);
-  }
   @media (max-width: 640px) {
     .ms-row {
       grid-template-columns: minmax(0, 1fr);

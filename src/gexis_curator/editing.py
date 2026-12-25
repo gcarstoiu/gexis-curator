@@ -833,8 +833,7 @@ def _wait(
 # What _free's answers mean, in words (decision 0061).
 FREE_SAID = {
     "busy": "an album here is being looked up, edited or applied now. Wait for it to finish.",
-    "preview": "what an action found for an album here waits to be written, on Library. Write "
-    "or discard it first.",
+    "preview": "an album here is being written now. Wait for it to finish.",
 }
 
 

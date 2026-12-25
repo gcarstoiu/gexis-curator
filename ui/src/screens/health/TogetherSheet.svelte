@@ -30,7 +30,7 @@
   let fault = $state('');
   const FAULTS = /** @type {Record<string, string>} */ ({
     busy: 'One of its folders is being looked up or written now. Try again once that has finished.',
-    preview: 'What an action found for one of its folders waits to be written, on Library. Write or discard it first.',
+    preview: 'One of its folders is being written now. Try again once that has finished.',
     folders: 'One of its folders has moved since the last check. Check the library again.',
     copy: 'A clean copy never moves its originals: identified as the same release, the parts land in one folder of the copy.',
   });

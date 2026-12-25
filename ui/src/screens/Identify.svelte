@@ -113,7 +113,7 @@
     working: { color: '#9fb4e8', says: 'Looking up the release…', icon: 'busy' },
     writing: { color: '#9fb4e8', says: 'Writing tags…', icon: 'busy' },
     editing: { color: '#9fb4e8', says: 'Working out the edit…', icon: 'busy' },
-    waiting: { color: '#9fb4e8', says: 'Found, not written yet', icon: 'busy' },
+    waiting: { color: '#9fb4e8', says: 'Being written', icon: 'busy' },
     edited: { color: '#c8a2d8', says: 'Edited · not on MusicBrainz', icon: 'edited' },
     kept: { color: '#93a3ad', says: 'A copy you keep', icon: 'pick' },
     ready: { color: '#8fc4d8', says: 'Identified', icon: 'done' },
@@ -673,7 +673,7 @@
     } else if (x.st === 'editing') {
       note = 'Its edit is being worked out, then written.';
     } else if (x.st === 'waiting') {
-      note = 'What an action found for it waits to be written, on Library. Write or discard it there, then identify it.';
+      note = 'One of Library’s actions is writing it now. Identify it once that is done.';
       acts.push({ label: 'Open Library', cls: 'cq-btn--quiet', go: () => go('library') });
     } else if (x.st === 'stays') {
       note = `${whyNot(r)}. You left this one where it is, and it isn’t to do.`;
