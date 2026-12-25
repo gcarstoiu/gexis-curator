@@ -211,14 +211,6 @@ class Curator:
         self.first = int(data["job"]["id"])
         return self.first
 
-    async def write(self) -> None:
-        """What was found, written."""
-        for path in ("apply", "artists/apply"):
-            address = f"/api/libraries/{self.library}/{path}"
-            response = await self.client.post(address, json={})
-            assert response.status in (202, 409), await response.text()
-        await self.idle()
-
     def failures(self) -> list[Any]:
         jobs = self.client.app[JOBS_KEY]
         return [
@@ -384,7 +376,6 @@ async def test_an_action_does_what_it_says_and_can_be_undone(curator: Curator, a
     before, heard = snapshot(curator.root), sounds(curator.root)
     await curator.start(action, folders)
     await curator.idle()
-    await curator.write()
     assert curator.failures() == []
     CHECKS[action](curator)
     assert sounds(curator.root) == heard
@@ -397,5 +388,32 @@ async def test_an_action_does_what_it_says_and_can_be_undone(curator: Curator, a
         for job in curator.client.app[JOBS_KEY].all():
             if job["id"] >= curator.first and job["outcomes"].get("applied"):
                 await curator.ask(f"/api/jobs/{job['id']}/undo", {})
+    await curator.idle()
+    assert snapshot(curator.root) == before
+
+
+async def test_all_of_them_at_once(curator: Curator) -> None:
+    """Six buttons one after another, on the same albums: each does all of its own, and none
+    waits for another to end. They held each other up for hours (rc.29 findings)."""
+    folders = await folders_of(curator)
+    heard, before = sounds(curator.root), snapshot(curator.root)
+    started = [await curator.start(action, folders) for action in CHECKS]
+    await curator.idle()
+    assert curator.failures() == []
+    jobs = curator.client.app[JOBS_KEY]
+    for job in started:
+        units = jobs.results(job)
+        assert {u["state"] for u in units} == {"done"}, units
+    for action, check in CHECKS.items():
+        check(curator)
+        print(action, "done")
+    assert sounds(curator.root) == heard
+    # What each wrote of an album is on that album's own list, and all of it goes back.
+    for _ in range(3):
+        for job in sorted(started[:-1], reverse=True):  # artists have a Put back of their own
+            response = await curator.client.post(f"/api/jobs/{job}/undo", json={})
+            assert response.status in (202, 409), await response.text()
+            await curator.idle()
+    await curator.ask("artists/put-back", {})
     await curator.idle()
     assert snapshot(curator.root) == before

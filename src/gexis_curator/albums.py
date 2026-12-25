@@ -27,7 +27,7 @@ from .checks import LOSSLESS, band, describe, shown
 from .covers import COVERS_KEY
 from .listing import AUDIO
 from .outside import CLIENT_KEY
-from .proposals import MATCH_KEY, WAITS, MatchService, place, run_action
+from .proposals import MATCH_KEY, WAITS, MatchService, place
 from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_by, read_file, shown_over
 
 # A search lists at most this many albums found by a track title or file name.
@@ -60,18 +60,6 @@ def listed(
     # Whether each album's files name a release: with its state, where it is shown (0079).
     releases = service.named_releases(library)
     lyrics, sound, asked = lyrics or {}, sound or {}, asked or {}
-    # Which action found what waits to be written for an album: the others leave it out
-    # until then, and say so (rc.21 findings).
-    jobs: dict[int, dict[str, Any] | None] = {}
-
-    def waits(brief: dict[str, Any] | None) -> str | None:
-        if brief is None or brief["state"] not in WAITS:
-            return None
-        job = brief["job"]
-        if job is not None and job not in jobs:
-            jobs[job] = service.jobs.get(job)
-        return run_action(jobs.get(job) if job is not None else None, brief["brief"])[0]
-
     # An album of disc folders is one album (decisions 0076, 0079), listed by the folder
     # holding its discs, its cover and what was found for it its first disc's.
     discs = service.libraries.discs(library)
@@ -132,8 +120,7 @@ def listed(
                     {"state": look["state"], "instrumental": look["instrumental"]} if look else None
                 ),
                 "analysed": sound.get(folder) or sound.get(first),
-                "waits": waits(brief),
-                # What it was asked for, and gets once what waits for it is written.
+                # The actions under way that have yet to come to it.
                 "asked": asked.get(folder) or [],
                 "written": brief["updated"] if brief and brief["state"] == "applied" else None,
             }
@@ -146,17 +133,12 @@ async def list_albums(request: web.Request) -> web.Response:
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     # Imported here: both modules build on this one's neighbours.
-    from .asked import WAITING_KEY
     from .lyrics import LYRICS_KEY
     from .sound import SOUND_KEY
 
-    waiting = request.app.get(WAITING_KEY)
     lyrics, sound = request.app.get(LYRICS_KEY), request.app.get(SOUND_KEY)
 
     def gather() -> list[dict[str, Any]]:
-        asked: dict[str, list[str]] = {}
-        for row in waiting.asked.all(library["id"]) if waiting else ():
-            asked.setdefault(row["folder"], []).append(row["action"])
         return listed(
             service,
             library["id"],
@@ -165,7 +147,7 @@ async def list_albums(request: web.Request) -> web.Response:
             {f: s for f, s in sound.states(library["id"]).items() if s != "again"}
             if sound
             else None,
-            asked,
+            service.jobs.coming(library["id"]),
         )
 
     return await worked_out(request, lambda: {"albums": gather()}, lasting=True)

@@ -9,6 +9,7 @@ records over through the slot socket ('undo.keep', 'undo.written') before each c
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -28,10 +29,11 @@ from .body import (
 )
 from .editing import UPLOADS_KEY, prune_uploads, restore
 from .finding import by_hand
-from .job_names import ordered
+from .job_names import ordered, said
 from .jobs import MANY, SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .library import Libraries
 from .listing import cover_file
+from .one_go import HELD_BY, OneGo
 from .outside import USER_AGENT
 
 # ID3 version for MP3s when a library sets none: ID3v2.4, beets' own default.
@@ -50,6 +52,8 @@ from .proposals import (
     release_id,
 )
 from .undo import UndoStore
+
+log = logging.getLogger(__name__)
 
 
 def _always() -> bool:
@@ -397,7 +401,7 @@ def queue_cover(service: ApplyService, library: dict[str, Any], folder: str, pat
     )
 
 
-def apply_hooks(service: ApplyService) -> Hooks:
+def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         """What the worker needs; with what was written of the album already when the curator
         stopped half way through it, to be put back first (decision 0104)."""
@@ -522,10 +526,12 @@ def apply_hooks(service: ApplyService) -> Hooks:
             at = str(detail.get("at") or "") if isinstance(detail, dict) else ""
             if at and (source := service.libraries.get(library)) is not None:
                 at = service.libraries.inside(source, at)
-            if found and (found["chosen"] or {}).get("place") and was == "edited":
-                # It stays where it was, as it was: nothing waits to be written (0092).
+            action = job["params"].get("find")
+            if found and was == "edited" and ((found["chosen"] or {}).get("place") or action):
+                # It stays where it was, as it was: nothing waits to be written (0092, 0107).
                 back = {k: v for k, v in found["detail"].items() if k not in ("was", "at")}
                 restore(service.proposals, {**found, "detail": back}, why)
+                found_again(service.proposals.conn, library, folder, found["chosen"])
             elif found:
                 # It says why, among those not written, rather than among the sure (0105).
                 service.proposals.set_state(
@@ -605,7 +611,9 @@ def apply_hooks(service: ApplyService) -> Hooks:
             before = _before_edit(found) if was == "edited" else None
             kept = {
                 **{
-                    k: v for k, v in found["detail"].items() if k not in ("pre_edit", "before_edit")
+                    k: v
+                    for k, v in found["detail"].items()
+                    if k not in ("pre_edit", "before_edit", HELD_BY)
                 },
                 **({"before_edit": before} if was == "edited" else {}),
                 "apply_error": None,
@@ -642,6 +650,8 @@ def apply_hooks(service: ApplyService) -> Hooks:
                     kept,
                     library=into,
                 )
+        if into is None and "files" in detail and detail["to"] != folder:
+            service.jobs.follow(library, folder, detail["to"])
         keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note", "pieces")
         # What went with the tracks, and what copying took (0104).
         beside = {k: detail[k] for k in ("with", "cover_of", "took") if detail.get(k)}
@@ -672,7 +682,7 @@ def apply_hooks(service: ApplyService) -> Hooks:
             **read,
         }
 
-    return Hooks(prepare=prepare, record=record)
+    return Hooks(prepare=prepare, record=record, found=one.found)
 
 
 def _sorted(
@@ -920,6 +930,8 @@ def undo_hooks(service: ApplyService) -> Hooks:
         for result in detail["results"]:
             service.undo.mark(result["id"], result["outcome"], result["note"] or None)
         applied = service.jobs.result(of, folder) or {}
+        if applied.get("mode") == "inplace" and applied.get("to") not in (None, folder):
+            service.jobs.follow(library, str(applied["to"]), folder)
         if applied.get("loose"):
             _unsorted(service, library, folder, of, applied, detail)
             service.undo.prune()
@@ -1061,6 +1073,29 @@ def queue_apply(
             **({"tags_only": True} if tags_only else {}),
         },
     )
+
+
+def write_waiting(service: ApplyService) -> Callable[[int, list[dict[str, Any]]], None]:
+    """What an action found before decision 0107, waiting for a second go-ahead: written."""
+
+    def write(library: int, waiting: list[dict[str, Any]]) -> None:
+        if (home := service.libraries.get(library)) is not None:
+            job = queue_apply(service, home, waiting)
+            named = (service.jobs.get(job) or {}).get("name") or {"act": "Write", "what": "changes"}
+            log.info("Job %d: %s, found before", job, said(named), extra={"job": job})
+
+    return write
+
+
+def undone_at(jobs: Jobs) -> Callable[[dict[str, Any], str], str]:
+    """The folder an album is in as an undo comes to it: where what is undone put it."""
+
+    def at(job: dict[str, Any], folder: str) -> str:
+        if job["kind"] != "undo":
+            return folder
+        return str((jobs.result(int(job["params"]["of"]), folder) or {}).get("to") or folder)
+
+    return at
 
 
 def _queue_apply(
@@ -1339,7 +1374,9 @@ async def undo_job(request: web.Request) -> web.Response:
         **({"cover_only": True} if of["params"].get("cover_only") else {}),
         **({"quarantine": True} if of["params"].get("quarantine") else {}),
     }
-    job = service.jobs.add(of["library"], "undo", folders, params)
+    # An action's queue is its own runs'; its Undo is what the user waits for.
+    queue = f"{of['params']['library']}:you" if of["params"].get("find") else of["library"]
+    job = service.jobs.add(queue, "undo", folders, params)
     service.poke(request)
     # later: albums changed since, left as they are until that is undone.
     return web.json_response({"job": service.jobs.get(job), "later": len(later)}, status=202)

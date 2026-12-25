@@ -19,9 +19,10 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from aiohttp import web
@@ -85,6 +86,7 @@ WHY = {
     "disk": "the disk failed for",
     "room": "there was no room for",
     "service": "a service didn't answer for",
+    "busy": "held by another job",
     "other": "for another reason",
 }
 
@@ -277,6 +279,19 @@ class Jobs:
                 kinds.append(str(kind))
         return out
 
+    def coming(self, library: int) -> dict[str, list[str]]:
+        """The albums that Library's actions under way have yet to do, by which (0107)."""
+        out: dict[str, list[str]] = {}
+        for folder, action in self.conn.execute(
+            "SELECT DISTINCT u.subject, json_extract(j.params, '$.find') FROM jobs j JOIN units u"
+            " ON u.job_id = j.id WHERE j.state IN ('queued', 'running', 'paused')"
+            " AND j.kind = 'apply' AND json_extract(j.params, '$.find') IS NOT NULL"
+            " AND json_extract(j.params, '$.library') = ? AND u.state = 'pending'",
+            (library,),
+        ).fetchall():
+            out.setdefault(str(folder), []).append(str(action))
+        return out
+
     def under_way(self, queue: str, kind: str, subject: str) -> int | None:
         """The job of a kind on a queue that still has this subject to do."""
         row = self.conn.execute(
@@ -431,6 +446,18 @@ class Jobs:
                 return (int(seq), str(subject))
         return None
 
+    def left_to_do(self, job: int) -> Iterator[tuple[int, str]]:
+        """The job's pending units in order, read a few hundred at a time."""
+        last = -1
+        while rows := self.conn.execute(
+            "SELECT seq, subject FROM units WHERE job_id = ? AND state = 'pending' AND seq > ?"
+            " ORDER BY seq LIMIT 200",
+            (job, last),
+        ).fetchall():
+            for seq, subject in rows:
+                yield int(seq), str(subject)
+            last = int(rows[-1][0])
+
     def unit_finished(self, job: int, seq: int, outcome: str, detail: Any) -> None:
         """Save a unit's result the moment it finishes (outcome 'done' or 'failed'). A failure
         its hooks made an answer of ("not applied", with why) is kept as that why: its text
@@ -444,6 +471,16 @@ class Jobs:
             (outcome, result, error, _now(), job, seq),
         )
         self.changed(None)
+
+    def follow(self, library: int, old: str, new: str) -> None:
+        """An album has another folder now: what waits to be done to it is done there (0107)."""
+        self.conn.execute(
+            "UPDATE units SET subject = ? WHERE subject = ? AND state = 'pending' AND job_id IN"
+            " (SELECT id FROM jobs WHERE state IN ('queued', 'running', 'paused') AND kind ="
+            " 'apply' AND json_extract(params, '$.find') IS NOT NULL AND"
+            " json_extract(params, '$.library') = ?)",
+            (new, old, library),
+        )
 
     def reopen(self, job: int, seq: int) -> None:
         """A unit that finished with its result kept for later is to be taken up again."""
@@ -689,49 +726,46 @@ class Hooks:
     # Whether its units are about the whole library: prepared and kept in a thread, as no
     # screen is answered while the service's own does it.
     whole: bool = False
+    # What follows a unit that is kept, at once and as part of it: what was found written
+    # (decision 0107). Given what the unit came to.
+    then: Callable[[dict[str, Any], str, Any], Sequence[Step]] | None = None
+    # Whether a unit cut short by a stop had found something already, which is written now
+    # without looking again (0107).
+    found: Callable[[dict[str, Any], str], bool] | None = None
+
+
+@dataclass(frozen=True)
+class Step:
+    """One thing a unit does: the kind of job it is done as, and to what. The unit comes to
+    what its last step came to, but for those beside it."""
+
+    job: dict[str, Any]
+    subject: str
+    beside: bool = False
+
+
+# What Library's actions find with, by the action (decision 0107): each is a job of the kind
+# "apply" with its name as "find", which finds something for an album and writes it.
+FINDS: Mapping[str, str] = {
+    "covers": "edit",
+    "clean": "edit",
+    "rename": "edit",
+    "lyrics": "lyrics",
+    "sound": "sound",
+}
+# The kinds whose units are albums of a library: two never work on one at once.
+ALBUMS = frozenset({"apply", "undo", "edit", "sound", "lyrics", "delete-copies", "album-artist"})
+# The kinds that write into a library's files: one unit at a time, whatever the job.
+WRITING = frozenset({"apply", "artist-files", "album-artist"})
+
+
+def first_of(job: Mapping[str, Any]) -> str:
+    """The kind a job's units begin as."""
+    return FINDS.get(str(job["params"].get("find")), str(job["kind"]))
 
 
 # How often a unit whose result was kept is taken up again before its job ends without it.
 AGAIN = 3
-
-
-def held_results(
-    kind: str, jobs: Jobs, waiting: Callable[[int], list[str]], ready: Callable[[int], bool]
-) -> Callable[[Scheduler, dict[str, Any]], None]:
-    """Told of each finished job: results a kind kept while their album was busy or changed
-    under it (state "waiting") are proposed by a run of their own once nothing else works on
-    the library, when its own job ended with the album still busy (Scheduler._kept_again
-    takes up the others in the job itself). Before, only another run started by hand did, so
-    the albums were done and applied twice (George's diagnostics, 18 December 2026). The run
-    goes in the group of the kind's last run (the sound analysis reuses what it kept; lyrics
-    are asked again, as the album's tags may have changed); one that proposed nothing isn't
-    followed again."""
-
-    def done(scheduler: Scheduler, job: dict[str, Any]) -> None:
-        head = str(job["library"]).split(":")[0]
-        if not head.isdigit() or not ready(int(head)):
-            return
-        if (
-            job["kind"] == kind
-            and job["params"].get("held")
-            and not (job.get("outcomes") or {}).get("proposed")
-        ):
-            return
-        if any(str(j["library"]).split(":")[0] == head for j in jobs.runnable()):
-            return
-        library = int(head)
-        folders = waiting(library)
-        if not folders:
-            return
-        queue = f"{library}:{kind}"
-        last = jobs.newest(queue)
-        params: dict[str, Any] = {"library": library, "held": True}
-        if last is not None:
-            params["group"] = last
-        jobs.add(queue, kind, folders, params)
-        scheduler.poke()
-
-    return done
 
 
 class Scheduler:
@@ -753,6 +787,17 @@ class Scheduler:
         self.finished: list[Callable[[Scheduler, dict[str, Any]], None]] = []
         # Told of each job cancelled, once the unit it was on has ended.
         self.stopped: list[Callable[[Scheduler, dict[str, Any]], None]] = []
+        # The album each unit works on now, by its library and folder, and for which job; told
+        # of each let go. An album is held only while a unit is on it: it was held from the
+        # start of a job to its end, and whatever else was asked for waited (rc.29 findings).
+        self.on: dict[tuple[str, str], int] = {}
+        self.freed = asyncio.Event()
+        # Whether something outside the units has an album: a match, or an edit on its way.
+        self.held: Callable[[dict[str, Any], str], bool] = lambda _job, _subject: False
+        # The folder a unit's album is in now, where that isn't its subject (an undone rename).
+        self.at_now: Callable[[dict[str, Any], str], str] = lambda _job, subject: subject
+        # One unit at a time writes into a library, in the order they ask.
+        self.turns: dict[str, asyncio.Lock] = {}
         self.calls = asyncio.Lock()
         # One question at a time for each worker that stays, and when each leaves (ask).
         self.asking: dict[str, asyncio.Lock] = {}
@@ -761,13 +806,6 @@ class Scheduler:
         # waits now, by job: the time it may carry on, or "" while paused by its schedule.
         self.paces: dict[str, Callable[[], Pace]] = {}
         self.waiting: dict[int, str] = {}
-        # Looked at each time the scheduler looks for work, before it does; the albums a job
-        # left for later, by what they wait for, and those left by jobs that have ended; and
-        # told of each job cancelled (asked.py, rc.21 findings).
-        self.looks: list[Callable[[Scheduler], None]] = []
-        self.left: Callable[[int], Mapping[str, int]] = lambda _job: {}
-        self.later: Callable[[], list[dict[str, Any]]] = lambda: []
-        self.cancelled: list[Callable[[int], None]] = []
         # Whether a queue is of a library the user removed (removing.py): what its worker
         # still hands back is kept for no one, and its jobs are listed nowhere.
         self.gone: Callable[[str], bool] = lambda _queue: False
@@ -829,9 +867,6 @@ class Scheduler:
         at = self.at(job)
         if at is not None:
             parts.append(f"{at} at once")
-        left = self.left(number)
-        if left:
-            parts.append(f"{sum(left.values())} wait for {job_names.written(left)} to be written")
         log.info(
             "Job %d running: %s, %s",
             number,
@@ -842,9 +877,9 @@ class Scheduler:
 
     def at(self, job: Mapping[str, Any]) -> int | None:
         """How many of its units a paced job runs at once, by the user's setting."""
-        if job["kind"] not in self.paces:
+        if first_of(job) not in self.paces:
             return None
-        return 1 if job["params"].get("now") else self.paces[job["kind"]]().at
+        return 1 if job["params"].get("now") else self.paces[first_of(job)]().at
 
     def _finished(self, number: int, job: dict[str, Any]) -> None:
         shown = self.jobs.get(number) or job
@@ -876,7 +911,7 @@ class Scheduler:
         """Whether a unit just done is to be taken up again at once: its album changed under
         it, as when another action found something for it meanwhile, and is free. Nothing is
         analysed again: what was kept is proposed on top of what waits now."""
-        again = self.hooks.get(job["kind"], Hooks()).again
+        again = self.hooks.get(first_of(job), Hooks()).again
         if again is None or not isinstance(detail, dict) or detail.get("state") != "waiting":
             return False
         tries = self.tries.setdefault(number, {})
@@ -890,7 +925,7 @@ class Scheduler:
     def _kept_again(self, number: int, job: dict[str, Any]) -> bool:
         """Before a job ends: its units whose albums were busy when they were done, and are
         free now, are taken up again in the job itself (rc.21 findings)."""
-        again = self.hooks.get(job["kind"], Hooks()).again
+        again = self.hooks.get(first_of(job), Hooks()).again
         if again is None:
             return False
         tries, some = self.tries.setdefault(number, {}), False
@@ -916,11 +951,6 @@ class Scheduler:
 
     async def run(self) -> None:
         while True:
-            for look in self.looks:
-                try:
-                    look(self)
-                except Exception:
-                    log.exception("Looking at the albums asked for before failed")
             for job in self.jobs.runnable():
                 library = job["library"]
                 if library not in self.running:
@@ -953,7 +983,7 @@ class Scheduler:
             self.poke()
 
     async def _units(self, library: str, number: int, job: dict[str, Any]) -> None:
-        if job["kind"] in self.paces:
+        if first_of(job) in self.paces:
             await self._paced(library, number, job)
             return
         self.jobs.set_state(number, "running")
@@ -962,58 +992,190 @@ class Scheduler:
         self._started(number, job)
         if job["kind"] in SEVERAL:
             await self._abreast(library, number, job)
+
+        def made() -> Worker:
+            # A library's second worker ('<id>:you') does what the user waits for.
+            return self._worker(urgent=library.endswith(":you"))
+
         while self.jobs.state(number) == "running" and not self.gone(library):
-            unit = self.jobs.next_unit(number)
+            unit, busy = self._next(number, job)
+            if unit is None and busy is not None:
+                await self._wait_for(number, job, busy)
+                continue
             if unit is None:
                 if self._kept_again(number, job):
                     continue
                 self._ended(number, job)
                 break
             seq, subject = unit
-            hooks = self.hooks.get(job["kind"], Hooks())
-            params = dict(job["params"])
-            if hooks.prepare and hooks.whole:
-                params.update(await asyncio.to_thread(hooks.prepare, job, subject))
-            elif hooks.prepare:
-                params.update(hooks.prepare(job, subject))
             self.current[number] = [subject]
-            if library not in self.workers:
-                # A library's second worker ('<id>:you') does what the user waits for.
-                self.workers[library] = self._worker(urgent=library.endswith(":you"))
-            self._said(logging.DEBUG, job, subject, "started")
-            began = time.monotonic()
-            outcome, detail, asked = await self.workers[library].run(job["kind"], subject, params)
+            outcome, detail = await self._unit(library, number, job, subject, made)
             if self.gone(library):
                 break
-            self.jobs.count_requests(number, asked)
-            if outcome == "failed":
-                self._said(logging.INFO, job, subject, "failed: %s", plain(str(detail)))
-                if detail == "The worker stopped.":
-                    self.workers.pop(library).stop()
-            else:
-                self._said(logging.DEBUG, job, subject, "done in %.1f s", time.monotonic() - began)
-            with self._lasting(job):
-                if hooks.record:
-                    try:
-                        if hooks.whole:
-                            detail = await asyncio.to_thread(
-                                hooks.record, job, subject, outcome, detail
-                            )
-                        else:
-                            detail = hooks.record(job, subject, outcome, detail)
-                    except Exception as error:
-                        log.exception(
-                            "Job %d, unit %d: its result couldn't be kept",
-                            number,
-                            seq,
-                            extra={"job": number, "names": self.about(job, subject)[2]},
+            if outcome == "done" and self._held(number, seq, job, subject, detail):
+                continue
+            if outcome == "done":
+                self._kept(job, subject, detail)
+            self._done(number, seq, outcome, detail)
+
+    def _next(
+        self, number: int, job: dict[str, Any], taken: set[int] | frozenset[int] = frozenset()
+    ) -> tuple[tuple[int, str] | None, tuple[int, str] | None]:
+        """The job's next unit whose album nothing else is on; and, where there is none but
+        some wait for theirs, the first of those."""
+        first = None
+        for unit in self.jobs.left_to_do(number):
+            if unit[0] in taken:
+                continue
+            if self._free(number, job, unit[1]):
+                return unit, first
+            first = first or unit
+        return None, first
+
+    def _free(self, number: int, job: dict[str, Any], subject: str) -> bool:
+        if first_of(job) not in ALBUMS:
+            return True
+        if self.on.get((_head(job), self.at_now(job, subject)), number) != number:
+            return False
+        return not job["params"].get("find") or not self.held(job, subject)
+
+    async def _wait_for(self, number: int, job: dict[str, Any], unit: tuple[int, str]) -> None:
+        """Every album left is one something else is on: looked at again once one is let go.
+        When nothing goes on that could, as with a paused job, the album is left with why."""
+        head = _head(job)
+        others = any(_head(j) == head and j["id"] != number for j in self.jobs.runnable())
+        if others or any(who != number for (home, _), who in self.on.items() if home == head):
+            self.freed.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.freed.wait(), timeout=2)
+            return
+        why = "Another job has it, which is paused or was stopped half way."
+        self._done(number, unit[0], "done", {"state": "not applied", "reason": why, "code": "busy"})
+
+    @contextlib.asynccontextmanager
+    async def _holding(self, number: int, job: dict[str, Any], subject: str) -> AsyncIterator[None]:
+        """An album held for a unit of this job; waited for, where another has it."""
+        key = (_head(job), self.at_now(job, subject))
+        if job["kind"] not in ALBUMS or self.on.get(key) == number:
+            yield
+            return
+        while key in self.on:
+            self.freed.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.freed.wait(), timeout=2)
+        self.on[key] = number
+        try:
+            yield
+        finally:
+            self.on.pop(key, None)
+            self.freed.set()
+
+    def _turn(self, job: dict[str, Any]) -> contextlib.AbstractAsyncContextManager[Any]:
+        """A turn to write into a library's files: one album at a time, whichever job it is
+        of, as they share the disk. Not for what the user waits for, nor for albums on their
+        way into another folder, which go beside the rest."""
+        params = job["params"]
+        away = params.get("copies") or params.get("moves") or params.get("quarantine")
+        if job["kind"] not in WRITING or away or str(job["library"]).endswith(":you"):
+            return contextlib.nullcontext()
+        return self.turns.setdefault(_head(job), asyncio.Lock())
+
+    async def _unit(
+        self,
+        key: str,
+        number: int,
+        job: dict[str, Any],
+        subject: str,
+        made: Callable[[], Worker],
+    ) -> tuple[str, Any]:
+        """One unit, whole: what it does, and what follows from that at once, such as writing
+        what was found (decision 0107). What it came to."""
+        view = {**job, "kind": first_of(job)}
+        async with self._holding(number, view, subject):
+            mine = self.hooks.get(job["kind"], Hooks())
+            if view["kind"] != job["kind"] and mine.found and mine.found(job, subject):
+                return await self._steps(key, number, [Step(job, subject)], made, ("done", None))
+            async with self._turn(view):
+                came = await self._step(key, number, view, subject, made)
+            return await self._follow(key, number, view, subject, made, came)
+
+    async def _follow(
+        self,
+        key: str,
+        number: int,
+        job: dict[str, Any],
+        subject: str,
+        made: Callable[[], Worker],
+        came: tuple[str, Any],
+    ) -> tuple[str, Any]:
+        then = self.hooks.get(job["kind"], Hooks()).then
+        if came[0] != "done" or then is None or self.gone(str(job["library"])):
+            return came
+        return await self._steps(key, number, then(job, subject, came[1]), made, came)
+
+    async def _steps(
+        self,
+        key: str,
+        number: int,
+        steps: Sequence[Step],
+        made: Callable[[], Worker],
+        came: tuple[str, Any],
+    ) -> tuple[str, Any]:
+        for step in steps:
+            async with self._holding(number, step.job, step.subject):
+                async with self._turn(step.job):
+                    done = await self._step(key, number, step.job, step.subject, made)
+                done = await self._follow(key, number, step.job, step.subject, made, done)
+            if not step.beside:
+                came = done
+        return came
+
+    async def _step(
+        self,
+        key: str,
+        number: int,
+        job: dict[str, Any],
+        subject: str,
+        made: Callable[[], Worker],
+    ) -> tuple[str, Any]:
+        """One thing done by a worker (key), and its result kept."""
+        hooks = self.hooks.get(job["kind"], Hooks())
+        params = dict(job["params"])
+        if hooks.prepare and hooks.whole:
+            params.update(await asyncio.to_thread(hooks.prepare, job, subject))
+        elif hooks.prepare:
+            params.update(hooks.prepare(job, subject))
+        if key not in self.workers:
+            self.workers[key] = made()
+        self._said(logging.DEBUG, job, subject, "started")
+        began = time.monotonic()
+        outcome, detail, asked = await self.workers[key].run(job["kind"], subject, params)
+        if self.gone(str(job["library"])):
+            return outcome, detail
+        self.jobs.count_requests(number, asked)
+        if outcome == "failed":
+            self._said(logging.INFO, job, subject, "failed: %s", plain(str(detail)))
+            if detail == "The worker stopped." and (stopped := self.workers.pop(key, None)):
+                await asyncio.to_thread(stopped.stop)
+        else:
+            self._said(logging.DEBUG, job, subject, "done in %.1f s", time.monotonic() - began)
+        with self._lasting(job):
+            if hooks.record:
+                try:
+                    if hooks.whole:
+                        detail = await asyncio.to_thread(
+                            hooks.record, job, subject, outcome, detail
                         )
-                        outcome, detail = "failed", f"Its result couldn't be kept: {error}"
-                if outcome == "done" and self._held(number, seq, job, subject, detail):
-                    continue
-                if outcome == "done":
-                    self._kept(job, subject, detail)
-                self._done(number, seq, outcome, detail)
+                    else:
+                        detail = hooks.record(job, subject, outcome, detail)
+                except Exception as error:
+                    log.exception(
+                        "Job %d: a result couldn't be kept",
+                        number,
+                        extra={"job": number, "names": self.about(job, subject)[2]},
+                    )
+                    outcome, detail = "failed", f"Its result couldn't be kept: {error}"
+        return outcome, detail
 
     def _lasting(self, job: dict[str, Any]) -> contextlib.AbstractContextManager[None]:
         """How a unit's result is kept: what is only read again if lost, without waiting for
@@ -1147,14 +1309,13 @@ class Scheduler:
         lanes beyond the pace's number, or outside its schedule, wait (0047)."""
         self.jobs.set_state(number, "running")
         self._started(number, job)
-        hooks = self.hooks.get(job["kind"], Hooks())
         taken: set[int] = set()
         keys: dict[int, str] = {}
 
         async def lane(i: int) -> None:
             key = keys[i] = f"{library}#{i}"
             while self.jobs.state(number) == "running":
-                pace = self.paces[job["kind"]]()
+                pace = self.paces[first_of(job)]()
                 if job["params"].get("now"):
                     # One album asked for from its page (0079): now, one at a time, at the
                     # user's priority, whatever the schedule says.
@@ -1179,47 +1340,28 @@ class Scheduler:
                         await asyncio.wait_for(self.repaced.wait(), timeout=30)
                     continue
                 self.waiting.pop(number, None)
-                unit = self.jobs.next_unit(number, taken)
+                unit, busy = self._next(number, job, taken)
                 if unit is None:
-                    return
+                    if busy is None:
+                        return
+                    if not taken:
+                        await self._wait_for(number, job, busy)
+                    else:
+                        await asyncio.sleep(1)
+                    continue
                 seq, subject = unit
                 taken.add(seq)
                 self.current.setdefault(number, []).append(subject)
                 try:
-                    params = dict(job["params"])
-                    if hooks.prepare:
-                        params.update(hooks.prepare(job, subject))
                     current = self.workers.get(key)
-                    if current is None or current.nice != pace.nice:
-                        if current is not None:
-                            await asyncio.to_thread(current.stop)
-                        current = self.workers[key] = self._worker(nice=pace.nice)
-                    self._said(logging.DEBUG, job, subject, "started")
-                    began = time.monotonic()
-                    outcome, detail, asked = await current.run(job["kind"], subject, params)
+                    if current is not None and current.nice != pace.nice:
+                        self.workers.pop(key)
+                        await asyncio.to_thread(current.stop)
+                    outcome, detail = await self._unit(
+                        key, number, job, subject, partial(self._worker, nice=pace.nice)
+                    )
                     if self.gone(library):
                         return
-                    self.jobs.count_requests(number, asked)
-                    if outcome != "failed":
-                        took = time.monotonic() - began
-                        self._said(logging.DEBUG, job, subject, "done in %.1f s", took)
-                    if outcome == "failed":
-                        self._said(logging.INFO, job, subject, "failed: %s", plain(str(detail)))
-                        if detail == "The worker stopped.":
-                            stopped = self.workers.pop(key, None)
-                            if stopped is not None:
-                                stopped.stop()
-                    if hooks.record:
-                        try:
-                            detail = hooks.record(job, subject, outcome, detail)
-                        except Exception as error:
-                            log.exception(
-                                "Job %d, unit %d: its result couldn't be kept",
-                                number,
-                                seq,
-                                extra={"job": number, "names": self.about(job, subject)[2]},
-                            )
-                            outcome, detail = "failed", f"Its result couldn't be kept: {error}"
                     if outcome == "done" and self._held(number, seq, job, subject, detail):
                         continue
                     if outcome == "done":
@@ -1331,6 +1473,10 @@ CAME = {
 }
 
 
+def _head(job: Mapping[str, Any]) -> str:
+    return str(job["library"]).split(":")[0]
+
+
 def _library_of(job: dict[str, Any]) -> dict[str, int]:
     """A job's library by number, for its entries: its queue's head ('3', '3:sound')."""
     head = str(job.get("library", "")).split(":")[0]
@@ -1391,14 +1537,12 @@ async def list_jobs(request: web.Request) -> web.Response:
             # changed under it and are proposed again now (rc.21 findings).
             if (at := scheduler.at(job)) is not None:
                 job["at"] = at
-            if left := scheduler.left(job["id"]):
-                job["left"] = dict(left)
             if again := len(scheduler.again.get(job["id"], ())):
                 job["again"] = again
         if job["id"] in scheduler.waiting:
             # Held by its schedule: the time it carries on, or "" while paused (0047).
             job["waiting"] = scheduler.waiting[job["id"]]
-    return web.json_response({"jobs": shown, "later": scheduler.later()})
+    return web.json_response({"jobs": shown})
 
 
 async def change_job(request: web.Request) -> web.Response:
@@ -1433,11 +1577,8 @@ async def change_job(request: web.Request) -> web.Response:
     changed = scheduler.jobs.get(number)
     name = job_names.said(changed["name"]) if changed else "a job"
     log.info("Job %d %s: %s", number, said, name, extra={"job": number})
-    if action == "cancel":
-        for told in scheduler.cancelled:
-            told(number)
-        if number not in scheduler.current:
-            scheduler.has_stopped(number)
+    if action == "cancel" and number not in scheduler.current:
+        scheduler.has_stopped(number)
     scheduler.poke()
     return web.json_response({"job": changed})
 

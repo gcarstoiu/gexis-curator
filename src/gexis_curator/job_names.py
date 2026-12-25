@@ -57,8 +57,20 @@ def written(what: Iterable[str]) -> str:
     return _listed([WRITES[w] for w in ordered(what)])
 
 
+# Library's actions, which find and write in one go (decision 0107).
+_ACTS = {
+    "covers": "Look up covers for",
+    "clean": "Clean up",
+    "rename": "Rename",
+    "lyrics": "Look up lyrics for",
+    "sound": "Analyse the sound of",
+}
+
+
 def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
     albums = _count(total, "album")
+    if params.get("find") in _ACTS:
+        return _ACTS[str(params["find"])], albums
     if params.get("cover_only"):
         return "Write a cover to", albums
     if params.get("quarantine"):

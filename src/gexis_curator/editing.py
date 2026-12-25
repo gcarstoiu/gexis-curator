@@ -48,6 +48,8 @@ from .matching import (
     given,
     path_for,
 )
+from .one_go import HELD_BY, OneGo
+from .one_go import start as start_action
 from .proposals import (
     IN_PREVIEW,
     MATCH_KEY,
@@ -300,13 +302,15 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         return {
             "state": "refused",
             "reason": "Its files name no MusicBrainz release, which covers are found by.",
+            "code": "none",
         }
     try:
         found = choose_cover(wanted, params)
     except Failed as error:
-        return {"state": "refused", "reason": f"{error}. Try again later."}
+        return {"state": "refused", "reason": f"{error}. Try again later.", "code": "service"}
     if found is None:
-        return {"state": "refused", "reason": "None of your cover sources has one for its release."}
+        why = "None of your cover sources has one for its release."
+        return {"state": "refused", "reason": why, "code": "none"}
     return {"state": "edited", "changes": changes, "cover_found": found}
 
 
@@ -407,9 +411,11 @@ def _cover_search(service: MatchService, library: dict[str, Any], folder: str) -
     return {"cover_for": wanted, **service.cover_sources(library["id"])}
 
 
-def edit_hooks(service: MatchService) -> Hooks:
+def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.get(job["params"]["library"])
+        if job["params"].get("find") and library is not None:
+            one.taken(job, folder)
         found = service.proposals.find(job["params"]["library"], folder)
         if library is None or found is None:
             return dict(job["params"])
@@ -481,7 +487,10 @@ def edit_hooks(service: MatchService) -> Hooks:
                 else detail.get("reason") or "Nothing changes: every field already has that value."
             )
             restore(service.proposals, found, why)
-            return {"state": "not edited", "reason": why}
+            code = str(detail.get("code") or "") if isinstance(detail, dict) else "other"
+            # Looked for and not there is no failure: the album has none, and says so.
+            state = "nothing" if code == "none" else "not edited"
+            return {"state": state, "reason": why, **({"code": code} if code else {})}
         # A folder holding two albums, renamed (decision 0077): each goes to its own folder.
         used = before.get("chosen") if before.get("state") == "applied" else None
         parts = [
@@ -519,7 +528,7 @@ def edit_hooks(service: MatchService) -> Hooks:
             "left": detail.get("left", 0),
         }
 
-    return Hooks(prepare=prepare, record=record)
+    return Hooks(prepare=prepare, record=record, then=one.then)
 
 
 def restore(proposals: Proposals, found: dict[str, Any], why: str | None) -> None:
@@ -529,7 +538,7 @@ def restore(proposals: Proposals, found: dict[str, Any], why: str | None) -> Non
     if before is None:
         proposals.forget(found["id"])
         return
-    detail = {k: v for k, v in found["detail"].items() if k != "pre_edit"}
+    detail = {k: v for k, v in found["detail"].items() if k not in ("pre_edit", HELD_BY)}
     if "pre_edit" in before:
         # What another action found waits again, with what the album was before that.
         detail["pre_edit"] = before["pre_edit"]
@@ -679,6 +688,10 @@ async def edit_albums(request: web.Request) -> web.Response:
     if len(clean) > 500 or len(keep or []) > 500:
         return refuse("clean", UNEXPECTED, 422)
     find_cover = bool(body.get("find_cover"))
+    if (rename or clean or find_cover) and (
+        album or tracks or cover or rename + bool(clean) + find_cover > 1
+    ):
+        return refuse("one", UNEXPECTED, 422)  # an action, or an edit: one at a time
     if not (album or tracks or cover or rename or clean or find_cover):
         return refuse("nothing", "nothing was changed, so there is nothing to save.", 422)
     # The folders the index holds, and the albums of disc folders (decision 0076).
@@ -711,6 +724,9 @@ async def edit_albums(request: web.Request) -> web.Response:
     ]
     if waiting:
         return refuse("preview", FREE_SAID["preview"], 409, folder=waiting[0])
+    if rename or clean or find_cover:
+        # An action takes each album as it comes to it, and waits for one something is on.
+        return _action(request, service, library["id"], folders, body)
     busy = [f for f, p in found.items() if p and p["state"] in ("working", "editing", "applying")]
     if busy:
         return refuse(
@@ -722,25 +738,37 @@ async def edit_albums(request: web.Request) -> web.Response:
         )
     taken_up(service, library["id"], folders)
     params = {"library": library["id"], "album": album, "tracks": tracks, "cover": cover}
-    if not (rename or clean or find_cover):
-        # Typed in Edit, not worked out by one of Library's actions the same way.
-        params["typed"] = True
-    if rename:
-        params["rename"] = True
+    # Typed in Edit, not worked out by one of Library's actions the same way.
+    params["typed"] = True
     if write:
         # Written as soon as it is worked out, every name kept (edits_written).
         params.update(write=True, keep_names=True)
-    if find_cover:
-        params["find_cover"] = True
-    if body.get("now") and len(folders) == 1:
-        # One album, from its panel: shown in its own sheet, not as a run on Library (0081).
-        params["now"] = True
-    if clean:
-        params["clean"] = sorted(set(clean))
-    if keep is not None and service.settings is not None:
-        # The old tags unticked, left ticked off the next time (decision 0056).
-        service.settings.put(KEEP_OLD, sorted(set(keep))[:500])
     job = service.jobs.add(f"{library['id']}:you", "edit", folders, params)
+    if SCHEDULER_KEY in request.app:
+        request.app[SCHEDULER_KEY].poke()
+    return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
+def _action(
+    request: web.Request,
+    service: MatchService,
+    library: int,
+    folders: list[str],
+    body: Mapping[str, Any],
+) -> web.Response:
+    """Rename, Clean up or Covers, for one album or many: found and written in one go."""
+    asked: dict[str, Any] = {"album": {}, "tracks": {}}
+    if body.get("rename"):
+        action, asked["rename"] = "rename", True
+    elif body.get("clean"):
+        action, asked["clean"] = "clean", sorted(set(body["clean"]))
+        if body.get("keep") is not None and service.settings is not None:
+            # The old tags unticked, left ticked off the next time (decision 0056).
+            service.settings.put(KEEP_OLD, sorted(set(body["keep"]))[:500])
+    else:
+        action, asked["find_cover"] = "covers", True
+    now = bool(body.get("now")) and len(folders) == 1
+    job = start_action(service.jobs, library, action, folders, asked, now)
     if SCHEDULER_KEY in request.app:
         request.app[SCHEDULER_KEY].poke()
     return web.json_response({"job": service.jobs.get(job)}, status=202)

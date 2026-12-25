@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Library's actions in one go (decision 0107): Covers, Clean up, Rename, Lyrics and Sound
+each find something for an album and write it before the next is looked at. Start is the only
+go-ahead, and Undo puts everything back.
+
+An action is a job of the kind "apply" with its name as "find", on a queue of its own, so that
+actions run beside each other. Each of its units finds first (as an "edit", "lyrics" or "sound"
+unit does, jobs.FINDS) and writes then, on the same undo record. An album is held only while a
+unit is on it; another job passes over it, and comes back.
+
+Before, an action held all its albums from Start until the last was written: on George's
+server, 2,517 albums for hours, during which nothing else could be found for them or written
+(his findings on release candidate 29)."""
+
+from __future__ import annotations
+
+import logging
+from collections import defaultdict
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from .job_names import said
+from .jobs import FINDS, Jobs, Step
+from .proposals import MatchService
+
+log = logging.getLogger(__name__)
+
+# What of an album's record says which job has it.
+HELD_BY = "held_by"
+# An album in one of these is being worked on.
+BUSY = ("working", "editing", "applying")
+# What a find's unit comes to when there is something to write.
+FOUND = ("edited", "proposed")
+
+
+def start(
+    jobs: Jobs,
+    library: int,
+    action: str,
+    folders: Sequence[str],
+    params: Mapping[str, Any] | None = None,
+    now: bool = False,
+) -> int:
+    """A run of an action over these albums. now: one album, from its own panel, not behind a
+    run of the same action."""
+    assert action in FINDS
+    return jobs.add(
+        f"{library}:you" if now else f"{library}:{action}",
+        "apply",
+        list(dict.fromkeys(folders)),
+        {
+            **(params or {}),
+            "library": library,
+            "find": action,
+            "what": [action],
+            "albums": len(set(folders)),
+            **({"now": True} if now else {}),
+        },
+    )
+
+
+@dataclass
+class OneGo:
+    """What the scheduler asks of an album before, between and after the two halves."""
+
+    matches: MatchService
+
+    def held(self, job: Mapping[str, Any], folder: str) -> bool:
+        """Whether something other than this job's units has the album now."""
+        row = self.matches.proposals.conn.execute(
+            f"SELECT state, json_extract(detail, '$.{HELD_BY}') FROM proposals"  # noqa: S608
+            " WHERE library_id = ? AND folder = ?",
+            (int(job["params"]["library"]), folder),
+        ).fetchone()
+        return row is not None and row[0] in BUSY and row[1] != job["id"]
+
+    def taken(self, job: Mapping[str, Any], folder: str) -> None:
+        """An album one of this job's units is on from here, as the edits work it out."""
+        library = int(job["params"]["library"])
+        found = self.matches.proposals.find(library, folder)
+        if found is None or found["state"] != "editing":
+            self.matches.proposals.take_up(library, [folder])
+        self._mark(library, folder, job["id"], "editing")
+
+    def found(self, job: Mapping[str, Any], folder: str) -> bool:
+        """Whether a unit cut short by a stop had found what it is to write."""
+        found = self.matches.proposals.find(int(job["params"]["library"]), folder)
+        if found is None or not found["chosen"]:
+            return False
+        if found["state"] == "applying":
+            return bool(found["detail"].get(HELD_BY) == job["id"])
+        if found["state"] == "edited" and self.matches.proposals.job_of(found["id"]) == job["id"]:
+            self._writes(job, found)
+            return True
+        return False
+
+    def then(self, job: dict[str, Any], folder: str, detail: Any) -> list[Step]:
+        """What follows a find: writing it, where it found anything."""
+        if not job["params"].get("find") or (detail or {}).get("state") not in FOUND:
+            return []
+        found = self.matches.proposals.find(int(job["params"]["library"]), folder)
+        if found is None or found["state"] != "edited":
+            return []
+        self._writes(job, found)
+        return [Step({**job, "kind": "apply"}, folder)]
+
+    def _writes(self, job: Mapping[str, Any], found: dict[str, Any]) -> None:
+        at = self.matches.place_of(found)
+        self.matches.proposals.set_state(
+            found["id"],
+            "applying",
+            {**found["detail"], "was": "edited", "at": at, HELD_BY: job["id"]},
+        )
+
+    def _mark(self, library: int, folder: str, job: int, state: str) -> None:
+        self.matches.proposals.conn.execute(
+            f"UPDATE proposals SET detail = json_set(detail, '$.{HELD_BY}', ?)"  # noqa: S608
+            " WHERE library_id = ? AND folder = ? AND state = ?",
+            (job, library, folder, state),
+        )
+
+
+def adopt(
+    matches: MatchService, jobs: Jobs, write: Callable[[int, list[dict[str, Any]]], None]
+) -> None:
+    """What a version before 0107 left waiting, at the first start after it: albums that
+    lyrics or a sound analysis were asked for, and that waited for something else, are looked
+    up now; and what an action had found, waiting for a second go-ahead, is written."""
+    conn = matches.proposals.conn
+    asked: dict[tuple[int, str], list[str]] = defaultdict(list)
+    for library, folder, action in conn.execute(
+        "SELECT library_id, folder, action FROM asked ORDER BY created, folder"
+    ).fetchall():
+        asked[(int(library), str(action))].append(str(folder))
+    for (library, action), folders in asked.items():
+        known = set(matches.libraries.albums_in(library))
+        if action in FINDS and (there := [f for f in folders if f in known]):
+            job = start(jobs, library, action, there)
+            named = (jobs.get(job) or {}).get("name") or {"act": "Work on", "what": "albums"}
+            log.info("Job %d: %s, asked for before", job, said(named), extra={"job": job})
+    conn.execute("DELETE FROM asked")
+    # Albums a run still going found something for are that run's to write.
+    going = {j["id"] for j in jobs.all() if j["state"] in ("queued", "running", "paused")}
+    left: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for (number,) in conn.execute(
+        "SELECT id FROM proposals WHERE state = 'edited' ORDER BY library_id, folder"
+    ).fetchall():
+        found = matches.proposals.get(int(number))
+        if found and found["chosen"] and matches.proposals.job_of(found["id"]) not in going:
+            left[int(found["library"])].append(found)
+    for library, waiting in left.items():
+        write(library, waiting)
