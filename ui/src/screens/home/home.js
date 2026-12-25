@@ -36,6 +36,9 @@ const FIELDS = /** @type {Record<string, string>} */ ({
   comp: 'compilation',
 });
 
+/** What each action did, and to what, as a finished one says it. */
+const DID = /** @type {Record<string, [string, string]>} */ ({ covers: ['Looked for covers for', 'album'], clean: ['Cleaned up', 'album'], rename: ['Renamed', 'album'], lyrics: ['Looked up lyrics for', 'album'], sound: ['Analysed', 'album'], artists: ['Looked up', 'artist'] });
+
 /**
  * One finished job as the latest changes show it, or null for one they leave out.
  * @param {import('../../lib/library.svelte.js').Job} j
@@ -53,6 +56,17 @@ export function change(j) {
     ].filter(Boolean);
     return { title: `Identified ${albums(j.units.total)}`, meta: parts.join(' · ') || 'Nothing found', write: false };
   }
+  const find = j.kind === 'artists' ? 'artists' : j.params?.find;
+  if (find) {
+    // One of Library's actions, found and written in one go (decision 0107).
+    const [did, one] = DID[find] ?? ['Wrote', 'album'];
+    const written = (o.applied ?? 0) + (o.written ?? 0);
+    const without = (o.nothing ?? 0) + (o['no old tags'] ?? 0) + (o['already named'] ?? 0);
+    const kept = o.kept ?? 0;
+    const not = Math.max(0, j.units.done + j.units.failed - written - without - kept);
+    const parts = [`${count(written, one)} written`, without ? `${without} ${find === 'rename' ? 'named so already' : 'with nothing to add'}` : '', kept ? `${kept} kept in the curator` : '', not ? `${not} not written` : ''];
+    return { title: `${did} ${count(j.units.total, one)}`, meta: parts.filter(Boolean).join(' · '), write: written > 0 };
+  }
   if (j.kind === 'apply') {
     const done = o.applied ?? 0;
     const left = (o['not applied'] ?? 0) + j.units.failed;
@@ -69,10 +83,6 @@ export function change(j) {
   if (j.kind === 'undo') {
     const back = (o.undone ?? 0) + (o['partly undone'] ?? 0);
     return { title: `Put back ${albums(back)}`, meta: 'As they were before they were written', write: true };
-  }
-  if (j.kind === 'artists') {
-    const found = o.found ?? 0;
-    return { title: `Looked up ${count(j.units.total, 'artist')}`, meta: `${found} with a picture or biography, found · nothing written yet`, write: false };
   }
   if (j.kind === 'artist-files') {
     const n = (o.written ?? 0) + (o.removed ?? 0);
@@ -92,30 +102,12 @@ export function change(j) {
     const stay = (o['not edited'] ?? 0) + j.units.failed;
     return { title: `Worked out where ${albums(j.units.total)} go`, meta: [o.edited ? `${albums(o.edited)} ready to ${j.params.place}` : '', stay ? `${albums(stay)} ${stay === 1 ? 'stays' : 'stay'} where ${stay === 1 ? 'it is' : 'they are'}` : ''].filter(Boolean).join(' · '), write: false };
   }
-  if (j.kind === 'edit' && j.params?.clean && !j.params?.rename) {
-    // Look up's old tags (decision 0056).
-    const parts = [
-      o.edited ? `${albums(o.edited)} to clear, found · not written yet` : '',
-      o['no old tags'] ? `${o['no old tags']} without the tags ticked` : '',
-      (o['not edited'] ?? 0) + j.units.failed ? `${(o['not edited'] ?? 0) + j.units.failed} left as they are: busy, or can’t be read` : '',
-    ].filter(Boolean);
-    return { title: `Worked out old tags to clear in ${albums(j.units.total)}`, meta: parts.join(' · ') || 'Nothing to clear', write: false };
-  }
-  if (j.kind === 'edit' && j.params?.rename) {
-    // Look up's new file and folder names (decision 0055).
-    const parts = [
-      o.edited ? `${albums(o.edited)} to rename, found · not written yet` : '',
-      o['already named'] ? `${o['already named']} already named so` : '',
-      (o['not edited'] ?? 0) + j.units.failed ? `${(o['not edited'] ?? 0) + j.units.failed} left as they are: tags missing, or busy` : '',
-    ].filter(Boolean);
-    return { title: `Worked out new names for ${albums(j.units.total)}`, meta: parts.join(' · ') || 'Nothing to rename', write: false };
-  }
   if (j.kind === 'edit') {
     const fields = Object.keys(j.params?.album ?? {}).map((f) => FIELDS[f] ?? f);
     const what = [...fields, ...(j.params?.cover ? ['cover'] : []), ...(Object.keys(j.params?.tracks ?? {}).length ? ['tracks'] : [])];
     return {
       title: j.units.total === 1 ? 'You edited an album' : `You edited ${j.units.total} albums together`,
-      meta: `${what.length ? what.join(', ') + ' · ' : ''}found · not written yet`,
+      meta: `${what.length ? what.join(', ') + ' · ' : ''}written next`,
       write: false,
     };
   }

@@ -1282,67 +1282,6 @@ def _queue_files(
     return web.json_response({"job": service.jobs.get(job)}, status=202)
 
 
-def _topics_asked(body: Mapping[str, Any]) -> tuple[bool, list[str] | None]:
-    """Whether a request's topics can be taken, and which: None for all that waits."""
-    asked = body.get("topics")
-    if asked is None:
-        return True, None
-    if not isinstance(asked, list) or not asked or not all(t in TOPICS for t in asked):
-        return False, None
-    return True, [t for t in TOPICS if t in asked]
-
-
-def _chosen(
-    service: ArtistService, library: dict[str, Any], body: dict[str, Any], state: str
-) -> list[int] | None:
-    """The artists named in the body (all of them when none are), in the state given."""
-    wanted = body.get("artists")
-    if wanted is not None and not all(isinstance(i, int) for i in wanted):
-        return None
-    return [
-        a["id"]
-        for a in service.states(library)
-        if a["id"] is not None
-        and a["state"] == state
-        and (a["folder"] or a["shown"])
-        and (wanted is None or a["id"] in wanted)
-    ]
-
-
-async def apply_artists(request: web.Request) -> web.Response:
-    """Write what was found for the artists waiting in the preview: all, or those named."""
-    service, library = _library(request)
-    body = await read_json(
-        request, {"artists": list, "topics": list}, optional=("artists", "topics")
-    )
-    if library is None:
-        return refuse("not found", NO_LIBRARY, 404)
-    ok, topics = _topics_asked(body)
-    ids = _chosen(service, library, body, "found")
-    if ids is None or not ok:
-        return refuse("artists", UNEXPECTED, 422)
-    # Only those with something asked still waiting (decision 0064: each topic on its own).
-    asked = set(topics or TOPICS)
-    ids = [
-        i
-        for i in ids
-        if (found := service.artists.get(i)) is not None
-        and asked & set(waiting(found["detail"], found["state"]))
-    ]
-    if not ids:
-        return refuse(
-            "nothing",
-            "nothing chosen waits to be written: it was written or removed since the page "
-            "was read. Reload the page.",
-            409,
-        )
-    for i in ids:
-        found = service.artists.get(i)
-        assert found is not None
-        service.artists.set(i, "writing", found["detail"])
-    return _queue_files(request, library, ids, "write", topics)
-
-
 async def put_back_artists(request: web.Request) -> web.Response:
     """Remove the files written for these artists, each only while it is what was written."""
     service, library = _library(request)
@@ -1368,43 +1307,6 @@ async def put_back_artists(request: web.Request) -> web.Response:
             409,
         )
     return _queue_files(request, library, ids, "remove")
-
-
-async def change_artist(request: web.Request) -> web.Response:
-    """Remove an artist from the preview (dismiss), or have it looked up again (again)."""
-    service = request.app[ARTISTS_KEY]
-    body = await read_json(request, {"topics": list}, optional=("topics",))
-    found = service.artists.get(int(request.match_info["artist"]))
-    if found is None:
-        return refuse("not found", NO_ARTIST, 404)
-    ok, topics = _topics_asked(body)
-    if not ok:
-        return refuse("topics", UNEXPECTED, 422)
-    if request.match_info["action"] == "dismiss" and found["state"] == "found":
-        # One topic, or all that waits, out of the preview (decision 0064); what the curator
-        # wrote stays written.
-        detail = dict(found["detail"])
-        left = [t for t in waiting(detail, "found") if t not in (topics or TOPICS)]
-        detail["waiting"] = left
-        state = "found" if left else "written" if detail.get("written") else "dismissed"
-        service.artists.set(found["id"], state, detail)
-        return web.json_response({"ok": True, "state": state})
-    if found["state"] in ("writing", "written"):
-        return refuse(
-            "state",
-            (
-                "that artist’s files are being written now: wait for it to finish."
-                if found["state"] == "writing"
-                else "that artist’s files are written already: put them back first."
-            ),
-            409,
-            state=found["state"],
-        )
-    if request.match_info["action"] == "dismiss":
-        service.artists.set(found["id"], "dismissed", found["detail"])
-    else:
-        service.artists.forget(found["id"])
-    return web.json_response({"ok": True})
 
 
 def _library(request: web.Request) -> tuple[ArtistService, dict[str, Any] | None]:
@@ -1505,14 +1407,20 @@ async def artists_plan(request: web.Request) -> web.Response:
 
 async def look_up_artists(request: web.Request) -> web.Response:
     service, library = _library(request)
-    body = await read_json(request, {"folders": list}, optional=("folders",))
+    body = await read_json(
+        request, {"folders": list, "artists": list}, optional=("folders", "artists")
+    )
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     every = await service.listed_now(library)
     queue = f"{library['id']}:artists"
     # Those a look-up under way has yet to come to.
     coming = service.jobs.pending_subjects([queue])
-    if "folders" in body:
+    if "artists" in body:
+        # Those a run couldn't look up or write, asked for once more.
+        named = {a for a in body["artists"] if isinstance(a, str)}
+        wanted = [a for a in every if a["mbid"] in named and a["state"] != "writing"]
+    elif "folders" in body:
         # The artists of the albums the user chose, each one an album is credited to
         # (decision 0080): those that lack something, or all of them again.
         chosen = {f for f in body["folders"] if isinstance(f, str)}
@@ -1745,9 +1653,7 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get(r"/api/libraries/{id:\d+}/artists/folder-picture", folder_picture)
     app.router.add_get(r"/api/libraries/{id:\d+}/artists/plan", artists_plan)
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/look-up", look_up_artists)
-    app.router.add_post(r"/api/libraries/{id:\d+}/artists/apply", apply_artists)
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/put-back", put_back_artists)
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/bio", pick_bio)
     app.router.add_post(r"/api/libraries/{id:\d+}/album/artist", pick_album_artist)
-    app.router.add_post(r"/api/artists/{artist:\d+}/{action:dismiss|again}", change_artist)
     app.router.add_get(r"/api/artists/{artist:\d+}/{kind:[a-z]+}", artist_picture)

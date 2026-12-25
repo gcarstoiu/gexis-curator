@@ -31,7 +31,7 @@ from mediafile import FileTypeError, MediaFile, UnreadableFileError
 
 from . import several
 from .applying import dimensions, numbered
-from .body import NO_LIBRARY, NO_PROPOSAL, UNEXPECTED, read_json, refuse
+from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
 from .library import SERVICE_KEY, resolve
@@ -54,11 +54,9 @@ from .proposals import (
     IN_PREVIEW,
     MATCH_KEY,
     TEMPLATE,
-    WAITS,
     MatchService,
     Proposals,
     as_it_waits,
-    found_again,
 )
 from .slots import SlotClient
 from .tags import (
@@ -688,9 +686,8 @@ async def edit_albums(request: web.Request) -> web.Response:
     if len(clean) > 500 or len(keep or []) > 500:
         return refuse("clean", UNEXPECTED, 422)
     find_cover = bool(body.get("find_cover"))
-    if (rename or clean or find_cover) and (
-        album or tracks or cover or rename + bool(clean) + find_cover > 1
-    ):
+    typed = bool(album or tracks or cover)
+    if rename + bool(clean) + find_cover > 1 or (typed and (clean or find_cover)):
         return refuse("one", UNEXPECTED, 422)  # an action, or an edit: one at a time
     if not (album or tracks or cover or rename or clean or find_cover):
         return refuse("nothing", "nothing was changed, so there is nothing to save.", 422)
@@ -713,9 +710,10 @@ async def edit_albums(request: web.Request) -> web.Response:
             return refuse(
                 "loose", "loose tracks keep the folder and the file names they have.", 409
             )
-    # Written at once (decision 0079): one album edited in Identify or in Library.
+    # Written at once (decision 0079): one album edited in Identify or in Library, or several
+    # edited together (0107).
     write = bool(body.get("write"))
-    if write and (len(folders) != 1 or rename or clean):
+    if write and (rename or clean):
         return refuse("write", UNEXPECTED, 422)
     waiting = [
         f
@@ -724,7 +722,7 @@ async def edit_albums(request: web.Request) -> web.Response:
     ]
     if waiting:
         return refuse("preview", FREE_SAID["preview"], 409, folder=waiting[0])
-    if rename or clean or find_cover:
+    if not typed:
         # An action takes each album as it comes to it, and waits for one something is on.
         return _action(request, service, library["id"], folders, body)
     busy = [f for f, p in found.items() if p and p["state"] in ("working", "editing", "applying")]
@@ -740,6 +738,8 @@ async def edit_albums(request: web.Request) -> web.Response:
     params = {"library": library["id"], "album": album, "tracks": tracks, "cover": cover}
     # Typed in Edit, not worked out by one of Library's actions the same way.
     params["typed"] = True
+    if rename:
+        params["rename"] = True
     if write:
         # Written as soon as it is worked out, every name kept (edits_written).
         params.update(write=True, keep_names=True)
@@ -882,62 +882,6 @@ async def put_together(request: web.Request) -> web.Response:
     return web.json_response({"into": into}, status=201)
 
 
-async def take_back(request: web.Request) -> web.Response:
-    """Remove an edit from the preview: the album waits as it did before it."""
-    service = request.app[MATCH_KEY]
-    await read_json(request, {})
-    found = service.proposals.get(int(request.match_info["pid"]))
-    if found is None:
-        return refuse("not found", NO_PROPOSAL, 404)
-    if found["state"] != "edited":
-        return refuse(
-            "state",
-            "that album has no changes waiting to be written any more. Reload the page.",
-            409,
-            state=found["state"],
-        )
-    restore(service.proposals, found, None)
-    _discarded(service, found)
-    _look_now(request)
-    return web.json_response({"proposal": service.proposals.get(found["id"])})
-
-
-def _look_now(request: web.Request) -> None:
-    """An album free again may have been asked for something meanwhile (asked.py)."""
-    if SCHEDULER_KEY in request.app:
-        request.app[SCHEDULER_KEY].poke()
-
-
-def _discarded(service: MatchService, found: dict[str, Any]) -> None:
-    """A sound or lyrics run's finds, discarded with nothing else of it still waiting: to
-    be proposed again by the next run (rc.20 findings)."""
-    now = service.proposals.get(found["id"])
-    if now is None or now["state"] not in WAITS:
-        found_again(service.proposals.conn, found["library"], found["folder"], found["chosen"])
-
-
-async def take_back_many(request: web.Request) -> web.Response:
-    """Discard what a run found (decision 0081): each album as it was before it. Albums
-    whose changes no longer wait are left as they are."""
-    service = request.app[MATCH_KEY]
-    body = await read_json(request, {"proposals": list})
-    library = service.libraries.get(int(request.match_info["id"]))
-    if library is None:
-        return refuse("not found", NO_LIBRARY, 404)
-    ids = body["proposals"]
-    if not ids or len(ids) > 5000 or not all(isinstance(i, int) for i in ids):
-        return refuse("proposals", UNEXPECTED, 422)
-    done = 0
-    for pid in dict.fromkeys(ids):
-        found = service.proposals.get(pid)
-        if found and found["library"] == library["id"] and found["state"] == "edited":
-            restore(service.proposals, found, None)
-            _discarded(service, found)
-            done += 1
-    _look_now(request)
-    return web.json_response({"discarded": done})
-
-
 async def upload_cover(request: web.Request) -> web.Response:
     """A cover from this device: a JPEG or PNG, kept in /config until the undo records go."""
     if request.content_type not in ("image/jpeg", "image/png"):
@@ -997,8 +941,6 @@ UPLOADS_KEY = web.AppKey("uploads", Path)
 
 def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/libraries/{id:\d+}/edit", edit_albums)
-    app.router.add_post(r"/api/proposals/{pid:\d+}/unedit", take_back)
-    app.router.add_post(r"/api/libraries/{id:\d+}/unedit", take_back_many)
     app.router.add_post(r"/api/libraries/{id:\d+}/leave", leave_file)
     app.router.add_post(r"/api/libraries/{id:\d+}/together", put_together)
     app.router.add_post("/api/uploads", upload_cover)

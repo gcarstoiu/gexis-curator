@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import job_names
+from .jobs import WITHOUT
 
 # The jobs a message is sent for, by kind: a check ends with its report job.
 EVENTS = {"report": "check", "match": "match", "apply": "apply", "undo": "undo"}
@@ -198,8 +199,12 @@ def _apply(units: Sequence[Mapping[str, Any]], facts: Facts, after: bool) -> tup
         if _state(u) == "applied"
         for what in (["identify"] if after else wrote(u["result"]))
     )
-    left = [str(u["subject"]) for u in units if _state(u) != "applied"]
+    # An action found nothing for some, or they were right already (decision 0107).
+    bare = [str(u["subject"]) for u in units if _state(u) in WITHOUT]
+    left = [str(u["subject"]) for u in units if _state(u) not in ("applied", *WITHOUT)]
     said = [_written(what, folders, facts) for what, folders in done.items()]
+    if bare:
+        said.append(f"Nothing to write for {_plural(len(bare), 'album')}.")
     if left:
         said.append(
             f"{_plural(len(left), 'album')} couldn’t be written: {facts.names(left)}. "

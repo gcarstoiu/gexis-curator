@@ -103,7 +103,7 @@ const EDIT_FAULTS = /** @type {Record<string, string>} */ ({
 /**
  * Send an edit, then wait while the library's worker works it out from the files: each
  * album either waits to be written, or says why it can't be edited.
- * @param {{ folders: string[], album: Record<string, any>, tracks?: Record<string, any>, cover?: any }} body
+ * @param {{ folders: string[], album: Record<string, any>, tracks?: Record<string, any>, cover?: any, write?: boolean }} body
  * @returns {Promise<{ ok: boolean, reason: string, edited: number, refused: string[], job?: number }>}
  */
 export async function sendEdit(body) {
@@ -130,8 +130,8 @@ export async function sendEdit(body) {
  * @returns {{ tag: string, cls: string, line: string } | null}
  */
 export function status(a) {
-  // What an action found waits in its sheet on Library (decision 0081); a sure release waits in Identify.
-  if (a.state === 'edited') return { tag: 'Found, not written', cls: 'is-ok', line: 'What an action found for it waits to be written: check and write it in its sheet, on Library.' };
+  // A sure release waits in Identify.
+  if (a.state === 'edited') return { tag: 'Being written', cls: '', line: 'What was found for it is written next.' };
   if (PREVIEW.includes(a.state ?? '')) return { tag: 'Waiting in Identify', cls: 'is-ok', line: 'Its release waits for Use in Identify. Nothing is written until then.' };
   if (a.state === 'applying') return { tag: 'Being written', cls: '', line: 'Its changes are being written now.' };
   if (a.state === 'working') return { tag: 'Being looked up', cls: '', line: 'The release you chose is being looked up.' };

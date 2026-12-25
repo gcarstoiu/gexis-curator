@@ -75,6 +75,15 @@ class OneGo:
         ).fetchone()
         return row is not None and row[0] in BUSY and row[1] != job["id"]
 
+    def there(self, job: Mapping[str, Any], folder: str) -> bool:
+        """Whether the library still has the album, which may have been deleted, or have left
+        by a job of another sort, since the action was started."""
+        library = int(job["params"]["library"])
+        known = self.matches.libraries.conn.execute(
+            "SELECT 1 FROM folders WHERE library_id = ? AND folder = ?", (library, folder)
+        ).fetchone()
+        return known is not None or folder in self.matches.libraries.discs(library)
+
     def taken(self, job: Mapping[str, Any], folder: str) -> None:
         """An album one of this job's units is on from here, as the edits work it out."""
         library = int(job["params"]["library"])

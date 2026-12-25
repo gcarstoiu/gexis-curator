@@ -262,12 +262,13 @@ class Jobs:
 
     def pending_subjects(self, queues: Sequence[str]) -> dict[str, list[str]]:
         """What still waits to be done to each subject on these queues: the kinds of the
-        jobs whose unit for it hasn't finished (decision 0066)."""
+        jobs whose unit for it hasn't finished, Library's actions by their names (0066)."""
         if not queues:
             return {}
         marks = ", ".join("?" * len(queues))
         rows = self.conn.execute(
-            "SELECT u.subject, j.kind FROM units u JOIN jobs j ON j.id = u.job_id"  # noqa: S608
+            "SELECT u.subject, COALESCE(json_extract(j.params, '$.find'), j.kind)"  # noqa: S608
+            " FROM units u JOIN jobs j ON j.id = u.job_id"
             f" WHERE j.library IN ({marks}) AND j.state IN ('queued', 'running', 'paused')"
             " AND u.state = 'pending' ORDER BY j.id",
             tuple(queues),
@@ -804,6 +805,8 @@ class Scheduler:
         self.freed = asyncio.Event()
         # Whether something outside the units has an album: a match, or an edit on its way.
         self.held: Callable[[dict[str, Any], str], bool] = lambda _job, _subject: False
+        # Whether an album is still in its library, as an action comes to it.
+        self.there: Callable[[dict[str, Any], str], bool] = lambda _job, _subject: True
         # The folder a unit's album is in now, where that isn't its subject (an undone rename).
         self.at_now: Callable[[dict[str, Any], str], str] = lambda _job, subject: subject
         # One unit at a time writes into a library, in the order they ask.
@@ -1103,6 +1106,8 @@ class Scheduler:
         view = {**job, "kind": first_of(job)}
         async with self._holding(number, view, subject):
             mine = self.hooks.get(job["kind"], Hooks())
+            if job["params"].get("find") and not self.there(job, subject):
+                return "done", {"state": "nothing", "reason": "It is gone from the library since."}
             if view["kind"] != job["kind"] and mine.found and mine.found(job, subject):
                 return await self._steps(key, number, [Step(job, subject)], made, ("done", None))
             async with self._turn(view):
@@ -1593,6 +1598,59 @@ async def change_job(request: web.Request) -> web.Response:
     return web.json_response({"job": changed})
 
 
+# What a unit came to, as the sheet of the action it is of counts it (decision 0107).
+_WROTE = frozenset({"applied", "written"})
+WITHOUT = frozenset({"nothing", "no old tags", "already named"})
+# How many albums a reason names, and how many it can be tried again for.
+_NAMED = 3
+
+
+def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """What an action's albums or artists came to: how many written, without anything to
+    write, kept in the curator or not written; and why, each reason with those it is for."""
+    counts = {"written": 0, "without": 0, "kept": 0, "failed": 0, "left": 0}
+    whys: dict[tuple[str, str], list[str]] = {}
+    for unit in units:
+        result = unit["result"] if isinstance(unit["result"], dict) else {}
+        state = result.get("state")
+        if unit["state"] == "pending":
+            counts["left"] += 1
+            continue
+        if state in _WROTE:
+            counts["written"] += 1
+            continue
+        kind = "without" if state in WITHOUT else "kept" if state == "kept" else "failed"
+        counts[kind] += 1
+        why = plain(str(unit["error"] or "")) if unit["state"] == "failed" else ""
+        why = why or str(result.get("reason") or "No reason was given.")
+        whys.setdefault((kind, why), []).append(str(unit["subject"]))
+    order = ("failed", "kept", "without")
+    rows = sorted(whys.items(), key=lambda kv: (order.index(kv[0][0]), -len(kv[1])))
+    return {
+        **counts,
+        "whys": [
+            {"kind": kind, "why": why, "n": len(subjects), "subjects": subjects}
+            for (kind, why), subjects in rows
+        ],
+    }
+
+
+async def job_came(request: web.Request) -> web.Response:
+    scheduler = request.app[SCHEDULER_KEY]
+    number = int(request.match_info["id"])
+    job = scheduler.jobs.get(number)
+    if job is None or scheduler.gone(job["library"]):
+        return refuse("not found", NO_JOB, 404)
+
+    def gather() -> dict[str, Any]:
+        found = came(scheduler.jobs.results(number))
+        for why in found["whys"]:
+            why["names"] = scheduler.describe(job, why["subjects"][:_NAMED])
+        return found
+
+    return web.json_response(await asyncio.to_thread(gather))
+
+
 async def job_units(request: web.Request) -> web.Response:
     """A job's units and what each returned: what a job report lists."""
     jobs = request.app[SCHEDULER_KEY].jobs
@@ -1618,4 +1676,5 @@ async def job_units(request: web.Request) -> web.Response:
 def add_routes(app: web.Application) -> None:
     app.router.add_get("/api/jobs", list_jobs)
     app.router.add_get(r"/api/jobs/{id:\d+}/units", job_units)
+    app.router.add_get(r"/api/jobs/{id:\d+}/came", job_came)
     app.router.add_post(r"/api/jobs/{id:\d+}/{action:pause|resume|cancel}", change_job)

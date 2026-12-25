@@ -256,13 +256,12 @@ export const FIELDS = [
   {
     id: 'picture',
     label: 'Artist picture',
-    note: 'The album artist’s picture, in its own folder.',
+    note: 'The album artist’s picture, in its own folder; kept in the curator for an artist without one.',
     ...chips([
       // Each artist an album is credited to, when several (decision 0080; rc.20 findings).
       ['saved', 'Saved', (a, ctx) => creditedNames(a).some((n) => ctx.picture(n) === 'saved')],
-      ['found', 'Found, not written yet', (a, ctx) => creditedNames(a).some((n) => ctx.picture(n) === 'found')],
+      ['kept', 'Kept in the curator', (a, ctx) => creditedNames(a).some((n) => ctx.picture(n) === 'kept')],
       ['none', 'None', (a, ctx) => creditedNames(a).some((n) => !!n && ctx.picture(n) === 'none')],
-      ['nofolder', 'No folder of its own', (a, ctx) => creditedNames(a).some((n) => ctx.picture(n) === 'nofolder')],
     ]),
   },
   {

@@ -162,20 +162,17 @@ async def test_old_tags_are_listed_cleared_and_put_back(client: Client, tmp_path
     assert response.status == 202
     await idle(client)
     found = client.app[MATCH_KEY].proposals.find(1, "Tapes")
-    assert found is not None and found["state"] == "edited"
+    assert found is not None and found["state"] == "applied"
     assert {c["file"]: c.get("drop") for c in found["chosen"]["changes"]} == {
         "01.mp3": ["COMM:iTunNORM:eng", "TXXX:Tagging time"],
         "02.flac": ["RIPPING TOOL"],
     }
-    assert sums(here) == before  # nothing written yet
     # What was left unticked is remembered.
     again = await (
         await client.post("/api/libraries/1/old-tags", json={"folders": ["Tapes"]})
     ).json()
     assert again["keep"] == keep
 
-    assert (await client.post(f"/api/proposals/{found['id']}/apply", json={})).status == 202
-    await idle(client)
     assert list(read_file(here / "01.mp3")["other"]) == ["TSSE"]
     assert read_file(here / "02.flac")["other"] == {
         "DISCOGS_RELEASE_ID": "4417630",

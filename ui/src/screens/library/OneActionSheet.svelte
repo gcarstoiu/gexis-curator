@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- One of an opened album's actions (decision 0079; design/screens/IdentLibAC.dc.html, canvas
-     version 212): it works out what it would change for this album, shows it, and writes it
-     when the user says; the album's Changes can undo it. Clean up lists the old tags
-     first and removes those ticked. -->
+<!-- One of an opened album's actions, in one go (decisions 0079, 0107): it finds what it
+     would change for this album, writes it, and shows what it wrote, with Undo. Clean up lists
+     the old tags first and removes those ticked. -->
 <script>
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { say, fail, why } from '../../lib/toast.svelte.js';
+  import { undoJob } from '../../lib/applying.svelte.js';
   import { current, lib, pokeJobs } from '../../lib/library.svelte.js';
   import { albums, loadAlbums } from '../../lib/albums.svelte.js';
   import { sound, loadSound, albumSound } from '../../lib/sound.svelte.js';
@@ -33,14 +33,11 @@
   // svelte-ignore state_referenced_locally
   const { folder, title, files } = album;
 
-  // What the sheet is at: reading the old tags, asking which to remove, working it out,
-  // showing what it found, nothing to change, refused or failed, or writing.
-  let phase = $state(/** @type {'reading' | 'asking' | 'working' | 'shown' | 'nothing' | 'failed' | 'writing'} */ ('working'));
+  // What the sheet is at: reading the old tags, asking which to remove, at work, showing what
+  // it wrote, nothing to change, or refused or failed.
+  let phase = $state(/** @type {'reading' | 'asking' | 'working' | 'shown' | 'nothing' | 'failed'} */ ('working'));
   let said = $state('');
   let job = $state(/** @type {number | null} */ (null));
-  let proposal = $state(/** @type {number | null} */ (null));
-  // Rename: files that fit no track of the album, which stay where they are (0072).
-  let left = $state(0);
   /** @type {{ head: string[], rows: { a: string, b: string, c: string, cls?: string }[], more: string, lead: string }} */
   let found = $state({ head: [], rows: [], more: '', lead: '' });
 
@@ -56,8 +53,8 @@
   });
   const working = $derived(
     {
-      rename: `Working out its new names, by the library’s pattern…`,
-      clean: `Working out what removing ${count(clearing.length, 'tag')} changes…`,
+      rename: `Renaming it by the library’s pattern…`,
+      clean: `Removing ${count(clearing.length, 'tag')} from its ${count(files, 'file')}…`,
       sound: `Analysing ${title}… ${soundTakes}. Nothing is sent anywhere.`,
       lyrics: `Looking up its ${count(files, 'track')} on LRCLIB…`,
     }[action],
@@ -92,8 +89,8 @@
     /** @type {{ status: number, data: Record<string, any> }} */
     let result;
     const folders = [folder];
-    if (action === 'rename') result = await api(`/api/libraries/${library}/edit`, { folders, album: {}, rename: true });
-    else if (action === 'clean') result = await api(`/api/libraries/${library}/edit`, { folders, album: {}, clean: clearing.map((t) => t.name), keep: old.filter((t) => keep[t.name]).map((t) => t.name) });
+    if (action === 'rename') result = await api(`/api/libraries/${library}/edit`, { folders, album: {}, rename: true, now: true });
+    else if (action === 'clean') result = await api(`/api/libraries/${library}/edit`, { folders, album: {}, clean: clearing.map((t) => t.name), keep: old.filter((t) => keep[t.name]).map((t) => t.name), now: true });
     else result = await api(`/api/libraries/${library}/${action}`, { folders, now: true });
     if (!isOk(result.status)) return failed(`${name} didn’t start: ${why(result).text}`);
     job = result.data.job?.id ?? null;
@@ -122,73 +119,39 @@
     if (!unit) return failed('What it found couldn’t be read. Try again.');
     if (unit.state === 'failed') return failed(`It didn’t finish: ${unit.error ?? 'no reason was given'}.`);
     const result = unit.result ?? {};
-    if (!['edited', 'proposed'].includes(result.state)) {
-      phase = 'nothing';
+    await loadAlbums();
+    if (result.state !== 'applied') {
+      phase = ['nothing', 'no old tags', 'already named'].includes(result.state) ? 'nothing' : 'failed';
       said =
         {
           'already named': 'Its names already follow the library’s pattern: nothing to rename.',
           'no old tags': 'None of those tags is in its files any more.',
           nothing: action === 'sound' ? 'Its tags already say what the analysis found: nothing to write.' : 'Nothing to add: no track got lyrics it doesn’t have.',
           waiting: 'Its files changed while it ran. Try again.',
-        }[/** @type {string} */ (result.state)] ?? (result.reason || 'Nothing changes.');
-      await loadAlbums();
+        }[/** @type {string} */ (result.state)] ?? (result.reason ? `It wasn’t written: ${result.reason}` : 'Nothing changes.');
       return;
     }
-    left = Number(result.left ?? 0);
-    await loadAlbums();
-    proposal = albums.list.find((a) => a.folder === folder)?.proposal ?? null;
-    if (proposal === null) return failed('What it found couldn’t be read. Try again.');
-    // Clean up showed its tags before: what was asked is written at once.
-    if (action === 'clean') return write();
-    await show();
+    await show(result);
   }
 
-  /** What was found, as the design draws each action's table. */
-  async function show() {
+  /** What was written. @param {Record<string, any>} result */
+  async function show(result) {
     const library = current()?.id ?? 0;
     if (action === 'rename') {
-      const { status, data } = await api(`/api/proposals/${proposal}`);
-      if (!isOk(status)) return failed('What it found couldn’t be read. Try again.');
-      const changes = /** @type {{ file: string, folder?: string, path: { from: string, to: string } | null }[]} */ (data.proposal?.chosen?.changes ?? []);
-      /** @param {string} p */
-      const dir = (p) => p.split('/').slice(0, -1).join('/');
-      const moved = changes.filter((c) => c.path);
-      // Files whose own names change, the tracks from other folders first (decision 0078).
-      const named = moved.filter((c) => c.folder || c.file.split('/').pop() !== c.path?.to.split('/').pop()).sort((x, y) => Number(!!y.folder) - Number(!!x.folder));
-      const discs = [...new Set(changes.filter((c) => !c.folder && c.file.includes('/')).map((c) => `${folder}/${dir(c.file)}`))];
-      const strays = changes.filter((c) => c.folder);
-      const before = [...new Set([...(discs.length ? discs : [folder]), ...strays.map((c) => c.folder ?? '')])];
-      const afterAll = [...new Set(moved.map((c) => dir(c.path?.to ?? '')))];
-      const after = afterAll.length ? afterAll : [folder];
-      const stay = left === 1 ? ' One file fits no track of it and stays where it is.' : left > 1 ? ` ${left} files fit no track of it and stay where they are.` : '';
+      const moved = result.to !== result.from;
       found = {
-        lead:
-          (after.length > 1
-            ? `Its folder holds ${after.length} albums. Rename puts each in its own folder, named by the library’s pattern. No tag is touched.`
-            : strays.length
-              ? `${strays.length === 1 ? 'One of its tracks is' : `${strays.length} of its tracks are`} in another album’s folder. Rename brings ${strays.length === 1 ? 'it' : 'them'} to its folder and names its files by the library’s pattern. No tag is touched.`
-              : discs.length > 1
-                ? `Its ${count(files, 'file')} are in ${count(discs.length, 'folder')}. Rename puts them in one folder and names them by the library’s pattern. No tag is touched.`
-                : named.length
-                  ? 'Folder and file names, by the library’s pattern. No tag is touched.'
-                  : 'Its folder’s name, by the library’s pattern. Its files keep their names, and no tag is touched.') + stay,
-        head: ['', 'Now', 'After'],
-        rows: [
-          ...Array.from({ length: Math.max(before.length, after.length) }, (_, i) => ({
-            a: i ? '' : before.length > 1 || after.length > 1 ? 'Folders' : 'Folder',
-            b: before[i] ?? '',
-            c: after[i] ?? (after.length === 1 ? '↳ the same folder' : ''),
-            cls: i && after.length === 1 ? 'is-same' : '',
-          })),
-          ...named.slice(0, 3).map((c, i) => ({ a: i ? '' : 'Files', b: c.folder ? `${c.folder}/${c.file}` : c.file, c: c.path?.to.split('/').pop() ?? '' })),
-        ],
-        more: named.length > 3 ? `and ${count(named.length - 3, 'file')} more, named the same way` : '',
+        lead: `${count(result.renamed ?? 0, 'file')} renamed by the library’s pattern${result.pieces?.length ? `, from ${result.pieces.length} disc folders into one` : ''}. No tag was touched.`,
+        head: ['', 'Before', 'Now'],
+        rows: moved ? [{ a: 'Folder', b: result.from, c: result.to }] : [{ a: 'Folder', b: result.from, c: 'the same', cls: 'is-same' }],
+        more: '',
       };
+    } else if (action === 'clean') {
+      found = { lead: `${count(clearing.length, 'old tag')} removed from ${count(result.written ?? 0, 'file')}: ${clearing.map((t) => t.name).join(', ')}.`, head: [], rows: [], more: '' };
     } else if (action === 'sound') {
       const got = await albumSound(library, folder);
       const tracks = /** @type {any[]} */ (got?.tracks ?? []);
       found = {
-        lead: `Worked out here from the music of its ${count(files, 'file')}. No outside service.`,
+        lead: `Written into ${count(result.written ?? 0, 'file')}: worked out here from the music. No outside service.`,
         head: ['Track', 'Tempo and key', 'Moods'],
         rows: tracks.slice(0, 4).map((t) => (t.skipped ? { a: track(t.file), b: t.skipped === 'long' ? 'Longer than 40 minutes: not analysed' : 'Couldn’t be analysed', c: '' } : { a: track(t.file), b: `${t.bpm} BPM · ${t.key}`, c: t.moods.length ? t.moods.map((/** @type {{ name: string }} */ m) => m.name).join(', ') : got.models ? 'no mood' : 'moods need the models' })),
         more: tracks.length > 4 ? `and ${count(tracks.length - 4, 'track')} more` : '',
@@ -198,7 +161,7 @@
       const tracks = Object.entries(/** @type {Record<string, { state: string }>} */ (got?.tracks ?? {}));
       const added = tracks.filter(([, t]) => ['synced', 'plain'].includes(t.state));
       found = {
-        lead: `Looked up on LRCLIB for its ${count(tracks.length, 'track')}: ${added.length} found, ${tracks.filter(([, t]) => t.state === 'synced').length} of them synced.`,
+        lead: `Written. Looked up on LRCLIB for its ${count(tracks.length, 'track')}: ${added.length} found, ${tracks.filter(([, t]) => t.state === 'synced').length} of them synced.`,
         head: ['Track', 'Found', ''],
         rows: tracks.slice(0, 6).map(([file, t]) => ({ a: track(file), b: LOOKED[t.state] ?? t.state, c: '', cls: ['synced', 'plain'].includes(t.state) ? '' : 'is-quiet' })),
         more: tracks.length > 6 ? `and ${count(tracks.length - 6, 'track')} more` : '',
@@ -207,35 +170,17 @@
     phase = 'shown';
   }
 
-  const writeLabel = $derived({ rename: 'Rename', clean: 'Remove them', sound: 'Write these tags', lyrics: 'Write lyrics' }[action]);
-
-  async function write() {
-    if (proposal === null) return;
-    phase = 'writing';
-    const result = await api(`/api/proposals/${proposal}/apply?now=1`, {});
-    if (!isOk(result.status)) return failed(`It wasn’t written: ${why(result).text}`);
-    const what = startedOf(result.data.job, title);
-    proposal = null;
-    await pokeJobs();
+  async function undo() {
+    if (job === null) return;
+    const result = await undoJob(job);
+    if (!isOk(result.status)) return fail([{ head: 'It wasn’t undone.', text: why(result).text }], why(result).ref);
     close();
-    say(`${what} · its Changes can undo it`);
+    say(startedOf(result.data.job, title));
   }
-
-  // Closed before writing: what it found is put back, and a job still working is stopped.
-  let leaving = false;
-  async function leave() {
-    if (leaving) return;
-    leaving = true;
-    close();
-  }
-  onDestroy(() => {
-    if (phase === 'working' && job !== null && !ended) api(`/api/jobs/${job}/cancel`, {}).then(() => pokeJobs());
-    else if (phase !== 'writing' && proposal !== null) api(`/api/proposals/${proposal}/unedit`, {}).then(() => loadAlbums());
-  });
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && leave()} />
-<button type="button" class="cq-scrim" aria-label="Close" onclick={leave}></button>
+<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
+<button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
 <div class="cq-modal {action === 'rename' || action === 'sound' ? 'oa-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="oa-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: center;">
@@ -243,7 +188,7 @@
         <span class="oa-ico" style="background: {COLOR[action]}26;">{@html icon(action)}</span>
         <h2 id="oa-title" class="cq-h2" style="margin: 0; overflow-wrap: anywhere;">{name} · {title}</h2>
       </div>
-      <button type="button" class="cq-btn cq-btn--ghost" onclick={leave}>Close</button>
+      <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
     </div>
 
     {#if phase === 'reading'}
@@ -258,35 +203,31 @@
           </label>
         {/each}
       </div>
-    {:else if phase === 'working' || phase === 'writing'}
-      <div class="oa-busy" role="status"><span class="oa-spin" aria-hidden="true"></span><span>{phase === 'writing' ? 'Starting to write…' : working}</span></div>
+    {:else if phase === 'working'}
+      <div class="oa-busy" role="status"><span class="oa-spin" aria-hidden="true"></span><span>{working}</span></div>
     {:else if phase === 'shown'}
       <p class="cq-sub" style="margin: 0;">{found.lead}</p>
-      <div class="oa-table {action === 'rename' ? '' : 'is-tracks'}" role="table" aria-label={name}>
+      {#if found.rows.length}<div class="oa-table {action === 'rename' ? '' : 'is-tracks'}" role="table" aria-label={name}>
         <div class="oa-row is-head" role="row">{#each found.head as h, i (i)}<span role="columnheader">{h}</span>{/each}</div>
         {#each found.rows as r, i (i)}
           <div class="oa-row {r.cls ?? ''}" role="row"><span role="cell" class="oa-a">{r.a}</span><span role="cell" class="oa-b">{r.b}</span><span role="cell" class="oa-c">{r.c}</span></div>
         {/each}
-      </div>
+      </div>{/if}
       {#if found.more}<p class="cq-hint" style="margin: 0;">{found.more}</p>{/if}
     {:else}
       <p class="{phase === 'failed' ? 'cq-fielderr' : 'cq-sub'}" role={phase === 'failed' ? 'alert' : undefined} style="margin: 0;">{said}</p>
     {/if}
 
-    {#if phase === 'asking' || phase === 'shown'}
-      <p class="cq-hint" style="margin: 0;">Written now. The album’s Changes can undo it.</p>
+    {#if phase === 'asking' || phase === 'working'}
+      <p class="cq-hint" style="margin: 0;">{phase === 'asking' ? 'Written at once.' : 'You can close this: it carries on.'} The album’s Changes can undo it.</p>
     {/if}
     <div class="cq-actions" style="justify-content: flex-end;">
       {#if phase === 'asking'}
-        <button type="button" class="cq-btn cq-btn--ghost" onclick={leave}>Cancel</button>
-        <button type="button" class="cq-btn cq-btn--primary" disabled={!clearing.length} onclick={start}>{writeLabel}</button>
-      {:else if phase === 'shown'}
-        <button type="button" class="cq-btn cq-btn--ghost" onclick={leave}>Cancel</button>
-        <button type="button" class="cq-btn cq-btn--primary" onclick={write}>{writeLabel}</button>
-      {:else if phase === 'working' || phase === 'reading'}
-        <button type="button" class="cq-btn cq-btn--ghost" onclick={leave}>Cancel</button>
-      {:else if phase !== 'writing'}
-        <button type="button" class="cq-btn cq-btn--primary" onclick={leave}>Close</button>
+        <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
+        <button type="button" class="cq-btn cq-btn--primary" disabled={!clearing.length} onclick={start}>Remove them</button>
+      {:else}
+        {#if phase === 'shown'}<button type="button" class="cq-btn cq-btn--ghost" onclick={undo}>Undo</button>{/if}
+        <button type="button" class="cq-btn cq-btn--primary" onclick={close}>Close</button>
       {/if}
     </div>
   </div>

@@ -2,8 +2,8 @@
 <!-- One place to act on several albums (decision 0079; design/screens/IdentLibAC.dc.html,
      canvas version 212): what the albums shown could use, after search and filter, or, while
      albums are selected, the selected ones; its heading says which. Each action takes only the
-     albums that need it, and its sheet says first what it does; what it finds waits in the
-     sheet that started it (decision 0081). Until albums are selected it is one row, each action
+     albums that need it, and its sheet says first what it does; what it finds is written album
+     by album (decision 0107). Until albums are selected it is one row, each action
      with how many albums need it; its sheet says the rest (0095). While selecting, the panel stays
      in view: under the bars on a computer, above Waiting for you on a phone. -->
 <script>
@@ -27,20 +27,16 @@
         : 'Tap albums to select them'
       : `What the ${count(albums.length, 'album')}${filtered ? ' shown' : ''} could use`,
   );
-  const lead = 'Each acts on the selected albums that need it. What it finds shows in its sheet, and nothing is written until you say Write.';
+  const lead = 'Each acts on the selected albums that need it. Its sheet says what it does first; from Start on, each album is written as soon as something is found for it.';
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
-  /** An action in a word or two, for the row: its whole sentence is its title. @param {import('../../lib/runs.svelte.js').Run | null} run @param {number} k @param {number} w @param {boolean} silent */
-  const inShort = (run, k, w, silent) => ({
-    short: run ? (run.state === 'finding' ? `${run.paused ? 'paused' : 'finding'} ${n(run.done)} of ${n(run.total)}` : `${n(run.total)} found`) : silent ? 'off' : k ? n(k) : w ? '' : 'done',
-    wait: w && !run ? `${n(w)} wait` : '',
-  });
+  /** An action in a word or two, for the row: its whole sentence is its title. @param {import('../../lib/runs.svelte.js').Run | null} run @param {number} k @param {boolean} silent */
+  const inShort = (run, k, silent) => (run ? `${run.paused ? 'paused ' : ''}${n(run.done)} of ${n(run.total)}` : silent ? 'off' : k ? n(k) : 'done');
   const tiles = $derived(
     ACTIONS.map(([id, label]) => {
-      // An action that runs, or whose finds wait to be written, opens that run (0081).
-      // Albums it leaves out for now are said, with why (rc.21 findings).
-      const { run, takes, k, w, silent, says, more, on } = standing(id, albums, ctx, runs());
+      // An action under way opens its run.
+      const { run, takes, k, silent, says, on } = standing(id, albums, ctx, runs());
       const off = !run && (none || !on);
-      return { id, label, says: !run && none ? 'Select albums first' : says, more: none ? '' : more, off, k: k || takes.length, takes, run: run?.key ?? '', ...inShort(run, k, w, silent) };
+      return { id, label, says: !run && none ? 'Select albums first' : says, off, k, takes, run: run?.key ?? '', short: inShort(run, k, silent) };
     }),
   );
   // Those with something to do first.
@@ -51,8 +47,8 @@
   <div class="lp-row" role="group" aria-label={head}>
     <span class="lp-say">Could use</span>
     {#each row as t (t.id)}
-      <button type="button" class="lp-chip {t.run ? 'is-busy' : ''}" disabled={t.off} title="{t.says}{t.more ? `, ${t.more}` : ''}" aria-label="{t.label}: {t.says}{t.more ? `, ${t.more}` : ''}" onclick={() => open(t.id, t.takes, t.run)}>
-        <span class="lp-ico" style="background: {COLOR[t.id]}26;">{@html icon(t.id)}</span>{t.label}{#if t.short}<b>{t.short}</b>{/if}{#if t.wait}<em>{t.wait}</em>{/if}
+      <button type="button" class="lp-chip {t.run ? 'is-busy' : ''}" disabled={t.off} title={t.says} aria-label="{t.label}: {t.says}" onclick={() => open(t.id, t.takes, t.run)}>
+        <span class="lp-ico" style="background: {COLOR[t.id]}26;">{@html icon(t.id)}</span>{t.label}{#if t.short}<b>{t.short}</b>{/if}
       </button>
     {/each}
     <!-- Releases Library holds more than once (decision 0087), beside the actions. -->
@@ -73,9 +69,9 @@
   <p class="lp-lead">{lead}</p>
   <div class="lp-tiles">
     {#each tiles as t (t.id)}
-      <button type="button" class="lp-tile {t.run ? 'is-busy' : ''}" disabled={t.off} aria-label="{t.label}: {t.says}{t.more ? `, ${t.more}` : ''}" onclick={() => open(t.id, t.takes, t.run)}>
+      <button type="button" class="lp-tile {t.run ? 'is-busy' : ''}" disabled={t.off} aria-label="{t.label}: {t.says}" onclick={() => open(t.id, t.takes, t.run)}>
         <span class="lp-ico" style="background: {COLOR[t.id]}26;">{@html icon(t.id)}</span>
-        <span class="lp-tt"><strong>{t.label}</strong><small>{t.says}</small>{#if t.more}<small class="lp-more">{t.more}</small>{/if}</span>
+        <span class="lp-tt"><strong>{t.label}</strong><small>{t.says}</small></span>
         {#if selecting && !t.off && t.k}<b class="lp-n" aria-hidden="true">{t.k}</b>{/if}
       </button>
     {/each}
@@ -94,7 +90,6 @@
   .lp-say { margin-right: 4px; font-size: 14px; color: var(--ink-quiet); }
   .lp-chip { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 7px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--fill-card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; }
   .lp-chip b { font: 700 14px var(--font-mono); color: var(--ink-muted); }
-  .lp-chip em { font-style: normal; font-size: 13px; font-weight: 600; color: var(--accent-warn); }
   .lp-chip.is-busy { border-color: rgba(126, 214, 188, 0.55); }
   .lp-chip.is-busy b { color: var(--accent-lms); }
   .lp-chip:disabled { border-style: dashed; background: transparent; color: var(--ink-quiet); font-weight: 600; cursor: default; }
@@ -121,7 +116,6 @@
   .lp-tt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .lp-tt strong { font-size: 15px; }
   .lp-tt small { font-size: 13px; color: var(--ink-quiet); }
-  .lp-tt small.lp-more { color: var(--accent-warn); }
   .lp-n { display: none; }
   .lp-panel.is-sel .lp-tiles { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
   .lp-panel.is-sel .lp-tile { flex-direction: row; align-items: center; gap: 8px; padding: 8px 10px; }

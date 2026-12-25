@@ -574,15 +574,16 @@ async def test_new_names_by_the_librarys_names(client: Client) -> None:
         u["subject"]: u["result"]["state"] for u in client.app[JOBS_KEY].results(data["job"]["id"])
     }
     assert states == {
-        "Garage Tapes": "edited",
-        "Other": "edited",
+        "Garage Tapes": "applied",
+        "Other": "applied",
         "Band/2020 - Tidy": "already named",
     }
-    other = proposal(client, "Other")
-    assert other is not None and other["state"] == "edited"
-    paths = sorted(c["path"]["to"] for c in other["chosen"]["changes"])
+    assert proposal(client, "Other") is None
+    renamed = proposal(client, "Someone/Garage Tapes")
+    assert renamed is not None and renamed["state"] == "applied"
+    paths = sorted(c["path"]["to"] for c in renamed["chosen"]["changes"])
     assert paths == ["Someone/Garage Tapes/01.mp3", "Someone/Garage Tapes/02.flac"]
-    assert all(not c["tags"] for c in other["chosen"]["changes"])
+    assert all(not c["tags"] for c in renamed["chosen"]["changes"])
     # The album named already is left without a trace.
     assert proposal(client, "Band/2020 - Tidy") is None
 

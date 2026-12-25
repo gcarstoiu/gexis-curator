@@ -17,11 +17,13 @@
   import {
     jobsView, jobGroups, groupTitle, groupLine, groupStamp, groupTroubled, chain, cancelGroup,
     jobName, liveLine, nowLine, outcome, troubled, canCancel, act, day, stamp, pct, watchLine,
-    againLine, leftLine, laterRows, forgetLater, whose,
+    whose,
   } from '../lib/jobs.svelte.js';
   import { startedOf } from '../lib/jobNames.js';
   import { carriedTiles, carriedLine } from '../lib/moving.svelte.js';
   import { change } from './home/home.js';
+  import { actionOf, runOfJob } from '../lib/runs.svelte.js';
+  import RunCame from './shared/RunCame.svelte';
 
   /** @typedef {import('../lib/library.svelte.js').Job} Job */
   /** @typedef {import('../lib/jobs.svelte.js').Group} Group */
@@ -29,14 +31,13 @@
 
   const groups = $derived(jobGroups());
   // Albums asked for that wait for what another action found to be written (rc.21 findings).
-  const later = $derived(laterRows());
   // Only what runs and what waits to run (decision 0081): what was written is in each
   // album's Changes, in Library, with Undo.
   const sections = $derived(
     [
       { id: 'now', label: 'Now', items: groups.live },
       { id: 'next', label: 'Up next', items: groups.waiting },
-    ].filter((s) => s.items.length || (s.id === 'next' && later.length)),
+    ].filter((s) => s.items.length),
   );
   const everyGroup = $derived([...groups.live, ...groups.waiting]);
   const watching = $derived(watchLine());
@@ -144,27 +145,14 @@
     const failed = j.units.failed ? [{ num: j.units.failed, label: 'failed', hint: 'listed below, with why', warn: true }] : [];
     if (j.kind === 'scan' && j.params?.listing) return { lead: 'Looking through the library’s folders; nothing written.', tiles: [{ num: j.found ?? 0, label: 'folders found so far' }] };
     if (j.kind === 'scan') return { lead: `${sofar}Every file read; nothing written.`, tiles: [{ num: j.units.done, label: j.units.done === 1 ? 'album read' : 'albums read' }, ...failed] };
-    if (j.kind === 'sound' || j.kind === 'lyrics') {
-      const what = j.kind === 'sound' ? 'Tempo, key and moods' : 'Lyrics';
-      return {
-        lead: `${sofar}${what} wait on Library, in its sheet, until you write them.`,
-        tiles: [
-          { num: o.proposed ?? 0, label: 'found, not written yet', hint: j.kind === 'sound' ? 'albums with tempo, key or moods to add' : 'albums with lyrics to add' },
-          { num: o.nothing ?? 0, label: 'with nothing to add' },
-          ...(o.waiting ? [{ num: o.waiting, label: 'busy', hint: 'changed or in use: taken up by the next run' }] : []),
-          ...failed,
-        ],
-      };
-    }
     if (j.kind === 'undo') {
       return {
         lead: 'Albums put back as they were before they were written.',
         tiles: [{ num: o.undone ?? 0, label: 'put back' }, ...(o['partly undone'] ? [{ num: o['partly undone'], label: 'put back in part', hint: 'a file changed since was left as it is', warn: true }] : []), ...failed],
       };
     }
-    if (j.kind === 'artists') return { lead: `${sofar}${change(j)?.meta ?? ''}`, tiles: [{ num: o.found ?? 0, label: 'with a picture or biography' }, { num: o.nothing ?? 0, label: 'with nothing found' }, ...failed] };
     if (j.kind === 'artist-files') return { lead: change(j)?.title ?? '', tiles: [{ num: (o.written ?? 0) + (o.removed ?? 0), label: j.params?.action === 'remove' ? 'artists put back' : 'artists written' }, ...(o.refused ? [{ num: o.refused, label: 'refused', warn: true }] : []), ...failed] };
-    if (j.kind === 'edit') return { lead: `${sofar}${change(j)?.meta ?? ''}`, tiles: [{ num: o.edited ?? 0, label: j.params?.write ? 'written next' : 'found, not written yet' }, ...failed] };
+    if (j.kind === 'edit') return { lead: `${sofar}${change(j)?.meta ?? ''}`, tiles: [{ num: o.edited ?? 0, label: 'written next' }, ...failed] };
     if (j.kind === 'models') return { lead: j.units.failed ? 'Some files couldn’t be downloaded.' : 'The mood and style models are downloaded.', tiles: failed };
     return { lead: outcome(j), tiles: failed };
   }
@@ -273,8 +261,7 @@
 {#snippet live(/** @type {Job} */ j, /** @type {boolean} */ isOpen)}
   <div class="jb-live">
     <div class="cq-bar {j.state === 'paused' ? 'cq-bar--idle' : slowed(j).length ? 'cq-bar--warn' : ''}" aria-hidden="true"><span style="width: {pct(j)}%;"></span></div>
-    {#if j.state === 'running' && j.again}<span class="jb-live__now">{againLine(j)}</span>{:else if j.state === 'running' && nowLine(j)}<span class="jb-live__now">{nowLine(j)}</span>{/if}
-    {#if j.left}<span class="jb-live__now is-left">{leftLine(j)}</span>{/if}
+    {#if j.state === 'running' && nowLine(j)}<span class="jb-live__now">{nowLine(j)}</span>{/if}
     {#if slowed(j).length}
       <div class="cq-banner" style="margin: 0;">
         <span class="cq-dot" aria-hidden="true"></span>
@@ -324,7 +311,14 @@
 
 <!-- One job's own report. -->
 {#snippet report(/** @type {Job} */ j)}
-  {#if carries(j)}
+  {#if actionOf(j)}
+    <!-- One of Library's actions, found and written in one go (0107). -->
+    <RunCame run={runOfJob(j)} />
+    <div class="cq-row jb-acts">
+      {#if undo.jobs[j.id] && !['running', 'queued', 'paused'].includes(j.state)}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => askBack(j)}>Undo</button>{/if}
+      <button type="button" class="cq-btn cq-btn--ghost" onclick={() => openFor(j, 'library')}>Open Library</button>
+    </div>
+  {:else if carries(j)}
     <!-- What goes with the albums' tracks, by kind, and why others didn't go (0104, 0105; design/screens/Copying.dc.html). -->
     {@const r = reports[j.id]}
     {@const verb = j.params?.moves ? 'moved' : 'copied'}
@@ -441,7 +435,7 @@
     {/if}
     <div class="cq-row jb-acts">
       {#if latestScan(j) && j.state === 'finished'}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => go('health')}>Open the health report</button>{/if}
-      {#if ['sound', 'lyrics', 'artists', 'edit'].includes(j.kind) && (j.outcomes?.proposed || j.outcomes?.found || j.outcomes?.edited)}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => openFor(j, 'library')}>Open Library</button>{/if}
+      {#if j.kind === 'edit' && j.outcomes?.edited}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => openFor(j, 'library')}>Open Library</button>{/if}
     </div>
   {/if}
 {/snippet}
@@ -515,7 +509,7 @@
   <section class="jb-tl" aria-label="Jobs">
     {#each sections as sec (sec.id)}
       <div class="jb-group">
-        <p class="jb-label">{sec.label} <span class="cq-count cq-count--quiet">{sec.items.length + (sec.id === 'next' ? later.length : 0)}</span></p>
+        <p class="jb-label">{sec.label} <span class="cq-count cq-count--quiet">{sec.items.length}</span></p>
         <div class="cq-card jb-gcard">
           {#each sec.items as g (g.id)}
             {@const isOpen = open === g.id}
@@ -587,17 +581,6 @@
               {/if}
             </div>
           {/each}
-          {#if sec.id === 'next'}
-            {#each later as r (r.key)}
-              <div class="jb-item">
-                <div class="jb-row jb-row--later">
-                  <span class="jb-dot is-wait"></span>
-                  <span class="jb-row__main"><span class="jb-row__title">{r.later.name.act} <i>{r.later.name.what}</i>{r.who ? ` · ${r.who}` : ''}</span><span class="jb-row__meta">{r.line}</span></span>
-                  <button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => forgetLater(r.later)}>Cancel</button>
-                </div>
-              </div>
-            {/each}
-          {/if}
         </div>
       </div>
     {/each}
@@ -652,8 +635,6 @@
   .jb-subreport { display: flex; flex-direction: column; gap: 14px; margin: 0 0 6px 12px; padding-left: 14px; border-left: 2px solid var(--line-strong); min-width: 0; }
   .jb-live { display: flex; flex-direction: column; gap: 8px; padding: 0 0 14px 24px; min-width: 0; }
   .jb-live__now { font-size: 14px; color: var(--ink-quiet); overflow-wrap: anywhere; }
-  .jb-live__now.is-left { color: var(--accent-warn); }
-  .jb-row--later { grid-template-columns: auto minmax(0, 1fr) auto; cursor: default; }
   .jb-acts { gap: 8px; }
   .jb-small { min-height: 36px; padding: 0 12px; font-size: 14px; }
   .jb-report { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 18px 24px; min-width: 0; }

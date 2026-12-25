@@ -1253,6 +1253,9 @@ class Libraries:
                 "SELECT named FROM folders WHERE library_id = ? AND folder = ?", (library, folder)
             ).fetchone()
             named = json.loads(row[0]) if row and row[0] else {}
+            if row and not named:
+                # Just written: its name is worked out again only as a list asks for it.
+                named = self.named_one(library, folder) or {}
             out.append(str(named.get("title") or folder.rsplit("/", 1)[-1] or folder))
         return out
 

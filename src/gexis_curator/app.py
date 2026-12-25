@@ -177,6 +177,8 @@ def _describer(app: web.Application) -> Any:
             return [str(names.get(s, s)) for s in subjects]
         if job["kind"] == "models":
             return [Path(s).name for s in subjects]
+        if job["kind"] == "report":
+            return []  # the whole library, which its name says
         head = str(job["library"]).split(":")[0]
         if not head.isdigit():
             return subjects
@@ -215,7 +217,7 @@ def _queue(
         scheduler.finished.extend(finished)
         scheduler.stopped.extend(stopped or [])
         scheduler.paces.update(paces or {})
-        scheduler.held = app[ONE_KEY].held
+        scheduler.held, scheduler.there = app[ONE_KEY].held, app[ONE_KEY].there
         scheduler.at_now = undone_at(app[JOBS_KEY])
         scheduler.describe = _describer(app)
         scheduler.called = _caller(app)

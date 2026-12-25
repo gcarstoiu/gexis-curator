@@ -60,6 +60,22 @@ def test_an_apply_says_what_was_written_and_to_which_albums() -> None:
     assert said("apply", written("something new", "Low Tide"))[0] == "Changes written · Music"
 
 
+def test_an_action_says_what_it_found_nothing_for_apart_from_what_failed() -> None:
+    """Covers found and written in one go (0107): an album no source has a cover for isn't one
+    that couldn't be written."""
+    none = [
+        {"subject": f, "state": "done", "result": {"state": state}}
+        for f, state in (("Low Tide", "nothing"), ("Blue Hour", "already named"))
+    ]
+    title, body = said("apply", [*written("covers", "Copper Hills"), *none])
+    assert title == "Cover written · Music"
+    assert body.endswith("Nothing to write for 2 albums.") and "couldn’t" not in body
+    failed = {"subject": "Salt Flats", "state": "failed", "result": None, "error": "x"}
+    title, body = said("apply", [*none, failed])
+    assert title == "Nothing written · Music"
+    assert "Nothing to write for 2 albums. 1 album couldn’t be written: Salt Flats." in body
+
+
 def test_only_values_every_album_has_are_named() -> None:
     known = Facts(
         named={

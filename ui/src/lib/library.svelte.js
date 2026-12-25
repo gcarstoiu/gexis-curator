@@ -25,7 +25,6 @@ import { nameOf, startedOf } from './jobNames.js';
  *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, seconds_left: number | null }[],
  *   seconds_left?: number | null, params?: Record<string, any>, outcomes?: Record<string, number>,
  *   found?: number, waiting?: string, now?: string[], name?: { act: string, what: string }, at?: number, left?: Record<string, number>, again?: number }} Job
- * @typedef {{ library: number, action: string, albums: number, waits: Record<string, number>, name: { act: string, what: string } }} Later
  * @typedef {{ album: string, message: string, file?: string, folders?: string[] }} Finding
  * @typedef {{ section: string, title: string, about: string, source: string, findings: Finding[], error: string | null }} Section
  * @typedef {{ id: number, created: string, summary: Record<string, number>, sections: Section[],
@@ -53,8 +52,6 @@ export const lib = $state({
   jobsLoaded: false,
   /** The jobs were asked for once, whatever came of it. */
   jobsAsked: false,
-  /** Albums asked for with a run that has ended, waiting for what another action found for them (rc.21 findings). @type {Later[]} */
-  later: [],
   get report() {
     return report;
   },
@@ -361,7 +358,6 @@ async function read() {
   const { status, data } = await api('/api/jobs');
   if (isOk(status)) {
     lib.jobs = data.jobs;
-    lib.later = data.later ?? [];
     lib.jobsLoaded = true;
   }
   lib.jobsAsked = true;

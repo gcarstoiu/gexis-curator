@@ -337,7 +337,7 @@
     library && albums.library === library.id
       ? ACTIONS.map(([id, label]) => {
           const s = standing(id, identified, needCtx, runs());
-          return { id, label, says: [s.says, s.more].filter(Boolean).join(' · '), on: s.on, busy: !!s.run };
+          return { id, label, says: s.says, on: s.on, busy: !!s.run };
         })
       : [],
   );

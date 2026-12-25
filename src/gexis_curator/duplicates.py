@@ -48,7 +48,7 @@ from .deleting import (
     sha_in,
     survey,
 )
-from .jobs import SCHEDULER_KEY, Hooks, Jobs
+from .jobs import FINDS, SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
 from .listing import COVER_NAMES, IMAGES
 from .proposals import MatchService
@@ -562,12 +562,13 @@ class DuplicateService:
 
     def working(self, library: int) -> tuple[set[str], set[str]]:
         """The folders something still works on, and of those, the ones being written: a job
-        not ended has them to do. A check only reads."""
+        not ended has them to do. A check only reads; and one of Library's actions holds an
+        album only while it is on it (decision 0107), which the delete waits for."""
         reading: set[str] = set()
         writing: set[str] = set()
-        queues = [str(library), *(f"{library}:{q}" for q in ("you", "sound", "lyrics"))]
+        queues = [str(library), f"{library}:you", f"{library}:copy"]
         for subject, kinds in self.jobs.pending_subjects(queues).items():
-            mine = set(kinds) - {"scan", "report", KIND}
+            mine = set(kinds) - {"scan", "report", KIND, *FINDS}
             if mine:
                 reading.add(subject)
             if mine & {"apply", "undo", "album-artist"}:
