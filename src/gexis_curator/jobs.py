@@ -741,6 +741,9 @@ class Hooks:
     # Whether a unit cut short by a stop had found something already, which is written now
     # without looking again (0107).
     found: Callable[[dict[str, Any], str], bool] | None = None
+    # Whether a unit whose worker is stopped under it is left at that: a delete, which says
+    # what is gone and what isn't.
+    once: bool = False
 
 
 @dataclass(frozen=True)
@@ -1189,10 +1192,10 @@ class Scheduler:
         made: Callable[[], Worker],
     ) -> tuple[str, Any]:
         """A worker's answer (key). One that was stopped under it, as by a system short of
-        memory, or as the service itself is being stopped, is asked once more, by another:
-        what it had half written is put back first, as after a restart."""
+        memory, or as the service itself is being stopped, is asked again, by another, twice
+        at most: what it had half written is put back first, as after a restart."""
         hooks = self.hooks.get(job["kind"], Hooks())
-        for once_more in (True, False):
+        for last in (True,) if hooks.once else (False, False, True):
             params = dict(job["params"])
             if hooks.prepare and hooks.whole:
                 params.update(await asyncio.to_thread(hooks.prepare, job, subject))
@@ -1208,7 +1211,7 @@ class Scheduler:
                 break
             if (stopped := self.workers.pop(key, None)) is not None:
                 await asyncio.to_thread(stopped.stop)
-            if once_more:
+            if not last:
                 self._said(logging.WARNING, job, subject, "its worker stopped; once more")
         return outcome, detail
 

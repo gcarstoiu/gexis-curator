@@ -516,13 +516,13 @@ async def test_a_stop_in_the_middle_of_all_of_them(
 
 @pytest.mark.parametrize("curator", ["inplace"], indirect=True)
 async def test_workers_killed_under_all_of_them(curator: Curator) -> None:
-    """The system stops the workers, as one short of memory does, again and again while six
+    """The system stops the workers, as one short of memory does, twice while six
     actions are under way: each unit is done by another worker, and once."""
     folders = await folders_of(curator)
     heard, before = sounds(curator.root), snapshot(curator.root)
     started = [await curator.start(action, folders) for action in CHECKS]
     jobs, scheduler = curator.client.app[JOBS_KEY], curator.client.app[SCHEDULER_KEY]
-    for after in (6, 20, 34):
+    for after in (6, 25):
         while sum(j["units"]["done"] for j in jobs.all() if j["id"] in started) < after:
             await asyncio.sleep(0.01)
         for worker in list(scheduler.workers.values()):

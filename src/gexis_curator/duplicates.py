@@ -1021,7 +1021,7 @@ def delete_hooks(service: DuplicateService) -> Hooks:
         keep = ("state", "deleted", "bytes", "gone", "reason")
         return {**{k: detail.get(k) for k in keep}, "stays": stays}
 
-    return Hooks(prepare=prepare, record=record)
+    return Hooks(prepare=prepare, record=record, once=True)
 
 
 def _still(service: DuplicateService, library: Mapping[str, Any], plan: Mapping[str, Any]) -> str:
