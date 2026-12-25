@@ -87,6 +87,8 @@ async def test_nothing_of_the_music_or_a_key_reaches_the_log_or_the_zip(
 ) -> None:
     on = await (await client.post("/api/diagnostics/debug", json={"on": True})).json()
     assert on.get("debug_until") is not None, on
+    (music / FOLDER / f"09 {TITLE}: x.mp3").write_bytes(bytes(range(256)) * 40)
+    (music / FOLDER / f"10 {TITLE}.flac").write_bytes(b"nothing" * 40)
     body = {"folder": str(music), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
     library = (await (await client.post("/api/libraries", json=body)).json())["library"]["id"]
     assert (await client.post(f"/api/libraries/{library}/scan", json={})).status == 202
@@ -137,6 +139,11 @@ async def test_nothing_of_the_music_or_a_key_reaches_the_log_or_the_zip(
     for name in ("README.txt", "about.json", "settings.json", "libraries.json", "jobs.json"):
         assert name in names
     assert {"plugins.json", "status.json"} <= set(names)
+    [kept] = json.loads(made.read("libraries.json"))
+    assert kept["not_read"] == {
+        ".mp3: UnreadableFileError: can't sync to MPEG frame": 1,
+        ".flac: UnreadableFileError: is not a valid FLAC file": 1,
+    }
     assert any(n.startswith("logs/curator-") for n in names)
     out, err = capfd.readouterr()
 

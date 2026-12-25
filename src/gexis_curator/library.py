@@ -762,6 +762,16 @@ class Libraries:
         )
         return [(str(folder), str(name)) for folder, name in rows]
 
+    def errors(self, library: int) -> list[tuple[str, str]]:
+        """What the reader said of each file that couldn't be read, by the file's name."""
+        return [
+            (str(name), str(error))
+            for name, error in self.conn.execute(
+                "SELECT name, error FROM files WHERE library_id = ? AND error IS NOT NULL",
+                (library,),
+            )
+        ]
+
     def is_the_artists(self, library: int, folder: str) -> bool:
         """Whether an album's folder is in one of its artist's, whose files (a picture, a
         biography) are the artist's: every album there is by the same artist, two at least,

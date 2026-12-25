@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -136,7 +137,59 @@ def look_at(path: Path, until: float) -> dict[str, Any]:
     found = read_file(path)
     if "error" not in found:
         return {"kind": "well", "size": size, "why": "It can be read now.", "read": found}
-    return {"kind": "file", "size": size, "why": _wrong(path, size, head, inside, zeros, read)}
+    # Whether it plays all the same, as a sort of file that holds no tags does.
+    if (sort := _tagless(inside)) is not None:
+        why = f"It plays, but it is {sort}, which the curator can’t write tags to. It can stay."
+        return {"kind": "file", "plays": True, "size": size, "why": why}
+    why = _wrong(path, size, head, inside, zeros, read)
+    if zeros < size and time.monotonic() < until and _plays(path):
+        why = "It plays, but the curator can’t make out its tags, nor write any. It can stay."
+        return {"kind": "file", "plays": True, "size": size, "why": why}
+    return {"kind": "file", "size": size, "why": why}
+
+
+def _tagless(inside: bytes) -> str | None:
+    """A sort of music file that plays and that mediafile, and so beets, has no tags for."""
+    if inside.startswith(b"OggS") and b"\x7fFLAC" in inside[:128]:
+        return "FLAC sound in an Ogg file"
+    pos = 0
+    for _ in range(4):  # frames of AAC (ADTS) in a row, each saying its length
+        head = inside[pos : pos + 7]
+        if len(head) < 7 or head[0] != 0xFF or head[1] & 0xF6 != 0xF0:
+            return None
+        pos += max(7, (head[3] & 3) << 11 | head[4] << 3 | head[5] >> 5)
+    return "AAC sound without an M4A file around it"
+
+
+def _plays(path: Path) -> bool:
+    """Whether the decoder that takes fingerprints makes music of its first seconds."""
+    try:
+        done = subprocess.run(  # noqa: S603
+            ["fpcalc", "-length", "10", str(path)],  # noqa: S607
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
+    return done.returncode == 0 and b"FINGERPRINT=" in done.stdout
+
+
+def _cut_short(path: Path, size: int) -> int | None:
+    """How long an MP4 file says it is, where that is longer than it is: its parts each say
+    their length, and the one that says what it holds is often the last."""
+    pos = 0
+    with path.open("rb") as f:
+        while pos + 8 <= size:
+            f.seek(pos)
+            head = f.read(16)
+            length = int.from_bytes(head[:4], "big")
+            if length == 1:
+                length = int.from_bytes(head[8:16], "big")
+            if length < 8:
+                return None
+            pos += length
+    return pos if pos > size else None
 
 
 def _wrong(path: Path, size: int, head: bytes, inside: bytes, zeros: int, read: bool) -> str:
@@ -156,6 +209,8 @@ def _wrong(path: Path, size: int, head: bytes, inside: bytes, zeros: int, read: 
         return f"It ends at once: {_size(size)} are all there is of it."
     if sort is None:
         return "Nothing in it is music the curator knows: it is damaged, or another sort of file."
+    if sort[1] == ".m4a" and (meant := _cut_short(path, size)) is not None:
+        return f"It was cut short: {_size(size)} of {_size(meant)} are there, too few to play."
     return "Its beginning is damaged, so players can’t tell what it holds."
 
 

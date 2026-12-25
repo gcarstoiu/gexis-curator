@@ -16,11 +16,13 @@ from typing import Any
 
 from mediafile import FileTypeError, ImageType, MediaFile, UnreadableFileError
 
-from . import several
+from . import mend, several
 from .listing import Listing, walk_one, walking
 from .lrc import held
 from .slots import SlotClient
 from .tags import old_tags
+
+mend.install()
 
 # A file read before version 2 lacks what the Library's filters ask (decision 0053), before
 # version 3 its tempo, key and moods as values, its bit rate and the names of the tags other

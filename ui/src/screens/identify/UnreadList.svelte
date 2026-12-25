@@ -37,7 +37,10 @@
     void library;
     untrack(read);
   });
-  const files = $derived(found?.files ?? []);
+  const all = $derived(found?.files ?? []);
+  // Those that play hold no tags, but they are music: they stay, and quarantine isn't for them.
+  const files = $derived(all.filter((f) => !f.plays));
+  const playing = $derived(all.filter((f) => f.plays));
   const disk = $derived(files.filter((f) => f.kind === 'disk').length);
 </script>
 
@@ -46,13 +49,13 @@
   <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={read}>Try again</button></div>
 {:else if !found || busy}
   <p class="cq-hint" role="status" style="margin: 0;">Reading each file again, from beginning to end…</p>
-{:else if !files.length}
+{:else if !all.length}
   <div class="cq-empty" style="margin: 12px auto;">
     <h2 class="cq-h2" style="margin: 0;">Every file can be read</h2>
     <p class="cq-sub" style="margin: 0;">{found.well ? `${found.well === 1 ? 'One file can be read again' : `${n(found.well)} files can be read again`} that couldn’t before. Identify ${found.well === 1 ? 'its folder' : 'their folders'} again to count ${found.well === 1 ? 'it' : 'them'} in.` : 'None is left to look at.'}</p>
   </div>
 {:else}
-  <div class="un-all">
+  {#if files.length}<div class="un-all">
     <p>
       <strong>{files.length === 1 ? 'One music file' : `${n(files.length)} music files`} can’t be read.</strong>
       {files.length === 1 ? 'It was' : 'Each was'} read again just now: {disk ? (disk === files.length ? 'the disk failed, which may pass. If it stays so, check the disk.' : `for ${n(disk)} the disk failed, which may pass; what is wrong with the others is in the files themselves.`) : `what is wrong is in the ${files.length === 1 ? 'file itself, and it' : 'files themselves, and they'} can’t be repaired. A new copy from the original source can take ${files.length === 1 ? 'its' : 'their'} place.`}
@@ -60,13 +63,14 @@
     </p>
     <button type="button" class="cq-btn cq-btn--ghost" onclick={read}>Read {files.length === 1 ? 'it' : 'them'} again</button>
     <button type="button" class="cq-btn cq-btn--primary" onclick={() => (putting = true)}>Put {files.length === 1 ? 'it' : 'them'} in quarantine…</button>
-  </div>
+  </div>{/if}
+  {#if playing.length}<p class="cq-sub" style="margin: 0;">{playing.length === 1 ? 'One file plays' : `${n(playing.length)} files play`}, but {playing.length === 1 ? 'is' : 'are'} of a sort that holds no tags the curator can write. {playing.length === 1 ? 'It stays' : 'They stay'} where {playing.length === 1 ? 'it is' : 'they are'}, and {playing.length === 1 ? 'is' : 'are'} left out of identifying.</p>{/if}
   <div class="un">
-    {#each files.slice(0, cap) as f (f.folder + '/' + f.name)}
+    {#each [...files, ...playing].slice(0, cap) as f (f.folder + '/' + f.name)}
       <div class="un-row"><div>{f.name}<small>{f.folder}</small></div><span class={f.kind === 'disk' ? 'cq-warn' : ''}>{f.why}</span><small>{f.size >= 1024 ? size(f.size) : f.size ? `${f.size} bytes` : ''}</small></div>
     {/each}
   </div>
-  {#if files.length > cap}<div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost" onclick={() => (cap += 200)}>Show more · {n(files.length - cap)} not shown yet</button></div>{/if}
+  {#if all.length > cap}<div class="cq-row"><button type="button" class="cq-btn cq-btn--ghost" onclick={() => (cap += 200)}>Show more · {n(all.length - cap)} not shown yet</button></div>{/if}
 {/if}
 
 {#if putting && found}

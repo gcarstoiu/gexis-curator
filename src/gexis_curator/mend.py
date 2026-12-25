@@ -86,9 +86,9 @@ def _music_at(f: BinaryIO, pos: int, size: int) -> bool:
     return True
 
 
-def _first_frame(f: BinaryIO, start: int, size: int) -> int | None:
+def _first_frame(f: BinaryIO, start: int, size: int, far: int = FAR) -> int | None:
     pos = start
-    while pos < min(size, start + FAR):
+    while pos < min(size, start + far):
         f.seek(pos)
         piece = f.read(STEP + 1)
         at = piece.find(b"\xff")
@@ -104,6 +104,27 @@ def _first_frame(f: BinaryIO, start: int, size: int) -> int | None:
     return None
 
 
+def _mostly_music(f: BinaryIO, start: int, size: int) -> bool:
+    """Whether what follows is an MP3's frames to the end, but for a tag there or a damaged
+    spot: a video with MP3 sound has them too, between its pictures."""
+    pos, covered, breaks = start, 0, 0
+    while pos + 4 <= size:
+        f.seek(pos)
+        if (found := _frame(f.read(4))) is not None:
+            pos, covered = pos + found[0], covered + found[0]
+            continue
+        breaks += 1
+        on = _first_frame(f, pos + 1, size, 1 << 16)
+        if on is None or breaks > 50:
+            break
+        pos = on
+    return covered >= 0.8 * (size - start)
+
+
+def _id3(data: bytes) -> Any:
+    return ID3(io.BytesIO(data))  # type: ignore[no-untyped-call]
+
+
 def _tag_of(f: BinaryIO, end: int) -> bytes:
     """What can be read of the ID3 tag a file begins with, as a tag that says its length
     right; nothing where there is none, or nothing in it can be made out."""
@@ -117,7 +138,7 @@ def _tag_of(f: BinaryIO, end: int) -> bytes:
     for major in dict.fromkeys((version, 4, 3)):
         tags = None
         with contextlib.suppress(Exception):  # not a tag of this version
-            tags = ID3(io.BytesIO(b"ID3" + bytes([major, 0, 0]) + stated + raw[10:]))
+            tags = _id3(b"ID3" + bytes([major, 0, 0]) + stated + raw[10:])
         if tags:
             out = io.BytesIO()
             tags.save(out, v2_version=3 if major == 3 else 4)
@@ -134,9 +155,14 @@ def _crc8(data: bytes) -> int:
     return crc & 0xFF
 
 
-def _flac_frame(head: bytes) -> bool:
-    """Whether a FLAC frame begins here: its sync, and its header's own checksum."""
+def _flac_frame(head: bytes, first_of_all: bool = False) -> bool:
+    """Whether a FLAC frame begins here: its sync, no value that stands for none, and its
+    header's own checksum. first_of_all: the stream's first, by its number."""
     if len(head) < 16 or head[0] != 0xFF or head[1] & 0xFE != 0xF8 or head[3] & 1:
+        return False
+    if not head[2] >> 4 or head[2] & 15 == 15 or head[3] >> 4 > 10 or (head[3] >> 1) & 7 == 3:
+        return False
+    if first_of_all and head[4]:
         return False
     # The number of the frame or sample, as UTF-8 writes one, then what the codes ask for.
     first = head[4]
@@ -182,7 +208,7 @@ def _flac(f: BinaryIO, size: int) -> Mended | None:
     if not _flac_frame(head[pos : pos + 24]):
         # Its blocks' lengths lead somewhere else: the first frame after the first block.
         at = head.find(b"\xff", begins + 42)
-        while at >= 0 and not _flac_frame(head[at : at + 24]):
+        while at >= 0 and not _flac_frame(head[at : at + 24], first_of_all=True):
             at = head.find(b"\xff", at + 1)
         if at < 0:
             return None
@@ -223,7 +249,7 @@ def look(path: Path) -> Mended | None:
             tag = 10 + ((begins[6] << 21) | (begins[7] << 14) | (begins[8] << 7) | begins[9])
         # Where the tag ends by its own word, else from the beginning.
         start = tag if tag < size and _music_at(f, tag, size) else _first_frame(f, 0, size)
-        if start is None:
+        if start is None or not _mostly_music(f, start, size):
             return None
         return Mended("MP3", start, _tag_of(f, start), ".mp3", "its beginning is damaged")
 
@@ -297,7 +323,13 @@ def _stand_in(path: Path) -> Any:
     if opened is not None:
         opened.curator_mended = mended
         opened.filename = str(path)
+        opened.save = _only_as_a_copy
     return opened
+
+
+def _only_as_a_copy(*_args: Any, **_kwargs: Any) -> None:
+    """Written, it is written as a copy that begins as it should (writing.write_copy)."""
+    raise mutagen.MutagenError("a file whose beginning is damaged is written as a copy")
 
 
 def of(opened: Any) -> Mended | None:

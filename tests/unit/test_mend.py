@@ -119,6 +119,15 @@ def test_a_file_that_plays_is_read(broken: Path) -> None:
     assert broken.read_bytes() == before
 
 
+def test_it_is_never_written_as_it_is(broken: Path) -> None:
+    before = broken.read_bytes()
+    media = MediaFile(str(broken))
+    media.title = "Other"
+    with pytest.raises(Exception, match="written as a copy"):
+        media.save()
+    assert broken.read_bytes() == before
+
+
 def test_its_tags_are_written_and_put_back(broken: Path) -> None:
     before = broken.read_bytes()
     music = writing.examine(broken).digest
@@ -192,6 +201,10 @@ def test_what_doesn_t_play_is_still_refused(tmp_path: Path) -> None:
         ("nothing said.flac", flac(lambda b: [(0, bytes(34)), *b[1:]])),
         ("noise.flac", b"fLaC" + JUNK(50_000)),
         ("a cut header.flac", flac()[:30]),
+        (
+            "a video.mp3",
+            JUNK(1_300_000) + b"".join(bare()[:2600] + JUNK(60_000) for _ in range(40)),
+        ),
     ):
         path = tmp_path / name
         path.write_bytes(data)
