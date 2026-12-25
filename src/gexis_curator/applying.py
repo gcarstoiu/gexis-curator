@@ -1604,9 +1604,39 @@ def _undo_in_place(
     return "undone", ""
 
 
+def _taken_out(params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """An undo unit of an album that later jobs wrote to as well: this job's change alone
+    goes (replay.py)."""
+    from . import replay
+
+    def told(given: dict[str, Any]) -> None:
+        slots.call("undo.renewed", given)
+
+    done = replay.taken_out(params["records"], params["later"], params["images"], told)
+    left = any(r["outcome"] != "undone" for r in done.results)
+    root = Path(params["root"])
+    folder = root / (params["now"] if left else params["home"])
+    inside = sorted(p for p in folder.rglob("*") if p.is_dir()) if folder.is_dir() else []
+    return {
+        "results": done.results,
+        "home": params["home"],
+        "before": params["before"],
+        # An album of disc folders: each of them.
+        "read": [
+            {"folder": p.relative_to(root).as_posix(), "files": files}
+            for p in inside
+            if (files := _audio(p))
+        ],
+        "files": _audio(folder) if folder.is_dir() else [],
+        "names": sorted(os.listdir(folder)) if folder.is_dir() else [],
+    }
+
+
 def undo_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """An undo unit: put one album back as its records say, and read it again; and the
     folder it was put together with, which keeps its own files (Phase 12)."""
+    if params.get("later"):
+        return _taken_out(params, slots)
     results = undo_records(params["records"], params["images"], _starting(slots))
     out: dict[str, Any] = {"results": results}
     if params.get("root") and params.get("read") is not None:

@@ -472,14 +472,24 @@ class Jobs:
         )
         self.changed(None)
 
-    def follow(self, library: int, old: str, new: str) -> None:
-        """An album has another folder now: what waits to be done to it is done there (0107)."""
+    def follow(self, library: int, old: str, new: str, by: int) -> None:
+        """An album has another folder now: what waits to be done to it is done there (0107).
+        by: the job that gave it that, whose own unit keeps the folder it began with."""
         self.conn.execute(
             "UPDATE units SET subject = ? WHERE subject = ? AND state = 'pending' AND job_id IN"
             " (SELECT id FROM jobs WHERE state IN ('queued', 'running', 'paused') AND kind ="
             " 'apply' AND json_extract(params, '$.find') IS NOT NULL AND"
-            " json_extract(params, '$.library') = ?)",
-            (new, old, library),
+            " json_extract(params, '$.library') = ? AND id != ?)",
+            (new, old, library, by),
+        )
+
+    def rehoused(self, job: int, old: str, new: str, to: str) -> None:
+        """A finished job's album is known by another folder now, as a rename before it was
+        taken back."""
+        self.conn.execute(
+            "UPDATE units SET subject = ?, result = json_set(result, '$.from', ?, '$.to', ?)"
+            " WHERE job_id = ? AND subject = ? AND json_type(result) = 'object'",
+            (new, new, to, job, old),
         )
 
     def reopen(self, job: int, seq: int) -> None:

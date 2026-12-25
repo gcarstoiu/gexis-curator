@@ -19,6 +19,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .db import whole
+
 # Kept: handed over, the change not yet made. Written: made. Undone: put back.
 # Left: undo found the file changed since, or gone, and left it as it was.
 OPEN = ("kept", "written")
@@ -109,6 +111,59 @@ class UndoStore:
         """What putting records back came to, for each."""
         for result in results:
             self.mark(result["id"], result["outcome"], result["note"] or None)
+
+    def first(self, job: int) -> int | None:
+        """A job's first record that can still be undone."""
+        row = self.conn.execute(
+            "SELECT MIN(id) FROM undo WHERE job_id = ? AND state IN ('kept', 'written')", (job,)
+        ).fetchone()
+        return int(row[0]) if row and row[0] is not None else None
+
+    def order(self, library: int, first: int) -> list[tuple[int, str]]:
+        """Which job wrote to which folder of a library, from a record on, in the order they
+        did, as far as it can still be undone."""
+        return [
+            (int(one), str(home))
+            for one, home in self.conn.execute(
+                "SELECT job_id, folder FROM undo WHERE library_id = ? AND state IN"
+                " ('kept', 'written') AND id >= ? GROUP BY job_id, folder ORDER BY MIN(id)",
+                (library, first),
+            ).fetchall()
+        ]
+
+    def renewed(self, given: dict[str, Any]) -> None:
+        """What became of a file's records as one job's change was taken from under the later
+        ones (replay.py): kept together, so that no record tells of a file as it isn't."""
+        for digest, data in (given.get("images") or {}).items():
+            self._image(digest, data)
+        with whole(self.conn):
+            self.marked(given["results"])
+            for record in given.get("renewed") or []:
+                row = self.conn.execute(
+                    "SELECT images FROM undo WHERE id = ?", (record["id"],)
+                ).fetchone()
+                uses = record.get("uses")
+                self.conn.execute(
+                    "UPDATE undo SET path_before = ?, path_after = ?, detail = ?, head = ?,"
+                    " tail = ?, pages = ?, images = ?, state = ? WHERE id = ?",
+                    (
+                        record.get("path_before"),
+                        record.get("path_after"),
+                        json.dumps(record["detail"]),
+                        record.get("head"),
+                        record.get("tail"),
+                        record.get("pages"),
+                        json.dumps(uses) if isinstance(uses, list) else (row or ("[]",))[0],
+                        record["state"],
+                        record["id"],
+                    ),
+                )
+
+    def rehoused(self, job: int, old: str, new: str) -> None:
+        """What a job wrote to an album is under its folder's name now."""
+        self.conn.execute(
+            "UPDATE undo SET folder = ? WHERE job_id = ? AND folder = ?", (new, job, old)
+        )
 
     def folders(self, job: int) -> list[str]:
         """The albums a job changed that can still be put back."""

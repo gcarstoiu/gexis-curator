@@ -7,6 +7,7 @@ stand-ins (world_for_tests.py); everything else is the curator's own, in its rea
 import asyncio
 import hashlib
 import json
+import random
 import shutil
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -21,6 +22,7 @@ from world_for_tests import KINDS, WORLD, ident, picture
 from gexis_curator import writing
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.apply import APPLY_KEY
 from gexis_curator.config import Config
 from gexis_curator.keys import KEYS_KEY
 
@@ -63,6 +65,7 @@ HOSTS = (
     "en.wikipedia.org",
     "lrclib.net",
 )
+PASSWORD = "a fairly long test passphrase"
 VARIOUS = "89ad4ac3-39f7-470e-963a-56509c546377"
 IN_LIBRARY = sorted(
     {f.removesuffix("/CD1").removesuffix("/CD2") for f, a in ALBUMS.items() if a.get("ids", True)}
@@ -220,6 +223,34 @@ class Curator:
             if unit["state"] == "failed" or (unit["result"] or {}).get("state") == "not applied"
         ]
 
+    def left(self) -> list[Any]:
+        """What an Undo couldn't put back."""
+        jobs = self.client.app[JOBS_KEY]
+        return [
+            (unit["subject"], unit["result"])
+            for job in jobs.all()
+            if job["kind"] == "undo"
+            for unit in jobs.results(job["id"])
+            if (unit["result"] or {}).get("state") != "undone"
+        ]
+
+
+async def opened(aiohttp_client: ClientMaker, tmp_path: Path, library: int) -> Curator:
+    """The service on the test's folders, as it starts; again on the same ones, as after a
+    stop."""
+    music = tmp_path / "music"
+    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(music,))
+    client = await aiohttp_client(
+        create_app(
+            config,
+            cost=Scrypt(n=2**10),
+            breach_check=never_breached,
+            kinds=KINDS,
+            intervals=dict.fromkeys(HOSTS, 0.0),  # no waiting for a turn
+        )
+    )
+    return Curator(client, library, music / "new")
+
 
 @pytest.fixture(params=["inplace", "copied"])
 async def curator(
@@ -232,32 +263,20 @@ async def curator(
     right already, as most of a large library is."""
     make_world(tmp_path / "world")
     monkeypatch.setenv(WORLD, str(tmp_path / "world"))
+    copied = request.param == "copied"
     music = tmp_path / "music"
-    make_library(music / "old" if request.param == "copied" else music / "new")
+    make_library(music / "old" if copied else music / "new")
     (music / "new").mkdir(exist_ok=True)
     (tmp_path / "config").mkdir()
-    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(music,))
-    quick = dict.fromkeys(HOSTS, 0.0)  # no waiting for a turn
-    client = await aiohttp_client(
-        create_app(
-            config,
-            cost=Scrypt(n=2**10),
-            breach_check=never_breached,
-            kinds=KINDS,
-            intervals=quick,
-        )
-    )
-    password = "a fairly long test passphrase"
-    await client.post("/api/setup", json={"password": password, "again": password})
-    client.app[KEYS_KEY].keys.put("fanart", "made-up-key")
-    copied = request.param == "copied"
+    curator = await opened(aiohttp_client, tmp_path, 2 if copied else 1)
+    await curator.client.post("/api/setup", json={"password": PASSWORD, "again": PASSWORD})
+    curator.client.app[KEYS_KEY].keys.put("fanart", "made-up-key")
     body = {
         "folder": str(music / ("old" if copied else "new")),
         "mode": "copy" if copied else "inplace",
         "copy_to": str(music / "new") if copied else None,
         "players": ["lyrion"],
     }
-    curator = Curator(client, 2 if copied else 1, music / "new")
     await curator.ask("/api/libraries", body)
     await curator.ask("/api/libraries/1/scan", {})
     await curator.idle()
@@ -408,12 +427,87 @@ async def test_all_of_them_at_once(curator: Curator) -> None:
         check(curator)
         print(action, "done")
     assert sounds(curator.root) == heard
-    # What each wrote of an album is on that album's own list, and all of it goes back.
-    for _ in range(3):
-        for job in sorted(started[:-1], reverse=True):  # artists have a Put back of their own
-            response = await curator.client.post(f"/api/jobs/{job}/undo", json={})
-            assert response.status in (202, 409), await response.text()
-            await curator.idle()
+    # Each goes back by itself, in any order, the others' changes staying: byte for byte once
+    # all are gone.
+    undo = curator.client.app[APPLY_KEY].undo
+    order = [job for job in started[:-1] if undo.folders(job)]
+    random.Random(len(before) * 7).shuffle(order)
+    by_job = dict(zip(started, CHECKS, strict=True))
+    for at, job in enumerate(order):
+        await curator.ask(f"/api/jobs/{job}/undo", {})
+        await curator.idle()
+        assert curator.failures() == []
+        assert curator.left() == [], by_job[job]
+        for other in order[at + 1 :]:
+            CHECKS[by_job[other]](curator)
+        with pytest.raises(AssertionError):
+            CHECKS[by_job[job]](curator)
+        assert sounds(curator.root) == heard
     await curator.ask("artists/put-back", {})
     await curator.idle()
     assert snapshot(curator.root) == before
+
+
+PAIRS = [
+    ("rename", "covers"),
+    ("covers", "rename"),
+    ("lyrics", "rename"),
+    ("rename", "lyrics"),
+    ("clean", "covers"),
+    ("covers", "sound"),
+    ("sound", "clean"),
+]
+
+
+@pytest.mark.parametrize("curator", ["inplace"], indirect=True)
+@pytest.mark.parametrize("pair", PAIRS, ids="-".join)
+async def test_one_undone_under_another(curator: Curator, pair: tuple[str, str]) -> None:
+    before = snapshot(curator.root)
+    jobs = []
+    for action in pair:
+        jobs.append(await curator.start(action, await folders_of(curator)))
+        await curator.idle()
+    await curator.ask(f"/api/jobs/{jobs[0]}/undo", {})
+    await curator.idle()
+    assert curator.failures() == [] == curator.left()
+    CHECKS[pair[1]](curator)
+    with pytest.raises(AssertionError):
+        CHECKS[pair[0]](curator)
+    assert len(await folders_of(curator)) == len(IN_LIBRARY)
+    await curator.ask(f"/api/jobs/{jobs[1]}/undo", {})
+    await curator.idle()
+    assert curator.failures() == [] == curator.left()
+    assert snapshot(curator.root) == before
+
+
+@pytest.mark.parametrize("curator", ["inplace"], indirect=True)
+@pytest.mark.parametrize("after", [2, 9, 25])
+async def test_a_stop_in_the_middle_of_all_of_them(
+    curator: Curator, aiohttp_client: ClientMaker, tmp_path: Path, after: int
+) -> None:
+    """The service stops with six actions under way, whatever each of them is at, and carries
+    on when it starts: no album left half written, held, or done twice."""
+    folders = await folders_of(curator)
+    heard, before = sounds(curator.root), snapshot(curator.root)
+    started = [await curator.start(action, folders) for action in CHECKS]
+    jobs = curator.client.app[JOBS_KEY]
+    while sum(j["units"]["done"] for j in jobs.all() if j["id"] in started) < after:
+        await asyncio.sleep(0.01)
+    await curator.client.close()
+    again = await opened(aiohttp_client, tmp_path, 1)
+    await again.client.post("/api/login", json={"password": PASSWORD})
+    await again.idle()
+    assert again.failures() == []
+    for check in CHECKS.values():
+        check(again)
+    assert sounds(again.root) == heard
+    assert not [p for p in again.root.rglob(".*")]
+    states = {a["folder"]: a["state"] for a in (await again.ask("albums"))["albums"]}
+    assert set(states.values()) <= {None, "applied"}, states
+    for job in reversed(started[:-1]):
+        await again.ask(f"/api/jobs/{job}/undo", {})
+        await again.idle()
+    await again.ask("artists/put-back", {})
+    await again.idle()
+    assert again.left() == []
+    assert snapshot(again.root) == before
