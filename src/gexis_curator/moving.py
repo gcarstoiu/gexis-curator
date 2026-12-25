@@ -347,6 +347,8 @@ async def show_move(request: web.Request) -> web.Response:
             for f in sorted(going)
             for left in service.staying(source["id"], f, briefs.get(f), elsewhere, named)
         ]
+        home = int(service.libraries.landing(source)["id"])
+        there = service.libraries.release_ids(home)
         to = Path(source["copy_to"])
         free = None
         if to.is_dir():
@@ -360,6 +362,14 @@ async def show_move(request: web.Request) -> web.Response:
             "stayed": [{"folder": f, "reason": why} for f, why in held.stayed.items()],
             "waiting": waiting,
             "behind": behind,
+            # The release each names, and those of the library's: another edition of what is
+            # there goes beside it (decision 0108).
+            "releases": {
+                f: release
+                for f, release in service.libraries.release_ids(source["id"]).items()
+                if f in going
+            },
+            "there": {f: there.get(f, "") for f in service.libraries.albums_in(home)},
             # Each album's, as the sheet may be about some of them, and those sure of their
             # release besides (decision 0105).
             "sizes": sizes,
@@ -395,7 +405,9 @@ async def move_albums(request: web.Request) -> web.Response:
     """Have a source's identified albums go into the library: worked out first, with the names
     the library's profile gives them, then written. Without folders, every one that is ready."""
     service, source = _source(request)
-    body = await read_json(request, {"folders": list}, optional=("folders",))
+    body = await read_json(
+        request, {"folders": list, "beside": bool}, optional=("folders", "beside")
+    )
     if source is None:
         return refuse("not found", NO_LIBRARY, 404)
     held = await asyncio.to_thread(service.held, source)
@@ -428,6 +440,8 @@ async def move_albums(request: web.Request) -> web.Response:
         "write": True,
         # Every album goes, one whose names are right already too, and is written at once.
         "place": source["mode"],
+        # Beside the same release, where that is there already (decision 0108).
+        **({"beside": True} if body.get("beside") else {}),
     }
     job = service.jobs.add(f"{source['id']}:you", "edit", folders, params)
     if SCHEDULER_KEY in request.app:

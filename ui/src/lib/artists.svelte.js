@@ -147,15 +147,6 @@ export async function discography(mbid) {
   return isOk(status) ? data : { error: data?.error ?? 'MusicBrainz couldn’t be asked' };
 }
 
-/** The files a found artist would get, in its folder: for what waits, or the topics named.
- * @param {Artist} a @param {Topic[]} [topics] */
-export function plannedFiles(a, topics = waitingOf(a)) {
-  const files = topics.flatMap((t) => TOPIC_FILES[t]);
-  // A file already there is kept, unless the curator wrote it (decision 0063).
-  const ours = new Set((a.detail?.written ?? []).map((w) => w.name));
-  return files.filter((f) => !a.has.includes(f) || ours.has(f));
-}
-
 /** Who and what to credit, in one line. @param {Artist} a */
 export function credits(a) {
   const d = a.detail ?? {};

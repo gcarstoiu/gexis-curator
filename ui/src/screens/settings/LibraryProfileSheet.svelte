@@ -36,7 +36,7 @@
     }
     const reshaped = result.data.reshaped;
     close();
-    say(`${who} uses ${name}` + (reshaped ? ` · ${reshaped === 1 ? '1 album' : reshaped + ' albums'} waiting to be written updated` : ''));
+    say(`${who} uses ${name}` + (reshaped ? ` · ${reshaped === 1 ? '1 album' : reshaped + ' albums'} waiting in Identify updated` : ''));
   }
 </script>
 
@@ -59,7 +59,7 @@
         {/each}
       </div>
       <p class="cq-sub" style="margin: 0;">
-        {same ? 'Pick another profile to change it.' : 'Albums whose changes wait to be written are worked out again for it, with no new look-ups. Albums already written stay as they are.'}
+        {same ? 'Pick another profile to change it.' : 'Albums waiting in Identify are worked out again for it, with no new look-ups. Albums already written stay as they are.'}
       </p>
       {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
       <div class="cq-row">

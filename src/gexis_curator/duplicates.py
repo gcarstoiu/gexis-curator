@@ -74,7 +74,7 @@ ARTIST = re.compile(r"artist\.(jpe?g|png|nfo)", re.IGNORECASE)
 
 # Why a copy can't be deleted, or be the one kept, now: the rest of a sentence about it.
 BUSY = {
-    "edited": "has changes waiting to be written. Write or discard them first.",
+    "edited": "is being written now. Wait for it to finish.",
     "editing": "is being edited now. Wait for it to finish.",
     "applying": "is being written now. Wait for it to finish.",
     "working": "is being looked up now. Wait for it to finish.",
@@ -1021,7 +1021,7 @@ def delete_hooks(service: DuplicateService) -> Hooks:
         keep = ("state", "deleted", "bytes", "gone", "reason")
         return {**{k: detail.get(k) for k in keep}, "stays": stays}
 
-    return Hooks(prepare=prepare, record=record)
+    return Hooks(prepare=prepare, record=record, once=True)
 
 
 def _still(service: DuplicateService, library: Mapping[str, Any], plan: Mapping[str, Any]) -> str:

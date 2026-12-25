@@ -30,7 +30,7 @@
     const reshaped = await setPlayers(profile, profile.players, option.id, 'The choice wasn’t saved');
     busy = false;
     close();
-    if (reshaped !== null) say('Favouring ' + andList(option.names) + (reshaped ? ` · ${reshaped === 1 ? '1 album' : reshaped + ' albums'} waiting to be written updated` : ''));
+    if (reshaped !== null) say('Favouring ' + andList(option.names) + (reshaped ? ` · ${reshaped === 1 ? '1 album' : reshaped + ' albums'} waiting in Identify updated` : ''));
   }
 </script>
 
@@ -54,6 +54,6 @@
         >
       {/each}
     </div>
-    <p class="cq-hint">Albums waiting in Identify, or with changes waiting to be written, change at once. Albums already applied keep their tags.</p>
+    <p class="cq-hint">Albums waiting in Identify change at once. Albums already applied keep their tags.</p>
   </div>
 </div>

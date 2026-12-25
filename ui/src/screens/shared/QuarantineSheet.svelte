@@ -4,7 +4,7 @@
      one as it is and no longer listed. From Identify's list, for all of them, and from the
      health report, for one. -->
 <script module>
-  /** @typedef {{ folder: string, name: string, kind: 'file' | 'disk', size: number, why: string }} Unread */
+  /** @typedef {{ folder: string, name: string, kind: 'file' | 'disk', plays?: boolean, size: number, why: string }} Unread */
 </script>
 
 <script>

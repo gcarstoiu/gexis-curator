@@ -397,6 +397,32 @@ def test_a_folder_of_two_albums_is_written_into_two_folders_and_put_back(
     assert snapshot(tmp_path) == before
 
 
+def test_one_album_of_two_goes_beside_another_edition_and_not_the_artist(tmp_path: Path) -> None:
+    """Decision 0108: a folder holding two albums, one of which the library has in another
+    edition. The other's folder is free, though both are in the artist's."""
+    old, new = tmp_path / "old", tmp_path / "new"
+    album(old)
+    (new / "Band" / "New").mkdir(parents=True)
+    there = new / "Band" / "New" / "1.mp3"
+    shutil.copyfile(AUDIO / "silence.mp3", there)
+    media = MediaFile(str(there))
+    media.mb_albumid = "another"
+    media.save()
+    p = params(old, target=str(new), mode="copy", place="copy")
+    for change, home in zip(p["changes"], ("New", "New", "Road"), strict=True):
+        change["path"]["to"] = f"Band/{home}/{change['path']['to'].rpartition('/')[2]}"
+        change["tags"].append({"field": "mb_albumid", "from": None, "to": home.lower()})
+    p["parts"] = [
+        {"release": "new", "cover": None, "files": ["a.mp3", "b.flac"]},
+        {"release": "road", "cover": None, "files": ["c.ogg"]},
+    ]
+    result = applying.apply_album("Old", p, Slots())  # type: ignore[arg-type]
+    assert result["state"] == "applied", result
+    assert (result["to"], [a["to"] for a in result["also_to"]]) == ("Band/New (2)", ["Band/Road"])
+    assert sorted(f.name for f in (new / "Band").iterdir()) == ["New", "New (2)", "Road"]
+    assert [f.name for f in (new / "Band" / "New").iterdir()] == ["1.mp3"]
+
+
 def test_use_writes_the_tags_only_each_file_where_it_is(tmp_path: Path) -> None:
     """Decision 0079: Use writes the release's tags; names, folders and covers are Library's.
     A track in another album's folder (0078) is written there, and each folder written in is

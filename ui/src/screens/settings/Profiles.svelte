@@ -88,7 +88,7 @@
     saving = true;
     const reshaped = await setPlayers(profile, next, favour);
     saving = false;
-    if (reshaped) say(`${reshaped === 1 ? '1 album' : reshaped + ' albums'} waiting to be written updated for the players`);
+    if (reshaped) say(`${reshaped === 1 ? '1 album' : reshaped + ' albums'} waiting in Identify updated for the players`);
   }
 </script>
 
@@ -218,7 +218,7 @@
         />
       </div>
       <p class="cq-hint">
-        A change works out again what waits to be written in {shown.libraries.length ? andList(shown.libraries.map((l) => l.name)) : 'the libraries that use it'}, with no new look-ups; albums already written stay as they are, and Put
+        A change works out again the albums waiting in Identify in {shown.libraries.length ? andList(shown.libraries.map((l) => l.name)) : 'the libraries that use it'}, with no new look-ups; albums already written stay as they are, and Put
         back returns each the way it was written.
       </p>
     </div>

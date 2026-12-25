@@ -286,7 +286,8 @@ async def test_an_album_already_in_the_library_stays_where_it_is(
     after = proposals.find(2, "Twice")
     assert after is not None and after["state"] == "sure"
     assert after["detail"]["apply_error"] == (
-        "Band/2020 - Twice is already in the library, so the album stays where it is. "
+        "A folder Band/2020 - Twice is already in the library, without music, so the album "
+        "stays where it is. "
         "Nothing was written."
     )
     assert sums(share / "incoming" / "Twice") == before

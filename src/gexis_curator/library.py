@@ -37,7 +37,7 @@ from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .listing import Listing
 from .loose import plain
 from .plugins import PluginService
-from .scan import READ_VERSION
+from .scan import READ_VERSION, TRIED
 
 # Tags that name an album, its artists or its tracks: what the log blanks (decision 0061).
 _NAME_TAGS = frozenset(
@@ -297,7 +297,11 @@ def _quiet(_library: int | None = None) -> None:
 # The files a check reads again though they haven't changed: those read before READ_VERSION,
 # and those the disk failed for ("[Errno 5] Input/output error"), which may be well now. One
 # such failure kept a file unreadable for as long as nothing changed it (decision 0105).
-_AGAIN = "COALESCE((error IS NULL AND read_v < ?) OR error LIKE '%[Errno %', 0)"
+# And those that couldn't be read before the curator learned to open more of them (mend.py).
+_AGAIN = (
+    "COALESCE((error IS NULL AND read_v < ?) OR (error IS NOT NULL AND"
+    f" (error LIKE '%[Errno %' OR read_v < {TRIED})), 0)"
+)
 
 
 def _of_discs(folder: str, discs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -757,6 +761,24 @@ class Libraries:
             (library,),
         )
         return [(str(folder), str(name)) for folder, name in rows]
+
+    def release_ids(self, library: int) -> dict[str, str]:
+        """The release each album's files name, by the album's folder, where they do; an
+        album of disc folders by its first disc."""
+        named = self.named(library)
+        firsts = {album: pieces[0] for album, pieces in self.discs(library).items()}
+        found = {f: (named.get(firsts.get(f, f)) or {}).get("release") for f in [*named, *firsts]}
+        return {folder: str(release) for folder, release in found.items() if release}
+
+    def errors(self, library: int) -> list[tuple[str, str]]:
+        """What the reader said of each file that couldn't be read, by the file's name."""
+        return [
+            (str(name), str(error))
+            for name, error in self.conn.execute(
+                "SELECT name, error FROM files WHERE library_id = ? AND error IS NOT NULL",
+                (library,),
+            )
+        ]
 
     def is_the_artists(self, library: int, folder: str) -> bool:
         """Whether an album's folder is in one of its artist's, whose files (a picture, a

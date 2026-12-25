@@ -26,9 +26,10 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+import mutagen
 from mediafile import Image, ImageType, MediaFile, UnreadableFileError
 
-from . import copying, credits, in_place, matching, several, writing
+from . import beside, copying, credits, in_place, matching, mend, several, writing
 from .listing import COVER_NAMES as PLAYED_COVERS
 from .listing import IMAGES, cover_file
 from .scan import read_file
@@ -256,6 +257,30 @@ class Album:
         record["detail"] = record["detail"] | detail
 
 
+def _beside(plan: list[dict[str, Any]], top: Path, target: Path, aside: bool, alone: bool) -> None:
+    """A folder beside the one that is there already (top), for another edition of its album
+    or as the user asked; else the album stays where it is, and says why."""
+    where = top.relative_to(target).as_posix()
+    there = beside.others(top, ())
+    mine = beside.about(plan[0]["source"], plan[0]["tags"])
+    theirs = beside.about(there[0]) if there else {"release": "", "edition": "", "format": ""}
+    one, other = mine["release"], theirs["release"]
+    if not alone or not (aside or (one and other and one != other)):
+        why = (
+            f"The same release is already in the library, in {where}"
+            if one and one == other
+            else f"{where} is already in the library"
+            if there
+            else f"A folder {where} is already in the library, without music"
+        )
+        raise Refused(
+            f"{why}, so the album stays where it is. Nothing was written.", "there", where
+        )
+    new = beside.name(top, mine, theirs)
+    for p in plan:
+        p["dest"] = new / p["dest"].name
+
+
 def _again(edited: bool) -> str:
     return "was edited. Edit it again." if edited else "was identified. Identify it again."
 
@@ -270,11 +295,13 @@ def _plan(
     move: bool = False,
     several: bool = False,
     apart: bool = False,
+    aside: bool = False,
 ) -> list[dict[str, Any]]:
     """Each file's source, new place and tag changes, in an order where no file is
     moved onto a name another file still holds. Moved from another folder into the library,
     every file goes into its folder, and never into an album folder already there (apart),
-    nor is an album copied into one when the user has them all copied."""
+    nor is an album copied into one when the user has them all copied: another edition of
+    what is there gets a folder beside it (0108), and so does the same release (aside)."""
     here = root / subject
     plan = []
     for change in changes:
@@ -305,17 +332,13 @@ def _plan(
     renamed = any(change["path"] for change in changes)
     if not copy and not several and renamed and len({d.parent for d in dests}) > 1:
         raise Refused("The naming template puts the album’s files in several folders.")
-    for parent in dict.fromkeys(d.parent for d in dests) if apart else ():
-        # Names without a folder put the files in the library's own, which is there.
-        if parent == target or not os.path.lexists(parent):
-            continue
-        where = parent.relative_to(target).as_posix()
-        raise Refused(
-            f"{where} is already in the library, so the album stays where it is. "
-            "Nothing was written.",
-            "there",
-            where,
-        )
+    # Names without a folder put the files in the library's own, which is there.
+    parents = [p for p in dict.fromkeys(d.parent for d in dests) if p != target] if apart else []
+    for parent in [p for p in parents if os.path.lexists(p)]:
+        # Each album of a folder holding two by itself (0077). One whose files would go into
+        # several folders has no one folder to put beside.
+        alone = several or len(parents) == 1
+        _beside([p for p in plan if p["dest"].parent == parent], parent, target, aside, alone)
     taken = {p["source"] for p in plan}
     for p in plan:
         if p["dest"] != p["source"] and p["dest"] not in taken and os.path.lexists(p["dest"]):
@@ -552,7 +575,10 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     try:
         several = bool(parts) or tags_only
         apart = move or bool(params.get("place"))
-        plan = _plan(root, target, subject, params["changes"], copy, edited, move, several, apart)
+        aside = bool(params.get("beside"))
+        plan = _plan(
+            root, target, subject, params["changes"], copy, edited, move, several, apart, aside
+        )
         _check(plan, copy, edited)
         if parts:
             for part in parts:
@@ -1057,6 +1083,17 @@ def _write(
     return {"written": written, "renamed": renamed}
 
 
+def _to_mend(source: Path) -> bool:
+    try:
+        return mend.of(mutagen.File(str(source))) is not None
+    except mutagen.MutagenError, OSError:
+        return False
+
+
+def _nothing(_copy: Path) -> None:
+    """No tag changes."""
+
+
 def _names(error: Exception, source: Path) -> None:
     """Which file an error is about, for the reason the screens give."""
     if not hasattr(error, "curator_file"):
@@ -1078,6 +1115,8 @@ def _copy_tracks(
     for p in plan:
         changes = p["tags"] or p.get("drop") or cover is not None
         edit = _edit(p["tags"], cover, v23, p.get("drop")) if changes else None
+        if edit is None and _to_mend(p["source"]):
+            edit = _nothing  # its copy begins as it should, whatever its tags
         copier.add(p["source"], p["dest"], edit)
         for path, ext in _sidecars_of(p["source"]):
             album.sidecars.add(path)

@@ -38,7 +38,7 @@
     }
     const n = result.data.reshaped ?? 0;
     close();
-    say(`${given}${name} removed${n ? ` · ${n === 1 ? '1 album' : n + ' albums'} waiting to be written updated` : ''}`);
+    say(`${given}${name} removed${n ? ` · ${n === 1 ? '1 album' : n + ' albums'} waiting in Identify updated` : ''}`);
   }
 </script>
 
@@ -59,7 +59,7 @@
           >
         {/each}
       </div>
-      <p class="cq-hint" style="margin: 0;">Albums whose changes wait to be written are worked out again, with no new look-ups. Albums already written stay as they are. The settings of {profile.name} can’t be brought back.</p>
+      <p class="cq-hint" style="margin: 0;">Albums waiting in Identify are worked out again, with no new look-ups. Albums already written stay as they are. The settings of {profile.name} can’t be brought back.</p>
     {:else}
       <p class="cq-sub" style="margin: 0;">No library uses it, so nothing in any library changes. Its settings can’t be brought back.</p>
     {/if}

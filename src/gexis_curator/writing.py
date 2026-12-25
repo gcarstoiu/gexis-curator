@@ -33,6 +33,8 @@ from typing import BinaryIO
 import mutagen
 from mutagen.flac import Picture, VCFLACDict
 
+from . import mend
+
 CHUNK = 1 << 20
 # Images at least this big are kept once in the undo store, not inside every file's record.
 IMAGE_MIN = 1024
@@ -68,6 +70,8 @@ class Layout:
     start: int
     end: int
     ogg: bool = False
+    # How the file is to begin, where it doesn't as it should (mend.py): its copy does.
+    mended: mend.Mended | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +92,10 @@ def layout(path: Path) -> Layout:
         raise Unsupported("not a format mutagen knows")
     kind = type(opened).__name__
     size = path.stat().st_size
+    if (mended := mend.of(opened)) is not None:
+        with path.open("rb") as f:
+            end = _trailing(f, size, _short_id3v1(f, size))
+        return Layout(mended.kind, mended.start, max(mended.start, end), mended=mended)
     with path.open("rb") as f:
         if kind in ID3_AT_START:
             start = _id3v2_size(f.read(10))
@@ -513,7 +521,10 @@ def write_copy(
     the original's, and put the copy at target in one step (target may be source).
     Nothing at target is touched unless every check passes."""
     temp = beside(target)
-    shutil.copyfile(source, temp)
+    if before.layout.mended is not None:
+        mend.write(source, temp, before.layout.mended)
+    else:
+        shutil.copyfile(source, temp)
     try:
         same_owner(source, temp)
         edit(temp)

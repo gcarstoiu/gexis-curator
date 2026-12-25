@@ -113,7 +113,7 @@
     working: { color: '#9fb4e8', says: 'Looking up the release…', icon: 'busy' },
     writing: { color: '#9fb4e8', says: 'Writing tags…', icon: 'busy' },
     editing: { color: '#9fb4e8', says: 'Working out the edit…', icon: 'busy' },
-    waiting: { color: '#9fb4e8', says: 'Found, not written yet', icon: 'busy' },
+    waiting: { color: '#9fb4e8', says: 'Being written', icon: 'busy' },
     edited: { color: '#c8a2d8', says: 'Edited · not on MusicBrainz', icon: 'edited' },
     kept: { color: '#93a3ad', says: 'A copy you keep', icon: 'pick' },
     ready: { color: '#8fc4d8', says: 'Identified', icon: 'done' },
@@ -380,14 +380,16 @@
   const onTheirWay = $derived(counts.way ?? 0);
   // Those that couldn't be written or go, asked for again together.
   let retrying = $state.raw(/** @type {typeof rows | null} */ (null));
-  async function tryAgain() {
-    const of = (retrying ?? []).map((x) => x.r);
+  /** beside: into a folder beside the same release, which is there already (decision 0108). @param {FolderRow[]} [these] */
+  async function tryAgain(these) {
+    const of = these ?? (retrying ?? []).map((x) => x.r);
+    const beside = these ? { beside: true } : {};
     retrying = null;
     const go = of.filter((r) => r.place === 'library').map((r) => r.folder);
     const write = of.filter((r) => r.place !== 'library' && r.proposal != null).map((r) => /** @type {number} */ (r.proposal));
     const results = [];
-    if (write.length) results.push(await api(`/api/libraries/${library?.id ?? 0}/use`, { proposals: write }));
-    if (go.length && source) results.push(await api(`/api/libraries/${source.id}/move`, { folders: go }));
+    if (write.length) results.push(await api(`/api/libraries/${library?.id ?? 0}/use`, { proposals: write, ...beside }));
+    if (go.length && source) results.push(await api(`/api/libraries/${source.id}/move`, { folders: go, ...beside }));
     const bad = results.find((x) => !isOk(x.status));
     if (bad) failed(bad, 'They weren’t started again');
     else say(`${results.map((x) => startedOf(x.data.job)).join(' · ')} · progress in Jobs`);
@@ -613,9 +615,11 @@
     const first = o.blocks[0];
     const c = first?.chosen;
     if (x.st === 'stuck') {
-      note = `${whyNot(r)}. Nothing of it was changed.${r.stuck?.code === 'changed' ? ' Identified again, it is looked at as it is now.' : ''}`;
+      const there = r.stuck?.there;
+      const both = there ? ` There: ${count(there.files, 'file')}${there.formats.length ? `, ${there.formats.join(' and ')}` : ''}. This one: ${count(r.files, 'file')}, ${r.formats.join(' and ')}.` : '';
+      note = `${whyNot(r)}.${both} Nothing of it was changed.${r.stuck?.code === 'changed' ? ' Identified again, it is looked at as it is now.' : ''}`;
       const again = { label: 'Try again', cls: 'cq-btn--primary', go: () => (retrying = [x]) };
-      if (r.stuck?.at) acts.push({ label: 'See the one in Library', cls: 'cq-btn--primary', go: () => ((albums.open = r.stuck?.at ?? null), go('library')) }, { label: 'Leave this one here', cls: 'cq-btn--quiet', go: () => stay(r, true) }, { ...again, cls: 'cq-btn--ghost' });
+      if (r.stuck?.at) acts.push({ label: 'See the one in Library', cls: 'cq-btn--primary', go: () => ((albums.open = r.stuck?.at ?? null), go('library')) }, { label: 'Leave this one here', cls: 'cq-btn--quiet', go: () => stay(r, true) }, { label: `${!source ? 'Write' : copies_ ? 'Copy' : 'Move'} it beside that one`, cls: 'cq-btn--quiet', go: () => tryAgain([r]) }, { ...again, cls: 'cq-btn--ghost' });
       else acts.push(...(r.stuck?.code === 'changed' || r.stuck?.code === 'gone' ? [{ label: 'Identify again', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) }, { ...again, cls: 'cq-btn--quiet' }] : [again]), { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
       if (findable(r)) acts.push({ label: 'Find the release…', cls: 'cq-btn--ghost', go: () => (finding = r) });
     } else if (['sure', 'picked', 'pick'].includes(x.st) && c) {
@@ -669,7 +673,7 @@
     } else if (x.st === 'editing') {
       note = 'Its edit is being worked out, then written.';
     } else if (x.st === 'waiting') {
-      note = 'What an action found for it waits to be written, on Library. Write or discard it there, then identify it.';
+      note = 'One of Library’s actions is writing it now. Identify it once that is done.';
       acts.push({ label: 'Open Library', cls: 'cq-btn--quiet', go: () => go('library') });
     } else if (x.st === 'stays') {
       note = `${whyNot(r)}. You left this one where it is, and it isn’t to do.`;
@@ -1018,7 +1022,7 @@
     note=""
     confirm={n === 1 ? 'Try it again' : 'Try them again'}
     ready={true}
-    go={tryAgain}
+    go={() => tryAgain()}
     close={() => (retrying = null)}
   />
 {/if}

@@ -20,6 +20,7 @@ sure match for. Their candidates join MusicBrainz's in one list, by distance.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import subprocess
@@ -32,7 +33,7 @@ from typing import Any
 
 import mutagen
 
-from . import credits, loose, profiles, several, wider
+from . import credits, loose, mend, profiles, several, wider
 from .limits import retry_after
 from .slots import SlotClient
 
@@ -341,7 +342,7 @@ def _session() -> Any:
     return requests.Session()
 
 
-def fingerprint(path: Path) -> tuple[int, str] | None:
+def fingerprint(path: Path, again: bool = True) -> tuple[int, str] | None:
     """Chromaprint's fingerprint and the length it measured, from fpcalc."""
     try:
         # fpcalc from Chromaprint, on the path; the file is the only input.
@@ -355,6 +356,11 @@ def fingerprint(path: Path) -> tuple[int, str] | None:
     except OSError, subprocess.TimeoutExpired:
         return None
     if done.returncode != 0:
+        # Perhaps the decoder doesn't find where its music begins: once more, from there.
+        with contextlib.suppress(OSError):
+            if again and (mended := mend.look(path)) is not None:
+                with mend.begins_well(path, mended) as sound:
+                    return fingerprint(sound, again=False)
         return None
     import json
 
@@ -697,7 +703,8 @@ def changes(
             old_path, name = name, name.rsplit("/", 1)[-1]
         else:
             old_path = f"{folder}/{name}" if folder else name
-        new_path = path_for(template, after, os.path.splitext(name)[1].lower())
+        where = item.path.decode("utf-8", "surrogateescape") if item.path else name
+        new_path = path_for(template, after, mend.ending(Path(where)))
         out.append(
             {
                 "file": name,

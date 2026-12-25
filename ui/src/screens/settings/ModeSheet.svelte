@@ -42,7 +42,7 @@
   const forgets = $derived(!!source && mode === 'inplace' && back === false);
   const into = $derived(mode === 'inplace' ? null : landsIn(dest, library.id));
   const does = $derived(mode === 'copy' ? 'copied' : 'moved');
-  const waits = 'Albums whose changes wait to be written are worked out again, with no new look-ups.';
+  const waits = 'Albums waiting in Identify are worked out again, with no new look-ups.';
   const says = $derived.by(() => {
     if (same) return 'Pick another way to change it.';
     if (forgets) return `The library is ${library.folder} alone from then on. The curator forgets ${source?.folder}: everything in it stays on disk as it is.`;
@@ -83,7 +83,7 @@
     await Promise.all([loadMoving(), pokeJobs()]);
     busy = false;
     close();
-    say(how + (result.reshaped ? ` · ${result.reshaped === 1 ? '1 album' : result.reshaped + ' albums'} waiting to be written updated` : ''));
+    say(how + (result.reshaped ? ` · ${result.reshaped === 1 ? '1 album' : result.reshaped + ' albums'} waiting in Identify updated` : ''));
   }
 </script>
 

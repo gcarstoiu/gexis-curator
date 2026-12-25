@@ -21,7 +21,7 @@ import shutil
 import time
 import zipfile
 from collections import Counter, deque
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from importlib import metadata
@@ -477,6 +477,18 @@ def _set_only(value: Any) -> dict[str, Any]:
     return shown
 
 
+def _not_read(errors: Sequence[tuple[str, str]]) -> dict[str, int]:
+    """How many files couldn't be read, by their ending and what the reader said of them,
+    without a word of what they are called."""
+    out: Counter[str] = Counter()
+    for name, error in errors:
+        kind, _, rest = error.partition(": ")
+        said = rest.rpartition(name)[2].strip(": '\"") if name in rest else ""
+        said = re.sub(r"'.*'|\".*\"", "…", said)
+        out[f"{Path(name).suffix.lower()}: {kind}{f': {said}' if said else ''}"] += 1
+    return dict(out.most_common(20))
+
+
 def _contents(app: web.Application, status: dict[str, Any]) -> dict[str, str]:
     """The zip's files but the log's, each as text; read in the service's own thread."""
     found = app[DIAGNOSTICS_KEY]
@@ -518,6 +530,7 @@ def _contents(app: web.Application, status: dict[str, Any]) -> dict[str, str]:
                 "every": library["every"],
                 "profile": (library.get("profile") or {}).get("id"),
                 "counts": library.get("counts"),
+                "not_read": _not_read(found.libraries.errors(library["id"])),
             }
         )
     # Library profiles (decision 0070), by number: their names are the user's words.

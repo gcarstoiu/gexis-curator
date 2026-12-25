@@ -21,8 +21,10 @@ from typing import Any
 
 from mediafile import FileTypeError, MediaFile, UnreadableFileError
 
-from . import credits, several
+from . import credits, mend, several
 from .lrc import elsewhere, held
+
+mend.install()
 
 # Editable for the whole album: one value on every file.
 EDIT_ALBUM = (

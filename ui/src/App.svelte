@@ -102,15 +102,12 @@
   });
   const now = $derived(activity());
   const live = $derived(!!now?.running);
-  // Waiting for you (decision 0079): the albums Identify holds, and what Library's actions
-  // found, which waits to be written (decision 0081).
-  // Neither while the library loads: what they count is still growing (decision 0093).
+  // Waiting for you (decision 0079): the albums Identify holds. Not while the library loads,
+  // as what it counts is still growing (decision 0093).
   const still = $derived(stillLoading());
   const waiting = $derived(!library || still ? 0 : (toIdentify() ?? match.identify ?? 0));
-  const ready = $derived(!library || still ? 0 : ((sources().length ? moving.own.edited : match.counts.edited) ?? 0));
-  // Neither is said on the page it opens, which holds what it counts (decision 0095).
+  // Nor on the page it opens, which holds what it counts (decision 0095).
   const toDo = $derived(route.page === 'identify' ? 0 : waiting);
-  const toWrite = $derived(route.page === 'library' ? 0 : ready);
   // Albums still to go into the library, said in place of its profile until they have.
   const toGo = $derived(sources().reduce((n, s) => n + s.ready + s.working, 0));
   // How many albums the library shown holds; while it loads, how many are read (rc.23 findings).
@@ -121,11 +118,8 @@
     return `${n.toLocaleString('en-GB')} ${n === 1 ? 'album' : 'albums'}${going ? ' so far' : ''}`;
   });
   const pageName = $derived((PAGES.find(([id]) => id === route.page) ?? PAGES[0])[1]);
-  // The bar's icons: Identify's and Apply's, as the design draws them.
-  const WAIT_ICON = {
-    identify: '<svg viewBox="0 0 24 24" fill="none" stroke="#7ed6bc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 17.5c1-1.6 1.5-3.4 1.5-5.5a4 4 0 0 1 8 0c0 2.6-.5 5-1.6 7"/><path d="M12 12c0 3-.8 5.7-2.3 8"/><path d="M4.5 14c.3-.7.5-1.4.5-2a7 7 0 0 1 12.6-4.2"/><path d="M19 11.2c.1.3.1.5.1.8 0 1.7-.2 3.3-.6 4.8"/></svg>',
-    apply: '<svg viewBox="0 0 24 24" fill="none" stroke="#7ed6bc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.6 2.6L16.2 9"/></svg>',
-  };
+  // The bar's icon: Identify's, as the design draws it.
+  const WAIT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="#7ed6bc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 17.5c1-1.6 1.5-3.4 1.5-5.5a4 4 0 0 1 8 0c0 2.6-.5 5-1.6 7"/><path d="M12 12c0 3-.8 5.7-2.3 8"/><path d="M4.5 14c.3-.7.5-1.4.5-2a7 7 0 0 1 12.6-4.2"/><path d="M19 11.2c.1.3.1.5.1.8 0 1.7-.2 3.3-.6 4.8"/></svg>';
 
   /** An error's Show in log: Settings → Diagnostics at its entry (decision 0061). */
   function showInLog() {
@@ -225,20 +219,12 @@
         </header>
         <!-- Waiting for you, on every page (decisions 0071, 0079): under the top bar on a
              computer, at the bottom of the screen on a phone, within reach of a thumb. -->
-        {#if toDo || toWrite}
+        {#if toDo}
           <div class="ap-wait" role="region" aria-label="Waiting for you">
             <span class="ap-waitlabel">Waiting for you</span>
-            {#if toDo}
-              <button type="button" class="ap-pill" onclick={() => go('identify')}
-                ><span class="ap-pico" style="background: #7ed6bc26;">{@html WAIT_ICON.identify}</span><b>{waiting}</b><span>to identify</span></button
-              >
-            {/if}
-            {#if toWrite}
-              <!-- What Library's actions found waits in the sheet that started it (decision 0081). -->
-              <button type="button" class="ap-pill" onclick={() => go('library')}
-                ><span class="ap-pico" style="background: #7ed6bc26;">{@html WAIT_ICON.apply}</span><b>{ready}</b><span><span class="ap-ready">ready</span> to write</span></button
-              >
-            {/if}
+            <button type="button" class="ap-pill" onclick={() => go('identify')}
+              ><span class="ap-pico" style="background: #7ed6bc26;">{@html WAIT_ICON}</span><b>{waiting}</b><span>to identify</span></button
+            >
             <!-- On a computer, the jobs button at the top right of every page (rc.10 findings, option D). -->
             <div class="ap-waitjobs"><JobsMenu place="desk" /></div>
           </div>
@@ -268,7 +254,7 @@
         {:else if route.page === 'plugins'}<Plugins />
         {/if}
         <!-- Room for the waiting bar at the bottom of a phone's screen. -->
-        {#if toDo || toWrite}<div class="ap-waitspace" aria-hidden="true"></div>{/if}
+        {#if toDo}<div class="ap-waitspace" aria-hidden="true"></div>{/if}
       </div>
     </div>
   {/if}
@@ -332,7 +318,7 @@
   }
   @media (max-width: 640px) {
     .ap-wait { position: fixed; top: auto; left: 0; right: 0; bottom: 0; justify-content: center; padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); border-top: 1px solid var(--line-faint); border-bottom: 0; }
-    .ap-waitlabel, .ap-ready { display: none; }
+    .ap-waitlabel { display: none; }
     .ap-waitspace { height: 72px; }
   }
 </style>

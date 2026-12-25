@@ -45,6 +45,7 @@ BROKEN = {
     "03 zeros.mp3": (bytes(9000), "It holds only zeros"),
     "04 empty.mp3": (b"", "It is empty"),
     "05 page.mp3": (b"<html>Not found</html>" * 9, "It is a web page"),
+    "06 picture.mp3": (b"\xff\xd8\xff\xe0" + bytes(range(256)) * 30, "It is a picture, not music"),
     "07 cut.flac": (b"fLaC\x00\x00\x00\x22" + bytes(20), "It ends at once: 28 bytes"),
     "08 noise.mp3": (bytes(range(256)) * 40, "Nothing in it is music the curator knows"),
 }
@@ -108,7 +109,6 @@ def broken(root: Path) -> None:
     album(root / "Band" / "Tide", "Tide", "rel-1")
     for name, (data, _why) in BROKEN.items():
         (root / "Band" / "Tide" / name).write_bytes(data)
-    shutil.copyfile(SILENCE / "silence.flac", root / "Band" / "Tide" / "06 flac.mp3")
 
 
 @pytest.mark.parametrize("mode", ["copy", "inplace"])
@@ -122,7 +122,6 @@ async def test_each_says_what_is_wrong_and_goes_into_quarantine(
     whys = {f["name"]: f["why"] for f in found["files"]}
     for name, (_data, why) in BROKEN.items():
         assert whys[name].startswith(why), whys[name]
-    assert whys["06 flac.mp3"].startswith("It is a FLAC file, named .mp3. With the ending .flac")
     assert found["how"] == ("copy" if mode == "copy" else "move")
     # Beside the libraries, where no player looks.
     to = tmp_path / "share" / "Quarantine"

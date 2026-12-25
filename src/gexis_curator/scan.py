@@ -16,11 +16,13 @@ from typing import Any
 
 from mediafile import FileTypeError, ImageType, MediaFile, UnreadableFileError
 
-from . import several
+from . import mend, several
 from .listing import Listing, walk_one, walking
 from .lrc import held
 from .slots import SlotClient
 from .tags import old_tags
+
+mend.install()
 
 # A file read before version 2 lacks what the Library's filters ask (decision 0053), before
 # version 3 its tempo, key and moods as values, its bit rate and the names of the tags other
@@ -28,6 +30,10 @@ from .tags import old_tags
 # Library's Rename count reads (rc.19 findings), and before version 5 their MusicBrainz
 # artists, each shown with their own picture (decision 0080): the next check reads it once more.
 READ_VERSION = 5
+
+# A file that couldn't be read before version 2 of trying is tried again: files that play are
+# opened though mutagen alone doesn't (mend.py).
+TRIED = 2
 
 # How many folders a check hands to the service at once while it finds them.
 AT_ONCE = 250
@@ -62,6 +68,7 @@ def read_file(path: Path) -> dict[str, Any]:
         media = _opened(path)
     except (FileTypeError, UnreadableFileError) as error:
         entry["error"] = f"{type(error).__name__}: {error}"
+        entry["read_v"] = TRIED
         return entry
     tags = {}
     for field in FIELDS:

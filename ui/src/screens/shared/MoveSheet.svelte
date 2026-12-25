@@ -11,7 +11,6 @@
   import { shownLibrary, pokeJobs } from '../../lib/library.svelte.js';
   import { movePlan, moveAlbums, staysSay } from '../../lib/moving.svelte.js';
   import LeftList from './LeftList.svelte';
-  import { albums as inLibrary } from '../../lib/albums.svelte.js';
   import { namedFolder } from '../../lib/actions.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { size } from '../../lib/applying.svelte.js';
@@ -46,24 +45,27 @@
   const template = $derived(shownLibrary()?.template);
   const rows = $derived.by(() => {
     if (!plan) return [];
-    // Folders of the library's that are there already, as far as its list is here: an album
-    // is never put into one, nor two of these into one.
-    const home = shownLibrary();
-    const taken = new Set(inLibrary.library === home?.id && home?.folder === plan.to ? inLibrary.list.map((a) => a.folder) : []);
+    // Folders of the library's that are there already, with the release each holds: an album
+    // is never put into one, nor two of these into one. Another edition of an album there
+    // gets a folder beside it (decision 0108).
+    const { there, releases } = plan;
+    const taken = new Map(shownLibrary()?.folder === plan.to ? Object.entries(there) : []);
     const going = [
-      ...sure.map((r) => ({ from: r.folder, to: r.to[0] ?? r.folder })),
-      ...folders.map((from) => ({ from, to: names.has(from) ? namedFolder(/** @type {any} */ (names.get(from)), template) : from })),
+      ...sure.map((r) => ({ from: r.folder, to: r.to[0] ?? r.folder, release: r.release?.release ?? '' })),
+      ...folders.map((from) => ({ from, to: names.has(from) ? namedFolder(/** @type {any} */ (names.get(from)), template) : from, release: releases[from] ?? '' })),
     ];
-    const all = going.map(({ from, to }) => {
-      const stays = taken.has(to);
-      taken.add(to);
-      return { from, to, same: to === from, stays };
+    const all = going.map(({ from, to, release }) => {
+      const its = taken.get(to);
+      const beside = !!its && !!release && its !== release;
+      const stays = its !== undefined && !beside;
+      if (its === undefined) taken.set(to, release);
+      return { from, to, same: to === from, stays, beside };
     });
     // Those that would stay come first, as they are what to look at.
     return [...all.filter((r) => r.stays), ...all.filter((r) => !r.stays)];
   });
-  // Whether the library's own list is here, to know which folders are there already.
-  const known = $derived(inLibrary.library === shownLibrary()?.id && shownLibrary()?.folder === plan?.to);
+  // Whether it is known which folders are there: the copies may go to one inside the library's.
+  const known = $derived(shownLibrary()?.folder === plan?.to);
   // The music files of these albums that stay, each known from the check (0101).
   const going = $derived(new Set(folders));
   const behind = $derived([
@@ -75,6 +77,7 @@
   ]);
   let which = $state(false);
   const stays = $derived(rows.filter((r) => r.stays).length);
+  const beside = $derived(rows.filter((r) => r.beside).length);
   const renamed = $derived(rows.filter((r) => !r.same && !r.stays).length);
   const act = $derived(copy ? 'Copy' : 'Move');
   const all = $derived(folders.length + sure.length);
@@ -89,6 +92,7 @@
       { num: sure.length, label: sure.length === 1 ? 'gets its release’s tags' : 'get their release’s tags', hint: `${sure.length === 1 ? 'it is sure of it' : 'they are sure of them'}, or you picked ${sure.length === 1 ? 'it' : 'them'}` },
       { num: folders.length, label: folders.length === 1 ? 'keeps its tags' : 'keep their tags', hint: `${folders.length === 1 ? 'it names its' : 'they name their'} release already` },
       { num: stays, label: stays === 1 ? 'stays' : 'stay', hint: `${stays === 1 ? 'its folder is' : 'their folders are'} in the library already` },
+      { num: beside, label: beside === 1 ? 'goes beside another edition' : 'go beside another edition', hint: `in ${beside === 1 ? 'a folder of its own' : 'folders of their own'}` },
     ].filter((t) => t.num),
   );
 
@@ -133,20 +137,17 @@
       <div class="ms-list">
         <div class="ms-row is-head"><span>Now, in {plan.folder}</span><span>After, in {plan.to}</span></div>
         {#each rows.slice(0, cap) as r (r.from)}
-          <div class="ms-row"><span class="cq-path">{r.from}</span><span class="cq-path {r.same || r.stays ? 'is-same' : ''}">{r.stays ? `stays: ${r.to} is there already` : r.same ? 'same name' : r.to}</span></div>
+          <div class="ms-row"><span class="cq-path">{r.from}</span><span class="cq-path {r.same || r.stays ? 'is-same' : ''}">{r.stays ? `stays: ${r.to} is there already` : r.beside ? `${r.to} (…), beside another edition` : r.same ? 'same name' : r.to}</span></div>
         {/each}
       </div>
       {#if rows.length > cap}
         <p class="cq-hint" style="margin: 0;">The first {n(cap)} of {n(rows.length)}. <button type="button" class="cq-btn cq-btn--ghost" style="min-height: 32px;" onclick={() => (cap += STEP)}>Show {n(Math.min(STEP, rows.length - cap))} more</button></p>
       {/if}
-      {#if plan.waiting && folders.length === plan.ready.length}
-        <p class="ms-note">What an action found for {plan.waiting === 1 ? '1 of them' : `${n(plan.waiting)} of them`} waits to be written: it is written as {plan.waiting === 1 ? 'the album goes' : 'they go'}.</p>
-      {/if}
       <p class="cq-sub" style="margin: 0;">
         {#if copy}Every file is copied and checked, and the originals are left as they are.{:else if plan.renames}Both folders are on one mount, so each album takes a moment.{:else}The two folders are mounted separately, so each file is copied and checked before the old one goes.{/if}
         {written ? ` That is ${size(bytes)}${plan.free !== null ? `, with ${size(plan.free)} free there` : ''}.` : ''}
         Covers, booklets, lyrics, the artist’s own picture and whatever else {all === 1 ? 'its folder holds' : 'their folders hold'} go too, as they are.
-        {#if !known && rows.length > 1}An album whose folder is in <span class="cq-path">{plan.to}</span> already stays where it is.{/if}
+        {#if !known && rows.length > 1}An album that is in <span class="cq-path">{plan.to}</span> already stays where it is; another edition of it goes beside it.{/if}
       </p>
       {#if behind.length}
         <div class="ms-behind">
@@ -207,13 +208,6 @@
   .ms-behind { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); }
   .ms-behind p { margin: 0; }
   .ms-behind strong { font-weight: 600; }
-  .ms-note {
-    margin: 0;
-    padding: 12px 14px;
-    border-radius: 12px;
-    background: rgba(143, 196, 216, 0.1);
-    border: 1px solid rgba(143, 196, 216, 0.4);
-  }
   @media (max-width: 640px) {
     .ms-row {
       grid-template-columns: minmax(0, 1fr);
