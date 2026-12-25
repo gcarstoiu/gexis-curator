@@ -58,6 +58,8 @@ def square(data: bytes, side: int = SIDE) -> Image.Image:
     if len(data) > BYTES:
         raise Refused("too large a file")
     with warnings.catch_warnings():
+        # A picture's camera notes may be cut short: nothing of them is used.
+        warnings.simplefilter("ignore", UserWarning)
         warnings.simplefilter("error", Image.DecompressionBombWarning)
         with Image.open(io.BytesIO(data), formats=FORMATS) as image:
             wide, high = image.size

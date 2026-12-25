@@ -26,12 +26,6 @@ export async function loadProfiles() {
   profiles.loaded = true;
 }
 
-/** The profile of the library every page shows. */
-export function currentProfile() {
-  const id = current()?.profile?.id;
-  return id == null ? null : (profiles.list.find((p) => p.id === id) ?? null);
-}
-
 /** A profile's id as a query, for the settings it holds: '' when there is none. @param {number | null | undefined} id */
 export const profileQuery = (id) => (id == null ? '' : `?profile=${id}`);
 

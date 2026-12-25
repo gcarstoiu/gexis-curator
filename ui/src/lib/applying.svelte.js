@@ -36,13 +36,6 @@ export async function applyAlbums(ids) {
   return result;
 }
 
-/** @param {number} id */
-export async function applyAlbum(id) {
-  const result = await api(`/api/proposals/${id}/apply`, {});
-  await Promise.all([loadProposals(), polled()]);
-  return result;
-}
-
 /** Put back what an apply job wrote: every album, or one. @param {number} job @param {string} [folder] */
 export async function undoJob(job, folder) {
   const result = await api(`/api/jobs/${job}/undo`, folder === undefined ? {} : { folder });
@@ -94,13 +87,6 @@ export async function jobUnits(job) {
 export async function jobReport(job) {
   const { status, data } = await api(`/api/jobs/${job}/units`);
   return isOk(status) ? /** @type {any} */ (data) : { units: [], carried: null, whys: [] };
-}
-
-/** The library's apply or undo job, while it runs. */
-export function writingJob() {
-  const library = current();
-  if (!library) return null;
-  return lib.jobs.find((j) => j.library === String(library.id) && ['apply', 'undo'].includes(j.kind) && ['running', 'queued', 'paused'].includes(j.state)) ?? null;
 }
 
 /** A size as people read it. @param {number} bytes */

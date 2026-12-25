@@ -72,13 +72,6 @@ export function matching() {
   return lib.jobs.find((j) => j.library === String(library.id) && j.kind === 'match' && ['running', 'queued', 'paused'].includes(j.state)) ?? null;
 }
 
-/** The last match job that finished. */
-export function lastMatch() {
-  const library = current();
-  if (!library) return null;
-  return lib.jobs.find((j) => j.library === String(library.id) && j.kind === 'match' && j.state === 'finished') ?? null;
-}
-
 /**
  * Match new music: albums without a proposal yet, and those a busy service left; or the
  * albums chosen on the Library page, matched again. @param {string[] | null} [folders]
@@ -87,21 +80,6 @@ export async function matchNew(folders = null) {
   const library = current();
   if (!library) return { status: 0, data: {} };
   return api(`/api/libraries/${library.id}/match`, folders ? { folders } : {});
-}
-
-/** @param {number} id @param {string} release a release ID or a MusicBrainz link @param {number} [part] */
-export async function pickRelease(id, release, part = 0) {
-  // One album of a folder holding two (decision 0077): its part.
-  const result = await api(`/api/proposals/${id}/pick`, part ? { release, part } : { release });
-  await loadProposals();
-  return result;
-}
-
-/** @param {number} id */
-export async function skipAlbum(id) {
-  const result = await api(`/api/proposals/${id}/skip`, {});
-  await loadProposals();
-  return result;
 }
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -243,55 +221,6 @@ function shown(value) {
   return String(value);
 }
 
-/**
- * A proposal's tag changes as the check-and-write sheets list them: a change made to every file once,
- * as "album" or "all N"; the rest per track.
- * @param {{ file: string, tags: { field: string, from: any, to: any }[], drop?: string[], dates?: Record<string, [string | null, string | null]> }[]} changes
- */
-export function tagRows(changes) {
-  const count = changes.length;
-  /** @type {Map<string, { field: string, from: any, to: any, files: number[] }>} */
-  const groups = new Map();
-  changes.forEach((file, i) => {
-    // A date that changes is one row, "Release date 2011 → 2011-11-03", not its parts.
-    const dates = file.dates ?? {};
-    const parts = new Set(Object.keys(dates).flatMap((k) => DATE_PARTS[k] ?? []));
-    const tags = [...file.tags.filter((t) => !parts.has(t.field)), ...Object.entries(dates).map(([k, [from, to]]) => ({ field: k, from, to }))];
-    for (const t of tags) {
-      const key = PER_FILE.has(t.field) && t.field.startsWith('mb_') ? `${t.field}|${t.from}|*` : `${t.field}|${t.from}|${t.to}`;
-      const g = groups.get(key) ?? { field: t.field, from: t.from, to: t.to, files: [] };
-      g.files.push(i);
-      groups.set(key, g);
-    }
-  });
-  const rows = [];
-  for (const g of groups.values()) {
-    const every = g.files.length === count;
-    const where = every ? (PER_FILE.has(g.field) ? `all ${count}` : 'album') : g.files.length === 1 ? `track ${g.files[0] + 1}` : `${g.files.length} files`;
-    const perFileId = PER_FILE.has(g.field) && g.field.startsWith('mb_');
-    rows.push({
-      where,
-      // Any other tag by the name Edit gives it (Phase 14): genre, BPM, key, mood and the rest.
-      field: FIELD_NAMES[g.field] ?? LABELS[g.field] ?? g.field,
-      now: g.from || g.from === 0 ? shown(g.from) : 'none',
-      after: perFileId ? (g.from ? 'changed on each file' : 'added to each file') : g.to === null || g.to === undefined ? 'none' : shown(g.to),
-      nowCls: g.from ? 'cq-before' : 'cq-quiet',
-      afterCls: g.from ? 'cq-after' : 'cq-new',
-    });
-  }
-  // Old tags cleared (decision 0056), by name.
-  /** @type {Map<string, number[]>} */
-  const dropped = new Map();
-  changes.forEach((file, i) => {
-    for (const name of file.drop ?? []) dropped.set(name, [...(dropped.get(name) ?? []), i]);
-  });
-  for (const [name, files] of dropped) {
-    const where = files.length === count ? `all ${count}` : files.length === 1 ? `track ${files[0] + 1}` : `${files.length} files`;
-    rows.push({ where, field: `Old tag ${name}`, now: 'there', after: 'removed', nowCls: 'cq-before', afterCls: 'cq-quiet' });
-  }
-  return rows;
-}
-
 // Matching's settings (decision 0041): the distance below which a match is chosen without
 // asking, and whether a sure release waits for Use or is written when a match ends (0079).
 // Shown as a score, 100 × (1 − distance) (decision 0074): 0.04 is 96%, the highest, 0.25, is 75%.
@@ -314,14 +243,6 @@ export const DEFAULT_THRESHOLD = 0.04;
 export const DEFAULT_PERCENT = 96;
 export const LOWEST_PERCENT = 75;
 export const settings = $state({ loaded: false, threshold: DEFAULT_THRESHOLD, sure: 'preview' });
-
-/** A library profile's matching settings (decision 0070): the shown library's by default. @param {number | null} [profile] */
-export async function loadSettings(profile = current()?.profile?.id ?? null) {
-  if (profile == null) return;
-  const { status, data } = await api('/api/matching' + profileQuery(profile));
-  if (isOk(status)) Object.assign(settings, data, { loaded: true });
-}
-
 
 // 100 × (1 − distance), with the float's noise taken off before rounding.
 /** @param {number} d */
