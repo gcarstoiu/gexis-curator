@@ -194,6 +194,8 @@
   }
   /** Why an album wasn't written, without what the page says anyway. @param {FolderRow} r */
   const whyNot = (r) =>
+    // As versions before 0105 kept it, an error's own words with the file's path.
+    /^(AudioChanged|\w+Error): /.test(r.stuck?.why ?? '') ? 'An earlier version of the curator couldn’t write one of its files' :
     (r.stuck?.why ?? '')
       .replace(/ (Nothing was \w+|What was written was put back)\.$/, '')
       .replace(/ was identified\. Identify it again\.$/, ' was identified')
