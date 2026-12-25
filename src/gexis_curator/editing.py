@@ -335,9 +335,9 @@ def _not_into_another(root: Path, subject: str, changes: list[dict[str, Any]]) -
         )[0]
         for c in changes
     }
-    if not moved or not all(parents):
-        return
-    top = os.path.commonpath(parents)
+    if not moved or len(parents) != 1:
+        return  # files for several folders are refused as they are written
+    [top] = parents
     mine = [root / c.get("folder", subject) / c["file"] for c in changes]
     if top in (subject, "") or subject.startswith(f"{top}/"):
         return

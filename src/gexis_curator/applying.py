@@ -257,17 +257,15 @@ class Album:
         record["detail"] = record["detail"] | detail
 
 
-def _beside(plan: list[dict[str, Any]], top: Path, target: Path, aside: bool) -> None:
-    """A folder beside the one that is there already, for another edition of its album or as
-    the user asked; else the album stays where it is, and says why."""
+def _beside(plan: list[dict[str, Any]], top: Path, target: Path, aside: bool, alone: bool) -> None:
+    """A folder beside the one that is there already (top), for another edition of its album
+    or as the user asked; else the album stays where it is, and says why."""
     where = top.relative_to(target).as_posix()
-    if top == target:
-        raise Refused("Its folder is in the library already. Nothing was written.", "there")
     there = beside.others(top, ())
     mine = beside.about(plan[0]["source"], plan[0]["tags"])
     theirs = beside.about(there[0]) if there else {"release": "", "edition": "", "format": ""}
     one, other = mine["release"], theirs["release"]
-    if not (aside or (one and other and one != other)):
+    if not alone or not (aside or (one and other and one != other)):
         why = (
             f"The same release is already in the library, in {where}"
             if one and one == other
@@ -280,7 +278,7 @@ def _beside(plan: list[dict[str, Any]], top: Path, target: Path, aside: bool) ->
         )
     new = beside.name(top, mine, theirs)
     for p in plan:
-        p["dest"] = new / p["dest"].relative_to(top)
+        p["dest"] = new / p["dest"].name
 
 
 def _again(edited: bool) -> str:
@@ -336,8 +334,11 @@ def _plan(
         raise Refused("The naming template puts the album’s files in several folders.")
     # Names without a folder put the files in the library's own, which is there.
     parents = [p for p in dict.fromkeys(d.parent for d in dests) if p != target] if apart else []
-    if parents and any(os.path.lexists(p) for p in parents):
-        _beside(plan, Path(os.path.commonpath(parents)), target, aside)
+    for parent in [p for p in parents if os.path.lexists(p)]:
+        # Each album of a folder holding two by itself (0077). One whose files would go into
+        # several folders has no one folder to put beside.
+        alone = several or len(parents) == 1
+        _beside([p for p in plan if p["dest"].parent == parent], parent, target, aside, alone)
     taken = {p["source"] for p in plan}
     for p in plan:
         if p["dest"] != p["source"] and p["dest"] not in taken and os.path.lexists(p["dest"]):
