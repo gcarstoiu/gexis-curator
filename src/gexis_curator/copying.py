@@ -100,6 +100,8 @@ class Copier:
         self._failed = threading.Event()
         self._under_way: list[Future[Any]] = []
         self._names: dict[Path, set[str]] = {}
+        # Where each file on its way comes from, by its place.
+        self.coming: dict[Path, Path] = {}
         # Bytes copied, and the seconds spent reading, checking and waiting for the disk.
         self.took: dict[str, float] = defaultdict(float)
         self._timing = threading.Lock()
@@ -123,6 +125,7 @@ class Copier:
         """Copy a file; edit changes the tags of the copy; more is for its undo record. Waits
         while many are under way."""
         self._names.setdefault(dest.parent, set()).add(dest.name)
+        self.coming[dest] = source
         self._room.acquire()
         if self._failed.is_set():
             self._room.release()
@@ -156,8 +159,8 @@ class Copier:
             if self._failed.is_set():
                 self._room.release()
                 return None
-            found = {**patiently(lambda: self._written(source, temp, edit)), **more}
-            return self._disk.submit(self._settle, source, temp, dest, found)
+            found = patiently(lambda: self._written(source, temp, edit))
+            return self._disk.submit(self._settle, source, temp, dest, edit, {**found, **more})
         except BaseException as error:
             self._gone(source, temp, error)
             self._room.release()
@@ -192,13 +195,26 @@ class Copier:
             raise writing.AudioChanged("writing the tags would have changed the audio")
         return {"digest": audio, "sha_after": after.sha256}
 
-    def _settle(self, source: Path, temp: Path, dest: Path, found: dict[str, Any]) -> None:
+    def _settle(
+        self, source: Path, temp: Path, dest: Path, edit: Edit | None, found: dict[str, Any]
+    ) -> None:
+        def again() -> None:
+            # The first time the copy is there. A disk that failed to take it may say that it
+            # has it when only asked once more, and have lost it: it is written anew.
+            if not temp.exists():
+                found.update(self._written(source, temp, edit))
+            try:
+                writing.settled(temp)
+            except OSError:
+                temp.unlink(missing_ok=True)
+                raise
+
         try:
             if self._failed.is_set():
                 temp.unlink(missing_ok=True)
                 return
             began = time.monotonic()
-            patiently(lambda: writing.settled(temp))
+            patiently(again)
             self._spent("disk", began)
             with self._timing:
                 self.took["bytes"] += temp.stat().st_size

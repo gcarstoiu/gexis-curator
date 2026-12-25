@@ -1293,7 +1293,10 @@ def _extras(
             continue
         there = copier.names(new) if copier is not None else set()
         if name in there or os.path.lexists(dest):
-            if not leaves or (copier is not None and _alike(source, dest)):
+            if not leaves:
+                continue
+            # Another disc's cover that is the same file goes once; it may be on its way yet.
+            if copier is not None and _alike(source, copier.coming.get(dest, dest)):
                 continue
             dest = new / numbered(name, there | set(os.listdir(new)))
         if source in planned or source in stray or source in (pieces or ()):

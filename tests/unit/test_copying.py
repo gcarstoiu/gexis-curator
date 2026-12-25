@@ -357,3 +357,52 @@ def test_a_disk_that_failed_once_is_no_damaged_file(
     monkeypatch.setattr(scan, "MediaFile", opened)
     assert "error" not in scan.read_file(path)
     assert len(calls) == 2
+
+
+def test_a_disk_that_didn_t_take_a_file_gets_it_anew(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asked once more, it may say that it has what it lost: the file is written again."""
+    names = album(tmp_path, "Tide")
+    monkeypatch.setattr(copying, "WAITS", (0.0, 0.0))
+    real, through = writing.settled, copying._through
+    failed, written = list[str](), list[str]()
+
+    def settled(path: Path) -> None:
+        if path.name.startswith(".2.") and not failed:
+            failed.append(path.name)
+            path.write_bytes(b"what a disk may have left of it")
+            raise OSError(errno.EIO, "Input/output error")
+        real(path)
+
+    def copy(source: Path, *rest: Any) -> Any:
+        written.append(source.name)
+        return through(source, *rest)
+
+    monkeypatch.setattr(writing, "settled", settled)
+    monkeypatch.setattr(copying, "_through", copy)
+    given = params(tmp_path, "Ann/Tide", names)
+    result = applying.apply_album("Ann/Tide", given, Slots())  # type: ignore[arg-type]
+    assert result["state"] == "applied" and len(failed) == 1
+    assert sorted(written) == ["1.flac", "2.flac", "2.flac", "3.flac"]
+    new = tmp_path / "new" / "Ann" / "New"
+    assert {p.name: p.read_bytes() for p in new.iterdir()} == {n: FLAC_ for n in names}
+
+
+def test_two_discs_with_the_same_cover_give_one(tmp_path: Path) -> None:
+    root = tmp_path / "old" / "Ann" / "Tide"
+    (tmp_path / "new").mkdir()
+    changes = []
+    for disc in (1, 2):
+        (root / f"CD{disc}").mkdir(parents=True)
+        (root / f"CD{disc}" / "1.flac").write_bytes(FLAC_)
+        (root / f"CD{disc}" / "cover.jpg").write_bytes(b"the same cover" * 5000)
+        (root / f"CD{disc}" / "back.jpg").write_bytes(f"another {disc}".encode() * 5000)
+        to = {"from": f"Ann/Tide/CD{disc}/1.flac", "to": f"Ann/New/{disc}-1.flac"}
+        changes.append({"file": f"CD{disc}/1.flac", "tags": [], "path": to})
+    given = params(tmp_path, "Ann/Tide", [], pieces=["CD1", "CD2"], cover_file="cover.jpg")
+    given["changes"] = changes
+    result = applying.apply_album("Ann/Tide", given, Slots())  # type: ignore[arg-type]
+    assert result["state"] == "applied", result
+    names = sorted(p.name for p in (tmp_path / "new" / "Ann" / "New").iterdir())
+    assert names == ["1-1.flac", "2-1.flac", "back (2).jpg", "back.jpg", "cover.jpg"]
