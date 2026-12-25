@@ -23,7 +23,7 @@ from typing import Any
 import mutagen
 from mediafile import MediaFile
 
-from . import several
+from . import mend, several
 from .editing import edit_album, tracks_of
 from .proposals import TEMPLATE
 from .slots import SlotClient
@@ -227,7 +227,8 @@ def _decode(path: Path, es: Any) -> Any:
     """Mono at 44,100 Hz: Essentia's loader, or opusdec for Opus (which crashes Essentia)."""
     opened = mutagen.File(str(path))
     if type(opened).__name__ != "OggOpus":
-        return es.MonoLoader(filename=str(path), sampleRate=44100)()
+        with mend.begins_well(path, mend.of(opened)) as sound:
+            return es.MonoLoader(filename=str(sound), sampleRate=44100)()
     import numpy as np
 
     # opusdec from Debian's opus-tools, on the path; the file is the only input.

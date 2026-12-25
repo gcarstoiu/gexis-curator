@@ -20,6 +20,7 @@ sure match for. Their candidates join MusicBrainz's in one list, by distance.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import subprocess
@@ -341,7 +342,7 @@ def _session() -> Any:
     return requests.Session()
 
 
-def fingerprint(path: Path) -> tuple[int, str] | None:
+def fingerprint(path: Path, again: bool = True) -> tuple[int, str] | None:
     """Chromaprint's fingerprint and the length it measured, from fpcalc."""
     try:
         # fpcalc from Chromaprint, on the path; the file is the only input.
@@ -355,6 +356,15 @@ def fingerprint(path: Path) -> tuple[int, str] | None:
     except OSError, subprocess.TimeoutExpired:
         return None
     if done.returncode != 0:
+        # Perhaps the decoder doesn't find where its music begins: once more, from there.
+        with contextlib.suppress(OSError):
+            if (
+                again
+                and (mended := mend.look(path)) is not None
+                and mended.start > len(mended.head)
+            ):
+                with mend.begins_well(path, mended) as sound:
+                    return fingerprint(sound, again=False)
         return None
     import json
 

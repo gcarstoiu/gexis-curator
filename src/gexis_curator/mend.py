@@ -19,7 +19,7 @@ import io
 import os
 import struct
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -336,6 +336,19 @@ def of(opened: Any) -> Mended | None:
     """What had to be made good to open a file, if anything."""
     found = getattr(opened, "curator_mended", None)
     return found if isinstance(found, Mended) else None
+
+
+@contextlib.contextmanager
+def begins_well(path: Path, mended: Mended | None) -> Iterator[Path]:
+    """The file for a decoder, which may not find the music either: a copy that begins as it
+    should, for as long as it is needed, where the file doesn't."""
+    if mended is None:
+        yield path
+        return
+    with tempfile.TemporaryDirectory(prefix="curator-mend-") as folder:
+        copy = Path(folder) / f"music{mended.ending}"
+        write(path, copy, mended)
+        yield copy
 
 
 def ending(path: Path) -> str:
