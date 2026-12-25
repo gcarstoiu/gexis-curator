@@ -23,7 +23,7 @@ WRITES: dict[str, str] = {
     "covers": "covers",
     "lyrics": "lyrics",
     "sound": "sound analysis",
-    "aside": "files set aside",
+    "aside": "files put in quarantine",
     "together": "files put together",
     "changes": "changes",
 }
@@ -61,6 +61,8 @@ def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
     albums = _count(total, "album")
     if params.get("cover_only"):
         return "Write a cover to", albums
+    if params.get("quarantine"):
+        return "Put files in quarantine from", _count(total, "folder")
     what = ordered(params.get("what") or [])
     into = f"{albums} into the library"
     if params.get("place"):
@@ -76,8 +78,6 @@ def _apply(params: Mapping[str, Any], total: int) -> tuple[str, str]:
         return "Rename", albums
     if what == ["clean"]:
         return "Clean up", albums
-    if what == ["aside"]:
-        return "Set files aside from", albums
     if what == ["together"]:
         return "Put together files from", _count(total, "folder")
     return f"Write {written(what)} to", albums
@@ -87,6 +87,8 @@ def _undo(params: Mapping[str, Any], total: int) -> tuple[str, str]:
     albums = _count(total, "album")
     if params.get("cover_only"):
         return "Undo the cover of", albums
+    if params.get("quarantine"):
+        return "Take files out of quarantine for", _count(total, "folder")
     what = ordered(params.get("what") or [])
     if "move" in what or "copy" in what:
         return "Undo the move of" if "move" in what else "Remove the copies of", albums

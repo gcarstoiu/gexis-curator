@@ -35,6 +35,7 @@ from .checks import BUILT_IN, describe
 from .db import relaxed
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .listing import Listing
+from .loose import plain
 from .plugins import PluginService
 from .scan import READ_VERSION
 
@@ -293,6 +294,12 @@ def _quiet(_library: int | None = None) -> None:
     """A store's change, told to no one: until the service wires it (events.py)."""
 
 
+# The files a check reads again though they haven't changed: those read before READ_VERSION,
+# and those the disk failed for ("[Errno 5] Input/output error"), which may be well now. One
+# such failure kept a file unreadable for as long as nothing changed it (decision 0105).
+_AGAIN = "COALESCE((error IS NULL AND read_v < ?) OR error LIKE '%[Errno %', 0)"
+
+
 class Libraries:
     """The libraries and the index of their files, in the database."""
 
@@ -529,7 +536,7 @@ class Libraries:
         known: dict[str, dict[str, tuple[int, int]]] = {}
         stale = set()
         for folder, name, size, mtime, old in self.conn.execute(
-            "SELECT folder, name, size, mtime_ns, read_v < ? AND error IS NULL FROM files"
+            f"SELECT folder, name, size, mtime_ns, {_AGAIN} FROM files"  # noqa: S608
             " WHERE library_id = ?",
             (READ_VERSION, library),
         ):
@@ -606,18 +613,16 @@ class Libraries:
         return compared.read
 
     def stale(self, library: int, folder: str | None = None) -> set[str]:
-        """Folders with files read before the scan's READ_VERSION; or, for one folder, those
-        files' names: they are read once more."""
+        """Folders with files read before the scan's READ_VERSION, or that the disk failed
+        for; or, for one folder, those files' names: they are read once more."""
         if folder is None:
             rows = self.conn.execute(
-                "SELECT DISTINCT folder FROM files WHERE library_id = ? AND read_v < ?"
-                " AND error IS NULL",
+                f"SELECT DISTINCT folder FROM files WHERE library_id = ? AND {_AGAIN}",  # noqa: S608
                 (library, READ_VERSION),
             )
         else:
             rows = self.conn.execute(
-                "SELECT name FROM files WHERE library_id = ? AND folder = ? AND read_v < ?"
-                " AND error IS NULL",
+                f"SELECT name FROM files WHERE library_id = ? AND folder = ? AND {_AGAIN}",  # noqa: S608
                 (library, folder, READ_VERSION),
             )
         return {str(r[0]) for r in rows}
@@ -731,6 +736,35 @@ class Libraries:
             (library, folder),
         )
         return [str(row[0]) for row in rows]
+
+    def unreadable(self, library: int) -> list[tuple[str, str]]:
+        """Every file that couldn't be read when it was last checked: its folder and name."""
+        rows = self.conn.execute(
+            "SELECT folder, name FROM files WHERE library_id = ? AND error IS NOT NULL"
+            " ORDER BY folder, name",
+            (library,),
+        )
+        return [(str(folder), str(name)) for folder, name in rows]
+
+    def is_the_artists(self, library: int, folder: str) -> bool:
+        """Whether an album's folder is in one of its artist's, whose files (a picture, a
+        biography) are the artist's: every album there is by the same artist, two at least,
+        or the folder has the artist's name; and it holds no music itself (decision 0104)."""
+        parent = folder.rpartition("/")[0]
+        if not parent:
+            return False
+        rows = self.conn.execute(
+            "SELECT folder, named FROM folders WHERE library_id = ? AND (folder = ? OR"
+            " (folder > ? AND folder < ?))",
+            (library, parent, f"{parent}/", f"{parent}0"),  # "0" comes after "/"
+        ).fetchall()
+        if any(there == parent for there, _ in rows):
+            return False
+        artists = {plain(str(json.loads(named).get("artist") or "")) for _, named in rows if named}
+        beside = {str(there)[len(parent) + 1 :].split("/")[0] for there, _ in rows}
+        if len(artists) != 1 or not (artist := artists.pop()):
+            return False
+        return len(beside) > 1 or plain(parent.rpartition("/")[2]) == artist
 
     def ignored(self, library: int) -> dict[str, set[str]]:
         """Files that can't be read and are left as they are, by album folder."""

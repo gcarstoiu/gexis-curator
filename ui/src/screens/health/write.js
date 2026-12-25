@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The health report's Put together and Move aside write what their sheet showed at once
+// The health report's Put together writes what its sheet showed at once
 // (decision 0081): the moves the service set up for these folders, applied as one job,
 // with Undo beside the message.
 import { isOk } from '../../lib/api.js';

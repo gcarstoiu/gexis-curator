@@ -18,8 +18,8 @@ import { match, loadProposals } from './matching.svelte.js';
  *   pulls: { folder: string, file: string, track: number | null }[],
  *   gives: { to: string, title: string, file: string, track: number | null, into: string }[], leave: boolean,
  *   parts: { release: Shown, to: string[], mapped: number }[], whole: boolean,
- *   pair: { with: string[], how: string, best: boolean, mode: string } | null, chose: boolean, keeps?: boolean,
- *   goes?: 'move' | 'copy' | null, copied?: string | null, loose?: { albums: number | null, known?: number, files?: number, whole?: number, left?: number, stayed?: number } | null }} FolderRow
+ *   pair: { with: string[], how: string, best: boolean, mode: string } | null, chose: boolean, keeps?: boolean, stays?: boolean,
+ *   goes?: 'move' | 'copy' | null, copied?: string | null, stuck?: { why: string, code: string, at: string } | null, loose?: { albums: number | null, known?: number, files?: number, whole?: number, left?: number, stayed?: number } | null }} FolderRow
  */
 
 // The rows as they came, replaced whole and never changed one by one: following each field of
@@ -47,17 +47,24 @@ export const CHIP_OF = {
   pick: 'pick', clash: 'pick', left: 'pick',
   none: 'none', failed: 'none',
   loose: 'loose',
-  working: 'busy', writing: 'busy', editing: 'busy',
+  // Being looked up, written or copied, or waiting its turn: nothing is asked of it (0105).
+  working: 'way', writing: 'way', editing: 'way', going: 'way',
   edited: 'edited',
-  kept: 'kept',
+  kept: 'kept', stays: 'kept',
   // Identified, and still to go into the library from the folder its music comes from (0092).
-  ready: 'ready', going: 'ready',
+  ready: 'ready',
+  // Asked for, and couldn't be written or copied: it says why (0105).
+  stuck: 'stuck',
   done: 'done',
 };
 
 /** What a row of Identify shows, from its proposal's state. @param {FolderRow} r */
 export function stateOf(r) {
-  if (r.place === 'library') return r.goes ? (r.state === 'applying' || r.state === 'editing' ? 'going' : 'ready') : 'done';
+  if (r.place === 'library' && !r.goes) return 'done';
+  if (r.place === 'library' && (r.state === 'applying' || r.state === 'editing')) return 'going';
+  // Left where it is, as the user chose for one that couldn't go (0105).
+  if (r.stuck) return r.stays ? 'stays' : 'stuck';
+  if (r.place === 'library') return 'ready';
   // Kept beside a copy in Library, as the user chose (decision 0087): no longer to do.
   if (r.keeps) return 'kept';
   if (r.state === 'new') return 'new';
@@ -78,19 +85,22 @@ export function stateOf(r) {
 }
 
 /**
- * How many folders each of Identify's chips counts, and To do: every one not in Library
- * (decision 0079), nor kept beside a copy there (decision 0087). Identifying while a match runs counts with those not identified yet.
- * Home's To do says the same (decision 0083). @param {FolderRow[]} rows
+ * How many folders each of Identify's chips counts; todo: those to identify, which Home and
+ * the menu count (decision 0083); all: with those ready to go into the library and those that
+ * couldn't, everything that asks something of the user (decision 0105). One being looked up,
+ * written or copied asks nothing. @param {FolderRow[]} rows
  */
 export function identifyCounts(rows) {
   /** @type {Record<string, number>} */
-  const out = { todo: 0, done: 0 };
+  const out = { todo: 0, all: 0, done: 0, unread: 0 };
   for (const r of rows) {
     const chip = CHIP_OF[stateOf(r)];
     out[chip] = (out[chip] ?? 0) + 1;
-    if (chip !== 'done' && chip !== 'kept' && chip !== 'ready') out.todo += 1;
+    out.unread += r.unread.length;
+    if (['done', 'kept', 'way'].includes(chip)) continue;
+    out.all += 1;
+    if (chip !== 'ready' && !(chip === 'stuck' && r.place === 'library')) out.todo += 1;
   }
-  out.new = (out.new ?? 0) + (out.busy ?? 0);
   return out;
 }
 

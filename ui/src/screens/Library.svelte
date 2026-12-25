@@ -628,11 +628,14 @@
                     <dl class="cq-facts">
                       {#each everyTag(t.file) as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
                     </dl>
-                    {#if t.file.tags?.lyrics}
+                    <!-- Those the track shows as having: in a file beside it, else in its tags. -->
+                    {#if t.file.words}
+                      <span class="gx-label">Lyrics</span>
+                      <p class="cq-hint" style="margin: 0;">{t.file.words.from === 'SYLT' ? 'From its synced lyrics tag.' : `From the file beside it, ${t.file.words.from}.`}</p>
+                      <p class="lb-lyrics">{shownLyrics(t.file.words.text)}</p>
+                    {:else if t.file.tags?.lyrics}
                       <span class="gx-label">Lyrics</span>
                       <p class="lb-lyrics">{shownLyrics(String(t.file.tags.lyrics))}</p>
-                    {:else if t.lyrics}
-                      <p class="cq-hint" style="margin: 0;">Its lyrics are in a file beside it.</p>
                     {/if}
                   {:else}
                     <p class="cq-hint" style="margin: 0;">Reading its tags…</p>

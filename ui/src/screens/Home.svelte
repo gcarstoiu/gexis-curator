@@ -9,7 +9,7 @@
   import { say } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { lib, current, sourcesOf, latestCheck, checkLibrary, checkSaid, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
+  import { lib, current, identifyIn, sourcesOf, latestCheck, checkLibrary, checkSaid, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
   import { size } from '../lib/applying.svelte.js';
   import CheckSheet from './shared/CheckSheet.svelte';
   import RunningNow from './shared/RunningNow.svelte';
@@ -352,7 +352,7 @@
   const todos = $derived.by(() => {
     const items = [];
     for (const s of sources()) {
-      if (s.stayed) items.push({ n: s.stayed, title: `${s.stayed === 1 ? 'album' : 'albums'} stayed in ${s.folder}`, meta: 'Library says why each one did.', dot: 'is-warn', go: () => go('library') });
+      if (s.stuck) items.push({ n: s.stuck, title: `${s.stuck === 1 ? 'album wasn’t' : 'albums weren’t'} ${s.mode === 'copy' ? 'copied' : 'moved'} into the library`, meta: 'Identify says why, for each.', dot: 'is-warn', go: () => ((identifyIn.id = s.library), (identifyIn.show = 'stuck'), go('identify')) });
     }
     const inUse = incoming ? (incoming.sure ?? 0) + (incoming.picked ?? 0) : 0;
     const inPick = incoming ? (incoming.review ?? 0) + (incoming.working ?? 0) + (incoming.failed ?? 0) : 0;
@@ -374,7 +374,7 @@
     const split = sections.split?.findings ?? [];
     if (split.length) items.push({ n: split.length, title: split.length === 1 ? 'album split across folders' : 'albums split across folders', meta: split.slice(0, 2).map((f) => report?.albums[f.album]?.title ?? f.album).join(', '), dot: 'is-warn', go: () => show('split') });
     const broken = sections.unreadable?.findings ?? [];
-    if (broken.length) items.push({ n: broken.length, title: broken.length === 1 ? 'file that can’t be read' : 'files that can’t be read', meta: 'Set it aside, or leave it as it is.', dot: 'is-warn', go: () => show('unreadable') });
+    if (broken.length) items.push({ n: broken.length, title: broken.length === 1 ? 'file that can’t be read' : 'files that can’t be read', meta: 'Put it in quarantine, or leave it as it is.', dot: 'is-warn', go: () => show('unreadable') });
     return items;
   });
   const toGo = $derived(sources().filter((s) => s.ready));
@@ -522,7 +522,7 @@
           {/if}
           <!-- Then those identified that are still to go into the library (decision 0092). -->
           {#each toGo as s (s.library)}
-            <button type="button" class="hc-id" onclick={() => go('library')}>
+            <button type="button" class="hc-id" onclick={() => ((identifyIn.id = s.library), (identifyIn.show = 'todo'), go('identify'))}>
               <span class="ho-num">{fmt(s.ready)}</span>
               <span class="hc-todo__main"><span class="hc-todo__title">{s.ready === 1 ? 'album' : 'albums'} to {s.mode} into the library</span><span class="hc-todo__meta">Identified, and {s.mode === 'copy' ? 'not in' : 'still outside'} <span class="cq-path">{s.copy_to}</span>.</span></span>
               <span class="hc-chev" aria-hidden="true"></span>

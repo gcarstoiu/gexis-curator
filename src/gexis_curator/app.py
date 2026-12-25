@@ -46,6 +46,7 @@ from . import (
     sorting,
     sound,
     sources,
+    unread,
     watch,
 )
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
@@ -395,6 +396,7 @@ def create_app(
     calls = {
         "undo.keep": undo.keep,
         "undo.written": undo.written,
+        "undo.marked": undo.marked,
         "deleting.note": copies.deletions.note,
     }
 
@@ -484,6 +486,7 @@ def create_app(
     finding.add_routes(app)
     apply.add_routes(app)
     sorting.add_routes(app)
+    unread.add_routes(app)
     players.add_routes(app)
     diagnostics.add_routes(app)
     app.router.add_route("*", "/api/{tail:.*}", api_not_found)

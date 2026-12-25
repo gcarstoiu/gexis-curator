@@ -239,7 +239,8 @@ ASKING = ("/api/libraries/{id}/find", "/api/libraries/{id}/find/editions")
 
 @web.middleware
 async def requests_logged(request: web.Request, handler: Handler) -> web.StreamResponse:
-    """Each request's kind, result and time: Debug, or a Warning when it failed or was slow."""
+    """Each request's kind, result and time: Debug; Info when it was slow, which is for the
+    curator to be made faster by; and a Warning when it failed."""
     began = time.monotonic()
     status = 500
     try:
@@ -257,7 +258,7 @@ async def requests_logged(request: web.Request, handler: Handler) -> web.StreamR
         route = _route(request)
         failed = status >= 500 and status != 499
         slow = took > logs.SLOW and route not in (*STREAMS, *ASKING)
-        level = logging.WARNING if failed or slow else logging.DEBUG
+        level = logging.WARNING if failed else logging.INFO if slow else logging.DEBUG
         quiet = level == logging.DEBUG and request.method == "GET" and route in QUIET
         if not quiet and web_log.isEnabledFor(level):
             web_log.log(

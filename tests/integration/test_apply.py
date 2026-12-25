@@ -259,8 +259,13 @@ async def test_a_file_changed_since_the_match_stops_the_album(
     assert "c.ogg changed since" in unit["result"]["reason"]
     assert snapshot(music) == before
     # The reason is in the log too, for the diagnostics (George's rc.15 diagnostics).
-    said = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-    assert any(f"Job {job} (rename)" in m and "not written: c.ogg changed since" in m for m in said)
+    said = {r.getMessage(): r.levelname for r in caplog.records}
+    one = next(m for m in said if f"Job {job} (rename)" in m)
+    assert "not written: c.ogg changed since" in one and said[one] == "INFO"
+    # And one warning for all of them, with how many for each reason (rc.28 findings).
+    assert [m for m, level in said.items() if level == "WARNING"] == [
+        f"Job {job} finished: rename 1 album, 1 not written, 0 failed (1 changed since identified)"
+    ]
     listed = await (await client.get("/api/libraries/1/proposals")).json()
     assert listed["proposals"][0]["state"] == "edited"
 

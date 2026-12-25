@@ -86,8 +86,15 @@ export async function clearUndo() {
 
 /** @param {number} job @returns {Promise<Unit[]>} */
 export async function jobUnits(job) {
+  return (await jobReport(job)).units;
+}
+
+/** What a job's albums came to: each of them, what went with those copied or moved, by kind
+ *  (0104), and why the others weren't written. @param {number} job
+ *  @returns {Promise<{ units: Unit[], carried: import('./moving.svelte.js').Carried | null, whys: { code: string, n: number }[] }>} */
+export async function jobReport(job) {
   const { status, data } = await api(`/api/jobs/${job}/units`);
-  return isOk(status) ? data.units : [];
+  return isOk(status) ? /** @type {any} */ (data) : { units: [], carried: null, whys: [] };
 }
 
 /** The library's apply or undo job, while it runs. */

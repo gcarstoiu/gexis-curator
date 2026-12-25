@@ -29,7 +29,7 @@ from .body import (
 from .editing import UPLOADS_KEY, prune_uploads, restore
 from .finding import by_hand
 from .job_names import ordered
-from .jobs import SCHEDULER_KEY, Hooks, Jobs, Scheduler
+from .jobs import MANY, SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .library import Libraries
 from .listing import cover_file
 from .outside import USER_AGENT
@@ -100,6 +100,15 @@ class ApplyService:
             return own
         return f"{own}:you"
 
+    def going_queue(self, library: dict[str, Any], folders: list[str]) -> str:
+        """The queue for many albums on their way into another folder: one of its own, since
+        that takes hours. On the one picks take, a pick, or working out where more of them
+        go, waited for all of them (George's log of 25 December 2026)."""
+        own = str(library["id"])
+        if set(folders) & set(self.jobs.pending_subjects([own, f"{own}:you"])):
+            return own
+        return f"{own}:copy"
+
 
 def _cover(cover: dict[str, Any] | None, caa_on: bool) -> dict[str, Any] | None:
     if not cover:
@@ -138,6 +147,55 @@ def _cover_only(service: ApplyService, job: dict[str, Any], folder: str) -> dict
         "id3v23": (landing.get("id3") or ID3_DEFAULT) == "2.3",
         "cover_file": album.get("cover"),
         "user_agent": USER_AGENT,
+    }
+
+
+def _why(detail: Any) -> tuple[str, str]:
+    """Why an album wasn't written, in words, and as the word jobs.WHY knows."""
+    if isinstance(detail, dict):
+        return str(detail.get("reason") or "no reason given"), str(detail.get("code") or "other")
+    return str(detail), "other"
+
+
+def _quarantined(
+    service: ApplyService,
+    job: dict[str, Any],
+    folder: str,
+    found: dict[str, Any] | None,
+    outcome: str,
+    detail: Any,
+) -> dict[str, Any]:
+    """Files that can't be read, put in quarantine or not (decision 0105): the index takes the
+    folder as it is now; copied, they are where they were, and no longer listed. What waits
+    for the album, or was found for it, stays: such a file was never part of that."""
+    library = int(job["params"]["library"])
+    if outcome != "done" or detail.get("state") != "applied":
+        for result in detail.get("results", []) if isinstance(detail, dict) else []:
+            service.undo.mark(result["id"], result["outcome"], result["note"] or None)
+        why, code = _why(detail)
+        return {"state": "not applied", "reason": why, "code": code}
+    copy = bool(job["params"].get("copy"))
+    if copy:
+        for name in job["params"]["names"][folder]:
+            service.libraries.ignore(library, folder, name, True)
+        service.proposals.told(library)
+    elif detail["files"]:
+        cover = cover_file(detail["names"])
+        service.libraries.moved(library, folder, folder, detail["files"], cover)
+        if found and found["detail"].get("seen"):
+            seen = service.libraries.signature(library, folder)
+            service.proposals.set_state(
+                found["id"], found["state"], {**found["detail"], "seen": seen}
+            )
+    else:
+        service.libraries.left(library, folder, [])
+    return {
+        "state": "applied",
+        "mode": "copy" if copy else "inplace",
+        "what": "aside",
+        "wrote": ["aside"],
+        "quarantine": True,
+        **{k: detail.get(k) for k in ("from", "to", "moved")},
     }
 
 
@@ -190,8 +248,6 @@ def written_all(chosen: Mapping[str, Any], tags_only: bool) -> list[str]:
         return ["sort"]
     if tags_only:
         return ["identify"]
-    if chosen.get("aside"):
-        return ["aside"]
     if chosen.get("together") is not None:
         return ["together"]
     found = [
@@ -343,16 +399,26 @@ def queue_cover(service: ApplyService, library: dict[str, Any], folder: str, pat
 
 def apply_hooks(service: ApplyService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
+        """What the worker needs; with what was written of the album already when the curator
+        stopped half way through it, to be put back first (decision 0104)."""
+        records, images = service.undo.records(job["id"], folder)
+        begun = {"begun": records, "images": images} if records else {}
+        return {**prepared(job, folder), **begun}
+
+    def prepared(job: dict[str, Any], folder: str) -> dict[str, Any]:
         if job["params"].get("cover_only"):
             return _cover_only(service, job, folder)
+        if job["params"].get("quarantine"):
+            root = service.libraries.get(job["params"]["library"])
+            return {"job": job["id"], "root": root["folder"]} if root else {"gone": True}
         library = service.libraries.get(job["params"]["library"])
         found = service.proposals.find(job["params"]["library"], folder)
         if library is None or found is None or found["state"] != "applying" or not found["chosen"]:
             return {"gone": True}
         landing = service.libraries.landing(library)
         copy = library["mode"] == "copy" and bool(library["copy_to"])
-        # A watched folder's album moves into its library; a file set aside or folders put
-        # together stay in the watched folder. From a folder the library's music comes from
+        # A watched folder's album moves into its library; folders put together stay in the
+        # watched folder. From a folder the library's music comes from
         # (decision 0092), an album goes as its release is used, or when it is asked to: one
         # edited there by hand isn't identified by that, and stays.
         going = bool(
@@ -363,7 +429,6 @@ def apply_hooks(service: ApplyService) -> Hooks:
         move = (
             library["mode"] == "move"
             and bool(library["copy_to"])
-            and not found["chosen"].get("aside")
             and found["chosen"].get("together") is None
             and (going or not library["source_for"])
         )
@@ -408,6 +473,10 @@ def apply_hooks(service: ApplyService) -> Hooks:
             "mode": "copy" if copy else "move" if move else "inplace",
             # A copy comes into the library it lands in as it is written (decision 0092).
             "lands": landing["id"] != library["id"],
+            # The files in the artist's folder there, such as a picture, go too (0104).
+            "of_the_artist": (copy or move)
+            and landing["id"] != library["id"]
+            and service.libraries.is_the_artists(library["id"], folder),
             "place": found["chosen"].get("place"),
             "changes": found["chosen"]["changes"],
             # A Cover Art Archive cover only while its plugin is on; fanart.tv's and
@@ -420,8 +489,6 @@ def apply_hooks(service: ApplyService) -> Hooks:
             # A cover chosen by hand, and whether the changes were edited by hand (Phase 12).
             "cover_path": found["chosen"].get("cover_path"),
             "by_hand": bool(found["chosen"].get("by_hand")),
-            # Files set aside, rather than the album's changes written (Phase 12).
-            "aside": found["chosen"].get("aside"),
             "moves_only": found["chosen"].get("together") is not None,
             "id3v23": (landing.get("id3") or ID3_DEFAULT) == "2.3",
             "cover_file": album.get("cover"),
@@ -444,21 +511,29 @@ def apply_hooks(service: ApplyService) -> Hooks:
         found = service.proposals.find(library, folder)
         if job["params"].get("cover_only"):
             return _cover_written(service, library, folder, found, outcome, detail)
+        if job["params"].get("quarantine"):
+            return _quarantined(service, job, folder, found, outcome, detail)
         was = (found or {}).get("detail", {}).get("was", "sure")
         if outcome != "done" or detail.get("state") != "applied":
             if outcome == "done" and detail.get("state") == "failed":
                 for result in detail.get("results", []):
                     service.undo.mark(result["id"], result["outcome"], result["note"] or None)
-            why = detail.get("reason") if isinstance(detail, dict) else str(detail)
+            why, code = _why(detail)
+            at = str(detail.get("at") or "") if isinstance(detail, dict) else ""
+            if at and (source := service.libraries.get(library)) is not None:
+                at = service.libraries.inside(source, at)
             if found and (found["chosen"] or {}).get("place") and was == "edited":
                 # It stays where it was, as it was: nothing waits to be written (0092).
                 back = {k: v for k, v in found["detail"].items() if k not in ("was", "at")}
                 restore(service.proposals, {**found, "detail": back}, why)
             elif found:
+                # It says why, among those not written, rather than among the sure (0105).
                 service.proposals.set_state(
-                    found["id"], was, {**found["detail"], "apply_error": why}
+                    found["id"],
+                    was,
+                    {**found["detail"], "apply_error": why, "apply_code": code, "apply_at": at},
                 )
-            return {"state": "not applied", "reason": why}
+            return {"state": "not applied", "reason": why, "code": code, "at": at}
         if found and (found["chosen"] or {}).get("loose"):
             return _sorted(service, job, found, detail)
         seen = found["detail"].get("seen") if found else None
@@ -518,9 +593,9 @@ def apply_hooks(service: ApplyService) -> Hooks:
                     service.libraries.moved(library, to, to, files, cover_file(other["names"]))
             # The curator's own writing is no change a later run should match again.
             seen = service.libraries.signature(library, detail["to"])
-            if chosen.get("aside") or chosen.get("together") is not None:
-                # A file set aside, or another folder's put with it, changes what the album
-                # is: the next match takes it again.
+            if chosen.get("together") is not None:
+                # Another folder's files put with it change what the album is: the next match
+                # takes it again.
                 seen = ""
         if found:
             # Fields edited by hand stay edited when the album is matched again (0040).
@@ -568,6 +643,8 @@ def apply_hooks(service: ApplyService) -> Hooks:
                     library=into,
                 )
         keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note", "pieces")
+        # What went with the tracks, and what copying took (0104).
+        beside = {k: detail[k] for k in ("with", "cover_of", "took") if detail.get(k)}
         # How it was written, so Put back follows it after the library's mode changes; and
         # the folder it was put together into, whose own files Put back leaves (Phase 12).
         tags = detail.get("tags_only")
@@ -589,6 +666,7 @@ def apply_hooks(service: ApplyService) -> Hooks:
             "what": written_what(chosen, bool(tags)),
             "wrote": written_all(chosen, bool(tags)),
             **{k: detail.get(k) for k in keep},
+            **beside,
             **together,
             **moved,
             **read,
@@ -876,8 +954,15 @@ def undo_hooks(service: ApplyService) -> Hooks:
         found = service.proposals.find(
             into if into is not None else library, moved_to if "files" in detail else folder
         )
-        # Putting back a cover chosen by hand leaves the album's proposal as it is (0064).
-        cover_only = bool(((service.jobs.get(of) or {}).get("params") or {}).get("cover_only"))
+        # Putting back a cover chosen by hand, or files put in quarantine, leaves the album's
+        # proposal as it is (0064, 0105).
+        params = (service.jobs.get(of) or {}).get("params") or {}
+        cover_only = bool(params.get("cover_only") or params.get("quarantine"))
+        if applied.get("quarantine") and applied.get("mode") == "copy":
+            # Files copied into quarantine, and gone from there: they are listed again.
+            for name in params["names"].get(folder) or []:
+                service.libraries.ignore(library, folder, name, False)
+            service.proposals.told(library)
         if found and found["state"] == "applied" and not cover_only:
             back = {
                 k: v
@@ -952,8 +1037,15 @@ def queue_apply(
         raise
     folders = [f["folder"] for f in chosen]
     what = ordered(w for f in chosen for w in written_all(f.get("chosen") or {}, tags_only))
+    away = library["mode"] in ("copy", "move") and bool(library["copy_to"])
+    if away and len(folders) >= MANY and (tags_only or place is not None):
+        queue = service.going_queue(library, folders)
+    elif tags_only or quick:
+        queue = service.write_queue(library, folders)
+    else:
+        queue = str(library["id"])
     return service.jobs.add(
-        service.write_queue(library, folders) if tags_only or quick else str(library["id"]),
+        queue,
         "apply",
         folders,
         {
@@ -1245,6 +1337,7 @@ async def undo_job(request: web.Request) -> web.Response:
         "albums": len(folders),
         "what": _wrote_to(service, of, folders),
         **({"cover_only": True} if of["params"].get("cover_only") else {}),
+        **({"quarantine": True} if of["params"].get("quarantine") else {}),
     }
     job = service.jobs.add(of["library"], "undo", folders, params)
     service.poke(request)

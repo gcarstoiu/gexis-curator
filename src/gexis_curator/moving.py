@@ -8,7 +8,6 @@ From then on it is the library's, and every action works on it there."""
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 from collections.abc import Iterable, Mapping
@@ -25,7 +24,7 @@ from .editing import taken_up
 from .jobs import SCHEDULER_KEY, Jobs
 from .library import SERVICE_KEY, Libraries, LibraryService, chosen_destination, queue_check
 from .players import BUSY, PLAYERS_KEY
-from .proposals import MatchService, paths_of, place
+from .proposals import USABLE, MatchService, is_stuck, paths_of, place
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +46,11 @@ class Held:
     identify: int
     copied: int
     behind: list[dict[str, Any]]
+    # Of those to identify, the ones sure of their release; and every album not written.
+    sure: int
+    stuck: int
+    # What went with the albums copied or moved, by kind (decision 0104).
+    carried: dict[str, float]
 
 
 @dataclass
@@ -62,8 +66,8 @@ class MovingService:
         number = int(source["id"])
         _counts, changed = self.matches.proposals.counts(number)
         ended = self.libraries.conn.execute(
-            "SELECT COUNT(*), MAX(finished) FROM jobs WHERE library IN (?, ?)",
-            (str(number), f"{number}:you"),
+            "SELECT COUNT(*), MAX(finished) FROM jobs WHERE library IN (?, ?, ?)",
+            (str(number), f"{number}:you", f"{number}:copy"),
         ).fetchone()
         mark = f"{changed}#{self.libraries.summed(number)}#{ended}"
         kept = self._held.get(number)
@@ -74,27 +78,34 @@ class MovingService:
 
     def _counted(self, source: int) -> Held:
         briefs = {b["folder"]: b for b in self.matches.proposals.briefs(source)}
-        reasons = self._reasons(source)
-        beside = self.matches.keeps(source)
+        reasons = self.jobs.stayed(source)
+        beside = self.matches.keeps(source) | self.libraries.hinted(source, "stay")
         ready: list[str] = []
         stayed: dict[str, str] = {}
         behind: list[dict[str, Any]] = []
         elsewhere, summaries = _pulled(briefs.values()), self.libraries.named(source)
-        working = identify = copied = 0
+        working = identify = copied = sure = stuck = 0
         for folder, named in self.matches.named_releases(source).items():
             found = briefs.get(folder)
             if found is not None and found["detail"].get("copied"):
                 copied += 1
                 behind += self._behind(source, found, elsewhere, summaries)
-            elif place(found, named) != "library":
-                identify += folder not in beside
             elif found is not None and found["state"] in _BUSY:
                 working += 1
+            elif place(found, named) != "library":
+                if folder not in beside:
+                    identify += 1
+                    not_written = is_stuck(found)
+                    stuck += not_written
+                    sure += found is not None and found["state"] in USABLE and not not_written
             elif folder in reasons:
-                stayed[folder] = reasons[folder]
+                if folder not in beside:
+                    stayed[folder] = reasons[folder][0]
             else:
                 ready.append(folder)
-        return Held(ready, stayed, working, identify, copied, behind)
+        stuck += len(stayed)
+        carried = self.jobs.carried_from(source)
+        return Held(ready, stayed, working, identify, copied, behind, sure, stuck, carried)
 
     def _behind(
         self,
@@ -147,24 +158,6 @@ class MovingService:
             for name in extra
             if name not in unread and _within(folder, name) not in elsewhere
         ]
-
-    def _reasons(self, source: int) -> dict[str, str]:
-        """Why each album asked to go stayed, by what its last move came to."""
-        out: dict[str, str] = {}
-        for folder, state, result, error in self.libraries.conn.execute(
-            "SELECT u.subject, u.state, u.result, u.error FROM units u JOIN jobs j ON"
-            " j.id = u.job_id WHERE j.library IN (?, ?) AND j.kind IN ('edit', 'apply')"
-            " AND json_extract(j.params, '$.place') IS NOT NULL"
-            " AND u.state IN ('done', 'failed') ORDER BY j.id",
-            (str(source), f"{source}:you"),
-        ):
-            came = json.loads(result) if result else {}
-            why = error if state == "failed" else came.get("reason")
-            if why:
-                out[str(folder)] = str(why)
-            else:
-                out.pop(str(folder), None)
-        return out
 
     def can_go_back(self, home: Mapping[str, Any], source: Mapping[str, Any]) -> bool:
         """Whether the library can be the folder its music comes from again: the other was
@@ -301,6 +294,8 @@ async def show_sources(request: web.Request) -> web.Response:
                     "copied": held.copied,
                     "behind": len(held.behind),
                     "identify": held.identify,
+                    "sure": held.sure,
+                    "stuck": held.stuck,
                     "back": service.can_go_back(library, source),
                 }
             )
@@ -325,11 +320,14 @@ async def show_move(request: web.Request) -> web.Response:
         held = service.held(source)
         going = set(held.ready) | set(held.stayed)
         discs = service.libraries.discs(source["id"])
-        folders = {p for f in going for p in discs.get(f) or [f]}
-        sizes = service.libraries.conn.execute(
+        album_of = {p: album for album, pieces in discs.items() for p in pieces}
+        sizes: dict[str, int] = {}
+        for folder, size in service.libraries.conn.execute(
             "SELECT folder, SUM(size) FROM files WHERE library_id = ? GROUP BY folder",
             (source["id"],),
-        )
+        ):
+            album = album_of.get(folder, folder)
+            sizes[album] = sizes.get(album, 0) + int(size or 0)
         # What waits to be written for them, other than new names, which they get anyway.
         proposals = service.matches.proposals
         waiting = sum(
@@ -362,7 +360,9 @@ async def show_move(request: web.Request) -> web.Response:
             "stayed": [{"folder": f, "reason": why} for f, why in held.stayed.items()],
             "waiting": waiting,
             "behind": behind,
-            "bytes": sum(int(size or 0) for folder, size in sizes if folder in folders),
+            # Each album's, as the sheet may be about some of them, and those sure of their
+            # release besides (decision 0105).
+            "sizes": sizes,
             "free": free,
             "renames": source["mode"] == "move" and _mount(Path(source["folder"])) == _mount(to),
         }
@@ -385,6 +385,7 @@ async def show_left(request: web.Request) -> web.Response:
             "identify": held.identify,
             "stayed": len(held.stayed),
             "ready": len(held.ready),
+            "carried": held.carried,
         }
 
     return await worked_out(request, found)

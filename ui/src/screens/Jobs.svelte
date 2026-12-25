@@ -13,13 +13,14 @@
   import { go } from '../lib/router.svelte.js';
   import { say, failed } from '../lib/toast.svelte.js';
   import { lib, shownLibrary, showLibrary, identifyIn } from '../lib/library.svelte.js';
-  import { undo, loadUndo, undoJob, jobUnits, albumName } from '../lib/applying.svelte.js';
+  import { undo, loadUndo, undoJob, jobReport, albumName } from '../lib/applying.svelte.js';
   import {
     jobsView, jobGroups, groupTitle, groupLine, groupStamp, groupTroubled, chain, cancelGroup,
     jobName, liveLine, nowLine, outcome, troubled, canCancel, act, day, stamp, pct, watchLine,
     againLine, leftLine, laterRows, forgetLater, whose,
   } from '../lib/jobs.svelte.js';
   import { startedOf } from '../lib/jobNames.js';
+  import { carriedTiles, carriedLine } from '../lib/moving.svelte.js';
   import { change } from './home/home.js';
 
   /** @typedef {import('../lib/library.svelte.js').Job} Job */
@@ -65,17 +66,29 @@
 
   // What each unit of the open group's jobs returned: their reports' lists.
   /** @type {Record<number, Unit[]>} */
-  let units = $state({});
-  const asked = new Set();
+  let units = $state.raw({});
+  /** What went with a copy's or a move's albums, and why others didn't go. @type {Record<number, Awaited<ReturnType<typeof jobReport>>>} */
+  let reports = $state.raw({});
+  /** How far each job was when its report was read, and when: one that runs is read again as it goes on. @type {Map<number, { done: number, at: number }>} */
+  const asked = new Map();
+  const AGAIN = 5000;
+  /** A copy or a move of albums into the library. @param {Job} j */
+  const carries = (j) => j.kind === 'apply' && !j.params?.quarantine && !!(j.params?.copies || j.params?.moves);
   const opened = $derived(open === null ? null : (everyGroup.find((g) => g.id === open) ?? null));
   $effect(() => {
     const g = opened;
     if (!g) return;
     for (const j of g.jobs) {
-      if (asked.has(j.id) || !(['apply', 'undo', 'match'].includes(j.kind) || j.units.failed > 0)) continue;
-      asked.add(j.id);
+      if (!(['apply', 'undo', 'match'].includes(j.kind) || j.units.failed > 0)) continue;
+      const done = j.units.done + j.units.failed;
+      const before = asked.get(j.id);
+      if (before && (before.done === done || Date.now() - before.at < AGAIN)) continue;
+      asked.set(j.id, { done, at: Date.now() });
       const id = j.id;
-      jobUnits(id).then((found) => (units = { ...units, [id]: found }));
+      jobReport(id).then((found) => {
+        units = { ...units, [id]: found.units };
+        reports = { ...reports, [id]: found };
+      });
     }
   });
   $effect(() => {
@@ -97,6 +110,18 @@
     go(page);
   }
 
+  // Why albums weren't copied, moved or written, by the word the service gives (jobs.WHY).
+  const WHY = /** @type {Record<string, [string, string]>} */ ({
+    there: ['is in the library already', 'are in the library already, from another folder'],
+    changed: ['has a file that changed since it was identified', 'have a file that changed since they were identified'],
+    gone: ['has a file that is gone', 'have a file that is gone'],
+    names: ['can’t be named by the library’s pattern', 'can’t be named by the library’s pattern'],
+    file: ['has a file that can’t be written', 'have a file that can’t be written'],
+    disk: ['has a file the disk failed for', 'have a file the disk failed for'],
+    room: ['had no room left on the disk', 'had no room left on the disk'],
+    service: ['waited for a service that didn’t answer', 'waited for a service that didn’t answer'],
+    other: ['wasn’t, for another reason', 'weren’t, for another reason'],
+  });
   /** @param {Unit} u */
   function written(u) {
     const r = u.result ?? {};
@@ -180,7 +205,7 @@
   }
 
   /** The job whose own report is the group's: a check's, or the only job's; none for a match and its apply. @param {Group} g */
-  const reportOf = (g) => (g.jobs.length === 1 ? g.root : chain(g).match ? null : g.root.kind === 'report' ? (g.jobs.find((j) => j.kind === 'scan') ?? g.root) : g.root);
+  const reportOf = (g) => g.jobs.find(carries) ?? (g.jobs.length === 1 ? g.root : chain(g).match ? null : g.root.kind === 'report' ? (g.jobs.find((j) => j.kind === 'scan') ?? g.root) : g.root);
   /** Whether one of a group's jobs opens a report of its own under it. @param {Job} j @param {Group} g */
   const ownReport = (j, g) => j !== reportOf(g) && (['match', 'apply', 'undo'].includes(j.kind) || j.units.failed > 0);
   /** An album by its tags, else by its folder. @param {Unit} u */
@@ -299,7 +324,37 @@
 
 <!-- One job's own report. -->
 {#snippet report(/** @type {Job} */ j)}
-  {#if j.kind === 'apply'}
+  {#if carries(j)}
+    <!-- What goes with the albums' tracks, by kind, and why others didn't go (0104, 0105; design/screens/Copying.dc.html). -->
+    {@const r = reports[j.id]}
+    {@const verb = j.params?.moves ? 'moved' : 'copied'}
+    {@const gone = (r?.units ?? []).filter((u) => u.result?.state === 'applied')}
+    {@const not = (r?.units ?? []).filter((u) => u.state === 'failed' || u.result?.state === 'not applied')}
+    {#if j.state === 'queued' && !gone.length}
+      <p class="jb-lead">It waits for the job before it. Each album goes with everything its folder holds: covers, booklets, lyrics and the artist’s own picture.</p>
+    {:else}
+      <p class="jb-lead"><strong>{verb === 'copied' ? 'Copied' : 'Moved'}{j.state === 'finished' ? '' : ' so far'}.</strong> Everything an album’s folder holds goes with its tracks. These covers, booklets and pictures were in the old folder already: they are {verb} as they are, and none is looked for.</p>
+      {#if r?.carried}{@render tiles([{ num: r.carried.albums, label: r.carried.albums === 1 ? 'album' : 'albums' }, ...carriedTiles(r.carried).filter((t) => t.num)])}{:else}<p class="cq-hint" style="margin: 0;">Reading the report…</p>{/if}
+    {/if}
+    {#if not.length}
+      <div class="jb-lines">
+        <p class="jb-label">Not {verb}, and why</p>
+        {#each r?.whys ?? [] as w (w.code)}
+          <div class="jb-line"><strong>{plural(w.n)}</strong><span>{(WHY[w.code] ?? WHY.other)[w.n === 1 ? 0 : 1]}</span></div>
+        {/each}
+        <div class="cq-row jb-acts"><button type="button" class="cq-btn cq-btn--quiet jb-small" onclick={() => ((identifyIn.show = 'stuck'), openFor(j, 'identify'))}>See them in Identify</button></div>
+      </div>
+    {/if}
+    {#if gone.length}
+      <div class="jb-lines">
+        <p class="jb-label">{verb}, the last first</p>
+        {#each gone.slice(-30).reverse() as u (u.seq)}
+          <div class="jb-line"><strong>{albumName(u.result?.to || u.subject)}</strong><span>{carriedLine(u.result)}</span>{#if undo.jobs[j.id] && j.state === 'finished'}<button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => askBack(j, u.subject, albumName(u.result?.to || u.subject))}>Undo</button>{/if}</div>
+        {/each}
+        {#if gone.length > 30}<p class="cq-hint" style="margin: 0;">And {(gone.length - 30).toLocaleString('en-GB')} before them, in Library. Each album’s Changes there can undo it.</p>{/if}
+      </div>
+    {/if}
+  {:else if j.kind === 'apply'}
     {@const not = count(j.id, 'not applied') + failedUnits(j.id).length}
     {#if j.params?.cover_only}
       <!-- A cover chosen by hand, written at once (decision 0064). -->

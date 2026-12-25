@@ -771,51 +771,6 @@ async def leave_file(request: web.Request) -> web.Response:
     return web.json_response({"ignored": body["ignore"]})
 
 
-ASIDE = ".set-aside"
-
-
-async def set_aside(request: web.Request) -> web.Response:
-    """Move a file that can't be read into the library's hidden .set-aside folder, once
-    the preview is applied; Put back returns it."""
-    service = request.app[MATCH_KEY]
-    body = await read_json(request, {"folder": str, "name": str})
-    library = service.libraries.get(int(request.match_info["id"]))
-    if library is None:
-        return refuse("not found", NO_LIBRARY, 404)
-    if library["mode"] == "copy":
-        # A clean copy never moves its originals (0004); the file can only be left.
-        return refuse(
-            "copy",
-            "a library that builds a clean copy leaves its own files as they are, so nothing "
-            "is set aside there.",
-            409,
-        )
-    folder, name = body["folder"], body["name"]
-    album = service.libraries.album(library["id"], folder)
-    files = {f["name"]: f for f in (album or {}).get("files", [])}
-    if name not in files or not files[name].get("error"):
-        return refuse(
-            "file",
-            "that file can be read now, or isn’t in the album any more. Run Check again.",
-            422,
-        )
-    why = _free(service, library["id"], [folder])
-    if why:
-        return refuse(why, FREE_SAID[why], 409)
-    old = f"{folder}/{name}" if folder else name
-    new = f"{ASIDE}/{folder}/{name}" if folder else f"{ASIDE}/{name}"
-    change = {"file": name, "tags": [], "path": {"from": old, "to": new}}
-    _wait(
-        service,
-        library,
-        folder,
-        {"release": None, "changes": [change], "cover": None, "aside": [name]},
-    )
-    return web.json_response(
-        {"proposal": service.proposals.find(library["id"], folder)}, status=201
-    )
-
-
 async def put_together(request: web.Request) -> web.Response:
     """One album split across folders, put into one of them once the preview is applied.
     Each other folder's files wait in the preview to move there; Put back returns them."""
@@ -986,7 +941,6 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/proposals/{pid:\d+}/unedit", take_back)
     app.router.add_post(r"/api/libraries/{id:\d+}/unedit", take_back_many)
     app.router.add_post(r"/api/libraries/{id:\d+}/leave", leave_file)
-    app.router.add_post(r"/api/libraries/{id:\d+}/aside", set_aside)
     app.router.add_post(r"/api/libraries/{id:\d+}/together", put_together)
     app.router.add_post("/api/uploads", upload_cover)
     app.router.add_get(r"/api/uploads/{name}", show_upload)

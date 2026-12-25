@@ -1,35 +1,47 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- At the top of Library, and on Home while nothing is in the library, where its music comes from another folder (decision 0092;
-     Find24.dc.html): the albums ready to go into it, those going now, and those that stayed. -->
+     Find24.dc.html, Copying.dc.html): the albums on their way, and that others can go, couldn't, or left something behind. They
+     are sent on their way in Identify alone (0105). -->
 <script>
   import { sources } from '../../lib/moving.svelte.js';
-  import { movingJob, loading } from '../../lib/library.svelte.js';
+  import { movingJobs, loading, identifyIn } from '../../lib/library.svelte.js';
   import { left } from '../../lib/jobs.svelte.js';
   import { go } from '../../lib/router.svelte.js';
-  import MoveSheet from '../shared/MoveSheet.svelte';
   import Held from '../shared/Held.svelte';
   import LeftSheet from './LeftSheet.svelte';
 
-  /** The source whose albums are to go, and whether those that stayed are meant. @type {{ source: import('../../lib/moving.svelte.js').Source, stayed: boolean } | null} */
-  let open = $state(null);
   /** The source whose left files are listed. @type {import('../../lib/moving.svelte.js').Source | null} */
   let listing = $state(null);
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
   const albums = (/** @type {number} */ x) => `${n(x)} ${x === 1 ? 'album' : 'albums'}`;
-  const folders = (/** @type {number} */ x) => `${n(x)} ${x === 1 ? 'folder there isn’t' : 'folders there aren’t'}`;
 
-  const job = $derived(movingJob());
-  // First each album's place is worked out, then it goes: one bar, its first quarter the first.
+  /** Identify, on some of a source's folders. @param {number} library @param {string} show */
+  function identify(library, show) {
+    identifyIn.id = library;
+    identifyIn.show = show;
+    go('identify');
+  }
+
+  // Every album on its way, in one bar: those of the job that runs, and of those after it. A
+  // job that works out where its albums go is followed by the one that takes them there.
+  const jobs = $derived(movingJobs());
   const far = $derived.by(() => {
+    const job = jobs[0];
     if (!job) return null;
-    const { done, failed, total } = job.units;
-    const at = done + failed;
-    const finding = job.kind === 'edit';
-    const share = total ? at / total : 0;
+    const finding = (/** @type {typeof job} */ j) => j.kind === 'edit';
+    const done = jobs.reduce((sum, j) => sum + (finding(j) ? 0 : j.units.done + j.units.failed), 0);
+    const total = jobs.reduce((sum, j) => sum + j.units.total, 0);
+    const mine = job.units.total - job.units.done - job.units.failed;
+    const all = total - done;
+    // The others at the pace of the one that runs.
+    const seconds = finding(job) || job.seconds_left == null || !mine ? null : (job.seconds_left * all) / mine;
     return {
-      act: job.params?.place === 'copy' ? 'Copying' : 'Moving',
-      line: job.state === 'paused' ? `paused at ${n(at)} of ${albums(total)}` : finding ? `working out where each goes · ${n(at)} of ${n(total)}` : [`${n(at)} of ${albums(total)}`, job.seconds_left != null ? left(job.seconds_left) : ''].filter(Boolean).join(' · '),
-      pct: Math.round(100 * (finding ? share * 0.25 : 0.25 + share * 0.75)),
+      act: job.params?.place === 'move' || job.params?.moves ? 'Moving' : 'Copying',
+      line: [
+        job.state === 'paused' ? `paused at ${n(done)} of ${albums(total)}` : finding(job) ? `working out where ${albums(job.units.total)} ${job.units.total === 1 ? 'goes' : 'go'} · ${n(job.units.done)} done` : `${n(done)} of ${albums(total)}`,
+        job.state !== 'paused' && seconds != null ? left(seconds) : '',
+      ].filter(Boolean).join(' · '),
+      pct: total ? Math.round((100 * done) / total) : 0,
       paused: job.state === 'paused',
       to: sources().find((s) => String(s.library) === job.library.split(':')[0])?.copy_to ?? '',
     };
@@ -41,27 +53,26 @@
     <div class="mv-head"><strong>{far.act} into <span class="cq-path">{far.to}</span></strong><span>{far.line}</span></div>
     <button type="button" class="cq-btn cq-btn--ghost" onclick={() => go('jobs')}>Open Jobs</button>
     <div class="cq-bar {far.paused ? 'cq-bar--idle' : ''}" aria-hidden="true"><span style="width: {far.pct}%;"></span></div>
-    <p>Each album shows in Library once it is there. You can go on using the curator, or close the page.</p>
+    <p>Each album shows here once it is there. You can go on using the curator, or close the page.</p>
   </section>
-{:else if !loading()}
+{/if}
+{#if !loading()}
   {#each sources() as s (s.library)}
-    {#if s.ready}
+    {#if s.ready + s.sure}
       <section class="mv" aria-label="Ready to go into the library">
-        <h2>{albums(s.ready)} {s.ready === 1 ? 'is' : 'are'} ready to {s.mode}</h2>
-        <button type="button" class="cq-btn cq-btn--primary" onclick={() => (open = { source: s, stayed: false })}>{s.mode === 'copy' ? 'Copy' : 'Move'} {albums(s.ready)}…</button>
-        <p>
-          {s.ready === 1 ? 'It is' : 'They are'} identified{s.mode === 'copy' ? ', in' : ' and still in'} <span class="cq-path">{s.folder}</span>. {s.mode === 'copy' ? 'Copied' : 'Moved'} into <span class="cq-path">{s.copy_to}</span>, {s.ready === 1 ? 'it shows' : 'they show'} in Library, and every action works on {s.ready === 1 ? 'it' : 'them'}.{#if s.identify}{` ${folders(s.identify)} identified yet: ${s.identify === 1 ? 'it waits' : 'they wait'} in Identify.`}{/if}
-        </p>
+        <h2>{albums(s.ready + s.sure)} {far ? 'more ' : ''}{s.ready + s.sure === 1 ? 'is' : 'are'} ready to {s.mode}</h2>
+        <button type="button" class="cq-btn {far ? 'cq-btn--quiet' : 'cq-btn--primary'}" onclick={() => identify(s.library, 'todo')}>Open Identify</button>
+        <p>{s.ready + s.sure === 1 ? 'It is' : 'They are'} {s.mode === 'copy' ? 'only' : 'still'} in <span class="cq-path">{s.folder}</span>. {s.mode === 'copy' ? 'Copied' : 'Moved'} into <span class="cq-path">{s.copy_to}</span>, {s.ready + s.sure === 1 ? 'it shows' : 'they show'} in Library, and every action works on {s.ready + s.sure === 1 ? 'it' : 'them'}.</p>
       </section>
     {/if}
-    {#if s.stayed}
-      <section class="mv is-few" aria-label="Left in the old folder">
-        <h2>{albums(s.stayed)} stayed in the old folder</h2>
-        <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (open = { source: s, stayed: true })}>See which…</button>
-        <p>{s.stayed === 1 ? 'It wasn’t' : 'They weren’t'} {s.mode === 'copy' ? 'copied' : 'moved'} out of <span class="cq-path">{s.folder}</span>, and nothing of {s.stayed === 1 ? 'it' : 'them'} was changed.</p>
+    {#if s.stuck}
+      <section class="mv is-few" aria-label="Albums that couldn’t go">
+        <h2>{albums(s.stuck)} {s.stuck === 1 ? 'wasn’t' : 'weren’t'} {s.mode === 'copy' ? 'copied' : 'moved'}</h2>
+        <button type="button" class="cq-btn cq-btn--quiet" onclick={() => identify(s.library, 'stuck')}>See why, in Identify</button>
+        <p>{s.stuck === 1 ? 'It is' : 'They are'} still only in <span class="cq-path">{s.folder}</span>, and nothing of {s.stuck === 1 ? 'it' : 'them'} was changed.</p>
       </section>
     {/if}
-    {#if s.behind}
+    {#if s.behind && !far}
       <section class="mv is-few" aria-label="Music files left in the old folder">
         <h2>{n(s.behind)} music {s.behind === 1 ? 'file was' : 'files were'} left in the old folder</h2>
         <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (listing = s)}>See which…</button>
@@ -74,11 +85,6 @@
 <Held of={listing}>
   {#snippet children(it)}
     <LeftSheet source={it} close={() => (listing = null)} />
-  {/snippet}
-</Held>
-<Held of={open}>
-  {#snippet children(it)}
-    <MoveSheet source={it.source} stayed={it.stayed} close={() => (open = null)} />
   {/snippet}
 </Held>
 

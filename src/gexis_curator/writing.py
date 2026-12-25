@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 import mutagen
+from mutagen.flac import Picture, VCFLACDict
 
 CHUNK = 1 << 20
 # Images at least this big are kept once in the undo store, not inside every file's record.
@@ -49,6 +50,14 @@ class Unsupported(Exception):
 
 class AudioChanged(Exception):
     """Writing would have changed the audio; nothing was replaced."""
+
+
+class NotKept(Exception):
+    """The tags written aren't found when the file is read again; nothing was replaced."""
+
+
+class Failing(Exception):
+    """A file of an album that couldn't be written, and why in words the user can use."""
 
 
 @dataclass(frozen=True)
@@ -82,7 +91,7 @@ def layout(path: Path) -> Layout:
     with path.open("rb") as f:
         if kind in ID3_AT_START:
             start = _id3v2_size(f.read(10))
-            return Layout(kind, start, max(start, _trailing(f, size)))
+            return Layout(kind, start, max(start, _trailing(f, size, _short_id3v1(f, size))))
         if kind in APE_AT_END:
             start = _id3v2_size(f.read(10))
             return Layout(kind, start, max(start, _trailing(f, size)))
@@ -104,10 +113,11 @@ def layout(path: Path) -> Layout:
 
 
 def _id3v2_size(head: bytes) -> int:
+    """An ID3v2 tag's length, as mutagen takes it when it writes over one: a footer after it,
+    which it leaves where it is, counts with what follows."""
     if len(head) < 10 or head[:3] != b"ID3":
         return 0
-    size = (head[6] << 21) | (head[7] << 14) | (head[8] << 7) | head[9]
-    return 10 + size + (10 if head[5] & 0x10 else 0)
+    return 10 + ((head[6] << 21) | (head[7] << 14) | (head[8] << 7) | head[9])
 
 
 def _read_at(f: BinaryIO, offset: int, count: int) -> bytes:
@@ -115,9 +125,11 @@ def _read_at(f: BinaryIO, offset: int, count: int) -> bytes:
     return f.read(count)
 
 
-def _trailing(f: BinaryIO, end: int) -> int:
+def _trailing(f: BinaryIO, end: int, short: int = 0) -> int:
     """Where the tags at the end of a file begin: ID3v1 (and its extended block),
-    Lyrics3v2 and APEv2, in any order taggers stack them."""
+    Lyrics3v2 and APEv2, in any order taggers stack them. short: the length of an ID3v1 tag
+    that isn't whole, at the very end."""
+    end -= short
     while end > 0:
         if end >= 128 and _read_at(f, end - 128, 3) == b"TAG":
             end -= 128
@@ -143,19 +155,65 @@ def _trailing(f: BinaryIO, end: int) -> int:
     return end
 
 
+def _short_id3v1(f: BinaryIO, end: int) -> int:
+    """The length of an ID3v1 tag a few bytes short, 0 without one: some taggers left out what
+    the year lacked, and mutagen writes a whole one over it (id3/_id3v1.py, ParseID3v1). Taken
+    for audio, it seemed to change with the tags (George's log of 25 December 2026)."""
+    for length in range(127, 123, -1):
+        if end < length:
+            continue
+        tag = _read_at(f, end - length, length)
+        if tag[:3] != b"TAG":
+            continue
+        year = tag[93 : 93 + length - 124]
+        # Text and a year, not audio that happens to spell TAG.
+        if all(c >= 32 or c == 0 for c in tag[3:93]) and all(c in b"0123456789 \0" for c in year):
+            return length
+    return 0
+
+
+# FLAC's blocks whose stated length mutagen doesn't trust, reading what they hold instead: some
+# programs state it wrong (mutagen issues 52 and 106).
+_FLAC_READ = {4: VCFLACDict, 6: Picture}
+
+
 def _flac(f: BinaryIO, size: int) -> Layout:
-    pos = _id3v2_size(f.read(10))
-    if _read_at(f, pos, 4) != b"fLaC":
+    first = _id3v2_size(f.read(10))
+    if _read_at(f, first, 4) != b"fLaC":
         raise Unsupported("no FLAC stream marker")
-    pos += 4
+    # By the lengths its blocks state, unless the audio, which begins with a frame (its first
+    # 14 bits set but the last), is only where the blocks end by what they hold.
+    stated, read = (_flac_blocks(f, first + 4, by) for by in (True, False))
+    pos = stated
+    if read is not None and _frame_at(f, read) and not (stated and _frame_at(f, stated)):
+        pos = read
+    if pos is None:
+        raise Unsupported("the FLAC metadata ends early")
+    return Layout("FLAC", pos, max(pos, _trailing(f, size)))
+
+
+def _frame_at(f: BinaryIO, pos: int) -> bool:
+    frame = _read_at(f, pos, 2)
+    return len(frame) == 2 and frame[0] == 0xFF and frame[1] & 0xFC == 0xF8
+
+
+def _flac_blocks(f: BinaryIO, pos: int, stated: bool) -> int | None:
+    """Where the blocks that begin at pos end; None if they don't."""
     while True:
         header = _read_at(f, pos, 4)
         if len(header) < 4:
-            raise Unsupported("the FLAC metadata ends early")
-        pos += 4 + int.from_bytes(header[1:4], "big")
+            return None
+        read = None if stated else _FLAC_READ.get(header[0] & 0x7F)
+        if read is None:
+            pos += 4 + int.from_bytes(header[1:4], "big")
+        else:
+            try:
+                read(f)
+            except Exception:  # not what the block says it is
+                return None
+            pos = f.tell()
         if header[0] & 0x80:
-            break
-    return Layout("FLAC", pos, max(pos, _trailing(f, size)))
+            return pos
 
 
 def _mp4(f: BinaryIO, size: int) -> Layout:
@@ -189,7 +247,10 @@ def _chunks(
         name = _read_at(f, pos, 4)
         length = struct.unpack(fmt, f.read(4))[0]
         if name == data:
-            return Layout(kind, pos + 8, min(pos + 8 + length, size))
+            if pos + 8 + length > size or (length & 1 and pos + 8 + length == size):
+                # Tags written after audio of another length than its header's aren't found.
+                raise Unsupported("its header gives another length than its audio has")
+            return Layout(kind, pos + 8, pos + 8 + length)
         pos += 8 + length + (length & 1)
     raise Unsupported(f"no audio chunk in the {kind} file")
 
@@ -389,7 +450,8 @@ def _ogg_pictures(payload: bytes) -> list[bytes]:
     return found
 
 
-def _fsync(path: Path) -> None:
+def settled(path: Path) -> None:
+    """Wait until the disk has a file, or a folder's names."""
     fd = os.open(path, os.O_RDONLY)
     try:
         os.fsync(fd)
@@ -429,8 +491,19 @@ def like_its_neighbours(path: Path, beside: Path | None = None) -> None:
         os.chown(path, folder.st_uid, folder.st_gid)
 
 
-def _beside(target: Path) -> Path:
-    return target.parent / f".{target.name}.curator-new"
+_TEMP = ".curator-new"
+
+
+def beside(target: Path) -> Path:
+    """The hidden name a file has while it is written, with its own ending: by another,
+    mutagen took a FLAC file that begins with ID3 tags for an MP3 (George's log of 25
+    December 2026)."""
+    return target.with_name(f".{target.stem}{_TEMP}{target.suffix}")
+
+
+def is_temp(name: str) -> bool:
+    """Whether a file has such a name, or one from before it kept its ending."""
+    return name.startswith(".") and (name.endswith(_TEMP) or Path(name).stem.endswith(_TEMP))
 
 
 def write_copy(
@@ -439,7 +512,7 @@ def write_copy(
     """Copy source, let edit() change the copy's tags, check the copy's audio against
     the original's, and put the copy at target in one step (target may be source).
     Nothing at target is touched unless every check passes."""
-    temp = _beside(target)
+    temp = beside(target)
     shutil.copyfile(source, temp)
     try:
         same_owner(source, temp)
@@ -447,13 +520,31 @@ def write_copy(
         after = examine(temp)
         if after.digest != before.digest:
             raise AudioChanged("writing the tags would have changed the audio")
-        _fsync(temp)
+        settled(temp)
         os.replace(temp, target)
     except BaseException:
         temp.unlink(missing_ok=True)
         raise
-    _fsync(target.parent)
+    settled(target.parent)
     return after
+
+
+def copy_as_it_is(source: Path, target: Path) -> str:
+    """A file copied byte for byte and read back, whatever is in it; its checksum."""
+    temp = beside(target)
+    try:
+        shutil.copyfile(source, temp)
+        same_owner(source, temp)
+        digest = _digest_of(source)
+        if _digest_of(temp) != digest:
+            raise OSError(errno.EIO, "What was read back isn’t what was copied")
+        settled(temp)
+        os.replace(temp, target)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+    settled(target.parent)
+    return digest
 
 
 def move(source: Path, target: Path) -> list[Path]:
@@ -471,16 +562,16 @@ def move(source: Path, target: Path) -> list[Path]:
         if error.errno != errno.EXDEV:
             raise
         _across(source, target)
-    _fsync(target.parent)
+    settled(target.parent)
     if source.parent != target.parent:
-        _fsync(source.parent)
+        settled(source.parent)
     return made
 
 
 def _across(source: Path, target: Path) -> None:
     """A move between two mounts, which can't be renamed even on one disk (a watched
     folder and its library, mounted apart): copied, checked, and only then removed."""
-    temp = _beside(target)
+    temp = beside(target)
     try:
         shutil.copyfile(source, temp)
         shutil.copystat(source, temp)
@@ -513,7 +604,7 @@ def rebuild(current: Path, head: bytes, tail: bytes, digest: str) -> Examined:
     now = examine(current)
     if now.digest != digest:
         raise AudioChanged("its audio isn't the audio that was written")
-    temp = _beside(current)
+    temp = beside(current)
     try:
         with current.open("rb") as f, temp.open("wb") as out:
             out.write(head)
@@ -533,12 +624,12 @@ def rebuild(current: Path, head: bytes, tail: bytes, digest: str) -> Examined:
         restored = examine(temp)
         if restored.digest != digest:
             raise AudioChanged("putting the old tags back would have changed the audio")
-        _fsync(temp)
+        settled(temp)
         os.replace(temp, current)
     except BaseException:
         temp.unlink(missing_ok=True)
         raise
-    _fsync(current.parent)
+    settled(current.parent)
     return restored
 
 

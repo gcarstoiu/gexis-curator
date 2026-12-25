@@ -1,13 +1,14 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Before albums go into the library from the folder its music comes from (decision 0092;
-     Find24.dc.html): each one's folder now and after, by the library's names, what goes with
-     it, how much there is to copy, and why some stayed the last time. One album, from its row
-     in Identify, or every one that is ready. -->
+     Find24.dc.html, Copying.dc.html): how many get their release's tags and how many keep
+     theirs, each one's folder now and after, by the library's names, what goes with them,
+     how much there is to copy, and which music files stay. One album, from its row in
+     Identify, or every one that can go (0105). -->
 <script>
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
-  import { shownLibrary } from '../../lib/library.svelte.js';
+  import { shownLibrary, pokeJobs } from '../../lib/library.svelte.js';
   import { movePlan, moveAlbums, staysSay } from '../../lib/moving.svelte.js';
   import LeftList from './LeftList.svelte';
   import { albums as inLibrary } from '../../lib/albums.svelte.js';
@@ -15,14 +16,15 @@
   import { startedOf } from '../../lib/jobNames.js';
   import { size } from '../../lib/applying.svelte.js';
 
-  /** folders: these albums; without, every one that is ready.
-   *  @type {{ source: { library: number, folder: string, copy_to: string, mode: 'move' | 'copy' }, stayed?: boolean, folders?: string[] | null, close: () => void }} */
-  let { source, stayed = false, folders = null, close } = $props();
+  /** folders: the albums whose tags name their release already; sure: those that get its tags.
+   *  @type {{ source: { library: number, folder: string, copy_to: string, mode: 'move' | 'copy' }, folders: string[],
+   *   sure?: import('../../lib/folders.svelte.js').FolderRow[], close: () => void }} */
+  let { source, folders, sure = [], close } = $props();
   const STEP = 100;
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
-  let plan = $state(/** @type {import('../../lib/moving.svelte.js').Plan | null} */ (null));
-  let names = $state(/** @type {Map<string, import('../../lib/albums.svelte.js').Album>} */ (new Map()));
+  let plan = $state.raw(/** @type {import('../../lib/moving.svelte.js').Plan | null} */ (null));
+  let names = $state.raw(/** @type {Map<string, import('../../lib/albums.svelte.js').Album>} */ (new Map()));
   let cap = $state(8);
   let busy = $state(false);
   let fault = $state('');
@@ -44,47 +46,68 @@
   const template = $derived(shownLibrary()?.template);
   const rows = $derived.by(() => {
     if (!plan) return [];
-    const why = new Map(plan.stayed.map((s) => [s.folder, s.reason]));
     // Folders of the library's that are there already, as far as its list is here: an album
     // is never put into one, nor two of these into one.
     const home = shownLibrary();
     const taken = new Set(inLibrary.library === home?.id && home?.folder === plan.to ? inLibrary.list.map((a) => a.folder) : []);
-    const list = folders ?? (stayed ? plan.stayed.map((s) => s.folder) : plan.ready);
-    return list.map((from) => {
-      const a = names.get(from);
-      const to = a ? namedFolder(a, template) : from;
-      const stays = !stayed && taken.has(to);
+    const going = [
+      ...sure.map((r) => ({ from: r.folder, to: r.to[0] ?? r.folder })),
+      ...folders.map((from) => ({ from, to: names.has(from) ? namedFolder(/** @type {any} */ (names.get(from)), template) : from })),
+    ];
+    const all = going.map(({ from, to }) => {
+      const stays = taken.has(to);
       taken.add(to);
-      return { from, to, same: to === from, stays, why: stayed ? (why.get(from) ?? '') : '' };
+      return { from, to, same: to === from, stays };
     });
+    // Those that would stay come first, as they are what to look at.
+    return [...all.filter((r) => r.stays), ...all.filter((r) => !r.stays)];
   });
   // Whether the library's own list is here, to know which folders are there already.
   const known = $derived(inLibrary.library === shownLibrary()?.id && shownLibrary()?.folder === plan?.to);
   // The music files of these albums that stay, each known from the check (0101).
-  const going = $derived(new Set(rows.map((r) => r.from)));
-  const behind = $derived((plan?.behind ?? []).filter((l) => going.has(l.folder)));
+  const going = $derived(new Set(folders));
+  const behind = $derived([
+    ...sure.flatMap((r) => [
+      ...r.unread.map((file) => ({ folder: r.folder, file, why: /** @type {const} */ ('unread'), of: null })),
+      ...r.extra.filter((name) => !r.gives.some((g) => g.file === name)).map((file) => ({ folder: r.folder, file, why: /** @type {const} */ ('extra'), of: r.release?.title ?? null })),
+    ]),
+    ...(plan?.behind ?? []).filter((l) => going.has(l.folder)),
+  ]);
   let which = $state(false);
   const stays = $derived(rows.filter((r) => r.stays).length);
   const renamed = $derived(rows.filter((r) => !r.same && !r.stays).length);
   const act = $derived(copy ? 'Copy' : 'Move');
-  const title = $derived(stayed ? `${albums(rows.length)} stayed in the old folder` : folders?.length === 1 ? `${act} ${names.get(folders[0])?.title || 'this album'}` : `${act} ${albums(rows.length)}`);
-  const keep = $derived(rows.length - renamed - stays);
+  const all = $derived(folders.length + sure.length);
+  const only = $derived(all !== 1 ? '' : sure.length ? (sure[0].release?.title ?? sure[0].title) : (names.get(folders[0])?.title ?? ''));
+  const title = $derived(`${act} ${all === 1 ? only || 'this album' : albums(all)}`);
   // Every byte is written again when copying, and between two mounts when moving.
   const written = $derived(!!plan && (copy || !plan.renames));
-  const room = $derived(!plan || !written || plan.free === null || folders !== null || plan.free > plan.bytes);
+  const bytes = $derived(rows.reduce((sum, r) => sum + (r.stays ? 0 : (plan?.sizes[r.from] ?? 0)), 0));
+  const room = $derived(!plan || !written || plan.free === null || plan.free > bytes);
+  const tiles = $derived(
+    [
+      { num: sure.length, label: sure.length === 1 ? 'gets its release’s tags' : 'get their release’s tags', hint: `${sure.length === 1 ? 'it is sure of it' : 'they are sure of them'}, or you picked ${sure.length === 1 ? 'it' : 'them'}` },
+      { num: folders.length, label: folders.length === 1 ? 'keeps its tags' : 'keep their tags', hint: `${folders.length === 1 ? 'it names its' : 'they name their'} release already` },
+      { num: stays, label: stays === 1 ? 'stays' : 'stay', hint: `${stays === 1 ? 'its folder is' : 'their folders are'} in the library already` },
+    ].filter((t) => t.num),
+  );
 
   async function start() {
     if (busy || !plan || !rows.length) return;
     busy = true;
     fault = '';
-    const result = await moveAlbums(source.library, folders !== null || stayed ? rows.map((r) => r.from) : undefined);
+    const results = [];
+    if (sure.length) results.push(await api(`/api/libraries/${source.library}/use`, { proposals: sure.map((r) => r.proposal) }));
+    if (folders.length) results.push(await moveAlbums(source.library, folders));
     busy = false;
-    if (!isOk(result.status)) {
-      fault = sentence(result, `Nothing was ${copy ? 'copied' : 'moved'}. Try again.`);
+    const bad = results.find((r) => !isOk(r.status));
+    if (bad) {
+      fault = sentence(bad, results.length > 1 ? `Some of them weren’t started. See Jobs, then try again.` : `Nothing was ${copy ? 'copied' : 'moved'}. Try again.`);
       return;
     }
     // Worded before the sheet closes: once closed, it no longer has its source.
-    const said = startedOf({ name: { act, what: `${albums(result.data.albums)} into the library` } });
+    const said = startedOf({ name: { act, what: `${albums(all)} into the library` } });
+    await pokeJobs();
     close();
     say(`${said} · progress in Jobs`);
   }
@@ -97,50 +120,49 @@
   <div class="cq-stack" style="gap: 14px;">
     <h2 id="ms-title" class="cq-h2" style="margin: 0; overflow-wrap: anywhere;">{title}</h2>
     {#if plan}
-      {#if stayed}
-        <p class="cq-sub" style="margin: 0;">Nothing of {rows.length === 1 ? 'it' : 'them'} was changed. Put right what is in the way, then {source.mode} {rows.length === 1 ? 'it' : 'them'} again.</p>
-      {:else}
-        <p class="cq-sub" style="margin: 0;">
-          From <span class="cq-path">{plan.folder}</span> into <span class="cq-path">{plan.to}</span>, {rows.length === 1 ? 'in a folder' : 'each in a folder'} named by the library’s pattern.
-          {rows.length === 1 ? (stays ? 'That folder is there already, so it would stay where it is.' : renamed ? 'It gets a new name.' : 'It keeps its name.') : [renamed ? `${n(renamed)} ${renamed === 1 ? 'gets' : 'get'} a new name` : '', keep ? `${n(keep)} ${keep === 1 ? 'keeps its name' : 'keep theirs'}` : '', stays ? `${n(stays)} ${stays === 1 ? 'stays' : 'stay'}, as ${stays === 1 ? 'its folder is' : 'their folders are'} there already` : ''].filter(Boolean).join(', ') + '.'}
-          {plan.waiting && folders === null ? '' : 'No tag is changed.'}
-        </p>
+      <p class="cq-sub" style="margin: 0;">
+        From <span class="cq-path">{plan.folder}</span> into <span class="cq-path">{plan.to}</span>, {all === 1 ? 'in a folder' : 'each in a folder'} named by the library’s pattern.
+        {all === 1 ? (stays ? 'That folder is there already, so it would stay where it is.' : renamed ? 'It gets a new name.' : 'It keeps its name.') : ''}
+        {all === 1 && folders.length && !stays ? 'No tag is changed.' : ''}
+      </p>
+      {#if all > 1}
+        <div class="ms-tiles">
+          {#each tiles as t (t.label)}<div><b>{n(t.num)}</b><span>{t.label}</span><small>{t.hint}</small></div>{/each}
+        </div>
       {/if}
       <div class="ms-list">
-        <div class="ms-row is-head"><span>Now, in {plan.folder}</span><span>{stayed ? 'Why it stayed' : `After, in ${plan.to}`}</span></div>
+        <div class="ms-row is-head"><span>Now, in {plan.folder}</span><span>After, in {plan.to}</span></div>
         {#each rows.slice(0, cap) as r (r.from)}
-          <div class="ms-row"><span class="cq-path">{r.from}</span>{#if stayed}<span class="is-stay">{r.why}</span>{:else}<span class="cq-path {r.same || r.stays ? 'is-same' : ''}">{r.stays ? `stays: ${r.to} is there already` : r.same ? 'same name' : r.to}</span>{/if}</div>
+          <div class="ms-row"><span class="cq-path">{r.from}</span><span class="cq-path {r.same || r.stays ? 'is-same' : ''}">{r.stays ? `stays: ${r.to} is there already` : r.same ? 'same name' : r.to}</span></div>
         {/each}
       </div>
       {#if rows.length > cap}
         <p class="cq-hint" style="margin: 0;">The first {n(cap)} of {n(rows.length)}. <button type="button" class="cq-btn cq-btn--ghost" style="min-height: 32px;" onclick={() => (cap += STEP)}>Show {n(Math.min(STEP, rows.length - cap))} more</button></p>
       {/if}
-      {#if !stayed}
-        {#if plan.waiting && folders === null}
-          <p class="ms-note">What an action found for {plan.waiting === 1 ? '1 of them' : `${n(plan.waiting)} of them`} waits to be written: it is written as {plan.waiting === 1 ? 'the album goes' : 'they go'}.</p>
-        {/if}
-        <p class="cq-sub" style="margin: 0;">
-          {#if copy}Every file is copied and checked, and the originals are left as they are.{:else if plan.renames}Both folders are on one mount, so each album takes a moment.{:else}The two folders are mounted separately, so each file is copied and checked before the old one goes.{/if}
-          {written && folders === null ? ` That is ${size(plan.bytes)}${plan.free !== null ? `, with ${size(plan.free)} free there` : ''}.` : ''}
-          Covers, booklets and whatever else an album’s folder holds go with it.
-          {#if !known && rows.length > 1}An album whose folder is in <span class="cq-path">{plan.to}</span> already stays where it is.{/if}
-        </p>
-        {#if behind.length}
-          <div class="ms-behind">
-            <p><strong>{staysSay(behind.filter((l) => l.why === 'unread').length, behind.filter((l) => l.why === 'extra').length)}</strong> <button type="button" class="cq-btn cq-btn--ghost" style="min-height: 32px;" aria-expanded={which ? 'true' : 'false'} onclick={() => (which = !which)}>{which ? 'Hide' : 'Show which'}</button></p>
-            {#if which}<LeftList files={behind} />{/if}
-          </div>
-        {/if}
-        <p class="cq-hint" style="margin: 0;">Each album’s Changes, in Library, can {copy ? 'remove the copy again' : 'move it back'}.</p>
-        {#if !room}<p class="cq-fielderr" role="alert" style="margin: 0;">There isn’t room for them all in {plan.to}. Make some first, or {source.mode} a few at a time from Identify.</p>{/if}
+      {#if plan.waiting && folders.length === plan.ready.length}
+        <p class="ms-note">What an action found for {plan.waiting === 1 ? '1 of them' : `${n(plan.waiting)} of them`} waits to be written: it is written as {plan.waiting === 1 ? 'the album goes' : 'they go'}.</p>
       {/if}
+      <p class="cq-sub" style="margin: 0;">
+        {#if copy}Every file is copied and checked, and the originals are left as they are.{:else if plan.renames}Both folders are on one mount, so each album takes a moment.{:else}The two folders are mounted separately, so each file is copied and checked before the old one goes.{/if}
+        {written ? ` That is ${size(bytes)}${plan.free !== null ? `, with ${size(plan.free)} free there` : ''}.` : ''}
+        Covers, booklets, lyrics, the artist’s own picture and whatever else {all === 1 ? 'its folder holds' : 'their folders hold'} go too, as they are.
+        {#if !known && rows.length > 1}An album whose folder is in <span class="cq-path">{plan.to}</span> already stays where it is.{/if}
+      </p>
+      {#if behind.length}
+        <div class="ms-behind">
+          <p><strong>{staysSay(behind.filter((l) => l.why === 'unread').length, behind.filter((l) => l.why === 'extra').length)}</strong> <button type="button" class="cq-btn cq-btn--ghost" style="min-height: 32px;" aria-expanded={which ? 'true' : 'false'} onclick={() => (which = !which)}>{which ? 'Hide' : 'Show which'}</button></p>
+          {#if which}<LeftList files={behind} />{/if}
+        </div>
+      {/if}
+      <p class="cq-hint" style="margin: 0;">Each album’s Changes, in Library, can {copy ? 'remove the copy again' : 'move it back'}.</p>
+      {#if !room}<p class="cq-fielderr" role="alert" style="margin: 0;">There isn’t room for them all in {plan.to}. Make some first, or {source.mode} a few at a time from Identify.</p>{/if}
     {:else if !fault}
       <p class="cq-hint" role="status" style="margin: 0;">Working out where each album goes…</p>
     {/if}
     {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
     <div class="cq-row">
-      <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !plan || !rows.length || !room} onclick={start}>{busy ? 'Starting…' : stayed ? `${act} ${rows.length === 1 ? 'it' : 'them'} again` : `${act} ${albums(rows.length || 1)}`}</button>
-      <button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={close}>{stayed ? 'Close' : 'Cancel'}</button>
+      <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !plan || !rows.length || !room} onclick={start}>{busy ? 'Starting…' : `${act} ${albums(all || 1)}`}</button>
+      <button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={close}>Cancel</button>
     </div>
   </div>
 </div>
@@ -177,9 +199,11 @@
     color: var(--ink-quiet);
     font-family: var(--font-ui);
   }
-  .ms-row .is-stay {
-    color: var(--ink-body);
-  }
+  .ms-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .ms-tiles div { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: rgba(8, 12, 16, 0.3); }
+  .ms-tiles b { font: 700 22px var(--font-mono); }
+  .ms-tiles span { font-size: 14px; color: var(--ink-body); }
+  .ms-tiles small { font-size: 13px; color: var(--ink-quiet); }
   .ms-behind { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 12px; background: rgba(224, 167, 88, 0.1); border: 1px solid rgba(224, 167, 88, 0.4); }
   .ms-behind p { margin: 0; }
   .ms-behind strong { font-weight: 600; }

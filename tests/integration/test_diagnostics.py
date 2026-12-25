@@ -155,7 +155,7 @@ async def test_nothing_of_the_music_or_a_key_reaches_the_log_or_the_zip(
     # What is there instead: the album by number, the error by its reference, the
     # request by its route, the worker's records, the service by name.
     messages = [e["message"] for e in entries]
-    unit = next(e for e in entries if e["level"] == "warning" and "(work on)" in e["message"])
+    unit = next(e for e in entries if e["level"] == "info" and "(work on)" in e["message"])
     assert "failed: " in unit["message"] and isinstance(unit["album"], int)
     assert f"album {unit['album']}" in unit["message"] and unit["job"] == job
     number = await client.get(f"/api/libraries/{library}/albums/by-number/{unit['album']}")

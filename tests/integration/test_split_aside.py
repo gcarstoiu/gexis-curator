@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Putting a split album together, and files that can't be read: set aside or left as
-they are, through the preview, apply and Put back, with the real workers (Phase 12)."""
+"""Putting a split album together, through the preview, apply and Put back, and files that
+can't be read, left as they are, with the real workers (Phase 12)."""
 
 import asyncio
 import shutil
@@ -166,32 +166,6 @@ async def test_putting_together_refused(
     assert await post(client, "/api/libraries/1/together", body) == (status, {"error": error})
 
 
-async def test_a_file_that_cant_be_read_set_aside_and_put_back(
-    client: Client, tmp_path: Path
-) -> None:
-    root = tmp_path / "music"
-    status, _data = await post(
-        client, "/api/libraries/1/aside", {"folder": "Broken", "name": "02.mp3"}
-    )
-    assert status == 201
-    assert await post(client, "/api/libraries/1/aside", {"folder": "Broken", "name": "01.mp3"}) == (
-        422,
-        {"error": "file"},
-    )
-    job = await apply_and_undo(client, "Broken")
-    assert (root / ".set-aside" / "Broken" / "02.mp3").read_bytes() == b"not audio at all"
-    assert sorted(p.name for p in (root / "Broken").iterdir()) == ["01.mp3"]
-    assert files(client, "Broken") == ["01.mp3"]
-    # A check walks past the hidden folder.
-    await client.post("/api/libraries/1/scan", json={})
-    await idle(client)
-    assert not any(f.startswith(".set-aside") for f in client.app[MATCH_KEY].libraries.folders(1))
-    assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
-    await idle(client)
-    assert sorted(p.name for p in (root / "Broken").iterdir()) == ["01.mp3", "02.mp3"]
-    assert files(client, "Broken") == ["01.mp3", "02.mp3"]
-
-
 async def test_a_file_left_as_it_is_is_no_longer_flagged(client: Client) -> None:
     body = {"folder": "Broken", "name": "02.mp3", "ignore": True}
     assert await post(client, "/api/libraries/1/leave", body) == (200, {"ignored": True})
@@ -247,10 +221,6 @@ async def test_identify_names_the_files_it_leaves_out(client: Client, tmp_path: 
 
 async def test_a_clean_copy_moves_no_original(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
     client = await make(aiohttp_client, tmp_path, mode="copy")
-    assert await post(client, "/api/libraries/1/aside", {"folder": "Broken", "name": "02.mp3"}) == (
-        409,
-        {"error": "copy"},
-    )
     together = {"folders": ["Halves", "Elsewhere/Halves"], "into": "Halves"}
     assert await post(client, "/api/libraries/1/together", together) == (409, {"error": "copy"})
     # Leaving a file as it is changes nothing on disk, so a clean copy can.
@@ -258,17 +228,3 @@ async def test_a_clean_copy_moves_no_original(aiohttp_client: ClientMaker, tmp_p
         client, "/api/libraries/1/leave", {"folder": "Broken", "name": "02.mp3", "ignore": True}
     )
     assert status == 200
-
-
-async def test_nothing_crosses_what_waits_in_the_preview(client: Client) -> None:
-    service = client.app[MATCH_KEY]
-    chosen: dict[str, Any] = {
-        "release": "r",
-        "changes": [{"file": "01.mp3", "tags": [], "path": None}],
-        "cover": None,
-    }
-    service.proposals.keep(1, "Broken", "sure", [], chosen, {}, None)
-    assert await post(client, "/api/libraries/1/aside", {"folder": "Broken", "name": "02.mp3"}) == (
-        409,
-        {"error": "preview"},
-    )
