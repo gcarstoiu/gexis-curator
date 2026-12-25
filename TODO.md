@@ -24,7 +24,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Say when release candidate 23 is tagged, with duplicate releases (#151) and copies no longer called split albums (#152): tagged at George's word, 23 December 2026.
 - [x] Say when release candidate 24 is tagged, with his findings on rc.23 (#154 to #157): tagged at George's word, 23 December 2026.
 - [x] Say when release candidate 25 is tagged, with his findings on rc.24 (#159, #160): tagged at George's word, 24 December 2026.
-- [ ] Check release candidate 28 on Unraid, with what release candidates 22 to 27 brought: identifying a large library, Sort out on a folder of loose tracks, and moving a library into another folder, tried on a few albums first. Back up `/config` before updating: release candidate 27 can't open its database.
+- [ ] Check release candidate 29 on Unraid, with what release candidates 22 to 28 brought: identifying a large library, Sort out on a folder of loose tracks, and moving a library into another folder, tried on a few albums first. Back up `/config` before updating: release candidate 27 can't open its database; release candidate 28 can.
 - [ ] Review Claude's calls in [0088](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0088-a-large-library-loads-while-you-go-on) (a large library loading), listed on its page.
 - [ ] Review Claude's calls in [0089](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0089-search-and-actions-on-library-alone) (a release on a page of its own), listed on its page.
 - [ ] Say whether folders belong to the library alone, as built from his finding ([0090](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0090-folders-are-the-librarys-alone)): it reverses part of 0070, which he chose.
@@ -47,7 +47,7 @@ Open tasks, split between George and Claude. Tick an item when it is done; remov
 - [x] Say how matching by hand should work: six answers on 24 December 2026, in [0102](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0102-matching-by-hand).
 - [ ] Review Claude's calls in 0102: releases found by sound too, a corrected name used for the search alone, and those listed on its page since it was built.
 - [ ] Review Claude's calls in [0103](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0103-identify-looks-further) (what Identify goes by where a folder's tags don't find its release).
-- [ ] Say when release candidate 29 is tagged, with matching by hand and Identify looking further (#178), and his findings on copying (#179).
+- [x] Say when release candidate 29 is tagged, with matching by hand and Identify looking further (#178), and his findings on copying (#179): tagged at George's word, 25 December 2026.
 - [ ] Review Claude's calls in [0104](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0104-copying-goes-on-while-the-disk-writes) (how files are copied, what goes with an album) and [0105](https://github.com/gcarstoiu/gexis-curator/wiki/Decision-0105-what-couldnt-be-copied-says-so) (what couldn't be copied, quarantine), listed on their pages.
 - [ ] After release candidate 29: Try again under Not copied, and say what is left there and why; open Can't be read, and say whether what it says of the files is right.
 - [ ] After release candidate 29, send the log of a long copy: it says how long it read and how long it waited for the disk.

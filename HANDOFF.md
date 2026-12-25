@@ -181,6 +181,7 @@ The phases are in [Roadmap](https://github.com/gcarstoiu/gexis-curator/wiki/Road
   6. Files that can't be read say what is wrong (`unread.py`), and go into quarantine: moved, or copied out of a folder that is only copied from. It took the place of `.set-aside`.
   7. A track shows lyrics that are in a file beside it (`lrc.elsewhere`). A job says once, as one warning, how many albums it couldn't write and why; each is an Info entry.
   - To be seen on George's server: how much faster copying is there. The log now says how long a copy read and how long it waited for the disk.
+- Release candidate 29 is tagged on 25 December 2026 on 4ac4aeb at George's word, with matching by hand and Identify looking further (#178) and his findings on copying (#179), after main's checks had passed. Its publish passed first time: a draft release with its two source archives, and the image 0.1.0-rc.29 on ghcr. Release candidate 28's image loaded 45 made-up albums and copied 40; two waited for a pick, and it refused three. Over the same database the new image showed those three under Not copied and copied them when asked again, the originals unchanged. The database stays at schema 32: release candidate 28 opened it again afterwards.
 
 **Phase 18 (`ph-first-release`)** started on 16 December 2026 as Phase 12, beside Phase 11, at George's request: everything that doesn't need the mirror. Done so far:
 
