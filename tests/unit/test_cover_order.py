@@ -92,6 +92,8 @@ def test_a_source_without_its_key_is_skipped(
     params = {"cover_order": ["fanart", "caa"], "keys": {"fanart": None}}
     assert matching.choose_cover(candidate(), params) == {
         "source": "caa",
+        # Whose front it is goes with it: the album may name no release of its own by then.
+        "release": candidate()["release"],
         "url": "https://coverartarchive.org/x",
         "thumbnail": "t",
     }

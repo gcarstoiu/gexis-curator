@@ -188,7 +188,7 @@ class Waiting:
             if finder is None or not finder.on(library):
                 self.asked.forget_all(library, action)
                 continue
-            known = set(self.libraries.folders(library))
+            known = set(self.libraries.albums_in(library))
             states = self.proposals.states(library)
             gone = [r["folder"] for r in rows if r["folder"] not in known]
             if gone:

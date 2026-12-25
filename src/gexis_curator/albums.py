@@ -86,7 +86,8 @@ def listed(
         cover, added = covers.get(first, (None, None))
         brief = briefs.get(folder)
         used = bool(brief and brief["state"] == "applied" and brief["detail"].get("tags_only"))
-        look = lyrics.get(first)
+        # Of an album of disc folders, its own; one kept before rc.30 is by its first disc.
+        look = lyrics.get(folder) or lyrics.get(first)
         said = look.get("tracks") if look else None
         # Lyrics proposed that nothing waits to write: a track found without lyrics in its
         # file was undone or discarded, and is to be looked up again (rc.20 findings).
@@ -130,7 +131,7 @@ def listed(
                 "looked": (
                     {"state": look["state"], "instrumental": look["instrumental"]} if look else None
                 ),
-                "analysed": sound.get(first),
+                "analysed": sound.get(folder) or sound.get(first),
                 "waits": waits(brief),
                 # What it was asked for, and gets once what waits for it is written.
                 "asked": asked.get(folder) or [],

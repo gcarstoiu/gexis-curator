@@ -340,12 +340,67 @@ def test_an_artist_s_folder_holds_its_albums_and_no_one_else_s() -> None:
         "b": None,
         "c": None,
         "d": None,
-        "e": None,
+        # In two folders: the one that has its name.
+        "e": "Spread",
     }
     assert found["a"]["name"] == "Band" and found["a"]["albums"] == [
         "Band/2001 - One",
         "Band/2003 - Two",
     ]
+
+
+def folders(*albums: dict[str, Any]) -> dict[str, str | None]:
+    return {k: v["folder"] for k, v in artists.album_artists(list(albums)).items()}
+
+
+def test_a_folder_with_the_artist_s_name_is_its_own_whatever_else_is_in_it() -> None:
+    """One album not identified yet, or by someone else, in an artist's folder left the artist
+    out of every look-up (rc.29 findings)."""
+    unknown = credited("Band/Demos", [{"tags": {"albumartist": "Band"}}])
+    assert folders(album("Band/2001 - One", "a", "Band"), unknown) == {"a": "Band"}
+    assert folders(
+        album("Band/2001 - One", "a", "Band"), album("Band/2005 - Guest", "b", "Guest")
+    ) == {"a": "Band", "b": None}
+    # As folders spell names: without what they can't hold, and "The" last or not at all.
+    assert folders(album("AC_DC/A", "a", "AC/DC"), album("AC_DC/B", "", "")) == {"a": "AC_DC"}
+    for folder in ("Beatles, The", "Beatles", "the beatles"):
+        assert folders(album(f"{folder}/A", "a", "The Beatles"), album(f"{folder}/B", "", "")) == {
+            "a": folder
+        }
+    # Two spellings, two folders: the one with more of its albums.
+    assert folders(
+        album("Jay-Z/A", "a", "Jay-Z"),
+        album("JAY Z/B", "a", "JAY Z"),
+        album("JAY Z/C", "a", "JAY Z"),
+    ) == {"a": "JAY Z"}
+    # Two artists of one name: the one with more albums there, or neither.
+    one, two, three = (
+        album("Nirvana/A", "a", "Nirvana"),
+        album("Nirvana/B", "a", "Nirvana"),
+        album("Nirvana/C", "b", "Nirvana"),
+    )
+    assert folders(one, two, three) == {"a": "Nirvana", "b": None}
+    assert folders(one, three) == {"a": None, "b": None}
+    # A folder that is an album's as well: a picture there would be its cover.
+    assert folders(
+        album("Band", "a", "Band"), album("Band/X", "", ""), album("Band/Y", "a", "Band")
+    ) == {"a": None}
+    # A name of signs alone is compared as it is.
+    assert folders(album("!!!/A", "a", "!!!"), album("!!!/B", "", "")) == {"a": "!!!"}
+
+
+def test_disc_folders_are_no_artist_s() -> None:
+    """An album of disc folders counted as albums of an artist named after the album, whose
+    folder the artist's own then wasn't the only one (rc.29 findings)."""
+    rows = [
+        album("Band/2001 - One", "a", "Band"),
+        album("Band/2003 - Two/CD1", "a", "Band"),
+        album("Band/2003 - Two/CD2", "a", "Band"),
+    ]
+    rows = artists.joined(rows, {"Band/2003 - Two": ["Band/2003 - Two/CD1", "Band/2003 - Two/CD2"]})
+    [(_, band)] = artists.album_artists(rows).items()
+    assert band["folder"] == "Band"
+    assert band["albums"] == ["Band/2001 - One", "Band/2003 - Two"]
 
 
 def test_an_album_with_several_artists_is_listed_under_each() -> None:

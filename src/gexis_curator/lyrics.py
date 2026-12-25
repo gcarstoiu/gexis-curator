@@ -29,7 +29,7 @@ from . import lrc
 from .answers import worked_out
 from .asked import Waiting
 from .body import NO_ALBUM, NO_LIBRARY, NO_PROFILE, read_json, refuse, why_held
-from .editing import _audio, edit_album
+from .editing import edit_album, tracks_of
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
 from .lrc import LINE
@@ -153,7 +153,7 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
     install_hook(slots, str(params["user_agent"]))
     session = _session()
     here = Path(params["root"]) / subject
-    names = _audio(here, params.get("skip", ()))
+    names = tracks_of(here, params)
     tracks: dict[str, Any] = {}
     wanted: dict[str, Any] = {}
     sides: dict[str, dict[str, str]] = {}
@@ -189,6 +189,7 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
         {
             "root": params["root"],
             "skip": params.get("skip", ()),
+            "pieces": params.get("pieces"),
             "template": params.get("template") or TEMPLATE,
             "base": params.get("base"),
             "album": {},
@@ -301,7 +302,7 @@ class LyricsService:
         kept, states = self.states(library), self.matches.proposals.states(library)
         return [
             f
-            for f in self.libraries.folders(library)
+            for f in self.libraries.albums_in(library)
             if states.get(f) not in held and kept.get(f) in (None, "waiting", "again")
         ]
 
@@ -317,7 +318,9 @@ class LyricsService:
         states = self.matches.proposals.states(library)
         held = {folder for folder, state in states.items() if state in HELD}
         return [
-            f for f in self.libraries.folders(library) if f not in held and kept.get(f) == "waiting"
+            f
+            for f in self.libraries.albums_in(library)
+            if f not in held and kept.get(f) == "waiting"
         ]
 
     def running(self, library: int) -> dict[str, Any] | None:
@@ -329,7 +332,7 @@ class LyricsService:
     def picked(self, library: int, folders: list[Any], held: tuple[str, ...] = HELD) -> list[str]:
         """Albums the user chose, looked up again: those the library has, and none busy."""
         known, states = (
-            set(self.libraries.folders(library)),
+            set(self.libraries.albums_in(library)),
             self.matches.proposals.states(library),
         )
         return [
@@ -349,7 +352,8 @@ def lyrics_hooks(service: LyricsService) -> Hooks:
         landing = service.libraries.landing(library)
         return {
             **job["params"],
-            "skip": sorted(service.libraries.ignored(library["id"]).get(folder, set())),
+            "skip": sorted(service.matches.left(library["id"], folder)),
+            "pieces": service.matches.pieces(library["id"], folder),
             "root": library["folder"],
             "template": landing.get("template") or TEMPLATE,
             "base": waiting["changes"] if waiting else None,
@@ -492,7 +496,7 @@ async def find_lyrics(request: web.Request) -> web.Response:
             "nothing",
             why_held(
                 service.matches.proposals.states(library["id"]),
-                set(service.libraries.folders(library["id"])),
+                set(service.libraries.albums_in(library["id"])),
                 body["folders"],
             )
             if "folders" in body

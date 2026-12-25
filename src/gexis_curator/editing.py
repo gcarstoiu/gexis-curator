@@ -120,6 +120,20 @@ def _audio(here: Path, skip: Sequence[str] = ()) -> list[str]:
     ]
 
 
+def tracks_of(here: Path, params: Mapping[str, Any]) -> list[str]:
+    """An album's audio files, but those left as they are; one of disc folders (decision
+    0076) has each disc's, named from its own folder (CD1/01 Star.flac), as matching and
+    applying name them. For whatever works on an album: lyrics and the sound analysis didn't
+    look into disc folders (rc.29 findings)."""
+    skip = params.get("skip") or ()
+    names = _audio(here, skip)
+    for piece in params.get("pieces") or []:
+        if (here / piece).is_dir():
+            named = [f"{piece}/{name}" for name in _audio(here / piece)]
+            names += [name for name in named if name not in skip]
+    return names
+
+
 def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
     """An edit unit: one album's changes, worked out from its files and the edit."""
     here = Path(params["root"]) / subject
@@ -127,13 +141,7 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     tracks: dict[str, dict[str, Any]] = dict(params.get("tracks") or {})
     base = {c["file"]: c for c in params.get("base") or []}
     root = Path(params["root"])
-    names = _audio(here, params.get("skip", ()))
-    # An album of disc folders (decision 0076): each disc's files, named from the album's
-    # folder (CD1/01 Star.flac), as matching and applying name them.
-    for piece in params.get("pieces") or []:
-        if (here / piece).is_dir():
-            named = [f"{piece}/{name}" for name in _audio(here / piece)]
-            names += [name for name in named if name not in params.get("skip", ())]
+    names = tracks_of(here, params)
     gone = sorted(set(tracks) - set(names))
     if gone:
         return {"state": "refused", "reason": f"{gone[0]} is gone since the album was opened."}
@@ -172,9 +180,12 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         try:
             media = MediaFile(str(path))
         except (FileTypeError, UnreadableFileError, OSError) as error:
-            if params.get("place"):
-                # Moved or copied into the library, the rest of the album goes, and a damaged
-                # file stays, as the sheet said; a disk that gives nothing stops it (0099).
+            if not params.get("typed"):
+                # Only in Edit, which shows each file, does a damaged one stop the album. One
+                # moved or copied into the library goes without it, as the sheet said (0099);
+                # and an action does what it can for the others: a damaged file kept its whole
+                # album from ever getting a cover or lyrics (rc.29 findings). A disk that
+                # gives nothing stops it.
                 given(path)
                 continue
             return {
@@ -210,6 +221,9 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     artists = Counter(str(a["artist"]) for _, _, _, a in read if _none(a.get("artist")) is not None)
     # Ties go to the name first in character order, as the editor works it out.
     fallback = min(artists.items(), key=lambda kv: (-kv[1], kv[0]))[0] if artists else None
+    # Discs without a count of them: as on an album that says it has several, or one disc's
+    # tracks are named 01 beside another's 2-01 (rc.29 findings).
+    discs = max((_disc(after.get("disc")) for _, _, _, after in read), default=0)
     changes = []
     for name, mine, now, after in read:
         tags = [
@@ -224,6 +238,8 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             made["albumartists"] = [c for c in credited if c]
         if "albumartist" not in made and fallback:
             made["albumartist"] = fallback
+        if discs > 1 and "disctotal" not in made:
+            made["disctotal"] = discs
         lacking = _unnamed(template, made) if asked else []
         if lacking:
             return {
@@ -267,10 +283,9 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         c["path"]["to"] if c["path"] else f"{c.get('folder', subject)}/{c['file']}" for c in changes
     ]
     if len(set(targets)) != len(targets):
-        return {
-            "state": "refused",
-            "reason": "Two tracks would get the same name. Give each a number or a title.",
-        }
+        # The same track twice, or tracks whose tags don't tell them apart: each keeps a name
+        # of its own, as files put together do. Refused, the whole album stayed (rc.29).
+        _apart(changes, targets, subject)
     if not params.get("find_cover"):
         return {
             "state": "edited",
@@ -293,6 +308,29 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     if found is None:
         return {"state": "refused", "reason": "None of your cover sources has one for its release."}
     return {"state": "edited", "changes": changes, "cover_found": found}
+
+
+def _disc(value: Any) -> int:
+    return int(value) if str(value or "").isdigit() else 0
+
+
+def _apart(changes: list[dict[str, Any]], targets: list[str], subject: str) -> None:
+    """Files that would get one name get (2), (3) after it; a file that has its name already
+    keeps it, so that nothing changes when names are worked out again."""
+    taken: dict[str, set[str]] = {}
+    for change, target in sorted(
+        zip(changes, targets, strict=True), key=lambda pair: pair[0]["path"] is not None
+    ):
+        folder, _, name = target.rpartition("/")
+        there = taken.setdefault(folder, set())
+        new = numbered(name, there)
+        there.add(new)
+        if new == name:
+            continue
+        home = change.get("folder", subject)
+        old = f"{home}/{change['file']}" if home else change["file"]
+        to = f"{folder}/{new}" if folder else new
+        change["path"] = {"from": old, "to": to} if to != old else None
 
 
 # How the fields a name is made from are called in a refusal.
@@ -382,10 +420,7 @@ def edit_hooks(service: MatchService) -> Hooks:
             **job["params"],
             "skip": sorted(service.left(library["id"], folder)),
             # Its disc folders, by their names inside the album's folder (decision 0076).
-            "pieces": [
-                p.rsplit("/", 1)[-1]
-                for p in service.libraries.discs(library["id"]).get(folder) or []
-            ],
+            "pieces": service.pieces(library["id"], folder),
             "root": library["folder"],
             "template": landing.get("template") or TEMPLATE,
             # The edit goes on top of what already waits in the preview for the album.
@@ -686,14 +721,10 @@ async def edit_albums(request: web.Request) -> web.Response:
             folder=busy[0],
         )
     taken_up(service, library["id"], folders)
-    # Typed in Edit, not found by a look-up that works its changes out the same way.
-    params = {
-        "library": library["id"],
-        "album": album,
-        "tracks": tracks,
-        "cover": cover,
-        "typed": True,
-    }
+    params = {"library": library["id"], "album": album, "tracks": tracks, "cover": cover}
+    if not (rename or clean or find_cover):
+        # Typed in Edit, not worked out by one of Library's actions the same way.
+        params["typed"] = True
     if rename:
         params["rename"] = True
     if write:

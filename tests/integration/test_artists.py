@@ -44,8 +44,8 @@ async def client(aiohttp_client: ClientMaker, tmp_path: Path) -> Client:
         ("Band/2001 - One", BAND, "Band"),
         ("Band/2003 - Two", BAND, "Band"),
         ("Other/Album", OTHER, "Other"),
-        ("Spread/A", SPREAD, "Spread"),
-        ("Elsewhere/B", SPREAD, "Spread"),
+        ("One/A", SPREAD, "Spread"),
+        ("Two/B", SPREAD, "Spread"),
     ):
         make(
             music / folder / "01.mp3",
@@ -114,7 +114,7 @@ async def test_artists_their_folders_and_what_is_looked_up(client: Client) -> No
 async def test_an_artist_look_up_refused_says_why(client: Client) -> None:
     """Look up on chosen albums whose artists can't be looked up says which condition
     failed, counted (decision 0061): never "the albums may be busy"."""
-    spread = await client.post("/api/libraries/1/artists/look-up", json={"folders": ["Spread/A"]})
+    spread = await client.post("/api/libraries/1/artists/look-up", json={"folders": ["One/A"]})
     assert (spread.status, (await spread.json())["message"]) == (
         409,
         "1 artist has its albums in more than one folder, and pictures are written into the "

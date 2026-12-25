@@ -363,7 +363,11 @@ def fake_sound(subject: str, params: Mapping[str, Any], slots: SlotClient) -> di
     marks.mkdir(exist_ok=True)
     (marks / f"{subject.replace('/', ' - ')}.start").write_text(str(time.monotonic()))
     time.sleep(0.3)
-    names = editing._audio(Path(params["root"]) / subject, params.get("skip", ()))
+    names = [
+        n
+        for n in editing.tracks_of(Path(params["root"]) / subject, params)
+        if "Broken" not in n  # the analysis leaves out a file it can't read
+    ]
     track = {
         "bpm": 120.2,
         "bpm_confidence": 3.0,

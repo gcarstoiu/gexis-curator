@@ -16,6 +16,7 @@ import errno
 import hashlib
 import logging
 import os
+import re
 import struct
 import threading
 from collections import Counter, defaultdict
@@ -27,7 +28,7 @@ from typing import Any
 
 from mediafile import Image, ImageType, MediaFile, UnreadableFileError
 
-from . import copying, credits, matching, several, writing
+from . import copying, credits, in_place, matching, several, writing
 from .listing import COVER_NAMES as PLAYED_COVERS
 from .listing import IMAGES, cover_file
 from .scan import read_file
@@ -37,6 +38,7 @@ from .tags import remove_old
 # The Cover Art Archive's front cover, at 1200 and else 500 pixels, the sizes it makes
 # (musicbrainz.org/doc/Cover_Art_Archive/API, read 15 December 2026).
 FRONT = "https://coverartarchive.org/release/{}/front-{}"
+_CAA_RELEASE = re.compile(r"^https?://coverartarchive\.org/release/([0-9a-f-]{36})/")
 SIZES = (1200, 500)
 # A cover is used when its shorter side is at least this many pixels and its sides
 # differ by no more than this share of the longer one.
@@ -120,8 +122,18 @@ COVER_HOSTS = ("assets.fanart.tv", "theaudiodb.com")
 NAMES = {"caa": "The Cover Art Archive", "fanart": "fanart.tv", "theaudiodb": "TheAudioDB"}
 
 
+def _release_of(chosen: Mapping[str, Any], release: str | None) -> str | None:
+    """The release a chosen cover is the front of: the one it was found for, which its
+    address names too for a cover found before that was kept; else the album's."""
+    named = _CAA_RELEASE.match(str(chosen.get("url") or ""))
+    return str(chosen.get("release") or "") or (named[1] if named else None) or release
+
+
 def fetch_cover(
-    release: str, slots: SlotClient, user_agent: str, chosen: Mapping[str, Any] | None = None
+    release: str | None,
+    slots: SlotClient,
+    user_agent: str,
+    chosen: Mapping[str, Any] | None = None,
 ) -> tuple[bytes | None, str]:
     """The chosen cover by the rules, or why there is none: fanart.tv's or TheAudioDB's
     from its address, else the release's front cover from the Cover Art Archive."""
@@ -143,8 +155,11 @@ def fetch_cover(
         if why:
             return None, f"{NAMES[source]}’s cover {why}; the files keep what they have."
         return response.content, ""
+    of = _release_of(chosen or {}, release)
+    if not of:
+        return None, "Its files name no MusicBrainz release, which covers are found by."
     for size in SIZES:
-        response = session.get(FRONT.format(release, size), timeout=60)
+        response = session.get(FRONT.format(of, size), timeout=60)
         if response.status_code == 404:
             continue
         if response.status_code != 200:
@@ -1139,18 +1154,35 @@ def _new_lyrics(album: Album, p: dict[str, Any]) -> None:
 def _file(p: dict[str, Any], album: Album, cover: bytes | None, v23: bool) -> None:
     source, dest, tags = p["source"], p["dest"], p["tags"]
     if tags or p.get("drop") or cover is not None:
+        edit = _edit(tags, cover, v23, p.get("drop"))
+        change = in_place.worked_out(source, edit)
+        if change is not None:
+            _in_place(album, source, dest, change)
+            return
         before = writing.examine(source)
         head, tail = writing.envelope(source, before.layout)
         images = [i.data for i in MediaFile(str(source)).images or []]
         packed, pieces = writing.pack(head, tail, images, before.layout.ogg)
         detail = {"digest": before.digest, "sha_before": before.sha256, "to": str(dest)}
         record = album.keep("tags", source, None, detail, packed, pieces)
-        after = writing.write_copy(source, source, _edit(tags, cover, v23, p.get("drop")), before)
+        after = writing.write_copy(source, source, edit, before)
         album.written(record, source, {"sha_after": after.sha256})
         if dest != source:
             _rename(album, record, source, dest)
     elif dest != source:
         record = album.keep("move", source, dest, {})
+        _rename(album, record, source, dest)
+
+
+def _in_place(album: Album, source: Path, dest: Path, change: in_place.Change) -> None:
+    """A track's tags written into the file itself, the old ones kept first (0106)."""
+    images = [i.data for i in MediaFile(str(source)).images or []]
+    ogg = change.head[:4] == b"OggS"
+    packed, pieces = writing.pack(change.head, change.tail, images, ogg)
+    record = album.keep("tags", source, None, {**change.detail(), "to": str(dest)}, packed, pieces)
+    in_place.written(source, change)
+    album.written(record, source, {})
+    if dest != source:
         _rename(album, record, source, dest)
 
 
@@ -1421,20 +1453,26 @@ def _taken_back(
             for name in os.listdir(here) if here.is_dir() else ():
                 if writing.is_temp(name):
                     (here / name).unlink()
-    slots.call("undo.marked", undo_records(begun, images))
+    slots.call("undo.marked", undo_records(begun, images, _starting(slots)))
+
+
+def _starting(slots: SlotClient) -> Callable[[int], None]:
+    return lambda record: slots.call("undo.starting", record)
 
 
 def undo_records(
-    records: list[dict[str, Any]], images: Mapping[str, bytes]
+    records: list[dict[str, Any]],
+    images: Mapping[str, bytes],
+    starting: Callable[[int], None] = lambda _record: None,
 ) -> list[dict[str, Any]]:
     """Put back what records say was changed, newest first. Folders the change made go
-    once they are empty."""
+    once they are empty. starting: told of a record before a file is written into (0106)."""
     results: list[dict[str, Any]] = []
     made: list[Path] = []
     # The artist's files come last: they stay while another album of the artist's is there.
     for record in sorted(records, key=lambda r: bool(r["detail"].get("of_the_artist"))):
         try:
-            outcome, note = _undo(record, images, made)
+            outcome, note = _undo(record, images, made, starting)
         except Exception as error:
             outcome, note = "left", f"{type(error).__name__}: {error}"
         results.append({"id": record["id"], "outcome": outcome, "note": note})
@@ -1444,7 +1482,12 @@ def undo_records(
     return results
 
 
-def _undo(record: dict[str, Any], images: Mapping[str, bytes], made: list[Path]) -> tuple[str, str]:
+def _undo(
+    record: dict[str, Any],
+    images: Mapping[str, bytes],
+    made: list[Path],
+    starting: Callable[[int], None],
+) -> tuple[str, str]:
     action, detail, state = record["action"], record["detail"], record["state"]
     before = Path(record["path_before"]) if record["path_before"] else None
     after = Path(record["path_after"]) if record["path_after"] else None
@@ -1456,7 +1499,7 @@ def _undo(record: dict[str, Any], images: Mapping[str, bytes], made: list[Path])
                 writing.make_folder(folder)
         return "undone", ""
     if action == "tags" and before:
-        return _undo_tags(record, before, after, images)
+        return _undo_tags(record, before, after, images, starting)
     if action == "copy" and after:
         if not after.exists():
             return "undone", ""
@@ -1489,7 +1532,11 @@ def _undo(record: dict[str, Any], images: Mapping[str, bytes], made: list[Path])
 
 
 def _undo_tags(
-    record: dict[str, Any], before: Path, after: Path | None, images: Mapping[str, bytes]
+    record: dict[str, Any],
+    before: Path,
+    after: Path | None,
+    images: Mapping[str, bytes],
+    starting: Callable[[int], None],
 ) -> tuple[str, str]:
     detail = record["detail"]
     planned = Path(detail["to"]) if detail.get("to") else None
@@ -1500,6 +1547,8 @@ def _undo_tags(
             break
     if current is None:
         return "left", f"{before.name} is gone, so its tags couldn’t be put back."
+    if detail.get("in_place"):
+        return _undo_in_place(record, before, current, images, starting)
     whole = _sha(current)
     if whole == detail["sha_before"]:
         if current != before:
@@ -1511,21 +1560,54 @@ def _undo_tags(
         if os.path.lexists(before):
             return "left", f"{before.name} couldn’t go back: another file has its old name."
         writing.move(current, before)
-    packed = writing.Packed(
-        record["head"] or b"",
-        record["tail"] or b"",
-        record["pages"] or b"",
-        [(str(c[0]), int(c[1]), int(c[2]), str(c[3])) for c in detail.get("cuts", [])],
-    )
-    head, tail = writing.unpack(packed, images)
+    head, tail = _ends(record, images)
     writing.rebuild(before, head, tail, detail["digest"])
     return "undone", ""
 
 
-def undo_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+def _ends(record: Mapping[str, Any], images: Mapping[str, bytes]) -> tuple[bytes, bytes]:
+    """What came before a file's audio and after it, as its record keeps them."""
+    packed = writing.Packed(
+        record["head"] or b"",
+        record["tail"] or b"",
+        record["pages"] or b"",
+        [(str(c[0]), int(c[1]), int(c[2]), str(c[3])) for c in record["detail"].get("cuts", [])],
+    )
+    return writing.unpack(packed, images)
+
+
+def _undo_in_place(
+    record: dict[str, Any],
+    before: Path,
+    current: Path,
+    images: Mapping[str, bytes],
+    starting: Callable[[int], None],
+) -> tuple[str, str]:
+    """Tags written into the file itself (0106), put back there; one that got another name on
+    the disk since is copied and swapped in, so that the other keeps what it has."""
+    if current != before and os.path.lexists(before):
+        return "left", f"{before.name} couldn’t go back: another file has its old name."
+    head, tail = _ends(record, images)
+    sure = record["state"] == "written"
+    kept = record["detail"]["in_place"]
+    state = in_place.state_of(current, kept)
+    if sure and state not in ("before", "after"):
+        return "left", f"{current.name} changed since it was written, so it was left as it is."
+    if sure and state == "after" and current.stat().st_nlink > 1:
+        writing.rebuild(current, head, tail, writing.examine(current).digest)
+    elif state != "before":
+        starting(record["id"])
+        if in_place.put_back(current, kept, head, tail) == "changed":
+            return "left", f"{current.name} changed since it was written, so it was left as it is."
+    if current != before:
+        writing.move(current, before)
+    return "undone", ""
+
+
+def undo_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """An undo unit: put one album back as its records say, and read it again; and the
     folder it was put together with, which keeps its own files (Phase 12)."""
-    results = undo_records(params["records"], params["images"])
+    results = undo_records(params["records"], params["images"], _starting(slots))
     out: dict[str, Any] = {"results": results}
     if params.get("root") and params.get("read") is not None:
         # Use, or an edit renaming nothing (decision 0079): the folders it wrote in.

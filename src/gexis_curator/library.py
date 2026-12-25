@@ -1058,6 +1058,13 @@ class Libraries:
             self._discs[library] = kept
         return {album: list(pieces) for album, pieces in kept[1].items()}
 
+    def albums_in(self, library: int) -> list[str]:
+        """The library's albums by their folders: each folder holding audio, but disc
+        folders joined into the folder that holds them (decision 0076)."""
+        discs = self.discs(library)
+        joined = {p for pieces in discs.values() for p in pieces}
+        return sorted([f for f in self.folders(library) if f not in joined] + list(discs))
+
     def hinted(self, library: int, hint: str) -> set[str]:
         """The folders the user gave a hint about how they make albums (0076 to 0078)."""
         rows = self.conn.execute(

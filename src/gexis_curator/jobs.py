@@ -432,7 +432,11 @@ class Jobs:
         return None
 
     def unit_finished(self, job: int, seq: int, outcome: str, detail: Any) -> None:
-        """Save a unit's result the moment it finishes (outcome 'done' or 'failed')."""
+        """Save a unit's result the moment it finishes (outcome 'done' or 'failed'). A failure
+        its hooks made an answer of ("not applied", with why) is kept as that why: its text
+        used to be the answer's own, braces and all (rc.29 findings)."""
+        if isinstance(detail, dict) and outcome != "done":
+            detail = detail.get("reason") or "no reason given"
         result, error = (json.dumps(detail), None) if outcome == "done" else (None, str(detail))
         self.conn.execute(
             "UPDATE units SET state = ?, result = ?, error = ?, finished = ?"
@@ -514,6 +518,16 @@ class Jobs:
             }
             for seq, subject, state, result, error in rows
         ]
+
+    def failed_for(self, job: int, most: int = 3) -> list[tuple[str, int, str]]:
+        """Why units failed, in words, the most frequent first; how many for each, and the
+        subject of one of them."""
+        rows = self.conn.execute(
+            "SELECT error, COUNT(*), MIN(subject) FROM units WHERE job_id = ? AND state = 'failed'"
+            " GROUP BY error ORDER BY 2 DESC, 1 LIMIT ?",
+            (job, most),
+        ).fetchall()
+        return [(plain(str(e or "no reason given")), int(n), str(s)) for e, n, s in rows]
 
     def whys(self, job: int) -> list[tuple[str, int]]:
         """Why its albums weren't written, by a word for each reason, the most first."""
@@ -842,6 +856,11 @@ class Scheduler:
         # One warning for all it couldn't do, with why: an entry each, at Info, says which.
         # Each was a warning of its own (George's findings of 25 December 2026).
         whys = [f"{n} {WHY.get(code, WHY['other'])}" for code, n in self.jobs.whys(number)]
+        names: list[str] = []
+        for why, n, subject in self.jobs.failed_for(number) if units["failed"] else ():
+            whys.append(f"{n} failed: {why}")
+            # What a reason may name of its album is blanked, as in the album's own entry.
+            names += self.about(job, subject)[2]
         log.log(
             logging.WARNING if whys or units["failed"] else logging.INFO,
             "Job %d finished: %s, %s%s%s",
@@ -850,7 +869,7 @@ class Scheduler:
             ", ".join([*(came or [f"{units['done']} done"]), f"{units['failed']} failed"]),
             f" ({', '.join(whys)})" if whys else "",
             _took(self.jobs.carried(number)),
-            extra={"job": number, **_library_of(job)},
+            extra={"job": number, **_library_of(job), "names": names},
         )
 
     def _held(self, number: int, seq: int, job: dict[str, Any], subject: str, detail: Any) -> bool:
@@ -968,7 +987,7 @@ class Scheduler:
                 break
             self.jobs.count_requests(number, asked)
             if outcome == "failed":
-                self._said(logging.INFO, job, subject, "failed: %s", detail)
+                self._said(logging.INFO, job, subject, "failed: %s", plain(str(detail)))
                 if detail == "The worker stopped.":
                     self.workers.pop(library).stop()
             else:
@@ -992,7 +1011,8 @@ class Scheduler:
                         outcome, detail = "failed", f"Its result couldn't be kept: {error}"
                 if outcome == "done" and self._held(number, seq, job, subject, detail):
                     continue
-                self._kept(job, subject, detail)
+                if outcome == "done":
+                    self._kept(job, subject, detail)
                 self._done(number, seq, outcome, detail)
 
     def _lasting(self, job: dict[str, Any]) -> contextlib.AbstractContextManager[None]:
@@ -1030,7 +1050,7 @@ class Scheduler:
                         return
                     self.jobs.count_requests(number, asked)
                     if outcome == "failed":
-                        self._said(logging.INFO, job, subject, "failed: %s", detail)
+                        self._said(logging.INFO, job, subject, "failed: %s", plain(str(detail)))
                         if detail == "The worker stopped.":
                             stopped = self.workers.pop(key, None)
                             if stopped is not None:
@@ -1184,7 +1204,7 @@ class Scheduler:
                         took = time.monotonic() - began
                         self._said(logging.DEBUG, job, subject, "done in %.1f s", took)
                     if outcome == "failed":
-                        self._said(logging.INFO, job, subject, "failed: %s", detail)
+                        self._said(logging.INFO, job, subject, "failed: %s", plain(str(detail)))
                         if detail == "The worker stopped.":
                             stopped = self.workers.pop(key, None)
                             if stopped is not None:
@@ -1202,7 +1222,8 @@ class Scheduler:
                             outcome, detail = "failed", f"Its result couldn't be kept: {error}"
                     if outcome == "done" and self._held(number, seq, job, subject, detail):
                         continue
-                    self._kept(job, subject, detail)
+                    if outcome == "done":
+                        self._kept(job, subject, detail)
                     self._done(number, seq, outcome, detail)
                 finally:
                     taken.discard(seq)

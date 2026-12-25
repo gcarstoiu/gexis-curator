@@ -28,7 +28,7 @@ import json
 import os
 import re
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -45,6 +45,7 @@ from .checks import credits, release_of
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
 from .library import Libraries
+from .loose import plain as letters
 from .outside import CLIENT_KEY, USER_AGENT
 from .settings import Settings, asked
 from .slots import SlotClient
@@ -769,14 +770,42 @@ class Artists:
 VARIOUS_ARTISTS = "89ad4ac3-39f7-470e-963a-56509c546377"
 
 
+def _called(name: Any) -> str:
+    """An artist's name to compare with a folder's: "Beatles, The" is "The Beatles", and what
+    a folder's name can't hold, such as a slash, doesn't count."""
+    text = re.sub(r"^the\s+|\s*,\s*the$", "", str(name or "").strip(), flags=re.IGNORECASE)
+    return letters(text) or text.casefold()
+
+
+def joined(
+    albums: Sequence[Mapping[str, Any]], discs: Mapping[str, Sequence[str]]
+) -> list[dict[str, Any]]:
+    """The folders' credits with each album of disc folders as one album, in its own folder
+    (decision 0076): its discs' folders aren't albums, nor its folder an artist's."""
+    piece = {p: album for album, pieces in discs.items() for p in pieces}
+    out: dict[str, dict[str, Any]] = {}
+    for album in albums:
+        folder = piece.get(album["folder"], album["folder"])
+        known = out.setdefault(folder, {**album, "folder": folder})
+        if not known["credits"]:
+            known["credits"] = album["credits"]
+        if known["release"] != album["release"]:
+            known["release"] = ""
+    return list(out.values())
+
+
 def album_artists(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     """Each album artist with a MusicBrainz artist: its name, its albums, those credited to
-    other artists too ("shared", decision 0080), and its own folder, the one folder of the
-    library holding the albums filed under it and no one else's (None without one). An album
-    credited to several artists is filed under the first (decision 0062): only its folder
-    counts for the first, and it is listed under each."""
+    other artists too ("shared", decision 0080), and its own folder (None without one). An
+    album credited to several artists is filed under the first (decision 0062): only its
+    folder counts for the first, and it is listed under each.
+
+    An artist's own folder is the one that has its name, whatever else is in it: an album
+    not identified yet, or one by someone else, kept many artists from having any (rc.29
+    findings). Without one, it is the one folder holding its albums and no one else's."""
     by_artist: dict[str, dict[str, Any]] = {}
     by_parent: dict[str, set[str]] = defaultdict(set)
+    music = {str(album["folder"]) for album in albums}
     for album in albums:
         credited = album["credits"]
         parent = str(PurePosixPath(album["folder"]).parent)
@@ -789,19 +818,48 @@ def album_artists(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, An
             if mbid == VARIOUS_ARTISTS:
                 continue
             entry = by_artist.setdefault(
-                mbid, {"mbid": mbid, "name": "", "albums": [], "shared": [], "parents": set()}
+                mbid,
+                {
+                    "mbid": mbid,
+                    "name": "",
+                    "albums": [],
+                    "shared": [],
+                    "parents": Counter(),
+                    "names": set(),
+                },
             )
             entry["name"] = entry["name"] or name
+            entry["names"].add(_called(name))
             entry["albums"].append(album["folder"])
             if len(credited) > 1:
                 entry["shared"].append(album["folder"])
-            if n == 0:
-                entry["parents"].add(parent)
+            if n == 0 and parent:
+                entry["parents"][parent] += 1
+            elif n == 0:
+                entry["top"] = True
+    named: dict[str, list[tuple[int, str]]] = defaultdict(list)
+    for mbid, entry in by_artist.items():
+        names = entry.pop("names") - {""}
+        for parent, count in entry["parents"].items():
+            # A folder that holds music itself is an album's too: its picture is that cover.
+            if _called(PurePosixPath(parent).name) in names and parent not in music:
+                named[parent].append((count, mbid))
+    # Two artists of one name share its folder: it is the one's with more albums there.
+    whose = {
+        parent: max(claims)[1]
+        for parent, claims in named.items()
+        if len(claims) == 1 or max(claims)[0] > sorted(claims)[-2][0]
+    }
     out = {}
     for mbid, entry in by_artist.items():
         parents = entry.pop("parents")
-        only = next(iter(parents)) if len(parents) == 1 else None
-        entry["folder"] = only if only and by_parent[only] == {mbid} else None
+        spread = len(parents) + bool(entry.pop("top", False)) > 1
+        mine = [p for p in parents if whose.get(p) == mbid]
+        only = next(iter(parents)) if len(parents) == 1 and not spread else None
+        if mine:
+            entry["folder"] = min(mine, key=lambda p: (-parents[p], p))
+        else:
+            entry["folder"] = only if only and by_parent[only] == {mbid} else None
         out[mbid] = entry
     return out
 
@@ -842,6 +900,10 @@ class ArtistService:
         default_factory=dict
     )
 
+    def credited(self, library: int) -> list[dict[str, Any]]:
+        """Each album's artists as its files credit them, an album of disc folders as one."""
+        return joined(self.libraries.credited(library), self.libraries.discs(library))
+
     def _store(self, library: int) -> Settings | None:
         """The settings a library's look-ups follow: its profile's (decision 0070)."""
         return self.settings.of_library(library) if self.settings is not None else None
@@ -861,7 +923,7 @@ class ArtistService:
         self, library: dict[str, Any]
     ) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, Any]]:
         found = self.artists.all(library["id"])
-        artists = album_artists(self.libraries.credited(library["id"]))
+        artists = album_artists(self.credited(library["id"]))
         # Each artist named by the look-up when its albums' files didn't name it.
         for mbid, entry in artists.items():
             if not entry["name"] and mbid in found:
@@ -887,7 +949,7 @@ class ArtistService:
         rows = self.artists.albums(library)
         where = self.places(library)
         out = {}
-        for folder, album in several(self.libraries.credited(library)).items():
+        for folder, album in several(self.credited(library)).items():
             row = rows.get(album["release"]) or {}
             written = [w for w in row.get("written") or [] if w.get("folder") == folder]
             out[folder] = {
@@ -983,7 +1045,7 @@ def artist_hooks(service: ArtistService) -> Hooks:
             if prior.get(carried):
                 kept[carried] = prior[carried]
         kept["waiting"] = [t for t in TOPICS if detail.get(t) and t not in mine]
-        if not (album_artists(service.libraries.credited(library)).get(mbid) or {}).get("folder"):
+        if not (album_artists(service.credited(library)).get(mbid) or {}).get("folder"):
             # No folder of its own (decision 0080): kept in the curator, and only what goes
             # into the albums shown with it waits to be written there.
             shown = any(
@@ -1011,7 +1073,7 @@ def file_hooks(service: ArtistService) -> Hooks:
         library = service.libraries.get(int(job["params"]["library"]))
         if found is None or library is None:
             return {"root": "/nonexistent", "folder": "", "action": "none"}
-        entry = album_artists(service.libraries.credited(library["id"])).get(found["mbid"], {})
+        entry = album_artists(service.credited(library["id"])).get(found["mbid"], {})
         detail = found["detail"]
         # Only what was asked: a topic chosen by hand, one applied from the preview, or all
         # that waits (decision 0064).

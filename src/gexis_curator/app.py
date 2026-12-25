@@ -397,6 +397,7 @@ def create_app(
         "undo.keep": undo.keep,
         "undo.written": undo.written,
         "undo.marked": undo.marked,
+        "undo.starting": undo.starting,
         "deleting.note": copies.deletions.note,
     }
 

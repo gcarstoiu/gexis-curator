@@ -1,0 +1,401 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Every action of Library on every sort of album, from its button to what is in the files
+and back: covers were found and never written for albums whose tags were right already, and
+artists passed over, while each step had tests of its own (rc.29 findings). The services are
+stand-ins (world_for_tests.py); everything else is the curator's own, in its real workers."""
+
+import asyncio
+import hashlib
+import json
+import shutil
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient
+from mediafile import Image, ImageType, MediaFile
+from world_for_tests import KINDS, WORLD, ident, picture
+
+from gexis_curator import writing
+from gexis_curator.access import Scrypt
+from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.config import Config
+from gexis_curator.keys import KEYS_KEY
+
+Client = TestClient[web.Request, web.Application]
+ClientMaker = Callable[..., Awaitable[Client]]
+SILENCE = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
+OLD = "OLDPROGRAM"
+FORMATS = ("flac", "mp3", "ogg", "opus", "m4a", "wav", "aiff", "wma", "ape", "wv", "mpc", "dsf")
+
+# Folder, its files' formats, and what is particular about it.
+ALBUMS: dict[str, dict[str, Any]] = {
+    "Aldo/2001 - Own Tags": {},
+    "Aldo/2002 - Second": {"formats": ("mp3", "mp3")},
+    "Bea/2003 - Duets": {"artists": ["Bea", "Cyd"]},
+    "Cyd/2004 - Alone": {},
+    "Dora/2004 - Discs/CD1": {"disc": 1, "album": "Discs", "year": 2004},
+    "Dora/2004 - Discs/CD2": {"disc": 2, "album": "Discs", "year": 2004},
+    "evan stuff/number five": {"artists": ["Evan"], "album": "Five", "year": 2005},
+    "Fay/2006 - Formats": {"formats": FORMATS},
+    "Gil/2007 - One Bad": {"broken": "09 Broken.mp3"},
+    "Hana/2008 - Has All": {"cover": True, "lyrics": True, "clean": True},
+    "Ida/2009 - Not Identified": {"ids": False},
+    "Ida/2010 - Identified": {},
+    "jon/two of one name": {
+        "artists": ["Jon"],
+        "album": "Twins",
+        "year": 2011,
+        "same": True,
+        "formats": ("mp3", "mp3"),
+    },
+    "Various Artists/2012 - Mix": {"artists": ["Various Artists"]},
+    "Kim/2013 - Nothing Known": {"unknown": True},
+}
+HOSTS = (
+    "musicbrainz.org",
+    "coverartarchive.org",
+    "webservice.fanart.tv",
+    "assets.fanart.tv",
+    "www.wikidata.org",
+    "en.wikipedia.org",
+    "lrclib.net",
+)
+VARIOUS = "89ad4ac3-39f7-470e-963a-56509c546377"
+IN_LIBRARY = sorted(
+    {f.removesuffix("/CD1").removesuffix("/CD2") for f, a in ALBUMS.items() if a.get("ids", True)}
+)
+
+
+async def never_breached(_password: str) -> bool:
+    return False
+
+
+def named(folder: str) -> tuple[list[str], str, int]:
+    """An album's artists, title and year: as given, else as its folder says them."""
+    of = ALBUMS[folder]
+    who, _, rest = folder.partition("/")
+    year, _, title = rest.partition(" - ")
+    return of.get("artists") or [who], of.get("album") or title, of.get("year") or int(year)
+
+
+def make_library(root: Path) -> None:
+    """The made-up music: the test's silences, tagged as other programs leave them."""
+    for folder, of in ALBUMS.items():
+        artists, title, year = named(folder)
+        (root / folder).mkdir(parents=True)
+        for n, kind in enumerate(of.get("formats") or ("flac", "mp3"), 1):
+            path = root / folder / f"{n:02d} Song {n}.{kind}"
+            shutil.copyfile(SILENCE / f"silence.{kind}", path)
+            media = MediaFile(str(path))
+            media.title = "Same" if of.get("same") else f"{title} {n}"
+            media.track = 1 if of.get("same") else n
+            media.artist, media.album, media.year = artists[0], title, year
+            media.albumartist = " & ".join(artists)
+            media.disc = of.get("disc")
+            if of.get("ids", True):
+                ids = [VARIOUS if a == "Various Artists" else ident(a) for a in artists]
+                media.mb_albumartistid = ids[0]
+                if len(artists) > 1:
+                    media.albumartists, media.mb_albumartistids = artists, ids
+                media.mb_albumid, media.mb_releasegroupid = ident(title), ident(f"{title} group")
+                media.mb_trackid = ident(f"{title} {n}")
+            if of.get("cover"):
+                media.images = [Image(data=picture("own"), type=ImageType.front)]
+            if of.get("lyrics"):
+                media.lyrics = "[00:01.00] Own"
+            media.save()
+            if not of.get("clean"):
+                left_behind(path)
+        if of.get("cover"):
+            (root / folder / "cover.jpg").write_bytes(picture("own"))
+        if of.get("broken"):
+            (root / folder / of["broken"]).write_bytes(b"\0" * 5000)
+
+
+def left_behind(path: Path) -> None:
+    """A tag of another program, in the formats that hold any name."""
+    import mutagen
+    from mutagen.id3 import TXXX
+
+    opened = mutagen.File(path)
+    if hasattr(opened.tags, "getall"):
+        opened.tags.add(TXXX(encoding=3, desc=OLD, text=["x"]))  # type: ignore[no-untyped-call]
+    elif path.suffix in (".flac", ".ogg", ".opus", ".ape", ".wv", ".mpc"):
+        opened.tags[OLD] = "x"
+    opened.save()
+
+
+def make_world(folder: Path) -> None:
+    known = [f for f, a in ALBUMS.items() if not a.get("unknown")]
+    titles = [named(f)[1] for f in known]
+    names = sorted({a for f in known for a in named(f)[0] if a != "Various Artists"})
+    lyrics = {
+        f"{title} 1": {"id": 1, "syncedLyrics": "[00:00.10] Sung", "plainLyrics": "Sung"}
+        for title in titles
+    } | {f"{title} 2": {"id": 2, "syncedLyrics": None, "plainLyrics": "Said"} for title in titles}
+    folder.mkdir()
+    (folder / "world.json").write_text(
+        json.dumps(
+            {
+                # Half the covers from the Cover Art Archive, the others from fanart.tv alone.
+                "covers": [ident(t) for t in titles[::2]],
+                "fanart_albums": [ident(f"{t} group") for t in titles[1::2]],
+                "artists": {
+                    ident(n): {"name": n, "fanart": True, "wikipedia": True} for n in names
+                },
+                "lyrics": lyrics,
+            }
+        )
+    )
+
+
+def snapshot(root: Path) -> dict[str, str]:
+    return {
+        p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
+
+
+def sounds(root: Path) -> list[str]:
+    """Every file's audio, whatever its name and tags."""
+    return sorted(
+        writing.examine(p).digest
+        for p in root.rglob("*")
+        if p.suffix[1:] in FORMATS and "Broken" not in p.name
+    )
+
+
+class Curator:
+    """The service over the made-up music, asked as its screens ask it."""
+
+    def __init__(self, client: Client, library: int, root: Path) -> None:
+        self.client, self.library, self.root = client, library, root
+        self.first = 0  # the job last started here
+
+    async def ask(self, path: str, body: dict[str, Any] | None = None) -> Any:
+        address = path if path.startswith("/api") else f"/api/libraries/{self.library}/{path}"
+        response = await (
+            self.client.get(address) if body is None else self.client.post(address, json=body)
+        )
+        data = await response.json()
+        assert response.status < 300, (address, response.status, data)
+        return data
+
+    async def idle(self) -> None:
+        for _ in range(1200):
+            await asyncio.sleep(0.05)
+            if not self.client.app[JOBS_KEY].runnable():
+                await asyncio.sleep(0.1)
+                if not self.client.app[JOBS_KEY].runnable():
+                    return
+        raise TimeoutError
+
+    async def start(self, action: str, folders: list[str]) -> int:
+        """An action's Start, as its sheet asks for it; the job's number."""
+        if action == "lyrics" or action == "sound":
+            data = await self.ask(action, {"folders": folders})
+        elif action == "artists":
+            data = await self.ask("artists/look-up", {"folders": folders})
+        else:
+            more: dict[str, Any] = {"covers": {"find_cover": True}, "rename": {"rename": True}}.get(
+                action, {}
+            )
+            if action == "clean":
+                tags = (await self.ask("old-tags", {"folders": folders}))["tags"]
+                more = {"clean": [t["name"] for t in tags if OLD in t["name"].upper()], "keep": []}
+            data = await self.ask("edit", {"folders": folders, "album": {}, **more})
+        self.first = int(data["job"]["id"])
+        return self.first
+
+    async def write(self) -> None:
+        """What was found, written."""
+        for path in ("apply", "artists/apply"):
+            address = f"/api/libraries/{self.library}/{path}"
+            response = await self.client.post(address, json={})
+            assert response.status in (202, 409), await response.text()
+        await self.idle()
+
+    def failures(self) -> list[Any]:
+        jobs = self.client.app[JOBS_KEY]
+        return [
+            (job["id"], job["kind"], unit["subject"], unit["error"] or unit["result"])
+            for job in jobs.all()
+            for unit in jobs.results(job["id"])
+            if unit["state"] == "failed" or (unit["result"] or {}).get("state") == "not applied"
+        ]
+
+
+@pytest.fixture(params=["inplace", "copied"])
+async def curator(
+    request: pytest.FixtureRequest,
+    aiohttp_client: ClientMaker,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Curator:
+    """The music in place; or copied into the library from another folder first, its tags
+    right already, as most of a large library is."""
+    make_world(tmp_path / "world")
+    monkeypatch.setenv(WORLD, str(tmp_path / "world"))
+    music = tmp_path / "music"
+    make_library(music / "old" if request.param == "copied" else music / "new")
+    (music / "new").mkdir(exist_ok=True)
+    (tmp_path / "config").mkdir()
+    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(music,))
+    quick = dict.fromkeys(HOSTS, 0.0)  # no waiting for a turn
+    client = await aiohttp_client(
+        create_app(
+            config,
+            cost=Scrypt(n=2**10),
+            breach_check=never_breached,
+            kinds=KINDS,
+            intervals=quick,
+        )
+    )
+    password = "a fairly long test passphrase"
+    await client.post("/api/setup", json={"password": password, "again": password})
+    client.app[KEYS_KEY].keys.put("fanart", "made-up-key")
+    copied = request.param == "copied"
+    body = {
+        "folder": str(music / ("old" if copied else "new")),
+        "mode": "copy" if copied else "inplace",
+        "copy_to": str(music / "new") if copied else None,
+        "players": ["lyrion"],
+    }
+    curator = Curator(client, 2 if copied else 1, music / "new")
+    await curator.ask("/api/libraries", body)
+    await curator.ask("/api/libraries/1/scan", {})
+    await curator.idle()
+    if copied:
+        await curator.ask("/api/libraries/1/move", {})
+        await curator.idle()
+    await curator.ask("/api/lyrics?profile=1", {"on": True})
+    assert curator.failures() == []
+    return curator
+
+
+async def folders_of(curator: Curator) -> list[str]:
+    """Library's albums, as its page lists them."""
+    listed = (await curator.ask("albums"))["albums"]
+    return sorted(a["folder"] for a in listed if a.get("place") == "library")
+
+
+def music_of(curator: Curator, folder: str) -> list[Path]:
+    return sorted(
+        p
+        for p in (curator.root / folder).rglob("*")
+        if p.suffix[1:] in FORMATS and "Broken" not in p.name
+    )
+
+
+def where(curator: Curator, renamed: bool = False) -> dict[str, list[Path]]:
+    """Each of Library's albums by its title, and its files, wherever it is now."""
+    out: dict[str, list[Path]] = {}
+    for path in sorted(curator.root.rglob("*")):
+        if path.suffix[1:] in FORMATS and "Broken" not in path.name:
+            out.setdefault(str(MediaFile(str(path)).album), []).append(path)
+    out.pop("Not Identified", None)
+    return out
+
+
+def check_covers(curator: Curator) -> None:
+    for title, files in where(curator).items():
+        has = title != "Nothing Known"
+        pictured = {p.name: bool(MediaFile(str(p)).images) for p in files}
+        assert set(pictured.values()) == {has}, (title, pictured)
+        home = files[0].parent
+        home = home.parent if home.name.startswith("CD") else home
+        assert (home / "cover.jpg").is_file() == has, title
+
+
+def check_clean(curator: Curator) -> None:
+    import mutagen
+
+    for files in where(curator).values():
+        for path in files:
+            tags = mutagen.File(path).tags
+            assert not any(OLD in str(k).upper() for k in (tags.keys() if tags else ())), path
+
+
+def check_lyrics(curator: Curator) -> None:
+    for title, files in where(curator).items():
+        for n, path in enumerate(files, 1):
+            has = MediaFile(str(path)).lyrics or ""
+            if title == "Has All":
+                assert has == "[00:01.00] Own", path
+            elif title == "Discs":
+                assert has, path
+            elif title in ("Nothing Known", "Twins") or n > 2:
+                assert not has, path
+            elif n == 1:
+                assert has, path
+            else:
+                assert has == "Said", path
+
+
+def check_sound(curator: Curator) -> None:
+    for files in where(curator).values():
+        for path in files:
+            assert MediaFile(str(path)).bpm, path
+
+
+def check_rename(curator: Curator) -> None:
+    there = {
+        p.relative_to(curator.root).as_posix() for files in where(curator).values() for p in files
+    }
+    assert {
+        "Evan/2005 - Five/01 Five 1.flac",
+        "Jon/2011 - Twins/01 Same.mp3",
+        "Jon/2011 - Twins/01 Same (2).mp3",
+        "Dora/2004 - Discs/1-01 Discs 1.flac",
+        "Dora/2004 - Discs/2-01 Discs 1.flac",
+        "Bea/2003 - Duets/01 Duets 1.flac",
+    } <= there, sorted(there)
+    assert not [p for p in there if "Song" in p], sorted(there)
+
+
+def check_artists(curator: Curator) -> None:
+    for name in ("Aldo", "Bea", "Cyd", "Dora", "Fay", "Gil", "Hana", "Ida"):
+        for file in ("folder.jpg", "artist.jpg", "fanart.jpg", "artist.nfo"):
+            assert (curator.root / name / file).is_file(), (name, file)
+    evan = [p.parent for p in curator.root.glob("[eE]van*/artist.nfo")]
+    assert len(evan) == 1, evan
+
+
+CHECKS = {
+    "covers": check_covers,
+    "clean": check_clean,
+    "lyrics": check_lyrics,
+    "sound": check_sound,
+    "rename": check_rename,
+    "artists": check_artists,
+}
+
+
+@pytest.mark.parametrize("action", list(CHECKS))
+async def test_an_action_does_what_it_says_and_can_be_undone(curator: Curator, action: str) -> None:
+    folders = await folders_of(curator)
+    assert len(folders) == len(IN_LIBRARY), folders
+    if action == "covers":
+        folders.remove("Hana/2008 - Has All")
+    before, heard = snapshot(curator.root), sounds(curator.root)
+    await curator.start(action, folders)
+    await curator.idle()
+    await curator.write()
+    assert curator.failures() == []
+    CHECKS[action](curator)
+    assert sounds(curator.root) == heard
+    listed = {a["folder"]: a["state"] for a in (await curator.ask("albums"))["albums"]}
+    assert set(listed.values()) <= {None, "applied"}, listed
+    # And back, as if nothing had been written.
+    if action == "artists":
+        await curator.ask("artists/put-back", {})
+    else:
+        for job in curator.client.app[JOBS_KEY].all():
+            if job["id"] >= curator.first and job["outcomes"].get("applied"):
+                await curator.ask(f"/api/jobs/{job['id']}/undo", {})
+    await curator.idle()
+    assert snapshot(curator.root) == before

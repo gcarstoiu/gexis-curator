@@ -100,6 +100,11 @@ class UndoStore:
                 "UPDATE undo SET state = ?, changed = ? WHERE id = ?", (state, _now(), record)
             )
 
+    def starting(self, record: int) -> None:
+        """A file's old tags are about to be written into it (0106): a stop from here on may
+        leave it half way, which is to be put right, not taken for someone else's change."""
+        self.mark(record, "kept")
+
     def marked(self, results: list[dict[str, Any]]) -> None:
         """What putting records back came to, for each."""
         for result in results:
