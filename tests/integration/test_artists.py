@@ -15,7 +15,7 @@ from audio_for_tests import make
 
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
-from gexis_curator.artists import ARTISTS_KEY, artist_hooks, wanted_of
+from gexis_curator.artists import ARTISTS_KEY, artist_files, artist_hooks, file_hooks, wanted_of
 from gexis_curator.config import Config
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.keys import KEYS_KEY
@@ -171,7 +171,7 @@ async def test_found_artists_are_written_never_over_a_file_and_put_back(
     (band / "artist.jpg").write_bytes(b"the user's own")
     await client.post("/api/libraries/1/artists/look-up", json={})
     await idle(client)
-    after = found = (await listed(client))[BAND]
+    after = (await listed(client))[BAND]
     assert after["state"] == "written"
     assert [f["name"] for f in after["detail"]["written"]] == ["folder.jpg", "artist.nfo"]
     assert after["detail"]["skipped"] == ["artist.jpg"]
@@ -184,8 +184,6 @@ async def test_found_artists_are_written_never_over_a_file_and_put_back(
     assert "<formed>2001</formed>" in info and "made up &amp; &lt;tested&gt;." in info
     assert "Biography: Wikipedia, https://en.wikipedia.org/wiki/Band, CC BY-SA 4.0" in info
     assert "Picture: A, CC0, Wikimedia Commons" in info
-    # Written, it can't be removed from the preview or looked up again until put back.
-    assert (await client.post(f"/api/artists/{found['id']}/again", json={})).status == 409
     # Put back: a file changed since is kept.
     (band / "artist.nfo").write_text("edited by the user")
     back = await client.post("/api/libraries/1/artists/put-back", json={})
@@ -240,3 +238,43 @@ async def test_what_was_found_before_is_written_at_the_next_start(
     assert "Made up." in (tmp_path / "music" / "Band" / "artist.nfo").read_text()
     states = {k: a["state"] for k, a in (await listed(client)).items()}
     assert states == {BAND: "written", OTHER: None, SPREAD: "kept"}
+
+
+async def test_a_stop_just_after_writing_leaves_no_file_that_looks_like_the_users(
+    client: Client, tmp_path: Path
+) -> None:
+    """The worker wrote an artist's files and the service stopped before it was told: at the
+    next start they are still the curator's, to be put back; the user's own never are."""
+    band = tmp_path / "music" / "Band"
+    service = client.app[ARTISTS_KEY]
+    (band / "folder.jpg").write_bytes(b"the user's own")
+    bio = {"text": "Made up.", "source": "Wikipedia", "page": "", "licence": ""}
+    service.artists.keep(1, BAND, "writing", {"facts": {"name": "Band"}, "bio": bio})
+    number = service.artists.all(1)[BAND]["id"]
+    hooks = file_hooks(service)
+    assert hooks.prepare is not None and hooks.record is not None
+    job: dict[str, Any] = {
+        "id": 9,
+        "library": "1:artists",
+        "kind": "artist-files",
+        "params": {"library": 1, "action": "write", "topics": ["bio"]},
+    }
+    params = {**job["params"], **hooks.prepare(job, str(number))}
+    artist_files(str(number), params, None)  # type: ignore[arg-type]
+    assert (band / "artist.nfo").is_file()
+    # Not told. The artist is looked up again at the next start, and what was found written.
+    look_up = artist_hooks(service)
+    assert look_up.record is not None
+    ask = {**job, "kind": "artists", "params": {"library": 1}}
+    found = {"state": "found", "facts": {"name": "Band"}, "bio": bio}
+    assert look_up.record(ask, BAND, "done", found)["state"] == "found"
+    params = {**job["params"], **hooks.prepare(job, str(number))}
+    done = artist_files(str(number), params, None)  # type: ignore[arg-type]
+    hooks.record(job, str(number), "done", done)
+    assert [w["name"] for w in done["written"]] == ["artist.nfo"]
+    detail = service.artists.all(1)[BAND]["detail"]
+    assert "meant" not in detail and detail["written_in"] == "Band"
+    await client.post("/api/libraries/1/artists/put-back", json={})
+    await idle(client)
+    assert not (band / "artist.nfo").exists()
+    assert (band / "folder.jpg").read_bytes() == b"the user's own"

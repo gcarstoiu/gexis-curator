@@ -3,7 +3,7 @@
 // each one's icon and colour, its name, and which albums could use it. One album's actions
 // show what they find and write it at once; several albums' are checked and written in their sheet (0081).
 import { pathFor, TEMPLATE } from './names.js';
-import { creditedNames } from './artists.svelte.js';
+import { unpictured } from './artists.svelte.js';
 
 /** @type {Record<string, string>} */
 export const PATHS = {
@@ -65,7 +65,7 @@ export function couldUse(a, id, ctx) {
   if (id === 'sound') return a.analysed == null;
   if (id === 'lyrics') return ctx.lyricsOn && (!a.looked || (a.words?.notlooked ?? 0) > 0);
   if (id === 'artists' && a.loose && a.artist === 'Various Artists') return false;
-  if (id === 'artists') return unpictured(a, ctx).length > 0;
+  if (id === 'artists') return unpictured(a, ctx.picture).length > 0;
   return false;
 }
 
@@ -81,7 +81,7 @@ export function couldUse(a, id, ctx) {
 export function standing(id, albums, ctx, all) {
   const run = all.find((r) => r.action === id && r.state === 'going') ?? null;
   const takes = albums.filter((a) => couldUse(a, id, ctx));
-  const k = id === 'artists' ? new Set(takes.flatMap((a) => unpictured(a, ctx))).size : takes.length;
+  const k = id === 'artists' ? new Set(takes.flatMap((a) => unpictured(a, ctx.picture))).size : takes.length;
   const silent = id === 'lyrics' && !ctx.lyricsOn;
   const lacks = ACTIONS.find(([x]) => x === id)?.[2] ?? '';
   const says = run
@@ -94,12 +94,4 @@ export function standing(id, albums, ctx, all) {
           ? `${k} ${k === 1 ? 'artist' : 'artists'} without a picture`
           : `${k} ${lacks}`;
   return { run, k, silent, says, takes, on: !!run || (!silent && takes.length > 0) };
-}
-
-/**
- * The artists an album is credited to who have no picture yet: each, when several (decision 0080).
- * @param {import('./albums.svelte.js').Album} a @param {{ picture: (name: string) => string }} ctx
- */
-export function unpictured(a, ctx) {
-  return creditedNames(a).filter((n) => !!n && ctx.picture(n) === 'none');
 }

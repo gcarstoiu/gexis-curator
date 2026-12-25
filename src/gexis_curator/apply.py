@@ -27,6 +27,7 @@ from .body import (
     read_json,
     refuse,
 )
+from .db import whole
 from .editing import UPLOADS_KEY, prune_uploads, restore
 from .finding import by_hand
 from .job_names import ordered, said
@@ -1147,19 +1148,13 @@ def queue_apply(
     as soon as possible, as one album's changes the user asked to write now are;
     place: the job that worked out where they go in the library their folder is kept for
     (decision 0092), which Jobs shows it with."""
-    conn = service.proposals.conn
-    conn.execute("BEGIN")  # all at once: a library's thousands would hold the screens up
-    try:
+    with whole(service.proposals.conn):  # a library's thousands would hold the screens up
         for found in chosen:
             # Where the album is shown while it is written: where it was (decision 0079).
             at = service.place_of(found)
             service.proposals.set_state(
                 found["id"], "applying", {**found["detail"], "was": found["state"], "at": at}
             )
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
     folders = [f["folder"] for f in chosen]
     what = ordered(w for f in chosen for w in written_all(f.get("chosen") or {}, tags_only))
     away = library["mode"] in ("copy", "move") and bool(library["copy_to"])

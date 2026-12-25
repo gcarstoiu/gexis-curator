@@ -3,9 +3,9 @@
 report_check). They run in a library's worker, over the index as data, and only
 read. Each is one section of the report, and a plugin's check is one more.
 
-An album is a folder. A check gets every album as {"folder", "cover", "files"},
-each file as the index keeps it, and returns findings: {"album": folder,
-"message": text}.
+An album is a folder; one in disc folders is one album, its files named CD1/… (0076). A check
+gets every album as {"folder", "cover", "files"}, each file as the index keeps it, and returns
+findings: {"album": folder, "message": text}.
 """
 
 from __future__ import annotations
@@ -140,9 +140,14 @@ def tracks(albums: Sequence[Album]) -> list[Finding]:
         numbered = [f for f in files if _int(f["tags"].get("track"))]
         if not numbered:
             continue
+        # A file without a disc number, of an album in disc folders, is on its folder's.
+        parts = {f["name"].split("/")[0] for f in files if "/" in f["name"]}
+        in_order = sorted(parts, key=lambda name: (len(name), name))
+        by_folder = {name: n for n, name in enumerate(in_order, 1)}
         discs: dict[int, list[Mapping[str, Any]]] = {}
         for f in numbered:
-            discs.setdefault(_int(f["tags"].get("disc")) or 1, []).append(f)
+            its_folder = by_folder.get(f["name"].split("/")[0], 1)
+            discs.setdefault(_int(f["tags"].get("disc")) or its_folder, []).append(f)
         order = sorted(discs)
         numbers = {d: [_int(f["tags"]["track"]) for f in discs[d]] for d in order}
         here = len({(d, n) for d in order for n in numbers[d]})

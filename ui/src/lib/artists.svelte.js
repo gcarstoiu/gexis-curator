@@ -96,11 +96,19 @@ export const creditsOf = (folder) => artists.albums[folder]?.credits ?? [];
  * else its album artist. @param {{ artist?: string, albumartists?: string[] }} a @param {string} [none] */
 export const creditedNames = (a, none = '') => ((a.albumartists?.length ?? 0) > 1 ? /** @type {string[]} */ (a.albumartists) : [a.artist || none]);
 
+/** Credited to nobody in particular, so to no artist a picture could be found of: MusicBrainz's
+ * Various Artists. @param {{ artist?: string, mbartist?: string }} a */
+export const byVarious = (a) => a.mbartist === '89ad4ac3-39f7-470e-963a-56509c546377' || a.artist === 'Various Artists';
+
+/** The artists an album is credited to who have no picture yet: each, when several (decision
+ * 0080). @param {{ artist?: string, albumartists?: string[], mbartist?: string }} a @param {(name: string) => string} picture */
+export const unpictured = (a, picture) => (byVarious(a) ? [] : creditedNames(a).filter((n) => !!n && picture(n) === 'none'));
+
 /** The artists these albums are credited to who have no picture yet, each once.
- * @param {{ artist?: string, albumartists?: string[] }[]} albums */
+ * @param {{ artist?: string, albumartists?: string[], mbartist?: string }[]} albums */
 export function unpicturedOf(albums) {
   const picture = pictureIn(new Map(list.map((a) => [a.name.toLocaleLowerCase(), a])));
-  return [...new Set(albums.flatMap((a) => creditedNames(a).filter((n) => !!n && picture(n) === 'none')))];
+  return [...new Set(albums.flatMap((a) => unpictured(a, picture)))];
 }
 
 /** Initials for an artist without a picture (the Artists view, decision 0053). @param {string} name */

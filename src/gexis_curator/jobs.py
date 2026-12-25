@@ -30,7 +30,7 @@ from aiohttp import web
 from . import job_names, worker
 from .answers import worked_out
 from .body import NO_JOB, read_json, refuse
-from .db import relaxed
+from .db import relaxed, whole
 from .limits import Limiter
 from .limits import named as service_name
 from .slots import SlotServer
@@ -176,18 +176,17 @@ class Jobs:
     def add(
         self, library: str, kind: str, subjects: list[str], params: Mapping[str, Any] | None = None
     ) -> int:
-        self.conn.execute("BEGIN")
-        cursor = self.conn.execute(
-            "INSERT INTO jobs (library, kind, state, params, created)"
-            " VALUES (?, ?, 'queued', ?, ?)",
-            (library, kind, json.dumps(params or {}), _now()),
-        )
-        job = int(cursor.lastrowid or 0)
-        self.conn.executemany(
-            "INSERT INTO units (job_id, seq, subject, state) VALUES (?, ?, ?, 'pending')",
-            [(job, seq, subject) for seq, subject in enumerate(subjects)],
-        )
-        self.conn.execute("COMMIT")
+        with whole(self.conn):
+            cursor = self.conn.execute(
+                "INSERT INTO jobs (library, kind, state, params, created)"
+                " VALUES (?, ?, 'queued', ?, ?)",
+                (library, kind, json.dumps(params or {}), _now()),
+            )
+            job = int(cursor.lastrowid or 0)
+            self.conn.executemany(
+                "INSERT INTO units (job_id, seq, subject, state) VALUES (?, ?, ?, 'pending')",
+                [(job, seq, subject) for seq, subject in enumerate(subjects)],
+            )
         self.changed(None)
         return job
 
@@ -219,13 +218,11 @@ class Jobs:
         with relaxed(self.conn):
             self.conn.execute("DELETE FROM units WHERE job_id = ?", (job,))
         for at in range(0, len(subjects), STEP):
-            with relaxed(self.conn):
-                self.conn.execute("BEGIN")
+            with relaxed(self.conn), whole(self.conn):
                 self.conn.executemany(
                     "INSERT INTO units (job_id, seq, subject, state) VALUES (?, ?, ?, 'pending')",
                     [(job, at + i, s) for i, s in enumerate(subjects[at : at + STEP])],
                 )
-                self.conn.execute("COMMIT")
             await asyncio.sleep(0)
         self.conn.execute(
             "UPDATE jobs SET params = json_remove(params, '$.listing') WHERE id = ?", (job,)
