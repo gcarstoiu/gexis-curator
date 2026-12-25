@@ -434,7 +434,9 @@ def choose_cover(candidate: Mapping[str, Any], params: Mapping[str, Any]) -> dic
         if source == "caa" and candidate["source"] == MUSICBRAINZ:
             found = front_cover(candidate["release"])
             if found:
-                return {"source": "caa", **found}
+                # The release goes with it: the album itself may name none on its proposal,
+                # as one whose tags were right already (rc.29 findings).
+                return {"source": "caa", "release": str(candidate["release"]), **found}
         elif (
             source in ("fanart", "theaudiodb")
             and keys.get(source)

@@ -308,20 +308,27 @@ def test_two_tracks_never_get_one_name(tmp_path: Path) -> None:
     for name in ("x.mp3", "y.mp3"):
         shutil.copyfile(AUDIO / "silence.mp3", folder / name)
     same = {"track": 1, "title": "Same"}
-    result = edit_album(
-        "A",
-        {
-            "root": str(tmp_path),
-            "album": {"albumartist": "Band", "album": "A", "year": 2020},
-            "tracks": {"x.mp3": same, "y.mp3": same},
-            "rename": True,
-        },
-        None,  # type: ignore[arg-type]
-    )
-    assert result == {
-        "state": "refused",
-        "reason": "Two tracks would get the same name. Give each a number or a title.",
+    asked: dict[str, Any] = {
+        "root": str(tmp_path),
+        "album": {"albumartist": "Band", "album": "A", "year": 2020},
+        "tracks": {"x.mp3": same, "y.mp3": same},
+        "rename": True,
     }
+    result = edit_album("A", asked, None)  # type: ignore[arg-type]
+    # Refused, the whole album stayed where it was (rc.29 findings).
+    assert result["state"] == "edited"
+    assert {c["file"]: c["path"]["to"] for c in result["changes"]} == {
+        "x.mp3": "Band/2020 - A/01 Same.mp3",
+        "y.mp3": "Band/2020 - A/01 Same (2).mp3",
+    }
+    # Named so already, nothing moves, whichever comes first.
+    there = tmp_path / "Band" / "2020 - A"
+    there.mkdir(parents=True)
+    for old, new in (("x.mp3", "01 Same (2).mp3"), ("y.mp3", "01 Same.mp3")):
+        (folder / old).rename(there / new)
+    asked["tracks"] = {"01 Same.mp3": same, "01 Same (2).mp3": same}
+    again = edit_album("Band/2020 - A", asked, None)  # type: ignore[arg-type]
+    assert [c["path"] for c in again["changes"]] == [None, None]
 
 
 async def test_several_albums_edited_together(client: Client) -> None:

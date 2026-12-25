@@ -24,7 +24,7 @@ import mutagen
 from mediafile import MediaFile
 
 from . import several
-from .editing import _audio, edit_album
+from .editing import edit_album, tracks_of
 from .proposals import TEMPLATE
 from .slots import SlotClient
 
@@ -383,7 +383,7 @@ def analyse_album(subject: str, params: Mapping[str, Any], slots: SlotClient) ->
     """A sound unit: one album analysed, unless its analysis is kept already, then what it
     would write worked out as an edit on top of what waits in the preview (editing.py)."""
     here = Path(params["root"]) / subject
-    names = _audio(here, params.get("skip", ()))
+    names = tracks_of(here, params)
     if not names:
         return {"state": "nothing", "reason": "no audio files"}
     sound = params.get("stored")
@@ -408,6 +408,7 @@ def analyse_album(subject: str, params: Mapping[str, Any], slots: SlotClient) ->
         {
             "root": params["root"],
             "skip": params.get("skip", ()),
+            "pieces": params.get("pieces"),
             "template": params.get("template") or TEMPLATE,
             "base": params.get("base"),
             "album": {},

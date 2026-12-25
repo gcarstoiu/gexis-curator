@@ -778,6 +778,10 @@ class MatchService:
             return ignored.get(folder, set())
         return {f"{p.rsplit('/', 1)[-1]}/{n}" for p in pieces for n in ignored.get(p, set())}
 
+    def pieces(self, library: int, folder: str) -> list[str]:
+        """An album's disc folders, by their names inside its own (decision 0076)."""
+        return [p.rsplit("/", 1)[-1] for p in self.libraries.discs(library).get(folder) or []]
+
     def cover_sources(self, library: int) -> dict[str, Any]:
         """Where a cover is looked for: the user's order of sources (Phase 15, 0044), with
         their keys; the Cover Art Archive only while its plugin is on."""
@@ -885,11 +889,8 @@ class MatchService:
         return list(self.reasons(library))
 
     def albums(self, library: int) -> list[str]:
-        """The library's albums by their folders: each folder holding audio, but disc
-        folders joined into the folder that holds them (decision 0076)."""
-        discs = self.libraries.discs(library)
-        joined = {p for pieces in discs.values() for p in pieces}
-        return sorted([f for f in self.libraries.folders(library) if f not in joined] + list(discs))
+        """The library's albums by their folders (Libraries.albums_in)."""
+        return self.libraries.albums_in(library)
 
     def is_loose(self, found: Mapping[str, Any]) -> bool:
         """Whether an album's folder holds loose tracks (decision 0097), and the user hasn't

@@ -14,7 +14,7 @@ import pytest
 from mediafile import Image, ImageType, MediaFile
 from test_writing import png
 
-from gexis_curator import applying, writing
+from gexis_curator import applying, in_place, writing
 
 AUDIO = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
 NAMES = ("a.mp3", "b.flac", "c.ogg")
@@ -36,6 +36,9 @@ class Slots:
             record["state"] = "written"
             record["path_after"] = payload["path_after"] or record["path_after"]
             record["detail"] = record["detail"] | payload["detail"]
+            return None
+        if name == "undo.starting":
+            self.records[payload]["state"] = "kept"
             return None
         raise AssertionError(name)
 
@@ -87,20 +90,24 @@ def snapshot(root: Path) -> dict[str, str]:
     }
 
 
+@pytest.mark.parametrize("copied", [True, False], ids=["copies", "in the files"])
 def test_an_album_that_fails_half_way_is_put_back(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, copied: bool
 ) -> None:
     album(tmp_path)
     before = snapshot(tmp_path)
-    real, calls = writing.write_copy, []
+    if copied:
+        monkeypatch.setattr(in_place, "worked_out", lambda *_: None)
+    real: Any = writing.write_copy if copied else in_place.written
+    calls = []
 
-    def failing(*args: Any) -> writing.Examined:
+    def failing(*args: Any) -> Any:
         calls.append(args)
         if len(calls) == 3:
             raise OSError(errno.ENOSPC, "No space left on device")
         return real(*args)
 
-    monkeypatch.setattr(writing, "write_copy", failing)
+    monkeypatch.setattr(*((writing, "write_copy") if copied else (in_place, "written")), failing)
     slots = Slots()
     result = applying.apply_album("Old", params(tmp_path), slots)  # type: ignore[arg-type]
     assert result["state"] == "failed"
