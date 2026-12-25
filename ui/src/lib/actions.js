@@ -52,12 +52,17 @@ let seen = { of: null, folders: new Set() };
 /** Whether an album's folder has the name the pattern gives it, or that with something in
  *  brackets after it where another album has the name (decision 0108).
  * @param {import('./albums.svelte.js').Album} a @param {string | null | undefined} template */
-function named(a, template) {
+const named = (a, template) => namedFolder(a, template) === a.folder || editionOf(a, template) !== '';
+
+/** What is in the brackets after the folder's name, where another album has that name: which
+ *  edition it is, its format or a number (decision 0108); else ''.
+ * @param {import('./albums.svelte.js').Album} a @param {string | null | undefined} template */
+export function editionOf(a, template) {
+  if (!a.folder.endsWith(')')) return '';
   const wanted = namedFolder(a, template);
-  if (wanted === a.folder) return true;
-  if (!a.folder.startsWith(`${wanted} (`) || !a.folder.endsWith(')') || a.folder.includes('/', wanted.length)) return false;
+  if (!a.folder.startsWith(`${wanted} (`) || a.folder.includes('/', wanted.length)) return '';
   if (seen.of !== albums.list) seen = { of: albums.list, folders: new Set(albums.list.map((x) => x.folder)) };
-  return seen.folders.has(wanted);
+  return seen.folders.has(wanted) ? a.folder.slice(wanted.length + 2, -1) : '';
 }
 
 /**

@@ -11,7 +11,6 @@
   import { shownLibrary, pokeJobs } from '../../lib/library.svelte.js';
   import { movePlan, moveAlbums, staysSay } from '../../lib/moving.svelte.js';
   import LeftList from './LeftList.svelte';
-  import { albums as inLibrary } from '../../lib/albums.svelte.js';
   import { namedFolder } from '../../lib/actions.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { size } from '../../lib/applying.svelte.js';
@@ -46,12 +45,11 @@
   const template = $derived(shownLibrary()?.template);
   const rows = $derived.by(() => {
     if (!plan) return [];
-    // Folders of the library's that are there already, as far as its list is here: an album
-    // is never put into one, nor two of these into one.
-    const home = shownLibrary();
-    // Another edition of an album there gets a folder beside it (decision 0108).
+    // Folders of the library's that are there already, with the release each holds: an album
+    // is never put into one, nor two of these into one. Another edition of an album there
+    // gets a folder beside it (decision 0108).
     const { there, releases } = plan;
-    const taken = new Map(inLibrary.library === home?.id && home?.folder === plan.to ? inLibrary.list.map((a) => [a.folder, there[a.folder] ?? '']) : []);
+    const taken = new Map(shownLibrary()?.folder === plan.to ? Object.entries(there) : []);
     const going = [
       ...sure.map((r) => ({ from: r.folder, to: r.to[0] ?? r.folder, release: r.release?.release ?? '' })),
       ...folders.map((from) => ({ from, to: names.has(from) ? namedFolder(/** @type {any} */ (names.get(from)), template) : from, release: releases[from] ?? '' })),
@@ -66,8 +64,8 @@
     // Those that would stay come first, as they are what to look at.
     return [...all.filter((r) => r.stays), ...all.filter((r) => !r.stays)];
   });
-  // Whether the library's own list is here, to know which folders are there already.
-  const known = $derived(inLibrary.library === shownLibrary()?.id && shownLibrary()?.folder === plan?.to);
+  // Whether it is known which folders are there: the copies may go to one inside the library's.
+  const known = $derived(shownLibrary()?.folder === plan?.to);
   // The music files of these albums that stay, each known from the check (0101).
   const going = $derived(new Set(folders));
   const behind = $derived([
@@ -152,7 +150,7 @@
         {#if copy}Every file is copied and checked, and the originals are left as they are.{:else if plan.renames}Both folders are on one mount, so each album takes a moment.{:else}The two folders are mounted separately, so each file is copied and checked before the old one goes.{/if}
         {written ? ` That is ${size(bytes)}${plan.free !== null ? `, with ${size(plan.free)} free there` : ''}.` : ''}
         Covers, booklets, lyrics, the artist’s own picture and whatever else {all === 1 ? 'its folder holds' : 'their folders hold'} go too, as they are.
-        {#if !known && rows.length > 1}An album whose folder is in <span class="cq-path">{plan.to}</span> already stays where it is.{/if}
+        {#if !known && rows.length > 1}An album that is in <span class="cq-path">{plan.to}</span> already stays where it is; another edition of it goes beside it.{/if}
       </p>
       {#if behind.length}
         <div class="ms-behind">

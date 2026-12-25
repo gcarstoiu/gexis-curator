@@ -53,6 +53,10 @@ async def test_another_edition_goes_beside_and_the_same_release_when_asked(
     row = (await rows(client))["5 again"]
     assert row["stuck"]["code"] == "there" and row["stuck"]["at"] == "Band/2001 - Tide"
     assert row["stuck"]["why"].startswith("The same release is already in the library, in Band/")
+    assert row["stuck"]["there"] == {"files": 2, "formats": ["MP3"]}
+    # What the sheet goes by, to say which would go beside and which would stay.
+    plan = await said(client, "/api/libraries/1/move")
+    assert plan["there"]["Band/2001 - Tide"] == "rel-1" == plan["releases"]["5 again"]
     asked = {"folders": ["5 again"], "beside": True}
     status, out = await posted(client, "/api/libraries/1/move", asked)
     assert status == 202

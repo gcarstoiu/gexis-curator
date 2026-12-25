@@ -347,6 +347,8 @@ async def show_move(request: web.Request) -> web.Response:
             for f in sorted(going)
             for left in service.staying(source["id"], f, briefs.get(f), elsewhere, named)
         ]
+        home = int(service.libraries.landing(source)["id"])
+        there = service.libraries.release_ids(home)
         to = Path(source["copy_to"])
         free = None
         if to.is_dir():
@@ -367,7 +369,7 @@ async def show_move(request: web.Request) -> web.Response:
                 for f, release in service.libraries.release_ids(source["id"]).items()
                 if f in going
             },
-            "there": service.libraries.release_ids(int(service.libraries.landing(source)["id"])),
+            "there": {f: there.get(f, "") for f in service.libraries.albums_in(home)},
             # Each album's, as the sheet may be about some of them, and those sure of their
             # release besides (decision 0105).
             "sizes": sizes,

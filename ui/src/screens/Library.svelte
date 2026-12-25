@@ -39,7 +39,7 @@
   import AlbumArtists from './library/AlbumArtists.svelte';
   import { runs, sawRun } from '../lib/runs.svelte.js';
   import OneActionSheet from './library/OneActionSheet.svelte';
-  import { COLOR, ACTIONS, icon, couldUse, namedFolder } from '../lib/actions.js';
+  import { COLOR, ACTIONS, icon, couldUse, namedFolder, editionOf } from '../lib/actions.js';
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import ArtistGrid from './library/ArtistGrid.svelte';
   import ArtistPage from './library/ArtistPage.svelte';
@@ -266,6 +266,11 @@
 
   /** @param {number} n @param {string} one @param {string} [many] */
   const count = (n, one, many) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : (many ?? one + 's')}`;
+  /** Its title, with which edition it is where another album has its folder's name (0108). @param {Album} a */
+  function titled(a) {
+    const edition = editionOf(a, library?.template);
+    return edition ? `${a.title} (${edition})` : a.title;
+  }
   /** @param {Album} a */
   function meta(a) {
     return [a.artist || 'No artist tag', a.year].filter(Boolean).join(' · ');
@@ -595,7 +600,7 @@
       <div class="lb-big {url ? '' : 'is-none'}">{#if url}<img src={url} alt="" />{:else}No cover{/if}</div>
       <div class="rl-main">
         <div class="cq-stack" style="gap: 6px;">
-          <h1 class="cq-h1" style="margin: 0; overflow-wrap: anywhere;">{album.title}</h1>
+          <h1 class="cq-h1" style="margin: 0; overflow-wrap: anywhere;">{titled(album)}</h1>
           {#if credited.length > 1}<AlbumArtists folder={album?.folder ?? ''} title={album?.title ?? ''} part="credits" open={byArtist} />{:else if album.artist}<button type="button" class="lb-artistlink" onclick={() => byArtist()}>{album.artist}</button>{:else}<span class="cq-hint">No artist tag</span>{/if}
           <span class="cq-hint">{[album.year, album.genre, count(album.files, 'track'), minutes(album.seconds), album.formats.join(', ')].filter(Boolean).join(' · ')}</span>
         </div>
@@ -823,7 +828,7 @@
                   {@const w = why(a)}
                   <button type="button" class="lb-card {picking && picked.includes(a.folder) ? 'is-picked' : ''}" aria-pressed={picking ? (picked.includes(a.folder) ? 'true' : 'false') : undefined} onclick={() => tap(a)}>
                     {@render cover(a, 'No cover')}
-                    <span class="lb-t">{a.title}</span>
+                    <span class="lb-t">{titled(a)}</span>
                     <span class="lb-m">{meta(a)}</span>
                     {#if w}<span class="lb-why">{w}</span>{/if}
                     {@render needsOf(a)}
@@ -844,7 +849,7 @@
                   <button type="button" class="lb-row {picking && picked.includes(a.folder) ? 'is-picked' : ''}" aria-pressed={picking ? (picked.includes(a.folder) ? 'true' : 'false') : undefined} onclick={() => tap(a)}>
                     {@render cover(a, 'None')}
                     <span class="lb-cell">
-                      <span class="lb-t">{a.title}</span>
+                      <span class="lb-t">{titled(a)}</span>
                       <span class="lb-mob"><span class="lb-m">{meta(a)}</span>{@render needsOf(a)}</span>
                       {#if w}<span class="lb-why">{w}</span>{/if}
                     </span>
