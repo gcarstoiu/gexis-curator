@@ -33,7 +33,7 @@ from aiohttp import web
 from .body import NO_PLUGIN, refuse
 from .checks import describe
 from .jobs import SCHEDULER_KEY, WHOLE, Jobs, Scheduler, plain
-from .library import Libraries, standing
+from .library import Libraries, lies_in, standing
 from .messages import TEST, Facts, message, shown_albums, told, wrote
 from .outside import USER_AGENT
 from .plugins import PLUGINS_KEY, Plugin, PluginService
@@ -75,9 +75,12 @@ class Results:
 class _Index:
     """A library's albums as its index has them now, each table read once."""
 
-    def __init__(self, libraries: Libraries, library: Mapping[str, Any]) -> None:
+    def __init__(
+        self, libraries: Libraries, library: Mapping[str, Any], folders: Sequence[Path] = ()
+    ) -> None:
         self.libraries, self.id = libraries, int(library["id"])
         self.root = Path(library["folder"])
+        self.folders = [self.root, *folders]
         self.named = libraries.named(self.id)
         self.covers = libraries.covers(self.id)
         self.discs = libraries.discs(self.id)
@@ -93,7 +96,8 @@ class _Index:
         """Where the album's cover is: its cover file, else in its files; none without."""
         pieces = self.discs.get(folder) or [folder]
         for piece in pieces:
-            if name := self.covers.get(piece, (None, None))[0]:
+            name = self.covers.get(piece, (None, None))[0]
+            if name and lies_in(self.root / piece / name, self.folders):
                 return {"folder": str(self.root / piece), "file": name}
         for piece in pieces:
             if self.named.get(piece, {}).get("embedded"):
@@ -119,6 +123,8 @@ class Notifications:
     jobs: Jobs
     results: Results
     proposals: Proposals
+    # The folders the user gave the curator, which a picture has to be in.
+    folders: Sequence[Path] = ()
     tasks: set[asyncio.Task[Any]] = field(default_factory=set)
     # One message at a time, in the order their jobs finished.
     turn: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -162,7 +168,7 @@ class Notifications:
     ) -> tuple[Facts, dict[str, tuple[_Index, str]]]:
         """What the message says of the job's albums, and where each one is now."""
         params, kind = job["params"], job["kind"]
-        own = _Index(self.libraries, library)
+        own = _Index(self.libraries, library, self.folders)
         others: dict[int, _Index] = {}
         read: list[str] = []
         unread: list[str] = []
@@ -210,7 +216,7 @@ class Notifications:
                 if into is not None and into not in others:
                     # Moved from a watched folder into its library.
                     home = self.libraries.get(int(into))
-                    others[into] = _Index(self.libraries, home) if home else own
+                    others[into] = _Index(self.libraries, home, self.folders) if home else own
                 at[folder].insert(0, (own if into is None else others[into], str(to)))
             if kind == "match" and any((u["result"] or {}).get("state") == "review" for u in units):
                 unmatched = frozenset(

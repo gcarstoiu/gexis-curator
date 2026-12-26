@@ -335,7 +335,7 @@ def create_app(
     app[artists.ARTISTS_KEY].artists.changed = live.store("artists")
     # Covers as the lists show them (decision 0096), in /config/covers.
     app[covers.COVERS_KEY] = covers.Covers(config.config_dir / "covers")
-    libraries.read_in = covers_ahead(app[covers.COVERS_KEY], libraries)
+    libraries.read_in = covers_ahead(app[covers.COVERS_KEY], libraries, folders)
     app.on_shutdown.append(lambda ended: ended[covers.COVERS_KEY].stop())
     # Find a cover or a picture (decision 0063): what each service offers, kept a day.
     app[art.ART_KEY] = art.ArtService(config.config_dir / "find-art")
@@ -371,7 +371,12 @@ def create_app(
         apart=lambda library: app[MATCH_KEY].same(library) == "apart",
     )
     app[NOTIFY_KEY] = Notifications(
-        app[PLUGINS_KEY], libraries, app[JOBS_KEY], Results(conn), app[MATCH_KEY].proposals
+        app[PLUGINS_KEY],
+        libraries,
+        app[JOBS_KEY],
+        Results(conn),
+        app[MATCH_KEY].proposals,
+        folders,
     )
     hooks["apply"] = apply_hooks(app[APPLY_KEY], one)
     hooks["undo"] = undo_hooks(app[APPLY_KEY])

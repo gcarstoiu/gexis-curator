@@ -46,7 +46,7 @@ from .body import NO_ARTIST, NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refu
 from .checks import credits, release_of
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, Step, plain
 from .keys import KeyService
-from .library import Libraries
+from .library import SERVICE_KEY, Libraries, lies_in
 from .loose import plain as letters
 from .outside import CLIENT_KEY, USER_AGENT
 from .settings import Settings, asked
@@ -1815,8 +1815,9 @@ async def folder_picture(request: web.Request) -> web.StreamResponse:
     path = Path(os.path.realpath(root / folder))
     if root not in path.parents:
         return refuse("not found", "that picture isn’t there any more.", 404)
+    folders = request.app[SERVICE_KEY].folders
     for name in PICTURES:
-        if (path / name).is_file():
+        if (path / name).is_file() and lies_in(path / name, [root, *folders]):
             return web.FileResponse(
                 path / name,
                 headers={"Content-Type": "image/jpeg", "Cache-Control": "private, max-age=300"},

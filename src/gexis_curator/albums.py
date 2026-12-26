@@ -12,7 +12,7 @@ import json
 import os
 import re
 from collections import OrderedDict
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
@@ -26,7 +26,7 @@ from .answers import worked_out
 from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, band, describe, shown, told
 from .covers import COVERS_KEY, Covers
-from .library import Libraries
+from .library import SERVICE_KEY, Libraries, lies_in
 from .listing import AUDIO
 from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, WAITS, MatchService, place
@@ -651,29 +651,38 @@ def cover_version(libraries: Libraries, library: int, folder: str, cover: str | 
     return f"{cover}|{(libraries.named_one(library, folder) or {}).get('art') or ''}"
 
 
-def _cover_at(root: Path, folder: str, cover: str | None) -> int | None:
+def _beside(path: Path, cover: str | None, folders: Sequence[Path]) -> bool:
+    """Whether a folder's cover file is there, and really in one of the user's folders."""
+    return bool(cover) and (path / str(cover)).is_file() and lies_in(path / str(cover), folders)
+
+
+def _cover_at(root: Path, folders: Sequence[Path], folder: str, cover: str | None) -> int | None:
     """When a folder's cover file was written, or else the first of its files."""
     path = _within(root, folder)
     if path is None or not path.is_dir():
         return None
-    if cover and (path / cover).is_file():
+    if cover and _beside(path, cover, [root, *folders]):
         return (path / cover).stat().st_mtime_ns
     return next((p.stat().st_mtime_ns for p in _audio_in(path)), None)
 
 
-def _cover_of(root: Path, folder: str, cover: str | None) -> tuple[bytes, int] | None:
+def _cover_of(
+    root: Path, folders: Sequence[Path], folder: str, cover: str | None
+) -> tuple[bytes, int] | None:
     """A folder's cover as it is on the disk, its cover file or else the one embedded in its
     files, and when that was written."""
-    path, at = _within(root, folder), _cover_at(root, folder, cover)
+    path, at = _within(root, folder), _cover_at(root, folders, folder, cover)
     if path is None or at is None:
         return None
-    if cover and (path / cover).is_file():
+    if cover and _beside(path, cover, [root, *folders]):
         return (path / cover).read_bytes(), at
     found = embedded(path)
     return (found[0], at) if found else None
 
 
-def covers_ahead(covers: Covers, libraries: Libraries) -> Callable[[int, str], None]:
+def covers_ahead(
+    covers: Covers, libraries: Libraries, folders: Sequence[Path] = ()
+) -> Callable[[int, str], None]:
     """Told of a folder just read or written: its small cover is made while the disk still has
     its files at hand (Covers.ahead)."""
 
@@ -685,7 +694,7 @@ def covers_ahead(covers: Covers, libraries: Libraries) -> Callable[[int, str], N
             return
         root = Path(found["folder"])
         version = cover_version(libraries, library, folder, cover)
-        where = (root, folder, cover)
+        where = (root, folders, folder, cover)
         covers.ahead(
             library, folder, version, partial(_cover_at, *where), partial(_cover_of, *where)
         )
@@ -710,7 +719,7 @@ async def album_cover(request: web.Request) -> web.StreamResponse:
     if not known:
         return refuse("not found", NO_ALBUM, 404)
 
-    root = Path(library["folder"])
+    root, folders = Path(library["folder"]), request.app[SERVICE_KEY].folders
 
     def within() -> Path | None:
         path = _within(root, folder)
@@ -719,7 +728,7 @@ async def album_cover(request: web.Request) -> web.StreamResponse:
     headers = {"Cache-Control": "private, max-age=300"}
     if request.query.get("size") == "small":
         version = cover_version(service.libraries, number, folder, cover)
-        where = (root, folder, cover)
+        where = (root, folders, folder, cover)
         small, now = await request.app[COVERS_KEY].small(
             number, folder, version, partial(_cover_at, *where), partial(_cover_of, *where)
         )
@@ -730,11 +739,8 @@ async def album_cover(request: web.Request) -> web.StreamResponse:
     path = await asyncio.to_thread(within)
     if path is None:
         return refuse("not found", NO_ALBUM, 404)
-    if cover:
-        beside = path / cover
-        there: bool = await asyncio.to_thread(os.path.isfile, beside)
-        if there:
-            return web.FileResponse(beside, headers=headers)
+    if await asyncio.to_thread(_beside, path, cover, [root, *folders]):
+        return web.FileResponse(path / str(cover), headers=headers)
     found = await asyncio.to_thread(embedded, path)
     if found is None:
         return refuse("no cover", "this album has no cover yet.", 404)

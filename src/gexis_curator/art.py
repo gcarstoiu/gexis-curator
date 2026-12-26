@@ -67,7 +67,7 @@ from .editing import UPLOADS_KEY
 from .editing import _cover as editing_cover
 from .folders import COVER_IMAGES
 from .jobs import SCHEDULER_KEY
-from .library import SERVICE_KEY
+from .library import SERVICE_KEY, lies_in
 from .loose import plain as letters
 from .outside import CLIENT_KEY, OPEN_KEY
 from .pictures import THUMBNAIL, WEB_KEY, Found, NotPublic, Unanswered, as_jpeg
@@ -512,7 +512,7 @@ async def _audiodb_covers(
     return await _offer(service, client, "theaudiodb", wanted)
 
 
-def _here(root: Path, album: dict[str, Any]) -> list[dict[str, Any]]:
+def _here(root: Path, folders: Sequence[Path], album: dict[str, Any]) -> list[dict[str, Any]]:
     """The pictures in the album's own folder: chosen, they are used from where they are."""
     here = root / album["folder"]
     out = []
@@ -523,6 +523,8 @@ def _here(root: Path, album: dict[str, Any]) -> list[dict[str, Any]]:
     for name in names:
         path = here / name
         if name.startswith(".") or Path(name).suffix.lower() not in COVER_IMAGES:
+            continue
+        if not lies_in(path, [root, *folders]):
             continue
         try:
             with path.open("rb") as f:
@@ -586,7 +588,8 @@ async def cover_art(request: web.Request) -> web.Response:
     library, album = found["library"], found["album"]
     source = request.query.get("source", "")
     if source == "here":
-        here = await asyncio.to_thread(_here, Path(library["folder"]), album)
+        folders = request.app[SERVICE_KEY].folders
+        here = await asyncio.to_thread(_here, Path(library["folder"]), folders, album)
         for c in here:
             c["url"] = (
                 f"/api/libraries/{library['id']}/album/art/file?"
@@ -622,12 +625,14 @@ async def cover_file(request: web.Request) -> web.StreamResponse:
     if isinstance(found, web.Response):
         return found
     name = request.query.get("name", "")
-    path = Path(found["library"]["folder"]) / found["album"]["folder"] / name
+    root = Path(found["library"]["folder"])
+    path = root / found["album"]["folder"] / name
     if (
         "/" in name
         or name.startswith(".")
         or Path(name).suffix.lower() not in COVER_IMAGES
         or not path.is_file()
+        or not lies_in(path, [root, *request.app[SERVICE_KEY].folders])
     ):
         return refuse("not found", "that picture isn’t there any more.", 404)
     return web.FileResponse(path, headers={"Cache-Control": "private, max-age=300"})
@@ -639,7 +644,8 @@ async def _chosen_cover(
     """The cover chosen, as Edit takes it: a picture in the album's folder by its path, or
     one fetched copied into the uploads folder, as one uploaded from a browser is."""
     if chosen.startswith("here-"):
-        for c in await asyncio.to_thread(_here, Path(library["folder"]), album):
+        folders = request.app[SERVICE_KEY].folders
+        for c in await asyncio.to_thread(_here, Path(library["folder"]), folders, album):
             if c["id"] == chosen:
                 path = Path(library["folder"]) / album["folder"] / c["name"]
                 return {
