@@ -330,6 +330,17 @@ const ended = [];
 export function whenJobsEnd(then) {
   ended.push(then);
 }
+/**
+ * Which jobs have ended, as a mark that changes with each that does: what they wrote is read
+ * again then. How many have wouldn't do, as the jobs listed are the newest; and one cancelled
+ * still finishes what it is at. @param {(j: Job) => boolean} [which]
+ */
+export const endedMark = (which = () => true) =>
+  lib.jobs
+    .filter((j) => !['running', 'queued', 'paused'].includes(j.state) && which(j))
+    .map((j) => (j.state === 'cancelled' ? `${j.id}:${j.units.done + j.units.failed}` : j.id))
+    .join();
+
 
 /** @type {Promise<void> | null} */
 let polling = null;

@@ -1692,12 +1692,15 @@ _NAMED = 3
 
 _OF_A_FILE = re.compile(r".{1,300}?\.\w{2,5}: (.+)", re.DOTALL)
 _REASONS = 12
+# What a reason says where a write failed and not all of it could be undone (applying._failed).
+_NOT_BACK = "couldn’t be put back"
 
 
 def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """What an action's albums or artists came to: how many written, without anything to
-    write, kept in the curator or not written; and why, each reason with those it is for."""
-    counts = {"written": 0, "without": 0, "kept": 0, "failed": 0, "left": 0}
+    write, kept in the curator or not written, and of these how many have files that couldn't
+    be put back; and why, each reason with those it is for."""
+    counts = {"written": 0, "without": 0, "kept": 0, "failed": 0, "changed": 0, "left": 0}
     whys: dict[tuple[str, str], list[str]] = {}
     whole: dict[tuple[str, str], str] = {}
     for unit in units:
@@ -1713,6 +1716,7 @@ def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         counts[kind] += 1
         why = plain(str(unit["error"] or "")) if unit["state"] == "failed" else ""
         why = why or str(result.get("reason") or "No reason was given.")
+        counts["changed"] += kind == "failed" and _NOT_BACK in why
         # The same reason for many albums is one, though each names its own file.
         named = _OF_A_FILE.match(why)
         key = (kind, named[1][0].upper() + named[1][1:] if named else why)

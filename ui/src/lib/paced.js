@@ -82,3 +82,46 @@ export function paced(load, rows) {
     },
   };
 }
+
+/**
+ * Something read again as a mark changes, such as what a run came to: at once when it has
+ * ended (now), else no more often than every few seconds, and once for each mark. One that
+ * couldn't be read is asked for again after as long.
+ * @param {(mark: string) => Promise<boolean>} read gives whether it was read @param {number} [every]
+ * @returns {{ to: (mark: string, now: boolean) => void, stop: () => void }}
+ */
+export function marked(read, every = 4000) {
+  let had = '';
+  let want = '';
+  let ended = false;
+  let busy = false;
+  let missed = false;
+  let last = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  function next() {
+    clearTimeout(timer);
+    if (busy || !want || want === had) return;
+    timer = setTimeout(run, ended && !missed ? 0 : Math.max(0, last + every - Date.now()));
+  }
+  async function run() {
+    const mark = want;
+    busy = true;
+    last = Date.now();
+    missed = !(await read(mark));
+    busy = false;
+    if (!missed) had = mark;
+    next();
+  }
+  return {
+    to(mark, now) {
+      want = mark;
+      ended = now;
+      next();
+    },
+    stop() {
+      want = '';
+      clearTimeout(timer);
+    },
+  };
+}
