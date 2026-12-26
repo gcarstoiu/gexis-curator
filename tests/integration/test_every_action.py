@@ -190,7 +190,8 @@ class Curator:
         return data
 
     async def idle(self) -> None:
-        for _ in range(1200):
+        # The sound is analysed at low priority: a minute wasn't enough on a busy machine.
+        for _ in range(6000):
             await asyncio.sleep(0.05)
             if not self.client.app[JOBS_KEY].runnable():
                 await asyncio.sleep(0.1)
