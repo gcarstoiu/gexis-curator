@@ -307,6 +307,22 @@ def test_what_came_with_the_music_stays_where_it_is_the_only_one(
     assert snapshot(tmp_path / "new") == {}
 
 
+@pytest.mark.parametrize("old", [False, True], ids=["now", "copied before"])
+def test_a_file_the_user_changed_in_the_copy_is_left(
+    copied: tuple[Curator, dict[str, Any]], tmp_path: Path, old: bool
+) -> None:
+    curator, of = copied
+    if old:
+        before_this_version(curator)
+    mine = tmp_path / "new" / "New" / "booklet.txt"
+    mine.write_text("notes, and more of them")
+    assert undoing.only_copy(curator.store.records(1, "Old")[0], of) == ""
+    done = curator.undo(1, "Old", copied=of, home_root=None, root=None)
+    said = {r["note"] for r in done["results"] if r["note"]}
+    assert said == {"booklet.txt changed since it was written, so it was left as it is."}
+    assert list(snapshot(tmp_path / "new")) == ["New/booklet.txt"]
+
+
 def test_all_that_is_the_only_one_is_told_of() -> None:
     folder = Path("/new/Tide")
     records = [

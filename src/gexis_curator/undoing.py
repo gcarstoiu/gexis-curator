@@ -241,7 +241,8 @@ class _Originals:
                     return original
             except OSError as error:
                 self.error = error
-        return None
+        # Changed since it was copied, it stays whatever becomes of the rest (_copy_gone).
+        return copy if kept and sha_of(copy) != kept else None
 
     def _missed(self, error: OSError) -> None:
         if not isinstance(error, (FileNotFoundError, NotADirectoryError)):
