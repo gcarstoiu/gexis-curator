@@ -75,6 +75,9 @@ def listed(
         first = (discs.get(folder) or [folder])[0]
         cover, added = covers.get(first, (None, None))
         brief = briefs.get(folder)
+        # What Use left for Rename, whatever was written since (editing.left_by_use); its own
+        # changes say it where Use wrote before that was kept.
+        rest = (brief["detail"].get("for_rename") or {}) if brief else {}
         used = bool(brief and brief["state"] == "applied" and brief["detail"].get("tags_only"))
         # Of an album of disc folders, its own; one kept before rc.30 is by its first disc.
         look = lyrics.get(folder) or lyrics.get(first)
@@ -114,8 +117,16 @@ def listed(
                 # Rename brings to it, and the other albums its folder holds, which Rename
                 # puts in their own (0077, 0078).
                 "discs": len(discs.get(folder) or []),
-                "strays": len((brief or {}).get("brief", {}).get("pulls") or []) if used else 0,
-                "split": len((brief or {}).get("brief", {}).get("parts") or []) if used else 0,
+                "strays": len(
+                    rest.get("strays")
+                    or ((brief or {}).get("brief", {}).get("pulls") if used else None)
+                    or []
+                ),
+                "split": len(rest["parts"][1:])
+                if rest.get("parts")
+                else len((brief or {}).get("brief", {}).get("parts") or [])
+                if used
+                else 0,
                 # Whether matching found any release for it: "No release found" if not.
                 "found": bool(brief and brief["brief"].get("top")),
                 "looked": (
