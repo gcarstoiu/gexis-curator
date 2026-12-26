@@ -24,7 +24,8 @@ ServerMaker = Callable[[web.Application], Awaitable[TestServer]]
 APP_KEY = "APPKEYabc123"
 PASTED = "PASTEDkey4567"
 LINKED = "LINKEDkey8901"
-SOON = datetime.now(UTC) + timedelta(minutes=15)
+# Noted as the run begins, which may be long before these tests.
+SOON = datetime.now(UTC) + timedelta(days=1)
 
 
 async def never_breached(_password: str) -> bool:
