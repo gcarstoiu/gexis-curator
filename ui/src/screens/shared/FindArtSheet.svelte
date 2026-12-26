@@ -229,6 +229,17 @@
   const title = $derived(heading ? heading : cover ? `Find a cover for ${name}` : topic === 'picture' ? `Find a picture of ${name}` : `Find a background for ${name}`);
   // From Edit the cover goes back to Edit; elsewhere what is chosen is written at once (0064).
   const useLabel = $derived(choosing || (!cover && theirs.length) ? 'Save' : cover ? (pick ? 'Use this cover' : 'Write this cover') : topic === 'picture' ? 'Write this picture' : 'Write this background');
+
+  // The biography ticked, where it is another one: its source, and whose it is where another
+  // was looked for.
+  const newBio = $derived.by(() => {
+    if (!choosing || !bio || bio === bioNow) return null;
+    const [source, of] = bio.split('|');
+    return { bio: source, ...(of ? { as: of } : {}) };
+  });
+  /** What a picture is chosen or uploaded with: in place of the user's own, and the biography. */
+  const together = () => ({ ...(theirs.length && inPlace ? { replace: true } : {}), ...newBio });
+  const KEPT = $derived(newBio ? `The picture is kept for ${name}, not written: the folder’s own pictures stay. The biography changed.` : `Kept for ${name}, not written: the folder’s own pictures stay.`);
   const footNote = $derived(
     cover
       ? pick
@@ -242,17 +253,6 @@
             : ''
         : (!theirs.length && pickNote) || `Written now into ${name}’s folder as ${andList(writes) || (topic === 'picture' ? 'folder.jpg and artist.jpg' : 'fanart.jpg')}. Put back, on the artist’s page, removes it.`,
   );
-
-  // The biography ticked, where it is another one: its source, and whose it is where another
-  // was looked for.
-  const newBio = $derived.by(() => {
-    if (!choosing || !bio || bio === bioNow) return null;
-    const [source, of] = bio.split('|');
-    return { bio: source, ...(of ? { as: of } : {}) };
-  });
-  /** What a picture is chosen or uploaded with: in place of the user's own, and the biography. */
-  const together = () => ({ ...(theirs.length && inPlace ? { replace: true } : {}), ...newBio });
-  const KEPT = $derived(newBio ? `The picture is kept for ${name}, not written: the folder’s own pictures stay. The biography changed.` : `Kept for ${name}, not written: the folder’s own pictures stay.`);
 
   /** A job started to write what was chosen: said, and Jobs shows it at once. A picture that
    * the user's own stay in place of is kept only. */
