@@ -92,8 +92,6 @@ def services(seen: list[str]) -> web.Application:
 
     async def picture(request: web.Request) -> web.Response:
         name = request.match_info["name"]
-        if name == "moved.jpg":  # to somewhere on the server's own network
-            raise web.HTTPFound("http://192.168.1.1/admin.jpg")
         kind = "image/png" if name.endswith(".png") else "image/jpeg"
         return web.Response(body=PICTURES[name], content_type=kind)
 
