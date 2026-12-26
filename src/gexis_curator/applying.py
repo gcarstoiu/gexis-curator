@@ -2008,10 +2008,11 @@ def _extras(
 
 def _artists_home(params: Mapping[str, Any], target: Path, new: Path) -> str:
     """The artist's folder an album lands in, by the library's names (template); '' where they
-    have none. Not told the names, it is the one the album's folder is in."""
+    have none. Not told the names, it is the one the album's folder is in, be it the library's
+    own, as it was up to release candidate 31."""
     to = _folder_of(target, new)
     if params.get("template") is None:
-        return to.rpartition("/")[0]
+        return to.rpartition("/")[0] or "."
     return along.artists_folder(str(params["template"]), to)
 
 
