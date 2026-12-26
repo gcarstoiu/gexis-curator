@@ -16,7 +16,7 @@
   import { startedOf } from '../../lib/jobNames.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { coverShown, coverMissed } from '../../lib/albums.svelte.js';
-  import { artistPicture, credits, factsLine, putBackArtists, discography, releaseTypes, loadReleaseTypes, listed, loadArtists, creditedOf, initials, shade } from '../../lib/artists.svelte.js';
+  import { artistPicture, credits, factsLine, putBackArtists, discography, releaseTypes, loadReleaseTypes, listed, loadArtists, loadArtist, artists, creditedOf, initials, shade } from '../../lib/artists.svelte.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
   /** id: its MusicBrainz artist, where its albums name one.
@@ -41,6 +41,15 @@
     seenEnded = ended;
   });
   let picBroken = $state(false);
+  // Its biographies' text, and the user's own pictures in its folder: read as it opens, and
+  // again as the list comes anew.
+  let whole = $state.raw(/** @type {import('../../lib/artists.svelte.js').Artist | null} */ (null));
+  $effect(() => {
+    const of = who?.mbid;
+    if (of) loadArtist(of).then((a) => a && of === who?.mbid && (whole = a));
+  });
+  const it = $derived(whole && whole.mbid === who?.mbid ? whole : who);
+  const mine = $derived(it?.own ?? []);
 
   // One name for it, where its albums write it in several ways (rc.30 findings).
   let naming = $state(false);
@@ -62,8 +71,12 @@
     return ['from ' + p.source, p.width && p.height ? `${p.width} × ${p.height}` : '', p.licence].filter(Boolean).join(' · ');
   });
   const bioSays = $derived(who?.detail?.bio ? ['from ' + who.detail.bio.source, who.detail.bio.licence].filter(Boolean).join(' · ') : 'none found yet');
+  const pictured = $derived((who?.detail?.written ?? []).some((f) => f.name === 'folder.jpg' || f.name === 'artist.jpg'));
+  const described = $derived((who?.detail?.written ?? []).some((f) => f.name === 'artist.nfo'));
   const kept = $derived(
-    who?.folder
+    who?.folder && mine.length && !pictured
+      ? `Kept in the curator${described ? `, the biography written into ${name}’s own folder, ${who.folder}` : ''}${shownWith.length ? `. Both are written into the folder of ${andList(shownWith)}, shown with ${name}` : ''}.${described || shownWith.length ? ' Put back removes what was written.' : ''}`
+      : who?.folder
       ? `Kept in the curator, and written into ${name}’s own folder, ${who.folder}${shownWith.length ? `, and into the folder of ${andList(shownWith)}, shown with ${name}` : ''}. Put back removes what was written.`
       : `Kept in the curator: ${name} has no folder of its own. ${shownWith.length ? `Its picture and biography are also written into the folder of ${andList(shownWith)}, shown with ${name}. Put back removes them.` : `Its picture and biography go into an album’s folder only when the album is shown with ${name}; none is yet.`}`,
   );
@@ -139,6 +152,20 @@
     if (isOk(result.status)) say(`${startedOf(result.data.job, `the files of ${name}`)} · a file changed since is kept`);
     else failed(result, `${name}’s files weren’t put back`);
   }
+  // What Put back removes, and where: its folder, one it had before, and each album's folder
+  // its files were written into.
+  const goes = $derived.by(() => {
+    const d = who?.detail;
+    const albumsOf = (who?.wrote ?? []).map((f) => ({ folder: f, names: (artists.albums[f]?.written ?? []).filter((w) => w.mbid === who?.mbid).map((w) => w.name) }));
+    const former = d?.former ?? [];
+    const own = (d?.written ?? []).map((w) => w.name);
+    const gone = new Set([...own, ...former.map((w) => w.name), ...albumsOf.flatMap((a) => a.names)]);
+    const names = ['folder.jpg', 'artist.jpg', 'fanart.jpg', 'artist.nfo'].filter((n) => gone.has(n));
+    const folders = [...new Set([...(own.length ? [d?.written_in || who?.folder || ''] : []), ...former.map((w) => w.folder), ...albumsOf.map((a) => a.folder)])].filter(Boolean);
+    return `Removes ${andList(names)} from ${andList(folders.length > 6 ? [...folders.slice(0, 5), `${folders.length - 5} more folders`] : folders)}.`;
+  });
+  const comes = $derived((who?.detail?.replaced ?? []).map((f) => f.name));
+
   /** @param {string} title */
   const code = (title) =>
     title
@@ -159,6 +186,7 @@
         {#if chip}<span class="cq-chip {chip.cls}">{chip.text}</span>{/if}
       </div>
       {#if who}<p class="ap-facts">{factsLine(who)}</p>{/if}
+      {#if mine.length}<p class="cq-hint" style="margin: 0;">Players show {mine[0]} from its folder, which is yours.</p>{/if}
       {#if who?.ways}
         <div class="ap-ways">
           <p>Its albums write the name in {who.ways.length} ways, so players show {who.ways.length === 2 ? 'two' : 'several'} artists: {#each who.ways as w, i (w.name)}{i ? ', ' : ''}<strong>{w.name}</strong> on {w.albums}{w.apart ? ` (it differs in ${w.apart})` : ''}{/each}.</p>
@@ -171,7 +199,7 @@
           {#if who?.detail?.bio?.page}<a href={who.detail.bio.page} target="_blank" rel="noopener noreferrer">{who.detail.bio.source} ↗</a>{/if}
         </div>
       {/if}
-      {#if who?.detail?.bio}<p class="ap-bio">{who.detail.bio.text}</p>{/if}
+      {#if it?.detail?.bio?.text}<p class="ap-bio">{it.detail.bio.text}</p>{/if}
       {#if who?.detail}<p class="ap-credit">{credits(who)}</p>{/if}
       {#if mbid && who}
         <div class="ta-defaults" role="group" aria-label="Shown for {name}">
@@ -281,7 +309,7 @@
     heading="Picture and biography of {name}"
     sub="Every service asked at once · the ones ticked are shown for {name} everywhere"
     now={pic}
-    bios={who?.detail?.bios ?? (who?.detail?.bio ? [who.detail.bio] : [])}
+    bios={it?.detail?.bios ?? (it?.detail?.bio ? [it.detail.bio] : [])}
     bioNow={who?.detail?.bio?.source ?? ''}
     pickNote={foot}
     close={() => (changing = false)}
@@ -290,13 +318,13 @@
 {/if}
 {#if finding}
   <!-- Every service's pictures and backgrounds (decision 0063). -->
-  <FindArtSheet kind="artist" {mbid} {name} sub="Every service asked at once · it is written into the artist’s folder" now={pic} close={() => (finding = false)} done={loadArtists} />
+  <FindArtSheet kind="artist" {mbid} {name} sub={`Every service asked at once${mine.length || !who?.folder ? '' : ' · it is written into the artist’s folder'}`} now={pic} pickNote={who && !who.folder ? foot : ''} close={() => (finding = false)} done={loadArtists} />
 {/if}
 
 {#if asking && who}
   <ConfirmSheet
     title={`Put back ${name}’s files?`}
-    lines={[`Removes what the curator wrote into ${who.folder}/: ${(who.detail?.written ?? []).map((f) => f.name).join(', ')}.`, 'A file changed since it was written is kept. Nothing found waits to be written again: Artist pictures looks the artist up again when it next runs.']}
+    lines={[goes, ...(comes.length ? [`Your own ${andList(comes)} ${comes.length === 1 ? 'comes' : 'come'} back.`] : []), 'A file changed since it was written is kept. Nothing found waits to be written again: Artist pictures looks the artist up again when it next runs.']}
     confirm="Put back"
     go={putBack}
     close={() => (asking = false)}

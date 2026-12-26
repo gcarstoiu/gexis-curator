@@ -24,7 +24,7 @@
   /** @param {string} mbid */
   const face = (mbid) => {
     const who = byMbid.get(mbid);
-    return { url: who && !broken[mbid] ? artistPicture(who) : null, ini: initials(nameOf(mbid)), bg: shade(nameOf(mbid)) };
+    return { url: who && !broken[mbid] ? artistPicture(who, true) : null, ini: initials(nameOf(mbid)), bg: shade(nameOf(mbid)) };
   };
   /** @param {string} name */
   const possessive = (name) => (name.endsWith('s') ? `${name}’` : `${name}’s`);
