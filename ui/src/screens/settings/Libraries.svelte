@@ -44,7 +44,7 @@
     const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
     const parts = [
       s.ready + s.working ? `${n(s.ready + s.working)} ready to ${s.mode}` : '',
-      s.identify ? `${n(s.identify)} ${s.identify === 1 ? 'folder' : 'folders'} not identified yet` : '',
+      s.identify ? `${n(s.identify)} to identify` : '',
       s.stayed ? `${n(s.stayed)} that stayed` : '',
       s.copied ? `${n(s.copied)} copied` : '',
     ].filter(Boolean);

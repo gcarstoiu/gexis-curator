@@ -18,6 +18,7 @@ import { match, loadProposals } from './matching.svelte.js';
  *   pulls: { folder: string, file: string, track: number | null }[],
  *   gives: { to: string, title: string, file: string, track: number | null, into: string }[], leave: boolean,
  *   parts: { release: Shown, to: string[], mapped: number }[], whole: boolean,
+ *   changed?: number, pick_failed?: string | null, look_failed?: string | null, odd?: string[],
  *   pair: { with: string[], how: string, best: boolean, mode: string } | null, chose: boolean, keeps?: boolean, stays?: boolean,
  *   goes?: 'move' | 'copy' | null, copied?: string | null, stuck?: { why: string, code: string, at: string, there?: { files: number, formats: string[] } } | null, loose?: { albums: number | null, known?: number, files?: number, whole?: number, left?: number, stayed?: number } | null }} FolderRow
  */
@@ -69,7 +70,9 @@ export function stateOf(r) {
   if (r.keeps) return 'kept';
   if (r.state === 'new') return 'new';
   if (r.hand) return 'edited';
-  if (r.state === 'sure' || r.state === 'picked') return r.pair && r.pair.how === 'wait' ? 'clash' : r.state;
+  // Two copies that wait for the user's choice, however sure each is (decision 0075).
+  if (r.pair?.how === 'wait' && ['sure', 'picked', 'review'].includes(r.state)) return 'clash';
+  if (r.state === 'sure' || r.state === 'picked') return r.state;
   // Single tracks of many albums (decision 0097): no release is offered for them.
   if (r.state === 'review' && r.loose) return 'loose';
   if (r.state === 'review') return r.release ? 'pick' : 'none';

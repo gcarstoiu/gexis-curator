@@ -14,11 +14,13 @@
      delete a copy (0087; design/screens/Dupes3.dc.html, take A). A folder's release can be found by
      hand, by the names the user types (0102; identify/FindSheet.svelte). Every album that can go
      into the library is here, with one button for all of them; one on its way asks nothing more,
-     and one that couldn't go says why (0105; design/screens/Copying.dc.html). -->
+     and one that couldn't go says why (0105; design/screens/Copying.dc.html). While a row is open
+     its Use stands with the tracks of the release in view, and writes that one. One whose files
+     changed since it was identified says so, and is left out of using many at once. -->
 <script>
   import { onMount, tick as settled, untrack } from 'svelte';
   import { api, isOk } from '../lib/api.js';
-  import { say, failed } from '../lib/toast.svelte.js';
+  import { say, failed, sentence } from '../lib/toast.svelte.js';
   import { go } from '../lib/router.svelte.js';
   import { lib, current, shownLibrary, sourcesOf, identifyIn, latestCheck, when, settingsView } from '../lib/library.svelte.js';
   import { moving, sources } from '../lib/moving.svelte.js';
@@ -168,7 +170,10 @@
   function why(r) {
     const c = r.release;
     if (!c) return '';
-    const parts = [`The best fit scores ${score(c.distance)}%; sure enough is ${needed(folders.threshold)}% or more.`];
+    const parts = [];
+    const odd = r.odd ?? [];
+    if (odd.length) parts.push(`${listed(odd)} ${odd.length === 1 ? 'doesn’t look like the track it is on' : 'don’t look like the tracks they are on'}.`);
+    if (score(c.distance) < needed(folders.threshold)) parts.push(`The best fit scores ${score(c.distance)}%; sure enough is ${needed(folders.threshold)}% or more.`);
     if ((c.source ?? MB) === MB && c.acoustid?.files && c.acoustid.agree < c.acoustid.files) parts.push(`Fingerprints disagree on ${count(c.acoustid.files - c.acoustid.agree, 'file')}.`);
     if (c.missing_tracks) parts.push(`${c.missing_tracks} of its tracks ${c.missing_tracks === 1 ? 'has' : 'have'} no file.`);
     if (r.extra.length) parts.push(`${listed(r.extra)} ${r.extra.length === 1 ? 'fits' : 'fit'} no track of it.`);
@@ -217,6 +222,8 @@
     const all = by === 'none' ? shown : groups.flatMap((g) => g.rows);
     return { rows: all.filter((x) => x.cat === cat && x.st !== 'clash' && x.st !== 'left' && findable(x.r)).map((x) => x.r), left: LEFT[cat] };
   }
+  // What was found for a folder is of its files as they were: more came since, or others.
+  const FOUND = ['sure', 'picked', 'pick', 'loose', 'none'];
   /** Whether a row's tracks can be sorted out: each was looked at on its own. @param {FolderRow} r */
   const sortable = (r) => r.proposal != null && !!r.loose?.known && !r.loose.left;
   const rows = $derived(
@@ -226,8 +233,11 @@
       const joined = r.pieces.length > 1;
       const away = [...new Set(r.pulls.map((p) => p.folder))];
       const two = r.parts.length > 0;
+      const newer = r.changed ?? 0;
+      const changed = newer > 0 && FOUND.includes(st) && !broken(r);
       const stSays =
-        st === 'sure' && c ? `Sure · ${score(c.distance)}%`
+        changed ? 'Files changed'
+        : st === 'sure' && c ? `Sure · ${score(c.distance)}%`
         : st === 'picked' && c ? `Picked by you · ${score(c.distance)}%`
         : st === 'pick' && c ? `Pick a release · best ${score(c.distance)}%`
         : st === 'ready' ? `Ready to ${r.goes}`
@@ -235,7 +245,7 @@
         : st === 'writing' && source ? ST.going.says
         : st === 'loose' && r.loose?.albums ? `Loose tracks · from ${r.loose.albums} albums`
         : ST[st].says;
-      const relSays =
+      const is =
         st === 'new' ? tagsSay(r)
         : st === 'loose' ? (r.error ? `Not written: ${r.error.replace(/\.$/, '')}` : looseSays(r.loose))
         : st === 'none' ? (broken(r) ? 'None of its files can be read' : r.state === 'empty' ? 'None of its files can be read or matched' : 'Nothing on MusicBrainz looks like it, by its tags or by its sound')
@@ -246,8 +256,16 @@
         : st === 'pick' ? (c ? releaseLine(c) + (two ? ` · and ${count(r.parts.length, 'other album')}` : '') : ownLine(r))
         : c ? releaseLine(c) + (two ? ` · and ${count(r.parts.length, 'other album')}` : '')
         : ownLine(r);
+      const relSays =
+        r.pick_failed ? `The release you picked wasn’t looked up: ${r.pick_failed}. Try again.`
+        : changed ? `${count(newer, 'file')} changed or ${newer === 1 ? 'was' : 'were'} added since it was identified.`
+        : st === 'clash' && r.pair ? `Another copy is in ${listed(r.pair.with)}.`
+        : is;
+      // Its Use still writes the one found before, which that line would leave unsaid.
+      const uses = r.pick_failed && !changed && (st === 'sure' || st === 'picked') && c ? `Use writes ${editionOf(c)}.` : '';
       // What the row says of how its folders make an album.
       const notes = [];
+      if (r.look_failed) notes.push(`The last look-up failed: ${r.look_failed}. What was found before is kept.`);
       if (joined) notes.push(`${listed(r.pieces.map(leaf))} hold the discs of one release, so they are one album. They stay as they are until Rename in Library puts them in one folder.`);
       if (away.length && !r.leave) notes.push(`${count(r.pulls.length, 'track')} ${r.pulls.length === 1 ? 'is' : 'are'} in ${listed(away)}, among another album’s files. ${r.pulls.length === 1 ? 'It stays' : 'They stay'} there until Rename in Library puts the album in one folder.`);
       if (two) {
@@ -270,7 +288,7 @@
         silent.length ? `${silent.length} ${silent.length === 1 ? 'doesn’t' : 'don’t'} play` : '',
         joined ? 'disc folders of one release' : away.length ? `its tracks are in ${count(away.length + 1, 'folder')}` : '',
       ].filter(Boolean).join(' · ');
-      return { r, st, cat: CHIP_OF[st], color: ST[st].color, icon: ST[st].icon, stSays, relSays, notes, pathSays, name: joined ? leaf(r.folder) : leaf(r.folder) || library?.name || '' };
+      return { r, st, changed, cat: CHIP_OF[st], color: changed ? ST.pick.color : ST[st].color, icon: changed ? 'new' : ST[st].icon, stSays, relSays, is, uses, notes, pathSays, name: joined ? leaf(r.folder) : leaf(r.folder) || library?.name || '' };
     }),
   );
 
@@ -362,19 +380,22 @@
 
   // Ticked rows, and what can be done to them together.
   let ticked = $state(/** @type {string[]} */ ([]));
-  const tickable = $derived(shown.filter((x) => ['new', 'sure', 'picked', 'edited', 'failed', 'none', 'ready', 'stuck'].includes(x.st)));
+  /** Whether a row's release can be used with many others: not one of whose files more is known by now. @param {typeof rows[number]} x */
+  const usable = (x) => (x.st === 'sure' || x.st === 'picked') && x.r.proposal != null && !x.changed;
+  const tickable = $derived(shown.filter((x) => x.changed || ['new', 'sure', 'picked', 'edited', 'failed', 'none', 'ready', 'stuck'].includes(x.st)));
   const canTickAll = $derived(new Set(tickable));
   const isTicked = $derived(new Set(ticked));
   const allOn = $derived(tickable.length > 0 && tickable.every((x) => isTicked.has(x.r.folder)));
   const tickedRows = $derived(rows.filter((x) => isTicked.has(x.r.folder) && x.cat !== 'done' && x.cat !== 'way'));
   const bulk = $derived.by(() => {
-    const sure = tickedRows.filter((x) => (x.st === 'sure' || x.st === 'picked') && x.r.proposal != null);
-    const fresh = tickedRows.filter((x) => ['new', 'failed', 'none'].includes(x.st));
+    const sure = tickedRows.filter(usable);
+    const fresh = tickedRows.filter((x) => x.changed || ['new', 'failed', 'none'].includes(x.st));
     const edited = tickedRows.filter((x) => x.st === 'edited');
-    const picks = tickedRows.filter((x) => x.st === 'pick' || x.st === 'clash');
+    const picks = tickedRows.filter((x) => !x.changed && (x.st === 'pick' || x.st === 'clash'));
     const ready = tickedRows.filter((x) => x.st === 'ready');
     const stuck = tickedRows.filter((x) => x.st === 'stuck');
-    return { sure, fresh, edited, picks, ready, stuck };
+    const left = tickedRows.filter((x) => x.changed && (x.st === 'sure' || x.st === 'picked')).length;
+    return { sure, fresh, edited, picks, ready, stuck, left };
   });
   /** @param {string} folder */
   function tick(folder) {
@@ -401,7 +422,7 @@
           const can = g.rows.filter((x) => canTickAll.has(x)).map((x) => x.r.folder);
           const on = can.filter((f) => isTicked.has(f)).length;
           // Not identified yet, or a service didn't answer: what a row's own Identify is for.
-          const fresh = g.rows.filter((x) => x.st === 'new' || x.st === 'failed').map((x) => x.r.folder);
+          const fresh = g.rows.filter((x) => x.changed || x.st === 'new' || x.st === 'failed').map((x) => x.r.folder);
           const states = SAYS.map(([cat, words]) => ({ n: g.rows.filter((x) => x.cat === cat).length, words })).filter((c) => c.n);
           const how = states.length === 1 ? states[0].words : states.map((c) => `${c.n} ${c.words}`).join(', ');
           return { ...g, can, on, fresh, says: `${count(g.rows.length, 'folder')} · ${how}`, open: !folded.includes(g.key) };
@@ -419,13 +440,19 @@
   let editing = $state(null);
   /** The folders whose release is about to be used at once: those ticked, or every sure one. @type {typeof rows | null} */
   let usingMany = $state.raw(null);
+  /** What is said of the sure ones that aren't among them. */
+  let leaving = $state('');
   // Every folder that is sure of its release, or had one picked, among those shown (0101).
-  const everySure = $derived(filter === 'sure' ? shown.filter((x) => (x.st === 'sure' || x.st === 'picked') && x.r.proposal != null) : []);
+  const everySure = $derived(filter === 'sure' ? shown.filter(usable) : []);
+  // Sure ones left out of them all: used one by one, or identified again first.
+  const leftOut = $derived(rows.filter((x) => x.changed && (x.st === 'sure' || x.st === 'picked')).length);
+  /** @param {number} n */
+  const leftSays = (n) => (n ? `${n.toLocaleString('en-GB')} left out: ${n === 1 ? 'its' : 'their'} files changed since` : '');
   // Every album that can go into the library now: those sure of their release, whose tags are
   // written as they go, and those whose tags name it already (0105).
   const canGo = $derived.by(() => {
     if (!source) return null;
-    const sure = rows.filter((x) => (x.st === 'sure' || x.st === 'picked') && x.r.proposal != null).map((x) => x.r);
+    const sure = rows.filter(usable).map((x) => x.r);
     const ready = rows.filter((x) => x.st === 'ready').map((x) => x.r.folder);
     return { sure, ready, n: sure.length + ready.length };
   });
@@ -458,15 +485,18 @@
   }
   // Those left without a sure release, to be looked for again together (0102).
   const afresh = $derived(LEFT[filter] ? shown.filter((x) => ['pick', 'none', 'failed'].includes(x.st) && !broken(x.r)).map((x) => x.r.folder) : []);
-  /** Have these go: with a folder music comes from, its sheet says first what each gets (0105). @param {typeof rows} of */
-  function goWith(of) {
+  /** Have these go: with a folder music comes from, its sheet says first what each gets (0105).
+   *  @param {typeof rows} of @param {number} left how many sure ones aren't among them */
+  function goWith(of, left) {
+    leaving = leftSays(left);
     if (source && source.mode !== 'inplace') [withSure, toMove] = [of.map((x) => x.r), []];
     else usingMany = of;
   }
   /** @type {FolderRow | null} */
   let linking = $state(null);
   let link = $state('');
-  let linkBad = $state(false);
+  /** Why the pasted link can't be used. */
+  let linkBad = $state('');
 
   /** A release with what tells it from its other editions. @param {any} c */
   function editionOf(c) {
@@ -514,7 +544,7 @@
       failed(result, 'Their tags weren’t written');
       return;
     }
-    say(`${startedOf(result.data.job)} · progress in Jobs`);
+    say([startedOf(result.data.job), leftSays(result.data.left_out ?? 0), 'progress in Jobs'].filter(Boolean).join(' · '));
     ticked = [];
     await Promise.all([loadFolders(), loadProposals()]);
   }
@@ -539,7 +569,8 @@
     if (!linking || linking.proposal == null) return;
     const result = await api(`/api/proposals/${linking.proposal}/pick`, { release: link });
     if (result.status === 422) {
-      linkBad = true;
+      const says = 'That isn’t the address of a release.';
+      linkBad = result.data.error === 'album link' ? sentence(result, says) : says;
       return;
     }
     if (!isOk(result.status)) {
@@ -552,7 +583,7 @@
     if (release) viewing = { ...viewing, [folder]: release };
     linking = null;
     link = '';
-    linkBad = false;
+    linkBad = '';
     openFolder = folder;
     say(`${startedOf(result.data.job)} · it shows among the releases it could be, to use`);
     await Promise.all([loadFolders(), loadProposals()]);
@@ -697,51 +728,56 @@
     let note = '';
     const first = o.blocks[0];
     const c = first?.chosen;
+    const again = { label: 'Identify again', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) };
     if (x.st === 'stuck') {
       const there = r.stuck?.there;
       const both = there ? ` There: ${count(there.files, 'file')}${there.formats.length ? `, ${there.formats.join(' and ')}` : ''}. This one: ${count(r.files, 'file')}, ${r.formats.join(' and ')}.` : '';
       note = `${whyNot(r)}.${both} Nothing of it was changed.${r.stuck?.code === 'changed' ? ' Identified again, it is looked at as it is now.' : ''}`;
-      const again = { label: 'Try again', cls: 'cq-btn--primary', go: () => (retrying = [x]) };
-      if (r.stuck?.at) acts.push({ label: 'See the one in Library', cls: 'cq-btn--primary', go: () => ((albums.open = r.stuck?.at ?? null), go('library')) }, { label: 'Leave this one here', cls: 'cq-btn--quiet', go: () => stay(r, true) }, { label: `${!source ? 'Write' : copies_ ? 'Copy' : 'Move'} it beside that one`, cls: 'cq-btn--quiet', go: () => tryAgain([r]) }, { ...again, cls: 'cq-btn--ghost' });
-      else acts.push(...(r.stuck?.code === 'changed' || r.stuck?.code === 'gone' ? [{ label: 'Identify again', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) }, { ...again, cls: 'cq-btn--quiet' }] : [again]), { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
+      const retry = { label: 'Try again', cls: 'cq-btn--primary', go: () => (retrying = [x]) };
+      if (r.stuck?.at) acts.push({ label: 'See the one in Library', cls: 'cq-btn--primary', go: () => ((albums.open = r.stuck?.at ?? null), go('library')) }, { label: 'Leave this one here', cls: 'cq-btn--quiet', go: () => stay(r, true) }, { label: `${!source ? 'Write' : copies_ ? 'Copy' : 'Move'} it beside that one`, cls: 'cq-btn--quiet', go: () => tryAgain([r]) }, { ...retry, cls: 'cq-btn--ghost' });
+      else acts.push(...(r.stuck?.code === 'changed' || r.stuck?.code === 'gone' ? [again, { ...retry, cls: 'cq-btn--quiet' }] : [retry]), { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
       if (findable(r)) acts.push({ label: 'Find the release…', cls: 'cq-btn--ghost', go: () => (finding = r) });
     } else if (['sure', 'picked', 'pick'].includes(x.st) && c) {
       const several = r.parts.length > 0;
       const which = several ? 'the albums’ tags' : `${c.title}’s tags`;
-      const n = count(r.files - r.unread.length, 'file');
+      // Those on a track of it: the others stay as they are.
+      const on = o.blocks.reduce((sum, bl) => sum + (bl.chosen?.files?.length ?? 0), 0);
+      const these = on === r.files ? `the folder’s ${count(on, 'file')}` : `${on} of the folder’s files`;
       note = `${x.st === 'pick' ? `${why(r)} ` : ''}${
         source
-          ? `Use ${copies_ ? 'copies' : 'moves'} the folder’s ${n} into ${source.copy_to}, with ${which}, and ${several ? 'they show' : 'the album shows'} in Library.`
-          : `Use writes ${which} to the folder’s ${n} now, and ${several ? 'they move' : 'the album moves'} to Library.`
-      } Names, cover and the rest are done there, and its Changes can undo it.`;
+          ? `Use ${copies_ ? 'copies' : 'moves'} ${these} into ${source.copy_to}, with ${which}, and ${several ? 'they show' : 'the album shows'} in Library.`
+          : `Use writes ${which} to ${these} now, and ${several ? 'they move' : 'the album moves'} to Library.`
+      }${x.changed ? ' What was added since it was identified is left as it is.' : ''} Names, cover and the rest are done there, and its Changes can undo it.`;
       const seen = o.blocks.filter((bl) => bl.canUse && bl.chosen);
       if (r.parts.length && seen.length > 1) useAll = { label: seen.length === 2 ? 'Use both' : `Use all ${seen.length}`, go: () => use(r, seen) };
       else if (seen.length) useOne = { part: seen[0].part, label: `Use ${editionOf(seen[0].chosen)}`, go: () => use(r, seen) };
       if (findable(r)) acts.push({ label: 'Find the release…', cls: x.st === 'pick' ? 'cq-btn--quiet' : 'cq-btn--ghost', go: () => (finding = r) });
       acts.push({ label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
-      if (x.st !== 'sure' && r.proposal != null && !r.parts.length) acts.push({ label: 'Paste a release link', cls: 'cq-btn--ghost', go: () => ((linking = r), (link = ''), (linkBad = false)) });
+      if (x.st !== 'sure' && r.proposal != null && !r.parts.length) acts.push({ label: 'Paste a release link', cls: 'cq-btn--ghost', go: () => ((linking = r), (link = ''), (linkBad = '')) });
       if (x.st === 'picked' && r.undo && r.proposal != null) acts.push({ label: 'Undo the pick', cls: 'cq-btn--ghost', go: () => undo(/** @type {number} */ (r.proposal)) });
     } else if (x.st === 'new') {
-      note = `${x.relSays}. Identify looks it up on MusicBrainz and AcoustID; what it finds shows here.`;
+      note = `${x.is}. Identify looks it up on MusicBrainz and AcoustID; what it finds shows here.`;
       acts.push({ label: 'Identify', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) }, { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
     } else if (x.st === 'none' && broken(r)) {
       note = '';
     } else if (x.st === 'none' || x.st === 'failed') {
-      note = x.st === 'failed' ? `The last look-up failed${r.error ? `: ${r.error.replace(/\.$/, '')}` : ''}. Identify tries again.` : `${x.relSays}. Find the release looks again by the names you type. Or edit its tags yourself, every field; the folder then stays here until you add it to Library.`;
+      note = x.st === 'failed' ? `The last look-up failed${r.error ? `: ${r.error.replace(/\.$/, '')}` : ''}. Identify tries again.` : `${x.is}. Find the release looks again by the names you type. Or edit its tags yourself, every field; the folder then stays here until you add it to Library.`;
       if (x.st === 'failed') acts.push({ label: 'Identify', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) });
-      if (findable(r)) acts.push({ label: 'Find the release…', cls: x.st === 'failed' ? 'cq-btn--ghost' : 'cq-btn--primary', go: () => (finding = r) });
+      if (x.changed) acts.push(again);
+      if (findable(r)) acts.push({ label: 'Find the release…', cls: x.st === 'failed' || x.changed ? 'cq-btn--ghost' : 'cq-btn--primary', go: () => (finding = r) });
       acts.push({ label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
-      if (r.proposal != null) acts.push({ label: 'Paste a release link', cls: 'cq-btn--ghost', go: () => ((linking = r), (link = ''), (linkBad = false)) });
+      if (r.proposal != null) acts.push({ label: 'Paste a release link', cls: 'cq-btn--ghost', go: () => ((linking = r), (link = ''), (linkBad = '')) });
     } else if (x.st === 'loose') {
       note = r.loose?.left
         ? `${r.loose.stayed ? 'A file whose name was taken is likely a track that is there already. ' : ''}${r.loose.left > (r.loose.stayed ?? 0) ? 'Tracks no service knew can be named by hand, with Edit; then identify the folder again.' : ''}`.trim()
         : sortable(r)
           ? 'No release holds most of its files, so none is offered for the folder. Sort out shows what it holds and where each track would go, before anything is written.'
           : 'No release holds most of its files, so none is offered: its tags would be written over tracks that aren’t its own. Identify it again to have each track looked at on its own.';
-      if (!sortable(r)) acts.push({ label: 'Identify again', cls: 'cq-btn--quiet', go: () => (identifying = [r.folder]) });
+      if (x.changed) acts.push(again, ...(sortable(r) ? [{ label: 'Sort out…', cls: 'cq-btn--quiet', go: () => (sorting = r) }] : []));
+      else if (!sortable(r)) acts.push({ ...again, cls: 'cq-btn--quiet' });
       acts.push({ label: 'It is one album', cls: 'cq-btn--ghost', go: () => one(r.folder, true) }, { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
     } else if (x.st === 'edited') {
-      note = `Its tags were written by hand: ${x.relSays}. It stays here until you add it to Library.`;
+      note = `Its tags were written by hand: ${x.is}. It stays here until you add it to Library.`;
       acts.push({ label: 'Add to Library', cls: 'cq-btn--primary', go: () => addToLibrary(r) }, { label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
     } else if (x.st === 'clash' && r.pair) {
       note = `${listed(r.pair.with.map(leaf))} matched the same release, so both would be renamed into one folder. Same new folder is set to Wait for you: choose what happens to the two.`;
@@ -750,6 +786,10 @@
         { label: 'Keep them apart', cls: 'cq-btn--quiet', go: () => pairChoice(/** @type {number} */ (r.proposal), 'apart') },
         { label: 'Put them together', cls: 'cq-btn--quiet', go: () => pairChoice(/** @type {number} */ (r.proposal), 'together') },
       );
+      // One of them can be another release after all.
+      if (first?.canUse && first.other && c) useOne = { part: 0, label: `Use ${editionOf(c)}`, go: () => use(r, [first]) };
+      if (findable(r)) acts.push({ label: 'Find the release…', cls: 'cq-btn--ghost', go: () => (finding = r) });
+      acts.push({ label: 'Edit', cls: 'cq-btn--ghost', go: () => (editing = r.folder) });
     } else if (x.st === 'left') {
       note = r.pair ? `${listed(r.pair.with.map(leaf))} matched the same release, and that copy is the one used. This one stays as it is.` : 'Another copy of this release is the one used. This one stays as it is.';
       if (r.pair?.mode === 'wait' && r.chose) acts.push({ label: 'Undo', cls: 'cq-btn--quiet', go: () => pairChoice(/** @type {number} */ (r.proposal), 'wait') });
@@ -787,7 +827,7 @@
     if (r.pulls.length && free) acts.push(r.leave ? { label: 'Move them here', cls: 'cq-btn--ghost', go: () => leave(r.folder, false) } : { label: 'Leave them there', cls: 'cq-btn--ghost', go: () => leave(r.folder, true) });
     if (r.parts.length && free && !r.whole) acts.push({ label: 'Identify as one album', cls: 'cq-btn--ghost', go: () => one(r.folder, true) });
     if (r.whole && free) acts.push({ label: r.parts.length ? 'Split into two albums' : 'It isn’t one album', cls: 'cq-btn--ghost', go: () => one(r.folder, false) });
-    return { note, acts, useOne, useAll };
+    return { note, acts, useOne, useAll, again: x.changed && c ? again : null };
   }
 
   /** Another release in view: its tracks open under it on a phone, and what was open above it
@@ -803,6 +843,7 @@
   /** The row's own button, in the closed row. @param {typeof rows[number]} x */
   function main(x) {
     const r = x.r;
+    if (x.changed) return openFolder === r.folder ? { label: 'Close', cls: 'cq-btn--quiet', go: () => toggle(r.folder) } : { label: 'Identify again', cls: 'cq-btn--primary', go: () => (identifying = [r.folder]) };
     if (x.st === 'new' || x.st === 'failed') return { label: 'Identify', cls: 'cq-btn--quiet', go: () => (identifying = [r.folder]) };
     // Opened, its Use stands with the tracks of the release in view.
     if ((x.st === 'sure' || x.st === 'picked') && r.release) return openFolder === r.folder ? { label: 'Close', cls: 'cq-btn--quiet', go: () => toggle(r.folder) } : { label: 'Use', cls: 'cq-btn--primary', go: () => use(r) };
@@ -854,7 +895,7 @@
         <span class="id-sico"><svg viewBox="0 0 24 24" aria-hidden="true">{@html ICONS[x.icon]}</svg></span>
         <span class="id-name"><strong>{x.name}</strong><span class="cq-path">{x.pathSays}</span></span>
       </button>
-      <div class="id-rel"><span class="id-st">{x.stSays}</span><span>{x.relSays}</span></div>
+      <div class="id-rel"><span class="id-st">{x.stSays}</span><span>{x.relSays}{x.uses && !isOpen ? ` ${x.uses}` : ''}</span></div>
       <div class="id-act">{#if b}<button type="button" class="cq-btn {b.cls}" disabled={held(x.r)} onclick={() => press(x.r.folder, b.go)}>{b.label}</button>{/if}</div>
     </div>
     {#if isOpen}
@@ -883,7 +924,8 @@
                 <div class="id-side" style="order: {bl.at * 2 + 1}; grid-row: 1 / span {bl.cands.length + 1};">
                   <div class="id-sidehead">
                     <span class="gx-label">{bl.tracksLabel}</span>
-                    {#if bd.useOne?.part === bl.part}{@const u = bd.useOne}<button type="button" class="cq-btn cq-btn--primary" disabled={held(x.r)} onclick={() => press(x.r.folder, u.go)}>{u.label}</button>{/if}
+                    {#if bd.again && bl.part === 0}<button type="button" class="cq-btn cq-btn--primary" onclick={bd.again.go}>{bd.again.label}</button>{/if}
+                    {#if bd.useOne?.part === bl.part}{@const u = bd.useOne}<button type="button" class="cq-btn {bd.again ? 'cq-btn--quiet' : 'cq-btn--primary'}" disabled={held(x.r)} onclick={() => press(x.r.folder, u.go)}>{u.label}</button>{/if}
                   </div>
                   {#if bl.tracks.length}
                     <div class="id-tracks" role="table" aria-label={bl.tracksLabel}>
@@ -902,7 +944,7 @@
               </div>
             {/if}
           {/each}
-          {#if bd.useAll}{@const u = bd.useAll}<div class="id-bodyacts"><button type="button" class="cq-btn cq-btn--primary" disabled={held(x.r)} onclick={() => press(x.r.folder, u.go)}>{u.label}</button></div>{/if}
+          {#if bd.useAll}{@const u = bd.useAll}<div class="id-bodyacts"><button type="button" class="cq-btn {bd.again ? 'cq-btn--quiet' : 'cq-btn--primary'}" disabled={held(x.r)} onclick={() => press(x.r.folder, u.go)}>{u.label}</button></div>{/if}
           {#each x.notes as n, ni (ni)}<p class="cq-hint">{n}</p>{/each}
           {#if bd.note}<p class="cq-hint">{bd.note}</p>{/if}
           <AlbumChanges folder={x.r.folder} title={x.name} quiet={true} />
@@ -994,7 +1036,7 @@
         <div class="id-all">
           <p>
             <strong>{canGo.n.toLocaleString('en-GB')} albums are ready to {act} into {source.copy_to}.</strong>
-            {[canGo.sure.length ? `${canGo.sure.length.toLocaleString('en-GB')} ${canGo.sure.length === 1 ? 'is sure of its release, and gets its' : 'are sure of their release, and get its'} tags as ${canGo.sure.length === 1 ? 'it goes' : 'they go'}.` : '', canGo.ready.length ? `${canGo.ready.length.toLocaleString('en-GB')} ${canGo.ready.length === 1 ? 'names its release in its' : 'name their release in their'} tags already: ${canGo.ready.length === 1 ? 'that one stays as it is' : 'those stay as they are'}.` : ''].filter(Boolean).join(' ')}
+            {[canGo.sure.length ? `${canGo.sure.length.toLocaleString('en-GB')} ${canGo.sure.length === 1 ? 'is sure of its release, and gets its' : 'are sure of their release, and get its'} tags as ${canGo.sure.length === 1 ? 'it goes' : 'they go'}.` : '', canGo.ready.length ? `${canGo.ready.length.toLocaleString('en-GB')} ${canGo.ready.length === 1 ? 'names its release in its' : 'name their release in their'} tags already: ${canGo.ready.length === 1 ? 'that one stays as it is' : 'those stay as they are'}.` : '', leftOut ? `${leftSays(leftOut)}.` : ''].filter(Boolean).join(' ')}
           </p>
           <button type="button" class="cq-btn cq-btn--primary" onclick={() => ([withSure, toMove] = [canGo.sure, canGo.ready])}>{copies_ ? 'Copy' : 'Move'} all {canGo.n.toLocaleString('en-GB')}…</button>
         </div>
@@ -1003,8 +1045,8 @@
         {@const goes = source ? `${source.mode === 'copy' ? 'copies' : 'moves'} it into ${source.copy_to}` : ''}
         <div class="id-all">
           {#if everySure.length}
-            <p><strong>{n} folders are sure of their release.</strong> Use writes each one’s tags{goes ? ` and ${goes}` : ''}.</p>
-            <button type="button" class="cq-btn cq-btn--primary" onclick={() => goWith(everySure)}>Use all {n}…</button>
+            <p><strong>{n} folders are sure of their release.</strong> Use writes each one’s tags{goes ? ` and ${goes}` : ''}. {leftOut ? `${leftSays(leftOut)}.` : ''}</p>
+            <button type="button" class="cq-btn cq-btn--primary" onclick={() => goWith(everySure, leftOut)}>Use all {n}…</button>
           {:else}
             <p><strong>{n} albums name their release in their tags already</strong>, and are ready to {source?.mode} into {source?.copy_to}.</p>
             <button type="button" class="cq-btn cq-btn--primary" onclick={() => ([withSure, toMove] = [[], shown.map((x) => x.r.folder)])}>{source?.mode === 'copy' ? 'Copy' : 'Move'} all {n}…</button>
@@ -1052,7 +1094,7 @@
     {#if tickedRows.length}
       <div class="id-bulk" role="region" aria-label="Ticked folders">
         <span><b>{tickedRows.length}</b> ticked{bulk.picks.length ? ` · ${bulk.picks.length === 1 ? '1 needs' : `${bulk.picks.length} need`} a release picked on its own` : ''}</span>
-        {#if bulk.sure.length}<button type="button" class="cq-btn cq-btn--primary" onclick={() => goWith(bulk.sure)}>Use {count(bulk.sure.length, 'sure release')}</button>{/if}
+        {#if bulk.sure.length}<button type="button" class="cq-btn cq-btn--primary" onclick={() => goWith(bulk.sure, bulk.left)}>Use {count(bulk.sure.length, 'sure release')}</button>{/if}
         {#if bulk.ready.length && source}<button type="button" class="cq-btn cq-btn--primary" onclick={() => ([withSure, toMove] = [[], bulk.ready.map((x) => x.r.folder)])}>{source.mode === 'copy' ? 'Copy' : 'Move'} {count(bulk.ready.length, 'album')}…</button>{/if}
         {#if bulk.stuck.length}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (retrying = bulk.stuck)}>Try {bulk.stuck.length} again…</button>{/if}
         {#if bulk.fresh.length}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (identifying = bulk.fresh.map((x) => x.r.folder))}>Identify {count(bulk.fresh.length, 'folder')}</button>{/if}
@@ -1085,6 +1127,7 @@
     lines={[
       `Their tags are written into their files now: ${many.length > 3 ? `${many.slice(0, 3).map((x) => x.r.release?.title ?? leaf(x.r.folder)).join(', ')} and ${(many.length - 3).toLocaleString('en-GB')} more` : listed(many.map((x) => x.r.release?.title ?? leaf(x.r.folder)))}.`,
       'Names, covers and the rest are done in Library, where each album’s Changes can undo it.',
+      ...(leaving ? [`${leaving}.`] : []),
     ]}
     note=""
     confirm="Use them"
@@ -1125,7 +1168,7 @@
     <p class="cq-sub" style="margin: 0;">Paste the address of the release’s page. It is looked up and shown among the releases {leaf(linking.folder)} could be, with the same checks as the others; nothing is written until you use it.</p>
     <label class="cq-label" for="id-link-input">Release address</label>
     <input id="id-link-input" class="cq-input {linkBad ? 'is-bad' : ''}" type="url" placeholder="https://musicbrainz.org/release/…" aria-invalid={linkBad ? 'true' : 'false'} aria-describedby="id-link-err" bind:value={link} />
-    {#if linkBad}<p id="id-link-err" class="cq-fielderr" role="alert">That isn’t the address of a release.</p>{/if}
+    {#if linkBad}<p id="id-link-err" class="cq-fielderr" role="alert">{linkBad}</p>{/if}
     <div class="cq-actions" style="justify-content: flex-end;">
       <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (linking = null)}>Cancel</button>
       <button type="button" class="cq-btn cq-btn--primary" disabled={pressed.includes(linking.folder)} onclick={() => linking && press(linking.folder, lookUp)}>Look up</button>
