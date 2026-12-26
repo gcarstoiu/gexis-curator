@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from .db import whole
+from .listing import AUDIO
 
 # Kept: handed over, the change not yet made. Written: made. Undone: put back.
 # Left: undo found the file changed since, or gone, and left it as it was. Next: a later
@@ -43,6 +44,13 @@ STEP = 200
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _up_to(folder: str, tops: Collection[str]) -> list[str]:
+    """A folder, and those it is in as far as one of these, if it is in one."""
+    each = [folder, *map(str, Path(folder).parents)]
+    top = next((n for n, at in enumerate(each) if at in tops), 0)
+    return each[: top + 1]
 
 
 class UndoStore:
@@ -328,8 +336,16 @@ class UndoStore:
                 " AND id NOT IN (SELECT value FROM json_each(?))",
                 (job, library, folder, json.dumps([record for record, _, _ in others])),
             )
-            # Those of its own that nobody is there for go too, once all are asked for.
-            away = {record: self._handed_on(record, at, by=by) for record, at, by in others}
+            # Those of its own that nobody is there for go too, once all are asked for. Fan art
+            # in a folder of its own is the artist's too, whose folder the album was in.
+            files = [str(a or b) for _, kind, b, a, _ in rows if kind != "folder"]
+            music = [f for f in files if os.path.splitext(f)[1].lower() in AUDIO]
+            albums = {os.path.dirname(f) for f in music}
+            tops = {os.path.dirname(album) for album in albums}
+            away = {
+                record: any(self._handed_on(record, near, by=by) for near in _up_to(at, tops))
+                for record, at, by in others
+            }
             self.conn.executemany(
                 "DELETE FROM undo WHERE id = ?", [(r,) for r, theirs in away.items() if not theirs]
             )
