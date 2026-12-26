@@ -165,6 +165,7 @@ class Trail:
         self._job: dict[tuple[int, str], list[Row]] = {}
         self._came: dict[tuple[int, str], Mapping[str, Any]] = {}
         self._places: dict[str, _Place] = {}
+        self._ends: dict[tuple[int, str], tuple[int, int]] = {}
         self._all = False
 
     def ahead(self) -> None:
@@ -239,6 +240,28 @@ class Trail:
             self._came[key] = found if isinstance(found, dict) else {}
         return Write(job, rows[0].library if rows else 0, folder, rows, self._came[key])
 
+    def _when(self, row: Row) -> int:
+        """When a record's write was, by its number: one that came to an older write since, as
+        that of a cover an Undo brought back, says nothing of what was written after it."""
+        if (ends := self._ends.get(row.write)) is None:
+            rows = self._write(*row.write).rows
+            music = [r.id for r in rows if r.carries]
+            ends = (min(row.id, rows[0].id) if rows else row.id, music[-1] if music else 0)
+            self._ends[row.write] = ends
+        first, last = ends
+        return min(row.id, last) if last else first
+
+    def _newest(self, home: Home, before: int) -> list[Row]:
+        """The last record of what was written to an album by this folder, before a write."""
+        found: list[Row] = []
+        top = 0
+        for row in reversed(self._of(home)):
+            if row.id <= top:
+                break  # none is newer than its number
+            if top < (at := self._when(row)) < before:
+                found, top = [row], at
+        return found
+
     def path(self, home: Home) -> str:
         root = self.roots.get(home[0], "")
         return f"{root}/{home[1]}" if home[1] else root
@@ -302,7 +325,7 @@ class Trail:
         def look_in(home: Home, at: int, n: int) -> None:
             rows = self._of(home)
             while n < len(rows) and (
-                rows[n].id <= at or rows[n].write in seen or rows[n].write in others
+                rows[n].write in seen or rows[n].write in others or self._when(rows[n]) <= at
             ):
                 n += 1
             if n < len(rows):
@@ -344,7 +367,7 @@ class Trail:
                     for home in [h for h in homes if self._part_of(h, write)]:
                         homes.pop(home)
                 if not write.copies and not write.result.get("quarantine"):
-                    homes.update(dict.fromkeys(self._where(write), write.rows[-1].id))
+                    homes.update(dict.fromkeys(self._where(write), self._when(write.rows[-1])))
                     for home in self._where(write):
                         look_in(home, homes[home], 0)
             if by_folder and homes.get(of) == at:
@@ -449,10 +472,10 @@ class Trail:
         while True:
             there = list(files.values())
             for home, before in homes.items():
-                there += [r for r in self._of(home) if r.id < before][-1:]
+                there += self._newest(home, before)
             if not there:
                 return out
-            newest = max(there, key=lambda r: r.id)
+            newest = max(there, key=self._when)
             key = newest.write
             write = seen.get(key) or self._write(*key)
             again = key in seen
@@ -467,8 +490,8 @@ class Trail:
                 homes[home] = write.began
             if again:
                 its = (newest.library, newest.folder)
-                if homes.get(its, 0) > newest.id:  # a record handed on to it since
-                    homes[its] = newest.id
+                if homes.get(its, 0) > self._when(newest):  # a record handed on to it since
+                    homes[its] = self._when(newest)
                 continue
             carried = [r for r in here if r.carries]
             left = not write.stays and any(

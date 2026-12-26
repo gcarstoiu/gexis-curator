@@ -2285,3 +2285,31 @@ def test_a_folder_that_was_made_twice_goes_with_the_last_that_leaves_it(tmp_path
         after = sorted(p.relative_to(root).as_posix() for p in root.rglob("*"))
         assert after == before, order
         curator.conn.close()
+
+
+def test_a_cover_back_under_two_renames_is_no_later_write_of_the_next_album(
+    curator: Curator,
+) -> None:
+    """Another album is in the folder it had in between: the record that the second Rename got
+    for the cover was newer than that album's, whose Undo went under a Rename not its own."""
+    root = curator.root
+    album(root, "Old/B")
+    album(root, "Old/A")
+    (root / "Old" / "B" / "cover.jpg").write_bytes(b"the user's own")
+    before = snapshot(root)
+    chosen = root.parent / "chosen.png"
+    chosen.write_bytes(png(300, 1))
+    both = ("1.flac", "2.mp3")
+    given: list[dict[str, Any]] = [{"file": n, "tags": [], "path": None} for n in both]
+    curator.apply("Old/B", given, cover_path=str(chosen), by_hand=True)
+    curator.apply("Old/B", renamed("Old/B", "P/Ebb", *both))
+    curator.apply("P/Ebb", renamed("P/Ebb", "P/Tide", *both))
+    curator.apply("Old/A", renamed("Old/A", "P/Ebb", *both))
+    assert outcomes(curator.undo(1, "Old/B", home="P/Tide")) == {"undone"}
+    assert (root / "P" / "Tide" / "cover.jpg").read_bytes() == b"the user's own"
+    assert trail(curator).after(4, "Old/A").writes == []
+    assert [w.job for w in trail(curator).written(1, ["P/Ebb"])] == [4]
+    assert [w.job for w in trail(curator).written(1, ["P/Tide"])] == [3, 2]
+    for job, folder in ((4, "Old/A"), (3, "P/Ebb"), (2, "Old/B")):
+        assert outcomes(curator.undo(job, folder)) == {"undone"}
+    assert snapshot(root) == before
