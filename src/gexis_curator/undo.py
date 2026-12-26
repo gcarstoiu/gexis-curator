@@ -283,7 +283,8 @@ class UndoStore:
         """Records of files that went along with an album that has its old folder back."""
         with whole(self.conn):
             self.conn.executemany(
-                "UPDATE undo SET path_before = ?, path_after = ? WHERE id = ?",
+                "UPDATE undo SET path_before = iif(path_before IS NULL, NULL, ?),"
+                " path_after = iif(path_after IS NULL, NULL, ?) WHERE id = ?",
                 [(r.get("path_before"), r.get("path_after"), r["id"]) for r in records],
             )
 

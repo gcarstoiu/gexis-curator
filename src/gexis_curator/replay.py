@@ -128,9 +128,11 @@ def taken_out(
 
             if not Path(gone).exists():
                 _folder_again(Path(gone), record["detail"].get("was"))
+    since: list[_Chain] = []  # what later jobs did with each file, as it is without this one
     for chain in _in_turn(chains):
         ours = [r for r, is_mine in chain.records if is_mine]
         if not ours:
+            since.append(chain)
             continue
         outcome, why = "undone", ""
         try:
@@ -151,7 +153,9 @@ def taken_out(
 
             outcome, why = AGAIN, str(error) if isinstance(error, Away) else _why_again(error)
         out.results += [{"id": r["id"], "outcome": outcome, "note": why} for r in ours]
-    _brought_back(mine, [c for c in chains if not any(m for _, m in c.records)], call)
+        if outcome == "undone":
+            since.append(_without(chain))
+    _brought_back(mine, since, call)
     from .applying import _folder_gone, _not_needed
 
     whole = all(r["outcome"] != AGAIN for r in out.results)
@@ -185,6 +189,17 @@ def _names(chain: _Chain) -> list[str]:
             at = str(Path(at).with_name(Path(after).name)) if named else after
         out.append(at)
     return out
+
+
+def _without(chain: _Chain) -> _Chain:
+    """The later jobs' records of a file, with the names they give it without this one's."""
+    names = _names(chain)
+    records = [
+        ({**record, "path_before": was, "path_after": to}, False)
+        for (record, is_mine), was, to in zip(chain.records, names, names[1:], strict=False)
+        if not is_mine
+    ]
+    return _Chain(names[0], names[-1], records)
 
 
 def _in_turn(chains: list[_Chain]) -> list[_Chain]:

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from mediafile import MediaFile
+from mediafile import Image, ImageType, MediaFile
 from test_writing import png
 
 from gexis_curator import applying, in_place, undoing, writing
@@ -933,6 +933,29 @@ def test_the_artists_files_go_with_the_last_copy(tmp_path: Path) -> None:
             [mine] = trail(curator).written(2, ["The Band/Tide"])
             assert (mine.job, mine.folder) == (2, "Band/Tide")
     assert list(new.iterdir()) == []
+
+
+def test_a_cover_replaced_in_the_folder_a_rename_made(curator: Curator, tmp_path: Path) -> None:
+    """A Rename saves the cover the files carry; another is chosen then, and the Rename undone."""
+    root = curator.root
+    album(root)
+    for path in (root / "Old").iterdir():
+        media = MediaFile(str(path))
+        media.images = [Image(png(600, 1), type=ImageType.front)]
+        media.save()
+    before = snapshot(root)
+    assert curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"))["cover"] == "cover.png"
+    chosen = tmp_path / "chosen.png"
+    chosen.write_bytes(png(600, 2))
+    given: list[dict[str, Any]] = [
+        {"file": n, "tags": [], "path": None} for n in ("1.flac", "2.mp3")
+    ]
+    more = {"cover_path": str(chosen), "by_hand": True, "cover_file": "cover.png"}
+    curator.apply("New", given, **more)
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    assert set(snapshot(root)) == {"Old/1.flac", "Old/2.mp3", "Old/cover.png"}
+    assert outcomes(curator.undo(2, "New")) == {"undone"}
+    assert snapshot(root) == before
 
 
 def test_discs_put_into_one_folder_and_that_renamed(curator: Curator) -> None:
