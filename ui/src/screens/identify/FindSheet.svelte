@@ -11,6 +11,7 @@
   import { startedOf } from '../../lib/jobNames.js';
   import { region, score, needed } from '../../lib/matching.svelte.js';
   import { folders } from '../../lib/folders.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /**
    * @typedef {import('../../lib/folders.svelte.js').FolderRow} FolderRow
@@ -333,8 +334,6 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && !using && (view === 'pair' ? show('tracks', scrolled) : close())} />
-
 {#snippet albumRow(/** @type {Album} */ a, /** @type {boolean} */ byYear)}
   {@const best = sets[a.group]?.editions[0]}
   <button type="button" class="hm-row" onclick={() => open(a)}>
@@ -345,7 +344,7 @@
 {/snippet}
 
 <button type="button" class="cq-scrim" aria-label="Close" onclick={() => !using && close()}></button>
-<div class="cq-modal cq-modal--tall hm" role="dialog" aria-modal="true" aria-labelledby="hm-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal cq-modal--tall hm" role="dialog" aria-modal="true" aria-labelledby="hm-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={() => !using && (view === 'pair' ? show('tracks', scrolled) : close())}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="hm-top">
       <div>

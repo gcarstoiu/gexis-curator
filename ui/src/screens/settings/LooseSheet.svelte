@@ -6,6 +6,7 @@
   import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { WAYS, wayName, setLoose } from '../../lib/loose.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ library: import('../../lib/library.svelte.js').Library, close: () => void }} */
   let { library, close } = $props();
@@ -31,10 +32,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="lo-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="lo-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <h2 id="lo-title" class="cq-h2" style="margin: 0;">Loose tracks</h2>
     <p class="cq-sub" style="margin: 0;">For {library.name}. A folder can hold single tracks of many albums. Tracks that make up at least half of an album become that album; this says what becomes of the rest.</p>

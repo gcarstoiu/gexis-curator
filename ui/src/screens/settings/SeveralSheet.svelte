@@ -6,6 +6,7 @@
   import { onMount } from 'svelte';
   import { say } from '../../lib/toast.svelte.js';
   import { setPlayers, outcomeText, andList } from '../../lib/players.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   // The profile's, shown for a library that uses it: what the players disagree on depends on
   // the formats in that library's files (decision 0070).
@@ -34,10 +35,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="art-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="art-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between;">
       <h2 id="art-title" class="cq-h2">Tracks with several artists</h2>

@@ -14,7 +14,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 DATABASE = ("curator.db", "curator.db-wal", "curator.db-shm")
-# Plugins are read, and only the catalogue's are written: one placed by hand may stay another's.
+# Plugins are read, and only the catalogue's are written: one placed by hand may stay another's,
+# but not the folder they are in, or none can be installed, updated or removed.
 PLUGINS = "plugins"
 OWN = (
     *DATABASE,
@@ -52,7 +53,8 @@ def shut(folder: Path) -> dict[str, Path]:
     found = {} if _opens(folder, True) else {".": folder}
     for name in OWN:
         for path in _parts(folder / name):
-            if os.path.lexists(path) and not _opens(path, name != PLUGINS):
+            write = name != PLUGINS or path == folder / PLUGINS
+            if os.path.lexists(path) and not _opens(path, write):
                 found[name] = path
                 break
     return found

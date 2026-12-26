@@ -6,6 +6,7 @@
   import { isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
   import { filter, changeFilter } from '../../lib/filters.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ summary: string, renaming?: string | null, close: () => void }} */
   let { summary, renaming = null, close } = $props();
@@ -40,10 +41,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="sf-title">
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="sf-title" tabindex="-1" style="outline: none;" use:onTop={close}>
   <form class="cq-stack" style="gap: 16px;" onsubmit={(event) => (event.preventDefault(), save())}>
     <h2 id="sf-title" class="cq-h2">{was ? 'Rename the filter' : 'Save this filter'}</h2>
     <label class="cq-stack" style="gap: 6px;">

@@ -10,6 +10,7 @@
   import { current } from '../../lib/library.svelte.js';
   import { loadProposals } from '../../lib/matching.svelte.js';
   import { albums, loadAlbums } from '../../lib/albums.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ title: string, folders: string[], close: () => void }} */
   let { title, folders, close } = $props();
@@ -49,10 +50,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="tg-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="tg-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 14px;">
     <h2 id="tg-title" class="cq-h2">Put {title} together?</h2>
     <p class="cq-sub" style="margin: 0;">It is in {folders.length} folders. Put together moves its files into the one chosen, now; the album’s Changes can undo it.</p>

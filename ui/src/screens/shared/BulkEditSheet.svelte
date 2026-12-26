@@ -8,6 +8,7 @@
   import { say, fail } from '../../lib/toast.svelte.js';
   import { loadProposals } from '../../lib/matching.svelte.js';
   import { albums, loadAlbums, sendEdit } from '../../lib/albums.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ folders: string[], close: () => void, done?: (job: number | null) => void }} */
   let { folders, close, done } = $props();
@@ -59,10 +60,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && leave()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={leave}></button>
-<div class="cq-sheet" role="dialog" aria-modal="true" aria-labelledby="bk-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-sheet" role="dialog" aria-modal="true" aria-labelledby="bk-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={leave}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap;">
       <div class="cq-stack" style="gap: 4px;">

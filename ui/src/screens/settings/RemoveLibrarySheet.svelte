@@ -9,6 +9,7 @@
   import { lib, shownLibrary, libraries, loadLibraries, showLibrary, pokeJobs } from '../../lib/library.svelte.js';
   import { loadProfiles } from '../../lib/profiles.svelte.js';
   import { go } from '../../lib/router.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ library: import('../../lib/library.svelte.js').Library, close: () => void }} */
   let { library, close } = $props();
@@ -58,10 +59,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && !busy && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={() => !busy && close()}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="rl-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="rl-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={() => !busy && close()}>
   <div class="cq-stack" style="gap: 14px;">
     <h2 id="rl-title" class="cq-h2" style="overflow-wrap: anywhere;">Remove {library.name}?</h2>
     <p class="cq-sub" style="margin: 0;"><strong>No music file is touched.</strong> Everything in {#each places as place, i (place)}{i === 0 ? '' : i === places.length - 1 ? ' and ' : ', '}<span class="cq-path" style="overflow-wrap: anywhere;">{place}</span>{/each} stays as it is now.</p>

@@ -29,9 +29,14 @@ if [ "$(id -u)" = "0" ]; then
     for name in curator.db curator.db-wal curator.db-shm password artists catalogue covers \
         find-art logs models plugins undo-images uploads; do
         if [ -e "$CURATOR_CONFIG/$name" ] && [ ! -L "$CURATOR_CONFIG/$name" ]; then
-            # A plugin placed by hand stays its owner's, as long as it can be read.
+            # A plugin placed by hand stays its owner's, as long as it can be read; not the
+            # folder they are in, or none could be installed.
             shut=""
-            if [ "$name" = plugins ]; then shut="! -perm -004"; fi
+            if [ "$name" = plugins ]; then
+                shut="! -perm -004"
+                find "$CURATOR_CONFIG/$name" -maxdepth 0 ! -user "$PUID" -type d \
+                    -exec chown -h "$PUID:$PGID" {} + 2>/dev/null || true
+            fi
             # shellcheck disable=SC2086
             find "$CURATOR_CONFIG/$name" -xdev ! -user "$PUID" $shut \
                 \( -type d -o -type f -links 1 \) \

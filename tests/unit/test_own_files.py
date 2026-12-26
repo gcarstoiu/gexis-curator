@@ -60,6 +60,9 @@ def test_what_is_wrong_and_the_command_are_said(
     (config / "undo-images" / "inside" / "file").chmod(0)
     # A plugin placed by hand is only read.
     (config / "plugins" / "inside" / "file").chmod(0o444)
+    (config / "plugins").chmod(0o500)
+    assert own_files.shut(config)["plugins"] == config / "plugins"
+    (config / "plugins").chmod(0o700)
     found = own_files.shut(config)
     assert list(found) == ["curator.db", "undo-images"]
     me, group = os.geteuid(), os.getegid()
@@ -172,6 +175,8 @@ def test_the_start_gives_the_curators_own_files_to_its_user_and_nothing_else(
     assert (code, error) == (0, "")
     own = [name for name in own_files.OWN if name not in ("models", "plugins")]
     expected = {*(str(config / name) for name in own), str(mine), str(mine / "plugin.json")}
+    # The folder plugins are in is the curator's all the same, or none could be installed.
+    expected.add(str(config / "plugins"))
     for name in own:
         if (config / name / "inside").is_dir():
             expected |= {str(config / name / "inside"), str(config / name / "inside" / "file")}

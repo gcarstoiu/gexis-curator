@@ -250,7 +250,10 @@ def from_own_page(request: web.Request) -> bool:
         return site in ("same-origin", "none")
     origin = request.headers.get("Origin")
     called = request.headers.get("Host", "").lower()
-    return origin is None or urlsplit(origin.lower()).netloc == called
+    try:
+        return origin is None or urlsplit(origin.lower()).netloc == called
+    except ValueError:  # no address at all
+        return False
 
 
 def seen_as(request: web.Request) -> str:

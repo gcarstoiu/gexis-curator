@@ -8,6 +8,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
   import { unanswered } from '../../lib/session.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ close: () => void }} */
   let { close } = $props();
@@ -80,10 +81,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="pw-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="pw-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <form
     class="cq-stack"
     style="gap: 16px;"

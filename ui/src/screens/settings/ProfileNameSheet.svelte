@@ -6,6 +6,7 @@
   import { isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
   import { makeProfile, renameProfile } from '../../lib/profiles.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ profile: import('../../lib/profiles.svelte.js').Profile, making: boolean, done: (id: number | null) => void, close: () => void }} */
   let { profile, making, done, close } = $props();
@@ -42,10 +43,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="pn-title">
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="pn-title" tabindex="-1" style="outline: none;" use:onTop={close}>
   <form
     class="cq-stack"
     style="gap: 14px;"

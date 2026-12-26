@@ -4,6 +4,7 @@
 <script>
   import { onMount } from 'svelte';
   import { FIELDS, GROUPS, UNITS, healthFields, field as fieldOf, folderOptions, spans, spanWords } from '../../lib/filters.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @typedef {import('../../lib/filters.svelte.js').Cond} Cond */
   /** @type {{ albums: import('../../lib/albums.svelte.js').Album[], ctx: import('../../lib/filters.svelte.js').Context,
@@ -82,10 +83,8 @@
   });
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="cs-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="cs-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
       <h2 id="cs-title" class="cq-h2" style="min-width: 0;">{f ? f.label : 'Add a condition'}</h2>

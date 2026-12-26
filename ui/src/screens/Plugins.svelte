@@ -15,6 +15,7 @@
   import { andList } from '../lib/players.svelte.js';
   import { BUILT, usedOf } from './plugins/mock.js';
   import { pluginsAt } from '../lib/router.svelte.js';
+  import { onTop } from '../lib/onTop.js';
 
   // The built-ins' notes, as drawn; the profiles are one row with no switch (canvas version 55).
   const NOTES = /** @type {Record<string, string>} */ (Object.fromEntries(BUILT.map(([id, , , note]) => [id, note])));
@@ -318,7 +319,7 @@
 
   {#if asked}
     <button type="button" class="cq-scrim" aria-label="Close" onclick={() => (asking = '')}></button>
-    <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="in-title">
+    <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="in-title" tabindex="-1" style="outline: none;" use:onTop={() => (asking = '')}>
       <h2 id="in-title" class="cq-h2">Install {asked.name}?</h2>
       <p class="cq-sub">{asked.name} is not part of the curator. It was checked and read before it was listed, and is installed and run at your own risk and responsibility.</p>
       <p class="cq-sub">It runs inside the curator, with the curator’s access to your music folders. It arrives switched off.</p>

@@ -17,6 +17,7 @@
   import { listen, unlisten } from './lib/events.svelte.js';
   import { api, isOk } from './lib/api.js';
   import { session } from './lib/session.svelte.js';
+  import { onTop } from './lib/onTop.js';
   import Home from './screens/Home.svelte';
   import Identify from './screens/Identify.svelte';
   import Library from './screens/Library.svelte';
@@ -254,7 +255,7 @@
 
         {#if menuOpen}
           <button type="button" class="cq-scrim" aria-label="Close the menu" onclick={() => (menuOpen = false)}></button>
-          <aside class="cq-drawer" aria-label="Sections">
+          <aside class="cq-drawer" aria-label="Sections" tabindex="-1" style="outline: none;" use:onTop={() => (menuOpen = false)}>
             <div class="cq-row" style="justify-content: space-between;">
               <div class="cq-brand ap-brand"><img class="ap-logo" src="/icon.svg" alt="gexis" width="28" height="28" /><span>curator</span></div>
               <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (menuOpen = false)}>Close</button>

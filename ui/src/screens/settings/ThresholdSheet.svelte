@@ -9,6 +9,7 @@
   import { say, failed } from '../../lib/toast.svelte.js';
   import { needed, fromScore, DEFAULT_PERCENT, LOWEST_PERCENT } from '../../lib/matching.svelte.js';
   import { changeProfile, profileQuery } from '../../lib/profiles.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ profile: import('../../lib/profiles.svelte.js').Profile, close: () => void }} */
   let { profile, close } = $props();
@@ -41,10 +42,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="mt-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="mt-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <form
     class="cq-stack"
     style="gap: 16px;"

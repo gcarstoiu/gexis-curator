@@ -17,6 +17,7 @@
   import { startedOf } from '../../lib/jobNames.js';
   import { say, failed, why, sentence } from '../../lib/toast.svelte.js';
   import { pickBio } from '../../lib/artists.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /**
    * @typedef {{ id: string, url: string, width: number, height: number, bytes: number, png?: boolean,
@@ -352,11 +353,9 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <!-- Above Edit's own dialog, when it opens from there. -->
 <button type="button" class="cq-scrim" style="z-index: 31;" aria-label="Close" onclick={close}></button>
-<div class="fa-sheet" role="dialog" aria-modal="true" aria-labelledby="fa-title" tabindex="-1">
+<div class="fa-sheet" role="dialog" aria-modal="true" aria-labelledby="fa-title" tabindex="-1" style="outline: none;" use:onTop={close}>
   <div class="fa-head">
     {#if now}<img class="fa-now {cover ? '' : 'is-round'}" src={now} alt="Now" />{:else}<span class="fa-now {cover ? '' : 'is-round'}" aria-hidden="true"></span>{/if}
     <div style="min-width: 0;">
