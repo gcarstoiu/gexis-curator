@@ -543,7 +543,7 @@ async def test_what_the_curator_kept_for_the_copy_goes_with_it(library: Library)
                 (1, folder, *values),
             )
     undo = library.client.app[APPLY_KEY].undo
-    assert undo.folders(wrote) == [FLAC, MP3]
+    assert undo.folders(wrote) == [MP3, FLAC]  # the last written first
     assert (await library.plan(mine, kept))["written"] is True
     result = await library.delete(mine, kept)
     assert result["state"] == "deleted"

@@ -443,6 +443,15 @@ SCHEMA: list[list[str]] = [
         "ALTER TABLE files ADD COLUMN played TEXT",
         "ALTER TABLE folders ADD COLUMN lengths TEXT",
     ],
+    # undo slice: what was written to an album is found by its files' own paths, and by its
+    # folder (trail.py): a few records of each file, however many are kept. And an album among
+    # a job's, by its name.
+    [
+        "CREATE INDEX undo_by_first ON undo (COALESCE(path_before, path_after))",
+        "CREATE INDEX undo_by_last ON undo (COALESCE(path_after, path_before))",
+        "CREATE INDEX undo_by_folder ON undo (folder, library_id)",
+        "CREATE INDEX units_by_subject ON units (job_id, subject, seq)",
+    ],
 ]
 
 

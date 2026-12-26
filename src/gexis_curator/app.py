@@ -61,6 +61,7 @@ from .apply import (
     apply_hooks,
     apply_sure,
     edits_written,
+    tidied,
     undo_hooks,
     undone_at,
     use_picked,
@@ -224,7 +225,7 @@ def _queue(
         scheduler.stopped.extend(stopped or [])
         scheduler.paces.update(paces or {})
         scheduler.held, scheduler.there = app[ONE_KEY].held, app[ONE_KEY].there
-        scheduler.at_now = undone_at(app[JOBS_KEY])
+        scheduler.at_now = undone_at(app[APPLY_KEY])
         scheduler.describe = _describer(app)
         scheduler.called = _caller(app)
         # The log names units by number, and workers send their records to it (0061).
@@ -415,7 +416,10 @@ def create_app(
         "undo.written_all": undo.written_all,
         "undo.marked": undo.marked,
         "undo.starting": undo.starting,
-        "undo.renewed": undo.renewed,
+        "undo.across": undo.across,
+        "undo.coming": undo.coming,
+        "undo.came": undo.came,
+        "undo.moved_on": undo.moved_on,
         "deleting.note": copies.deletions.note,
     }
 
@@ -430,6 +434,9 @@ def create_app(
     )
 
     async def close_database(_app: web.Application) -> None:
+        # A tidying of undo's records in a thread ends first: what is left goes with the next.
+        undo.stopping.set()
+        await asyncio.to_thread(undo.ended)
         conn.close()
 
     app.cleanup_ctx.append(diagnostics.lifecycle())
@@ -455,11 +462,13 @@ def create_app(
                 watch.finished(app[watch.WATCH_KEY]),
                 duplicates.copies_deleted(copies),
                 check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon),
+                tidied(app[APPLY_KEY]),
             ],  # type: ignore[arg-type]
             {"sound": sound.make_pace(app[sound.SOUND_KEY])},
             [
                 duplicates.copies_deleted(copies),
                 duplicates.only(check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon)),
+                tidied(app[APPLY_KEY]),
             ],
         )
     )

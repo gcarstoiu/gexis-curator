@@ -853,8 +853,11 @@ class Scheduler:
         self.held: Callable[[dict[str, Any], str], bool] = lambda _job, _subject: False
         # Whether an album is still in its library, as an action comes to it.
         self.there: Callable[[dict[str, Any], str], bool] = lambda _job, _subject: True
-        # The folder a unit's album is in now, where that isn't its subject (an undone rename).
-        self.at_now: Callable[[dict[str, Any], str], str] = lambda _job, subject: subject
+        # The folders a unit's album is in now, by library: of an Undo, wherever later writes
+        # took it, or its albums, where a folder was taken apart.
+        self.at_now: Callable[[dict[str, Any], str], list[tuple[str, str]]] = lambda job, subject: [
+            (_head(job), subject)
+        ]
         # One unit at a time writes into a library, in the order they ask.
         self.turns: dict[str, asyncio.Lock] = {}
         self.calls = asyncio.Lock()
@@ -1111,16 +1114,22 @@ class Scheduler:
     def _free(self, number: int, job: dict[str, Any], subject: str) -> bool:
         if first_of(job) not in ALBUMS:
             return True
-        if self.on.get((_head(job), self.at_now(job, subject)), number) != number:
+        if self._taken(number, job, subject):
             return False
         return not job["params"].get("find") or not self.held(job, subject)
+
+    def _taken(self, number: int, job: dict[str, Any], subject: str) -> bool:
+        """Whether a unit of another job is on a unit's album."""
+        others = any(who != number for who in self.on.values())
+        return others and any(self.on.get(at, number) != number for at in self.at_now(job, subject))
 
     async def _wait_for(self, number: int, job: dict[str, Any], unit: tuple[int, str]) -> None:
         """Every album left is one something else is on: looked at again once one is let go.
         When nothing goes on that could, as with a paused job, the album is left with why."""
         head = _head(job)
         others = any(_head(j) == head and j["id"] != number for j in self.jobs.runnable())
-        if others or any(who != number for (home, _), who in self.on.items() if home == head):
+        on = any(who != number for (home, _), who in self.on.items() if home == head)
+        if others or on or self._taken(number, job, unit[1]):
             self.freed.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self.freed.wait(), timeout=2)
@@ -1131,19 +1140,21 @@ class Scheduler:
     @contextlib.asynccontextmanager
     async def _holding(self, number: int, job: dict[str, Any], subject: str) -> AsyncIterator[None]:
         """An album held for a unit of this job; waited for, where another has it."""
-        key = (_head(job), self.at_now(job, subject))
-        if job["kind"] not in ALBUMS or self.on.get(key) == number:
+        if job["kind"] not in ALBUMS:
             yield
             return
-        while key in self.on:
+        # Looked up again after each wait: what had the album may have moved it on.
+        while self._taken(number, job, subject):
             self.freed.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self.freed.wait(), timeout=2)
-        self.on[key] = number
+        mine = [at for at in self.at_now(job, subject) if at not in self.on]
+        self.on.update(dict.fromkeys(mine, number))
         try:
             yield
         finally:
-            self.on.pop(key, None)
+            for at in mine:
+                self.on.pop(at, None)
             self.freed.set()
 
     def _turn(self, job: dict[str, Any]) -> contextlib.AbstractAsyncContextManager[Any]:
@@ -1558,6 +1569,7 @@ CAME = {
     "not applied": "not written",
     "undone": "put back",
     "partly undone": "put back in part",
+    "not undone": "not put back",
     "proposed": "found",
     "edited": "worked out",
     "not edited": "left as they are",
@@ -1697,7 +1709,8 @@ _REASONS = 12
 def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """What an action's albums or artists came to: how many written, without anything to
     write, kept in the curator or not written; and why, each reason with those it is for."""
-    counts = {"written": 0, "without": 0, "kept": 0, "failed": 0, "left": 0}
+    # part: of those not written, how many couldn't be put back whole.
+    counts = {"written": 0, "without": 0, "kept": 0, "failed": 0, "left": 0, "part": 0}
     whys: dict[tuple[str, str], list[str]] = {}
     whole: dict[tuple[str, str], str] = {}
     for unit in units:
@@ -1711,6 +1724,7 @@ def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             continue
         kind = "without" if state in WITHOUT else "kept" if state == "kept" else "failed"
         counts[kind] += 1
+        counts["part"] += bool(result.get("part"))
         why = plain(str(unit["error"] or "")) if unit["state"] == "failed" else ""
         why = why or str(result.get("reason") or "No reason was given.")
         # The same reason for many albums is one, though each names its own file.

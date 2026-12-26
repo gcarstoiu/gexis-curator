@@ -160,7 +160,9 @@ class Copier:
                 self._room.release()
                 return None
             found = patiently(lambda: self._written(source, temp, edit))
-            return self._disk.submit(self._settle, source, temp, dest, edit, {**found, **more})
+            # An Undo deletes the copy only while what it is of is there (undoing.py).
+            found = {**found, "of": str(source), **more}
+            return self._disk.submit(self._settle, source, temp, dest, edit, found)
         except BaseException as error:
             self._gone(source, temp, error)
             self._room.release()

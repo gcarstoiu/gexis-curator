@@ -531,6 +531,9 @@ def write_copy(
         after = examine(temp)
         if after.digest != before.digest:
             raise AudioChanged("writing the tags would have changed the audio")
+        if source == target and after.sha256 == before.sha256:
+            temp.unlink()  # as it is already
+            return after
         settled(temp)
         os.replace(temp, target)
     except BaseException:
@@ -558,8 +561,9 @@ def copy_as_it_is(source: Path, target: Path) -> str:
     return digest
 
 
-def move(source: Path, target: Path) -> list[Path]:
-    """Rename a file, never over another. Returns the folders it had to make."""
+def move(source: Path, target: Path, across: Callable[[], None] | None = None) -> list[Path]:
+    """Rename a file, never over another. Returns the folders it had to make. across: told
+    before a move between two mounts, which a stop may leave with the file in both."""
     made = []
     for folder in reversed(target.parents):
         if not folder.exists():
@@ -572,6 +576,8 @@ def move(source: Path, target: Path) -> list[Path]:
     except OSError as error:
         if error.errno != errno.EXDEV:
             raise
+        if across is not None:
+            across()
         _across(source, target)
     settled(target.parent)
     if source.parent != target.parent:
