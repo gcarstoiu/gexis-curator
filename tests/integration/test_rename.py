@@ -659,3 +659,35 @@ async def test_what_changes_the_count(aiohttp_client: ClientMaker, tmp_path: Pat
         await rename(client, folder)
         [row] = (await rows(client)).values()
         assert not row["rename"]
+
+
+async def test_names_made_of_what_wasnt_kept_are_known_after_a_check(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """Files read by an earlier version, and a pattern with the label: they are read once more,
+    and only in a library whose names ask for it."""
+
+    def build(old: Path) -> None:
+        album(old / "Sea/Tide", "rel-1", label="Sea")
+        album(old / "Ebb", "rel-2", album="Ebb", label="Sea")
+
+    client, _ = await library(aiohttp_client, tmp_path, build)
+    libraries = client.app[SERVICE_KEY].libraries
+    libraries.conn.execute("UPDATE files SET extra = json_remove(extra, '$.naming')")
+    libraries.conn.execute("UPDATE folders SET named = json_remove(named, '$.naming')")
+    assert libraries.stale(1) == set()
+    template = {"template": "%label%/%album%/%track% %title%"}
+    await posted(client, "/api/profiles/1/template", template)
+    assert libraries.stale(1) == {"Sea/Tide", "Ebb"}
+    listed = await rows(client)
+    assert {f: (row["rename"], row["to"]) for f, row in listed.items()} == {
+        "Sea/Tide": (True, None),  # not known yet
+        "Ebb": (True, None),
+    }
+    await posted(client, "/api/libraries/1/scan", {})
+    assert libraries.stale(1) == set()
+    listed = await rows(client)
+    assert {f: (row["rename"], row["to"]) for f, row in listed.items()} == {
+        "Sea/Tide": (False, None),
+        "Ebb": (True, "Sea/Ebb"),
+    }
