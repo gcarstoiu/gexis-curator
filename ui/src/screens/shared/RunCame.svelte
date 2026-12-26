@@ -36,7 +36,7 @@
     return [
       { n: f.written, label: run.action === 'rename' ? 'renamed' : 'written', hint: into[run.action] ?? '' },
       ...(f.without ? [{ n: f.without, label: none[run.action] ?? 'with nothing to write', hint: '' }] : []),
-      ...(f.kept ? [{ n: f.kept, label: 'kept in the curator', hint: 'they have no folder of their own' }] : []),
+      ...(f.kept ? [{ n: f.kept, label: 'kept in the curator', hint: '' }] : []),
       ...(f.failed ? [{ n: f.failed, label: 'not written', hint: f.changed ? '' : 'nothing of them was changed', warn: true }] : []),
       ...(run.state === 'going' ? [{ n: f.left, label: 'to come', hint: '' }] : []),
       ...(f.owners ? [{ n: f.owners, label: f.owners === 1 ? 'file changed owner' : 'files changed owner', hint: OWNER }] : []),

@@ -3,6 +3,7 @@
 (Phase 17; decision 0049; Finding 013)."""
 
 import asyncio
+import os
 import shutil
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -146,6 +147,33 @@ async def test_found_lyrics_are_written_at_once(
     assert (album / "02 Spoken.txt").read_text() == "words\n"
     assert not (album / "03 Hummed.lrc").exists()
     assert (await (await client.get("/api/libraries/1/lyrics")).json())["albums"] == 0
+
+
+async def test_the_users_own_synced_lyrics_are_never_replaced(
+    setup: tuple[Client, Lrclib], tmp_path: Path
+) -> None:
+    """With header lines above them in the tag, or in the file beside the track."""
+    client, lrclib = setup
+    album = tmp_path / "music" / "Album"
+    own = "[ar:Band]\n[ti:Sung]\n[offset:0]\n[00:00.10] my own words\n[00:00.60] checked by hand"
+    sung, spoken = album / "01 Sung.flac", album / "02 Spoken.mp3"
+    media = MediaFile(str(sung))
+    media.lyrics = own
+    media.save()
+    beside = b"\xef\xbb\xbf" + own.encode() + b"\n"
+    spoken.with_suffix(".lrc").write_bytes(beside)
+    os.utime(spoken)  # read again, with the file now beside it
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    before = {p.name: p.read_bytes() for p in (sung, spoken)}
+    [row] = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
+    assert row["lyrics"] == {"synced": 3, "plain": 0}
+    await client.post("/api/lyrics?profile=1", json={"on": True})
+    await client.post("/api/libraries/1/lyrics", json={})
+    await idle(client)
+    assert {q["track_name"] for q in lrclib.asked} == {"Hummed"}
+    assert {p.name: p.read_bytes() for p in (sung, spoken)} == before
+    assert spoken.with_suffix(".lrc").read_bytes() == beside
 
 
 async def test_chosen_albums_are_looked_up_again(setup: tuple[Client, Lrclib]) -> None:

@@ -207,9 +207,14 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         now = {f: _now(path, media, f) for f in fields}
         after = {**now, **proposed, **mine}
         if respell:
-            # One artist's other names written as one (spelling.py), wherever they are.
-            for f in ("artist", "albumartist", *_LISTS.values()):
-                after[f] = respelt(after.get(f), respell["from"], respell["to"])
+            # One artist's other names written as one (spelling.py), wherever they are: not in
+            # the text of another, where the file lists its artists and this one isn't there.
+            mine_of = {*respell["from"], respell["to"]}
+            for single, listed in _LISTS.items():
+                if mine_of.isdisjoint(after.get(listed) or mine_of):
+                    continue
+                for f in (single, listed):
+                    after[f] = respelt(after.get(f), respell["from"], respell["to"])
         # A name written by hand replaces the list of separate names, where the file has one.
         for single, listed in _LISTS.items():
             if single in mine and _none(after.get(listed)):

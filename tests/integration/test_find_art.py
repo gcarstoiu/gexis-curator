@@ -253,8 +253,13 @@ def services(seen: list[str]) -> web.Application:
 
 @pytest.fixture
 async def setup(
-    aiohttp_client: ClientMaker, aiohttp_server: ServerMaker, tmp_path: Path
+    aiohttp_client: ClientMaker,
+    aiohttp_server: ServerMaker,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[Client, list[str], Path]:
+    # The stand-ins are on this machine.
+    monkeypatch.setattr("gexis_curator.outside.is_public", lambda _host: True)
     music = tmp_path / "music"
     for name in ("01.mp3", "02.mp3"):
         make(

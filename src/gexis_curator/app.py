@@ -50,6 +50,7 @@ from . import (
     sorting,
     sound,
     sources,
+    tidying,
     unread,
     watch,
 )
@@ -477,6 +478,7 @@ def create_app(
     # Libraries removed whose records are still going (decision 0093).
     app[removing.REMOVALS_KEY] = removing.Removals(app)
     app.cleanup_ctx.append(removing.lifecycle())
+    app.cleanup_ctx.append(tidying.daily())
     app.on_cleanup.append(close_database)
     app.on_response_prepare.append(_add_security_headers)
     app[answers.ANSWERS_KEY] = answers.Answers(conn)

@@ -8,11 +8,12 @@ import { loadProfiles, profileQuery } from './profiles.svelte.js';
 
 /**
  * @typedef {{ staged: string, source: string, page: string, author: string, licence: string, width?: number, height?: number }} Found
- * @typedef {{ text: string, source: string, page: string, licence: string }} Bio
+ * @typedef {{ text?: string, source: string, page: string, licence: string }} Bio The list has it without its text.
  * @typedef {{ mbid: string, name: string, folder: string | null, albums: string[], shared?: string[], shown?: string[], wrote?: string[],
- *   has: string[], id: number | null,
+ *   has: string[], own?: string[], id: number | null,
  *   state: string | null, detail: { facts?: Record<string, string>, picture?: Found, background?: Found,
- *   bio?: Bio, bios?: Bio[], written?: { name: string }[], skipped?: string[],
+ *   bio?: Bio, bios?: Bio[], written?: { name: string, sha256: string }[], written_in?: string | null, former?: { name: string, folder: string }[],
+ *   replaced?: { name: string }[], skipped?: string[],
  *   write_error?: string | null, changed_since?: string[], waiting?: Topic[] } | null,
  *   ways?: { name: string, albums: number, known: boolean, apart: string }[] }} Artist
  * @typedef {{ id: string, name: string }} Credited One of an album's artists: its MusicBrainz artist, where its files name one, and its name in them.
@@ -72,6 +73,13 @@ async function act(path, body = {}) {
   const { status, data } = await api(path, body);
   loadArtists();
   return { status, data };
+}
+
+/** One artist as listed, with its biographies' text, and the user's own pictures in its folder
+ * (own), the one players look for first before others. @param {string} mbid @returns {Promise<Artist | null>} */
+export async function loadArtist(mbid) {
+  const { status, data } = await api(`/api/libraries/${current()?.id}/artists/one?${new URLSearchParams({ mbid })}`);
+  return isOk(status) ? data.artist : null;
 }
 
 /** @param {number[]} [ids] */
@@ -156,13 +164,14 @@ export const shade = (name) => SHADES[[...name].reduce((h, ch) => (h * 31 + ch.c
 export const pictureUrl = (a, kind = 'picture') => (a.id && a.detail?.[kind]?.staged ? `/api/artists/${a.id}/${kind}?v=${a.detail[kind].staged.slice(0, 8)}` : null);
 
 /** The picture to show for an artist: the one a look-up found, else the one already in its
- * folder (the Library's Artists view, decision 0053). @param {Artist} a */
-export function artistPicture(a) {
+ * folder (the Library's Artists view, decision 0053). @param {Artist} a @param {boolean} [small] as a list shows it */
+export function artistPicture(a, small = false) {
+  const size = small ? '&size=small' : '';
   const found = pictureUrl(a);
-  if (found) return found;
+  if (found) return found + size;
   const library = current();
   if (!library || !a.folder || !a.has.some((f) => f === 'folder.jpg' || f === 'artist.jpg')) return null;
-  return `/api/libraries/${library.id}/artists/folder-picture?${new URLSearchParams({ folder: a.folder })}`;
+  return `/api/libraries/${library.id}/artists/folder-picture?${new URLSearchParams({ folder: a.folder })}${size}`;
 }
 
 /** An artist's release groups in MusicBrainz, without bootlegs: for its page.

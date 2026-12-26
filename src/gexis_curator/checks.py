@@ -22,7 +22,7 @@ from typing import Any
 
 from .plays import clock
 from .slots import SlotClient
-from .spelling import apart, best
+from .spelling import alone, apart, best, of_all
 
 Album = Mapping[str, Any]
 Finding = dict[str, Any]
@@ -362,15 +362,22 @@ def unmatched(albums: Sequence[Album]) -> list[Finding]:
 def names(albums: Sequence[Album]) -> list[Finding]:
     """One MusicBrainz artist under several names, which players show as several artists."""
     ways: dict[str, dict[str, list[str]]] = {}
+    known: Mapping[str, str] = {}
     for album in albums:
-        for mbid, name in credits(album):
+        known = album.get("known") or known
+        credited = credits(album)
+        if of_all(credited):
+            continue
+        for mbid, name in credited:
             if mbid and name:
                 ways.setdefault(mbid, {}).setdefault(name, []).append(album["folder"])
     found = []
-    for mbid, spelt in ways.items():
+    for mbid, every in ways.items():
+        spelt = alone(every, known.get(mbid, ""))
         if len(spelt) < 2:
             continue
-        first = best(spelt)
+        # As the artist's page has it (decision 0111).
+        first = best(spelt, known.get(mbid, ""))
         others = sorted((n for n in spelt if n != first), key=lambda n: (-len(spelt[n]), n))
         said = [
             f"“{n}” on {len(spelt[n])}" + (f", apart by {why}" if (why := apart(first, n)) else "")
@@ -785,7 +792,9 @@ def _plugin_check(plugin: Mapping[str, Any]) -> Any:
 def report(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
     """The report unit: every built-in check, then every switched-on report_check plugin.
     A check that fails is listed with its error; the others still run."""
-    albums: list[Album] = params["albums"]
+    albums: list[dict[str, Any]] = params["albums"]
+    for album in albums:
+        album["known"] = params.get("known") or {}
     sections: list[dict[str, Any]] = []
     found: dict[str, list[Finding]] = {}
     for check in BUILT_IN:

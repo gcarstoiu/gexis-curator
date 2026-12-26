@@ -14,7 +14,6 @@ picture, and is written as JPEG, which is what players look for in an artist's f
 from __future__ import annotations
 
 import io
-import ipaddress
 import re
 import warnings
 from collections.abc import Mapping
@@ -23,11 +22,12 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
+from yarl import URL
 
 from .body import UNEXPECTED, read_json, refuse
 from .keys import Keys
 from .limits import Limiter
-from .outside import CLIENT_KEY
+from .outside import CLIENT_KEY, is_public
 from .settings import Settings
 
 SETTING = "pictures.web"
@@ -160,14 +160,13 @@ class NotPublic(Exception):
 
 def public(url: str) -> bool:
     """Whether an address may be fetched, as far as it says itself: a name's own addresses are
-    looked at as it is connected to (outside.PublicOnly)."""
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        return False
+    looked at as it is connected to (outside.PublicOnly). Read as the client will read it."""
     try:
-        return ipaddress.ip_address(parts.hostname).is_global
+        parts = URL(url)
+        host = parts.host or ""
     except ValueError:
-        return "." in parts.hostname
+        return False
+    return parts.scheme in ("http", "https") and ("." in host or ":" in host) and is_public(host)
 
 
 async def fetched(
@@ -198,13 +197,19 @@ async def fetched(
     return None
 
 
-def as_jpeg(data: bytes) -> tuple[bytes, int, int] | None:
+# A search's small picture with more pixels than this isn't opened: one that isn't a JPEG is
+# opened whole, and one of 40 million took half a gigabyte.
+PREVIEW = 4_000_000
+
+
+def as_jpeg(data: bytes, most: int | None = None) -> tuple[bytes, int, int] | None:
     """A picture as the JPEG players look for, and its sides: as it is where it is one, else
-    made one; None for what doesn't open as a picture, or is too large to."""
+    made one, turned the right way up; None for what doesn't open as a picture, or is too large
+    to. most: how many pixels one may have that has to be made one."""
     from PIL import Image, UnidentifiedImageError
 
     # Its limits on pixels, and its formats, are the ones covers are decoded by.
-    from .strip import BYTES, FORMATS, LONGEST, PIXELS
+    from .strip import BYTES, FORMATS, LONGEST, PIXELS, upright
 
     if len(data) > BYTES:
         return None
@@ -220,6 +225,10 @@ def as_jpeg(data: bytes) -> tuple[bytes, int, int] | None:
                     image.draft("RGB", (64, 64))
                     image.load()  # it opens, whatever its ending says
                     return data, wide, high
+                if most is not None and wide * high > most:
+                    return None
+                upright(image)
+                wide, high = image.size
                 flat = Image.new("RGB", (wide, high), (255, 255, 255))
                 seen = image.convert("RGBA")
                 flat.paste(seen, mask=seen.getchannel("A"))
