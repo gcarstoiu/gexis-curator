@@ -294,7 +294,8 @@ async def set_watch(request: web.Request) -> web.Response:
         if found is None or not found[0].is_dir():
             return refuse(
                 "folder",
-                "that folder can’t be watched: it must be inside a mounted folder, and not hidden.",
+                "that folder can’t be watched: it must be inside a mounted folder, and no system’s "
+                "own, such as a recycle bin.",
                 422,
             )
         folder = found[0]

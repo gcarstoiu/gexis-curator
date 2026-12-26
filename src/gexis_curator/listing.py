@@ -37,6 +37,96 @@ IMAGES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif"})
 COVER_NAMES = ("cover", "folder", "front", "album", "albumart")
 
 
+# Recycle bins and snapshots, by name, whatever its capitals: what was deleted, or is there a
+# second time. Synology's, QNAP's, Windows', NetApp's, Unraid's, Samba's, macOS' and Syncthing's.
+BINS = frozenset(
+    {
+        "#recycle",
+        "#snapshot",
+        "$recycle.bin",
+        "@recently-snapshot",
+        "@recycle",
+        "~snapshot",
+        ".recycle",
+        ".recycle.bin",
+        ".snapshot",
+        ".snapshots",
+        ".stversions",
+        ".trash",
+        ".trashes",
+        ".zfs",
+    }
+)
+# What else a system or a program keeps for itself among the user's files, and the curator does
+# (unread.INSIDE): never music, and not worth telling.
+_OWN = frozenset(
+    {
+        "@eadir",
+        "@sharebin",
+        "@tmp",
+        "system volume information",
+        ".@__thumb",
+        ".@upload_cache",
+        ".apdisk",
+        ".appledb",
+        ".appledesktop",
+        ".appledouble",
+        ".directory",
+        ".documentrevisions-v100",
+        ".dropbox.cache",
+        ".ds_store",
+        ".fseventsd",
+        ".git",
+        ".localized",
+        ".nomedia",
+        ".quarantine",
+        ".spotlight-v100",
+        ".stfolder",
+        ".sync",
+        ".temporaryitems",
+        ".thumbnails",
+    }
+)
+
+
+def is_bin(name: str) -> bool:
+    """Whether a folder is a recycle bin's, or holds snapshots."""
+    # A disk's own bin is numbered by its user: .Trash-1000.
+    return name.lower() in BINS or name.lower().startswith(".trash-")
+
+
+def legible(name: str) -> bool:
+    """Whether a name can be read: one written in an old character set can't, nor kept."""
+    if name.isascii():
+        return True
+    try:
+        name.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def as_told(name: str) -> str:
+    """A name with what can't be read of it as �."""
+    return name.encode(errors="surrogateescape").decode(errors="replace")
+
+
+def left_out(name: str) -> bool:
+    """Whether a file or a folder isn't looked at at all, by its name: known ones of a system,
+    of a program or the curator's own, and those whose name can't be read. One that begins with
+    a dot is read as any other: some artists and albums do."""
+    return (
+        name.lower() in _OWN
+        # Always written so, unlike an artist of that name.
+        or name == "lost+found"
+        or is_bin(name)
+        # What macOS keeps of a file beside it, and a file on its way to its place (writing.py).
+        or name.startswith("._")
+        or (name.startswith(".") and ".curator-" in name)
+        or not legible(name)
+    )
+
+
 def cover_file(names: Iterable[str]) -> str | None:
     """The folder's cover image, if it has one by a name players look for."""
     images = sorted(n for n in names if Path(n).suffix.lower() in IMAGES)
@@ -59,10 +149,13 @@ class Listing:
 class Passed:
     """What a walk had to leave out, by its path from the root: folders the disk wouldn't list,
     and those that did but wouldn't say what their files are, each with why. What is known of
-    the albums there stays as it is."""
+    the albums there stays as it is. Also recycle bins and snapshots; and what has a name that
+    can't be read, as it is told (as_told), a folder's with a / at its end."""
 
     shut: dict[str, str] = field(default_factory=dict)
     unsaid: dict[str, str] = field(default_factory=dict)
+    bins: list[str] = field(default_factory=list)
+    names: list[str] = field(default_factory=list)
 
     def keeps(self, folder: str) -> bool:
         """Whether a folder that wasn't found may be there all the same."""
@@ -90,11 +183,11 @@ def _said(error: OSError) -> str:
 
 def _audio(entries: Iterable[os.DirEntry[str]]) -> tuple[dict[str, tuple[int, int]], str]:
     """The audio files among a folder's entries, each asked of the disk once, and why it
-    wouldn't say of some, if so; hidden files and links are left out."""
+    wouldn't say of some, if so; links, and those left out by their name, aren't among them."""
     files: dict[str, tuple[int, int]] = {}
     unsaid = ""
     for entry in entries:
-        if entry.name.startswith(".") or _suffix(entry.name) not in AUDIO:
+        if _suffix(entry.name) not in AUDIO or left_out(entry.name):
             continue
         try:
             if entry.is_file(follow_symlinks=False):
@@ -123,7 +216,7 @@ def walking(
 ) -> Iterator[tuple[str, Listing]]:
     """walk(), a folder at a time as it is found, but for those to skip. passed: takes what
     can't be listed; the root itself raises."""
-    left_out = {Path(s) for s in skip}
+    others = {Path(s) for s in skip}
     passed = Passed() if passed is None else passed
     waiting = [""]
     while waiting:
@@ -140,8 +233,13 @@ def walking(
         for entry in entries:
             path = f"{relative}/{entry.name}" if relative else entry.name
             try:
-                if entry.is_dir(follow_symlinks=False):
-                    if not entry.name.startswith(".") and Path(entry.path) not in left_out:
+                folder = entry.is_dir(follow_symlinks=False)
+                if not legible(entry.name):
+                    passed.names.append(as_told(path) + "/" * folder)
+                elif folder:
+                    if is_bin(entry.name):
+                        passed.bins.append(path)
+                    elif not left_out(entry.name) and Path(entry.path) not in others:
                         inside.append(path)
                 else:
                     names.append(entry.name)
@@ -175,7 +273,7 @@ def still_there(
     """Those of these folders that are on the disk now, with their audio files' names; None in
     their place where the disk doesn't say. By the names a listing gives, not by asking for the
     folder, which a disk that ignores capitals answers for "band" where "Band" is."""
-    left_out = {Path(s) for s in skip}
+    others = {Path(s) for s in skip}
     inside: dict[str, set[str] | None] = {}
 
     def there(folder: str) -> bool | None:
@@ -185,7 +283,7 @@ def still_there(
         if parent not in inside:
             above = there(parent)
             gone = set[str]() if above is False else None
-            inside[parent] = _folders_in(root / parent, left_out) if above else gone
+            inside[parent] = _folders_in(root / parent, others) if above else gone
         found = inside[parent]
         return None if found is None else name in found
 
@@ -202,15 +300,15 @@ def still_there(
     return out
 
 
-def _folders_in(folder: Path, left_out: Collection[Path]) -> set[str] | None:
+def _folders_in(folder: Path, others: Collection[Path]) -> set[str] | None:
     """The folders in one that a walk goes into, by name; None where the disk doesn't say."""
     try:
         return {
             e.name
             for e in _entries(folder)
             if e.is_dir(follow_symlinks=False)
-            and not e.name.startswith(".")
-            and Path(e.path) not in left_out
+            and not left_out(e.name)
+            and Path(e.path) not in others
         }
     except FileNotFoundError, NotADirectoryError:
         return set()

@@ -35,6 +35,7 @@ import mutagen
 
 from . import credits, loose, mend, profiles, several, wider
 from .limits import retry_after
+from .listing import left_out
 from .slots import SlotClient
 
 # The fields the curator proposes, by beets' names: M9's tags every player reads
@@ -927,7 +928,7 @@ def _items(
         for name in sorted(os.listdir(here)):
             named = f"{piece}/{name}" if piece else name
             if (
-                name.startswith(".")
+                left_out(name)
                 or named in skip
                 or Path(name).suffix.lower() not in AUDIO
                 or not (here / name).is_file()

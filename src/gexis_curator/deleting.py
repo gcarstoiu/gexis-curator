@@ -32,7 +32,7 @@ from typing import Any
 from mediafile import MediaFile
 
 from . import writing
-from .listing import AUDIO
+from .listing import AUDIO, left_out
 from .scan import read_file
 from .slots import SlotClient
 
@@ -204,7 +204,7 @@ def _survey(
             continue
         if not it.st_mode & 0o222:
             found.locked.append(path)
-        if _suffix(name) in AUDIO and not name.startswith("."):
+        if _suffix(name) in AUDIO and not left_out(name):
             found.audio.append(path)
         elif _suffix(name) in MUSIC:
             found.unread.append(path)

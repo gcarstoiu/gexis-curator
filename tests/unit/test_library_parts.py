@@ -10,15 +10,71 @@ from typing import Any
 
 import pytest
 
+from gexis_curator.away import away
 from gexis_curator.db import SCHEMA, open_database, relaxed
 from gexis_curator.library import (
     Libraries,
     disc_groups,
     library_name,
     mounted_folders,
+    resolve,
 )
-from gexis_curator.listing import Listing, cover_file, walk, walk_one, walking
+from gexis_curator.listing import Listing, Passed, cover_file, walk, walk_one, walking
 from gexis_curator.scan import READ_VERSION
+
+
+def test_what_is_left_out_by_its_name(tmp_path: Path) -> None:
+    """Names that begin with a dot are read as any other; known ones of systems and programs
+    aren't, nor the curator's own, nor those no one can read."""
+    music = {
+        ".38 Made Up/1981 - Songs/01.mp3",
+        "Band/...And So On/01.mp3",
+        "Band/...And So On/.Prelude.mp3",
+        "Band/Lost+Found/01.mp3",
+        "Band/#1/01.mp3",
+        "Band/@ Home/01.mp3",
+    }
+    bins = {
+        "#recycle/Band",
+        "Band/@Recycle",
+        "$RECYCLE.BIN/x",
+        "#snapshot/2026-12-01/Band",
+        ".Trash-1000/files",
+        ".Recycle.Bin/Band",
+        ".stversions/Band",
+    }
+    own = {
+        "lost+found/a",
+        "Band/@eaDir",
+        "System Volume Information/a",
+        ".AppleDouble",
+        ".stfolder",
+        ".quarantine/Band",
+    }
+    for name in (
+        *music,
+        *(f"{f}/01.mp3" for f in bins | own),
+        "Band/#1/._01.mp3",
+        "Band/#1/.01.curator-new.mp3",
+    ):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+    # Written in Latin-1, as they were once.
+    for old in (b"W\xe4ve/Album/01.mp3", b"Band/#1/Caf\xe9.mp3", b"Band/#1/Caf\xe9.pdf"):
+        path = tmp_path / os.fsdecode(old)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+    passed = Passed()
+    found = dict(walking(tmp_path, passed=passed))
+    assert {f"{folder}/{name}" for folder, one in found.items() for name in one.files} == music
+    assert {name if "@" in name else name.split("/")[0] for name in bins} == set(passed.bins)
+    assert sorted(passed.names) == ["Band/#1/Caf�.mp3", "Band/#1/Caf�.pdf", "W�ve/"]
+    assert walk_one(tmp_path, "Band/...And So On").keys() == {"01.mp3", ".Prelude.mp3"}
+    # Everywhere else such names were passed over, too.
+    assert resolve(str(tmp_path / ".38 Made Up"), [tmp_path]) is not None
+    assert resolve(str(tmp_path / "Band" / "@Recycle"), [tmp_path]) is None
+    assert away(tmp_path / ".38 Made Up", had=True) is None
 
 
 def test_mounted_folders_leave_out_the_system_and_the_curators_own(tmp_path: Path) -> None:
@@ -66,7 +122,7 @@ def test_walk_lists_audio_folders_and_only_audio(tmp_path: Path) -> None:
     (tmp_path / "A" / "01.mp3").write_bytes(b"x" * 10)
     (tmp_path / "A" / "cover.jpg").write_bytes(b"jpg")
     (tmp_path / "A" / "notes.txt").write_text("hi")
-    (tmp_path / "A" / ".hidden.mp3").write_bytes(b"x")
+    (tmp_path / "A" / "._01.mp3").write_bytes(b"x")
     (tmp_path / "A" / "CD 2").mkdir()
     (tmp_path / "A" / "CD 2" / "01.FLAC").write_bytes(b"y" * 5)
     (tmp_path / ".trash").mkdir()

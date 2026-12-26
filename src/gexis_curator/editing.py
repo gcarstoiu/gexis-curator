@@ -35,7 +35,7 @@ from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
 from .library import SERVICE_KEY, resolve
-from .listing import AUDIO
+from .listing import AUDIO, left_out
 from .lrc import is_synced
 from .matching import (
     DATE_PARTS,
@@ -114,7 +114,7 @@ def _audio(here: Path, skip: Sequence[str] = ()) -> list[str]:
     return [
         name
         for name in sorted(os.listdir(here))
-        if not name.startswith(".")
+        if not left_out(name)
         and name not in skip
         and Path(name).suffix.lower() in AUDIO
         and (here / name).is_file()

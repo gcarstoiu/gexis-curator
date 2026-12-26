@@ -36,7 +36,7 @@ from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import BUILT_IN, describe
 from .db import relaxed, whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
-from .listing import Listing, Passed, Unlisted, still_there
+from .listing import Listing, Passed, Unlisted, left_out, still_there
 from .loose import plain
 from .plugins import PluginService
 from .scan import READ_VERSION, TRIED
@@ -134,14 +134,14 @@ def mount_of(path: Path, mounts: Iterable[Path]) -> Path | None:
 
 def resolve(text: str, mounts: Sequence[Path]) -> tuple[Path, Path] | None:
     """A folder the screens sent, links resolved, and the mount it is in; None when it
-    is outside every mount, hidden, or not an absolute path."""
+    is outside every mount, in a folder left out by its name, or not an absolute path."""
     if not text.startswith("/") or "\x00" in text:
         return None
     real = _real(text)
     mount = mount_of(real, mounts)
     if mount is None:
         return None
-    if any(part.startswith(".") for part in real.relative_to(mount).parts):
+    if any(left_out(part) for part in real.relative_to(mount).parts):
         return None
     return real, mount
 
@@ -252,6 +252,8 @@ def disc_groups(folders: Iterable[str], apart: Iterable[str] = ()) -> dict[str, 
     return out
 
 
+# How many names that can't be read, and how many recycle bins, are kept to be told.
+MOST = 1000
 # How many rows of a walk are kept at a time, between which the screens are answered.
 STEP = 400
 
@@ -532,14 +534,15 @@ class Libraries:
         stamp = self.stamps.get(library, 0)
         kept = self._counts.get(library)
         if kept is None or kept[0] != stamp:
-            albums, files, size, stale, wrong = self.conn.execute(
-                "SELECT COUNT(DISTINCT folder), COUNT(*), COALESCE(SUM(size), 0),"  # noqa: S608
+            files, size, stale, wrong = self.conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(size), 0),"  # noqa: S608
                 f" COALESCE(SUM(read_v < ? AND error IS NULL), 0), COALESCE(SUM({_WRONG}), 0)"
                 " FROM files WHERE library_id = ?",
                 (READ_VERSION, library),
             ).fetchone()
             counts = {
-                "albums": albums,
+                # As Library lists them: disc folders as one album (0076).
+                "albums": len(self.albums_in(library)),
                 "files": files,
                 "bytes": size,
                 "stale": stale,
@@ -730,6 +733,7 @@ class Libraries:
 
     def looked(self, library: int, passed: Passed, empty: bool = False) -> None:
         """What a walk of the library came to, but for what it found."""
+        passed.names[MOST:], passed.bins[MOST:] = [], []
         said = json.dumps(asdict(passed)) if passed != Passed() else None
         before = self.conn.execute(
             "SELECT empty, passed FROM libraries WHERE id = ?", (library,)
@@ -1840,7 +1844,8 @@ async def add_library(request: web.Request) -> web.Response:
     if found is None or not found[0].is_dir():
         return refuse(
             "folder",
-            "that folder can’t be used: it must be inside a mounted folder, and not hidden.",
+            "that folder can’t be used: it must be inside a mounted folder, and no system’s own, "
+            "such as a recycle bin.",
             422,
         )
     folder = found[0]
@@ -2145,7 +2150,54 @@ def standing(libraries: Libraries, library: int, report: dict[str, Any]) -> dict
     for folder in {f["album"] for f in (*told, *left)} - albums.keys():
         if (named := libraries.named_one(library, folder)) is not None:
             albums[folder] = named
-    return {**report, "sections": sections, "albums": albums}
+    outside = _left_out(libraries.passed(library))
+    return {**report, "sections": sections, "albums": albums, "outside": outside}
+
+
+def _kept_there(folder: str) -> str:
+    name = folder.rsplit("/", 1)[-1].lower()
+    if "snapshot" in name or name == ".zfs":
+        return "snapshots"
+    return "older versions" if name == ".stversions" else "a recycle bin"
+
+
+def _left_out(passed: Passed) -> list[dict[str, Any]]:
+    """What the last check had to leave out, of which it knows no album: beside the report's
+    sections, which are about albums."""
+    shut = {**passed.shut, **passed.unsaid}
+    told = [
+        (
+            "shut",
+            "Folders that can’t be read",
+            "The curator isn’t allowed to open them, or the disk doesn’t give them. What is known "
+            "of their albums is kept as it was.",
+            [(folder or "The library’s own folder", why) for folder, why in sorted(shut.items())],
+        ),
+        (
+            "illegible",
+            "Names that can’t be read",
+            "Folders and files whose names were written in an old character set. They are left "
+            "out until they are renamed.",
+            [(name, "Rename this one") for name in sorted(passed.names)],
+        ),
+        (
+            "bins",
+            "Left out",
+            f"{len(passed.bins):,} {'folder was' if len(passed.bins) == 1 else 'folders were'} "
+            "left out: recycle bins and snapshots.",
+            [(name, _kept_there(name)) for name in sorted(passed.bins)],
+        ),
+    ]
+    return [
+        {
+            "section": section,
+            "title": title,
+            "about": about,
+            "found": [{"name": name, "why": why} for name, why in found],
+        }
+        for section, title, about, found in told
+        if found
+    ]
 
 
 SERVICE_KEY = web.AppKey("library_service", LibraryService)

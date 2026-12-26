@@ -68,6 +68,7 @@ from .editing import _cover as editing_cover
 from .folders import COVER_IMAGES
 from .jobs import SCHEDULER_KEY
 from .library import SERVICE_KEY
+from .listing import left_out
 from .loose import plain as letters
 from .outside import CLIENT_KEY, OPEN_KEY
 from .pictures import THUMBNAIL, WEB_KEY, Found, NotPublic, Unanswered, as_jpeg
@@ -522,7 +523,7 @@ def _here(root: Path, album: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     for name in names:
         path = here / name
-        if name.startswith(".") or Path(name).suffix.lower() not in COVER_IMAGES:
+        if left_out(name) or Path(name).suffix.lower() not in COVER_IMAGES:
             continue
         try:
             with path.open("rb") as f:
@@ -625,7 +626,7 @@ async def cover_file(request: web.Request) -> web.StreamResponse:
     path = Path(found["library"]["folder"]) / found["album"]["folder"] / name
     if (
         "/" in name
-        or name.startswith(".")
+        or left_out(name)
         or Path(name).suffix.lower() not in COVER_IMAGES
         or not path.is_file()
     ):

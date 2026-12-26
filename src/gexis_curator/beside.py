@@ -13,6 +13,7 @@ from typing import Any
 
 from mediafile import MediaFile
 
+from .listing import left_out
 from .matching import AUDIO, _part
 
 # An edition's words longer than this say too much for a folder's name.
@@ -26,7 +27,7 @@ def _audio(folder: Path) -> list[Path]:
         found += [
             path
             for path in sorted(here.iterdir())
-            if path.suffix.lower() in AUDIO and not path.name.startswith(".") and path.is_file()
+            if path.suffix.lower() in AUDIO and not left_out(path.name) and path.is_file()
         ]
     return found
 

@@ -7,8 +7,7 @@ disk once that was back (the review of release candidate 31)."""
 import os
 from pathlib import Path
 
-# What an empty disk may hold all the same.
-_NOTHING = {"lost+found", "System Volume Information"}
+from .listing import left_out
 
 
 def away(root: str | Path, had: bool) -> str | None:
@@ -17,7 +16,9 @@ def away(root: str | Path, had: bool) -> str | None:
     try:
         with os.scandir(root) as entries:
             for entry in entries:
-                if not entry.name.startswith(".") and entry.name not in _NOTHING:
+                # What an empty disk holds all the same, or marks the place it is mounted on.
+                mark = entry.name.startswith(".") and not entry.is_dir(follow_symlinks=False)
+                if not mark and not left_out(entry.name):
                     return None
     except OSError:
         return "gone"
