@@ -344,6 +344,10 @@ def taken_out(
             since.append(_without(chain))
         elif chain.carried:
             along.append(chain)
+        elif outcome == "left" and (after := chain.theirs):
+            # Left as it is, it goes back with the rest, and the later records follow it.
+            began = _path(after[0], "before") or chain.now
+            since.append(_Chain(began, chain.now, [(r, False) for r in after]))
     first = next((r for r in mine if r["action"] in ("move", "tags")), mine[0])
     if all(r["outcome"] != AGAIN for r in out.results):
         # What of its own is still there isn't what came since.
@@ -802,6 +806,10 @@ def _file_made(
     replaced = record["detail"].get("replaced")
     if index + 1 < len(made):
         after = renewed[made[index + 1][0]["id"]]
+        found, left = after["detail"].get("replaced"), record["detail"].get("sha_after")
+        if NEW not in after and found and found not in (left, replaced):
+            # The user's own, put there in between, which that record alone has still.
+            raise Changed(f"{now.name} changed since it was saved, so it was left as it is.")
         detail = {k: v for k, v in after["detail"].items() if k != "replaced"}
         after["detail"] = {**detail, **({"replaced": replaced} if replaced else {})}
         if replaced and after["path_before"] is None:

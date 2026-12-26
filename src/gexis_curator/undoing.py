@@ -242,9 +242,10 @@ class _Originals:
             # what is looked for is the file as it was copied.
             last = again[-1]
             left = last["detail"].get("sha_after") if last["state"] == "written" else None
-            if left and not _kept_by_undo(again) and sha_of(copy) != left:
-                return copy  # changed since, as below
-            return self._as_copied(kept or again[0]["detail"]["replaced"], named, beside)
+            was = str(kept or again[0]["detail"]["replaced"])
+            if left and not _kept_by_undo(again) and sha_of(copy) not in (left, was):
+                return copy  # changed since, as below; not where it was put back as it had been
+            return self._as_copied(was, named, beside)
         there = copy.stat().st_size
         for original in [*([Path(named)] if named else []), *self._others(beside).get(there, [])]:
             if not self._may_be(copy, original) or original.stat().st_size != there:

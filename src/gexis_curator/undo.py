@@ -279,9 +279,10 @@ class UndoStore:
     def _now_of(self, record: int, write: Sequence[Any]) -> None:
         """A record that is another write's from here on: a job, its library and the folder."""
         self.conn.execute(
-            "UPDATE undo SET state = 'written', job_id = ?, library_id = ?, folder = ?"
-            " WHERE id = ?",
-            (*write, record),
+            "UPDATE undo SET state = 'written', job_id = ?, library_id = ?, folder = ?,"
+            " created = COALESCE((SELECT MIN(o.created) FROM undo o WHERE o.job_id = ? AND"
+            " o.folder = ? AND o.id != undo.id), created) WHERE id = ?",
+            (*write, write[0], write[2], record),
         )
 
     def _handed_on(self, record: int, folder: str, folds: bool = False, by: str = LAST) -> bool:
@@ -454,8 +455,8 @@ class UndoStore:
         with whole(self.conn):
             for record in given["records"]:
                 self.conn.execute(
-                    "UPDATE undo SET (job_id, library_id, folder) = (SELECT o.job_id, o.library_id,"
-                    " o.folder FROM undo o WHERE o.id = ?) WHERE id = ?",
+                    "UPDATE undo SET (job_id, library_id, folder, created) = (SELECT o.job_id,"
+                    " o.library_id, o.folder, o.created FROM undo o WHERE o.id = ?) WHERE id = ?",
                     (given["to"], record),
                 )
             for record in given["for"]:

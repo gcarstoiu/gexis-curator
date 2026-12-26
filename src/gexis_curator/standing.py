@@ -59,7 +59,7 @@ def before_write(found: Mapping[str, Any], was: str) -> dict[str, Any]:
     level |= {k: detail[k] for k in _OF_A_WRITE if detail.get(k) is not None}
     under = _under(detail)
     # What a write changed isn't needed once another is on top, only what it was.
-    if under and _written(under[0]) and not (len(under) > 1 and (under[1] or {}).get(SAME)):
+    if len(under) > 1 and _written(under[0]) and not (under[1] or {}).get(SAME):
         under[0] = _lean(under[0] or {})
     return {"each": [level, *under][:MOST]}
 
@@ -165,16 +165,14 @@ def _without(levels: list[Level | None], at: int, rest: Any) -> list[Level | Non
         before = {k: v for k, v in before.items() if k != SAME} | {"chosen": gone.get("chosen")}
     above = [dict(level or {}) for level in levels[:at]]
     chosen = gone.get("chosen") or {}
-    still = set((before or {}).get("hand") or [])
-    for level in above:
-        still |= set((level.get("chosen") or {}).get("by_hand") or [])
-    fields = set(chosen.get("by_hand") or []) - still
+    still, fields = set((before or {}).get("hand") or []), set(chosen.get("by_hand") or [])
     had = (before or {}).get("chosen") or {} if _written(before) else {}
     release = chosen.get("release")
     for level in reversed(above):
-        # The fields edited by hand have their old values again; and the release is no more
-        # than what the album had without it.
-        if hand := sorted(set(level.pop("hand", None) or []) - fields):
+        # The fields edited by hand have their old values again, but for those edited before it
+        # or up to this write too; and the release is no more than what the album had without it.
+        still |= set((level.get("chosen") or {}).get("by_hand") or [])
+        if hand := sorted(set(level.pop("hand", None) or []) - (fields - still)):
             level["hand"] = hand
         theirs = level.get("chosen") or {}
         if release and theirs.get("release") == release != had.get("release"):

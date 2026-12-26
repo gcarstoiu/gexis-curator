@@ -368,6 +368,13 @@ def test_what_was_rewritten_as_it_was_copied_is_no_original_of_itself(
     assert curator.undo(1, "Old", **given)["stays"] == said
     assert snapshot(tmp_path / "new") == copy
     if name == "all.m3u":
+        # The user's own put back into the copy, it isn't its own original either.
+        corrected = (there / name).read_bytes()
+        (there / name).write_bytes(mine)
+        assert undoing.only_copy(curator.store.records(1, "Old")[0], of) == said
+        assert curator.undo(1, "Old", **given)["stays"] == said
+        assert (there / name).read_bytes() == mine
+        (there / name).write_bytes(corrected)
         # The user took the one of the copy away, as said.
         (there / name).rename(tmp_path / "taken.m3u")
     else:
@@ -1654,6 +1661,14 @@ def test_clear_waits_for_a_tidying_and_no_job_loses_by_it(curator: Curator) -> N
     assert [r[0] for r in rows] == kept and kept
 
 
+def renamed_to(folder: str, paths: list[str]) -> list[dict[str, Any]]:
+    """Changes that give an album's files other names in the folder they are in."""
+    return [
+        {"file": Path(p).name, "tags": [], "path": {"from": p, "to": p.replace("Song", "No.")}}
+        for p in paths
+    ]
+
+
 def listed(root: Path) -> list[dict[str, Any]]:
     """An album with a playlist, and the changes that rename it."""
     album(root)
@@ -1714,21 +1729,69 @@ def test_what_an_earlier_write_replaced_is_kept_for_the_later_one(
             )
     else:
         curator.apply("Old", changes)
-        again = [
-            {
-                "file": Path(c["path"]["to"]).name,
-                "tags": [],
-                "path": {"from": c["path"]["to"], "to": c["path"]["to"].replace("Song", "No.")},
-            }
-            for c in changes
-        ]
-        curator.apply("Band/Tide", again)
+        curator.apply("Band/Tide", renamed_to("Band/Tide", [c["path"]["to"] for c in changes]))
     folder = "Old" if what == "cover" else "Band/Tide"
     assert outcomes(curator.undo(1, "Old")) == {"undone"}
     curator.store.prune()
     assert outcomes(curator.undo(2, folder)) == {"undone"}
     curator.store.prune()
     assert snapshot(root) == before
+
+
+@pytest.mark.parametrize("what", ["cover", "made", "playlist"])
+@pytest.mark.parametrize("order", [(1, 2), (2, 1)], ids=["older first", "newest first"])
+def test_what_the_user_put_there_between_two_writes_is_kept(
+    curator: Curator, tmp_path: Path, what: str, order: tuple[int, int]
+) -> None:
+    """The later write's record alone has it: the older one undone first put its own there, and
+    the user's was nowhere."""
+    root, mine = curator.root, b"#EXTM3U\n#the user's notes\n01 Song 1.flac\n02 Song 2.mp3\n"
+    changes = listed(root)
+    if what == "cover":
+        (root / "Old" / "cover.png").write_bytes(b"the first")
+    at = {1: "Old", 2: "Old"}
+    if what == "playlist":
+        curator.apply("Old", changes)
+        at[2] = "Band/Tide"
+        there = root / at[2] / "all.m3u"
+        there.write_bytes(mine)
+        paths = [c["path"]["to"] for c in changes]
+        curator.apply("Band/Tide", renamed_to("Band/Tide", paths))
+        assert b"notes" in there.read_bytes() and there.read_bytes() != mine
+    else:
+        there = root / "Old" / "cover.png"
+        for n in (1, 2):
+            (tmp_path / f"{n}.png").write_bytes(png(600, n))
+            same = [{**c, "path": None} for c in changes]
+            more = {"cover_path": str(tmp_path / f"{n}.png"), "cover_file": "cover.png"}
+            curator.apply("Old", same, **more)
+            if n == 1:
+                there.write_bytes(mine)
+    for job in order:
+        done = curator.undo(job, at[job])
+        curator.store.prune()
+        kept = [p for p in root.rglob("*") if p.is_file() and b"the user's" in p.read_bytes()]
+        assert kept or job == order[0] == 1
+        if job == 1:
+            name = there.name
+            assert {r["note"] for r in done["results"]} - {""} == {
+                f"{name} changed since it was saved, so it was left as it is."
+            }
+    assert kept[0].read_bytes() == mine
+
+
+def test_a_folder_handed_on_leaves_the_later_write_its_date(curator: Curator) -> None:
+    """Changes had the later Rename on the day of the one undone from under it."""
+    album(curator.root, "Old/Tide", ("1.mp3",))
+    curator.apply("Old/Tide", renamed("Old/Tide", "Band/Tide", "1.mp3"))
+    curator.apply("Band/Tide", renamed("Band/Tide", "The Band/Tide", "1.mp3"))
+    for job in (1, 2):
+        curator.conn.execute(
+            "UPDATE undo SET created = ? WHERE job_id = ?", (f"2026-12-{job}0", job)
+        )
+    assert outcomes(curator.undo(1, "Old/Tide")) == {"undone"}
+    dates = "SELECT DISTINCT job_id, created FROM undo WHERE state = 'written'"
+    assert [tuple(row) for row in curator.conn.execute(dates)] == [(2, "2026-12-20")]
 
 
 # ── What lies in a folder that went as a whole ──────────────────────────────────────

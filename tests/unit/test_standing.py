@@ -148,6 +148,41 @@ def test_an_earlier_version_s_write_under_another_that_stands() -> None:
     assert without(now, 2) is None
 
 
+def test_a_field_counts_as_edited_by_hand_while_an_edit_of_it_stands() -> None:
+    """The genre, the label and the genre again: both edits of the genre undone, the older one
+    first, it still counted, and no look-up filled it in any more."""
+
+    def edits(jobs: tuple[int, ...]) -> dict[str, Any]:
+        album = none()
+        for job in jobs:
+            album = wrote(album, job, edit(job, None, by_hand=["label" if job == 2 else "genre"]))
+        return album
+
+    for order in itertools.permutations((1, 2, 3)):
+        now: dict[str, Any] | None = edits((1, 2, 3))
+        for n, job in enumerate(order[:2], 1):
+            assert now is not None
+            now = without(now, job)
+            left = tuple(j for j in (1, 2, 3) if j not in order[:n])
+            assert now is not None
+            assert now["detail"]["hand"] == edits(left)["detail"]["hand"], (order, n)
+
+
+@pytest.mark.parametrize("writes_since", [1, 2, 3])
+def test_used_by_an_earlier_version_and_written_to_since(writes_since: int) -> None:
+    """All undone, it is sure of its release again, as before it was used: with two writes on
+    top, nothing told that any more."""
+    detail = {"applied_by": 1, "from": "Tide", "tags_only": True}
+    album = {"state": "applied", "chosen": SURE, "candidates": FOUND, "detail": detail}
+    jobs = range(2, 2 + writes_since)
+    for job in jobs:
+        album = wrote(album, job, edit(job, "rel"))
+    for job in reversed(jobs):
+        album = without(album, job, alone=False) or {}
+    now = without(album, 1)
+    assert now is not None and (now["state"], now["chosen"]) == ("sure", SURE)
+
+
 def test_undone_under_an_edit_that_waits() -> None:
     """Dropped, that edit gave an album back as written by what was undone meanwhile."""
     album = writes(none(), (1,))
