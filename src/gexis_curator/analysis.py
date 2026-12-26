@@ -11,12 +11,14 @@ so it waits in the preview and is written by apply, with its undo.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 import shutil
 import subprocess
+import sys
 import wave
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -180,13 +182,39 @@ def _essentia(models: Path | None) -> dict[str, Any]:
     for name in ("TF_NUM_INTRAOP_THREADS", "TF_NUM_INTEROP_THREADS", "OMP_NUM_THREADS"):
         os.environ[name] = "1"
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+    with _quietly():
+        return _made(key, models)
+
+
+@contextlib.contextmanager
+def _quietly() -> Iterator[None]:
+    """Without the lines Essentia and TensorFlow write into the container's log as they load,
+    past Python's own output. What goes wrong is raised, and told as any failure."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    kept = [(fd, os.dup(fd)) for fd in (1, 2)]
+    nowhere = os.open(os.devnull, os.O_WRONLY)
+    try:
+        for fd, _ in kept:
+            os.dup2(nowhere, fd)
+        yield
+    finally:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        for fd, copy in kept:
+            os.dup2(copy, fd)
+            os.close(copy)
+        os.close(nowhere)
+
+
+def _made(key: str, models: Path | None) -> dict[str, Any]:
     import importlib
 
     essentia = importlib.import_module("essentia")
-    es = importlib.import_module("essentia.standard")
-
+    # Before its algorithms are loaded, which has it say things already.
     essentia.log.warningActive = False
     essentia.log.infoActive = False
+    es = importlib.import_module("essentia.standard")
     tools: dict[str, Any] = {
         "es": es,
         "rhythm": es.RhythmExtractor2013(method="multifeature"),
