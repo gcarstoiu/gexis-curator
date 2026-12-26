@@ -54,7 +54,9 @@ DEBUG_HOURS = 24
 DEBUG_KEY = "diagnostics.debug_until"
 # A request slower than this is a Warning.
 SLOW = 2.0
-FILE = re.compile(r"^curator-(\d{4}-\d{2}-\d{2})-(\d{2})\.jsonl$")
+# A day has as many parts as it takes: from the hundredth on, they were seen as no log of its own
+# and never cleared (rc.31 review).
+FILE = re.compile(r"^curator-(\d{4}-\d{2}-\d{2})-(\d{2,})\.jsonl$")
 
 # Each module's area, as the screens filter by it; other packages by their top name.
 _AREAS = {
@@ -381,12 +383,12 @@ class Pipeline(logging.Handler):
     # Files ──────────────────────────────────────────────────────────────────
 
     def files(self) -> list[Path]:
-        """The log's files, oldest first."""
+        """The log's files, oldest first: by their day, then their number."""
         try:
-            found = [p for p in self.folder.iterdir() if FILE.match(p.name)]
+            found = [(m, p) for p in self.folder.iterdir() if (m := FILE.match(p.name))]
         except OSError:
             return []
-        return sorted(found, key=lambda p: p.name)
+        return [p for _, p in sorted(found, key=lambda f: (f[0].group(1), int(f[0].group(2))))]
 
     def _last(self) -> tuple[int, str | None]:
         for path in reversed(self.files()):
