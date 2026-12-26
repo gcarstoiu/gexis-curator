@@ -7,6 +7,7 @@
   import { size } from '../../lib/applying.svelte.js';
   import { chosen, copies, count, inLibrary, keepBoth, loadDuplicates, viewOf } from '../../lib/duplicates.svelte.js';
   import CopyCards from '../shared/CopyCards.svelte';
+  import ListWait from '../shared/ListWait.svelte';
   import DeleteCopies from '../shared/DeleteCopies.svelte';
 
   /** @type {{ only: Set<string> | null, close: () => void }} the albums shown or selected; null for all */
@@ -47,11 +48,12 @@
     <div style="min-width: 0;">
       <h2 class="cq-h2" id="du-title">Duplicates{releases ? ` · ${count(releases.length, 'release')}` : ''}</h2>
       <p class="cq-sub">
-        {releases === null ? 'Looking at each folder on the disk…' : !releases.length ? 'Nothing is in Library twice.' : three ? 'Each is in Library more than once: the same MusicBrainz release in several folders.' : 'Each is in Library twice: the same MusicBrainz release in two folders.'}
+        {releases === null ? (copies.failed ? '' : 'Looking at each folder on the disk…') : !releases.length ? 'Nothing is in Library twice.' : three ? 'Each is in Library more than once: the same MusicBrainz release in several folders.' : 'Each is in Library twice: the same MusicBrainz release in two folders.'}
       </p>
     </div>
     <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
   </div>
+  {#if releases === null && copies.failed}<ListWait line what="copies" failed again={() => loadDuplicates(true)} />{/if}
   {#if releases?.length}
     <p class="cq-hint" style="margin: 0;">
       The copy to keep is chosen for you: every track first, then lossless, then the higher resolution or bit rate. Tap the other copy to keep it instead.{three ? ' Of three or more, tap each you want to keep.' : ''}

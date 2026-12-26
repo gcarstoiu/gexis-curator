@@ -66,6 +66,8 @@ export const lib = $state({
   },
   /** The library the report is of, once it is read; null when it is to be read again. @type {number | null} */
   reportOf: null,
+  /** The report couldn't be read, the last time it was asked for. */
+  reportFailed: false,
 });
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -117,6 +119,7 @@ export function showLibrary(id) {
   lib.report = null;
   lib.previous = null;
   lib.reportOf = null;
+  lib.reportFailed = false;
 }
 
 export async function loadLibraries() {
@@ -175,12 +178,15 @@ export const loadReport = single(async () => {
   const library = current();
   if (!library) return;
   const { status, data, same } = await ask(`/api/libraries/${library.id}/report`, reported === library.id && lib.report !== null);
+  // One that comes once another library is shown is not that one's.
+  if (current()?.id !== library.id) return;
   if (isOk(status)) {
     lib.report = data.report;
     lib.previous = data.previous;
     reported = library.id;
   }
   if (same || isOk(status)) lib.reportOf = library.id;
+  lib.reportFailed = !same && !isOk(status);
 });
 
 // The pages that read the health report. A large library's is large: the others don't ask
@@ -324,12 +330,6 @@ export function progress() {
   return { state: 'running', running: true, finding, pct, bar: '', chip: 'cq-chip--ok', line: `${act} · ${doing}`, sub: `${doing[0].toUpperCase()}${doing.slice(1)} · nothing is changed` };
 }
 
-/** @type {(() => unknown)[]} */
-const ended = [];
-/** Told when a job has ended since the jobs were last read: what it changed is read again. @param {() => unknown} then */
-export function whenJobsEnd(then) {
-  ended.push(then);
-}
 /**
  * Which jobs have ended, as a mark that changes with each that does: what they wrote is read
  * again then. How many have wouldn't do, as the jobs listed are the newest; and one cancelled
@@ -341,6 +341,12 @@ export const endedMark = (which = () => true) =>
     .map((j) => (j.state === 'cancelled' ? `${j.id}:${j.units.done + j.units.failed}` : j.id))
     .join();
 
+/** @type {(() => unknown)[]} */
+const ended = [];
+/** Told when a job has ended since the jobs were last read: what it changed is read again. @param {() => unknown} then */
+export function whenJobsEnd(then) {
+  ended.push(then);
+}
 
 /** @type {Promise<void> | null} */
 let polling = null;
@@ -426,17 +432,17 @@ export const checkSaid = (check) => (typeof check === 'object' ? `${startedOf(ch
 export async function changeCheck(action) {
   const active = latestCheck()?.active;
   if (!active) return;
-  await api(`/api/jobs/${active.id}/${action}`, {});
+  const result = await api(`/api/jobs/${active.id}/${action}`, {});
   clearTimeout(timer);
   if (watching) await poll();
+  // Not where it had been paused or resumed meanwhile, as from another device.
+  if (!isOk(result.status) && latestCheck()?.active?.id === active.id && (latestCheck()?.active?.state === 'paused') === (action === 'resume')) failed(result, `It wasn’t ${action === 'pause' ? 'paused' : 'resumed'}`);
 }
 
 /** The library's mode and players, as Home and the sidebar say them. */
 export function describeLibrary(/** @type {Library} */ library) {
   const from = sourcesOf(library);
   const mode = library.mode === 'move' ? `new music, moved into ${library.copy_to} when applied` : from.length ? `${from[0].mode === 'copy' ? 'copied' : 'moved'} from ${from.map((l) => l.folder).join(' and ')}` : 'cleaned in place';
-  // Not where it had been paused or resumed meanwhile, as from another device.
-  if (!isOk(result.status) && latestCheck()?.active?.id === active.id && (latestCheck()?.active?.state === 'paused') === (action === 'resume')) failed(result, `It wasn’t ${action === 'pause' ? 'paused' : 'resumed'}`);
   const names = library.player_names;
   const players = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
   return { mode, players };

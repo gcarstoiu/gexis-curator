@@ -12,9 +12,9 @@
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
   /** @type {{ albums: Album[], selecting: boolean, filtered: boolean, shown: number, allShown: boolean,
-   *   ctx: { template?: string | null, lyricsOn: boolean, picture: (c: import('../../lib/artists.svelte.js').Credited) => string },
+   *   ctx: import('../../lib/actions.js').Need,
    *   open: (id: string, albums: Album[], run: string) => void, toggleAll: () => void, together: () => void, done: () => void,
-   *   duplicates: { says: string, off: boolean, n: number }, openDuplicates: () => void }} */
+   *   duplicates: { says: string, short: string, off: boolean, n: number }, openDuplicates: () => void }} */
   let { albums, selecting, filtered, shown, allShown, ctx, open, toggleAll, together, done, duplicates, openDuplicates } = $props();
 
   /** @param {number} n @param {string} one @param {string} [many] */
@@ -29,14 +29,14 @@
   );
   const lead = 'Each acts on the selected albums that need it. Its sheet says what it does first; from Start on, each album is written as soon as something is found for it.';
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
-  /** An action in a word or two, for the row: its whole sentence is its title. @param {import('../../lib/runs.svelte.js').Run | null} run @param {number} k @param {boolean} silent */
-  const inShort = (run, k, silent) => (run ? `${run.paused ? 'paused ' : ''}${n(run.done)} of ${n(run.total)}` : silent ? 'off' : k ? n(k) : 'done');
+  /** An action in a word or two, for the row: its whole sentence is its title. @param {import('../../lib/runs.svelte.js').Run | null} run @param {number} k @param {boolean} silent @param {string} wait */
+  const inShort = (run, k, silent, wait) => (run ? `${run.paused ? 'paused ' : ''}${n(run.done)} of ${n(run.total)}` : wait ? (wait.startsWith('Reading') ? '…' : 'not read') : silent ? 'off' : k ? n(k) : 'done');
   const tiles = $derived(
     ACTIONS.map(([id, label]) => {
       // An action under way opens its run.
-      const { run, takes, k, silent, says, on } = standing(id, albums, ctx, runs());
+      const { run, takes, k, wait, silent, says, on } = standing(id, albums, ctx, runs());
       const off = !run && (none || !on);
-      return { id, label, says: !run && none ? 'Select albums first' : says, off, k, takes, run: run?.key ?? '', short: inShort(run, k, silent) };
+      return { id, label, says: !run && none ? 'Select albums first' : says, off, k, takes, run: run?.key ?? '', short: inShort(run, k, silent, wait) };
     }),
   );
   // Those with something to do first.
@@ -53,7 +53,7 @@
     {/each}
     <!-- Releases Library holds more than once (decision 0087), beside the actions. -->
     <button type="button" class="lp-chip" disabled={duplicates.off} title={duplicates.says} aria-label="Duplicates: {duplicates.says}" onclick={openDuplicates}>
-      <span class="lp-ico" style="background: {COLOR.dupes}26;">{@html icon('dupes')}</span>Duplicates<b>{duplicates.n ? n(duplicates.n) : duplicates.says.startsWith('Not offered') ? 'off' : 'none'}</b>
+      <span class="lp-ico" style="background: {COLOR.dupes}26;">{@html icon('dupes')}</span>Duplicates<b>{duplicates.n ? n(duplicates.n) : duplicates.short}</b>
     </button>
   </div>
 {:else}

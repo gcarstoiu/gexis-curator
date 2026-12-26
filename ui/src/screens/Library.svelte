@@ -22,9 +22,10 @@
   import { say, failed } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import { nameOrder, textOrder } from '../lib/sorting.js';
-  import { lib, current, latestCheck, checkLibrary, checkSaid, when, newLibrary } from '../lib/library.svelte.js';
+  import { lib, current, latestCheck, checkLibrary, checkSaid, when, newLibrary, loadReport, endedMark } from '../lib/library.svelte.js';
   import MovingCard from './library/MovingCard.svelte';
-  import { sources } from '../lib/moving.svelte.js';
+  import { sources, sourcesLost, loadMoving } from '../lib/moving.svelte.js';
+  import { andList } from '../lib/players.svelte.js';
   import { match, region } from '../lib/matching.svelte.js';
   import { albums, loadAlbums, loadAlbum, loadTags, searchTracks, coverUrl, coverShown, coverMissed, status } from '../lib/albums.svelte.js';
   import { releaseFacts, LABELS, audioLine, loudnessLine, showDate } from '../lib/tags.js';
@@ -33,7 +34,7 @@
   import ActionPanel from './library/ActionPanel.svelte';
   import DuplicatesSheet from './library/DuplicatesSheet.svelte';
   import { copies, inLibrary, loadDuplicates } from '../lib/duplicates.svelte.js';
-  import { standing } from '../lib/actions.js';
+  import { standing, waiting } from '../lib/actions.js';
   import RunSheet from './library/RunSheet.svelte';
   import AlbumChanges from './shared/AlbumChanges.svelte';
   import AlbumArtists from './library/AlbumArtists.svelte';
@@ -82,8 +83,10 @@
   /** @type {string[] | null} */
   let together = $state(null);
 
-  onMount(() => {
-    loadLyrics();
+  // Whether lyrics are looked up is each library's profile's.
+  $effect(() => {
+    void library?.id;
+    untrack(loadLyrics);
   });
   // One of Library's actions for several albums, open (decision 0079).
   // An action's run for several albums, its sheet open (decision 0081): a new one with its
@@ -94,7 +97,7 @@
   // Again when another library is shown, a check finishes, or a proposal changes.
   const check = $derived(latestCheck());
   // A cover written by hand shows once its job ends (decision 0064).
-  const coversWritten = $derived(lib.jobs.filter((j) => j.kind === 'apply' && j.params?.cover_only && j.state === 'finished').length);
+  const coversWritten = $derived(endedMark((j) => j.kind === 'apply' && !!j.params?.cover_only));
   const reread = paced(
     () => {
       loadAlbums();
@@ -178,11 +181,11 @@
   }
   // Library holds the albums identified (decision 0079); Identify holds the rest.
   const identified = $derived(albums.list.filter((a) => (a.place ?? 'library') === 'library'));
+  // Those ticked that are still there: what the panel counts and acts on.
+  const ticked = $derived(identified.filter((a) => picked.has(a.folder)));
   const searched = $derived(identified.filter((a) => why(a) !== null));
   // The time Added is counted from, moved on once a minute while the page is open, so a
   // filter of the last few minutes keeps up (decision 0055).
-  // Those ticked that are still there: what the panel counts and acts on.
-  const ticked = $derived(identified.filter((a) => picked.has(a.folder)));
   let clock = $state(Date.now());
   onMount(() => {
     const tick = setInterval(() => (clock = Date.now()), 60000);
@@ -204,7 +207,7 @@
   });
   // What Library's actions read of each album: the library's names, whether lyrics are on,
   // each artist's picture (decision 0079).
-  const needCtx = $derived({ template: library?.template, lyricsOn: lyrics.on, picture: ctx.picture });
+  const needCtx = $derived({ template: library?.template, lyricsOn: lyrics.on, picture: ctx.picture, wait: waiting(library?.id) });
   /** @param {string} x @param {string} y */
   const text = (x, y) => (x === '' ? (y === '' ? 0 : 1) : y === '' ? -1 : nameOrder(x, y));
   const ORDER = /** @type {Record<string, (x: Album, y: Album) => number>} */ ({
@@ -282,7 +285,7 @@
   const headline = $derived(
     [
       !here ? (library?.name ?? '') : identified.length ? `${count(identified.length, 'album')} by ${count(artists, 'artist')}` : from ? `no album in ${library?.folder} yet` : 'no album identified yet',
-      !here ? '' : checkedAt ? `checked ${when(checkedAt)}` : 'not checked yet',
+      !here ? '' : checkedAt ? `checked ${when(checkedAt)}` : lib.jobsLoaded ? 'not checked yet' : '',
     ]
       .filter(Boolean)
       .join(' · '),
@@ -301,9 +304,19 @@
     const here = double.filter((r) => r.copies.some((c) => on.has(c.folder)));
     const spare = here.reduce((n, r) => n + r.copies.filter((c) => c.among).length, 0);
     const kept = copies.kept.length;
-    if (!here.length) return { says: kept ? `Each in one folder, apart from ${kept} you keep` : 'Each release in one folder', off: !kept, n: 0 };
-    return { says: `${count(here.length, 'release')} ${here.some((r) => r.copies.length > 2) ? 'more than once' : 'twice'} · ${count(spare, 'copy', 'copies')} to choose from`, off: false, n: here.length };
+    if (!here.length) return { says: kept ? `Each in one folder, apart from ${kept} you keep` : 'Each release in one folder', short: 'none', off: !kept, n: 0 };
+    return { says: `${count(here.length, 'release')} ${here.some((r) => r.copies.length > 2) ? 'more than once' : 'twice'} · ${count(spare, 'copy', 'copies')} to choose from`, short: '', off: false, n: here.length };
   });
+  // What the page goes by and couldn't read: said, with Try again, not taken for none.
+  const lost = $derived(
+    /** @type {[boolean, string, () => unknown][]} */ ([
+      [copies.failed && !copies.loaded, 'the duplicates', () => loadDuplicates()],
+      [artistInfo.failed && artistInfo.library !== library?.id, 'the artists’ pictures', loadArtists],
+      [lyrics.failed && lyrics.library !== library?.id, 'whether lyrics are looked up', loadLyrics],
+      [lib.reportFailed && !lib.report, 'the health report', loadReport],
+      [sourcesLost(), 'what is still to come into the library', loadMoving],
+    ]).filter(([is]) => is),
+  );
 
   // The album open. One missing from the list is shown as it was while something works on the
   // library: a rename undone puts its files into folders that are read a moment later.
@@ -350,16 +363,32 @@
   let release = $state(/** @type {{ folder: string, facts: string[][], release: string, files: any[] } | null} */ (null));
   // The track opened in the album's panel: every tag and its lyrics (decision 0056).
   let openTrack = $state(/** @type {string | null} */ (null));
+  // Its tracks, or their tags, couldn't be read the last time they were asked for.
+  let tracksLost = $state(false);
+  let tagsLost = $state(false);
+  /** @param {string} folder */
+  function readTracks(folder) {
+    loadAlbum(folder).then((read) => {
+      if (sel === folder) tracksLost = !read;
+    });
+  }
+  /** @param {string} folder */
+  function readTags(folder) {
+    loadTags(folder).then((files) => {
+      if (sel !== folder) return;
+      if (files) release = { folder, files, ...releaseFacts(files, region) };
+      tagsLost = !files;
+    });
+  }
   $effect(() => {
     const a = album;
     void a?.state;
     if (!a) return;
     untrack(() => {
       if (release?.folder !== a.folder) openTrack = null;
-      loadAlbum(a.folder);
-      loadTags(a.folder).then((files) => {
-        if (files && sel === a.folder) release = { folder: a.folder, files, ...releaseFacts(files, region) };
-      });
+      tracksLost = tagsLost = false;
+      readTracks(a.folder);
+      readTags(a.folder);
     });
   });
   const detail = $derived(album ? (albums.details[album.folder] ?? null) : null);
@@ -505,7 +534,8 @@
       if (coming) says = 'Its turn comes in the run under way';
       if (id === 'rename' && miss && !(a.discs || a.strays || a.split)) says = `${no}: its folder becomes ${namedFolder(a, library?.template)}`;
       if (id === 'covers') go = () => (findingCover = a);
-      if (id === 'lyrics' && !lyrics.on) [says, go] = ['Turned off in the library’s profile', null];
+      const wait = needCtx.wait[id] ?? '';
+      if (id === 'lyrics' && !wait && !lyrics.on) [says, go] = ['Turned off in the library’s profile', null];
       else if (id === 'lyrics' && a.looked && a.looked.instrumental >= a.files) [says, go] = ['Instrumental: none needed', null];
       if (id === 'artists') {
         says = name ? `${name} ${miss ? no : yes}` : 'No artist tag';
@@ -513,6 +543,7 @@
         if (byVarious(a)) [says, go] = ['Its tracks are by different artists', null];
         else if (name && !mbid) says = 'Its files name no MusicBrainz artist';
       }
+      if (wait) [says, go] = [wait, null];
       return { id, label, says, done: (!miss || go === null) && !(id === 'health' && a.wrong), btn, go, off: busy || coming };
     });
   });
@@ -587,6 +618,7 @@
 
 {#if artistOpen}
   <div class="cq-page" style="max-width: none;">
+    {#if here && artistInfo.library !== library?.id}<ListWait line what="artists’ pictures" failed={artistInfo.failed} again={loadArtists} />{/if}
     {#if here}
       <ArtistPage
         name={artistOpen}
@@ -646,6 +678,7 @@
         <AlbumChanges folder={album?.folder ?? ''} title={album?.title ?? ''} />
         <div class="cq-stack" style="gap: 2px;">
           <span class="gx-label">Tracks · {album.files}</span>
+          {#if !detail}<ListWait line what="tracks" failed={tracksLost} again={() => album && readTracks(album.folder)} />{/if}
           <div class="lb-trkhead" aria-hidden="true"><span>No.</span><span>Title · moods</span><span>BPM</span><span class="lb-key">Key</span><span title="Lyrics">Ly</span><span class="lb-len">Time</span></div>
           <div class="lb-tracks">
             {#each tracks as t (t.name)}
@@ -655,7 +688,7 @@
                 <span class="lb-tt"><span class={t.bad ? 'cq-warn' : ''}>{t.title}</span>{#if t.whose}<small>{t.whose}</small>{/if}{#if t.moods.length}<small>{t.moods.join(', ').toLowerCase()}</small>{/if}</span>
                 <span class="lb-num">{t.bpm}</span>
                 <span class="lb-num lb-key">{t.key}</span>
-                <span class="lb-ly {t.lyrics ? 'is-' + t.lyrics : 'is-none'}" title={t.lyrics === 'synced' ? 'Synced lyrics' : t.lyrics === 'plain' ? 'Plain lyrics' : 'No lyrics'}>{t.lyrics === 'synced' ? 'S' : t.lyrics === 'plain' ? 'P' : '–'}</span>
+                <span class="lb-ly {t.lyrics ? 'is-' + t.lyrics : 'is-none'}" title={!t.file ? 'Not read yet' : t.lyrics === 'synced' ? 'Synced lyrics' : t.lyrics === 'plain' ? 'Plain lyrics' : 'No lyrics'}>{!t.file ? '' : t.lyrics === 'synced' ? 'S' : t.lyrics === 'plain' ? 'P' : '–'}</span>
                 <span class="lb-num lb-len">{t.len}</span>
               </button>
               {#if isOpen}
@@ -674,7 +707,7 @@
                       <p class="lb-lyrics">{shownLyrics(String(t.file.tags.lyrics))}</p>
                     {/if}
                   {:else}
-                    <p class="cq-hint" style="margin: 0;">Reading its tags…</p>
+                    <ListWait line what="tags" failed={tagsLost || release?.folder === album.folder} again={() => album && readTags(album.folder)} />
                   {/if}
                   <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={() => album && (editing = { folder: album.folder, browse: false, track: t.name })}>Edit this track</button></div>
                 </div>
@@ -741,6 +774,10 @@
   <LoadingCard />
 
   <MovingCard />
+
+  {#if here && lost.length}
+    <div class="cq-row" role="alert"><span class="cq-hint cq-warn">Couldn’t be read: {andList(lost.map(([, what]) => what))}.</span><button type="button" class="cq-btn cq-btn--quiet" onclick={() => lost.forEach(([, , read]) => read())}>Try again</button></div>
+  {/if}
 
   {#if !here}
     <ListWait what="list of albums" covers failed={albums.failed} again={loadAlbums} />

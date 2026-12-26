@@ -37,9 +37,11 @@ export function waitingOf(a) {
 // The rows as they came, replaced whole and never changed one by one: following each field of
 // each of thousands of rows cost more than showing them (decision 0094).
 let list = $state.raw(/** @type {Artist[]} */ ([]));
-let of = 0;
 export const artists = $state({
-  loaded: false,
+  /** The library the list is of, once one was read. @type {number | null} */
+  library: null,
+  /** The list couldn't be read, the last time it was asked for. */
+  failed: false,
   get list() {
     return list;
   },
@@ -54,13 +56,13 @@ const ask = tagged();
 export const loadArtists = single(async () => {
   const library = current();
   if (!library) return;
-  const listed = await ask(`/api/libraries/${library.id}/artists`, of === library.id);
+  const listed = await ask(`/api/libraries/${library.id}/artists`, artists.library === library.id);
   if (isOk(listed.status)) {
     artists.list = listed.data.artists;
     artists.albums = listed.data.albums ?? {};
-    of = library.id;
+    artists.library = library.id;
   }
-  artists.loaded = true;
+  artists.failed = !listed.same && !isOk(listed.status);
 });
 
 /** The request, then the list read again without waiting for it: on a large library the
@@ -210,13 +212,13 @@ export const SECONDARY = [
   [['Field recording'], 'Field recordings'],
 ];
 /** @typedef {{ types: string[], extras: string[], unofficial: boolean }} ReleaseTypes */
-export const releaseTypes = $state({ loaded: false, /** @type {ReleaseTypes} */ chosen: { types: ['Album', 'EP'], extras: ['Live', 'Compilation'], unofficial: false } });
+export const releaseTypes = $state({ loaded: false, failed: false, /** @type {ReleaseTypes} */ chosen: { types: ['Album', 'EP'], extras: ['Live', 'Compilation'], unofficial: false } });
 
 /** The shown library's profile's release types (decision 0070). */
 export async function loadReleaseTypes() {
   const { status, data } = await api('/api/artists/release-types' + profileQuery(current()?.profile?.id));
-  if (isOk(status)) releaseTypes.chosen = /** @type {ReleaseTypes} */ (data);
-  releaseTypes.loaded = true;
+  if (isOk(status)) Object.assign(releaseTypes, { chosen: /** @type {ReleaseTypes} */ (data), loaded: true });
+  releaseTypes.failed = !isOk(status);
 }
 
 /** A profile's release types: the one given, else the shown library's. @param {ReleaseTypes} chosen @param {number} [profile] */

@@ -67,7 +67,7 @@
       <span class="rn-meta">{[r.num, r.meta].filter(Boolean).join(' · ')}</span>
     </button>
   {:else}
-    <p class="cq-hint" style="margin: 0;">Nothing is running.</p>
+    <p class="cq-hint" style="margin: 0;">{lib.jobsLoaded ? 'Nothing is running.' : 'Reading what is running…'}</p>
   {/each}
 {:else if runs.length}
   <section class="cq-card rn-card" aria-label="Running now">

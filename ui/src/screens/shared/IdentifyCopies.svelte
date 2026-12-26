@@ -9,6 +9,7 @@
   import { size } from '../../lib/applying.svelte.js';
   import { besideLibrary, betterFor, chosen, copies, count, flagsOf, format, keepBoth, leaf, loadDuplicates, moving, named, pairsInIdentify, quality, trackLine, viewOf, writtenLine } from '../../lib/duplicates.svelte.js';
   import CopyCards from './CopyCards.svelte';
+  import ListWait from './ListWait.svelte';
   import DeleteCopies from './DeleteCopies.svelte';
 
   /** @typedef {import('../../lib/duplicates.svelte.js').Copy} Copy */
@@ -102,7 +103,9 @@
   }
 </script>
 
-{#if copies.detail === null}
+{#if copies.detail === null && copies.failed}
+  <ListWait line what="copies" failed again={() => loadDuplicates(true)} />
+{:else if copies.detail === null}
   <p class="cq-hint">Looking at each folder on the disk…</p>
 {:else if !beside.length && !pairs.length}
   <div class="cp-empty">No folder is a release that Library or another folder here already has.</div>
