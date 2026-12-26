@@ -112,6 +112,31 @@ async def test_of_folders_inside_each_other_the_outer_one_is_the_artists(
     assert tree(old) == before
 
 
+@pytest.mark.parametrize("first", ["Tide", "Ebb"])
+async def test_a_box_that_went_along_goes_back_whichever_album_is_undone_first(
+    aiohttp_client: ClientMaker, tmp_path: Path, first: str
+) -> None:
+    """The first album undone makes the box's folder again, which the last had taken along."""
+
+    def build(old: Path) -> None:
+        files(old / "The Band", "artist.jpg")
+        files(old / "The Band/The Box", "folder.jpg", "Scans/1.jpg")
+        (old / "The Band/The Box/Empty").mkdir()
+        os.utime(old / "The Band/The Box/Empty", (1e9, 1e9))  # not one just made for an album
+        album(old / "The Band/The Box/Tide", "rel-1")
+        album(old / "The Band/The Box/Ebb", "rel-2", album="Ebb")
+
+    client, old = await library(aiohttp_client, tmp_path, build)
+    before = tree(old)
+    jobs_of = {t: await rename(client, f"The Band/The Box/{t}") for t in ("Tide", "Ebb")}
+    loose = [n for n in names(old) if not n.endswith(".mp3")]
+    assert loose == ["Band/The Box/Scans/1.jpg", "Band/The Box/folder.jpg", "Band/artist.jpg"]
+    for title in sorted(jobs_of, key=lambda t: t != first):
+        await undone(client, jobs_of[title])
+    assert tree(old) == before and (old / "The Band/The Box/Empty").is_dir()
+    assert not (old / "Band").exists()
+
+
 @pytest.mark.parametrize("folder", ["The Band", "Band, the", "Downloads"])
 async def test_folders_in_the_artists_old_one_go_where_they_are_known_to_be_its(
     aiohttp_client: ClientMaker, tmp_path: Path, folder: str

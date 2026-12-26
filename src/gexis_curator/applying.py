@@ -1884,12 +1884,19 @@ def _move_folder(album: Album, source: Path, dest: Path) -> None:
         album.written(record, dest, {})
         return
     album.not_made([record])
+    _move_inside(album, source, dest)
+
+
+def _move_inside(album: Album, source: Path, dest: Path) -> None:
+    """A folder moved file by file, so that each goes back by itself; an empty one, which none
+    would bring back, whole."""
     album.folder(dest)
     for path in sorted(source.iterdir()):
         if path.is_symlink():
             continue
         if path.is_dir():
-            _move_folder(album, path, dest / path.name)
+            inside = _move_inside if any(path.iterdir()) else _move_folder
+            inside(album, path, dest / path.name)
         elif path.is_file():
             _move_file(album, path, dest / path.name)
     _tidy(album, source, source.parent)
@@ -2164,7 +2171,12 @@ def _with_the_artist(
             if _is_taken(target / home / path.name):
                 continue
             went += 0 if own else len(_files_in(path)) if path.is_dir() else 1
-            (_move_folder if path.is_dir() else _move_file)(album, path, target / home / path.name)
+            # A folder file by file: one that held albums, as a box set's did, is made again as
+            # the first of them is undone, and it couldn't go back whole.
+            inside = list(path.rglob("*")) if path.is_dir() else []
+            whole = not inside or any(p.is_symlink() for p in inside)
+            move = _move_file if path.is_file() else _move_folder if whole else _move_inside
+            move(album, path, target / home / path.name)
         _tidy(album, at, root)
         rest[_folder_of(root, at)] = [_unnamed_in(at), "" if home or music else "names"]
     # A box set's own files, or those beside an album's copies: around the album, but inside
