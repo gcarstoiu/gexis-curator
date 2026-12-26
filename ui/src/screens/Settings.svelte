@@ -14,6 +14,7 @@
   import PasswordSheet from './settings/PasswordSheet.svelte';
   import HomeSheet from './settings/HomeSheet.svelte';
   import MirrorSheet from './settings/MirrorSheet.svelte';
+  import WebPicturesSheet from './settings/WebPicturesSheet.svelte';
   import ServiceKeySheet from './settings/ServiceKeySheet.svelte';
   import ClearUndoSheet from './settings/ClearUndoSheet.svelte';
   import SoundSheet from './settings/SoundSheet.svelte';
@@ -79,6 +80,9 @@
   // The MusicBrainz server: null for the public one, else the mirror's address (Phase 11).
   let mirror = $state(/** @type {string | null} */ (null));
   let mirrorSheet = $state(false);
+  // The web picture search Find a picture asks (decision 0112).
+  let web = $state(/** @type {{ kind: 'off' | 'searxng' | 'brave', url: string | null, key: { set: boolean, end: string | null } }} */ ({ kind: 'off', url: null, key: { set: false, end: null } }));
+  let webSheet = $state(false);
 
   /** @param {HTMLElement} node @param {boolean} on */
   function inView(node, on) {
@@ -110,6 +114,9 @@
         fanart = data.fanart ?? fanart;
         theaudiodb = data.theaudiodb ?? theaudiodb;
       }
+    });
+    api('/api/pictures/web').then(({ status, data }) => {
+      if (isOk(status)) web = /** @type {typeof web} */ (data);
     });
     api('/api/musicbrainz').then(({ status, data }) => {
       if (isOk(status)) mirror = data.mirror;
@@ -208,6 +215,14 @@
         marks="N"
         onTap={() => (keySheet2 = 'theaudiodb')}
       />
+      <SettingRow
+        type="text"
+        label="Web picture search"
+        value={web.kind === 'searxng' ? `Your SearXNG · ${(web.url ?? '').replace(/^https?:\/\//, '')}` : web.kind === 'brave' ? 'Brave Search' : 'None'}
+        note={web.kind === 'off' ? 'For pictures no service has: your own SearXNG server, or Brave with a key.' : 'Asked while you look for a picture or a cover.'}
+        marks="N"
+        onTap={() => (webSheet = true)}
+      />
       <SettingRow type="readonly" label="Cover Art Archive" value="No key needed" marks="R" />
     </div>
     <p class="cq-hint">Which sources are asked, in what order, and whether lyrics are looked up are set in each profile, in Profiles.</p>
@@ -227,6 +242,9 @@
       changed={(next) => (keySheet2 === 'fanart' ? (fanart = next) : (theaudiodb = next))}
       close={() => (keySheet2 = '')}
     />
+  {/if}
+  {#if webSheet}
+    <WebPicturesSheet current={web} changed={(next) => (web = next)} close={() => (webSheet = false)} />
   {/if}
   {#if mirrorSheet}
     <MirrorSheet current={mirror} changed={(url) => (mirror = url)} close={() => (mirrorSheet = false)} />

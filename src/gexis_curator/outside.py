@@ -6,7 +6,12 @@ Each request also waits its turn for its host (limits.py).
 
 from __future__ import annotations
 
-from aiohttp import ClientSession, ClientTimeout, web
+import ipaddress
+import socket
+
+from aiohttp import ClientSession, ClientTimeout, TCPConnector, web
+from aiohttp.abc import AbstractResolver, ResolveResult
+from aiohttp.resolver import DefaultResolver
 
 from . import __version__
 from .limits import Limiter
@@ -15,6 +20,41 @@ USER_AGENT = f"gexis-curator/{__version__} ( https://github.com/gcarstoiu/gexis-
 
 # The one client, kept on the app. No other module creates one (tests/unit/test_outside.py).
 CLIENT_KEY = web.AppKey("client", ClientSession)
+
+
+# The same, for pictures at addresses anyone may have written: it reaches the public internet
+# only (pictures.py).
+OPEN_KEY = web.AppKey("open client", ClientSession)
+
+
+class PublicOnly(AbstractResolver):
+    """A name's addresses, but for those on the server's own network: one that points there
+    isn't connected to, however the name was come by."""
+
+    def __init__(self, inner: AbstractResolver | None = None) -> None:
+        self.inner = inner or DefaultResolver()
+
+    async def resolve(
+        self, host: str, port: int = 0, family: socket.AddressFamily = socket.AF_INET
+    ) -> list[ResolveResult]:
+        found = await self.inner.resolve(host, port, family)
+        there = [at for at in found if ipaddress.ip_address(at["host"].split("%")[0]).is_global]
+        if not there:
+            raise OSError(f"{host} has no public address")
+        return there
+
+    async def close(self) -> None:
+        await self.inner.close()
+
+
+def new_open_client() -> ClientSession:
+    """For what any address may hold. No turn is taken for each host: a search's small pictures
+    are asked for once, a few at a time, as a browser would."""
+    return ClientSession(
+        headers={"User-Agent": USER_AGENT},
+        timeout=ClientTimeout(total=30),
+        connector=TCPConnector(resolver=PublicOnly(), limit=6),
+    )
 
 
 def new_client(limiter: Limiter | None = None) -> ClientSession:

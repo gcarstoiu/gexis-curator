@@ -6,13 +6,16 @@
      once, as the button says (decision 0064; canvas version 165): the album's Changes can undo a cover, and an artist's page put back its files. In
      Edit, the cover chosen goes back to Edit instead, saved with its other changes. Given an
      artist's biographies, it is the artist's Change (decision 0080; canvas version 216): the
-     pictures, then the biographies found, one ticked each, saved together. -->
+     pictures, then the biographies found, one ticked each, saved together. An artist can be
+     looked for under another name (rc.30 findings, decision 0112; R30-picture.dc.html): one of
+     those a compound name is made of, or any typed, as the MusicBrainz artist picked for it or
+     by the name alone; and a picture's address pasted. What is found is this artist's. -->
 <script>
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { current, pokeJobs } from '../../lib/library.svelte.js';
   import { startedOf } from '../../lib/jobNames.js';
-  import { say, failed, why } from '../../lib/toast.svelte.js';
+  import { say, failed, why, sentence } from '../../lib/toast.svelte.js';
   import { pickBio } from '../../lib/artists.svelte.js';
 
   /**
@@ -48,17 +51,35 @@
   /** @type {HTMLInputElement | undefined} */
   let picker = $state();
 
+  // Whom to look for in the artist's place: a name, and which of MusicBrainz's artists has it.
+  /** @typedef {{ mbid: string, name: string, about: string, same: boolean }} Named */
+  let typed = $state('');
+  let looked = $state('');
+  let parts = $state(/** @type {string[]} */ ([]));
+  let named = $state(/** @type {Named[]} */ ([]));
+  let as = $state('');
+  let naming = $state(false);
+  let nameFault = $state('');
+  // Biographies of the one looked for, offered beside the artist's own.
+  let others = $state(/** @type {{ of: string, name: string, bios: import('../../lib/artists.svelte.js').Bio[] }} */ ({ of: '', name: '', bios: [] }));
+  // Pictures the user brought by their address, kept as others are looked for.
+  /** @type {Candidate[]} */
+  let pasted = $state([]);
+  let address = $state('');
+  let addressFault = $state('');
+  let fetching = $state(false);
+
   const cover = $derived(kind === 'cover');
   const what = $derived(cover ? 'cover' : topic);
   const base = $derived(cover ? `/api/libraries/${library}/album/art` : `/api/libraries/${library}/artists/art`);
   /** @param {Record<string, string>} extra */
-  const query = (extra) => new URLSearchParams(cover ? { folder, ...extra } : { mbid, topic, ...extra });
+  const query = (extra) => new URLSearchParams(cover ? { folder, ...extra } : { mbid, topic, ...(looked ? { name: looked, as } : {}), ...extra });
 
   async function load() {
     const mine = ++round;
     sources = [];
     asked = {};
-    found = [];
+    found = [...pasted];
     only = 'all';
     chosen = null;
     const listed = await api(`${base}/sources?${query({})}`);
@@ -82,21 +103,93 @@
       });
     }
   }
-  onMount(load);
+  onMount(() => {
+    load();
+    if (kind !== 'artist') return;
+    typed = name;
+    api(`${base}/names?${new URLSearchParams({ mbid })}`).then((r) => {
+      if (isOk(r.status)) parts = r.data.parts ?? [];
+    });
+  });
+
+  /** Look for another name: which of MusicBrainz's artists have it, then every service. @param {string} text */
+  async function lookFor(text) {
+    const wanted = text.trim();
+    typed = text;
+    nameFault = '';
+    named = [];
+    as = '';
+    others = { of: '', name: '', bios: [] };
+    looked = wanted && wanted !== name ? wanted : '';
+    if (!looked) return load();
+    naming = true;
+    const asked = looked;
+    const result = await api(`${base}/names?${new URLSearchParams({ mbid, name: asked })}`);
+    if (asked !== looked) return;
+    naming = false;
+    if (isOk(result.status)) named = result.data.artists ?? [];
+    else nameFault = sentence(result, 'MusicBrainz couldn’t be asked.');
+    // The one MusicBrainz ranks first of that very name; else the name alone.
+    as = named[0]?.same ? named[0].mbid : '';
+    load();
+    if (choosing && as) loadBios();
+  }
+  /** @param {string} id */
+  function pickNamed(id) {
+    if (as === id) return;
+    as = id;
+    others = { of: '', name: '', bios: [] };
+    load();
+    if (choosing && as) loadBios();
+  }
+  async function loadBios() {
+    const of = as;
+    const result = await api(`${base}/bios?${new URLSearchParams({ mbid, as: of })}`);
+    if (of === as && isOk(result.status)) others = { of, name: named.find((n) => n.mbid === of)?.name ?? looked, bios: result.data.bios ?? [] };
+  }
+  async function fetchAddress() {
+    if (fetching || !address.trim()) return;
+    fetching = true;
+    addressFault = '';
+    const result = await api('/api/find-art/address', { url: address.trim() });
+    fetching = false;
+    if (!isOk(result.status)) {
+      addressFault = sentence(result, 'The picture couldn’t be fetched. Try again.');
+      return;
+    }
+    const got = /** @type {Candidate} */ (result.data.candidate);
+    pasted = [got, ...pasted.filter((c) => c.id !== got.id)];
+    found = [got, ...found.filter((c) => c.id !== got.id)];
+    only = 'all';
+    chosen = got.id;
+    address = '';
+  }
 
   const label = (/** @type {string} */ id) => sources.find((s) => s.id === id)?.name ?? id;
-  // Largest first, narrowed to one service by a chip.
-  const shown = $derived(found.filter((c) => only === 'all' || c.source === only).sort((a, b) => b.width * b.height - a.width * a.height));
+  // The services' own first, largest first; then the web's as its search ranks them, where the
+  // largest is seldom the one looked for. One pasted leads. Narrowed to one service by a chip.
+  const isPasted = (/** @type {Candidate} */ c) => pasted.some((p) => p.id === c.id);
+  const shown = $derived(
+    found
+      .filter((c) => only === 'all' || c.source === only)
+      .map((c, i) => ({ c, i, web: c.source === 'web' }))
+      .sort((a, b) => Number(isPasted(b.c)) - Number(isPasted(a.c)) || Number(a.web) - Number(b.web) || (a.web ? a.i - b.i : b.c.width * b.c.height - a.c.width * a.c.height))
+      .map((x) => x.c),
+  );
   const chips = $derived([
     { id: 'all', name: 'All', n: found.length },
     ...sources.filter((s) => found.some((c) => c.source === s.id)).map((s) => ({ id: s.id, name: s.name, n: found.filter((c) => c.source === s.id).length })),
   ]);
+  const whom = $derived(looked || name);
+  // The web without a search of the user's: said with a way to look oneself.
+  const webOff = $derived(sources.some((s) => s.id === 'web' && s.state !== 'ready'));
+  const lookSelf = $derived(`https://duckduckgo.com/?${new URLSearchParams({ q: `${cover ? [sub.split(' · ')[0], name].filter(Boolean).join(' ') + ' cover' : whom + ' musician'}`, iax: 'images', ia: 'images' })}`);
   const asking = $derived(sources.filter((s) => asked[s.id]?.state === 'asking'));
   // A service that can't be asked, or gave nothing it could use, says why.
   const said = $derived([
-    ...sources.filter((s) => s.state !== 'ready').map((s) => `${s.name}: ${s.note}`),
+    ...sources.filter((s) => s.state !== 'ready' && s.id !== 'web').map((s) => `${s.name}: ${s.note}`),
     ...sources.filter((s) => asked[s.id]?.state === 'failed').map((s) => `${s.name}: ${asked[s.id]?.why ?? ''}`),
-    ...sources.filter((s) => asked[s.id]?.state === 'done' && !found.some((c) => c.source === s.id)).map((s) => `${s.name}: nothing for ${cover ? 'this album' : 'this artist'}.`),
+    ...sources.filter((s) => asked[s.id]?.state === 'done' && !found.some((c) => c.source === s.id)).map((s) => `${s.name}: nothing for ${cover ? 'this album' : looked ? looked : 'this artist'}.`),
   ]);
   const KINDS = /** @type {Record<string, string>} */ ({ front: 'Front', back: 'Back', booklet: 'Booklet', medium: 'Disc', tray: 'Tray', picture: '', background: '' });
   /** @param {Candidate} c */
@@ -106,10 +199,16 @@
   }
   /** @param {Candidate} c */
   function warn(c) {
+    if (!c.width || !c.height) return '';
     if (Math.min(c.width, c.height) < 500) return 'smaller than 500 px';
     if (cover && Math.abs(c.width - c.height) / Math.max(c.width, c.height) > 0.05) return 'not square';
     return '';
   }
+  // The artist's own biographies, then those of the one looked for in its place.
+  const everyBio = $derived([
+    ...(bios ?? []).map((b) => ({ key: b.source, b, of: '' })),
+    ...others.bios.map((b) => ({ key: `${b.source}|${others.of}`, b, of: others.name })),
+  ]);
   const selected = $derived(found.find((c) => c.id === chosen) ?? null);
   const title = $derived(heading ? heading : cover ? `Find a cover for ${name}` : topic === 'picture' ? `Find a picture of ${name}` : `Find a background for ${name}`);
   // From Edit the cover goes back to Edit; elsewhere what is chosen is written at once (0064).
@@ -161,7 +260,8 @@
     if (busy) return;
     busy = true;
     if (bio && bio !== bioNow) {
-      const result = await pickBio(mbid, bio);
+      const [source, of] = bio.split('|');
+      const result = await pickBio(mbid, source, of);
       if (!isOk(result.status)) {
         busy = false;
         failed(result, 'The biography wasn’t changed');
@@ -238,8 +338,35 @@
     <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Close</button>
   </div>
 
+  {#if !cover}
+    <div class="cq-stack" style="gap: 8px;">
+      <form class="fn-look" onsubmit={(event) => (event.preventDefault(), lookFor(typed))}>
+        <label class="fn-lbl" for="fn-name">Look for</label>
+        <input id="fn-name" class="cq-input" type="text" autocomplete="off" spellcheck="false" bind:value={typed} />
+        <button type="submit" class="cq-btn cq-btn--quiet" disabled={naming}>Search</button>
+      </form>
+      {#if parts.length}
+        <div class="fa-chips" role="group" aria-label="The names in it">
+          {#each [name, ...parts] as p (p)}<button type="button" class="fa-chip {whom === p ? 'is-on' : ''}" aria-pressed={whom === p ? 'true' : 'false'} onclick={() => lookFor(p)}>{p}</button>{/each}
+        </div>
+      {/if}
+      {#if naming}<p class="cq-hint" role="status" style="margin: 0;">Asking MusicBrainz who has that name…</p>{/if}
+      {#if nameFault}<p class="cq-hint cq-warn" style="margin: 0;">{nameFault} Looked for by the name alone.</p>{/if}
+      {#if looked && !naming && named.length}
+        <p class="fn-lbl">{named[0].same ? (named.filter((n) => n.same).length === 1 ? 'MusicBrainz has one of that name.' : `MusicBrainz has ${named.length} of that name. Which one?`) : 'MusicBrainz has none of that very name. One of these?'}</p>
+        <div class="fn-who" role="radiogroup" aria-label="Which artist">
+          {#each named as n (n.mbid)}
+            <button type="button" role="radio" aria-checked={as === n.mbid ? 'true' : 'false'} class="cq-choice {as === n.mbid ? 'is-on' : ''}" onclick={() => pickNamed(n.mbid)}><span class="cq-radio" aria-hidden="true"></span><span>{n.name}<small>{n.about || 'nothing more is known'}</small></span></button>
+          {/each}
+          <button type="button" role="radio" aria-checked={as === '' ? 'true' : 'false'} class="cq-choice {as === '' ? 'is-on' : ''}" onclick={() => pickNamed('')}><span class="cq-radio" aria-hidden="true"></span><span>{named.length === 1 ? 'Not this one' : 'None of them'}<small>look by the name alone</small></span></button>
+        </div>
+      {:else if looked && !naming && !nameFault}
+        <p class="cq-hint" style="margin: 0;">MusicBrainz knows no one of that name: looked for by the name alone.</p>
+      {/if}
+    </div>
+  {/if}
   {#if choosing}
-    <div class="ta-sechead"><h3>Picture</h3><span>{found.length ? `${found.length} found, largest first` : asking.length ? 'asking…' : 'none found'}</span></div>
+    <div class="ta-sechead"><h3>Picture</h3><span>{found.length ? `${found.length} found` : asking.length ? 'asking…' : 'none found'}</span></div>
   {:else if !cover}
     <div class="cq-seg" role="tablist" aria-label="Kind" style="align-self: flex-start;">
       {#each [['picture', 'Picture'], ['background', 'Background']] as [id, text] (id)}
@@ -268,9 +395,10 @@
     {/if}
     {#each asking as s (s.id)}<span class="fa-ask"><span class="fa-spin" aria-hidden="true"></span>Asking {s.name}…</span>{/each}
   </div>
-  {#if said.length}
+  {#if said.length || webOff}
     <ul class="fa-said">
       {#each said as line, i (i)}<li>{line}</li>{/each}
+      {#if webOff}<li>The web: no search is set for it, in Settings → Services and keys. <a href={lookSelf} target="_blank" rel="noopener noreferrer">Look on the web yourself ↗</a> and paste the picture’s address below.</li>{/if}
     </ul>
   {/if}
 
@@ -280,31 +408,40 @@
         {@const w = warn(c)}
         <button type="button" class="fa-card {chosen === c.id ? 'is-on' : ''} {!cover && topic === 'background' ? 'is-wide' : ''}" aria-pressed={chosen === c.id ? 'true' : 'false'} onclick={() => (chosen = c.id)}>
           <img src={c.url} alt="" loading="lazy" />
-          <span class="fa-card__size">{c.width} × {c.height}</span>
+          <span class="fa-card__size">{c.width && c.height ? `${c.width} × ${c.height}` : 'size not said'}</span>
           <span class="fa-card__meta">{meta(c)}</span>
           {#if w}<span class="fa-warn">{w}</span>{/if}
         </button>
       {/each}
     </div>
   {:else if !asking.length && sources.length}
-    <p class="cq-hint" style="margin: 0;">No service has {cover ? 'a cover for this album' : topic === 'picture' ? 'a picture of this artist' : 'a background for this artist'}. Upload one instead.</p>
+    <p class="cq-hint" style="margin: 0;">No service has {cover ? 'a cover for this album' : topic === 'picture' ? 'a picture of this artist' : 'a background for this artist'}. Upload one, or paste one’s address.</p>
   {/if}
+
+  <form class="cq-stack" style="gap: 6px;" onsubmit={(event) => (event.preventDefault(), fetchAddress())}>
+    <label class="fn-lbl" for="fn-address">Or a picture’s address, copied from a page</label>
+    <div class="fn-paste">
+      <input id="fn-address" class="cq-input {addressFault ? 'is-bad' : ''}" type="url" placeholder="https://" autocomplete="off" aria-invalid={addressFault ? 'true' : 'false'} bind:value={address} />
+      <button type="submit" class="cq-btn cq-btn--quiet" disabled={fetching || !address.trim()}>{fetching ? 'Fetching…' : 'Fetch it'}</button>
+    </div>
+    {#if addressFault}<p class="cq-fielderr" role="alert" style="margin: 0;">{addressFault}</p>{/if}
+  </form>
 
   {#if choosing && bios}
     <section class="ta-sec" aria-label="Biographies found">
-      <div class="ta-sechead"><h3>Biography</h3><span>{bios.length} found</span></div>
-      {#if bios.length}
+      <div class="ta-sechead"><h3>Biography</h3><span>{everyBio.length} found</span></div>
+      {#if everyBio.length}
         <div class="cq-stack" role="radiogroup" aria-label="Biographies" style="gap: 8px;">
-          {#each bios as b (b.source)}
-            <button type="button" role="radio" aria-checked={bio === b.source ? 'true' : 'false'} class="cq-choice ta-bio {bio === b.source ? 'is-on' : ''}" onclick={() => (bio = b.source)}>
+          {#each everyBio as { key, b, of } (key)}
+            <button type="button" role="radio" aria-checked={bio === key ? 'true' : 'false'} class="cq-choice ta-bio {bio === key ? 'is-on' : ''}" onclick={() => (bio = key)}>
               <span class="cq-radio"></span>
-              <span class="ta-text"><strong>{b.source} <small>{b.licence}</small></strong><span class="ta-lines">{b.text}</span></span>
-              {#if b.source === bioNow}<span class="ta-badge">Now</span>{/if}
+              <span class="ta-text"><strong>{b.source}{of ? ` · of ${of}` : ''} <small>{b.licence}</small></strong><span class="ta-lines">{b.text}</span></span>
+              {#if key === bioNow}<span class="ta-badge">Now</span>{/if}
             </button>
           {/each}
         </div>
       {:else}
-        <p class="cq-hint" style="margin: 0;">No biography was found yet: Find them, on Home, looks for one.</p>
+        <p class="cq-hint" style="margin: 0;">No biography was found yet. Artist pictures, in Library, looks for one; or look for another name above.</p>
       {/if}
     </section>
   {/if}
@@ -312,7 +449,7 @@
   <div class="fa-foot">
     <p class="cq-hint">{footNote}</p>
     <div class="cq-row" style="gap: 8px;">
-      <input bind:this={picker} type="file" accept={cover ? 'image/jpeg,image/png' : 'image/jpeg'} hidden onchange={upload} />
+      <input bind:this={picker} type="file" accept={cover ? 'image/jpeg,image/png' : 'image/jpeg,image/png,image/webp'} hidden onchange={upload} />
       <button type="button" class="cq-btn cq-btn--ghost" disabled={busy} onclick={() => picker?.click()}>Upload one</button>
       <button type="button" class="cq-btn cq-btn--primary" disabled={(choosing ? !selected && bio === bioNow : !selected) || busy} onclick={use}>{useLabel}</button>
     </div>
@@ -345,10 +482,20 @@
   .fa-card__size { font: 600 13px var(--font-mono); color: var(--ink); }
   .fa-card__meta { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
   .fa-warn { font: 600 12px var(--font-mono); color: var(--accent-warn); }
+  .fa-said a { color: var(--accent-lms); font-weight: 600; }
+  .fn-lbl { margin: 0; font-size: 14px; color: var(--ink-quiet); }
+  .fn-look { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; }
+  .fn-paste { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .fn-look input, .fn-paste input { width: 100%; box-sizing: border-box; }
+  .fn-who { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .fn-who small { display: block; font-size: 13px; color: var(--ink-quiet); }
+  .fn-who button { font-size: 15px; }
   .fa-foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 0 18px; border-top: 1px solid var(--line); background: var(--bg-panel); }
   .fa-foot .cq-hint { margin: 0; flex: 1 1 280px; min-width: 0; }
   @media (max-width: 760px) {
     .fa-sheet { top: 0; left: 0; transform: none; width: 100%; max-height: 100dvh; height: 100dvh; border-radius: 0; padding: 18px 16px 0; box-shadow: none; }
+    .fn-look { grid-template-columns: minmax(0, 1fr) auto; }
+    .fn-look label { grid-column: 1 / -1; }
     .fa-head { grid-template-columns: auto minmax(0, 1fr); }
     .fa-head > .cq-btn { grid-column: 1 / -1; justify-self: start; }
     .fa-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

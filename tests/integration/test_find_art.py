@@ -8,7 +8,7 @@ by number. Every service is a stand-in on this machine."""
 
 import asyncio
 import hashlib
-import struct
+import io
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from answers_for_tests import answer as answered
 from audio_for_tests import make
 from mediafile import MediaFile
+from PIL import Image
 
 from gexis_curator import artists
 from gexis_curator.access import Scrypt
@@ -34,24 +35,24 @@ Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
 ServerMaker = Callable[[web.Application], Awaitable[TestServer]]
 BAND = "a" + "1" * 7 + "-0000-0000-0000-000000000000"
+OTHER = "b" + "7" * 7 + "-0000-0000-0000-000000000000"
 RELEASE = "d" + "4" * 7 + "-0000-0000-0000-000000000000"
 GROUP = "e" + "5" * 7 + "-0000-0000-0000-000000000000"
 FOLDER = "Band/2001 - One"
 
 
+def drawn(width: int, height: int, kind: str) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), (width % 255, height % 255, 90)).save(out, kind)
+    return out.getvalue()
+
+
 def jpeg(width: int, height: int) -> bytes:
-    """A JPEG's header as far as its size: enough for the curator to measure it."""
-    frame = struct.pack(">HBHHB", 17, 8, height, width, 3) + b"\x01\x11\x00" * 3
-    return b"\xff\xd8\xff\xc0" + frame + b"\xff\xd9"
+    return drawn(width, height, "JPEG")
 
 
 def png(width: int, height: int) -> bytes:
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + b"\x00\x00\x00\rIHDR"
-        + struct.pack(">II", width, height)
-        + b"\x08\x02\x00\x00\x00"
-    )
+    return drawn(width, height, "PNG")
 
 
 PICTURES = {
@@ -64,6 +65,9 @@ PICTURES = {
     "wide.jpg": jpeg(1920, 1080),
     "adb.jpg": jpeg(700, 700),
     "commons.jpg": jpeg(1000, 667),
+    "small.jpg": jpeg(320, 320),
+    "whole.webp": drawn(1300, 1300, "WEBP"),
+    "notes.jpg": b"<html>no picture</html>",
 }
 
 
@@ -166,7 +170,12 @@ def services(seen: list[str]) -> web.Application:
         )
 
     async def commons(request: web.Request) -> web.Response:
-        assert request.query["titles"] == "File:Band live.jpg"
+        if request.query.get("generator") == "search":
+            seen.append("commons:" + request.query["gsrsearch"])
+            if "Busy" in request.query["gsrsearch"]:
+                return web.json_response({"error": {"code": "cirrussearch-too-busy-error"}})
+        else:
+            assert request.query["titles"] == "File:Band live.jpg"
         return web.json_response(
             {
                 "query": {
@@ -190,6 +199,46 @@ def services(seen: list[str]) -> web.Application:
             }
         )
 
+    async def musicbrainz_search(request: web.Request) -> web.Response:
+        seen.append("musicbrainz:" + request.query["query"])
+
+        def one(mbid: str, name: str, about: str, *aliases: str) -> dict[str, Any]:
+            listed = [{"name": a} for a in aliases]
+            return {"id": mbid, "name": name, "disambiguation": about, "aliases": listed}
+
+        rows = [
+            one(OTHER, "Orla Vance", "singer"),
+            one("c" * 8 + "-0000-0000-0000-000000000000", "O. Vance", "DJ", "Orla Vance"),
+            one("d" * 8 + "-0000-0000-0000-000000000000", "Orlando Vance", "drummer"),
+        ]
+        return web.json_response({"artists": rows if "Orla" in request.query["query"] else []})
+
+    async def audiodb_search(request: web.Request) -> web.Response:
+        seen.append("audiodb:" + request.match_info["name"])
+        return web.json_response({"search": [{"strArtistThumb": f"{base(request)}/img/adb.jpg"}]})
+
+    async def searxng(request: web.Request) -> web.Response:
+        assert (request.query["categories"], request.query["format"]) == ("images", "json")
+        seen.append("web:" + request.query["q"])
+        b = base(request)
+
+        def row(full: str, small: str, sides: str) -> dict[str, str]:
+            page = "https://www.radio.example/orla"
+            return {"img_src": full, "thumbnail_src": small, "url": page, "resolution": sides}
+
+        rows = [
+            row(f"{b}/img/whole.webp", f"{b}/img/small.jpg", "1300 x 1300"),
+            row(f"{b}/img/gone.jpg", f"{b}/img/small.jpg?2", "900\u00d7600"),
+            row("data:image/png;base64,xx", "", ""),
+            row(f"{b}/img/whole.webp", f"{b}/img/small.jpg", "again"),
+            row(f"{b}/img/thumb.jpg", f"{b}/img/notes.jpg", "10x10"),
+        ]
+        return web.json_response({"results": rows})
+
+    app.router.add_get("/ws/2/artist", musicbrainz_search)
+    app.router.add_get("/audiodb/search/artist/{name}", audiodb_search)
+    app.router.add_get("/search", searxng)
+    app.router.add_get(f"/fanart/music/{OTHER}", fanart_artist)
     app.router.add_get("/img/{name}", picture)
     app.router.add_get(f"/caa/release/{RELEASE}", caa_release)
     app.router.add_get(f"/caa/release-group/{GROUP}", caa_group)
@@ -234,7 +283,7 @@ async def setup(
     b = f"http://127.0.0.1:{server.port}"
     art = client.app[ART_KEY]
     art.caa, art.fanart, art.audiodb = f"{b}/caa/", f"{b}/fanart/", f"{b}/audiodb/"
-    art.commons, art.hosts = f"{b}/commons", ("127.0.0.1",)
+    art.commons, art.hosts, art.anywhere = f"{b}/commons", ("127.0.0.1",), True
     client.app[ARTISTS_KEY].server = lambda: {"host": f"127.0.0.1:{server.port}", "https": False}
     return client, seen, music
 
@@ -259,6 +308,7 @@ async def test_covers_from_every_service_largest_first(
         ("fanart", "ready"),
         ("theaudiodb", "ready"),
         ("here", "ready"),
+        ("web", "off"),
     ]
     status, caa = await candidates_of(client, f"/api/libraries/1/album/art?{q}&source=caa")
     assert status == 200
@@ -468,13 +518,13 @@ async def test_an_artist_picture_uploaded_is_written_at_once(
     q = f"mbid={BAND}&topic=picture"
     refused = await client.post(
         f"/api/libraries/1/artists/art/upload?{q}",
-        data=png(800, 800),
+        data=b"a page, not a picture",
         headers={"Content-Type": "image/png"},
     )
     assert refused.status == 415
-    assert (await refused.json())[
-        "message"
-    ] == "an artist’s pictures are written as JPEG. Choose a JPEG."
+    assert (await refused.json())["message"] == (
+        "that file doesn’t open as a picture. Choose another."
+    )
     sent = await client.post(
         f"/api/libraries/1/artists/art/upload?{q}",
         data=jpeg(800, 800),
@@ -559,6 +609,7 @@ async def test_an_artist_picture_from_commons_keeps_its_credit(
         ("fanart", "ready"),
         ("theaudiodb", "no key"),
         ("commons", "ready"),
+        ("web", "off"),
     ]
     status, found = await candidates_of(client, f"/api/libraries/1/artists/art?{q}&source=commons")
     assert status == 200
@@ -600,6 +651,117 @@ async def test_an_artist_picture_from_commons_keeps_its_credit(
     assert detail["background"]["source"] == "fanart.tv"
     log = await (await client.get("/api/diagnostics/log", params={"q": "chosen for artist"})).json()
     assert log["entries"] and all("Band" not in e["message"] for e in log["entries"])
+
+
+async def test_an_artist_looked_for_under_another_name(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    """rc.30 findings: a compound artist found nothing. One of its names is looked for, as the
+    MusicBrainz artist picked or by the name alone, and what is found is the artist's own."""
+    client, seen, music = setup
+    client.app[KEYS_KEY].keys.put("fanart", "FANARTKEY")
+    client.app[KEYS_KEY].keys.put("theaudiodb", "ADBKEY")
+    art = "/api/libraries/1/artists/art"
+    names = await (await client.get(f"{art}/names?mbid={BAND}")).json()
+    assert names == {"parts": [], "artists": []} and not seen
+    named = {"mbid": BAND, "name": "Orla Vance"}
+    names = await (await client.get(f"{art}/names", params=named)).json()
+    # Those of the very name, one of them by another name of theirs; not one like it.
+    assert [(a["name"], a["about"]) for a in names["artists"]] == [
+        ("Orla Vance", "singer"),
+        ("O. Vance", "DJ"),
+    ]
+    assert seen == ['musicbrainz:artist:"Orla Vance" OR alias:"Orla Vance"']
+
+    async def offered(source: str, **more: str) -> list[dict[str, Any]]:
+        asked = {"mbid": BAND, "topic": "picture", "source": source, **more}
+        response = await client.get(art, params=asked)
+        assert response.status == 200, await response.text()
+        return list((await response.json())["candidates"])
+
+    # As that artist: fanart.tv by its MusicBrainz artist, Commons by the name too.
+    seen.clear()
+    [found] = await offered("fanart", name="Orla Vance", **{"as": OTHER})
+    assert len(await offered("commons", name="Orla Vance", **{"as": ""})) == 1
+    # By the name alone: TheAudioDB searches, fanart.tv can't.
+    assert len(await offered("theaudiodb", name="Orla Vance", **{"as": ""})) == 1
+    assert seen == ['commons:"Orla Vance" filetype:bitmap', "audiodb:Orla Vance"]
+    alone = {"mbid": BAND, "topic": "picture", "name": "Orla Vance", "as": ""}
+    sources = (await (await client.get(f"{art}/sources", params=alone)).json())["sources"]
+    assert {s["id"]: s["state"] for s in sources} == {
+        "fanart": "no id",
+        "theaudiodb": "ready",
+        "commons": "ready",
+        "web": "off",
+    }
+    busy = {"mbid": BAND, "topic": "picture", "source": "commons", "name": "Busy", "as": ""}
+    refused = await client.get(art, params=busy)
+    assert refused.status == 502 and "too busy" in (await refused.json())["message"]
+    # What is chosen goes into the folder of the artist the sheet was opened for.
+    chosen = {"mbid": BAND, "topic": "picture", "id": found["id"]}
+    assert (await client.post(f"{art}/choose", json=chosen)).status == 202
+    await idle(client)
+    assert (music / "Band" / "artist.jpg").read_bytes() == PICTURES["thumb.jpg"]
+
+
+async def test_the_web_searched_and_an_address_pasted(
+    setup: tuple[Client, list[str], Path],
+) -> None:
+    client, seen, music = setup
+    b = client.app[ART_KEY].commons.removesuffix("/commons")
+    # Nothing answers there; then the user's own server, saved once it does.
+    refused = await client.post(
+        "/api/pictures/web", json={"kind": "searxng", "url": "http://127.0.0.1:9"}
+    )
+    assert refused.status == 422 and "couldn’t be reached" in (await refused.json())["message"]
+    assert (await client.post("/api/pictures/web", json={"kind": "brave"})).status == 422
+    saved = await client.post("/api/pictures/web", json={"kind": "searxng", "url": f"{b}/"})
+    assert (await saved.json())["url"] == b
+    seen.clear()
+    art = "/api/libraries/1/artists/art"
+    asked = {"mbid": BAND, "topic": "picture", "source": "web"}
+    found = (await (await client.get(art, params=asked)).json())["candidates"]
+    # Each once, as the search ranks them; one whose small picture is none is left out.
+    assert seen == ["web:Band musician"]
+    assert [(c["width"], c["height"], c["note"]) for c in found] == [
+        (1300, 1300, "radio.example"),
+        (900, 600, "radio.example"),
+    ]
+    small = await client.get(found[0]["url"])
+    assert Image.open(io.BytesIO(await small.read())).size == (320, 320)
+    # Chosen, the whole one is fetched and written as JPEG, whatever it was.
+    chosen = {"mbid": BAND, "topic": "picture"}
+    gone = await client.post(f"{art}/choose", json={**chosen, "id": found[1]["id"]})
+    assert gone.status == 409 and "doesn’t give" in (await gone.json())["message"]
+    assert (await client.post(f"{art}/choose", json={**chosen, "id": found[0]["id"]})).status == 202
+    await idle(client)
+    with Image.open(music / "Band" / "artist.jpg") as image:
+        assert (image.format, image.size) == ("JPEG", (1300, 1300))
+    # What was typed goes as it is, by the name alone.
+    seen.clear()
+    await client.get(art, params={**asked, "name": "Orla Vance 1998", "as": ""})
+    assert seen == ["web:Orla Vance 1998"]
+    # A cover too, by its album's artist and title.
+    where = f"/api/libraries/1/album/art?folder={FOLDER}&source=web"
+    covers = (await (await client.get(where)).json())["candidates"]
+    assert seen[-1] == "web:Band One album cover" and len(covers) == 2
+    body = {"folder": FOLDER, "id": covers[0]["id"]}
+    assert (await client.post("/api/libraries/1/album/art/write", json=body)).status == 202
+    await idle(client)
+    with Image.open(io.BytesIO(MediaFile(str(music / FOLDER / "01.mp3")).images[0].data)) as image:
+        assert image.size == (1300, 1300)
+    # A picture's own address; a page's; and one on the server's own network.
+    pasted = await client.post("/api/find-art/address", json={"url": f"{b}/img/fan2.png"})
+    one = (await pasted.json())["candidate"]
+    assert (one["width"], one["credit"]["page"]) == (1400, f"{b}/img/fan2.png")
+    for url, status in ((f"{b}/img/notes.jpg", 422), ("ftp://x.example/a.jpg", 422)):
+        assert (await client.post("/api/find-art/address", json={"url": url})).status == status
+    client.app[ART_KEY].anywhere = False
+    for url in (f"{b}/img/fan1.jpg", "http://localhost/a.jpg", "http://[::1]/a.jpg"):
+        refused = await client.post("/api/find-art/address", json={"url": url})
+        assert "public internet" in (await refused.json())["message"]
+    off = await client.post("/api/pictures/web", json={"kind": "off"})
+    assert (await off.json())["kind"] == "off"
 
 
 def test_only_the_curators_own_file_gives_way(tmp_path: Path) -> None:
