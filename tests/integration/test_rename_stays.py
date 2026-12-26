@@ -324,19 +324,21 @@ async def test_a_booklets_name_put_right_lets_the_album_be_renamed(
     await nothing_more(client, old)
 
 
-def extra(old: Path) -> None:
-    """Three tracks, and a file on none of them (undos_for_tests.match)."""
+def extra(old: Path, of: str = "Extra") -> None:
+    """Three tracks, and a file on none of them (undos_for_tests.match), whose tags name the
+    album or another (of)."""
     album(old / "Extra", None, album="Extra", n=3)
-    song(old / "Extra/memo.mp3", "Memo", 7, "Extra")
+    song(old / "Extra/memo.mp3", "Memo", 7, of)
 
 
 @pytest.mark.parametrize("kept", [True, False])
 async def test_a_file_on_no_track_of_a_used_album(
     aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept: bool
 ) -> None:
-    """kept: whether what Use left for Rename is; release candidate 31 didn't keep it."""
+    """kept: whether what Use left for Rename is; release candidate 31 didn't keep it, and by
+    the names of all its files the album would go into two folders."""
     monkeypatch.setattr(test_unread, "MATCH", "undos_for_tests:match")
-    client, old = await library(aiohttp_client, tmp_path, extra)
+    client, old = await library(aiohttp_client, tmp_path, lambda old: extra(old, "Notes"))
     conn = client.app[JOBS_KEY].conn
     await used(client, "Extra")
     if not kept:
