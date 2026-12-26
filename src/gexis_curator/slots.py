@@ -165,11 +165,12 @@ class SlotClient:
         self._conn().send(("answered", host, status, wait, took))
 
     @contextlib.contextmanager
-    def alone(self, what: str) -> Iterator[None]:
+    def alone(self, what: str, shared: bool = False) -> Iterator[None]:
         """What one worker does at a time, such as writing whole files into a library: the
-        others wait here. Let go of as the worker ends, however it does."""
+        others wait here. shared: what several may do at once, but not while one does it alone.
+        Let go of as the worker ends, however it does."""
         with Path(self.address).with_name(f"alone-{what}").open("w") as turn:
-            fcntl.flock(turn, fcntl.LOCK_EX)
+            fcntl.flock(turn, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
             yield
 
     def take(self) -> dict[str, int]:
@@ -193,7 +194,9 @@ class CallFailed(Exception):
     """The service couldn't do what a worker asked."""
 
 
-def in_turn(slots: SlotClient | None, what: str) -> contextlib.AbstractContextManager[None]:
+def in_turn(
+    slots: SlotClient | None, what: str, shared: bool = False
+) -> contextlib.AbstractContextManager[None]:
     """What one worker does at a time (SlotClient.alone); at once where there is no service."""
     alone = getattr(slots, "alone", None)
-    return alone(what) if alone is not None else contextlib.nullcontext()
+    return alone(what, shared) if alone is not None else contextlib.nullcontext()

@@ -15,6 +15,7 @@ import faulthandler
 import importlib
 import logging
 import os
+import resource
 import signal
 from collections.abc import Callable, Mapping
 from multiprocessing.connection import Connection
@@ -23,6 +24,9 @@ from typing import Any
 from . import logs
 from .slots import SlotClient
 
+# How many files a worker may have open: a folder of loose tracks that go to hundreds of artists
+# holds a lock for each folder on their way (applying._Around), and many systems allow 1,024.
+FILES = 4096
 Unit = Callable[[str, Mapping[str, Any], SlotClient], Any]
 # In place of a list that came ahead of its unit, a piece at a time (jobs.Worker).
 MORE = "\0more"
@@ -51,6 +55,13 @@ def _load(path: str) -> Unit:
     return function
 
 
+def _more_files() -> None:
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    most = FILES if hard == resource.RLIM_INFINITY else min(FILES, hard)
+    if soft != resource.RLIM_INFINITY and soft < most:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (most, hard))
+
+
 def main(
     kinds: Mapping[str, str],
     units: Connection,
@@ -68,6 +79,7 @@ def main(
         handler.addFilter(names)
     # `kill -USR1 <worker>` prints every thread's stack to the service's log, for diagnosis.
     faulthandler.register(signal.SIGUSR1, all_threads=True)
+    _more_files()
     if nice > 0:
         # Lowest priority, for the sound analysis (0047); a process can't raise it again.
         os.nice(nice)

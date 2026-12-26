@@ -298,6 +298,153 @@ async def test_a_list_that_cant_be_opened_stays_as_it_is_and_is_named(
     assert (old / "tide rip/all.m3u").read_text() == "1.mp3\n2.mp3\n"
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="the system lets root write everywhere")
+@pytest.mark.parametrize("rights", [0o555, 0])
+async def test_another_programs_folder_beside_the_albums_stays(
+    aiohttp_client: ClientMaker, tmp_path: Path, rights: int
+) -> None:
+    """As a media server makes for its pictures of an artist: the last album couldn't be renamed."""
+
+    def build(old: Path) -> None:
+        files(old / "The Band", "artist.jpg", "extrafanart/1.jpg", "Texts/In/2.txt")
+        album(old / "The Band/Tide", "rel-1")
+        (old / "The Band/Texts/In").chmod(rights)
+        (old / "The Band/extrafanart").chmod(rights)
+
+    client, old = await library(aiohttp_client, tmp_path, build)
+    job = await every(client)
+    odd = [old / "The Band/extrafanart", old / "The Band/Texts/In"]
+    for folder in odd:
+        folder.chmod(0o755)
+    assert await left(client) == {}
+    loose = [n for n in names(old) if not n.endswith(".mp3")]
+    assert loose == ["Band/artist.jpg", "The Band/Texts/In/2.txt", "The Band/extrafanart/1.jpg"]
+    if rights:  # else it can't tell how many
+        assert (await came(client, job))["stayed"] == {"files": 2, "artists": 0}
+
+
+async def test_a_list_whose_own_name_cant_be_read_is_passed_over(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    def build(old: Path) -> None:
+        album(old / "Band/2001 - Tide", "rel-1")
+        for i in (1, 2):
+            path = old / f"Band/2001 - Tide/0{i} Song {i}.mp3"
+            path.rename(path.with_name(f"{i}.mp3"))
+        for name, text in ((b"St\xfccke.m3u", b"1.mp3\n"), (b"\xfc.m3u", b"other.mp3\n")):
+            with open(os.fsencode(old / "Band/2001 - Tide") + b"/" + name, "wb") as file:
+                file.write(text)
+
+    client, old = await library(aiohttp_client, tmp_path, build)
+    job = await every(client)
+    [unit] = (await said(client, f"/api/jobs/{job['id']}/units"))["units"]
+    assert unit["result"]["state"] == "applied", unit
+    # Only the one that names the album's files; as far as its name can be shown.
+    assert unit["result"]["unread_lists"] == ["St\ufffdcke.m3u"]
+    assert (old / "Band/2001 - Tide/01 Song 1.mp3").exists()
+    await nothing_more(client, old)
+
+
+# ── Whose it is ───────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("mode", ["inplace", "copy", "move"])
+async def test_a_folder_with_the_artists_name_goes_before_one_around_it(
+    aiohttp_client: ClientMaker, tmp_path: Path, mode: str
+) -> None:
+    """As in a genre's folder that has no other artist yet."""
+    old, new = tmp_path / "share/old", tmp_path / "share/new"
+    files(old / "Rock/The Band", "artist.jpg", "biography.txt")
+    album(old / "Rock/The Band/Tide", "rel-1")
+    album(old / "Rock/The Band/Ebb", "rel-2", album="Ebb")
+    album(old / "Rock/Band - Sand", "rel-3", album="Sand")
+    before = tree(old)
+    client = await service(aiohttp_client, tmp_path, mode)
+    job = await (every(client) if mode == "inplace" else into(client))
+    there = names(old if mode == "inplace" else new)
+    assert {"Band/artist.jpg", "Band/biography.txt"} <= set(there)
+    assert (await came(client, job))["stayed"] == {"files": 0, "artists": 0}
+    await undone(client, job)
+    assert tree(old) == before
+
+
+@pytest.mark.parametrize("written", [True, False])
+@pytest.mark.parametrize("folder", ["Old", "Old/The Band"])
+async def test_an_artists_files_dont_go_to_another_whose_album_left_last(
+    aiohttp_client: ClientMaker, tmp_path: Path, folder: str, written: bool
+) -> None:
+    """Of two albums in the artist's folder one turns out to be another's, once the first left.
+    written: before it is renamed, and not together with that."""
+
+    def build(old: Path) -> None:
+        files(old / folder, "artist.jpg", "biography.txt")
+        album(old / folder / "Tide", "rel-1")
+        album(old / folder / "Ebb", "rel-2", album="Ebb")
+
+    client, old = await library(aiohttp_client, tmp_path, build)
+    await rename(client, f"{folder}/Tide")
+    by = {"folders": [f"{folder}/Ebb"], "album": {"albumartist": "Ann"}, "write": written}
+    status, _ = await posted(client, "/api/libraries/1/edit", by)
+    assert status == 202
+    await idle(client)
+    await rename(client, f"{folder}/Ebb")
+    loose = [n for n in names(old) if not n.endswith(".mp3")]
+    assert "Ann/2001 - Ebb/01 Song 1.mp3" in names(old)
+    assert loose == [f"{folder}/artist.jpg", f"{folder}/biography.txt"]
+
+
+async def test_a_copy_says_that_a_boxs_own_files_stay(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    old = tmp_path / "share/old"
+    files(old / "Band", "artist.jpg")
+    files(old / "Band/The Box", "booklet.pdf", "Scans/1.jpg")
+    for name in ("Tide", "Ebb"):
+        album(old / "Band/The Box" / name, f"rel-{name}", album=name)
+    album(old / "Band/Sand", "rel-3", album="Sand")
+    client = await service(aiohttp_client, tmp_path, "copy")
+    job = await into(client)
+    assert "Band/artist.jpg" in names(tmp_path / "share/new")
+    assert job["stayed"] == {"files": 2, "artists": 0}
+
+
+@pytest.mark.parametrize("top", ["Tide", "2001 - Tide"])
+async def test_an_albums_own_cover_stays_the_albums(
+    aiohttp_client: ClientMaker, tmp_path: Path, top: str
+) -> None:
+    def build(old: Path) -> None:
+        for d in (1, 2):
+            album(old / f"Band/{top}/CD{d}", "rel-1", disc=d, disctotal=2)
+            (old / f"Band/{top}/CD{d}/folder.jpg").write_bytes(b"of disc %d" % d)
+        (old / f"Band/{top}/cover.jpg").write_bytes(b"the album's")
+
+    client, old = await library(aiohttp_client, tmp_path, build)
+    before = tree(old)
+    job = await every(client)
+    there = {p.name: p.read_bytes() for p in (old / "Band/2001 - Tide").glob("*.jpg")}
+    assert there == {
+        "cover.jpg": b"the album's",
+        "folder (2).jpg": b"of disc 1",
+        "folder (3).jpg": b"of disc 2",
+    }
+    await undone(client, job)
+    assert tree(old) == before
+
+
+async def test_what_stays_in_a_box_beside_music_no_list_has_is_counted_once(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    def build(old: Path) -> None:
+        album(old / "Band/The Box/One", "rel-1")
+        files(old / "Band/The Box", "booklet.pdf")
+        files(old / "Band/The Box/One", "SACD/a.dff", "SACD/notes.txt", "text.txt")
+
+    client, old = await library(aiohttp_client, tmp_path, build)
+    job = await every(client)
+    stay = [n for n in names(old) if "The Box" in n and not n.endswith(".dff")]
+    assert (await came(client, job))["stayed"] == {"files": len(stay), "artists": 0}, stay
+
+
 # ── What counts as to rename ──────────────────────────────────────────────────────────
 
 
@@ -413,6 +560,28 @@ async def test_a_copy_renamed_before_its_album_leaves_it_the_name(
     await nothing_more(client, old)
     for job in reversed(jobs_run):
         await undone(client, job)
+    assert tree(old) == before
+
+
+@pytest.mark.parametrize("held", ["by an album", "in a folder inside"])
+async def test_an_album_waits_for_the_name_that_another_leaves(
+    aiohttp_client: ClientMaker, tmp_path: Path, held: str
+) -> None:
+    """One of disc folders, which leaves or comes; and a name that only a folder inside it holds."""
+
+    def build(old: Path) -> None:
+        for d in (1, 2):
+            album(old / f"A/Ebb/CD{d}", "rel-1", album="Ebb", disc=d, disctotal=2)
+        at = "Band/2001 - Ebb" if held == "by an album" else "Band/2001 - Ebb/MP3"
+        for d in (1, 2) if held == "by an album" else (0,):
+            of: dict[str, Any] = {"disc": d, "disctotal": 2} if d else {}
+            album(old / at / (f"CD{d}" if d else ""), "rel-2", album="Sand", **of)
+
+    client, old = await library(aiohttp_client, tmp_path, build)
+    before = tree(old)
+    job = await rename(client, *sorted(await rows(client)))
+    assert {Path(n).parent.name for n in names(old)} == {"2001 - Ebb", "2001 - Sand"}
+    await undone(client, job)
     assert tree(old) == before
 
 

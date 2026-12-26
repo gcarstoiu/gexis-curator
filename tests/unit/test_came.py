@@ -52,6 +52,7 @@ def test_albums_whose_files_could_not_all_be_put_back_are_counted(
     """The sheet says that nothing of those not written was changed only where it is so. The
     reasons are the ones an apply that failed half way gives."""
     album: Any = SimpleNamespace(done=[], images={}, slots=None, roots=None)
+    album.around = applying.Around(album.slots)
     whys = []
     for outcome in ("undone", "left"):
         results = [{"id": 1, "outcome": outcome, "note": ""}]

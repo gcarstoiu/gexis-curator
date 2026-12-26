@@ -55,9 +55,10 @@ MODES = ("inplace", "copy", "move")
 LAST = "libraries.last"
 # The setting that lists the libraries removed whose rows are still going (removing.py).
 LEAVING = "libraries.leaving"
-# The hint about a folder that it is an artist's, noted as the first of its albums leaves it; and
-# that it is none's, as those in it were by several, which its last albums don't say any more.
-ARTISTS = "artists"
+# The hint about a folder that it is an artist's, with whose, by the letters of the name, noted
+# as the first of the albums leaves it; and that it is none's, as those in it were by several,
+# which its last albums don't say any more.
+ARTISTS = "artist "
 MIXED = "several artists"
 # What the folder a library's music comes from is called; the screens name it by its path.
 _OLD = " (old folder)"
@@ -1190,22 +1191,25 @@ class Libraries:
         ]
 
     def theirs(
-        self, library: int, folder: str, stays: str = "", leaves: bool = True
+        self, library: int, folder: str, stays: str = "", leaves: bool = True, artist: str = ""
     ) -> list[tuple[str, bool]]:
         """The folders an album is in that can be its artist's, the nearest first, each with
         whether it is known to be: every album in it is by the same artist, two at least, or it
         has the artist's name (decision 0104); its own folder too, where its tracks lie in the
         artist's. With one album in it a file called as an artist's says so, which the worker
-        looks for. Of several only the outermost is the artist's (applying._artists_old): the
-        others are a box set's, or an album's with its copies. What else is in it goes with the
-        last album that leaves (applying._with_the_artist): as others leave before it, it is
-        noted whose it was. stays: the artist's folder it is to have; nothing in that is an older
-        one. leaves: whether the album goes from there, and isn't copied."""
+        looks for. Of several only the outermost is the artist's (applying._artists_old), and one
+        with the artist's name before any without: the others are a box set's, or an album's with
+        its copies, or a genre's. What else is in it goes with the last album that leaves
+        (applying._with_the_artist): as others leave before it, it is noted whose it was. stays:
+        the artist's folder it is to have; nothing in that is an older one. leaves: whether the
+        album goes from there, and isn't copied. artist: whose it is to be, which may be written
+        with its names, and the index have another's still."""
         if stays and (folder == stays or folder.startswith(f"{stays}/")):
             return []
         out: list[tuple[str, bool]] = []
-        hinted, mixed = self.hinted(library, ARTISTS), self.hinted(library, MIXED)
-        noted = ""
+        whose, mixed = self.artists_hinted(library), self.hinted(library, MIXED)
+        noted, by = "", plain(artist)
+        own = False  # whether the folder found last has the artist's name
         at = folder
         while at:
             artists, albums = self._artists_in(library, at)
@@ -1218,12 +1222,19 @@ class Libraries:
                 said = {"album": its.get("title"), "albumartist": its.get("artist")}
                 several = not is_its_own(leaf, [said])
             if len(artists) == 1:
-                [name] = artists.values()
-                named = has_the_name(leaf, name)
-                if at in mixed and not named:
+                [(was, name)] = artists.items()
+                by = by or was
+                named = has_the_name(leaf, name) or has_the_name(leaf, artist)
+                anothers = at in whose and by not in whose[at]
+                if (at in mixed or anothers) and not has_the_name(leaf, artist or name):
+                    if leaves and at not in mixed:
+                        self.hint(library, at, MIXED, True)
                     break
-                known = several or at in hinted or named
-                if known or at != folder:
+                known = several or at in whose or named
+                if named:
+                    # It goes before one around it that hasn't the name, such as a genre's.
+                    out, own = [(at, True)], True
+                elif not own and (known or at != folder):
                     out.append((at, known))
                 noted = at if several else noted
             elif artists or at != folder:
@@ -1231,8 +1242,18 @@ class Libraries:
                     self.hint(library, at, MIXED, True)
                 break  # of several artists, and so is every folder above it
             at = at.rpartition("/")[0]
-        if leaves and noted and noted not in hinted:
-            self.hint(library, noted, ARTISTS, True)
+        if leaves and noted and noted not in whose:
+            self.hint(library, noted, f"{ARTISTS}{by}", True)
+        return out
+
+    def artists_hinted(self, library: int) -> dict[str, set[str]]:
+        """The folders known to be an artist's, with whose."""
+        out: dict[str, set[str]] = {}
+        for folder, hint in self.conn.execute(
+            "SELECT folder, hint FROM folder_hints WHERE library_id = ? AND hint LIKE ?",
+            (library, f"{ARTISTS}%"),
+        ):
+            out.setdefault(str(folder), set()).add(str(hint)[len(ARTISTS) :])
         return out
 
     def _artists_in(self, library: int, folder: str) -> tuple[dict[str, str], set[str]]:
