@@ -2,35 +2,34 @@
 """Two jobs that give two copies of an album one new folder at the same moment: each found it
 free, and both ended up in it (the review of release candidate 31)."""
 
-import contextlib
+import os
 import shutil
+import subprocess
+import sys
+import tempfile
 import threading
 import time
-from collections import defaultdict
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from mediafile import MediaFile
+from test_undoing import Curator, outcomes, renamed, snapshot
 
 from gexis_curator import applying, writing
+from gexis_curator.slots import SlotClient
 
 SILENCE = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
 
 
 class Slots:
-    """The service's side: turns, and records that are only counted."""
+    """The service's side: turns as the workers take them, and records that are only counted."""
 
     def __init__(self) -> None:
-        self.turns: dict[str, threading.Lock] = defaultdict(threading.Lock)
+        self.folder = tempfile.TemporaryDirectory()
+        self.alone = SlotClient(f"{self.folder.name}/slots", b"").alone
         self.count = 0
         self.closed: list[int] = []
-
-    @contextlib.contextmanager
-    def alone(self, what: str) -> Iterator[None]:
-        with self.turns[what]:
-            yield
 
     def call(self, name: str, given: Any) -> Any:
         self.count += 1
@@ -199,38 +198,223 @@ def test_albums_that_make_a_new_artists_folder_together(tmp_path: Path) -> None:
         writing.make_folder(tmp_path / "file")
 
 
-@pytest.mark.parametrize("there", [".01.curator-new.flac", ""])
 @pytest.mark.parametrize("young", [True, False])
 def test_an_album_on_its_way_into_the_artists_old_folder(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, there: str, young: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, young: bool
 ) -> None:
-    """Another job copies one there and has only its hidden files yet, or only the folder: that
-    is in use, and isn't carried off with the last of the artist's albums. One left behind long
-    ago is nobody's."""
+    """What has hidden files of the curator's that aren't old is in use, and isn't carried off
+    with the last of the artist's albums; ones left behind long ago are nobody's, and so is an
+    empty folder, whenever it was made."""
     album(tmp_path / "The band" / "Tide", "mp3")
     (tmp_path / "The band" / "artist.jpg").write_bytes(b"the artist")
     coming = tmp_path / "The band" / "Ebb"
     coming.mkdir()
-    if there:
-        (coming / there).write_bytes(b"half")
-    if not young:
-        monkeypatch.setattr(applying, "LEFT", -60.0)
-    names = {"albumartist": "Band", "album": "Tide"}
-    changes = [
-        {
-            "file": f"{n}.mp3",
-            "tags": [],
-            "names": names,
-            "path": {"from": f"The band/Tide/{n}.mp3", "to": f"Band/Tide/{n}.mp3"},
-        }
-        for n in (1, 2)
-    ]
-    given = {"job": 1, "library": 1, "root": str(tmp_path), "target": str(tmp_path)}
-    given |= {"mode": "inplace", "cover": None, "release": None, "id3v23": False}
-    given |= {"cover_file": None, "user_agent": "test", "changes": changes}
-    given |= {"template": "%albumartist%/%album%/%track%", "theirs": [("The band", True)]}
-    done = applying.apply_album("The band/Tide", given, Slots())  # type: ignore[arg-type]
+    (tmp_path / "The band" / "Empty").mkdir()
+    if young:
+        (coming / ".01.curator-new.flac").write_bytes(b"half")
+    done = leaves(tmp_path, "The band/Tide", "Band/Tide", Slots())
     assert done["state"] == "applied", done
     assert coming.exists() is young
     assert (tmp_path / "Band" / "artist.jpg").exists() is not young
     assert done["rest"] == {"The band": [1 if young else 0, ""]}
+
+
+def leaves(root: Path, folder: str, to: str, slots: Any, copies: str = "") -> dict[str, Any]:
+    """An album renamed out of the artist's folder that it is in; or copied into another."""
+    artist, title = to.split("/")
+    changes = [
+        {
+            "file": f"{n}.mp3",
+            "tags": [],
+            "names": {"albumartist": artist, "album": title},
+            "path": {"from": f"{folder}/{n}.mp3", "to": f"{to}/{n}.mp3"},
+        }
+        for n in (1, 2)
+    ]
+    given = {"job": 1, "library": 1, "root": str(root), "target": str(root)}
+    given |= {"mode": "inplace", "cover": None, "release": None, "id3v23": False}
+    given |= {"cover_file": None, "user_agent": "test", "changes": changes}
+    given |= {"template": "%albumartist%/%album%/%track%"}
+    given |= {"theirs": [(folder.split("/")[0], True)]}
+    if copies:
+        given |= {"mode": "copy", "target": str(root / copies), "of_the_artist": True}
+    return applying.apply_album(folder, given, slots)
+
+
+def test_albums_of_one_artist_are_copied_side_by_side(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """None waits for another's copy to end, nor for the artist's folder."""
+    for name in ("Tide", "Ebb"):
+        album(tmp_path / "The band" / name, "mp3")
+    (tmp_path / "The band" / "artist.jpg").write_bytes(b"the artist")
+    ended, begun, folder = threading.Event(), threading.Event(), applying.Album.folder
+
+    def slowly(self: applying.Album, path: Path) -> None:
+        folder(self, path)
+        if self.base["folder"] == "The band/Tide":
+            begun.set()
+            assert ended.wait(20), "the other waits for this one"
+
+    monkeypatch.setattr(applying.Album, "folder", slowly)
+    slots = Slots()
+
+    def second() -> dict[str, Any]:
+        assert begun.wait(20)
+        done = leaves(tmp_path, "The band/Ebb", "Band/2001 - Ebb", slots, "new")
+        ended.set()
+        return done
+
+    came = side_by_side(
+        lambda: leaves(tmp_path, "The band/Tide", "Band/2001 - Tide", slots, "new"), second
+    )
+    assert [done["state"] for done in came] == ["applied", "applied"], came
+
+
+def side_by_side(*runs: Any) -> list[Any]:
+    """Each in a thread of its own, all begun at once; what they gave, or a failure where any
+    still waits after half a minute."""
+    came: list[Any] = [None] * len(runs)
+    start = threading.Barrier(len(runs))
+
+    def run(n: int) -> None:
+        start.wait()
+        came[n] = runs[n]()
+
+    threads = [threading.Thread(target=run, args=(n,), daemon=True) for n in range(len(runs))]
+    for thread in threads:
+        thread.start()
+    until = time.monotonic() + 30
+    for thread in threads:
+        thread.join(max(until - time.monotonic(), 0))
+    assert not any(thread.is_alive() for thread in threads), "one waits for the other"
+    return came
+
+
+def test_the_papers_of_an_album_on_its_way_stay_with_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its tracks have left, its booklets haven't all, as the other album of the artist ends and
+    finds no music there: it took what it saw along, under the old folder's name."""
+    for name in ("Tide", "Ebb"):
+        album(tmp_path / "The band" / name, "mp3")
+        for n in range(4):
+            (tmp_path / "The band" / name / f"booklet {n}.pdf").write_text(f"{name} {n}")
+    (tmp_path / "The band" / "artist.jpg").write_bytes(b"the artist")
+    on_its_way, ended, move = threading.Event(), threading.Event(), writing.move
+
+    def slowly(source: Path, target: Path, across: Any = None) -> list[Path]:
+        if source.name == "booklet 1.pdf" and not on_its_way.is_set():
+            on_its_way.set()
+            ended.wait(1.5)  # it waits for this one instead
+        return move(source, target, across)
+
+    monkeypatch.setattr(writing, "move", slowly)
+    slots = Slots()
+
+    def second() -> dict[str, Any]:
+        assert on_its_way.wait(20)
+        done = leaves(tmp_path, "The band/Ebb", "Band/2001 - Ebb", slots)
+        ended.set()
+        return done
+
+    came = side_by_side(
+        lambda: leaves(tmp_path, "The band/Tide", "Band/2001 - Tide", slots), second
+    )
+    assert [done["state"] for done in came] == ["applied", "applied"], came
+    for name in ("Tide", "Ebb"):
+        there = {p.name for p in (tmp_path / "Band" / f"2001 - {name}").iterdir()}
+        assert there == {"1.mp3", "2.mp3", *(f"booklet {n}.pdf" for n in range(4))}
+    assert (tmp_path / "Band" / "artist.jpg").read_bytes() == b"the artist"
+    assert not (tmp_path / "The band").exists()
+
+
+@pytest.mark.parametrize("ring", [2, 3])
+def test_none_waits_for_ever_where_each_leaves_for_the_others_folder(
+    tmp_path: Path, ring: int
+) -> None:
+    """Each is the last album of its artist's folder, whose picture goes along, and goes into the
+    next one's. Whoever waited to have a folder alone while it held another would wait for one
+    that does the same."""
+    slots = Slots()
+    for n in range(40):
+        root = tmp_path / f"{n}"
+        names = [f"Band {i}" for i in range(ring)]
+        for name in names:
+            album(root / name / f"of {name}", "mp3")
+            (root / name / "Scans").mkdir()
+            (root / name / "Scans" / f"{name}.jpg").write_text(name)
+
+        def one(i: int, root: Path = root, names: list[str] = names) -> dict[str, Any]:
+            here, there = names[i], names[(i + 1) % ring]
+            return leaves(root, f"{here}/of {here}", f"{there}/of {here}", slots)
+
+        came = side_by_side(*(lambda i=i: one(i) for i in range(ring)))
+        assert {done["state"] for done in came} == {"applied"}, came
+        assert len([*root.rglob("*.mp3")]) == 2 * ring and len([*root.rglob("*.jpg")]) == ring
+
+
+def test_an_undo_on_its_way_keeps_its_papers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The papers are back in the artist's old folder, the tracks not yet, as the only album
+    there is renamed."""
+    curator = Curator(tmp_path)
+    slots = Slots()
+    monkeypatch.setattr(curator, "alone", slots.alone, raising=False)
+    root = curator.root
+    for name in ("Tide", "Ebb"):
+        album(root / "The band" / name, "mp3")
+        (root / "The band" / name / "booklet.pdf").write_text(name)
+    (root / "The band" / "artist.jpg").write_bytes(b"the artist")
+    before = snapshot(root)
+    more: dict[str, Any] = {"template": "%albumartist%/%album%/%track%"}
+    more["theirs"] = [("The band", True)]
+
+    def changes(name: str) -> list[dict[str, Any]]:
+        return [
+            {**change, "names": {"albumartist": "Band", "album": name}}
+            for change in renamed(f"The band/{name}", f"Band/2001 - {name}", "1.mp3", "2.mp3")
+        ]
+
+    assert curator.apply("The band/Ebb", changes("Ebb"), **more)["state"] == "applied"
+    on_its_way, ended, move = threading.Event(), threading.Event(), writing.move
+
+    def slowly(source: Path, target: Path, across: Any = None) -> list[Path]:
+        if target.parent.name == "Ebb" and target.suffix == ".mp3" and not on_its_way.is_set():
+            on_its_way.set()
+            ended.wait(1.5)
+        return move(source, target, across)
+
+    monkeypatch.setattr(writing, "move", slowly)
+
+    def second() -> dict[str, Any]:
+        assert on_its_way.wait(20)
+        done = curator.apply("The band/Tide", changes("Tide"), **more)
+        ended.set()
+        return done
+
+    undone, applied = side_by_side(lambda: curator.undo(1, "The band/Ebb"), second)
+    assert outcomes(undone) == {"undone"} and applied["state"] == "applied", (undone, applied)
+    assert (root / "The band/Ebb/booklet.pdf").read_text() == "Ebb"
+    assert {p.name for p in (root / "The band/Ebb").iterdir()} == {"1.mp3", "2.mp3", "booklet.pdf"}
+    assert outcomes(curator.undo(2, "The band/Tide")) == {"undone"}
+    assert snapshot(root) == before
+
+
+def test_a_folder_of_tracks_for_hundreds_of_artists_holds_all_their_folders() -> None:
+    """More than a worker may have open files, on many systems."""
+    code = (
+        "import tempfile, resource\n"
+        "from gexis_curator import worker\n"
+        "from gexis_curator.applying import Around\n"
+        "from gexis_curator.slots import SlotClient\n"
+        "resource.setrlimit(resource.RLIMIT_NOFILE, (256, resource.getrlimit(7)[1]))\n"
+        "worker._more_files()\n"
+        "slots = SlotClient(tempfile.mkdtemp() + '/slots', b'')\n"
+        "around = Around(slots, [f'Artist {n}/Album' for n in range(9000)])\n"
+        "around.take(); print(len(around.turns)); around.let_go()\n"
+    )
+    env = {**os.environ, "PYTHONPATH": str(Path(applying.__file__).parents[1])}
+    ran = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+    assert ran.stdout.strip() == "1024", ran.stderr

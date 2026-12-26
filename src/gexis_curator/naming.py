@@ -476,12 +476,17 @@ def _now(
 
 
 def in_turn(libraries: Libraries, library: int, folders: Sequence[str]) -> list[str]:
-    """Albums to rename, in their order but for those whose new folder another of them has now
-    and leaves: they come after it, or each would get one beside it that nothing asks for any
-    more; and so does a second version of an album kept inside the album's folder, or beside
-    the name both ask for."""
-    named = libraries.named(library)
-    to_of = {f: str((named.get(f, {}).get("naming") or {}).get("to") or f) for f in folders}
+    """Albums to rename, in their order but for those whose new folder another of them has now,
+    or a folder in it, and leaves: they come after it, or each would get one beside it that
+    nothing asks for any more; and so does a second version of an album kept inside the album's
+    folder, or beside the name both ask for."""
+    named, discs = libraries.named(library), libraries.discs(library)
+    # The answer for an album of disc folders is kept with its first disc.
+    kept = {f: named.get(discs[f][0] if discs.get(f) else f) or {} for f in folders}
+    to_of = {f: str((kept[f].get("naming") or {}).get("to") or f) for f in folders}
+    inside: dict[str, list[str]] = defaultdict(list)
+    for folder in folders:
+        inside[folder.rpartition("/")[0]].append(folder)
     asking: dict[str, list[str]] = defaultdict(list)
     for folder, to in to_of.items():
         if not beside.is_beside(folder, to):
@@ -493,6 +498,9 @@ def in_turn(libraries: Libraries, library: int, folders: Sequence[str]) -> list[
             return after.get(folder, 0)
         to, above = to_of[folder], folder.rpartition("/")[0]
         first = [to] if to != folder and to_of.get(to, to) != to else []
+        # Those in folders inside it hold the name too (beside.folder_for), until they leave.
+        there = inside[to] if to != folder else []
+        first += [f for f in there if f != folder and to_of[f] not in (f, to)]
         first += [above] if above and to_of.get(above) == to else []
         first += asking[to] if beside.is_beside(folder, to) else []
         after[folder] = max((place_of(f, (*seen, folder)) + 1 for f in first), default=0)

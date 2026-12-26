@@ -36,7 +36,7 @@ from .editing import UPLOADS_KEY, left_by_use, prune_uploads, restore, stays_nam
 from .finding import by_hand
 from .job_names import ordered, said
 from .jobs import MANY, SCHEDULER_KEY, Hooks, Jobs, Scheduler
-from .library import ARTISTS, Libraries
+from .library import Libraries
 from .listing import cover_file
 from .one_go import HELD_BY, OneGo
 from .outside import USER_AGENT
@@ -520,7 +520,9 @@ def _theirs(
             return []
         template = landing.get("template") or TEMPLATE
         stays = artists_folder(template, str(to).rpartition("/")[0])
-    return service.libraries.theirs(int(library["id"]), folder, stays, leaves)
+    named = [c["names"] for c in found["chosen"]["changes"] if c.get("names")]
+    artist = str(named[0].get("albumartist") or "") if named else ""
+    return service.libraries.theirs(int(library["id"]), folder, stays, leaves, artist)
 
 
 def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
@@ -613,7 +615,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             # with the first of the artist's albums, moved with the last.
             "of_the_artist": copy and landing["id"] != library["id"],
             "theirs": _theirs(service, library, landing, found, folder, not copy),
-            "others_left": folder in service.libraries.hinted(library["id"], ARTISTS),
+            "others_left": folder in service.libraries.artists_hinted(library["id"]),
             "template": landing.get("template") or TEMPLATE,
             "place": found["chosen"].get("place"),
             # The same release there already: beside it, as asked or as the profile says.
