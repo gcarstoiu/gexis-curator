@@ -635,6 +635,9 @@ def write_copy(
         after = examine(temp)
         if after.digest != before.digest:
             raise AudioChanged("writing the tags would have changed the audio")
+        if source == target and after.sha256 == before.sha256:
+            temp.unlink()  # as it is already
+            return after
         settled(temp)
         if _stamp(source) != before.stamp:
             raise NotTheSame(f"{source.name} changed while it was being written.")
@@ -706,6 +709,16 @@ def rights(path: Path) -> list[int]:
     return [stat.S_IMODE(there.st_mode), there.st_uid, there.st_gid]
 
 
+def with_rights(path: Path, like: Path | None, had: Sequence[int] | None = None) -> None:
+    """A file made anew gets the rights of the one given (like_its_neighbours), or those the
+    one it is there for had."""
+    like_its_neighbours(path, like)
+    if had:
+        os.chmod(path, had[0])
+        with contextlib.suppress(PermissionError):
+            os.chown(path, had[1], had[2])
+
+
 def write_new(
     path: Path,
     data: bytes,
@@ -722,11 +735,7 @@ def write_new(
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        like_its_neighbours(temp, like)
-        if had:
-            os.chmod(temp, had[0])
-            with contextlib.suppress(PermissionError):
-                os.chown(temp, had[1], had[2])
+        with_rights(temp, like, had)
         if over:
             os.replace(temp, path)
         else:
@@ -766,9 +775,13 @@ def _respelled(source: Path, target: Path) -> None:
         raise
 
 
-def move(source: Path, target: Path) -> list[Path]:
+def move(source: Path, target: Path, across: Callable[[], None] | None = None) -> list[Path]:
     """Rename a file, never over another. Returns the folders it had to make. A folder can't
-    go to another mount this way (EXDEV): what it holds goes file by file."""
+    go to another mount this way (EXDEV): what it holds goes file by file. across: told before
+    a file does, which a stop may leave in both places."""
+    if not os.path.lexists(source):
+        # Its disk may have gone: no folders are made then, as the library's own would be anew.
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(source))
     made = []
     for folder in reversed(target.parents):
         if not folder.exists():
@@ -782,6 +795,8 @@ def move(source: Path, target: Path) -> list[Path]:
     except OSError as error:
         if error.errno != errno.EXDEV or source.is_dir():
             raise
+        if across is not None:
+            across()
         _across(source, target)
     else:
         settled(target.parent)

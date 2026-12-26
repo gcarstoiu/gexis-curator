@@ -162,7 +162,8 @@ export function outcome(j) {
   }
   if (j.kind === 'undo') {
     const part = o['partly undone'] ?? 0;
-    return `${units(o.undone ?? 0, 'undo')} put back${part ? ` · ${part} in part` : ''}${failed}`;
+    const not = o['not undone'] ?? 0;
+    return `${units(o.undone ?? 0, 'undo')} put back${part ? ` · ${part} in part` : ''}${not ? ` · ${not} not put back` : ''}${failed}`;
   }
   if (j.kind === 'report') return `The health report wasn’t written${failed}`;
   if (j.kind === 'models') return `Downloaded${failed}`;

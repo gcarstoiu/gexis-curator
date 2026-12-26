@@ -11,7 +11,7 @@
   import { match } from '../../lib/matching.svelte.js';
   import { undoJob } from '../../lib/applying.svelte.js';
   import { startedOf } from '../../lib/jobNames.js';
-  import { say, failed } from '../../lib/toast.svelte.js';
+  import { say, failed, takeBack } from '../../lib/toast.svelte.js';
   import { COLOR, icon } from '../../lib/actions.js';
 
   /** @type {{ folder: string, title: string, quiet?: boolean }} */
@@ -33,13 +33,19 @@
     aside: ['clean', 'Set aside · a file moved out'],
     changes: ['apply', 'Changes written'],
   });
-  /** @typedef {{ job: number, folder: string, what: string, wrote?: string[], when: string, files?: number }} Change */
+  /** copy: how many files an Undo deletes, and what they are copies of; tried: when an Undo got
+   *  only so far, and why.
+   *  @typedef {{ job: number, folder: string, what: string, wrote?: string[], when: string, files?: number,
+   *    copy?: { files: number, from: string }, tried?: { when: string, why: string } }} Change */
   /** What a write was, by the action, or by each of several whose finds were written at once. @param {Change} c */
   const labelOf = (c) => {
+    if (c.copy) return `Copy · from ${c.copy.from}`;
     const each = (c.wrote ?? []).map((w) => (WHAT[w] ?? WHAT.changes)[1].split(' · ')[0]);
     return each.length > 1 ? `${each.slice(0, -1).join(', ')} and ${each[each.length - 1]}` : (WHAT[c.what] ?? WHAT.changes)[1];
   };
   let changes = $state(/** @type {Change[]} */ ([]));
+  // No answer isn't none: 'reading' until the first comes, 'failed' where it didn't.
+  let phase = $state(/** @type {'reading' | 'read' | 'failed'} */ ('reading'));
   let undoing = $state(/** @type {Change | null} */ (null));
 
   async function load() {
@@ -47,11 +53,17 @@
     const library = current();
     if (!library) return;
     const { status, data } = await api(`/api/libraries/${library.id}/album/changes?${new URLSearchParams({ folder: asked })}`);
-    if (asked === folder) changes = isOk(status) ? data.changes : [];
+    if (asked !== folder) return;
+    if (isOk(status)) [changes, phase] = [data.changes, 'read'];
+    else if (phase !== 'read') phase = 'failed'; // what was read before still holds
+  }
+  function again() {
+    phase = 'reading';
+    load();
   }
   $effect(() => {
     void folder;
-    changes = [];
+    [changes, phase] = [[], 'reading'];
   });
   // Again as something is written: an action's sheet over it, or one for many albums.
   const ended = $derived(lib.facts.ended.finished + lib.facts.ended.cancelled);
@@ -73,18 +85,37 @@
     if (d.toDateString() === y.toDateString()) return `Yesterday ${time}`;
     return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
   };
+  /** A day and a time, inside a sentence. @param {string} iso */
+  const dayOf = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).replace(' at ', ', ');
+  const files = (/** @type {number} */ n) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'file' : 'files'}`;
+  /** What an Undo does, said before it starts. @param {Change} c */
+  const asks = (c) => {
+    if (c.copy) {
+      return [
+        `The copy is deleted from the library: ${files(c.copy.files)}. The original stays in ${c.copy.from}.`,
+        ...(c.files ? [`These are all the files sorted out of ${c.folder}, not only those of ${title}.`] : []),
+        'What was written to the copy since then has to be undone first.',
+      ];
+    }
+    if (c.what === 'move') return ['The album goes back to the folder it came from, with the names it had there.', 'What was written to it since then has to be undone first.'];
+    if (c.what === 'sort') return [`All ${c.files ?? ''} files sorted out of ${c.folder} go back to it, with the tags and names they had: not only those of ${title}.`, 'What was written to any of them since then has to be undone first.'];
+    return [`Its files get back what they had before ${whenOf(c.when).replace(/^Today /, 'today at ').replace(/^Yesterday /, 'yesterday at ')}.`, 'A file changed since then is left as it is, and a message names it.'];
+  };
   async function undoChange() {
     const c = undoing;
     undoing = null;
     if (!c) return;
+    // Why it wasn't put back the last time is out of date once it is asked for again.
+    const key = `undo:${c.job}:${c.folder}`;
+    takeBack(key);
     const result = await undoJob(c.job, c.folder);
     if (isOk(result.status)) say(`${startedOf(result.data.job, c.what === 'sort' ? c.folder : title)} · progress in Jobs`);
-    else failed(result, `${title} wasn’t put back`);
+    else failed(result, `${title} wasn’t put back`, key);
     load();
   }
 </script>
 
-{#if changes.length || !quiet}
+{#if changes.length || !quiet || phase === 'failed'}
   <div class="cq-stack" style="gap: 8px;">
     <span class="gx-label">Changes</span>
     {#if changes.length}
@@ -93,12 +124,18 @@
           {@const w = WHAT[c.what] ?? WHAT.changes}
           <div class="lb-act is-done">
             <span class="lb-actico" style="background: {COLOR[w[0]]}26;">{@html icon(w[0])}</span>
-            <div><strong>{labelOf(c)}</strong><span>{whenOf(c.when)}</span></div>
+            <div><strong style="overflow-wrap: anywhere;">{labelOf(c)}</strong><span>{whenOf(c.when)}</span></div>
             <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (undoing = c)}>Undo</button>
+            {#if c.tried}<p class="ac-tried">Put back only in part on {dayOf(c.tried.when)}: {c.tried.why}. Undo tries the rest again.</p>{/if}
           </div>
         {/each}
       </div>
       <p class="cq-hint" style="margin: 0;">What was written to this album, newest first, while it can still be undone. Undo asks first.</p>
+    {:else if phase === 'reading'}
+      <p class="cq-hint" role="status" style="margin: 0;">Reading what was written…</p>
+    {:else if phase === 'failed'}
+      <p class="cq-hint" role="alert" style="margin: 0;">What was written to this album couldn’t be read.</p>
+      <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={again}>Try again</button></div>
     {:else}
       <p class="cq-hint" style="margin: 0;">Nothing written to this album can be undone.</p>
     {/if}
@@ -108,15 +145,13 @@
 {#if undoing}
   <ConfirmSheet
     title="Undo {labelOf(undoing).split(' · ')[0]} for {title}?"
-    lines={undoing.what === 'move'
-      ? ['The album goes back to the folder it came from, with the names it had there.', 'What was written to it since then has to be undone first.']
-      : undoing.what === 'copy'
-        ? ['The copy is removed. The original stays where it is.', 'What was written to the copy since then has to be undone first.']
-        : undoing.what === 'sort'
-          ? [`All ${undoing.files ?? ''} files sorted out of ${undoing.folder} go back to it, with the tags and names they had: not only those of ${title}.`, 'What was written to any of them since then has to be undone first.']
-        : [`Its files get back what they had before ${whenOf(undoing.when).replace(/^Today /, 'today at ').replace(/^Yesterday /, 'yesterday at ')}.`, 'A file changed since then is left as it is, and a message names it.']}
-    confirm="Undo"
+    lines={asks(undoing)}
+    confirm={undoing.copy ? 'Delete the copy' : 'Undo'}
     go={undoChange}
     close={() => (undoing = null)}
   />
 {/if}
+
+<style>
+  .ac-tried { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--accent-warn); overflow-wrap: anywhere; }
+</style>

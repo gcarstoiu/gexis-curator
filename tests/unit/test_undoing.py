@@ -1,0 +1,1215 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Undo over real files and the service's own records, with stops, faults and other albums in
+the way (the review of release candidate 31): no music goes, and no Undo is lost."""
+
+from __future__ import annotations
+
+import errno
+import hashlib
+import os
+import shutil
+import threading
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mediafile import Image, ImageType, MediaFile
+from test_writing import png
+
+from gexis_curator import applying, in_place, undoing, writing
+from gexis_curator.db import open_database
+from gexis_curator.library import Libraries
+from gexis_curator.trail import Trail
+from gexis_curator.undo import UndoStore
+
+SILENCE = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
+Results = dict[tuple[int, str], dict[str, Any]]
+
+
+class Stop(BaseException):
+    """The power is cut."""
+
+
+class Curator:
+    """The service's side of a worker: the undo records in a database of their own."""
+
+    def __init__(self, tmp_path: Path, *folders: str) -> None:
+        self.root = tmp_path / (folders[0] if folders else "music")
+        self.conn = open_database(tmp_path / "curator.db")
+        libraries = Libraries(self.conn)
+        for name in folders or ("music",):
+            (tmp_path / name).mkdir(exist_ok=True)
+            libraries.add(tmp_path / name, "inplace", None, ["lyrion"])
+        self.roots = {lib["id"]: lib["folder"] for lib in libraries.all(counts=False)}
+        self.store = UndoStore(self.conn, tmp_path / "images")
+        self.results: Results = {}
+        self.job = 0
+        self.calls: list[str] = []
+        self.stop_at = 0  # the call that isn't answered any more, counted from 1
+
+    def call(self, name: str, given: Any) -> Any:
+        self.calls.append(name)
+        if self.stop_at and len(self.calls) == self.stop_at:
+            raise Stop
+        return getattr(self.store, name.removeprefix("undo."))(given)
+
+    def apply(self, folder: str, changes: list[dict[str, Any]], **more: Any) -> dict[str, Any]:
+        self.job += 1
+        params = {
+            "job": self.job,
+            "library": 1,
+            "root": str(self.root),
+            "target": str(self.root),
+            "mode": "inplace",
+            "changes": changes,
+            "cover": None,
+            "release": None,
+            "id3v23": False,
+            "cover_file": None,
+            "user_agent": "test",
+        } | more
+        done = applying.apply_album(folder, params, self)  # type: ignore[arg-type]
+        self.results[(self.job, folder)] = {"mode": params["mode"], **done}
+        return done
+
+    def undo(self, job: int, folder: str, **more: Any) -> dict[str, Any]:
+        """One album put back, under what was written to it since, as the service has it done."""
+        records, images = self.store.records(job, folder)
+        after = Trail(self.conn, self.roots, lambda j, f: self.results.get((j, f))).after(
+            job, folder
+        )
+        given: dict[str, Any] = {
+            "records": records,
+            "images": images,
+            "root": str(self.root),
+            "roots": [(root, True) for root in self.roots.values()],
+            "home_root": str(self.root),
+            "stayed": self.results.get((job, folder), {}).get("stayed"),
+            "back": self.store.back(job, folder),
+        } | more
+        if after.writes:
+            later = []
+            for write in after.writes:
+                theirs, held = self.store.records(write.job, write.folder)
+                later += theirs
+                images.update(held)
+            now = {str(Path(p).parent.relative_to(self.root)) for p in after.files}
+            given |= {"later": later, "home": folder, "now": now.pop(), "before": {}}
+        done = applying.undo_album(folder, given, self)  # type: ignore[arg-type]
+        self.store.marked(done["results"])
+        return done
+
+
+@pytest.fixture
+def curator(tmp_path: Path) -> Curator:
+    return Curator(tmp_path)
+
+
+def song(path: Path, title: str = "One", **tags: Any) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(SILENCE / f"silence{path.suffix}", path)
+    media = MediaFile(str(path))
+    media.title, media.album, media.artist = title, "Tide", "Band"
+    for field, value in tags.items():
+        setattr(media, field, value)
+    media.save()
+    return path
+
+
+def album(root: Path, folder: str = "Old", names: tuple[str, ...] = ("1.flac", "2.mp3")) -> None:
+    for n, name in enumerate(names, 1):
+        song(root / folder / name, f"Song {n}")
+
+
+def titled(name: str, was: str, to: str, path: tuple[str, str] | None = None) -> dict[str, Any]:
+    return {
+        "file": name,
+        "tags": [{"field": "title", "from": was, "to": to}] if was != to else [],
+        "path": {"from": path[0], "to": path[1]} if path else None,
+    }
+
+
+def renamed(folder: str, new: str, *names: str) -> list[dict[str, Any]]:
+    return [
+        {"file": n, "tags": [], "path": {"from": f"{folder}/{n}", "to": f"{new}/{n}"}}
+        for n in names
+    ]
+
+
+def snapshot(root: Path) -> dict[str, str]:
+    return {
+        p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
+
+
+def outcomes(done: Mapping[str, Any]) -> set[str]:
+    return {r["outcome"] for r in done["results"]}
+
+
+# ── A copy, and what it is a copy of ─────────────────────────────────────────────
+
+
+@pytest.fixture
+def copied(tmp_path: Path) -> tuple[Curator, dict[str, Any]]:
+    """An album copied into the library, other tags in the copy; and where it came from."""
+    curator = Curator(tmp_path, "old", "new")
+    album(tmp_path / "old")
+    (tmp_path / "old" / "Old" / "booklet.txt").write_text("notes")
+    changes = [titled("1.flac", "Song 1", "Other"), titled("2.mp3", "Song 2", "Song 2")]
+    for change in changes:
+        name = change["file"]
+        change["path"] = {"from": f"Old/{name}", "to": f"New/{name}"}
+    done = curator.apply("Old", changes, target=str(tmp_path / "new"), mode="copy", lands=True)
+    assert done["state"] == "applied", done
+    of = {"root": str(tmp_path / "old"), "had": True, "folder": "Old", "folders": ["Old"]}
+    return curator, of
+
+
+def test_the_first_copy_into_an_empty_library_that_fails_is_whole_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing is there then, as there was before: the library's disk isn't away for that."""
+    curator = Curator(tmp_path, "old", "new")
+    album(tmp_path / "old")
+    real = applying.Album.copied
+
+    def full(self: applying.Album, dest: Path, found: dict[str, Any]) -> None:
+        real(self, dest, found)
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(applying.Album, "copied", full)
+    more = {"target": str(tmp_path / "new"), "mode": "copy", "lands": True, "had": False}
+    # Names without a folder: nothing else is in the library either.
+    changes = [titled(n, "", "", (f"Old/{n}", n)) for n in ("1.flac", "2.mp3")]
+    done = curator.apply("Old", changes, **more)
+    assert done["state"] == "failed" and "part" not in done, done
+    assert done["reason"].endswith("What was written was put back.")
+    assert list((tmp_path / "new").iterdir()) == []
+
+
+def before_this_version(curator: Curator) -> None:
+    """The copy's records as release candidate 31 kept them: not where it was copied from."""
+    curator.conn.execute("UPDATE undo SET detail = json_remove(detail, '$.of')")
+
+
+@pytest.mark.parametrize("old", [False, True], ids=["now", "copied before"])
+def test_a_copy_goes_while_its_original_is_there(
+    copied: tuple[Curator, dict[str, Any]], tmp_path: Path, old: bool
+) -> None:
+    curator, of = copied
+    before = snapshot(tmp_path / "old")
+    if old:
+        before_this_version(curator)
+    # Its tags may be other ones since: the music is what counts.
+    media = MediaFile(str(tmp_path / "old" / "Old" / "2.mp3"))
+    media.title = "Written since"
+    media.save()
+    done = curator.undo(1, "Old", copied=of, home_root=None, root=None)
+    assert outcomes(done) == {"undone"}
+    assert snapshot(tmp_path / "new") == {}
+    assert snapshot(tmp_path / "old").keys() == before.keys()
+
+
+def gone(old: Path, new: Path) -> None:
+    shutil.rmtree(old / "Old")
+    song(old / "Another" / "1.flac")
+
+
+def one_gone(old: Path, new: Path) -> None:
+    (old / "Old" / "2.mp3").unlink()
+
+
+def another(old: Path, new: Path) -> None:
+    """Other music under the same name."""
+    data = (old / "Old" / "2.mp3").read_bytes()
+    (old / "Old" / "2.mp3").write_bytes(data[:-900] + bytes(b ^ 0x55 for b in data[-900:]))
+
+
+def a_link(old: Path, new: Path) -> None:
+    (old / "Old" / "1.flac").unlink()
+    (old / "Old" / "1.flac").symlink_to(new / "New" / "1.flac")
+
+
+def away(old: Path, new: Path) -> None:
+    old.rename(old.with_name("elsewhere"))
+
+
+def unmounted(old: Path, new: Path) -> None:
+    away(old, new)
+    old.mkdir()
+
+
+@pytest.mark.parametrize("old", [False, True], ids=["now", "copied before"])
+@pytest.mark.parametrize("what", [gone, one_gone, another, a_link, away, unmounted])
+def test_the_only_copy_stays(
+    copied: tuple[Curator, dict[str, Any]],
+    tmp_path: Path,
+    what: Callable[[Path, Path], None],
+    old: bool,
+) -> None:
+    curator, of = copied
+    if old:
+        before_this_version(curator)
+    before = snapshot(tmp_path / "new")
+    what(tmp_path / "old", tmp_path / "new")
+    done = curator.undo(1, "Old", copied=of, home_root=None, root=None)
+    where = tmp_path / "old"
+    if what in (away, unmounted):
+        assert done["stays"] == (
+            f"{where} isn’t there now, so the curator can’t tell whether the original is still "
+            "in it. The copy stays."
+        )
+    else:
+        assert done["stays"] == (
+            f"its original isn’t in {where / 'Old'} any more, so this copy is the only one. "
+            "It stays."
+        )
+    assert snapshot(tmp_path / "new") == before
+    assert curator.store.can(1, "Old")
+    # Asked for by a click, it is answered by a few reads.
+    records = curator.store.records(1, "Old")[0]
+    assert undoing.only_copy(records, of) == done["stays"]
+
+
+def test_a_copy_deleted_by_hand_counts_as_gone(copied: tuple[Curator, dict[str, Any]]) -> None:
+    curator, of = copied
+    shutil.rmtree(Path(of["root"]).with_name("new") / "New")
+    shutil.rmtree(Path(of["root"]) / "Old")
+    (Path(of["root"]).with_name("new") / "other.txt").write_text("something")
+    of["had"] = False
+    done = curator.undo(1, "Old", copied=of, home_root=None, root=None)
+    assert done["missing"] and outcomes(done) == {"undone"}
+    assert not curator.store.can(1, "Old")
+
+
+# ── A fault of the disk ──────────────────────────────────────────────────────────
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes anywhere")
+def test_an_undo_that_met_a_fault_is_done_the_next_time(curator: Curator) -> None:
+    root = curator.root
+    album(root)
+    before = snapshot(root)
+    curator.apply(
+        "Old",
+        [
+            titled("1.flac", "Song 1", "Other 1", ("Old/1.flac", "New/01.flac")),
+            titled("2.mp3", "Song 2", "Other 2", ("Old/2.mp3", "New/02.mp3")),
+        ],
+    )
+    (root / "New" / "02.mp3").chmod(0o444)
+    done = curator.undo(1, "Old")
+    said = {(r["outcome"], r["note"]) for r in done["results"] if r["note"]}
+    assert said == {("again", "the curator may not write there")}
+    assert (root / "Old" / "1.flac").is_file() and (root / "New" / "02.mp3").is_file()
+    # It says so where it is offered, and is taken up where it was left.
+    _when, tried = curator.store.about(1, "Old")
+    assert tried is not None and tried["why"] == "the curator may not write there"
+    curator.store.prune()
+    (root / "New" / "02.mp3").chmod(0o644)
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    assert snapshot(root) == before and not (root / "New").exists()
+    curator.store.prune()
+    assert curator.conn.execute("SELECT COUNT(*) FROM undo").fetchone() == (0,)
+
+
+def test_files_whose_librarys_folder_isnt_there_arent_given_up(
+    curator: Curator, tmp_path: Path
+) -> None:
+    root = curator.root
+    album(root)
+    before = snapshot(root)
+    curator.apply("Old", [titled("1.flac", "Song 1", "Other")])
+    root.rename(tmp_path / "away")
+    root.mkdir()
+    done = curator.undo(1, "Old")
+    assert done["stays"].startswith("the library’s folder is empty.") and not done["results"]
+    # One that goes in the middle of it is told apart file by file.
+    records, images = curator.store.records(1, "Old")
+    roots = undoing.Roots([(str(root), True)])
+    results = applying.undo_records(records, images, roots=roots)
+    assert {(r["outcome"], r["note"]) for r in results} == {
+        ("again", "the library’s folder is empty")
+    }
+    root.rmdir()
+    (tmp_path / "away").rename(root)
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    assert snapshot(root) == before
+
+
+def test_a_file_deleted_or_changed_is_given_up(curator: Curator) -> None:
+    album(curator.root)
+    curator.apply("Old", [titled("1.flac", "Song 1", "Other"), titled("2.mp3", "Song 2", "Other")])
+    (curator.root / "Old" / "1.flac").unlink()
+    song(curator.root / "Old" / "2.mp3", "Someone else's")
+    done = curator.undo(1, "Old")
+    assert sorted((r["outcome"], r["note"]) for r in done["results"]) == [
+        (
+            "left",
+            "1.flac is gone, so its tags couldn’t be put back: it was deleted or moved since.",
+        ),
+        ("left", "2.mp3 changed since it was written, so it was left as it is."),
+    ]
+    assert not curator.store.can(1, "Old")
+
+
+def test_a_picture_kept_for_undo_that_is_missing_keeps_only_its_own_record(
+    curator: Curator, tmp_path: Path
+) -> None:
+    album(curator.root)
+    (curator.root / "Old" / "cover.png").write_bytes(png(40, 1))
+    new = tmp_path / "chosen.png"
+    new.write_bytes(png(40, 2))
+    curator.apply(
+        "Old",
+        [titled("1.flac", "Song 1", "Other")],
+        cover_path=str(new),
+        by_hand=True,
+        cover_file="cover.png",
+    )
+    kept = hashlib.sha256(png(40, 1)).hexdigest()
+    held = (tmp_path / "images" / kept).read_bytes()
+    (tmp_path / "images" / kept).unlink()
+    done = curator.undo(1, "Old")
+    assert {(r["outcome"], r["note"]) for r in done["results"]} == {
+        ("undone", ""),
+        ("again", "the picture kept of it for Undo isn’t there any more"),
+    }
+    assert MediaFile(str(curator.root / "Old" / "1.flac")).title == "Song 1"
+    (tmp_path / "images" / kept).write_bytes(held)
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    assert (curator.root / "Old" / "cover.png").read_bytes() == png(40, 1)
+
+
+# ── A stop ───────────────────────────────────────────────────────────────────────
+
+
+def test_the_last_album_back_out_of_a_library_is_no_missing_disk(tmp_path: Path) -> None:
+    """Moved in from a folder, and back; the service stopped before it was told."""
+    curator = Curator(tmp_path, "old", "new")
+    album(tmp_path / "old")
+    before = snapshot(tmp_path / "old")
+    more = {"target": str(tmp_path / "new"), "mode": "move", "had": False}
+    done = curator.apply("Old", renamed("Old", "Band/New", "1.flac", "2.mp3"), **more)
+    assert done["state"] == "applied", done
+    records, images = curator.store.records(1, "Old")
+    given = {
+        "records": records,
+        "images": images,
+        "root": str(tmp_path / "old"),
+        "home_root": str(tmp_path / "old"),
+        "roots": [(str(tmp_path / "old"), False), (str(tmp_path / "new"), True)],
+    }
+    for _ in range(2):
+        out = applying.undo_album("Old", given, curator)  # type: ignore[arg-type]
+        assert "stays" not in out and outcomes(out) == {"undone"}, out
+        assert snapshot(tmp_path / "old") == before and not list((tmp_path / "new").iterdir())
+
+
+def test_what_is_back_already_is_known_again(curator: Curator, tmp_path: Path) -> None:
+    """A cover replaced, names that follow each other and a folder left: a stop after the last
+    of it, before the service was told, and it is all done once more."""
+    root = curator.root
+    album(root, names=("a.mp3", "b.flac", "c.mp3"))
+    (root / "Old" / "cover.png").write_bytes(png(40, 1))
+    before = snapshot(root)
+    chosen = tmp_path / "chosen.png"
+    chosen.write_bytes(png(40, 2))
+    changes = [
+        titled("a.mp3", "Song 1", "Other", ("Old/a.mp3", "Old/z.mp3")),
+        titled("b.flac", "Song 2", "Song 2", ("Old/b.flac", "Old/a.mp3")),
+        titled("c.mp3", "Song 3", "Song 3"),
+    ]
+    curator.apply("Old", changes, cover_path=str(chosen), by_hand=True, cover_file="cover.png")
+    for first in (True, False):
+        records, images = curator.store.records(1, "Old")
+        given = {"records": records, "images": images, "roots": [(str(root), True)]}
+        done = applying.undo_album("Old", given, curator)  # type: ignore[arg-type]
+        assert outcomes(done) == {"undone"}, (first, done)
+        assert snapshot(root) == before
+
+
+@pytest.mark.parametrize("tags", [False, True], ids=["names", "tags too"])
+def test_a_move_between_two_disks_cut_off_is_finished(
+    curator: Curator, monkeypatch: pytest.MonkeyPatch, tags: bool
+) -> None:
+    """Copied to its old place, and the new one not gone yet."""
+    root = curator.root
+    album(root)
+    before = snapshot(root)
+    to = "Other" if tags else "Song 1"
+    changes = [
+        titled("1.flac", "Song 1", to, ("Old/1.flac", "New/1.flac")),
+        titled("2.mp3", "Song 2", "Song 2", ("Old/2.mp3", "New/2.mp3")),
+    ]
+    curator.apply("Old", changes)
+
+    def two_disks(_source: Any, _target: Any) -> None:
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    off: list[Path] = []
+    real = Path.unlink
+
+    def cut(path: Path, missing_ok: bool = False) -> None:
+        if path == root / "New" / "1.flac" or off:
+            off.append(path)  # nothing is removed after it, nor put right
+            raise Stop
+        real(path, missing_ok)
+
+    monkeypatch.setattr(os, "rename", two_disks)
+    monkeypatch.setattr(Path, "unlink", cut)
+    with pytest.raises(Stop):
+        curator.undo(1, "Old")
+    monkeypatch.setattr(Path, "unlink", real)
+    assert (root / "New" / "1.flac").is_file() and (root / "Old" / "1.flac").is_file()
+    done = curator.undo(1, "Old")
+    assert outcomes(done) == {"undone"} and "stays" not in done
+    assert snapshot(root) == before and not (root / "New").exists()
+
+
+def test_another_copy_of_the_same_files_is_another_album(curator: Curator) -> None:
+    """The same, byte for byte, in the old folder: none of them is taken for the other."""
+    root = curator.root
+    album(root)
+    before = snapshot(root)
+    curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"))
+    album(root)
+    now = snapshot(root)
+    assert len(set(now.values())) == len(before)
+    assert "holds another album now" in curator.undo(1, "Old")["stays"]
+    # Nor by a file alone, were it to come in that very moment.
+    records, images = curator.store.records(1, "Old")
+    results = applying.undo_records(records, images)
+    assert {r["outcome"] for r in results} == {"left", "undone"}
+    assert snapshot(root) == now
+
+
+def test_a_later_change_of_names_or_folder_stays_without_an_earlier_one(curator: Curator) -> None:
+    """The album renamed, then its files alone: those names in its own folder. Its files, and
+    then its folder: that folder, with the names they had in it."""
+    root = curator.root
+    for name in ("A", "B"):
+        album(root, name, ("1.flac", "2.mp3"))
+    before = snapshot(root)
+    paths = [("1.flac", "New/01.flac"), ("2.mp3", "New/02.mp3")]
+    curator.apply("A", [titled(n, "", "", (f"A/{n}", to)) for n, to in paths])
+    paths = [("01.flac", "New/One.flac"), ("02.mp3", "New/Two.mp3")]
+    curator.apply("New", [titled(n, "", "", (f"New/{n}", to)) for n, to in paths])
+    assert outcomes(curator.undo(1, "A")) == {"undone"}
+    assert set(snapshot(root)) == {"A/One.flac", "A/Two.mp3", "B/1.flac", "B/2.mp3"}
+    curator.apply("B", [titled(n, "", "", (f"B/{n}", f"B/0{n}")) for n in ("1.flac", "2.mp3")])
+    curator.apply("B", renamed("B", "Else", "01.flac", "02.mp3"))
+    assert outcomes(curator.undo(3, "B")) == {"undone"}
+    assert set(snapshot(root)) == {"A/One.flac", "A/Two.mp3", "Else/01.flac", "Else/02.mp3"}
+    for job, folder in ((2, "New"), (4, "B")):
+        assert outcomes(curator.undo(job, folder)) == {"undone"}
+    assert snapshot(root) == before
+
+
+COVERS = ("1.flac", "2.mp3")
+
+
+@pytest.mark.parametrize("rename", [False, True], ids=["tags", "names"])
+def test_a_stop_anywhere_in_an_undo_under_later_changes(tmp_path: Path, rename: bool) -> None:
+    """Whatever the service was told last: once more, and it is as if nothing had happened;
+    and the later change can still be undone (decision 0107)."""
+
+    def ran(stop_at: int) -> tuple[int, dict[str, str], dict[str, str], dict[str, str]]:
+        base = tmp_path / f"{stop_at}"
+        base.mkdir()
+        curator = Curator(base)
+        root = curator.root
+        album(root, names=COVERS)
+        first = snapshot(root)
+        old, new = ("Old", "New") if rename else ("Old", "Old")
+        changes = [
+            titled(n, f"Song {i}", f"Other {i}", (f"Old/{n}", f"New/{n}") if rename else None)
+            for i, n in enumerate(COVERS, 1)
+        ]
+        curator.apply("Old", changes)
+        genre = [{"field": "genre", "from": None, "to": "Folk"}]
+        curator.apply(new, [{"file": n, "tags": genre, "path": None} for n in COVERS])
+        curator.calls.clear()
+        curator.stop_at = stop_at
+        if stop_at:
+            with pytest.raises(Stop):
+                curator.undo(1, "Old")
+        curator.stop_at = 0
+        done = curator.undo(1, "Old")
+        assert outcomes(done) == {"undone"} and "stays" not in done, (stop_at, done)
+        calls = len(curator.calls)
+        under = snapshot(root)
+        for n, name in enumerate(COVERS, 1):
+            media = MediaFile(str(root / old / name))
+            assert (media.title, media.genre) == (f"Song {n}", "Folk")
+        assert outcomes(curator.undo(2, new)) == {"undone"}
+        assert not curator.conn.execute("SELECT 1 FROM undo WHERE state = 'next'").fetchone()
+        return calls, first, under, snapshot(root)
+
+    calls, first, under, last = ran(0)
+    assert last == first != under
+    for stop_at in range(1, calls + 1):
+        assert ran(stop_at)[1:] == (first, under, first), stop_at
+
+
+def test_a_stop_anywhere_in_an_undo_under_a_rename(tmp_path: Path) -> None:
+    """Tags and a cover written, the album renamed twice since: what the later ones say of its
+    files holds after a stop too."""
+
+    def ran(stop_at: int) -> int:
+        base = tmp_path / f"{stop_at}"
+        base.mkdir()
+        curator = Curator(base)
+        root = curator.root
+        album(root)
+        before = snapshot(root)
+        chosen = base / "chosen.png"
+        chosen.write_bytes(png(600, 1))
+        as_they_are: list[dict[str, Any]] = [
+            {"file": n, "tags": [], "path": None} for n in ("1.flac", "2.mp3")
+        ]
+        curator.apply("Old", as_they_are, cover_path=str(chosen), by_hand=True)
+        curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"))
+        curator.apply("New", renamed("New", "Else", "1.flac", "2.mp3"))
+        curator.calls.clear()
+        curator.stop_at = stop_at
+        for job, folder in ((2, "Old"), (1, "Old"), (3, "New")):
+            try:
+                done = curator.undo(job, folder, **({"home": "Else"} if job != 3 else {}))
+            except Stop:
+                curator.stop_at = 0
+                done = curator.undo(job, folder, **({"home": "Else"} if job != 3 else {}))
+            assert outcomes(done) == {"undone"} and "stays" not in done, (stop_at, job, done)
+        assert snapshot(root) == before, stop_at
+        assert [p.name for p in root.iterdir()] == ["Old"], stop_at
+        return len(curator.calls)
+
+    for stop_at in range(1, ran(0) + 1):
+        ran(stop_at)
+
+
+def test_a_stop_between_the_file_and_its_records(
+    curator: Curator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file took its place, and nothing more was kept."""
+    album(curator.root)
+    before = snapshot(curator.root)
+    curator.apply("Old", [titled("1.flac", "Song 1", "Other")])
+    genre = [{"field": "genre", "from": None, "to": "Folk"}]
+    curator.apply("Old", [{"file": "1.flac", "tags": genre, "path": None}])
+    real = os.replace
+
+    def cut(source: Any, target: Any) -> None:
+        real(source, target)
+        if str(target).endswith("1.flac"):
+            raise Stop
+
+    monkeypatch.setattr(os, "replace", cut)
+    with pytest.raises(Stop):
+        curator.undo(1, "Old")
+    monkeypatch.setattr(os, "replace", real)
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    media = MediaFile(str(curator.root / "Old" / "1.flac"))
+    assert (media.title, media.genre) == ("Song 1", "Folk")
+    assert outcomes(curator.undo(2, "Old")) == {"undone"}
+    assert snapshot(curator.root) == before
+
+
+# ── Why a file didn't go back ────────────────────────────────────────────────────
+
+
+def move(before: Path, after: Path, state: str = "written") -> dict[str, Any]:
+    return {
+        "id": 1,
+        "action": "move",
+        "path_before": str(before),
+        "path_after": str(after),
+        "detail": {},
+        "state": state,
+    }
+
+
+def test_only_a_name_that_is_taken_is_said_to_be(tmp_path: Path) -> None:
+    here, there = tmp_path / "a.txt", tmp_path / "b.txt"
+    roots = undoing.Roots([(str(tmp_path), True)])
+
+    def back(record: dict[str, Any]) -> tuple[str, str]:
+        [result] = applying.undo_records([record], {}, roots=roots)
+        return result["outcome"], result["note"]
+
+    here.write_text("one")
+    assert back(move(here, there)) == ("undone", "")  # where it belongs
+    assert back(move(here, here)) == ("undone", "")
+    there.write_text("another's")
+    # A move never goes onto another file: this one didn't begin.
+    assert back(move(here, there, "kept")) == ("undone", "")
+    assert (here.read_text(), there.read_text()) == ("one", "another's")
+    assert back(move(here, there)) == (
+        "left",
+        "a.txt couldn’t go back: another file has its old name.",
+    )
+    here.unlink()
+    there.unlink()
+    tmp_path.joinpath("else.txt").write_text("the folder is there")
+    assert back(move(here, there)) == (
+        "left",
+        "b.txt is gone: it was deleted or moved since.",
+    )
+
+
+# ── Another album in the way ─────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("old", [False, True], ids=["now", "renamed before"])
+def test_nothing_goes_into_another_albums_folder(curator: Curator, old: bool) -> None:
+    root = curator.root
+    album(root)
+    curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"))
+    song(root / "Old" / "01.mp3", "Else", album="Ebb", artist="Cove")
+    now = snapshot(root)
+    more = {"stayed": None} if old else {}
+    done = curator.undo(1, "Old", **more)
+    assert done["stays"] == (
+        "its old folder, Old, holds another album now: “Ebb” by Cove. Nothing was put back. "
+        "Once that album is somewhere else, Undo works again."
+    )
+    assert snapshot(root) == now and curator.store.can(1, "Old")
+    shutil.rmtree(root / "Old")
+    assert outcomes(curator.undo(1, "Old", **more)) == {"undone"}
+    assert set(snapshot(root)) == {"Old/1.flac", "Old/2.mp3"}
+
+
+def test_what_stayed_in_the_old_folder_isnt_in_the_way(curator: Curator) -> None:
+    """A file on no track of the album stays where it is (decision 0072)."""
+    root = curator.root
+    album(root)
+    song(root / "Old" / "memo.mp3", "Memo", album="Something else")
+    before = snapshot(root)
+    done = curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"))
+    assert done["stayed"] == ["memo.mp3"]
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    assert snapshot(root) == before
+
+
+# ── Folders ──────────────────────────────────────────────────────────────────────
+
+
+def test_an_old_folder_has_its_rights_again(curator: Curator) -> None:
+    root = curator.root
+    album(root, "Band/Old")
+    (root / "Band" / "Old").chmod(0o750)
+    (root / "Band").chmod(0o711)
+    curator.apply("Band/Old", renamed("Band/Old", "Else/New", "1.flac", "2.mp3"))
+    assert not (root / "Band").exists()
+    assert outcomes(curator.undo(1, "Band/Old")) == {"undone"}
+    assert (root / "Band").stat().st_mode & 0o7777 == 0o711
+    assert (root / "Band" / "Old").stat().st_mode & 0o7777 == 0o750
+
+
+@pytest.mark.parametrize("order", [("A", "B"), ("B", "A")])
+def test_a_folder_made_for_several_albums_goes_with_the_last(
+    curator: Curator, order: tuple[str, str]
+) -> None:
+    root = curator.root
+    for name in ("A", "B"):
+        album(root, name)
+    before = snapshot(root)
+    curator.apply("A", renamed("A", "Band/A", "1.flac", "2.mp3"))
+    job, curator.job = curator.job, 0
+    curator.apply("B", renamed("B", "Band/B", "1.flac", "2.mp3"))
+    assert curator.job == job  # albums of one run
+    for folder in order:
+        assert outcomes(curator.undo(1, folder)) == {"undone"}
+    assert snapshot(root) == before
+    assert sorted(p.name for p in root.iterdir()) == ["A", "B"]
+
+
+# ── What changes nothing ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("whole", [False, True], ids=["in the files", "copies"])
+def test_a_write_that_changes_nothing_notes_nothing(
+    curator: Curator, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, whole: bool
+) -> None:
+    album(curator.root)
+    chosen = tmp_path / "chosen.png"
+    chosen.write_bytes(png(600, 2))
+    as_they_are: list[dict[str, Any]] = [
+        {"file": n, "tags": [], "path": None} for n in ("1.flac", "2.mp3")
+    ]
+    if whole:
+        monkeypatch.setattr(in_place, "worked_out", lambda *_: None)
+    more = {"cover_path": str(chosen), "by_hand": True}
+    curator.apply("Old", as_they_are, **more)
+    before = snapshot(curator.root)
+    inodes = {p: p.stat().st_ino for p in (curator.root / "Old").iterdir()}
+    done = curator.apply("Old", as_they_are, **more)
+    assert (done["state"], done["written"]) == ("applied", 0)
+    assert snapshot(curator.root) == before
+    assert {p: p.stat().st_ino for p in inodes} == inodes
+    assert not curator.store.can(2, "Old")
+    # What such a write renames, it renames.
+    done = curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"), **more)
+    assert (done["written"], done["renamed"]) == (0, 2)
+    assert outcomes(curator.undo(3, "Old")) == {"undone"}
+    assert snapshot(curator.root) == before
+
+
+def test_a_note_of_nothing_kept_before_doesnt_block_an_undo(curator: Curator) -> None:
+    """Release candidate 31 kept one when the cover an album had was chosen once more."""
+    album(curator.root, names=("1.flac",))
+    before = snapshot(curator.root)
+    curator.apply("Old", [titled("1.flac", "Song 1", "Other")])
+    path = curator.root / "Old" / "1.flac"
+    made = in_place.worked_out(path, lambda _copy: None)
+    assert made is not None and made.nothing
+    packed, pieces = writing.pack(made.head, made.tail, [], False)
+    curator.job = 2
+    record = {
+        "job": 2,
+        "library": 1,
+        "folder": "Old",
+        "action": "tags",
+        "path_before": str(path),
+        "detail": {**made.detail(), "to": str(path), "cuts": packed.cuts},
+        "head": packed.head,
+        "tail": packed.tail,
+        "pages": packed.pages,
+        "uses": sorted(pieces),
+        "images": pieces,
+    }
+    number = curator.store.keep(record)
+    curator.store.written({"id": number, "path_after": str(path), "detail": {}})
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    assert outcomes(curator.undo(2, "Old")) == {"undone"}
+    assert snapshot(curator.root) == before
+
+
+# ── The pictures kept ────────────────────────────────────────────────────────────
+
+
+def test_a_tidying_never_deletes_a_picture_kept_meanwhile(
+    curator: Curator, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """New ones, and an old one that no record used until then."""
+    store = curator.store
+    data = [b"%d" % n * 2000 for n in range(6)]
+    names = [hashlib.sha256(d).hexdigest() for d in data]
+
+    def keep(n: int) -> int:
+        record = {"job": 1, "library": 1, "folder": "Old", "action": "cover"}
+        return store.keep({**record, "uses": [names[n]], "images": {names[n]: data[n]}})
+
+    for n in (0, 1, 2):
+        keep(n)
+    curator.conn.execute("DELETE FROM undo WHERE images LIKE ? OR images LIKE ?", names_in(names))
+    read, carry_on = threading.Event(), threading.Event()
+    real = store._unused_images
+
+    def between() -> None:
+        # The records are read before the pictures are looked at one by one.
+        monkeypatch.setattr(store, "_guard", Waits(store._guard, read, carry_on))
+        real()
+
+    monkeypatch.setattr(store, "_unused_images", between)
+    tidying = threading.Thread(target=store.prune)
+    tidying.start()
+    assert read.wait(10)
+    store._guard = store._guard.real  # type: ignore[attr-defined]
+    for n in (1, 3, 4):  # one there already, unused; and two new ones
+        keep(n)
+    carry_on.set()
+    tidying.join(10)
+    assert {p.name for p in (tmp_path / "images").iterdir()} == {names[n] for n in (0, 1, 3, 4)}
+    curator.conn.execute("DELETE FROM undo")
+    monkeypatch.setattr(store, "_unused_images", real)
+    store.prune()
+    assert not list((tmp_path / "images").iterdir())
+
+
+def names_in(names: list[str]) -> tuple[str, str]:
+    return f"%{names[1]}%", f"%{names[2]}%"
+
+
+class Waits:
+    """A lock that waits the first time it is asked for, as the pictures' turn comes."""
+
+    def __init__(self, real: Any, read: threading.Event, carry_on: threading.Event) -> None:
+        self.real, self.read, self.carry_on = real, read, carry_on
+
+    def __enter__(self) -> None:
+        if not self.read.is_set():
+            self.read.set()
+            self.carry_on.wait(10)
+        self.real.acquire()
+
+    def __exit__(self, *_: object) -> None:
+        self.real.release()
+
+
+# ── Whose writes are whose ───────────────────────────────────────────────────────
+
+
+def trail(curator: Curator) -> Trail:
+    return Trail(curator.conn, curator.roots, lambda j, f: curator.results.get((j, f)))
+
+
+def test_an_album_in_a_folder_used_before_has_its_own_changes_only(curator: Curator) -> None:
+    root = curator.root
+    album(root)
+    curator.apply("Old", [titled("1.flac", "Song 1", "Other")])
+    curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"))
+    album(root)  # another copy of it, from a backup
+    assert [w.job for w in trail(curator).written(1, ["New"])] == [2, 1]
+    assert trail(curator).written(1, ["Old"]) == []
+    curator.apply("Old", [titled("2.mp3", "Song 2", "Third")])
+    assert [w.job for w in trail(curator).written(1, ["Old"])] == [3]
+    assert [w.job for w in trail(curator).written(1, ["New"])] == [2, 1]
+    # And what was written there later isn't in the way of the first's Undo.
+    assert [w.job for w in trail(curator).after(1, "Old").writes] == [2]
+
+
+def test_both_albums_of_a_folder_taken_apart_have_their_changes(curator: Curator) -> None:
+    root = curator.root
+    album(root, names=("a1.flac", "a2.flac", "b1.mp3"))
+    changes = [
+        *renamed("Old", "Band/A", "a1.flac", "a2.flac"),
+        *renamed("Old", "Band/B", "b1.mp3"),
+    ]
+    parts = [{"files": ["a1.flac", "a2.flac"]}, {"files": ["b1.mp3"]}]
+    curator.apply("Old", changes, parts=[{"release": "r", **p} for p in parts])
+    curator.apply("Band/B", [titled("b1.mp3", "Song 3", "Other")])
+    found = trail(curator)
+    assert [w.job for w in found.written(1, ["Band/A"])] == [1]
+    assert [w.job for w in found.written(1, ["Band/B"])] == [2, 1]
+    after = found.after(1, "Old")
+    assert [(w.job, w.folder) for w in after.writes] == [(2, "Band/B")]
+    assert after.homes == {(1, "Band/A"), (1, "Band/B")}
+
+
+def test_what_was_written_to_the_albums_other_files_is_later_too(curator: Curator) -> None:
+    root = curator.root
+    album(root)
+    curator.apply("Old", [titled("1.flac", "Song 1", "Other")])
+    curator.apply("Old", [titled("2.mp3", "Song 2", "Other")])  # nothing of it before
+    curator.apply("Old", renamed("Old", "New", "1.flac"))
+    found = trail(curator)
+    assert [w.job for w in found.after(2, "Old").writes] == [3]
+    assert [w.job for w in found.after(1, "Old").writes] == [2, 3]
+
+
+def test_a_track_in_another_albums_folder_is_known_by_its_path(curator: Curator) -> None:
+    root = curator.root
+    album(root, "Mine", ("1.flac",))
+    album(root, "Guest", ("1 own.mp3", "2 mine.mp3"))
+    stray = titled("2 mine.mp3", "Song 2", "Other")
+    curator.apply("Mine", [titled("1.flac", "Song 1", "Other"), {**stray, "folder": "Guest"}])
+    curator.apply("Guest", [titled("2 mine.mp3", "Other", "Third")])
+    found = trail(curator)
+    assert [(w.job, w.own) for w in found.after(1, "Mine").writes] == [(2, False)]
+    assert [w.job for w in found.written(1, ["Guest"])] == [2, 1]
+    assert [w.job for w in found.written(1, ["Mine"])] == [1]
+
+
+def test_names_that_follow_each_other_in_one_write_are_told_apart(
+    curator: Curator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One file gets the name another of the album had. What is written into the files where
+    they are is kept before any gets its name, what is written whole as its turn comes."""
+    root = curator.root
+    album(root, names=("a.mp3", "b.flac"))
+    before = snapshot(root)
+    real = in_place.worked_out
+
+    def worked_out(path: Path, *args: Any) -> in_place.Change | None:
+        return None if path.name == "a.mp3" else real(path, *args)
+
+    monkeypatch.setattr(in_place, "worked_out", worked_out)
+    changes = [
+        titled("a.mp3", "Song 1", "Other 1", ("Old/a.mp3", "Old/z.mp3")),
+        titled("b.flac", "Song 2", "Other 2", ("Old/b.flac", "Old/a.mp3")),
+    ]
+    curator.apply("Old", changes)
+    first = [Path(r["path_before"]).name for r in curator.store.records(1, "Old")[0]]
+    assert first == ["a.mp3", "b.flac"]  # the newest first: b.flac's was kept before
+    monkeypatch.setattr(in_place, "worked_out", real)
+    genre = [{"field": "genre", "from": None, "to": "Folk"}]
+    curator.apply("Old", [{"file": "a.mp3", "tags": genre, "path": None}])
+    found = trail(curator)
+    assert [w.job for w in found.after(1, "Old").writes] == [2]
+    assert set(found.after(1, "Old").files) == {str(root / "Old" / n) for n in ("a.mp3", "z.mp3")}
+    assert [len(w.mine) for w in found.written(1, ["Old"])] == [1, 2]
+    # From under the later change, and by itself.
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    media = MediaFile(str(root / "Old" / "b.flac"))
+    assert (media.title, media.genre) == ("Song 2", "Folk")
+    assert outcomes(curator.undo(2, "Old")) == {"undone"}
+    assert snapshot(root) == before
+    monkeypatch.setattr(in_place, "worked_out", worked_out)
+    curator.apply("Old", changes)
+    assert outcomes(curator.undo(3, "Old")) == {"undone"}
+    assert snapshot(root) == before
+
+
+def test_the_artists_files_go_with_the_last_copy(tmp_path: Path) -> None:
+    curator = Curator(tmp_path, "old", "new")
+    old, new = tmp_path / "old", tmp_path / "new"
+    for name in ("Ebb", "Tide"):
+        album(old, f"Band/{name}")
+    (old / "Band" / "artist.jpg").write_bytes(b"the band")
+    for name in ("Ebb", "Tide"):
+        curator.apply(
+            f"Band/{name}",
+            renamed(f"Band/{name}", f"The Band/{name}", "1.flac", "2.mp3"),
+            target=str(new),
+            mode="copy",
+            of_the_artist=True,
+        )
+    of = {"root": str(old), "had": True}
+    more: dict[str, Any] = {"home_root": None, "root": None}
+    for job, name in ((1, "Ebb"), (2, "Tide")):
+        assert (new / "The Band" / "artist.jpg").is_file()
+        folder = f"Band/{name}"
+        found = {**of, "folder": folder, "folders": [folder]}
+        assert outcomes(curator.undo(job, folder, copied=found, **more)) == {"undone"}
+        if job == 1:
+            [mine] = trail(curator).written(2, ["The Band/Tide"])
+            assert (mine.job, mine.folder) == (2, "Band/Tide")
+    assert list(new.iterdir()) == []
+
+
+def test_a_cover_replaced_in_the_folder_a_rename_made(curator: Curator, tmp_path: Path) -> None:
+    """A Rename saves the cover the files carry; another is chosen then, and the Rename undone."""
+    root = curator.root
+    album(root)
+    for path in (root / "Old").iterdir():
+        media = MediaFile(str(path))
+        media.images = [Image(png(600, 1), type=ImageType.front)]
+        media.save()
+    before = snapshot(root)
+    assert curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"))["cover"] == "cover.png"
+    chosen = tmp_path / "chosen.png"
+    chosen.write_bytes(png(600, 2))
+    given: list[dict[str, Any]] = [
+        {"file": n, "tags": [], "path": None} for n in ("1.flac", "2.mp3")
+    ]
+    more = {"cover_path": str(chosen), "by_hand": True, "cover_file": "cover.png"}
+    curator.apply("New", given, **more)
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    assert set(snapshot(root)) == {"Old/1.flac", "Old/2.mp3", "Old/cover.png"}
+    assert outcomes(curator.undo(2, "New")) == {"undone"}
+    assert snapshot(root) == before
+
+
+def test_discs_put_into_one_folder_and_that_renamed(curator: Curator) -> None:
+    root = curator.root
+    for disc in (1, 2):
+        album(root, f"Old/CD{disc}", ("1.flac", "2.mp3"))
+    before = snapshot(root)
+    changes = [
+        titled(f"CD{d}/{n}", "", "", (f"Old/CD{d}/{n}", f"New/{d}-{n}"))
+        for d in (1, 2)
+        for n in ("1.flac", "2.mp3")
+    ]
+    assert curator.apply("Old", changes, pieces=["CD1", "CD2"])["state"] == "applied"
+    names = ("1-1.flac", "1-2.mp3", "2-1.flac", "2-2.mp3")
+    curator.apply("New", renamed("New", "Else", *names))
+    assert outcomes(curator.undo(1, "Old", home="Else")) == {"undone"}
+    assert set(snapshot(root)) == {f"Else/{n}" for n in names}
+    assert outcomes(curator.undo(2, "New")) == {"undone"}
+    assert snapshot(root) == before
+
+
+def test_a_cover_written_to_discs_in_one_folder_goes_beside_them(
+    curator: Curator, tmp_path: Path
+) -> None:
+    root = curator.root
+    for disc in (1, 2):
+        album(root, f"Old/CD{disc}", ("1.flac",))
+    before = snapshot(root)
+    changes = [
+        titled(f"CD{d}/1.flac", "", "", (f"Old/CD{d}/1.flac", f"New/{d}.flac")) for d in (1, 2)
+    ]
+    curator.apply("Old", changes, pieces=["CD1", "CD2"])
+    chosen = tmp_path / "chosen.png"
+    chosen.write_bytes(png(600, 1))
+    given: list[dict[str, Any]] = [{"file": f"{d}.flac", "tags": [], "path": None} for d in (1, 2)]
+    curator.apply("New", given, cover_path=str(chosen), by_hand=True)
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    assert set(snapshot(root)) == {"Old/CD1/1.flac", "Old/CD2/1.flac", "Old/cover.png"}
+    assert outcomes(curator.undo(2, "New")) == {"undone"}
+    assert snapshot(root) == before and [p.name for p in root.iterdir()] == ["Old"]
+
+
+def test_a_cover_made_moved_and_made_anew(curator: Curator, tmp_path: Path) -> None:
+    """The first one undone, there is none to have been moved: nothing is missed then."""
+    root = curator.root
+    album(root)
+    before = snapshot(root)
+    as_they_are: list[dict[str, Any]] = [
+        {"file": n, "tags": [], "path": None} for n in ("1.flac", "2.mp3")
+    ]
+    for n, folder in ((1, "Old"), (2, "New")):
+        chosen = tmp_path / f"{n}.png"
+        chosen.write_bytes(png(600, n))
+        more = {"cover_path": str(chosen), "by_hand": True, "cover_file": "cover.png"}
+        curator.apply(folder, as_they_are, **more)
+        if n == 1:
+            curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"))
+    assert outcomes(curator.undo(1, "Old", home="New")) == {"undone"}
+    assert (root / "New" / "cover.png").read_bytes() == png(600, 2)
+    assert outcomes(curator.undo(3, "New")) == {"undone"}
+    assert outcomes(curator.undo(2, "Old")) == {"undone"}
+    assert snapshot(root) == before
+
+
+def test_a_cover_that_moved_on_with_the_album_goes_where_it_does(
+    curator: Curator, tmp_path: Path
+) -> None:
+    """Written in the folder a first Rename made, taken on by a second: without the first, it
+    was written in the album's own."""
+    root = curator.root
+    album(root)
+    before = snapshot(root)
+    chosen = tmp_path / "chosen.png"
+    chosen.write_bytes(png(600, 1))
+    as_they_are: list[dict[str, Any]] = [
+        {"file": n, "tags": [], "path": None} for n in ("1.flac", "2.mp3")
+    ]
+    curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"))
+    curator.apply("New", as_they_are, cover_path=str(chosen), by_hand=True)
+    curator.apply("New", renamed("New", "Else", "1.flac", "2.mp3"))
+    assert outcomes(curator.undo(1, "Old", home="Else")) == {"undone"}
+    assert outcomes(curator.undo(3, "New")) == {"undone"}
+    assert set(snapshot(root)) == {"Old/1.flac", "Old/2.mp3", "Old/cover.png"}
+    assert outcomes(curator.undo(2, "New")) == {"undone"}
+    assert snapshot(root) == before and [p.name for p in root.iterdir()] == ["Old"]
+
+
+def test_names_that_follow_each_other_go_back_under_a_later_change(curator: Curator) -> None:
+    root = curator.root
+    album(root, names=("a.mp3", "b.mp3", "c.mp3"))
+    before = snapshot(root)
+    paths = [("a.mp3", "z.mp3"), ("b.mp3", "a.mp3"), ("c.mp3", "b.mp3")]
+    changes = [
+        titled(n, f"Song {i}", f"Song {i}", (f"Old/{n}", f"Old/{to}"))
+        for i, (n, to) in enumerate(paths, 1)
+    ]
+    assert curator.apply("Old", changes)["renamed"] == 3
+    genre = [{"field": "genre", "from": None, "to": "Folk"}]
+    names = ("a.mp3", "b.mp3", "z.mp3")
+    curator.apply("Old", [{"file": n, "tags": genre, "path": None} for n in names])
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    for i, name in enumerate(("a.mp3", "b.mp3", "c.mp3"), 1):
+        media = MediaFile(str(root / "Old" / name))
+        assert (media.title, media.genre) == (f"Song {i}", "Folk")
+    assert outcomes(curator.undo(2, "Old")) == {"undone"}
+    assert snapshot(root) == before
+
+
+def test_two_albums_that_had_one_folder_after_another(curator: Curator) -> None:
+    """Their files of one name even: what was written to the one is never taken for the
+    other's, whichever is undone first (the walks over release candidate 31's fixes)."""
+    root = curator.root
+    album(root, "A")
+    album(root, "B")
+    before = snapshot(root)
+    names = ("1.flac", "2.mp3")
+    curator.apply("A", [titled("1.flac", "Song 1", "Other")])  # 1
+    curator.apply("A", renamed("A", "C", *names))  # 2
+    curator.apply("B", renamed("B", "A", *names))  # 3
+    curator.apply("A", renamed("A", "D", *names))  # 4: the other one
+    assert [w.job for w in trail(curator).written(1, ["C"])] == [2, 1]
+    assert [w.job for w in trail(curator).written(1, ["D"])] == [4, 3]
+    assert outcomes(curator.undo(2, "A")) == {"undone"}
+    assert [w.job for w in trail(curator).written(1, ["A"])] == [1]
+    assert trail(curator).after(1, "A").writes == []
+    assert outcomes(curator.undo(1, "A")) == {"undone"}
+    # The other's folder of then is the first one's again; from under it, it goes to its own.
+    assert "holds another album" in curator.undo(4, "A")["stays"]
+    for job, folder in ((3, "B"), (4, "A")):
+        assert outcomes(curator.undo(job, folder)) == {"undone"}
+    assert snapshot(root) == before
+
+
+def test_a_cover_taken_away_for_another_is_back_under_later_changes(
+    curator: Curator, tmp_path: Path
+) -> None:
+    root = curator.root
+    album(root)
+    (root / "Old" / "cover.jpg").write_bytes(b"\xff\xd8\xff a picture of old")
+    (root / "Old" / "cover.jpg").chmod(0o640)
+    before = snapshot(root)
+    chosen = tmp_path / "chosen.png"
+    chosen.write_bytes(png(600, 1))
+    given: list[dict[str, Any]] = [
+        {"file": n, "tags": [], "path": None} for n in ("1.flac", "2.mp3")
+    ]
+    curator.apply("Old", given, cover_path=str(chosen), by_hand=True)
+    assert sorted(p.name for p in (root / "Old").iterdir()) == ["1.flac", "2.mp3", "cover.png"]
+    curator.apply("Old", [titled("1.flac", "Song 1", "Other")])
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    assert sorted(p.name for p in (root / "Old").iterdir()) == ["1.flac", "2.mp3", "cover.jpg"]
+    assert (root / "Old" / "cover.jpg").stat().st_mode & 0o777 == 0o640
+    assert MediaFile(str(root / "Old" / "1.flac")).title == "Other"
+    assert outcomes(curator.undo(2, "Old")) == {"undone"}
+    assert snapshot(root) == before
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["whole", "cut off"])
+def test_an_album_back_in_a_folder_by_a_later_change_stays_there(
+    curator: Curator, tmp_path: Path, cut: bool
+) -> None:
+    """Out of its folder, back into it, and out again: the first undone, the last still holds,
+    and a cover written meanwhile goes where the album does."""
+    root = curator.root
+    album(root)
+    before = snapshot(root)
+    chosen = tmp_path / "chosen.png"
+    chosen.write_bytes(png(600, 1))
+    names = ("1.flac", "2.mp3")
+    given: list[dict[str, Any]] = [{"file": n, "tags": [], "path": None} for n in names]
+    curator.apply("Old", renamed("Old", "New", *names))
+    curator.apply("New", given, cover_path=str(chosen), by_hand=True)
+    curator.apply("New", renamed("New", "Old", *names))
+    curator.apply("Old", renamed("Old", "New", *names))
+    whole = {f"New/{n}" for n in (*names, "cover.png")}
+    for job, folder in ((1, "Old"), (3, "New"), (2, "New"), (4, "Old")):
+        curator.calls.clear()
+        curator.stop_at = 3 if cut else 0
+        try:
+            done = curator.undo(job, folder, **({"home": "New"} if job != 4 else {}))
+        except Stop:
+            curator.stop_at = 0
+            done = curator.undo(job, folder, **({"home": "New"} if job != 4 else {}))
+        curator.stop_at = 0
+        assert outcomes(done) == {"undone"} and "stays" not in done, (job, done)
+        there = whole if job in (1, 3) else whole - {"New/cover.png"} if job == 2 else set(before)
+        assert set(snapshot(root)) == there, job
+    assert snapshot(root) == before and [p.name for p in root.iterdir()] == ["Old"]
+
+
+def test_a_stop_once_all_that_changed_later_is_done(curator: Curator) -> None:
+    """What is left then has nothing later: the file done with isn't taken for one that someone
+    else changed, and the later change is known to be of it."""
+    root = curator.root
+    for disc in ("CD1", "CD2"):
+        album(root, f"Old/{disc}", ("1.flac",))
+    before = snapshot(root)
+    both = [titled("CD1/1.flac", "Song 1", "A"), titled("CD2/1.flac", "Song 1", "B")]
+    curator.apply("Old", both, pieces=["CD1", "CD2"])
+    curator.apply("Old/CD1", renamed("Old/CD1", "New", "1.flac"))
+    curator.stop_at = 3
+    curator.calls.clear()
+    with pytest.raises(Stop):
+        curator.undo(1, "Old")
+    curator.stop_at = 0
+    assert [w.job for w in trail(curator).after(1, "Old").writes] == [2]
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    titles = {MediaFile(str(p)).title for p in root.rglob("*.flac")}
+    assert titles == {"Song 1"} and (root / "New" / "1.flac").is_file()
+    assert outcomes(curator.undo(2, "Old/CD1")) == {"undone"}
+    assert snapshot(root) == before

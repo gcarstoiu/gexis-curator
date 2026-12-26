@@ -65,6 +65,7 @@ from .apply import (
     apply_hooks,
     apply_sure,
     edits_written,
+    tidied,
     undo_hooks,
     undone_at,
     use_picked,
@@ -233,7 +234,7 @@ def _queue(
         letting = letting_go.LettingGo(app[APPLY_KEY], app[artists.ARTISTS_KEY])
         scheduler.let_go = partial(letting.of, scheduler)
         scheduler.missing = partial(letting_go.missing, app[JOBS_KEY], app[SERVICE_KEY].libraries)
-        scheduler.at_now = undone_at(app[JOBS_KEY])
+        scheduler.at_now = undone_at(app[APPLY_KEY])
         app[SERVICE_KEY].libraries.on = scheduler.on
         scheduler.describe = _describer(app)
         scheduler.called = _caller(app)
@@ -442,7 +443,10 @@ def create_app(
         "undo.written_all": undo.written_all,
         "undo.marked": undo.marked,
         "undo.starting": undo.starting,
-        "undo.renewed": undo.renewed,
+        "undo.across": undo.across,
+        "undo.coming": undo.coming,
+        "undo.came": undo.came,
+        "undo.moved_on": undo.moved_on,
         "deleting.note": copies.deletions.note,
     }
 
@@ -457,6 +461,9 @@ def create_app(
     )
 
     async def close_database(_app: web.Application) -> None:
+        # A tidying of undo's records in a thread ends first: what is left goes with the next.
+        undo.stopping.set()
+        await asyncio.to_thread(undo.ended)
         conn.close()
 
     app.cleanup_ctx.append(diagnostics.lifecycle())
@@ -481,11 +488,13 @@ def create_app(
                 watch.finished(app[watch.WATCH_KEY]),
                 duplicates.copies_deleted(copies),
                 check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon),
+                tidied(app[APPLY_KEY]),
             ],  # type: ignore[arg-type]
             {"sound": sound.make_pace(app[sound.SOUND_KEY])},
             [
                 duplicates.copies_deleted(copies),
                 duplicates.only(check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon)),
+                tidied(app[APPLY_KEY]),
             ],
         )
     )

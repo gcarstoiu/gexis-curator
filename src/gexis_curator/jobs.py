@@ -1092,8 +1092,11 @@ class Scheduler:
         self.waits: dict[str, str] = {}
         # Whether an album is still in its library, as an action comes to it.
         self.there: Callable[[dict[str, Any], str], bool] = lambda _job, _subject: True
-        # The folder a unit's album is in now, where that isn't its subject (an undone rename).
-        self.at_now: Callable[[dict[str, Any], str], str] = lambda _job, subject: subject
+        # The folders a unit's album is in now, by library: of an Undo, wherever later writes
+        # took it, or its albums, where a folder was taken apart.
+        self.at_now: Callable[[dict[str, Any], str], list[tuple[str, str]]] = lambda job, subject: [
+            (_head(job), subject)
+        ]
         # One unit at a time writes into a library, in the order they ask.
         self.turns: dict[str, asyncio.Lock] = {}
         self.calls = asyncio.Lock()
@@ -1460,7 +1463,8 @@ class Scheduler:
 
     def _taken(self, number: int, job: dict[str, Any], subject: str) -> bool:
         """Whether a unit of another job is on a unit's album."""
-        return self.on.get((_head(job), self.at_now(job, subject)), number) != number
+        others = any(who != number for who in self.on.values())
+        return others and any(self.on.get(at, number) != number for at in self.at_now(job, subject))
 
     async def _wait_for(self, number: int, job: dict[str, Any], unit: tuple[int, str]) -> None:
         """Every album left is one something else is on: looked at again once one is let go.
@@ -1492,19 +1496,21 @@ class Scheduler:
     @contextlib.asynccontextmanager
     async def _holding(self, number: int, job: dict[str, Any], subject: str) -> AsyncIterator[None]:
         """An album held for a unit of this job; waited for, where another has it."""
-        key = (_head(job), self.at_now(job, subject))
-        if job["kind"] not in ALBUMS or self.on.get(key) == number:
+        if job["kind"] not in ALBUMS:
             yield
             return
-        while key in self.on:
+        # Looked up again after each wait: what had the album may have moved it on.
+        while self._taken(number, job, subject):
             self.freed.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self.freed.wait(), timeout=2)
-        self.on[key] = number
+        mine = [at for at in self.at_now(job, subject) if at not in self.on]
+        self.on.update(dict.fromkeys(mine, number))
         try:
             yield
         finally:
-            self.on.pop(key, None)
+            for at in mine:
+                self.on.pop(at, None)
             self.freed.set()
 
     def _turn(self, job: dict[str, Any]) -> contextlib.AbstractAsyncContextManager[Any]:
@@ -2009,6 +2015,7 @@ CAME = {
     "not applied": "not written",
     "undone": "put back",
     "partly undone": "put back in part",
+    "not undone": "not put back",
     "proposed": "found",
     "edited": "worked out",
     "not edited": "left as they are",
@@ -2154,7 +2161,7 @@ async def change_job(request: web.Request) -> web.Response:
     if action == "cancel" and number not in scheduler.under_way:
         await scheduler.has_stopped(number)
     scheduler.poke()
-    scheduler.repace()
+    scheduler.repace()  # its lanes that wait end now, and what it held is let go of
     return web.json_response({"job": changed})
 
 
@@ -2194,7 +2201,7 @@ def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         counts[kind] += 1
         why = plain(str(unit["error"] or "")) if unit["state"] == "failed" else ""
         why = why or str(result.get("reason") or "No reason was given.")
-        counts["changed"] += kind == "failed" and _NOT_BACK in why
+        counts["changed"] += kind == "failed" and bool(result.get("part") or _NOT_BACK in why)
         # The same reason for many albums is one, though each names its own file.
         named = _OF_A_FILE.match(why)
         key = (kind, named[1][0].upper() + named[1][1:] if named else why)

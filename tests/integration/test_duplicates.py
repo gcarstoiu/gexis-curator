@@ -328,13 +328,13 @@ async def test_the_history_is_read_once_for_all_copies(
     await library.idle()
     asked: list[list[str]] = []
     service = library.client.app[DUPLICATES_KEY]
-    real = service.written
+    real = service._writes
 
-    def written(number: int, folders: Any) -> Any:
+    def writes(number: int, folders: Any) -> Any:
         asked.append(sorted(folders))
         return real(number, folders)
 
-    monkeypatch.setattr(service, "written", written)
+    monkeypatch.setattr(service, "_writes", writes)
     items = [{"folder": f, "keep": FLAC, "move": False} for f in (MP3, "Third")]
     answer = await library.client.post("/api/libraries/1/duplicates/plan", json={"items": items})
     plans = (await answer.json())["items"]
@@ -712,7 +712,7 @@ async def test_what_the_curator_kept_for_the_copy_goes_with_it(library: Library)
                 (1, folder, *values),
             )
     undo = library.client.app[APPLY_KEY].undo
-    assert undo.folders(wrote) == [FLAC, MP3]
+    assert undo.folders(wrote) == [MP3, FLAC]  # the last written first
     assert (await library.plan(mine, kept))["written"] is True
     result = await library.delete(mine, kept)
     assert result["state"] == "deleted"

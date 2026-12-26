@@ -31,7 +31,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import job_names
+from . import job_names, trail
 from .answers import worked_out
 from .applying import cover_name, dimensions
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
@@ -48,7 +48,7 @@ from .deleting import (
     sha_in,
     survey,
 )
-from .jobs import FINDS, SCHEDULER_KEY, Hooks, Jobs
+from .jobs import FINDS, MANY, SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
 from .listing import COVER_NAMES, IMAGES, left_out
 from .proposals import MatchService
@@ -931,73 +931,40 @@ class DuplicateService:
         self, library: int, folders: Iterable[str]
     ) -> dict[str, list[tuple[int, str, list[str]]]]:
         """For each folder, the writes that can still be undone there, newest first: the job,
-        the folder the album was in then, and what was written. An album is followed back
-        through its renames by the one name it had at each write."""
-        kept = self.undo.albums(library)
-        out: dict[str, list[tuple[int, str, list[str]]]] = {f: [] for f in folders}
-        now = {f: f for f in out}
-        for job in sorted({j for j, _ in kept}, reverse=True):
-            before: dict[str, str] = {}
-            for unit in self.jobs.results(job):
-                result = unit["result"] if isinstance(unit["result"], dict) else {}
-                subject = str(unit["subject"])
-                after = str(result["to"]) if result.get("to") is not None else subject
-                album = now.get(after)
-                if album is None:
-                    continue
-                if (job, subject) in kept:
-                    wrote = result.get("wrote") or [result.get("what") or "changes"]
-                    out[album].append((job, subject, [str(w) for w in wrote]))
-                if after != subject:
-                    before[after] = subject
-            for after, subject in before.items():
-                now[subject] = now.pop(after)
+        the folder the album was in then, and what was written; by its files' own paths
+        (trail.py)."""
+        out: dict[str, list[tuple[int, str, list[str]]]] = {}
+        for folder, writes in self._writes(library, folders).items():
+            out[folder] = []
+            for write in writes:
+                wrote = write.result.get("wrote") or [write.result.get("what") or "changes"]
+                out[folder].append((write.job, write.folder, [str(w) for w in wrote]))
         return out
 
-    def _records_in(self, library: Mapping[str, Any], folder: str) -> list[int]:
-        """The undo records of files last in this folder, whichever library wrote them: an
-        album from a watched folder was written by that one."""
-        start = f"{str(library['folder']).rstrip('/')}/{folder}/"
-        rows = self.undo.conn.execute(
-            "SELECT id FROM undo WHERE substr(COALESCE(path_after, path_before), 1, ?) = ?",
-            (len(start), start),
-        ).fetchall()
-        return [int(r[0]) for r in rows]
+    def _writes(self, library: int, folders: Iterable[str]) -> dict[str, list[trail.Write]]:
+        found = trail.of(self.libraries, self.jobs, self.undo)
+        discs, asked = self.libraries.discs(library), list(folders)
+        if len(asked) > MANY:
+            found.ahead()
+        return {f: found.written(library, [f, *discs.get(f, [])]) for f in asked}
 
     def undoable(self, library: Mapping[str, Any], folders: Collection[str]) -> set[str]:
-        """Those of these folders to whose files something was written that can still be undone:
-        all of them asked for at once, as each time reads the whole history."""
-        wrote = self.written(int(library["id"]), folders)
-        out = {folder for folder in folders if wrote[folder]}
-        left = set(folders) - out
-        if left:
-            root = f"{str(library['folder']).rstrip('/')}/"
-            for (path,) in self.undo.conn.execute(
-                "SELECT DISTINCT COALESCE(path_after, path_before) FROM undo"
-                " WHERE substr(COALESCE(path_after, path_before), 1, ?) = ?",
-                (len(root), root),
-            ):
-                at = str(path)[len(root) :].rpartition("/")[0]
-                while at:
-                    if at in left:
-                        out.add(at)
-                    at = at.rpartition("/")[0]
-        return out
+        """Those of these folders to whose files something was written that can still be undone."""
+        return {f for f, writes in self._writes(int(library["id"]), folders).items() if writes}
 
     def forget(self, library: Mapping[str, Any], folder: str, pieces: Sequence[str]) -> None:
         """Everything the curator kept for a folder whose copy was deleted: its undo records,
         what waited, what was found and asked for, and the user's marks. What it kept for
-        any other folder stays."""
+        any other folder stays, that of another album written in one go with it too."""
         number, conn = int(library["id"]), self.libraries.conn
-        for job, subject, _ in self.written(number, [folder])[folder]:
-            conn.execute(
-                "DELETE FROM undo WHERE library_id = ? AND job_id = ? AND folder = ?",
-                (number, job, subject),
-            )
-        conn.executemany(
-            "DELETE FROM undo WHERE id = ?", [(r,) for r in self._records_in(library, folder)]
-        )
-        self.undo.prune()
+        for write in self._writes(number, [folder])[folder]:
+            if trail.alone(write):
+                conn.execute(
+                    "DELETE FROM undo WHERE library_id = ? AND job_id = ? AND folder = ?",
+                    (write.library, write.job, write.folder),
+                )
+            conn.executemany("DELETE FROM undo WHERE id = ?", [(r,) for r in write.mine])
+        self.undo.untidy = True  # its images go as the job ends
         for name in (folder, *pieces):
             found = self.matches.proposals.find(number, name)
             if found:

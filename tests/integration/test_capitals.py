@@ -19,6 +19,7 @@ from mediafile import MediaFile
 from test_unread import SILENCE, ClientMaker, posted, said, service
 
 from gexis_curator import applying, capitals, writing
+from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.library import SERVICE_KEY
 from gexis_curator.proposals import MATCH_KEY
 
@@ -252,3 +253,50 @@ def test_only_what_the_disk_takes_for_one_is_carried(
         "the band/A/CD1": "The Band/A/CD1",
     }
     assert capitals.changed(known, known, tmp_path) == {}
+
+
+async def test_what_was_written_before_and_since_can_all_be_undone(
+    aiohttp_client: ClientMaker, folding: Path
+) -> None:
+    """The artist's folder in other capitals: the records of before are of the same files, so
+    that each change can be undone, also from under a later one."""
+    old = folding / "old"
+    album(old / "the band" / "2001 - tide")
+    album(old / "the band" / "2002 - Ebb", "Ebb")
+    (old / "the band" / "2001 - tide" / "cover.jpg").write_bytes(b"cover")
+    before = names(old)
+    client = await service(aiohttp_client, folding.parent, "inplace")
+    libraries = client.app[SERVICE_KEY].libraries
+
+    async def edited(folder: str, **more: Any) -> int:
+        asked = {"folders": [folder], "album": {}, **more}
+        status, out = await posted(client, "/api/libraries/1/edit", asked)
+        assert status == 202, out
+        return int((await jobs_of(folder))[0])
+
+    async def jobs_of(folder: str) -> list[int]:
+        """The changes of an album by the name it has now."""
+        at = next(f for f in libraries.folders(1) if f.casefold() == folder.casefold())
+        found = await said(client, f"/api/libraries/1/album/changes?folder={at}")
+        return [c["job"] for c in found["changes"]]
+
+    async def undone(job: int) -> None:
+        status, out = await posted(client, f"/api/jobs/{job}/undo", {})
+        assert status == 202, (job, out)
+        [unit] = client.app[SCHEDULER_KEY].jobs.results(int(out["job"]["id"]))
+        assert unit["result"]["state"] == "undone", (job, unit)
+
+    tide, ebb = "the band/2001 - tide", "the band/2002 - Ebb"
+    first = [await edited(f, album={"genre": "Rock"}, write=True) for f in (tide, ebb)]
+    renamed_by = await edited(tide, rename=True)
+    assert libraries.folders(1) == ["The Band/2001 - Tide", "The Band/2002 - Ebb"]
+    tide, ebb = libraries.folders(1)
+    assert (old / tide / "cover.jpg").read_bytes() == b"cover"
+    then = [await edited(f, album={"genre": "Jazz"}, write=True) for f in (tide, ebb)]
+    assert await jobs_of(tide) == [then[0], renamed_by, first[0]]
+    assert await jobs_of(ebb) == [then[1], first[1]]
+    for job in (first[1], renamed_by, first[0], then[1], then[0]):
+        await undone(job)
+    assert names(old) == before
+    assert libraries.folders(1) == ["the band/2001 - tide", "the band/2002 - Ebb"]
+    assert await jobs_of(tide) == await jobs_of(ebb) == []

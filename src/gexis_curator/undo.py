@@ -4,7 +4,8 @@
 A worker hands over each record before it changes anything ('undo.keep'), and says
 when the change is made ('undo.written'). A record holds what a file had around its
 audio, as writing.py takes it apart; images are kept once each, by their SHA-256, in a
-folder beside the database.
+folder beside the database. What was written to an album is found by its files' own paths
+(trail.py).
 """
 
 from __future__ import annotations
@@ -15,6 +16,9 @@ import json
 import os
 import sqlite3
 import threading
+import time
+from collections import Counter
+from collections.abc import Collection, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -22,8 +26,19 @@ from typing import Any
 from .db import whole
 
 # Kept: handed over, the change not yet made. Written: made. Undone: put back.
-# Left: undo found the file changed since, or gone, and left it as it was.
+# Left: undo found the file changed since, or gone, and left it as it was. Next: a later
+# record of a file as it will be once an earlier job's change is gone from under it, kept
+# before the file is touched (replay.py).
 OPEN = ("kept", "written")
+# What putting a record back came to where something passing kept it from that, such as a full
+# disk: the record stays as it is, with what failed, and Undo stays offered.
+AGAIN = "again"
+# Where a record's file was as it began, and where it left it: each has an index.
+FIRST = "COALESCE(path_before, path_after)"
+LAST = "COALESCE(path_after, path_before)"
+
+# How many records are deleted at a time.
+STEP = 200
 
 
 def _now() -> str:
@@ -37,16 +52,46 @@ class UndoStore:
         # How many records were added up, the last of them, and what they hold (_bytes).
         self._counted = (0, 0, 0)
         self._adding = threading.Lock()
+        # The images of records being kept now, and those of records kept since a tidying
+        # began: none of them goes, whatever the tidying read before (tidied).
+        self._guard = threading.Lock()
+        self._keeping: Counter[str] = Counter()
+        self._since: set[str] | None = None
+        # Whether records went since the last tidying; one tidying at a time, given up as the
+        # service stops: what is left goes with the next.
+        self.untidy = False
+        self._tidying = threading.Lock()
+        self.stopping = threading.Event()
         images.mkdir(mode=0o700, exist_ok=True)
+
+    @contextlib.contextmanager
+    def _kept(self, *records: dict[str, Any]) -> Iterator[None]:
+        """Records being kept, their images first: those stay from here until the records
+        that name them can be read by anyone."""
+        images = {k: v for r in records for k, v in (r.get("images") or {}).items()}
+        used = {*images, *(str(u) for r in records for u in r.get("uses") or ())}
+        with self._guard:
+            self._keeping.update(used)
+        try:
+            for digest, data in images.items():
+                self._image(digest, data)
+            yield
+        finally:
+            with self._guard:
+                if self._since is not None:
+                    self._since |= used
+                self._keeping -= Counter(used)
 
     def keep(self, record: dict[str, Any]) -> int:
         """Keep a record, its images first; returns its number."""
-        for digest, data in (record.get("images") or {}).items():
-            self._image(digest, data)
+        with self._kept(record):
+            return self._added(record, "kept")
+
+    def _added(self, record: dict[str, Any], state: str) -> int:
         cursor = self.conn.execute(
             "INSERT INTO undo (job_id, library_id, folder, action, path_before, path_after,"
             " detail, head, tail, pages, images, state, created)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'kept', ?)",
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 record["job"],
                 record["library"],
@@ -59,6 +104,7 @@ class UndoStore:
                 record.get("tail"),
                 record.get("pages"),
                 json.dumps(sorted(record.get("uses") or [])),
+                state,
                 _now(),
             ),
         )
@@ -66,11 +112,8 @@ class UndoStore:
 
     def keep_all(self, records: list[dict[str, Any]]) -> list[int]:
         """An album's records together, with one wait for the disk (decision 0110)."""
-        for record in records:
-            for digest, data in (record.get("images") or {}).items():
-                self._image(digest, data)
-        with whole(self.conn):
-            return [self.keep({**record, "images": None}) for record in records]
+        with self._kept(*records), whole(self.conn):
+            return [self._added(record, "kept") for record in records]
 
     def _image(self, digest: str, data: bytes) -> None:
         path = self.images / digest
@@ -103,74 +146,138 @@ class UndoStore:
                 self.written(update)
 
     def mark(self, record: int, state: str, note: str | None = None) -> None:
+        """What became of a record. One to be tried again (AGAIN) stays as it is, and says
+        what kept it from being put back, and when."""
         if note:
             row = self.conn.execute("SELECT detail FROM undo WHERE id = ?", (record,)).fetchone()
-            detail = json.loads(row[0]) | {"note": note} if row else {"note": note}
-            self.conn.execute(
-                "UPDATE undo SET state = ?, detail = ?, changed = ? WHERE id = ?",
-                (state, json.dumps(detail), _now(), record),
-            )
-        else:
+            said = {"again": {"why": note, "when": _now()}} if state == AGAIN else {"note": note}
+            detail = json.dumps((json.loads(row[0]) if row else {}) | said)
+            self.conn.execute("UPDATE undo SET detail = ? WHERE id = ?", (detail, record))
+        if state != AGAIN:
             self.conn.execute(
                 "UPDATE undo SET state = ?, changed = ? WHERE id = ?", (state, _now(), record)
             )
+            self.untidy = self.untidy or state == "undone"
 
     def starting(self, record: int) -> None:
         """A file's old tags are about to be written into it (0106): a stop from here on may
         leave it half way, which is to be put right, not taken for someone else's change."""
         self.mark(record, "kept")
 
+    def across(self, record: int) -> None:
+        """A file is about to go from one disk to another, or between two mounts: a stop may
+        leave it in both places, the same in each."""
+        row = self.conn.execute("SELECT detail FROM undo WHERE id = ?", (record,)).fetchone()
+        detail = json.dumps(json.loads(row[0]) | {"across": True})
+        self.conn.execute("UPDATE undo SET detail = ? WHERE id = ?", (detail, record))
+
     def marked(self, results: list[dict[str, Any]]) -> None:
-        """What putting records back came to, for each."""
+        """What putting records back came to, for each. A folder a job made, or a file of the
+        artist's, where other albums are still: whoever leaves it last takes it away (stays:
+        the folder)."""
         with whole(self.conn):
             for result in results:
                 self.mark(result["id"], result["outcome"], result["note"] or None)
+            for result in results:
+                if result.get("stays"):
+                    folds = bool(result.get("folds"))
+                    self._handed_on(result["id"], str(result["stays"]), folds)
 
-    def first(self, job: int) -> int | None:
-        """A job's first record that can still be undone."""
+    def _handed_on(self, record: int, folder: str, folds: bool) -> None:
+        """A folder's record goes to another album in it that can still be undone, one of the
+        same job where there is one; that of a file of the artist's, copied with an album, to
+        another copy there. folds: it has other capitals now, and its disk doesn't tell them
+        apart: whatever the others' records call it, it is theirs."""
+        first, end = f"{folder.rstrip('/')}/", f"{folder.rstrip('/')}0"  # "0" follows "/"
+        last = LAST.replace("path", "o.path")
+        if folds:  # one by one, as no index is of that
+            first, end, last = first.lower(), end.lower(), f"lower({last})"
         row = self.conn.execute(
-            "SELECT MIN(id) FROM undo WHERE job_id = ? AND state IN ('kept', 'written')", (job,)
+            f"SELECT o.job_id, o.library_id, o.folder FROM undo o, undo r WHERE r.id = ?"  # noqa: S608
+            f" AND {last} >= ? AND {last} < ?"
+            " AND o.state IN ('kept', 'written') AND o.action != 'folder' AND o.id != r.id"
+            " AND (r.action = 'folder' OR o.action = 'copy'"
+            " AND json_extract(o.detail, '$.of_the_artist') IS NULL)"
+            " ORDER BY o.job_id = r.job_id DESC, o.id DESC LIMIT 1",
+            (record, first, end),
         ).fetchone()
-        return int(row[0]) if row and row[0] is not None else None
+        if row is not None:
+            self.conn.execute(
+                "UPDATE undo SET state = 'written', job_id = ?, library_id = ?, folder = ?"
+                " WHERE id = ?",
+                (*row, record),
+            )
 
-    def order(self, library: int, first: int) -> list[tuple[int, str]]:
-        """Which job wrote to which folder of a library, from a record on, in the order they
-        did, as far as it can still be undone."""
-        return [
-            (int(one), str(home))
-            for one, home in self.conn.execute(
-                "SELECT job_id, folder FROM undo WHERE library_id = ? AND state IN"
-                " ('kept', 'written') AND id >= ? GROUP BY job_id, folder ORDER BY MIN(id)",
-                (library, first),
-            ).fetchall()
-        ]
-
-    def renewed(self, given: dict[str, Any]) -> None:
-        """What became of a file's records as one job's change was taken from under the later
-        ones (replay.py): kept together, so that no record tells of a file as it isn't."""
-        for digest, data in (given.get("images") or {}).items():
-            self._image(digest, data)
-        with whole(self.conn):
-            self.marked(given["results"])
-            for record in given.get("renewed") or []:
-                row = self.conn.execute(
-                    "SELECT images FROM undo WHERE id = ?", (record["id"],)
+    def coming(self, given: dict[str, Any]) -> None:
+        """A file is about to be put as it is without one job's change (mine), under later
+        ones: what the later records then say of it (renewed), and how to know the file by
+        then, kept before it is touched. A stop from here on is put right by came() or by
+        beginning anew."""
+        mine, renewed = [int(i) for i in given["mine"]], given.get("renewed") or []
+        with self._kept({**given, "uses": None}, *renewed), whole(self.conn):
+            detail = self._forgotten(mine[0])
+            rows = []
+            for record in renewed:
+                job, library, folder, images = self.conn.execute(
+                    "SELECT job_id, library_id, folder, images FROM undo WHERE id = ?",
+                    (record["id"],),
                 ).fetchone()
                 uses = record.get("uses")
+                as_it_is = {"for": record["id"], "as": record["state"], "by": mine[0]}
+                new = {
+                    **record,
+                    "job": job,
+                    "library": library,
+                    "folder": folder,
+                    "detail": {**record["detail"], "next": as_it_is},
+                    "uses": uses if isinstance(uses, list) else json.loads(images),
+                }
+                rows.append(self._added(new, "next"))
+            detail["next"] = {"rows": rows, **{k: given.get(k) for k in ("sha", "at", "began")}}
+            self.conn.execute(
+                "UPDATE undo SET detail = ? WHERE id = ?", (json.dumps(detail), mine[0])
+            )
+
+    def _forgotten(self, record: int) -> dict[str, Any]:
+        """A record's detail, without what an earlier try kept to come."""
+        row = self.conn.execute("SELECT detail FROM undo WHERE id = ?", (record,)).fetchone()
+        detail: dict[str, Any] = json.loads(row[0])
+        for old in (detail.pop("next", None) or {}).get("rows") or []:
+            self.conn.execute("DELETE FROM undo WHERE id = ? AND state = 'next'", (old,))
+        return detail
+
+    def came(self, mine: list[int]) -> None:
+        """The file is as coming() said: its later records are those kept then, and this
+        job's own are done with, which the end of the album marks (done: the names the file
+        had before and after it). Until then they are of the file as the first later one found
+        it, so that what came after is found by them still (trail.py)."""
+        with whole(self.conn):
+            row = self.conn.execute("SELECT detail FROM undo WHERE id = ?", (mine[0],)).fetchone()
+            coming = json.loads(row[0]).get("next") or {}
+            for number in coming.get("rows") or []:
+                kept = self.conn.execute(
+                    "SELECT detail FROM undo WHERE id = ?", (number,)
+                ).fetchone()
+                if kept is None:
+                    continue
+                detail = json.loads(kept[0])
+                it = detail.pop("next")
                 self.conn.execute(
-                    "UPDATE undo SET path_before = ?, path_after = ?, detail = ?, head = ?,"
-                    " tail = ?, pages = ?, images = ?, state = ? WHERE id = ?",
-                    (
-                        record.get("path_before"),
-                        record.get("path_after"),
-                        json.dumps(record["detail"]),
-                        record.get("head"),
-                        record.get("tail"),
-                        record.get("pages"),
-                        json.dumps(uses) if isinstance(uses, list) else (row or ("[]",))[0],
-                        record["state"],
-                        record["id"],
-                    ),
+                    "UPDATE undo SET (path_before, path_after, detail, head, tail, pages, images,"
+                    " state) = (SELECT path_before, path_after, ?, head, tail, pages, images, ?"
+                    " FROM undo WHERE id = ?) WHERE id = ?",
+                    (json.dumps(detail), it["as"], number, it["for"]),
+                )
+            for record in mine:
+                detail = self._forgotten(record)
+                began = coming.get("began") if coming.get("at") else None  # else it is gone
+                was = self.conn.execute(
+                    "SELECT path_before, path_after FROM undo WHERE id = ?", (record,)
+                ).fetchone()
+                self.conn.execute(
+                    "UPDATE undo SET detail = ?, path_before = COALESCE(?, path_before),"
+                    " path_after = COALESCE(?, path_after) WHERE id = ?",
+                    (json.dumps({**detail, "done": list(was)}), began, began, record),
                 )
 
     def rehoused(self, job: int, old: str, new: str) -> None:
@@ -179,20 +286,99 @@ class UndoStore:
             "UPDATE undo SET folder = ? WHERE job_id = ? AND folder = ?", (new, job, old)
         )
 
+    def moved_on(self, records: list[dict[str, Any]]) -> None:
+        """Records of files that went along with an album that has its old folder back."""
+        with whole(self.conn):
+            self.conn.executemany(
+                "UPDATE undo SET path_before = iif(path_before IS NULL, NULL, ?),"
+                " path_after = iif(path_after IS NULL, NULL, ?) WHERE id = ?",
+                [(r.get("path_before"), r.get("path_after"), r["id"]) for r in records],
+            )
+
     def folders(self, job: int) -> list[str]:
-        """The albums a job changed that can still be put back."""
+        """The albums a job changed that can still be put back, the last written first: one may
+        have the folder another had before."""
         rows = self.conn.execute(
-            "SELECT DISTINCT folder FROM undo WHERE job_id = ? AND state IN ('kept', 'written')"
-            " ORDER BY folder",
+            # By library: all of it is in that index, and none of the kept bytes is read.
+            "SELECT folder FROM undo WHERE library_id IN (SELECT id FROM libraries)"
+            " AND state IN ('kept', 'written') AND +job_id = ?"
+            " GROUP BY folder ORDER BY MAX(id) DESC",
             (job,),
         ).fetchall()
         return [row[0] for row in rows]
+
+    def about(self, job: int, folder: str) -> tuple[str, dict[str, str] | None]:
+        """When a job wrote to an album; and, where an Undo of it got only so far, when that
+        was and why."""
+        when, tried = self.conn.execute(
+            "SELECT MIN(created), MAX(json_extract(detail, '$.again')) FROM undo WHERE job_id = ?"
+            " AND folder = ? AND state IN ('kept', 'written')",
+            (job, folder),
+        ).fetchone()
+        return str(when), json.loads(tried) if tried else None
+
+    def copied(self, job: int, folder: str) -> int:
+        """How many files an Undo of a copy deletes."""
+        return int(
+            self.conn.execute(
+                "SELECT COUNT(*) FROM undo WHERE job_id = ? AND folder = ? AND action = 'copy'"
+                " AND state IN ('kept', 'written')"
+                " AND json_extract(detail, '$.of_the_artist') IS NULL",
+                (job, folder),
+            ).fetchone()[0]
+        )
+
+    def back(self, job: int, folder: str) -> list[str]:
+        """Where the files of an album were that an Undo put back before it got no further."""
+        return [
+            str(row[0])
+            for row in self.conn.execute(
+                "SELECT path_before FROM undo WHERE job_id = ? AND folder = ? AND"
+                " state = 'undone' AND path_before IS NOT NULL",
+                (job, folder),
+            )
+        ]
+
+    def can(self, job: int, folder: str) -> bool:
+        """Whether what a job wrote to an album can still be undone."""
+        return (
+            self.conn.execute(
+                "SELECT 1 FROM undo WHERE job_id = ? AND folder = ?"
+                " AND +state IN ('kept', 'written') LIMIT 1",
+                (job, folder),
+            ).fetchone()
+            is not None
+        )
+
+    def written_since(self, job: int) -> bool:
+        """Whether another job wrote anything since one began to that can still be undone."""
+        first = self.conn.execute("SELECT MIN(id) FROM undo WHERE job_id = ?", (job,)).fetchone()[0]
+        return (
+            first is not None
+            and self.conn.execute(
+                "SELECT 1 FROM undo WHERE id > ? AND job_id != ?"
+                " AND +state IN ('kept', 'written') LIMIT 1",
+                (first, job),
+            ).fetchone()
+            is not None
+        )
+
+    def begun_back(self, job: int, folder: str) -> bool:
+        """Whether some of an album's records were put back, and not yet forgotten."""
+        return (
+            self.conn.execute(
+                "SELECT 1 FROM undo WHERE job_id = ? AND folder = ? AND state = 'undone' LIMIT 1",
+                (job, folder),
+            ).fetchone()
+            is not None
+        )
 
     def records(self, job: int, folder: str) -> tuple[list[dict[str, Any]], dict[str, bytes]]:
         """An album's open records, newest first, and the images they use."""
         rows = self.conn.execute(
             "SELECT id, action, path_before, path_after, detail, head, tail, pages, images,"
-            " state FROM undo WHERE job_id = ? AND folder = ? AND state IN ('kept', 'written')"
+            " state, job_id, folder FROM undo WHERE job_id = ? AND folder = ?"
+            " AND state IN ('kept', 'written')"
             " ORDER BY id DESC",
             (job, folder),
         ).fetchall()
@@ -211,6 +397,8 @@ class UndoStore:
                         "pages",
                         "uses",
                         "state",
+                        "job",
+                        "folder",
                     ),
                     row,
                     strict=True,
@@ -220,7 +408,9 @@ class UndoStore:
             record["uses"] = json.loads(record["uses"])
             for digest in record["uses"]:
                 if digest not in images:
-                    images[digest] = (self.images / digest).read_bytes()
+                    # One that isn't there keeps its own record from being put back, no other.
+                    with contextlib.suppress(OSError):
+                        images[digest] = (self.images / digest).read_bytes()
             records.append(record)
         return records, images
 
@@ -273,24 +463,92 @@ class UndoStore:
             self._counted = (int(now), int(top), int(held) + int(added))
             return self._counted[2]
 
-    def prune(self) -> None:
-        """Forget what was put back, and images no record uses any more."""
-        self.conn.execute("DELETE FROM undo WHERE state = 'undone'")
-        self._unused_images()
+    def prune(self, undoing: Collection[int] = ()) -> None:
+        """Forget what was put back, and images no record uses any more: once, as an Undo or
+        whatever else forgot records has ended, and in a thread. Records are kept all the
+        while: the images of any of them stay (_kept). undoing: the jobs an Undo is under way
+        of, whose records say how far it is."""
+        with self._tidying:
+            self.untidy = False
+            with self._guard:
+                self._since = set()
+            try:
+                self._forget(self._undone(set(undoing)))
+                self._unused_images()
+            finally:
+                with self._guard:
+                    self._since = None
+
+    def ended(self) -> None:
+        """Wait for a tidying under way, once the service is stopping."""
+        with self._tidying:
+            pass
+
+    def _undone(self, undoing: set[int]) -> list[int]:
+        """What was put back; but for an album that isn't back whole, whose next try is to
+        know what is (back)."""
+        return [
+            int(number)
+            for (library,) in self.conn.execute(
+                "SELECT DISTINCT library_id FROM undo ORDER BY library_id"
+            ).fetchall()
+            for number, job in self.conn.execute(
+                "SELECT id, job_id FROM undo u WHERE library_id = ? AND state = 'undone' AND"
+                " NOT EXISTS (SELECT 1 FROM undo o WHERE o.job_id = u.job_id AND"
+                " o.folder = u.folder AND +o.state IN ('kept', 'written'))",
+                (library,),
+            ).fetchall()
+            if job not in undoing
+        ] + [
+            # What was to come of a file whose Undo was given up, or cleared.
+            int(number)
+            for (number,) in self.conn.execute(
+                "SELECT id FROM undo n WHERE n.library_id IN (SELECT id FROM libraries)"
+                " AND n.state = 'next' AND NOT EXISTS (SELECT 1 FROM undo j WHERE"
+                " j.id = json_extract(n.detail, '$.next.by') AND j.state IN ('kept', 'written'))"
+            ).fetchall()
+        ]
+
+    def _forget(self, records: Collection[int]) -> None:
+        """Records deleted, some at a time: whatever else is to be kept waits for each."""
+        left = list(records)
+        while left and not self.stopping.is_set():
+            some, left = left[:STEP], left[STEP:]
+            began = time.monotonic()
+            self.conn.execute(
+                "DELETE FROM undo WHERE id IN (SELECT value FROM json_each(?))",
+                (json.dumps(some),),
+            )
+            if left:
+                time.sleep(min(time.monotonic() - began, 0.2))
 
     def _unused_images(self) -> None:
+        there = [p for p in self.images.iterdir() if not p.name.startswith(".")]
+        if not there:
+            return
         used: set[str] = set()
-        for (uses,) in self.conn.execute("SELECT images FROM undo"):
+        for uses in {row[0] for row in self.conn.execute("SELECT images FROM undo")}:
             used.update(json.loads(uses))
-        for path in self.images.iterdir():
-            if path.name not in used and not path.name.startswith("."):
+        for path in there:
+            if self.stopping.is_set():
+                return
+            if path.name in used:
+                continue
+            with self._guard:
+                if path.name in self._keeping or path.name in (self._since or ()):
+                    continue
                 with contextlib.suppress(OSError):
                     path.unlink()
 
-    def clear(self, busy: set[int]) -> None:
-        """Forget every record but those of jobs still running, and images no record uses."""
-        self.conn.execute(
-            "DELETE FROM undo WHERE job_id NOT IN (SELECT value FROM json_each(?))",
-            (json.dumps(sorted(busy)),),
-        )
-        self._unused_images()
+    def clear(self, busy: Collection[int]) -> None:
+        """Forget every record there is now but those of these jobs, and images no record
+        uses. In a thread, as prune."""
+        gone = [
+            int(row[0])
+            for row in self.conn.execute(
+                "SELECT id FROM undo WHERE job_id NOT IN (SELECT value FROM json_each(?))",
+                (json.dumps(sorted(busy)),),
+            ).fetchall()
+        ]
+        self._forget(gone)
+        self.prune(busy)

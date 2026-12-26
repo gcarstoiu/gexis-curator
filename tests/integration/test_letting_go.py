@@ -451,6 +451,26 @@ async def test_a_disk_gone_and_back_while_albums_are_written(
     assert curator.left() == [] and snapshot(curator.root) == before
 
 
+async def test_a_job_cancelled_while_it_waits_for_the_folder_lets_go_at_once(
+    curator: Curator,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """Its lanes with nothing to do yet slept on for half a minute, and it kept its albums."""
+    folders = await folders_of(curator)
+    away = tmp_path / "away"
+    shutil.move(curator.root, away)
+    job = await curator.start("clean", folders)
+    scheduler = curator.client.app[SCHEDULER_KEY]
+    async with asyncio.timeout(20):
+        while job not in scheduler.away:
+            await asyncio.sleep(0.02)
+    await cancel(curator, job)
+    async with asyncio.timeout(5):
+        while held(curator) or scheduler.running:
+            await asyncio.sleep(0.05)
+    shutil.move(away, curator.root)
+
+
 async def test_the_last_album_out_of_a_folder_leaves_it_empty_and_no_job_waits(
     curator: Curator,  # noqa: F811
     tmp_path: Path,

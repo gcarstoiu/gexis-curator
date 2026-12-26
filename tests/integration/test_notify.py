@@ -314,7 +314,7 @@ async def test_an_apply_and_its_undo_name_the_albums_where_they_are_now(
     await idle(client)
     undone = sent(tmp_path)[2]
     assert (undone["event"], undone["title"]) == ("undo", "Rename undone · Music")
-    assert undone["body"] == "Hard and Sure are as they were before."
+    assert undone["body"] == "Sure and Hard are as they were before."
     assert undone["picture"] is not None
 
 

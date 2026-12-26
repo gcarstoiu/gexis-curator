@@ -28,16 +28,22 @@
   });
   $effect(() => reading.to(`${run.job}|${run.state}|${run.done}`, run.state === 'done'));
   $effect(() => reading.stop);
+  /** What became of the files of those not written. @param {{ failed: number, changed: number | null }} f */
+  const notWritten = ({ failed, changed }) => {
+    if (changed == null) return '';
+    if (!changed) return 'nothing of them was changed';
+    return `${changed === failed ? '' : 'nothing of the others was changed; '}${n(changed)} couldn’t be put back whole`;
+  };
   const tiles = $derived.by(() => {
-    // Until it is read, the run's own figures; not yet that nothing of those not written changed.
-    const f = found ?? { ...run, kept: 0, changed: 1, left: run.total - run.done, owners: 0 };
+    // Until it is read, the run's own figures; not yet what became of those not written.
+    const f = found ?? { ...run, kept: 0, changed: null, left: run.total - run.done, owners: 0 };
     const into = /** @type {Record<string, string>} */ ({ covers: 'embedded, and cover.jpg in the folder', artists: 'into the artist’s folder', lyrics: 'in the files, and beside them', rename: 'folders and files' });
     const none = /** @type {Record<string, string>} */ ({ covers: 'without one', lyrics: 'without new lyrics', rename: 'named so already', clean: 'without those tags', sound: 'with nothing to add', artists: 'nothing found' });
     return [
       { n: f.written, label: run.action === 'rename' ? 'renamed' : 'written', hint: into[run.action] ?? '' },
       ...(f.without ? [{ n: f.without, label: none[run.action] ?? 'with nothing to write', hint: '' }] : []),
       ...(f.kept ? [{ n: f.kept, label: 'kept in the curator', hint: '' }] : []),
-      ...(f.failed ? [{ n: f.failed, label: 'not written', hint: f.changed ? '' : 'nothing of them was changed', warn: true }] : []),
+      ...(f.failed ? [{ n: f.failed, label: 'not written', hint: notWritten(f), warn: true }] : []),
       ...(run.state === 'going' ? [{ n: f.left, label: 'to come', hint: '' }] : []),
       ...(f.owners ? [{ n: f.owners, label: f.owners === 1 ? 'file changed owner' : 'files changed owner', hint: OWNER }] : []),
     ];

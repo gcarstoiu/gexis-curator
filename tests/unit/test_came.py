@@ -51,11 +51,11 @@ def test_albums_whose_files_could_not_all_be_put_back_are_counted(
 ) -> None:
     """The sheet says that nothing of those not written was changed only where it is so. The
     reasons are the ones an apply that failed half way gives."""
-    album: Any = SimpleNamespace(done=[], images={})
+    album: Any = SimpleNamespace(done=[], images={}, slots=None, roots=None)
     whys = []
     for outcome in ("undone", "left"):
         results = [{"id": 1, "outcome": outcome, "note": ""}]
-        monkeypatch.setattr(applying, "undo_records", lambda *_args, r=results: r)
+        monkeypatch.setattr(applying, "undo_records", lambda *_args, r=results, **_more: r)
         whys.append(applying._failed(album, OSError(28, "No space left on device"))["reason"])
     first, second = (unit(f"A{n}", "not applied", why) for n, why in enumerate(whys))
     assert came([first])["changed"] == 0

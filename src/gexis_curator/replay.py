@@ -6,31 +6,42 @@ Undo of the clean-up must leave the other two.
 A file is worked on as a copy beside it. The later changes to its tags are taken off it, the
 newest first, each by its own undo record and byte for byte; then this one; then what each
 later one changed is put on again, tag by tag, and its record made anew, so that every one of
-them can still be undone by itself. Only then does the copy take the file's place. A file is
-left as it is, and says so, when anything but the curator changed it since.
+them can still be undone by itself. Only once those records are kept, as to come, does the copy
+take the file's place: a stop in between is made good by what they say. A file is left as it is,
+and says so, when anything but the curator changed it since.
 
 A later job's records follow a name that is taken back: what was done in the new folder was
 done in the old one, as far as they know."""
 
 from __future__ import annotations
 
-import contextlib
 import os
 import shutil
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from mediafile import MediaFile
 
-from . import in_place, raw_tags, writing
+from . import in_place, raw_tags, undoing, writing
+from .undo import AGAIN
 
 Record = dict[str, Any]
+Call = Callable[[str, Any], Any]
+
+
+# What changes what is in a file, and not only its name.
+_WRITES = ("tags", "cover", "file")
 
 
 class Changed(Exception):
     """A file isn't what the last record of it says: something else changed it."""
+
+
+class Away(Exception):
+    """A file isn't there, and neither is its library's folder."""
 
 
 @dataclass
@@ -58,147 +69,379 @@ def _path(record: Record, which: str) -> str | None:
 def _chains(mine: list[Record], later: list[Record]) -> list[_Chain]:
     ours = {r["id"] for r in mine}
     at: dict[str, _Chain] = {}
-    out = []
-    for record in sorted([*mine, *later], key=lambda r: int(r["id"])):
-        if record["action"] == "folder":
-            continue
-        before, after = _path(record, "before"), _path(record, "after")
-        start = before or after
-        if start is None:
-            continue
-        chain = at.pop(start, None)
-        if chain is None:
-            chain = _Chain(start, start)
-            out.append(chain)
-        chain.records.append((record, record["id"] in ours))
-        if record["action"] in ("move", "tags") and after:
-            chain.now = after
-        at[chain.now] = chain
+    out: list[_Chain] = []
+    # Not by the folders' records: one that others share is handed on (undo.marked).
+    files = [r for r in [*mine, *later] if r["action"] != "folder"]
+    ordered = sorted(files, key=lambda r: int(r["id"]))
+    writes = {r["id"]: (r.get("job"), r.get("folder")) for r in ordered}
+    for write in dict.fromkeys(writes.values()):
+        given = [r for r in ordered if writes[r["id"]] == write]
+        # The names one write gave: one file may get the name another of them had, and they
+        # weren't always kept in that order.
+        carried = [r for r in given if r["action"] in ("move", "tags") and _path(r, "before")]
+        there = dict(at)
+        moved = []
+        for record in carried:
+            start = str(_path(record, "before"))
+            chain = there.get(start)
+            if chain is None:
+                chain = _Chain(start, start)
+                out.append(chain)
+            elif at.get(start) is chain:
+                at.pop(start)
+            chain.records.append((record, record["id"] in ours))
+            chain.now = _path(record, "after") or start
+            moved.append(chain)
+        at.update({chain.now: chain for chain in moved})
+        for record in (r for r in given if not any(r is c for c in carried)):
+            begins = _path(record, "before") or _path(record, "after")
+            if begins is None:
+                continue
+            chain = at.pop(begins, None)
+            if chain is None:
+                chain = _Chain(begins, begins)
+                out.append(chain)
+            chain.records.append((record, record["id"] in ours))
+            at[chain.now] = chain
     return out
+
+
+def now_of(mine: list[Record], later: list[Record]) -> Callable[[Record], str]:
+    """Where the file of each of these records is, once later ones moved it on."""
+    now = {r["id"]: c.now for c in _chains(mine, later) for r, _ in c.records}
+    return lambda record: now[record["id"]]
 
 
 def taken_out(
     mine: list[Record],
     later: list[Record],
     images: Mapping[str, bytes],
-    told: Callable[[dict[str, Any]], None],
+    call: Call,
+    roots: undoing.Roots,
 ) -> Outcome:
-    """This job's records put back under the later ones. told: given what became of a file's
-    records as soon as the file is done, for the service to keep."""
+    """This job's records put back under the later ones. call: tells the service what is to
+    become of a file's records before it is touched ("undo.coming"), and that it was so
+    ("undo.came")."""
     out = Outcome()
     known = dict(images)
     chains = _chains(mine, later)
-    for chain in chains:
+    for record in (r for r in mine if r["action"] == "folder" and not undoing.respelt(r)):
+        # Folders taken away once they were empty, with the rights they had.
+        if (gone := _path(record, "before")) and not record["detail"].get("made"):
+            from .applying import _folder_again
+
+            if not Path(gone).exists() and not roots.away(Path(gone)):
+                _folder_again(Path(gone), record["detail"].get("was"))
+    since: list[_Chain] = []  # what later jobs did with each file, as it is without this one
+    for chain in _in_turn(chains):
         ours = [r for r, is_mine in chain.records if is_mine]
         if not ours:
+            since.append(chain)
             continue
-        done = Outcome()
+        outcome, why = "undone", ""
         try:
-            _one(chain, known, done)
-            results = [{"id": r["id"], "outcome": "undone", "note": ""} for r in ours]
+            if not all(r["detail"].get("done") for r in ours):
+                done = Outcome()
+                if not _carried_on(chain, ours, call):
+                    _one(chain, known, done, partial(_told, call, ours, chain.began), roots)
+                    call("undo.came", [r["id"] for r in ours])
+                known.update(done.images)
+                out.renewed += done.renewed
+                out.images.update(done.images)
         except Changed as error:
-            results = [{"id": r["id"], "outcome": "left", "note": str(error)} for r in ours]
-            done = Outcome()
+            outcome, why = "left", str(error)
+        except writing.AudioChanged:
+            outcome, why = "left", _since(Path(chain.now))
         except Exception as error:
-            why = f"{type(error).__name__}: {error}"
-            results = [{"id": r["id"], "outcome": "left", "note": why} for r in ours]
-            done = Outcome()
-        known.update(done.images)
-        told({"results": results, "renewed": done.renewed, "images": done.images})
-        out.results += results
-        out.renewed += done.renewed
-        out.images.update(done.images)
-    if renewed := _brought_back(mine, [c for c in chains if not any(m for _, m in c.records)]):
-        told({"results": [], "renewed": renewed, "images": {}})
-        out.renewed += renewed
-    for record in (r for r in mine if r["action"] == "folder"):
-        if (made := _path(record, "after")) and record["detail"].get("made"):
-            with contextlib.suppress(OSError):  # not empty: something came into it since
-                Path(made).rmdir()
-        told({"results": [{"id": record["id"], "outcome": "undone", "note": ""}]})
-        out.results.append({"id": record["id"], "outcome": "undone", "note": ""})
+            from .applying import _why_again
+
+            outcome, why = AGAIN, str(error) if isinstance(error, Away) else _why_again(error)
+        out.results += [{"id": r["id"], "outcome": outcome, "note": why} for r in ours]
+        if outcome == "undone":
+            since.append(_without(chain))
+    _brought_back(mine, since, call)
+    from .applying import _folder_gone, _not_needed
+
+    whole = all(r["outcome"] != AGAIN for r in out.results)
+    if whole:
+        _capitals(mine, later, call)
+        _not_needed(mine)
+    for record in sorted(
+        (r for r in mine if r["action"] == "folder"),
+        key=lambda r: len(Path(r["path_after"] or r["path_before"]).parts),
+        reverse=True,
+    ):
+        if _path(record, "after") and record["detail"].get("made"):
+            came = _folder_gone(record, whole)
+            if whole and any(_is_of(r, record) for r in later if undoing.respelt(r)):
+                # A later job's now, which only gave it other capitals.
+                came |= {"stays": str(record["path_after"]), "folds": True}
+            out.results.append(came)
+        else:
+            out.results.append({"id": record["id"], "outcome": "undone", "note": ""})
     return out
 
 
-def _brought_back(mine: list[Record], others: list[_Chain]) -> list[Record]:
+def _is_of(capitals: Record, made: Record) -> bool:
+    """Whether a folder one job gave other capitals is the one another made."""
+    return bool(str(capitals["path_before"]).casefold() == str(made["path_after"]).casefold())
+
+
+def _capitals(mine: list[Record], later: list[Record], call: Call) -> None:
+    """The folders this job gave other capitals have the old ones back; or, where a later one
+    gave them others still, that is what it changed them from."""
+    from .applying import _capitals_back
+
+    since = sorted((r for r in later if undoing.respelt(r)), key=lambda r: int(r["id"]))
+    for record in sorted(filter(undoing.respelt, mine), key=lambda r: -int(r["id"])):
+        before, after = Path(record["path_before"]), Path(record["path_after"])
+        for other in since:
+            was = Path(other["path_before"])
+            if was.name == after.name and str(was).casefold() == str(after).casefold():
+                now = {"path_before": str(was.with_name(before.name))}
+                call(
+                    "undo.moved_on", [{"id": other["id"], **now, "path_after": other["path_after"]}]
+                )
+                break
+        else:
+            _capitals_back(before, after)
+
+
+def _names(chain: _Chain) -> list[str]:
+    """A file's names without this job's, one after another: before each of its records, and
+    after the last."""
+    at = chain.began
+    out = [at]
+    for record, is_mine in chain.records:
+        before, after = _path(record, "before"), _path(record, "after")
+        carries = not is_mine and record["action"] in ("move", "tags")
+        if carries and before and after and before != after:
+            # A name alone is given to the file in the folder it has without this job's; with
+            # another folder, both are that write's: names that were right for two discs in
+            # folders of their own may be one name in the same folder.
+            named = Path(before).parent == Path(after).parent
+            at = str(Path(at).with_name(Path(after).name)) if named else after
+        out.append(at)
+    return out
+
+
+def _without(chain: _Chain) -> _Chain:
+    """The later jobs' records of a file, with the names they give it without this one's."""
+    names = _names(chain)
+    first, by_this = chain.records[0]
+    made = by_this and _path(first, "before") is None
+    records: list[tuple[Record, bool]] = []
+    for (record, is_mine), was, to in zip(chain.records, names, names[1:], strict=False):
+        if not is_mine:
+            new = _path(record, "before") is None or (made and not records)
+            paths = {"path_before": None if new else was, "path_after": to}
+            records.append(({**record, **paths}, False))
+    return _Chain(names[0], names[-1], records)
+
+
+def _in_turn(chains: list[_Chain]) -> list[_Chain]:
+    """The files so that none gets a name another of them still has."""
+    pending, out = [(c, _names(c)[-1]) for c in chains], []
+    while pending:
+        held = {c.now for c, _ in pending}
+        turn = next((i for i, (c, to) in enumerate(pending) if to == c.now or to not in held), 0)
+        out.append(pending.pop(turn)[0])
+    return out
+
+
+def _told(call: Call, ours: list[Record], began: str, given: dict[str, Any]) -> None:
+    call("undo.coming", {**given, "began": began, "mine": [r["id"] for r in ours]})
+
+
+def _carried_on(chain: _Chain, ours: list[Record], call: Call) -> bool:
+    """Whether a stop came after the file was touched: then the rest of what was to come is
+    done, by the records kept for it."""
+    from .applying import _sha
+
+    coming = next((r["detail"]["next"] for r in ours if r["detail"].get("next")), None)
+    if coming is None:
+        return False
+    now, at, sha = Path(chain.now), coming["at"], coming["sha"]
+    if at is None:  # it was to go
+        if now.exists():
+            return False
+    else:
+        there = Path(at)
+        if not (os.path.lexists(there) or os.path.lexists(now)):
+            # Between two spellings of one name, on a disk that doesn't tell capitals apart.
+            left = writing.hidden(there)
+            if left is None or (sha and _sha(left) != sha):
+                return False
+            os.rename(left, there)
+        if not there.exists() or (there == now and not sha):
+            return False
+        if _sha(there) != sha if sha else now.exists() and not undoing.twice(now, there):
+            return False
+        if there != now and writing.itself(now, there):
+            writing.move(now, there)
+        elif there != now and now.exists() and (not sha or _is_as_written(chain, now)):
+            now.unlink()
+    call("undo.came", [r["id"] for r in ours])
+    return True
+
+
+def _is_as_written(chain: _Chain, path: Path) -> bool:
+    """Whether a file is what the last of its records says: no one else wrote to it."""
+    from .applying import _sha
+
+    detail = next((r["detail"] for r, _ in reversed(chain.records) if r["action"] in _WRITES), None)
+    if detail is None:
+        return False
+    if kept := detail.get("in_place"):
+        return in_place.is_as_written(path, kept)
+    return bool(_sha(path) == detail.get("sha_after"))
+
+
+def _brought_back(mine: list[Record], others: list[_Chain], call: Call) -> None:
     """An album that gets its old folder back takes with it what came into the new one since,
-    such as a cover written later. The records of those files, at their new place."""
+    such as a cover written later. The records of those files say so then, also where a later
+    rename took them on from there."""
     from .applying import _has_audio
 
     homes: dict[Path, set[Path]] = {}
+    made = {_path(r, "after") for r in mine if r["action"] == "folder" and r["detail"].get("made")}
     for record in mine:
-        before, after = _path(record, "before"), _path(record, "after")
-        if record["action"] in ("move", "tags") and before and after:
+        # One done with before a stop says where it was.
+        paths = record["detail"].get("done") or (record["path_before"], record["path_after"])
+        before, after = paths
+        carries = record["action"] in ("move", "tags") and before and after
+        if carries and undoing.is_music(Path(after)):
             homes.setdefault(Path(after).parent, set()).add(Path(before).parent)
-    renewed: list[Record] = []
     for new, old in homes.items():
-        if len(old) != 1 or old == {new} or not new.is_dir() or _has_audio(new):
+        # An album of disc folders again: what is of all of it goes beside them.
+        home = min(old) if len(old) == 1 else min(old).parent
+        if home == new or (len(old) > 1 and any(folder.parent != home for folder in old)):
             continue
-        [home] = old
-        for path in sorted(p for p in new.iterdir() if p.is_file() and not p.is_symlink()):
-            back = home / path.name
-            if writing.is_temp(path.name) or os.path.lexists(back):
+        # Its capitals alone, on a disk that doesn't tell them apart: all that is in it.
+        one = new.is_dir() and home.is_dir() and home.samefile(new)
+        here = new.is_dir() and not _has_audio(new)
+        # What another put there, or what was there before, is told by who made the folder.
+        since = [
+            c
+            for c in others
+            if Path(c.began).parent == new
+            and (str(new) in made or _path(c.records[0][0], "before") is None)
+        ]
+        known = None if str(new) in made else {c.now for c in since}
+        there = {p for p in new.iterdir() if p.is_file()} if here else set()
+        there = {p for p in there if known is None or str(p) in known}
+        went = set()
+        for path in sorted(p for p in there if not p.is_symlink() and not writing.is_temp(p.name)):
+            if not os.path.lexists(home / path.name):
+                writing.move(path, home / path.name)
+                went.add(path)
+        for chain in others:
+            now = Path(chain.now)
+            # One that went along just before a stop has its records still to follow it.
+            left = one or (here and not now.exists())
+            along = now in went or (now.parent == new and left)
+            if not along and not any(chain is c for c in since):
                 continue
-            writing.move(path, back)
-            for chain in others:
-                if chain.now != str(path):
-                    continue
-                for record, _ in chain.records:
-                    new_record = dict(record)
-                    for which in ("path_before", "path_after"):
-                        if record.get(which):
-                            new_record[which] = str(home / Path(record[which]).name)
-                    renewed.append(new_record)
-    return renewed
+            renewed, went_on = [], False
+            for record, _ in chain.records:
+                paths = {which: _path(record, which) for which in ("before", "after")}
+                led = {w: p for w, p in paths.items() if p and Path(p).parent == new}
+                paths |= {w: str(home / Path(p).name) for w, p in led.items()}
+                if led:
+                    path_of = {f"path_{which}": path for which, path in paths.items()}
+                    renewed.append({"id": record["id"], **path_of})
+                to = _path(record, "after")
+                if not along and to and Path(to).parent != new:
+                    went_on = True  # a later one took it on; back in there, it was by one of those
+                    break
+            if renewed and (along or went_on):
+                call("undo.moved_on", renewed)
 
 
-def _one(chain: _Chain, images: Mapping[str, bytes], out: Outcome) -> None:
-    """One file: its content without this job's change, at the name it has without it."""
+def _one(
+    chain: _Chain,
+    images: Mapping[str, bytes],
+    out: Outcome,
+    coming: Callable[[dict[str, Any]], None],
+    roots: undoing.Roots,
+) -> None:
+    """One file: its content without this job's change, at the name it has without it.
+    coming: told what its records say then, before the file is touched."""
     now = Path(chain.now)
     renewed = {r["id"]: dict(r) for r, is_mine in chain.records if not is_mine}
-    # Its names, one after another, as they are without this job's.
-    at = chain.began
-    for record, is_mine in chain.records:
-        before, after = _path(record, "before"), _path(record, "after")
+    names = _names(chain)
+    at = names[-1]
+    for (record, is_mine), was, to in zip(chain.records, names, names[1:], strict=False):
         if is_mine:
             continue
         new = renewed[record["id"]]
-        moves = record["action"] in ("move", "tags") and after and before and after != before
-        if before:
-            new["path_before"] = at
-        if moves:
-            at = str(after)
-        if after:
-            new["path_after"] = at
+        if _path(record, "before"):
+            new["path_before"] = was
+        if _path(record, "after"):
+            new["path_after"] = to
         if new["detail"].get("to"):
-            new["detail"] = {**new["detail"], "to": at}
+            new["detail"] = {**new["detail"], "to": to}
     made = [(r, m) for r, m in chain.records if r["action"] in ("cover", "file")]
+    replaced = None
     if any(m for _, m in made):
-        gone = _file_made(now, made, images, renewed)
+        gone, replaced = _file_made(now, made, renewed)
         if gone:
             # What later jobs did with the file, such as giving it another name, is gone too.
             out.renewed += [{**r, "state": "undone"} for r in renewed.values()]
+            coming({"renewed": out.renewed, "at": None})
+            now.unlink(missing_ok=True)
             return
-    if not now.exists():
+    if not now.exists() and not replaced:
+        if why := roots.away(now):
+            raise Away(why)
         raise Changed(f"{now.name} is gone, so what was written to it couldn’t be put back.")
+    if at != chain.now and os.path.lexists(at) and not writing.itself(now, Path(at)):
+        raise Changed(f"{Path(at).name} couldn’t go back: another file has its old name.")
     tags = [(r, m) for r, m in chain.records if r["action"] == "tags"]
-    if any(m for _, m in tags):
-        _tags(now, tags, images, renewed, out)
-    if at != chain.now:
-        if os.path.lexists(at) and not writing.itself(now, Path(at)):
-            raise Changed(f"{Path(at).name} couldn’t go back: another file has its old name.")
-        writing.move(now, Path(at))
-    out.renewed += renewed.values()
+    changed = bool(replaced) or any(m for _, m in tags)
+    # Made where it is to be, so that the file is as its records say until the one step that
+    # puts the other in its place.
+    there = Path(at)
+    if not there.parent.is_dir():
+        from .applying import _folder_again
+
+        _folder_again(there.parent, None)
+    temp = writing.beside(there)
+    mark = _mark(now)
+    try:
+        if replaced:
+            _cover_again(temp, now, there, images[replaced], made)
+        elif changed:
+            _tags(now, temp, tags, images, renewed, out)
+        out.renewed += renewed.values()
+        sha = undoing.sha_of(temp) if changed else None
+        if changed:
+            writing.settled(temp)
+        coming({"renewed": out.renewed, "images": out.images, "at": at, "sha": sha})
+        if not changed:
+            if there != now:
+                writing.move(now, there)
+            return
+        if _mark(now) != mark:
+            raise Changed(_since(now))
+        same = there == now or writing.itself(now, there)
+        os.replace(temp, there)
+        writing.settled(there.parent)
+        if same and there != now:
+            writing.move(now, there)  # its capitals, on a disk that doesn't tell them apart
+        elif not same and now.exists():
+            now.unlink()
+            writing.settled(now.parent)
+    finally:
+        writing.gone(temp)
 
 
 def _file_made(
-    now: Path,
-    made: list[tuple[Record, bool]],
-    images: Mapping[str, bytes],
-    renewed: dict[int, Record],
-) -> bool:
-    """A cover or a lyrics file this job made or replaced: gone, or what it replaced again;
-    where a later job replaced it, that one replaced what was there before instead."""
+    now: Path, made: list[tuple[Record, bool]], renewed: dict[int, Record]
+) -> tuple[bool, str | None]:
+    """A cover or a lyrics file this job made or replaced: whether it is to go, and what it
+    replaced, to be put back; where a later job replaced it, that one replaced what was there
+    before instead."""
     from .applying import _sha
 
     index = max(i for i, (_, is_mine) in enumerate(made) if is_mine)
@@ -208,59 +451,77 @@ def _file_made(
         after = renewed[made[index + 1][0]["id"]]
         detail = {k: v for k, v in after["detail"].items() if k != "replaced"}
         after["detail"] = {**detail, **({"replaced": replaced} if replaced else {})}
-        return False
+        if not replaced:
+            # There was none before the later one made it: nor one to be given other names.
+            after["path_before"] = None
+            for number in [n for n in renewed if record["id"] < n < after["id"]]:
+                renewed[number]["state"] = "undone"
+        return False, None
     if not now.exists():
-        return True
-    if _sha(now) != record["detail"].get("sha_after"):
+        # Taken away for a cover of the other format, it is there again.
+        taken = record["state"] == "written" and record["detail"].get("sha_after") is None
+        return not (replaced and taken), replaced if taken else None
+    sha = _sha(now)
+    if sha == replaced:
+        return False, None  # back already
+    if sha != record["detail"].get("sha_after"):
         raise Changed(f"{now.name} changed since it was saved, so it was left as it is.")
-    if replaced:
-        writing.write_new(now, images[replaced], now, over=True)
-        return False
-    now.unlink()
-    return True
+    return not replaced, replaced
+
+
+def _mark(path: Path) -> tuple[int, ...]:
+    """What tells whether a file was written to meanwhile."""
+    try:
+        there = path.stat()
+    except FileNotFoundError:
+        return ()
+    return there.st_ino, there.st_size, there.st_mtime_ns
+
+
+def _cover_again(
+    temp: Path, now: Path, there: Path, data: bytes, made: list[tuple[Record, bool]]
+) -> None:
+    """The cover this job replaced or took away, with the rights it had, or the one there has,
+    or the music."""
+    from .applying import _first_audio
+
+    had = next((r["detail"].get("rights") for r, m in reversed(made) if m), None)
+    temp.write_bytes(data)
+    writing.with_rights(temp, now if now.exists() else _first_audio(there.parent), had)
 
 
 def _tags(
     now: Path,
+    temp: Path,
     tags: list[tuple[Record, bool]],
     images: Mapping[str, bytes],
     renewed: dict[int, Record],
     out: Outcome,
 ) -> None:
-    """The file's tags without this job's change, worked out on a copy of it."""
+    """The file's tags without this job's change, worked out on a copy of it (temp)."""
     from .applying import _ends, _sha
 
-    temp = writing.beside(now)
-    try:
-        shutil.copyfile(now, temp)
-        writing.takes_its_place(now, temp)
-        first = next(i for i, (_, is_mine) in enumerate(tags) if is_mine)
-        again: list[tuple[Record, raw_tags.Tags, int]] = []
-        for record, is_mine in reversed(tags[first:]):
-            version = raw_tags.version(temp)
-            after = raw_tags.read(temp, version)
-            head, tail = _ends(record, images)
-            kept = record["detail"].get("in_place")
-            if kept:
-                if in_place.state_of(temp, kept) != "after":
-                    raise Changed(_since(now))
-                in_place.put_back(temp, kept, head, tail)
-            else:
-                if _sha(temp) != record["detail"].get("sha_after"):
-                    raise Changed(_since(now))
-                kept = record["detail"]
-                writing.rebuild(temp, head, tail, kept["digest"], kept.get("odd"))
-            if not is_mine:
-                again.append(
-                    (record, raw_tags.changed(raw_tags.read(temp, version), after), version)
-                )
-        for record, change, version in reversed(again):
-            _written_again(temp, renewed[record["id"]], change, version, out)
-        writing.settled(temp)
-        os.replace(temp, now)
-        writing.settled(now.parent)
-    finally:
-        temp.unlink(missing_ok=True)
+    shutil.copyfile(now, temp)
+    writing.takes_its_place(now, temp)
+    first = next(i for i, (_, is_mine) in enumerate(tags) if is_mine)
+    again: list[tuple[Record, raw_tags.Tags, int]] = []
+    for record, is_mine in reversed(tags[first:]):
+        version = raw_tags.version(temp)
+        after = raw_tags.read(temp, version)
+        head, tail = _ends(record, images)
+        detail = record["detail"]
+        if kept := detail.get("in_place"):
+            if not in_place.is_as_written(temp, kept):
+                raise Changed(_since(now))
+            in_place.put_back(temp, kept, head, tail)
+        else:
+            if _sha(temp) != detail.get("sha_after"):
+                raise Changed(_since(now))
+            writing.rebuild(temp, head, tail, detail["digest"], detail.get("odd"))
+        if not is_mine:
+            again.append((record, raw_tags.changed(raw_tags.read(temp, version), after), version))
+    for record, change, version in reversed(again):
+        _written_again(temp, renewed[record["id"]], change, version, out)
 
 
 def _since(path: Path) -> str:

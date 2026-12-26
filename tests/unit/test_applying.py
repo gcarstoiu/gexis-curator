@@ -46,6 +46,9 @@ class Slots:
         if name == "undo.starting":
             self.records[payload]["state"] = "kept"
             return None
+        if name == "undo.across":
+            self.records[payload]["detail"] |= {"across": True}
+            return None
         raise AssertionError(name)
 
     def slot(self, host: str) -> None:

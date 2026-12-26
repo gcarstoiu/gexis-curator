@@ -63,10 +63,11 @@ async function whatWasLeft(job) {
     const lines = units.flatMap((u) => {
       const notes = u.state === 'failed' ? [u.error] : /** @type {string[]} */ (u.result?.left ?? []);
       const text = notes.filter(Boolean).join(' ');
+      const whole = u.result?.state === 'not undone';
       // Put back whole, but for a few bytes of a file that was damaged before.
       const said = /** @type {string[]} */ (u.result?.said ?? []).join(' ');
       return [
-        ...(text ? [{ head: `${albumName(u.subject)}, put back in part:`, text }] : []),
+        ...(text ? [{ head: `${albumName(u.subject)}${whole ? ' wasn’t put back' : ', put back in part'}:`, text }] : []),
         ...(said ? [{ head: `${albumName(u.subject)}, put back:`, text: said }] : []),
       ];
     });

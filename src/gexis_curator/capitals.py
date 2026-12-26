@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
 from .db import whole
+from .undo import FIRST, LAST
 
 # Every table that knows an album by its folder.
 _TABLES = (
@@ -57,6 +58,59 @@ def changed(known: Iterable[str], found: Iterable[str], root: Path) -> dict[str,
     return out
 
 
+def _steps(names: Mapping[str, str]) -> Iterator[tuple[str, str]]:
+    """Each folder whose own name changed, by the name it has once those above it are done."""
+    for old in sorted(names, key=lambda name: name.count("/")):
+        above, _, leaf = old.rpartition("/")
+        now = f"{names.get(above, above)}/{leaf}" if above else leaf
+        if now != names[old]:
+            yield now, names[old]
+
+
+def _history(conn: sqlite3.Connection, library: int, names: Mapping[str, str], mine: str) -> None:
+    """What was written to albums in these folders, whatever they were called then: Undo knows
+    an album by its files' own paths and by the folders its jobs named (trail.py), and what
+    was written before would seem to be of others. Not the record of the folder's own change:
+    that is what gives it its old capitals back."""
+    [root] = conn.execute("SELECT folder FROM libraries WHERE id = ?", (library,)).fetchone()
+
+    def renamed(what: str) -> str:
+        return f"iif(substr({what}, 1, :n) = :was, :new || substr({what}, :n + 1), {what})"
+
+    def told(key: str) -> str:
+        return f"json_replace({{}}, '{key}', {renamed(f"json_extract({{}}, '{key}')")})"
+
+    for was, new in _steps(names):
+        inside = {"was": f"{was}/", "new": f"{new}/", "n": len(was) + 1, "library": library}
+        conn.execute(
+            f"UPDATE undo SET folder = {renamed('folder')}"  # noqa: S608
+            " WHERE library_id = :library AND substr(folder, 1, :n) = :was",
+            inside,
+        )
+        conn.execute(
+            f"UPDATE units SET subject = {renamed('subject')}"  # noqa: S608
+            f" WHERE {mine} AND substr(subject, 1, :n) = :was",
+            inside,
+        )
+        for key in ("$.from", "$.to"):
+            conn.execute(
+                f"UPDATE units SET result = {told(key).replace('{}', 'result')}"  # noqa: S608
+                f" WHERE {mine} AND json_type(result) = 'object'"
+                f" AND substr(json_extract(result, '{key}'), 1, :n) = :was",
+                inside,
+            )
+        top = str(root).rstrip("/")
+        paths = {"was": f"{top}/{was}/", "new": f"{top}/{new}/", "n": len(top) + len(was) + 2}
+        detail = f"iif(json_extract(detail, '$.to') IS NULL, detail, {told('$.to')})"
+        conn.execute(
+            f"UPDATE undo SET path_before = {renamed('path_before')},"  # noqa: S608
+            f" path_after = {renamed('path_after')}, detail = {detail.replace('{}', 'detail')}"
+            f" WHERE id IN (SELECT id FROM undo WHERE {FIRST} >= :was AND {FIRST} < :end"
+            f" UNION SELECT id FROM undo WHERE {LAST} >= :was AND {LAST} < :end)",
+            {**paths, "end": f"{top}/{was}0"},  # "0" follows "/"
+        )
+
+
 def carried(conn: sqlite3.Connection, library: int, names: Mapping[str, str]) -> None:
     """What is kept of these folders, by any name they had, is under their new one."""
     with whole(conn):
@@ -78,6 +132,7 @@ def carried(conn: sqlite3.Connection, library: int, names: Mapping[str, str]) ->
         )
         # What its jobs wrote, for its Changes and their Undo.
         mine = "job_id IN (SELECT id FROM jobs WHERE json_extract(params, '$.library') = ?)"
+        _history(conn, library, names, mine.replace("?", ":library"))
         conn.execute(
             "UPDATE units SET subject = (SELECT new FROM temp.respelled WHERE old = subject)"  # noqa: S608
             f" WHERE {mine} AND subject IN (SELECT old FROM temp.respelled)",

@@ -213,6 +213,7 @@ async def test_titles_typed_during_the_first_identifying_stand(curator: Curator)
 async def test_a_pick_taken_back_leaves_the_folder_to_the_match(curator: Curator) -> None:
     await curator.match("Hard", "Zinc")
     await curator.idle()
+    curator.looked()  # or the second is taken for begun by the first's
     (curator.gate / "hold").touch()
     await curator.match("Hard", "Zinc")
     await curator.begun()

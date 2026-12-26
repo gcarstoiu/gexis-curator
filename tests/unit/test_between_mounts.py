@@ -84,7 +84,9 @@ def undone(slots: Slots) -> list[dict[str, Any]]:
     images: dict[str, bytes] = {}
     for record in begun(slots):
         images.update(record.get("images") or {})
-    return [r for r in applying.undo_records(begun(slots), images) if r["outcome"] != "undone"]
+    across = applying._across(slots)  # type: ignore[arg-type]
+    done = applying.undo_records(begun(slots), images, across=across)
+    return [r for r in done if r["outcome"] != "undone"]
 
 
 def names(root: Path) -> list[str]:
@@ -289,3 +291,37 @@ def test_scans_that_cant_go_put_the_album_back(
     assert out["state"] == "failed" and out["code"] == "room"
     assert out["reason"].startswith("back.jpg: there is no room left on the disk.")
     assert snapshot(old) == before and list(new.iterdir()) == []
+
+
+@pytest.mark.parametrize("apart", [False, True], ids=["one disk", "two mounts"])
+def test_the_same_album_put_into_its_old_folder_again_takes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, apart: bool
+) -> None:
+    """The tracks can't go back, as their names are taken. The cover and the scans are the same
+    in both places, but were never on their way: the library keeps its own."""
+    if apart:
+        old, new = tmp_path / "old", tmp_path / "new"
+        real = os.rename
+
+        def rename(one: Any, other: Any) -> None:
+            if (old in Path(one).parents) != (old in Path(other).parents):
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+            real(one, other)
+
+        monkeypatch.setattr(os, "rename", rename)
+    else:
+        old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir()
+    new.mkdir()
+    album(old, scans=True)
+    (old / "Rip" / "cover.jpg").write_bytes(b"cover" * 99)
+    shutil.copytree(old / "Rip", tmp_path / "again")
+    slots = Slots()
+    out = applying.apply_album("Rip", params(old, new, True), slots)  # type: ignore[arg-type]
+    assert out["state"] == "applied", out
+    there = snapshot(new)
+    assert {Path(n).name for n in there} >= {"cover.jpg", "back.jpg", "1.png", "01.flac"}
+    shutil.copytree(tmp_path / "again", old / "Rip")
+    before = snapshot(old)
+    assert {r["outcome"] for r in undone(slots)} == {"left"}
+    assert snapshot(new) == there and snapshot(old) == before

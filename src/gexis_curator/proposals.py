@@ -2331,6 +2331,7 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
                 "why": detail["apply_error"],
                 "code": detail.get("apply_code") or "other",
                 "at": detail.get("apply_at") or "",
+                **({"part": True} if detail.get("apply_part") else {}),
             }
         if not going or folder not in stayed or (found and found["state"] in _UNDER_WAY):
             return None

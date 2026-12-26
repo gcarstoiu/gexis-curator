@@ -425,23 +425,67 @@ def _fields(params: Mapping[str, Any]) -> list[str]:
     return sorted(edited)
 
 
-def _left_by_use(found: Mapping[str, Any], before: Mapping[str, Any]) -> dict[str, Any]:
-    """What Use left for Rename (decision 0079), from the release it wrote: the album's
+def left_by_use(
+    used: Mapping[str, Any], candidates: Sequence[Mapping[str, Any]]
+) -> dict[str, Any] | None:
+    """What Use leaves for Rename (decision 0079), from the release it wrote: the album's
     tracks in other albums' folders (0078), a folder holding two albums' files of each
-    (0077), and the files on no track of its release, which stay (0072)."""
-    used = before.get("chosen") if before.get("state") == "applied" else None
-    if not used or not (found.get("detail") or {}).get("tags_only"):
-        return {}
+    (0077), and the files on no track of its release, which stay (0072). None where a rename
+    has nothing but names to do. Kept with the album (for_rename) until a Rename has used it,
+    whatever is written in between, or it is identified again."""
     strays = [
         {"folder": c["folder"], "file": c["file"]}
         for c in used.get("changes") or []
         if "folder" in c
     ]
-    parts = [list(part.get("files") or []) for part in used.get("parts") or []]
-    release: dict[str, Any] = next(
-        (c for c in found.get("candidates") or [] if c.get("release") == used.get("release")), {}
+    parts = [
+        {"release": part["release"], "files": list(part.get("files") or [])}
+        for part in used.get("parts") or []
+    ]
+    release: Mapping[str, Any] = next(
+        (c for c in candidates if c.get("release") == used.get("release")), {}
     )
     left = [] if parts else list(release.get("extra_files") or [])
+    found = {"release": used.get("release"), "strays": strays, "parts": parts, "left": left}
+    return found if strays or parts or left else None
+
+
+def _for_rename(
+    service: MatchService, found: Mapping[str, Any], before: Mapping[str, Any]
+) -> dict[str, Any]:
+    """What Use left for Rename, as far as the files are still there: a track that lies in
+    another album's folder only while its file names no other release than Use wrote."""
+    detail = found.get("detail") or {}
+    used = (before.get("chosen") if before.get("state") == "applied" else None) or {}
+    kept = detail.get("for_rename")
+    if kept is None:
+        # Used before it was kept: the release written last says it, or what one write since
+        # keeps of the album from before.
+        was = detail.get("before_edit") or {}
+        if not detail.get("tags_only"):
+            named = any(c.get("path") for c in used.get("changes") or [])
+            used = (was.get("chosen") or {}) if was.get("tags_only") and not named else {}
+        kept = left_by_use(used, found.get("candidates") or []) if used else None
+    if not kept:
+        return {"strays": [], "parts": [], "left": []}
+    library, folder = int(found["library"]), str(found["folder"])
+
+    def files(of: str) -> dict[str, Any]:
+        album = service.libraries.album(library, of) or {}
+        return {f["name"]: f.get("tags") or {} for f in album.get("files") or []}
+
+    names = set(files(folder))
+    strays = [
+        s
+        for s in kept["strays"]
+        if (tags := files(s["folder"]).get(s["file"])) is not None
+        and tags.get("mb_albumid") in (None, "", kept.get("release"))
+    ]
+    parts = [{**p, "files": [f for f in p["files"] if f in names]} for p in kept["parts"]]
+    parts = [p for p in parts if p["files"]]
+    left = [f for f in kept["left"] if f in names]
+    if len(parts) == 1:  # the other album's files are gone from it
+        left, parts = sorted(names - set(parts[0]["files"])), []
     return {"strays": strays, "parts": parts, "left": left}
 
 
@@ -486,8 +530,12 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
             # The edit goes on top of what already waits in the preview for the album.
             "base": waiting["changes"] if waiting else None,
             **(_cover_search(service, library, folder) if job["params"].get("find_cover") else {}),
-            **(_left_by_use(found, before) if job["params"].get("rename") else {}),
+            **(_rest(found, before) if job["params"].get("rename") else {}),
         }
+
+    def _rest(found: dict[str, Any], before: Mapping[str, Any]) -> dict[str, Any]:
+        rest = _for_rename(service, found, before)
+        return {**rest, "parts": [p["files"] for p in rest["parts"]]}
 
     def known(job: dict[str, Any], folder: str) -> dict[str, Any] | None:
         """The old tags to clear in an album, as its last check read them: its files needn't
@@ -578,8 +626,11 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
         used = before.get("chosen") if before.get("state") == "applied" else None
         parts = [
             {"release": part["release"], "files": part["files"], "cover": None}
-            for part in ((used or {}).get("parts") or [])
-            if params.get("rename") and outcome == "done" and detail.get("split")
+            for part in (
+                _for_rename(service, found, before)["parts"]
+                if params.get("rename") and outcome == "done" and detail.get("split")
+                else ()
+            )
         ]
         chosen = {
             # The release Use wrote stays the album's, which keeps it in Library (0079).
