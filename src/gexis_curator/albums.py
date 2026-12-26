@@ -186,15 +186,18 @@ def _renames(name: Mapping[str, Any], brief: Mapping[str, Any] | None) -> dict[s
     kept = detail.get("for_rename") or {}
     whole = (brief or {}).get("brief") or {}
     before = brief is not None and brief["state"] == "applied" and detail.get("tags_only")
-    # Used by a version that didn't keep what Use left for Rename.
-    comes = bool(before and not kept and (whole.get("pulls") or whole.get("parts")))
+    # Used by a version that didn't keep what Use left for Rename, of which the answer doesn't
+    # know then: that a folder's files go into several folders is no reason to stay.
+    left = bool(before and not kept and (whole.get("pulls") or whole.get("parts")))
+    left = left and not name.get("settled")
+    why = None if left else name.get("why")
     parts = kept.get("parts") or []
-    rename = bool(name.get("rename") or (comes and not name.get("settled")))
+    rename = left or bool(name.get("rename") and not why)
     return {
-        "rename": rename and not name.get("why") and not detail.get("collection"),
+        "rename": rename and not detail.get("collection"),
         "to": name.get("to"),
         "beside": bool(name.get("beside")),
-        "stays": name.get("why"),
+        "stays": why,
         "edition": name.get("edition") or "",
         "bare": bool(name.get("bare")),
         # Whether the albums its folder holds are one, twice.

@@ -4,6 +4,7 @@
 from typing import Any
 
 from gexis_curator import naming, twice
+from gexis_curator.albums import _renames
 
 TEMPLATE = "%albumartist%/%year% - %album%/%track% %title%"
 
@@ -75,3 +76,16 @@ def test_the_copies_in_one_folder() -> None:
     # What one format lacks is in another.
     parts = [*flac, track("1.mp3", 1, "MP3"), track("2.ogg", 2, "OGG"), track("3.ogg", 3, "OGG")]
     assert twice.copies(parts) == [["1.flac", "2.flac", "3.flac"], ["1.mp3", "2.ogg", "3.ogg"]]
+
+
+def test_two_albums_used_by_an_earlier_version_are_to_rename() -> None:
+    """It kept only how many parts there are: the index's answer goes by the files alone, whose
+    names ask for two folders."""
+    used = {"state": "applied", "detail": {"tags_only": True}, "brief": {"parts": [{}]}}
+    split = {"rename": False, "why": naming.SPLIT}
+    row = _renames(split, used)
+    assert row["rename"] and row["stays"] is None
+    # Rename came to it since, and couldn't.
+    row = _renames({**split, "settled": True}, used)
+    assert not row["rename"] and row["stays"] == naming.SPLIT
+    assert not _renames(split, {**used, "brief": {}})["rename"]
