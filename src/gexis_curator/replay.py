@@ -34,7 +34,7 @@ from typing import Any
 from mediafile import MediaFile
 
 from . import in_place, raw_tags, undoing, writing
-from .applying import COVER_NAMES, numbered
+from .applying import COVER_NAMES, left_empty, numbered
 from .undo import AGAIN
 
 Record = dict[str, Any]
@@ -142,7 +142,7 @@ def _chains(mine: list[Record], later: list[Record]) -> list[_Chain]:
     writes: dict[tuple[Any, Any], list[Record]] = {}
     for record in ordered:
         writes.setdefault((record.get("job"), record.get("folder")), []).append(record)
-    emptied = [r for r in later if r["action"] == "folder" and not r["detail"].get("made")]
+    emptied = [r for r in later if left_empty(r)]
     known = {_path(r, which) for r in files for which in ("before", "after")}
     new = 0
     for write, given in sorted(writes.items(), key=lambda each: _began(each[1])):
@@ -375,16 +375,13 @@ def _left_by_later(mine: list[Record], later: list[Record], call: Call) -> set[i
     after = {r["path_after"] or "" for r in mine if r["action"] in ("move", "tags")}
     own = {os.path.dirname(p) for p in after if undoing.is_music(Path(p))}
     made = {_path(r, "after") for r in mine if r["action"] == "folder" and r["detail"].get("made")}
-    folders = [r for r in mine if r["action"] == "folder" and not undoing.respelt(r)]
-    left = [r for r in folders if not r["detail"].get("made") and _path(r, "before")]
+    left = [r for r in mine if left_empty(r)]
     gone = [r for r in left if not Path(r["path_before"]).exists()]
     _never_away([r for r in left if r not in gone], later, call)
     since = [
         r
         for r in sorted(later, key=lambda r: int(r["id"]))
-        if r["action"] == "folder"
-        and not r["detail"].get("made")
-        and _path(r, "before") in made & own
+        if left_empty(r) and _path(r, "before") in made & own
     ]
     if not since:
         return set()
@@ -432,10 +429,13 @@ def _capitals(mine: list[Record], later: list[Record], call: Call) -> None:
         for other in since:
             was = Path(other["path_before"])
             if was.name == after.name and writing.alike(str(was)) == writing.alike(str(after)):
-                now = {"path_before": str(was.with_name(before.name))}
-                call(
-                    "undo.moved_on", [{"id": other["id"], **now, "path_after": other["path_after"]}]
-                )
+                now, to = str(was.with_name(before.name)), other["path_after"]
+                if now == to:
+                    # Back to the capitals it has: nothing is left of that one's.
+                    call("undo.passed_on", {"records": [], "to": 0, "for": [other["id"]]})
+                    break
+                renewed = {"id": other["id"], "path_before": now, "path_after": to}
+                call("undo.moved_on", [renewed])
                 break
         else:
             _capitals_back(before, after)

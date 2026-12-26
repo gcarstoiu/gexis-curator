@@ -2590,7 +2590,7 @@ def undo_records(
     # The folders it had left first, with the rights they had: also one that an earlier write
     # had left, undone from under this one. The artist's files come last: they stay while another
     # album of the artist's is there.
-    order = {id(r): _left_empty(r) - bool(r["detail"].get("of_the_artist")) for r in rest}
+    order = {id(r): left_empty(r) - bool(r["detail"].get("of_the_artist")) for r in rest}
     for record in _in_turn(sorted(rest, key=lambda r: -order[id(r)])):
         if record["action"] == "folder" and record["detail"].get("made") and record["path_after"]:
             made.append(record)
@@ -2611,7 +2611,7 @@ def _stays_with(record: Mapping[str, Any], after: Path) -> bool:
     return of_the_artist and after.exists() and _has_audio(after.parent)
 
 
-def _left_empty(record: Mapping[str, Any]) -> bool:
+def left_empty(record: Mapping[str, Any]) -> bool:
     """Whether a record is of a folder taken away once it was empty."""
     left = record["action"] == "folder" and not record["detail"].get("made")
     return bool(left and record["path_before"] and not undoing.respelt(record))
@@ -2646,7 +2646,7 @@ def _in_turn(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _not_needed(records: Sequence[Mapping[str, Any]]) -> None:
     """Folders made again that nothing went back into: what was in them is elsewhere since."""
-    again = [Path(r["path_before"]) for r in records if _left_empty(r)]
+    again = [Path(r["path_before"]) for r in records if left_empty(r)]
     for folder in sorted(again, key=lambda f: len(f.parts), reverse=True):
         with contextlib.suppress(OSError):
             folder.rmdir()
