@@ -198,3 +198,25 @@ async def test_the_list_looks_at_them_again_too(
     found = await said(client, "/api/libraries/1/unreadable")
     assert (found["files"], found["well"], found["mended"]) == ([], 1, ["Band/Tide"])
     assert conn.execute("SELECT wrong, played FROM files").fetchall() == [(None, None)]
+
+
+def test_lyrics_that_count_as_plain_are_looked_at_again(tmp_path: Path) -> None:
+    """Synced lyrics under a title line counted as plain ones (lrc.py): only a file with plain
+    ones is read again, and what is known of whether it plays stays."""
+    folder = tmp_path / "music" / "A"
+    folder.mkdir(parents=True)
+    words = {"1.mp3": "plain", "2.mp3": "synced", "3.mp3": ""}
+    for name in words:
+        (folder / name).write_bytes(made.mp3(20))
+    then = "2026-12-20T00:00:00+00:00"
+    _rc31(tmp_path / "curator.db", [(name, "", then) for name in words])
+    conn = sqlite3.connect(tmp_path / "curator.db", isolation_level=None)
+    for name, lyrics in words.items():
+        conn.execute(
+            "UPDATE files SET extra = json_object('lyrics', ?) WHERE name = ?", (lyrics, name)
+        )
+    conn.close()
+    libraries = Libraries(open_database(tmp_path / "curator.db"))
+    assert libraries.stale(1, "A") == {"1.mp3"}
+    played = libraries.conn.execute("SELECT DISTINCT played FROM files").fetchall()
+    assert played == [(then,)]
