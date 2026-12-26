@@ -3,11 +3,11 @@
      TheAudioDB's (K-SourceOrder.dc.html, version 103; Phase 15, decision 0044). Checked with
      the service before it is saved, and only its last four characters shown. -->
 <script>
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, failed, sentence } from '../../lib/toast.svelte.js';
 
-  /** @type {{ service: 'fanart' | 'theaudiodb', shown: { set: boolean, end: string | null }, changed: (next: { set: boolean, end: string | null }) => void, close: () => void }} */
+  /** @type {{ service: 'fanart' | 'theaudiodb', shown: { set: boolean, end: string | null }, changed: (service: 'fanart' | 'theaudiodb', next: { set: boolean, end: string | null }) => void, close: () => void }} */
   let { service, shown, changed, close } = $props();
   let key = $state('');
   let error = $state('');
@@ -15,11 +15,14 @@
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
   onMount(() => dialog?.focus());
+  // An answer can come once it is closed, and another service's is open in its place.
+  let here = true;
+  onDestroy(() => (here = false));
 
   const TEXT = {
     fanart: {
       title: 'fanart.tv',
-      intro: 'Artist pictures: square portraits and wide backgrounds, found by each artist’s MusicBrainz identity. Without a key, artist pictures come from the other sources in Sources, in order.',
+      intro: 'Artist pictures: square portraits and wide backgrounds, found by each artist’s MusicBrainz identity. Without a key, they come from the next source in each profile’s order.',
       label: 'Your fanart.tv API key',
       unknown: 'fanart.tv doesn’t know this key. Copy it again from fanart.tv.',
       how: 'Free with a fanart.tv account. The key stays on this server and is sent to fanart.tv only; the curator shows its last four characters.',
@@ -43,27 +46,29 @@
       return;
     }
     checking = true;
-    const result = await api(`/api/keys/${service}`, { key });
+    const of = service;
+    const result = await api(`/api/keys/${of}`, { key });
     const { status, data } = result;
     checking = false;
     if (!isOk(status)) {
       error = sentence(result, data.error === 'unknown' ? t.unknown : data.error === 'unreachable' ? `${t.title} couldn’t be reached. Try again in a minute.` : 'The service couldn’t be reached.');
       return;
     }
-    changed(data[service]);
-    close();
+    changed(of, data[of]);
+    if (here) close();
     say(`${t.title} key saved · used from the next look-up`);
   }
 
   async function remove() {
-    const result = await api(`/api/keys/${service}/remove`, {});
+    const of = service;
+    const result = await api(`/api/keys/${of}/remove`, {});
     if (!isOk(result.status)) {
       failed(result, `The ${t.title} key wasn’t removed`);
       return;
     }
     const { data } = result;
-    changed(data[service]);
-    close();
+    changed(of, data[of]);
+    if (here) close();
     say(`${t.title} key removed · the next source in order is used instead`);
   }
 </script>

@@ -54,6 +54,6 @@
         >
       {/each}
     </div>
-    <p class="cq-hint">Albums waiting in Identify change at once. Albums already applied keep their tags.</p>
+    <p class="cq-hint">Albums waiting in Identify change at once. Albums already written keep their tags.</p>
   </div>
 </div>

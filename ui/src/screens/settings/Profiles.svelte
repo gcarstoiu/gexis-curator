@@ -14,6 +14,7 @@
   import { typesLine } from '../../lib/artists.svelte.js';
   import { TEMPLATE, example } from '../../lib/names.js';
   import { SURE, SAME, TOPICS, SOURCE_NAMES, LEVELS } from './mock.js';
+  import NotRead from './NotRead.svelte';
   import SeveralSheet from './SeveralSheet.svelte';
   import Id3Sheet from './Id3Sheet.svelte';
   import NamesSheet from './NamesSheet.svelte';
@@ -36,12 +37,17 @@
   /** @type {'' | 'several' | 'id3' | 'names' | 'threshold' | 'same' | 'sure' | 'lyrics' | 'sound' | 'types' | 'rename' | 'copy' | 'remove' | `source:${string}`} */
   let sheet = $state('');
   let saving = $state(false);
-  let keyed = $state(/** @type {Record<string, boolean>} */ ({ fanart: false, theaudiodb: false }));
+  // Which services have their key; empty until that is known.
+  let keyed = $state(/** @type {Record<string, boolean>} */ ({}));
 
-  onMount(() => {
+  function load() {
+    profiles.failed = players.failed = false;
     loadProfiles();
-    if (!lib.loaded) loadLibraries();
     if (!players.loaded) loadPlayers();
+  }
+  onMount(() => {
+    load();
+    if (!lib.loaded) loadLibraries();
     api('/api/keys').then(({ status, data }) => {
       if (isOk(status)) keyed = { fanart: !!data.fanart?.set, theaudiodb: !!data.theaudiodb?.set };
     });
@@ -94,9 +100,9 @@
 
 <p class="pf-intro">A profile says how a library’s files are written and what is looked up for them. Each library uses one profile, and several libraries can share it. Where the music is, and whether it is copied, is each library’s own: in Libraries. Libraries are added in Library.</p>
 
-{#if !profiles.loaded}
-  <p class="cq-hint">Loading the profiles…</p>
-{:else if shown}
+{#if !shown || !players.loaded}
+  <NotRead failed={profiles.failed || players.failed} again={load} />
+{:else}
   <div class="pf-split {picked ? 'is-editing' : ''}">
     <div class="pf-list">
       {#each profiles.list as p (p.id)}
@@ -218,8 +224,8 @@
         />
       </div>
       <p class="cq-hint">
-        A change works out again the albums waiting in Identify in {shown.libraries.length ? andList(shown.libraries.map((l) => l.name)) : 'the libraries that use it'}, with no new look-ups; albums already written stay as they are, and Put
-        back returns each the way it was written.
+        A change works out again the albums waiting in Identify in {shown.libraries.length ? andList(shown.libraries.map((l) => l.name)) : 'the libraries that use it'}, with no new look-ups; albums already written stay as they are, and
+        Undo, in an album’s Changes, still returns it as it was.
       </p>
     </div>
   </div>

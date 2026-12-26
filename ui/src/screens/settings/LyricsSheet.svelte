@@ -39,7 +39,7 @@
     </div>
     <p class="cq-sub" style="margin: 0;">Lyrics come from LRCLIB, a free, crowd-sourced collection, synced to the music where it has them. It states no licence for the lyrics: keeping them in your files is your own choice.</p>
     <p class="cq-sub" style="margin: 0;">Synced lyrics are saved in each track and in a .lrc file beside it; plain ones in the track and a .txt file. Lyrics already synced are never changed; plain ones are replaced only by synced ones.</p>
-    <p class="cq-hint" style="margin: 0;">Nothing is looked up until you start it, from Home or Library, and nothing is written until you write it.</p>
+    <p class="cq-hint" style="margin: 0;">Nothing is looked up until you start it, from Home or Library. What it finds is written at once, and each album’s Changes can undo it.</p>
     <div class="cq-row">
       <button type="button" class="cq-btn {profile.lyrics ? 'cq-btn--quiet' : 'cq-btn--primary'}" disabled={busy} onclick={flip}>{profile.lyrics ? 'Turn off' : 'Turn on'}</button>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>

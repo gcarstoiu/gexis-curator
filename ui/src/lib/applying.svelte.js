@@ -15,9 +15,11 @@ export const undo = $state({
   jobs: {},
 });
 
+/** Gives whether they could be read. */
 export async function loadUndo() {
   const { status, data } = await api('/api/undo');
   if (isOk(status)) Object.assign(undo, data, { loaded: true });
+  return isOk(status);
 }
 
 async function polled() {

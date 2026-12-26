@@ -10,6 +10,7 @@
   import { say, failed as showFailed, sentence } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import { when } from '../lib/library.svelte.js';
+  import Held from './shared/Held.svelte';
   import PluginSheet from './plugins/PluginSheet.svelte';
   import { andList } from '../lib/players.svelte.js';
   import { BUILT, usedOf } from './plugins/mock.js';
@@ -249,9 +250,11 @@
     <p class="cq-hint" style="margin: 0;">Plugins placed in the plugins folder by hand are listed here when this page opens, switched off until you switch them on. Only the catalogue’s plugins are installed from this page.</p>
   {/if}
 
-  {#if open}
-    <PluginSheet plugin={open} {changed} close={() => (sheet = '')} />
-  {/if}
+  <Held of={open}>
+    {#snippet children(plugin)}
+      <PluginSheet {plugin} {changed} close={() => (sheet = '')} />
+    {/snippet}
+  </Held>
 
   {#if tab === 'catalogue'}
     <div class="cq-stack">

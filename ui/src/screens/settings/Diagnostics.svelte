@@ -201,6 +201,8 @@
     if (e.library == null || e.album == null) return;
     if (!(await openAlbum(e.library, e.album))) fail([{ head: 'The album didn’t open:', text: 'it has moved or gone since; it isn’t in the library now.' }]);
   }
+  /** Whether the job of an entry still runs or waits: Jobs lists no other. @param {number | null | undefined} id */
+  const goesOn = (id) => lib.jobs.some((j) => j.id === id && ['running', 'queued', 'paused'].includes(j.state));
   /** @param {number} job */
   function showJob(job) {
     jobsView.focus = job;
@@ -289,10 +291,10 @@
                 </div>
               {/if}
               {#if e.detail}<pre class="dg-trace">{e.detail}</pre>{/if}
-              {#if (e.album != null && e.library != null) || e.job != null}
+              {#if (e.album != null && e.library != null) || goesOn(e.job)}
                 <div class="cq-row" style="gap: 8px;">
                   {#if e.album != null && e.library != null}<button type="button" class="cq-btn cq-btn--quiet dg-small" onclick={() => showAlbum(e)}>Open the album</button>{/if}
-                  {#if e.job != null}<button type="button" class="cq-btn cq-btn--quiet dg-small" onclick={() => e.job != null && showJob(e.job)}>Open Jobs</button>{/if}
+                  {#if goesOn(e.job)}<button type="button" class="cq-btn cq-btn--quiet dg-small" onclick={() => e.job != null && showJob(e.job)}>Open Jobs</button>{/if}
                 </div>
               {/if}
             </div>

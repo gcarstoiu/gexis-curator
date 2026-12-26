@@ -79,11 +79,11 @@ export function change(j) {
     const left = (o['not applied'] ?? 0) + j.units.failed;
     if (j.params?.cover_only) {
       // A cover chosen by hand, written at once (decision 0064).
-      return { title: done ? 'Wrote a cover chosen by hand' : 'A cover chosen by hand wasn’t written', meta: done ? 'It can be put back from Jobs' : 'See Jobs for why', write: true };
+      return { title: done ? 'Wrote a cover chosen by hand' : 'A cover chosen by hand wasn’t written', meta: done ? 'It can be put back from its album’s Changes, in Library' : 'Its album is as it was', write: true };
     }
     return {
       title: j.params?.after ? `Wrote ${albums(done)} sure when identifying ended` : `Wrote ${albums(done)}`,
-      meta: `Each can be put back from Jobs${left ? ` · ${left} not written` : ''}`,
+      meta: `Each can be put back from its Changes, in Library${left ? ` · ${left} not written` : ''}`,
       write: true,
     };
   }

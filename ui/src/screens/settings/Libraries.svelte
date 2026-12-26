@@ -10,6 +10,8 @@
   import { moving } from '../../lib/moving.svelte.js';
   import { profiles, loadProfiles } from '../../lib/profiles.svelte.js';
   import { players, loadPlayers, andList } from '../../lib/players.svelte.js';
+  import NotRead from './NotRead.svelte';
+  import Held from '../shared/Held.svelte';
   import WatchSheet from './WatchSheet.svelte';
   import LibraryProfileSheet from './LibraryProfileSheet.svelte';
   import ModeSheet from './ModeSheet.svelte';
@@ -67,7 +69,7 @@
       <div class="cq-flow__end {source ? 'cq-flow__end--to' : ''}">
         <span class="gx-label">The library</span>
         <span class="cq-path cq-after">{library.folder}</span>
-        <span class="cq-hint">{library.counts.albums.toLocaleString('en-GB')} {library.counts.albums === 1 ? 'album' : 'albums'}{source ? '' : ', tidied where they are once you have checked the changes'}.</span>
+        <span class="cq-hint">{library.counts.albums.toLocaleString('en-GB')} {library.counts.albums === 1 ? 'album' : 'albums'}{source ? '.' : ', changed where they are when you use a release or start an action. What each file had is kept for Undo.'}</span>
       </div>
     </div>
   </div>
@@ -104,7 +106,7 @@
         type="choice"
         label="Watched folder"
         value={library.watch?.folder ? `${library.watch.folder} · ${library.watch.every === 60 ? 'every hour' : library.watch.every === 1 ? 'every minute' : `every ${library.watch.every} minutes`}` : 'Off'}
-        note={`New albums that land there are matched with ${library.name}’s profile, and moved into ${library.name} when applied.`}
+        note={`New albums that land there are identified with ${library.name}’s profile, and move into ${library.name} once their release is used.`}
         marks="N"
         onTap={() => (sheet = { kind: 'watch', id: library.id })}
       />
@@ -116,6 +118,8 @@
         <p class="cq-sub" style="margin: 0;">Add the folder that holds your music. Your profiles, keys and settings are kept.</p>
         <button type="button" class="cq-btn cq-btn--primary" onclick={() => (newLibrary.open = true)}>New library</button>
       </div>
+    {:else}
+      <NotRead failed={lib.failed} again={loadLibraries} />
     {/if}
   {/each}
 </div>
@@ -128,9 +132,12 @@
   <LooseSheet library={open} close={() => (sheet = null)} />
 {:else if open && sheet?.kind === 'remove'}
   <RemoveLibrarySheet library={open} close={() => (sheet = null)} />
-{:else if open && sheet?.kind === 'watch'}
-  <WatchSheet library={open} close={() => (sheet = null)} />
 {/if}
+<Held of={sheet?.kind === 'watch' ? open : null}>
+  {#snippet children(library)}
+    <WatchSheet {library} close={() => (sheet = null)} />
+  {/snippet}
+</Held>
 
 <style>
   .lb-sethead {
