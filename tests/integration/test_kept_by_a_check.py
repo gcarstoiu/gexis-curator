@@ -284,6 +284,19 @@ async def test_what_waits_in_a_watched_folder_outlasts_its_disk(
     monkeypatch.setattr(watch, "SETTLE", 0.0)
     await look()
     assert {f: proposals.find(2, f) for f in before} == before
+    rows = {
+        r["folder"]: r["changed"] for r in (await said(client, "/api/libraries/2/matches"))["rows"]
+    }
+    assert rows == {"One": 0, "Two": 0}
+    # One that really changed since says so.
+    with (incoming / "One" / "01.mp3").open("ab") as f:
+        f.write(b"\0" * 10)
+    await look()
+    await look()
+    rows = {
+        r["folder"]: r["changed"] for r in (await said(client, "/api/libraries/2/matches"))["rows"]
+    }
+    assert rows["One"] == 1 and rows["Two"] == 0
 
 
 async def test_new_music_waits_while_the_library_isnt_there(

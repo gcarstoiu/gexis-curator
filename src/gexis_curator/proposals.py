@@ -923,8 +923,13 @@ class MatchService:
             for n in self.libraries.indexed(library, p)
         }
         changed = sorted({*(detail.get("changed") or []), *new} & there)
-        self.proposals.mark(library, {album: changed}, "changed")
-        self.proposals.told(library)
+        if detail.get("seen") and detail["seen"] == self.seen(library, album):
+            # The very files it was identified by: they were away, as with a disk that
+            # wasn't connected, and are back.
+            changed = []
+        if changed != (detail.get("changed") or []):
+            self.proposals.mark(library, {album: changed}, "changed")
+            self.proposals.told(library)
 
     def _collection(self, library: int, folder: str) -> dict[str, Any]:
         """Whether a folder is loose tracks kept together, and the release each was from."""
