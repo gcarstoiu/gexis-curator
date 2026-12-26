@@ -237,14 +237,20 @@ def _stage(session: Any, url: str, staging: Path) -> dict[str, Any] | None:
         raise Failed(f"{host} broke off its picture ({type(error).__name__})") from None
     if not data.startswith(b"\xff\xd8"):
         return None
-    digest = hashlib.sha256(data).hexdigest()
+    return {"staged": keep_picture(staging, data), "bytes": len(data)}
+
+
+def keep_picture(staging: Path, data: bytes, ext: str = ".jpg") -> str:
+    """A picture kept in the curator, by its checksum; its name there."""
     staging.mkdir(parents=True, exist_ok=True)
-    target = staging / f"{digest}.jpg"
-    if not target.exists():
+    target = staging / f"{hashlib.sha256(data).hexdigest()}{ext}"
+    if target.exists():
+        os.utime(target)  # young again: what no one has yet is cleared by its age (tidying.py)
+    else:
         part = target.with_suffix(".part")
         part.write_bytes(data)
         part.replace(target)
-    return {"staged": target.name, "bytes": len(data)}
+    return target.name
 
 
 def _musicbrainz(server: Mapping[str, Any] | None) -> str:
@@ -782,6 +788,11 @@ class Artists:
             (library, release, json.dumps(written), _now()),
         )
         self.changed(library)
+
+    def found_again(self, library: int, release: str, file: Mapping[str, Any], at: str) -> None:
+        """A file written into an album is in another folder by now (tidying.renamed)."""
+        written = (self.albums(library).get(release) or {}).get("written") or []
+        self.wrote(library, release, [{**w, "folder": at} if w == file else w for w in written])
 
     def forget(self, artist: int) -> None:
         library = self._of(artist)

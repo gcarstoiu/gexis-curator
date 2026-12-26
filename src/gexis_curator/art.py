@@ -57,6 +57,7 @@ from .artists import (
     _musicbrainz,
     _text,
     album_artists,
+    keep_picture,
     listed_in,
     queue_files,
     waiting,
@@ -1085,17 +1086,6 @@ def _keep_artist(
     )
 
 
-def _stage(staging: Path, data: bytes) -> str:
-    digest = hashlib.sha256(data).hexdigest()
-    staging.mkdir(parents=True, exist_ok=True)
-    target = staging / f"{digest}.jpg"
-    if not target.exists():
-        part = target.with_suffix(".part")
-        part.write_bytes(data)
-        part.replace(target)
-    return target.name
-
-
 async def choose_artist(request: web.Request) -> web.Response:
     body = await read_json(request, {"mbid": str, "topic": str, "id": str})
     found = _artist(request, body["mbid"])
@@ -1115,7 +1105,7 @@ async def choose_artist(request: web.Request) -> web.Response:
     offered = art.offered.get(body["id"]) or {}
     credit = dict(offered.get("credit") or {})
     picture = {
-        "staged": _stage(request.app[ARTISTS_KEY].staging, data),
+        "staged": keep_picture(request.app[ARTISTS_KEY].staging, data),
         "bytes": len(data),
         "source": credit.get("source") or NAMES.get(str(offered.get("source")), ""),
         "page": credit.get("page") or "",
@@ -1151,7 +1141,7 @@ async def upload_artist(request: web.Request) -> web.Response:
         return refuse("kind", "that file doesn’t open as a picture. Choose another.", 415)
     data, size = bytearray(made[0]), made[1:]
     picture = {
-        "staged": _stage(request.app[ARTISTS_KEY].staging, made[0]),
+        "staged": keep_picture(request.app[ARTISTS_KEY].staging, made[0]),
         "bytes": len(data),
         "source": "Uploaded",
         "page": "",

@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What is no longer used is cleared from the data folder, and never what was just chosen."""
+
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_artists import BAND, SPREAD, client, drawn, idle, uploaded
+
+from gexis_curator import covers, tidying
+from gexis_curator.artists import ARTISTS_KEY, keep_picture
+from gexis_curator.covers import COVERS_KEY
+
+__all__ = ["client"]
+
+
+async def test_replaced_pictures_go_once_they_are_a_day_old(
+    client: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept, service = tmp_path / "config" / "artists", client.app[ARTISTS_KEY]
+    for shade in (10, 20, 30):
+        await uploaded(client, BAND, drawn(shade))
+    await uploaded(client, SPREAD, drawn(40))
+    assert len(list(kept.iterdir())) == 4
+    # All of them young: one may be chosen a moment ago, and still to be written.
+    await tidying.once(client.app)
+    assert len(list(kept.iterdir())) == 4
+    monkeypatch.setattr(tidying, "YOUNG", -60.0)
+    await tidying.once(client.app)
+    used = {service.artists.all(1)[m]["detail"]["picture"]["staged"] for m in (BAND, SPREAD)}
+    assert {p.name for p in kept.iterdir()} == used
+    # Put back, what was chosen by hand is no one's any more.
+    await client.post("/api/libraries/1/artists/put-back", json={})
+    await idle(client)
+    await tidying.once(client.app)
+    assert [p.read_bytes() for p in kept.iterdir()] == [drawn(40)]
+
+
+def test_one_chosen_again_is_young_again(tmp_path: Path) -> None:
+    name = keep_picture(tmp_path, b"made up")
+    os.utime(tmp_path / name, (1, 1))
+    before = (tmp_path / name).stat()
+    assert keep_picture(tmp_path, b"made up") == name
+    after = (tmp_path / name).stat()
+    assert after.st_mtime > before.st_mtime and after.st_ctime >= before.st_ctime
+
+
+async def test_small_covers_of_former_folders_go(
+    client: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    music = tmp_path / "music"
+    for folder in ("Band/2001 - One", "Band/2003 - Two"):
+        (music / folder / "cover.jpg").write_bytes(drawn(50))
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+
+    async def small(folder: str) -> int:
+        where = {"folder": folder, "size": "small"}
+        return int((await client.get("/api/libraries/1/album/cover", params=where)).status)
+
+    assert await small("Band/2001 - One") == await small("Band/2003 - Two") == 200
+    (music / "Band" / "2001 - One").rename(music / "Band" / "One")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    assert await small("Band/One") == 200
+    there, one = tmp_path / "config" / "covers", client.app[COVERS_KEY]
+    assert len(list(there.iterdir())) == 3
+    await tidying.once(client.app)
+    assert len(list(there.iterdir())) == 3
+    monkeypatch.setattr(covers, "YOUNG", -60.0)
+    await tidying.once(client.app)
+    assert {p.name for p in there.iterdir()} == set(one._known().values())
+    assert len(list(there.iterdir())) == 2

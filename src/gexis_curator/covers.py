@@ -32,6 +32,8 @@ LOOK = 600.0
 # made ahead as an album is read or written.
 AT_ONCE = 6
 AHEAD = 2
+# What is younger isn't cleared away: it may be of an album just come in (seconds).
+YOUNG = 24 * 3600.0
 # How long a list waits for a new one where it can show the album's last (seconds).
 SOON = 0.5
 
@@ -195,6 +197,28 @@ class Covers:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def prune(self, used: set[tuple[int, str]]) -> int:
+        """The covers of albums that are gone or have another folder by now, each a day old at
+        least; how many went. used: every album there is, by its library and folder."""
+        keys = {f"{library}-{_hash(album)}" for library, album in used}
+        known = self._known()
+        for key in [k for k in known if k not in keys]:
+            del known[key]
+        names, before = set(known.values()), time.time() - YOUNG
+
+        def cleared() -> int:
+            # Their own time is their picture's: when they were made is the other one.
+            gone = [
+                p
+                for p in self.folder.iterdir()
+                if p.name not in names and p.stat().st_ctime < before
+            ]
+            for path in gone:
+                path.unlink(missing_ok=True)
+            return len(gone)
+
+        return await asyncio.to_thread(cleared)
 
     def forget(self, libraries: set[int]) -> None:
         """The covers of libraries that are gone."""

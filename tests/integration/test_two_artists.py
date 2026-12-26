@@ -16,9 +16,10 @@ from aiohttp.test_utils import TestClient
 from audio_for_tests import make
 from mediafile import MediaFile
 
+from gexis_curator import tidying
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
-from gexis_curator.artists import ARTISTS_KEY
+from gexis_curator.artists import ARTISTS_KEY, NFO
 from gexis_curator.config import Config
 from gexis_curator.proposals import MATCH_KEY
 
@@ -390,3 +391,56 @@ async def test_what_was_written_is_put_back_wherever_the_artist_is_now(
     assert {p.name for p in (music / DUETS).iterdir()} == {"01.mp3", "02.mp3"}
     again = await client.post("/api/libraries/1/artists/put-back", json={"artists": ids})
     assert again.status == 409
+
+
+async def renamed(client: Client) -> tuple[str, str]:
+    """The joint album looked up and renamed: its new folder, and the job's Undo."""
+    await client.post("/api/libraries/1/artists/look-up", json={})
+    await idle(client)
+    body = {"folders": [DUETS], "album": {}, "rename": True}
+    job = (await (await client.post("/api/libraries/1/edit", json=body)).json())["job"]["id"]
+    await idle(client)
+    [new] = (await shown(client))[1]
+    assert new != DUETS
+    return new, f"/api/jobs/{job}/undo"
+
+
+async def test_the_curators_files_in_an_album_stay_its_own_after_a_rename_and_its_undo(
+    client: Client, tmp_path: Path
+) -> None:
+    music = tmp_path / "music"
+    new, undo = await renamed(client)
+    assert [w["name"] for w in (await shown(client))[1][new]["written"]] == ["artist.jpg", NFO]
+    await client.post("/api/libraries/1/album/artist", json={"folder": new, "mbid": KITE})
+    await idle(client)
+    assert KITE in (music / new / NFO).read_text()
+    await client.post(undo, json={})
+    await idle(client)
+    [(back, album)] = (await shown(client))[1].items()
+    assert back == DUETS and [w["name"] for w in album["written"]] == ["artist.jpg", NFO]
+    await client.post("/api/libraries/1/artists/put-back", json={})
+    await idle(client)
+    assert {p.name for p in (music / DUETS).iterdir()} == {"01.mp3", "02.mp3"}
+
+
+async def test_files_written_before_an_earlier_rename_are_known_by_their_content(
+    client: Client, tmp_path: Path
+) -> None:
+    music = tmp_path / "music"
+    new, _ = await renamed(client)
+    # As a version before this one left it: its record still names the former folder.
+    service = client.app[ARTISTS_KEY]
+    written = service.artists.albums(1)[RELEASE]["written"]
+    service.artists.wrote(1, RELEASE, [{**w, "folder": DUETS} for w in written])
+    (music / new / "artist.jpg").write_bytes(b"the user's own by now")
+    assert (await shown(client))[1][new]["written"] == []
+    await tidying.once(client.app)
+    assert [w["name"] for w in (await shown(client))[1][new]["written"]] == [NFO]
+    await tidying.once(client.app)
+    await client.post("/api/libraries/1/album/artist", json={"folder": new, "mbid": KITE})
+    await idle(client)
+    assert KITE in (music / new / NFO).read_text()
+    await client.post("/api/libraries/1/artists/put-back", json={})
+    await idle(client)
+    assert not (music / new / NFO).exists()
+    assert (music / new / "artist.jpg").read_bytes() == b"the user's own by now"

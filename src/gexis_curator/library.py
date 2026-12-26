@@ -1114,6 +1114,14 @@ class Libraries:
             " WHERE library_id = ? AND folder = ? AND name = ?",
             [(into, folder, library, gone, f["name"]) for f in files],
         )
+        if into == library:
+            # The files written there for the artist shown with it are the curator's still (0080).
+            was, now = (f'"folder": {json.dumps(f)}' for f in (gone, folder))
+            self.conn.execute(
+                "UPDATE album_artists SET written = replace(written, ?, ?)"
+                " WHERE library_id = ? AND instr(written, ?)",
+                (was, now, library, was),
+            )
 
     def carry(
         self,
