@@ -172,7 +172,8 @@ def _chains(mine: list[Record], later: list[Record]) -> list[_Chain]:
                 at[chain.now] = chain
             went += [folder] if was != to else []
         gone = {_path(r, "before") for r in emptied if (r.get("job"), r.get("folder")) == write}
-        for path in [p for p in at if os.path.dirname(p) in gone]:
+        here = {id(chain) for chain in moved}
+        for path in [p for p in at if os.path.dirname(p) in gone and id(at[p]) not in here]:
             # Taken away by then, it would have gone with the rest, were it there.
             if (home := _left(os.path.dirname(path), carried)) is None:
                 continue
