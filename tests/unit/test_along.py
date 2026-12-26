@@ -11,10 +11,10 @@ from gexis_curator import along
     [
         ("Beatles", "The Beatles", True),
         ("Beatles, The", "The Beatles", True),
-        ("beyonce", "Beyonc\u00e9", True),
+        ("zoe", "Zo\u00e9", True),
         ("AC_DC", "AC/DC", True),
         ("ACDC", "AC/DC", True),
-        ("Dylan, Bob", "Bob Dylan", True),
+        ("Example, Ann", "Ann Example", True),
         ("The The", "The The", True),
         ("the", "The The", False),
         ("Beatles old", "The Beatles", False),
