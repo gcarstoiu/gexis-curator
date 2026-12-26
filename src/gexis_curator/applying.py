@@ -762,7 +762,8 @@ def _back_in_turn(
 ) -> contextlib.AbstractContextManager[None]:
     """An album goes back into a folder that another may be on its way into: the two take turns
     as well."""
-    roots = [params.get("home_root"), params.get("root"), *(r for r, _ in params["roots"] or ())]
+    known = params.get("roots") or ()
+    roots = [params.get("home_root"), params.get("root"), *(root for root, _ in known)]
     folders = {subject, str(params.get("home") or subject)}
     for record in (r for r in params["records"] if undoing.goes_back(r)):
         folder = os.path.dirname(record["path_before"])
