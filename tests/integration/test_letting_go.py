@@ -530,3 +530,28 @@ async def test_an_edit_that_cant_be_written_waits_whatever_starts(
     now = again.client.app[MATCH_KEY].proposals.find(1, SECOND)
     assert now is not None and now["state"] == "applied" and not now["detail"]["apply_error"]
     assert snapshot(again.root) != before
+
+
+@pytest.mark.parametrize("action", ["clean", "rename", "covers", "lyrics", "sound"])
+async def test_an_action_leaves_out_an_album_whose_edit_waits(
+    curator: Curator,  # noqa: F811
+    action: str,
+) -> None:
+    """It wrote the edit that couldn't be written along with what it had found, unasked."""
+    before = snapshot(curator.root)
+    shut(curator, SECOND, True)
+    await curator.ask("edit", {"folders": [SECOND], "album": {"genre": "Folk"}, "write": True})
+    await curator.idle()
+    shut(curator, SECOND, False)
+    job = await curator.start(action, [SECOND])
+    await curator.idle()
+    (unit,) = curator.client.app[JOBS_KEY].results(job)
+    assert unit["result"]["state"] == "not applied"
+    assert "Try it again or drop it first" in unit["result"]["reason"]
+    assert snapshot(curator.root) == before
+    found = curator.client.app[MATCH_KEY].proposals.find(1, SECOND)
+    assert found is not None and "may not write" in found["detail"]["apply_error"]
+    await curator.ask(f"/api/proposals/{found['id']}/apply?now=1", {})
+    await curator.idle()
+    now = curator.client.app[MATCH_KEY].proposals.find(1, SECOND)
+    assert now is not None and now["state"] == "applied"
