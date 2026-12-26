@@ -1870,7 +1870,8 @@ async def undo_job(request: web.Request) -> web.Response:
     def looked_at() -> tuple[set[str], str]:
         """Those written to since; and why the only copy of one album isn't deleted."""
         later: set[str] = set()
-        if service.undo.written_since(of["id"]):
+        # Of one album alone, another of the same run may have been written on top of it.
+        if body.get("folder") is not None or service.undo.written_since(of["id"]):
             after = since(service, of, folders)
             later = {f for f in folders if not after[f].apart}
         why = ""

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import itertools
 import os
 import shutil
 import threading
@@ -1655,3 +1656,189 @@ def test_what_an_earlier_write_replaced_is_kept_for_the_later_one(
     assert outcomes(curator.undo(2, folder)) == {"undone"}
     curator.store.prune()
     assert snapshot(root) == before
+
+
+# ── What lies in a folder that went as a whole ──────────────────────────────────────
+
+
+class Told:
+    """An album with a list in a folder beside its tracks, which goes along as a whole: the
+    list is written by some jobs, the album renamed by others. What it is to be once only some
+    of them stand is what these alone would have made of it."""
+
+    def __init__(self, curator: Curator, steps: str) -> None:
+        self.curator, self.at = curator, "Old"
+        self.held = {0: b"as the user wrote it\n"}
+        root = curator.root
+        album(root)
+        (root / "Old" / "Scans" / "Inside").mkdir(parents=True)
+        (root / "Old" / "Scans" / "back.png").write_bytes(b"back")
+        (root / "Old" / "Scans" / "Inside" / "all.m3u").write_bytes(self.held[0])
+        self.before = snapshot(root)
+        self.folders: dict[int, str] = {}  # what each rename called it
+        self.named: dict[int, str] = {}  # the folder each job's records are under
+        for step in steps:
+            self.named[curator.job + 1] = self.at
+            if step == "w":
+                self._written()
+            else:
+                self._renamed(f"New {curator.job + 1}")
+        self.open = set(range(1, curator.job + 1))
+
+    def _written(self) -> None:
+        curator = self.curator
+        curator.job += 1
+        path = curator.root / self.at / "Scans" / "Inside" / "all.m3u"
+        base = {"job": curator.job, "library": 1, "root": str(curator.root), "mode": "inplace"}
+        album_ = applying.Album(self.at, base, curator)  # type: ignore[arg-type]
+        self.held[curator.job] = f"by job {curator.job}\n".encode()
+        old, held = hashlib.sha256(path.read_bytes()).hexdigest(), path.read_bytes()
+        record = album_.keep("file", path, path, {"replaced": old}, pieces={old: held})
+        writing.write_new(path, self.held[curator.job], path, over=True)
+        now = hashlib.sha256(self.held[curator.job]).hexdigest()
+        album_.written(record, path, {"sha_after": now})
+        result = {"state": "applied", "mode": "inplace", "to": self.at}
+        curator.results[(curator.job, self.at)] = result
+
+    def _renamed(self, to: str) -> None:
+        done = self.curator.apply(self.at, renamed(self.at, to, "1.flac", "2.mp3"))
+        assert done["state"] == "applied", done
+        self.folders[self.curator.job] = self.at = to
+
+    def undo(self, job: int, stop_at: int = 0) -> None:
+        curator = self.curator
+        self.open.discard(job)
+        homes = [f for j, f in sorted(self.folders.items()) if j in self.open and j > job]
+        folder = self.named[job]
+        home = homes[-1] if homes else folder
+        curator.calls.clear()
+        curator.stop_at = stop_at
+        try:
+            done = curator.undo(job, folder, home=home)
+        except Stop:
+            curator.stop_at = 0
+            if not curator.store.can(job, folder):
+                self._handed(job, folder)
+                return
+            done = curator.undo(job, folder, home=home)
+        curator.stop_at = 0
+        assert outcomes(done) == {"undone"} and "stays" not in done, (job, done)
+        self._handed(job, folder)
+
+    def _handed(self, job: int, folder: str) -> None:
+        """The later jobs' records are under the folder the album has without this one
+        (apply._taken_out)."""
+        curator, at = self.curator, folder
+        for later in sorted(j for j in self.open if j > job):
+            theirs = self.named[later]
+            result = curator.results.pop((later, theirs))
+            to = at if result["to"] == theirs else result["to"]
+            curator.store.rehoused(later, theirs, at)
+            curator.results[(later, at)] = {**result, "to": to}
+            self.named[later], at = at, to
+
+    def is_as_told(self) -> None:
+        root = self.curator.root
+        writes = [j for j in self.held if j in self.open]
+        names = [f for j, f in sorted(self.folders.items()) if j in self.open]
+        folder = names[-1] if names else "Old"
+        listed = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+        assert listed == {
+            f"{folder}/{n}" for n in ("1.flac", "2.mp3", "Scans/back.png", "Scans/Inside/all.m3u")
+        }, self.open
+        held = (root / folder / "Scans" / "Inside" / "all.m3u").read_bytes()
+        assert held == self.held[max(writes, default=0)], self.open
+        assert [p.name for p in root.iterdir()] == [folder]
+
+
+@pytest.mark.parametrize("steps", ["wr", "rw", "wrw", "rwr", "rrw", "wrr"])
+def test_what_is_in_a_folder_that_moved_is_undone_in_any_order(tmp_path: Path, steps: str) -> None:
+    for n, order in enumerate(itertools.permutations(range(1, len(steps) + 1))):
+        base = tmp_path / f"{n}"
+        base.mkdir()
+        told = Told(Curator(base), steps)
+        told.is_as_told()
+        for job in order:
+            told.undo(job)
+            told.is_as_told()
+        assert snapshot(told.curator.root) == told.before, order
+        told.curator.conn.close()
+
+
+@pytest.mark.parametrize("steps", ["wr", "rw", "wrw", "rwr"])
+def test_a_stop_anywhere_as_a_file_in_a_moved_folder_is_undone(tmp_path: Path, steps: str) -> None:
+    """Between any two calls to the service: once more, and it is as if there had been none."""
+    for order in itertools.permutations(range(1, len(steps) + 1)):
+        stop_at, reached = 0, True
+        while reached:
+            stop_at, reached = stop_at + 1, False
+            base = tmp_path / f"{''.join(map(str, order))}-{stop_at}"
+            base.mkdir()
+            told = Told(Curator(base), steps)
+            for job in order:
+                told.undo(job, stop_at)
+                reached = reached or len(told.curator.calls) >= stop_at
+                told.is_as_told()
+            assert snapshot(told.curator.root) == told.before, (order, stop_at)
+            told.curator.conn.close()
+
+
+def test_what_isnt_there_to_be_undone_is_said(curator: Curator, tmp_path: Path) -> None:
+    """Deleted since, or moved by hand: it can't be told, so it isn't taken for done in
+    silence. What it had replaced is there again, where its folder is."""
+    root = curator.root
+    album(root)
+    (root / "Old" / "cover.png").write_bytes(b"the user's own")
+    before = snapshot(root)
+    chosen = tmp_path / "chosen.png"
+    chosen.write_bytes(png(600, 1))
+    given: list[dict[str, Any]] = [
+        {"file": n, "tags": [], "path": None} for n in ("1.flac", "2.mp3")
+    ]
+    more = {"cover_path": str(chosen), "by_hand": True}
+    curator.apply("Old", given, cover_file="cover.png", **more)
+    (root / "Old" / "cover.png").unlink()
+    assert outcomes(curator.undo(1, "Old")) == {"undone"} and snapshot(root) == before
+    (root / "Old" / "cover.png").unlink()
+    for under in (False, True):
+        first = curator.job + 1
+        curator.apply("Old", given, **more)
+        if under:
+            curator.apply("Old", [titled("1.flac", "Song 1", "Other")])
+        (root / "Old" / "cover.png").unlink()
+        done = curator.undo(first, "Old")
+        assert outcomes(done) == {"undone"}
+        assert {r["note"] for r in done["results"]} == {
+            "",
+            "cover.png isn’t there any more: it was deleted or moved since.",
+        }
+
+
+@pytest.mark.parametrize("under", [False, True], ids=["alone", "under a later one"])
+def test_a_list_whose_folder_went_is_no_success(tmp_path: Path, under: bool) -> None:
+    """The user moved the folder it is in somewhere else."""
+    told = Told(Curator(tmp_path), "wr" if under else "w")
+    root, folder = told.curator.root, "New 2" if under else "Old"
+    (root / folder / "Scans").rename(root / "elsewhere")
+    done = told.curator.undo(1, "Old", home=folder)
+    assert [(r["outcome"], r["note"].split(":")[0]) for r in done["results"]] == [
+        ("left", "all.m3u is gone")
+    ]
+    assert (root / "elsewhere" / "Inside" / "all.m3u").read_bytes() == b"by job 1\n"
+
+
+def test_a_folder_goes_back_into_the_one_that_is_there_again(tmp_path: Path) -> None:
+    """The user made one of that name since: what the other holds goes in there, but for names
+    that are taken, which are said."""
+    told = Told(Curator(tmp_path), "r")
+    root = told.curator.root
+    inside = root / "Old" / "Scans" / "Inside"
+    inside.mkdir(parents=True)
+    (inside / "all.m3u").write_bytes(b"another")
+    done = told.curator.undo(1, "Old")
+    assert {r["note"] for r in done["results"] if r["outcome"] == "left"} == {
+        "all.m3u couldn’t go back: another file has its old name."
+    }
+    assert (root / "Old" / "Scans" / "back.png").is_file()
+    assert (inside / "all.m3u").read_bytes() == b"another"
+    assert (root / "New 1" / "Scans" / "Inside" / "all.m3u").read_bytes() == told.held[0]

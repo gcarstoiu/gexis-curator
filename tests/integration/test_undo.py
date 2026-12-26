@@ -812,3 +812,47 @@ async def test_an_album_cut_off_and_written_to_since_stays_as_it_is(curator: Cur
     assert await curator.undo(edit) == {"tide": UNDONE}
     assert await curator.undo(job) == {"tide": UNDONE}
     assert snapshot(curator.music) == before
+
+
+async def test_a_list_in_a_folder_that_a_later_rename_took_along(curator: Curator) -> None:
+    """The cue sheets of an album's discs name the files as the first Rename called them; the
+    second took the disc folders along. The first undone alone, then the second."""
+    for disc in (1, 2):
+        where = curator.music / "Band/2001 - Set" / f"CD{disc}"
+        album(where, "Set", "mp3", disc=disc, disctotal=2)
+        (where / "disc.cue").write_text('FILE "1.mp3" MP3\nFILE "2.mp3" MP3\n')
+        (where / "rip.log").write_text(str(disc))
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    first = await curator.write(1, "Band/2001 - Set", rename=True)
+    template = {"template": "%album%/%track% %title%"}
+    await curator.ask("/api/profiles/1/template", template)
+    [known] = curator.index(1)
+    second = await curator.write(1, known, rename=True)
+    assert "Set" in curator.index(1)
+    for job in (first, second):
+        assert {r["state"] for r in (await curator.undo(job)).values()} == {"undone"}
+    assert snapshot(curator.music) == before
+
+
+async def test_one_album_of_a_run_whose_folder_another_took_along(curator: Curator) -> None:
+    """An MP3 copy lies inside the album's folder, and was the last to leave it: it took the
+    rest of it along. The album undone alone, then all of the run."""
+    release = {"year": 2001, "mb_albumid": "rel-Tide"}
+    where = curator.music / "Nils old" / "Tide"
+    for n in (1, 2):
+        song(where / f"{n}.flac", f"Song {n}", "Tide (Deluxe)", n, **release)
+        song(where / "MP3" / f"{n}.mp3", f"Song {n}", "Tide (Deluxe)", n, **release)
+    (where / "all.m3u").write_text("1.flac\n2.flac\n")
+    (where / "rip.log").write_text("ripped")
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    run = await curator.write(1, "Nils old/Tide", "Nils old/Tide/MP3", rename=True)
+    lists = [p for p in curator.music.rglob("all.m3u") if p.parent != where]
+    assert lists and lists[0].read_text() != "1.flac\n2.flac\n"
+    assert await curator.undo(run, "Nils old/Tide") == {"Nils old/Tide": UNDONE}
+    assert await curator.undo(run) == {"Nils old/Tide/MP3": UNDONE}
+    assert snapshot(curator.music) == before
+    assert sorted(curator.index(1)) == ["Nils old/Tide", "Nils old/Tide/MP3"]
