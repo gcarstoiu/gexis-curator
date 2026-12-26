@@ -220,3 +220,32 @@ def test_lyrics_that_count_as_plain_are_looked_at_again(tmp_path: Path) -> None:
     assert libraries.stale(1, "A") == {"1.mp3"}
     played = libraries.conn.execute("SELECT DISTINCT played FROM files").fetchall()
     assert played == [(then,)]
+
+
+@pytest.mark.parametrize("why", ["schema", "lyrics"])
+async def test_played_whole_and_read_again_it_is_read_once(
+    aiohttp_client: ClientMaker, tmp_path: Path, why: str
+) -> None:
+    """Files that play from beginning to end and are to be read again, by the schema's step or
+    as the lyrics beside one couldn't be opened, stayed so, and were read by every check."""
+    folder = tmp_path / "share" / "old" / "Band" / "Tide"
+    track(folder / "01.mp3", 1, WHOLE)
+    words = folder / "01.lrc"
+    words.write_text("[00:01.00] Words")
+    if why == "lyrics":
+        words.chmod(0)
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    await posted(client, "/api/libraries/1/health", {"folders": ["Band/Tide"]})
+    libraries = client.app[SERVICE_KEY].libraries
+    [(played,)] = libraries.conn.execute("SELECT played FROM files").fetchall()
+    assert played
+    words.chmod(0o644)
+    if why == "schema":
+        libraries.conn.execute("UPDATE files SET read_v = 5")
+    read = []
+    for _ in range(2):
+        job = (await posted(client, "/api/libraries/1/scan", {}))[1]["job"]["id"]
+        read.append([r["subject"] for r in client.app[SERVICE_KEY].jobs.results(job)])
+    assert read == [["Band/Tide"], []]
+    known = "SELECT played, json_extract(extra, '$.lyrics') FROM files"
+    assert libraries.conn.execute(known).fetchall() == [(played, "synced")]

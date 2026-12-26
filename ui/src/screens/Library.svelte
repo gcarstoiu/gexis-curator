@@ -307,7 +307,7 @@
     const spare = here.reduce((n, r) => n + r.copies.filter((c) => c.among).length, 0);
     const kept = copies.kept.length;
     if (!here.length) return { says: kept ? `Each in one folder, apart from ${kept} you keep` : 'Each release in one folder', short: 'none', off: !kept, n: 0 };
-    return { says: `${count(here.length, 'release')} ${here.some((r) => r.copies.length > 2) ? 'more than once' : 'twice'} · ${count(spare, 'copy', 'copies')} to choose from`, short: '', off: false, n: here.length };
+    return { says: `${count(here.length, 'release')} ${here.some((r) => r.copies.length > 2) ? 'more than once' : 'twice'}${spare ? ` · ${count(spare, 'copy', 'copies')} to choose from` : ''}`, short: '', off: false, n: here.length };
   });
   // What the page goes by and couldn't read: said, with Try again, not taken for none.
   const lost = $derived(

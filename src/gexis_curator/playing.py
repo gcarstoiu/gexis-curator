@@ -107,7 +107,7 @@ def health_hooks(service: HealthService) -> Hooks:
             "root": library["folder"],
             "files": [{k: f[k] for k in keep} for f in take],
             "more": _at(take[-1]) if len(take) < len(left) else None,
-            "before": len(files) - len(left),
+            "before": sum((f["played"] or "") >= begun for f in files),
         }
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
@@ -118,9 +118,9 @@ def health_hooks(service: HealthService) -> Hooks:
         for f in detail["files"]:
             by_folder.setdefault(f["folder"], []).append(f)
         heard = sum(service.libraries.heard(library, *each) for each in by_folder.items())
-        if not heard and (detail["files"] or not detail.get("before")):
+        if not heard and (detail["files"] or not (detail.get("before") or detail.get("more"))):
             # Renamed while it was played: its unit follows it (Jobs.follow), and is taken up
-            # again before the job ends.
+            # again before the job ends. A piece whose files are only gone leaves the next ones.
             return {"state": "waiting"}
         so_far = job["params"].get("so_far") or {}
         came = {k: detail[k] + so_far.get(k, 0) for k in ("bytes", "time")}

@@ -1170,6 +1170,17 @@ class MatchService:
             if release:
                 where = bound[0] if bound and bound[0] is not None else b["folder"]
                 near.setdefault((where.casefold(), release), []).append(b)
+        if any(len(each) > 1 for each in near.values()):
+            # Not with a copy that is gone, or in a recycle bin, as a check found: it is kept
+            # for as long as it may come back. One written has gone on, out of a folder that
+            # albums move out of.
+            here = set(self.albums(library))
+            moves = (self.libraries.found(library) or {}).get("mode") == "move"
+            gone_on = ("applied", "up to date") if moves else ()
+            near = {
+                k: [b for b in each if b["folder"] in here or b["state"] in gone_on]
+                for k, each in near.items()
+            }
         alike = [(b, len(each) > 1) for each in near.values() for b in each]
         members: list[dict[str, Any]] = []
         for b, several in alike:

@@ -343,3 +343,27 @@ async def test_a_large_folder_is_played_a_piece_at_a_time(
     result = queue.results(whole)[0]["result"]
     size = sum(p.stat().st_size for p in folder.iterdir())
     assert (result["files"], result["bytes"]) == (7, size)
+
+
+@pytest.mark.parametrize("gone", [(1, 2), (3, 4), (5,), (1, 2, 3, 4, 5)])
+async def test_a_piece_of_a_large_folder_gone_from_the_disk_leaves_the_rest(
+    aiohttp_client: ClientMaker,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    gone: tuple[int, ...],
+) -> None:
+    folder = tmp_path / "share" / "old" / "Podcast"
+    for n in range(1, 6):
+        track(folder / f"{n:02d}.mp3", n, WHOLE)
+    monkeypatch.setattr(playing, "PIECE", 2)
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    for n in gone:
+        (folder / f"{n:02d}.mp3").unlink()
+    _, body = await posted(client, "/api/libraries/1/health", {"folders": ["Podcast"]})
+    queue, left = client.app[JOBS_KEY], [f"{n:02d}.mp3" for n in range(1, 6) if n not in gone]
+    names = "SELECT name FROM files WHERE played IS NOT NULL ORDER BY name"
+    assert [str(row[0]) for row in queue.conn.execute(names)] == left
+    # With none of it there, as while it is being renamed, nothing is said of it.
+    came = queue.results(body["job"]["id"])[0]["result"]
+    expected = ("plays", len(left)) if left else ("waiting", None)
+    assert (came["state"], came.get("files")) == expected

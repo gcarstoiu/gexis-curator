@@ -365,6 +365,7 @@ def sound_hooks(service: SoundService, one: OneGo) -> Hooks:
         return {
             **job["params"],
             "part": part["part"] if part and part["seen"] == seen else None,
+            "seen": seen,
             "skip": sorted(service.matches.left(library["id"], folder)),
             "pieces": service.matches.pieces(library["id"], folder),
             "root": library["folder"],
@@ -386,7 +387,8 @@ def sound_hooks(service: SoundService, one: OneGo) -> Hooks:
         if detail.get("state") == "part":
             part = {
                 "part": detail["part"],
-                "seen": service.libraries.signature(library, folder),
+                # As they were when it began: one replaced meanwhile was perhaps heard before.
+                "seen": detail["seen"],
                 "failed": _failed_before(service.sound.get(library, folder)),
             }
             service.sound.keep(library, folder, "part", part)
