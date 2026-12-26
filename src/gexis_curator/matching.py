@@ -690,7 +690,7 @@ def changes(
         after["work"] = item.get("parentwork") or item.get("work")
         ext = os.path.splitext(name)[1].lower()
         lacks = (_V23_LACKS if v23 and ext in _ID3 else ()) + _FORMAT_LACKS.get(ext, ())
-        tags = _tags(before[name], after, lacks)
+        tags = _tags(before[name], after, lacks, v23 and ext in _ID3)
         dates = dates_of(before[name], after, {t["field"] for t in tags})
         credit = _credit(item, after)
         if credit is not None:
@@ -731,15 +731,20 @@ def _credited(item: Any) -> dict[str, Any]:
 
 
 def _tags(
-    before: Mapping[str, Any], after: Mapping[str, Any], lacks: Sequence[str] = ()
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+    lacks: Sequence[str] = (),
+    v23: bool = False,
 ) -> list[dict[str, Any]]:
     """A file's tag changes: FIELDS as MusicBrainz has them; FILLED only where it has a
-    value, but a date's month and day with its year once the year changes."""
+    value, but a date's month and day with its year once the year changes. An ID3v2.3 file
+    (v23) has several names in one, "Ann/Bob", which is the same."""
     # beets reads a missing number as 0 and a missing text or list as "" or []: "none".
     tags = [
         {"field": f, "from": before[f] or None, "to": after[f] or None}
         for f in FIELDS
         if (before[f] or None) != (after[f] or None)
+        and not (v23 and several.is_joined(before[f], after[f]))
     ]
     moved = {t["field"] for t in tags}
     for f in FILLED + credits.FIELDS:
@@ -747,6 +752,8 @@ def _tags(
             continue
         year = next((parts[0] for parts in _DATES.values() if f in parts[1:]), None)
         was, now = before[f] or None, after[f] or None
+        if v23 and several.is_joined(was, now):
+            continue
         if was != now and (now is not None or (year is not None and year in moved)):
             tags.append({"field": f, "from": was, "to": now})
     return tags

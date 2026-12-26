@@ -506,9 +506,7 @@ def _edit(
 ) -> Callable[[Path], None]:
     def edit(copy: Path) -> None:
         media = MediaFile(str(copy), id3v23=v23)
-        # mediafile's saving as ID3v2.3 drops TSST, the disc subtitle Lyrion reads there
-        # (Finding 015): kept, or replaced by the one asked for.
-        subtitle = credits.v23_disctitle(copy) if v23 else None
+        had = several.apart(media.mgfile.tags) if media.id3v23 else {}
         if drop:
             remove_old(media, drop)
         lists = {}
@@ -536,13 +534,12 @@ def _edit(
         if cover is not None:
             others = [i for i in media.images or [] if i.type != ImageType.front]
             media.images = [Image(cover, type=ImageType.front), *others]
-        media.save()
+        if media.id3v23:
+            several.save_v23(media.mgfile, had)  # mediafile's own drops the sort names
+        else:
+            media.save()
         if lists:
             several.write(copy, lists, v23)
-        if v23:
-            asked = next((t["to"] for t in tags if t["field"] == "disctitle"), subtitle)
-            if asked:
-                credited["disctitle"] = asked
         if credited:
             credits.write(copy, credited, v23)
         if (cover is not None or any(t["to"] not in (None, "", []) for t in tags)) and not (
