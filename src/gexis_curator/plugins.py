@@ -54,7 +54,19 @@ FIELDS = frozenset(
     }
 )
 SETTING_FIELDS = frozenset(
-    {"key", "type", "label", "default", "secret", "scope", "options", "onlyWhen", "note"}
+    {
+        "key",
+        "type",
+        "label",
+        "default",
+        "min",
+        "max",
+        "secret",
+        "scope",
+        "options",
+        "onlyWhen",
+        "note",
+    }
 )
 # Version 1 has the python form only: nothing proved a container form (decision 0031).
 FORMS = frozenset({"python"})
@@ -79,6 +91,23 @@ class Setting:
     options: tuple[str, ...]
     only_when: tuple[str, Any] | None
     note: str
+    # The lowest and highest a number may be, where it says.
+    min: float | None = None
+    max: float | None = None
+
+    def takes(self, value: Any) -> bool:
+        return _fits(self.type, value, self.options) and self.within(value)
+
+    def within(self, value: Any) -> bool:
+        return (self.min is None or value >= self.min) and (self.max is None or value <= self.max)
+
+    def value(self, values: dict[str, Any]) -> Any:
+        """What was set, or its default: also where a newer version of the plugin no longer
+        takes what was."""
+        return values[self.key] if self.set(values) else self.default
+
+    def set(self, values: dict[str, Any]) -> bool:
+        return self.key in values and self.takes(values[self.key])
 
 
 @dataclass(frozen=True)
@@ -119,6 +148,32 @@ def _fits(kind: str, value: Any, options: tuple[str, ...] = ()) -> bool:
     return isinstance(value, str)
 
 
+def _bounds(key: str, kind: str, row: dict[str, Any]) -> tuple[float | None, float | None]:
+    """The lowest and highest a number setting says it takes."""
+    for name in ("min", "max"):
+        if name in row and kind != "number":
+            raise Refused(f"The setting {key} says what {name} it takes, which only a number can.")
+        if name in row and not _fits("number", row[name]):
+            raise Refused(f"The setting {key} has a {name} that isn't a number.")
+    least, most = row.get("min"), row.get("max")
+    if least is not None and most is not None and least > most:
+        raise Refused(f"The setting {key} has a min above its max.")
+    return least, most
+
+
+def _number(value: float) -> str:
+    return str(int(value) if value == int(value) else value)
+
+
+def _range(setting: Setting) -> str:
+    """What a number setting takes, as the rest of a sentence."""
+    if setting.min is None:
+        return f"at most {_number(setting.max or 0)}."
+    if setting.max is None:
+        return f"at least {_number(setting.min)}."
+    return f"between {_number(setting.min)} and {_number(setting.max)}."
+
+
 def _setting(row: Any) -> Setting:
     if not isinstance(row, dict):
         raise Refused("Each of its settings must be an object.")
@@ -142,9 +197,12 @@ def _setting(row: Any) -> Setting:
         if not isinstance(raw, list) or not raw or not all(isinstance(o, str) for o in raw):
             raise Refused(f"The setting {key} is a choice without a list of options.")
         options = tuple(raw)
+    least, most = _bounds(key, str(kind), row)
+    # Without one, a number is 0, or the nearest to it that it takes.
+    nearest = least if (least or 0) > 0 else most if (most or 0) < 0 else 0
     default = row.get(
         "default",
-        {"toggle": False, "text": "", "number": 0}.get(str(kind), options[:1] and options[0]),
+        {"toggle": False, "text": "", "number": nearest}.get(str(kind), options[:1] and options[0]),
     )
     if not _fits(str(kind), default, options):
         raise Refused(f"The default of the setting {key} doesn't fit its type.")
@@ -157,7 +215,7 @@ def _setting(row: Any) -> Setting:
     ):
         raise Refused(f"The setting {key} has an onlyWhen that isn't [key, value].")
     note = row.get("note", "")
-    return Setting(
+    setting = Setting(
         key=key,
         type=str(kind),
         label=label.strip(),
@@ -167,7 +225,12 @@ def _setting(row: Any) -> Setting:
         options=options,
         only_when=(only_when[0], only_when[1]) if only_when else None,
         note=note if isinstance(note, str) else "",
+        min=least,
+        max=most,
     )
+    if not setting.within(default):
+        raise Refused(f"The default of the setting {key} doesn't fit its min and max.")
+    return setting
 
 
 def read_manifest(folder: Path, builtin: bool = False) -> Plugin:
@@ -324,10 +387,11 @@ class PluginStore:
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
-        for (value,) in conn.execute("SELECT value FROM plugin_settings"):
-            loaded = json.loads(value)
-            if isinstance(loaded, str):
-                hide(loaded)
+
+    def every(self) -> list[tuple[str, str, Any]]:
+        """Every value set, by its plugin and key: of plugins removed since too."""
+        rows = self.conn.execute("SELECT plugin, key, value FROM plugin_settings").fetchall()
+        return [(plugin, key, json.loads(value)) for plugin, key, value in rows]
 
     def enabled(self, plugin: str, default: bool = False) -> bool:
         """Switched on? A plugin never switched keeps its default: off, or on for a built-in."""
@@ -353,13 +417,18 @@ class PluginStore:
                 "DELETE FROM plugin_settings WHERE plugin = ? AND key = ?", (plugin, key)
             )
             return
-        if isinstance(value, str):
-            hide(value)
         self.conn.execute(
             "INSERT INTO plugin_settings (plugin, key, value) VALUES (?, ?, ?)"
             " ON CONFLICT (plugin, key) DO UPDATE SET value = excluded.value",
             (plugin, key, json.dumps(value)),
         )
+
+
+def _unlogged(setting: Setting | None, value: Any) -> None:
+    """Keep what was typed for a setting out of the log: a secret wherever it stands; another
+    text, or one whose plugin is gone, as a whole word. A choice is the plugin's own word."""
+    if isinstance(value, str) and (setting is None or setting.type == "text"):
+        hide(value, whole=setting is None or not setting.secret)
 
 
 def _from_hand(plugin: Plugin) -> dict[str, Any]:
@@ -378,6 +447,11 @@ class PluginService:
     about: Callable[[Plugin], dict[str, Any]] = _from_hand
     # A notifier's last result, sent or failed and why: set by notify.py (Phase 10).
     last: Callable[[Plugin], dict[str, Any] | None] = lambda _plugin: None
+
+    def __post_init__(self) -> None:
+        known = {(p.id, s.key): s for p in self.scan()[0] for s in p.settings}
+        for plugin, key, value in self.store.every():
+            _unlogged(known.get((plugin, key)), value)
 
     def on(self, plugin: Plugin) -> bool:
         if self.about(plugin)["blocked"]:
@@ -398,13 +472,15 @@ class PluginService:
         """A plugin as a worker loads it: folder, entry and the values of its settings,
         defaults filled in."""
         values = self.store.values(plugin.id)
+        for setting in plugin.settings:  # one placed since the start brings its own
+            _unlogged(setting, values.get(setting.key))
         return {
             "id": plugin.id,
             "name": plugin.name,
             "builtin": plugin.builtin,
             "path": plugin.folder,
             "entry": plugin.entry,
-            "settings": {s.key: values.get(s.key, s.default) for s in plugin.settings},
+            "settings": {s.key: s.value(values) for s in plugin.settings},
         }
 
     def running(self, kind: str) -> list[dict[str, Any]]:
@@ -419,7 +495,7 @@ class PluginService:
         values = self.store.values(plugin.id)
         rows = []
         for setting in plugin.settings:
-            value = values.get(setting.key, setting.default)
+            value = setting.value(values)
             row: dict[str, Any] = {
                 "key": setting.key,
                 "type": setting.type,
@@ -428,14 +504,14 @@ class PluginService:
                 "secret": setting.secret,
                 "note": setting.note,
                 "options": list(setting.options),
+                "min": setting.min,
+                "max": setting.max,
                 "onlyWhen": list(setting.only_when) if setting.only_when else None,
-                "set": setting.key in values,
+                "set": setting.set(values),
             }
             if setting.secret:
                 row["value"] = None
-                row["end"] = (
-                    value[-4:] if setting.key in values and isinstance(value, str) else None
-                )
+                row["end"] = value[-4:] if setting.set(values) and isinstance(value, str) else None
             else:
                 row["value"] = value
             rows.append(row)
@@ -506,6 +582,9 @@ async def set_setting(request: web.Request) -> web.Response:
         value = value.strip() or None
     if value is not None and not _fits(setting.type, value, setting.options):
         return refuse("value", "that value doesn’t suit this setting. Check it and try again.", 422)
+    if value is not None and not setting.within(value):
+        return refuse("range", _range(setting), 422)
+    _unlogged(setting, value)
     service.store.set(plugin.id, setting.key, value)
     # Named, never its value: a plugin's settings hold addresses and tokens.
     log.info("Plugin %s: setting %s changed", plugin.id, setting.key)

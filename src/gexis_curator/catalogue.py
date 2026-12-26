@@ -507,6 +507,8 @@ class Catalogue:
             folder.replace(aside)
             shutil.rmtree(aside, ignore_errors=True)
             self.installs.removed(plugin_id)
+            # One of this id placed by hand later starts switched off (decision 0030).
+            self.plugins.store.switch(plugin_id, False)
             log.info("catalogue: %s removed", plugin_id)
 
 
@@ -550,7 +552,10 @@ def daily(within: float = DAILY, pause: float = 600) -> Callable[[web.Applicatio
                 catalogue = app[CATALOGUE_KEY]
                 last = catalogue.tried_at or catalogue.read_at
                 if last is None or catalogue.clock() - last > within:
-                    await catalogue.read(app[CLIENT_KEY])
+                    try:
+                        await catalogue.read(app[CLIENT_KEY])
+                    except Exception:  # such as a full disk: it looks again the next time
+                        log.exception("Looking at the plugin catalogue failed")
                 await asyncio.sleep(pause)
 
         task = asyncio.create_task(loop())

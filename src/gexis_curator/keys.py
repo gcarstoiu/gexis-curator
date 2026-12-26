@@ -27,19 +27,28 @@ from .outside import CLIENT_KEY
 _KEY_SHAPE = re.compile(r"[!-~]{1,128}")
 
 _hidden: set[str] = set()
+# What isn't a secret, such as a server's address: only where it stands as a word of its own.
+_words: set[str] = set()
+# A shorter one, such as "all", is a word of the log's own.
+WORD = 4
 
 log = logging.getLogger(__name__)
 
 
-def hide(value: str) -> None:
-    """Never let this value reach a log."""
-    if value:
+def hide(value: str, whole: bool = False) -> None:
+    """Never let this value reach a log; whole: one that is no secret, as a whole word."""
+    if whole and len(value) >= WORD:
+        _words.add(value)
+    elif value and not whole:
         _hidden.add(value)
 
 
 def scrub(text: str) -> str:
     for value in sorted(_hidden, key=len, reverse=True):
         text = text.replace(value, "[key]")
+    for value in sorted(_words, key=len, reverse=True):
+        if value in text:
+            text = re.sub(rf"(?<!\w){re.escape(value)}(?!\w)", "[key]", text)
     return text
 
 
@@ -47,7 +56,7 @@ class Redact(logging.Filter):
     """Replaces every hidden value in a log record, its traceback included."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if not _hidden:
+        if not _hidden and not _words:
             return True
         message = record.getMessage()
         cleaned = scrub(message)
