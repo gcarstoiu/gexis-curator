@@ -582,12 +582,14 @@ def _belongs(letter: str) -> bool:
 
 
 def fitting(path: str) -> str:
-    """A place made from tags, each of its names cut to what a disk takes."""
+    """A place made from tags, each name a disk wouldn't take cut. Those it takes stay: they
+    were cut as they were made (matching.path_for), and a number added since to tell two
+    albums apart would go, and put both into one folder."""
     *folders, file = path.split("/")
     ending = PurePosixPath(file).suffix
     stem = file.removesuffix(ending)
-    names = [cut(f, NAME_MADE).rstrip(" .") if in_bytes(f) > NAME_MADE else f for f in folders]
-    if in_bytes(file) > NAME_MADE:
+    names = [cut(f, NAME_MADE).rstrip(" .") if in_bytes(f) > NAME_MAX else f for f in folders]
+    if in_bytes(file) > NAME_MAX:
         file = cut(stem, NAME_MADE - in_bytes(ending)).rstrip(" .") + ending
     return "/".join([*names, file])
 
