@@ -393,6 +393,21 @@ def test_files_of_another_user_are_written_and_counted(
     assert jobs.came([unit, unit])["owners"] == 4
 
 
+@pytest.mark.parametrize("refusal", [errno.EPERM, errno.EINVAL, errno.ENOTSUP])
+def test_an_owner_that_cant_be_given_stops_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refusal: int
+) -> None:
+    """Not allowed, not known to the container, or not kept by the disk."""
+    path = song(tmp_path, name="1")
+
+    def refused(*_: Any, **__: Any) -> None:
+        raise OSError(refusal, os.strerror(refusal))
+
+    monkeypatch.setattr(os, "chown", refused)
+    out, _ = written(tmp_path, LONG, path.name)
+    assert out["state"] == "applied"
+
+
 @pytest.mark.parametrize("fails", [1, 99])
 @pytest.mark.parametrize("tags_only", [False, True])
 def test_a_disk_that_fails_once_all_is_written_is_asked_again(

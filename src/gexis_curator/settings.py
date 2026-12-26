@@ -14,7 +14,13 @@ from typing import Any
 log = logging.getLogger(__name__)
 # Settings whose change has an entry of its own (decision 0061).
 QUIET = frozenset(
-    {"diagnostics.debug_until", "covers.rights", "one_go.adopted", "players.reworking"}
+    {
+        "diagnostics.debug_until",
+        "covers.rights",
+        "match.changed_before",
+        "one_go.adopted",
+        "players.reworking",
+    }
 )
 # The settings a library profile holds (decision 0070), kept in its row's settings: until
 # then they were the same for every library. "sound.sure" is the sound analysis's level,

@@ -61,8 +61,8 @@ class WatchService:
     due: dict[int, float] = field(default_factory=dict)
     # Each album folder's listing as last seen, and since when it has looked that way.
     seen: dict[tuple[int, str], tuple[str, float]] = field(default_factory=dict)
-    # As each folder was when it was last read, and when that was.
-    tried: dict[tuple[int, str], tuple[str, float]] = field(default_factory=dict)
+    # As each folder was when it was last to be read, when that was, and by which check.
+    tried: dict[tuple[int, str], tuple[str, float, int]] = field(default_factory=dict)
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     # Each watched library's last look, for the diagnostics (decision 0061): when (seconds
     # since the epoch), and how many album folders were there.
@@ -78,6 +78,19 @@ class WatchService:
         for kept in (self.seen, self.tried):
             for key in [k for k in kept if k[0] == library]:
                 del kept[key]
+
+    def read(self, library: int, folder: str, as_it_is: str, now: float) -> bool:
+        """Whether a folder was read as it is now, less than a day ago, or is about to be: not
+        where its check was cancelled before it, or failed for it."""
+        was, when, check = self.tried.get((library, folder), ("", now, 0))
+        if was != as_it_is or now - when >= TRY_AGAIN:
+            return False
+        found = self.jobs.conn.execute(
+            "SELECT 1 FROM units u JOIN jobs j ON j.id = u.job_id WHERE j.id = ? AND subject = ?"
+            " AND (u.state = 'done' OR j.state IN ('queued', 'running', 'paused'))",
+            (check, folder),
+        ).fetchone()
+        return found is not None
 
     def soon(self, library: int) -> None:
         """Look at this watched folder at once, as its next round would (decision 0065)."""
@@ -193,20 +206,29 @@ def look(
     read = [f for f in service.libraries.plan(library["id"], found, compared) if f in settled]
     # Not one that was read as it is now: a file of it can't be opened.
     as_it_is = {f: f"{found[f].files}{(changed or {}).get(f)}" for f in read}
-    before = {f: service.tried.get((library["id"], f), ("", now)) for f in read}
-    read = [f for f in read if before[f][0] != as_it_is[f] or now - before[f][1] >= TRY_AGAIN]
-    service.tried.update({(library["id"], f): (as_it_is[f], now) for f in read})
+    read = [f for f in read if not service.read(library["id"], f, as_it_is[f], now)]
     known = service.libraries.folders(library["id"])
     service.libraries.arriving[library["id"]] = found.keys() - set(known)
     if read:
         params = {"library": library["id"], "root": library["folder"]}
-        return service.jobs.add(str(library["id"]), "scan", read, params), changing
+        job = service.jobs.add(str(library["id"]), "scan", read, params)
+        service.tried.update({(library["id"], f): (as_it_is[f], now, job) for f in read})
+        return job, changing
+    _let_go(service, library["id"])
     return queue_match(service, library), changing
 
 
+def _let_go(service: WatchService, library: int) -> None:
+    """Once a check let albums go: a copy left where it is for one of them isn't any more."""
+    if library in service.libraries.forgot:
+        service.libraries.forgot.discard(library)
+        service.matches.pairs(library)
+
+
 def finished(service: WatchService) -> Callable[[Scheduler, dict[str, Any]], None]:
-    """Told of each finished job: a watched folder's check is followed by its match; and one
-    of a library that the user said is empty, by forgetting what waits for its albums."""
+    """Told of each finished job: a watched folder's check is followed by its match; one of a
+    library that the user said is empty, by forgetting what waits for its albums; and one that
+    let albums go, by looking at what waits for those."""
 
     def done(scheduler: Scheduler, job: dict[str, Any]) -> None:
         if job["kind"] != "scan":
@@ -214,6 +236,8 @@ def finished(service: WatchService) -> Callable[[Scheduler, dict[str, Any]], Non
         library = service.libraries.get(int(job["params"]["library"]))
         if library is not None and job["params"].get("emptied"):
             service.matches.settle(library["id"])
+        if library is not None:
+            _let_go(service, library["id"])
         if library is None or not library.get("watched_for"):
             return
         if queue_match(service, library, group=int(job["id"])) is not None:

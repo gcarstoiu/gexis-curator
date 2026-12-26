@@ -18,7 +18,7 @@ import { match, loadProposals } from './matching.svelte.js';
  *   pulls: { folder: string, file: string, track: number | null }[],
  *   gives: { to: string, title: string, file: string, track: number | null, into: string }[], leave: boolean,
  *   parts: { release: Shown, to: string[], mapped: number }[], whole: boolean,
- *   changed?: number, pick_failed?: string | null, look_failed?: string | null, odd?: string[],
+ *   changed?: number, changed_all?: boolean, pick_failed?: string | null, look_failed?: string | null, odd?: string[],
  *   pair: { with: string[], how: string, best: boolean, mode: string } | null, chose: boolean, keeps?: boolean, stays?: boolean,
  *   goes?: 'move' | 'copy' | null, copied?: string | null, stuck?: { why: string, code: string, at: string, part?: boolean, there?: { files: number, formats: string[] } } | null, loose?: { albums: number | null, known?: number, files?: number, whole?: number, left?: number, stayed?: number } | null }} FolderRow
  */

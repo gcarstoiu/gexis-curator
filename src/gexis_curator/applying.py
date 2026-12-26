@@ -2206,8 +2206,7 @@ def _folder_again(folder: Path, was: Mapping[str, int] | None) -> None:
     for each in [f for f in (*reversed(folder.parents), folder) if not f.exists()]:
         writing.make_folder(each)
     if was:
-        with contextlib.suppress(PermissionError):
-            os.chown(folder, was["uid"], was["gid"])
+        writing.own(folder, was["uid"], was["gid"])
         with contextlib.suppress(PermissionError):
             os.chmod(folder, was["mode"])
 

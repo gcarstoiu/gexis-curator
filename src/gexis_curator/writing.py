@@ -487,12 +487,25 @@ def settled(path: Path) -> None:
         os.close(fd)
 
 
+# The service may not give a file to another; the disk keeps no owners; or the container knows
+# no such user ("invalid argument"), as one with users of its own: its albums weren't written.
+_NOT_GIVEN = {errno.EPERM, errno.EACCES, errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP}
+
+
+def own(path: Path, user: int, group: int) -> None:
+    """A file's or folder's owner, where the service may set it."""
+    try:
+        os.chown(path, user, group)
+    except OSError as error:
+        if error.errno not in _NOT_GIVEN:
+            raise
+
+
 def same_owner(source: Path, target: Path) -> None:
     """The original's permissions and, where the service may set them, its owner."""
     stat = source.stat()
     shutil.copymode(source, target)
-    with contextlib.suppress(PermissionError):
-        os.chown(target, stat.st_uid, stat.st_gid)
+    own(target, stat.st_uid, stat.st_gid)
 
 
 # Where a file system keeps the list of who else may use a file.
@@ -535,8 +548,7 @@ def make_folder(folder: Path) -> None:
     folder.mkdir()
     parent = folder.parent.stat()
     os.chmod(folder, stat.S_IMODE(parent.st_mode))
-    with contextlib.suppress(PermissionError):
-        os.chown(folder, parent.st_uid, parent.st_gid)
+    own(folder, parent.st_uid, parent.st_gid)
 
 
 def like_its_neighbours(path: Path, beside: Path | None = None) -> None:
@@ -548,8 +560,7 @@ def like_its_neighbours(path: Path, beside: Path | None = None) -> None:
         return
     folder = path.parent.stat()
     os.chmod(path, stat.S_IMODE(folder.st_mode) & 0o666)
-    with contextlib.suppress(PermissionError):
-        os.chown(path, folder.st_uid, folder.st_gid)
+    own(path, folder.st_uid, folder.st_gid)
 
 
 _TEMP = ".curator-new"
@@ -715,8 +726,7 @@ def with_rights(path: Path, like: Path | None, had: Sequence[int] | None = None)
     like_its_neighbours(path, like)
     if had:
         os.chmod(path, had[0])
-        with contextlib.suppress(PermissionError):
-            os.chown(path, had[1], had[2])
+        own(path, had[1], had[2])
 
 
 def write_new(

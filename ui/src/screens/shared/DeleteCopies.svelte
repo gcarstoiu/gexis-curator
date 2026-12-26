@@ -10,7 +10,7 @@
   import { size } from '../../lib/applying.svelte.js';
   import { andList } from '../../lib/players.svelte.js';
   import { sentence } from '../../lib/toast.svelte.js';
-  import { copies, count, deleteCopies, flagsOf, loadDuplicates, moving, named, planDeletion, silentLine } from '../../lib/duplicates.svelte.js';
+  import { copies, count, deleteCopies, flagsOf, loadDuplicates, moving, named, planDeletion, silentLine, unsureLine } from '../../lib/duplicates.svelte.js';
   import { onTop } from '../../lib/onTop.js';
 
   /** @typedef {import('../../lib/duplicates.svelte.js').Planned} Planned */
@@ -49,6 +49,9 @@
   // The copies kept that have tracks which don't play, each once: said before the others go.
   const faulty = $derived([...new Map(going.filter((p) => p.keep_silent?.length).map((p) => [p.keep, p.keep_silent ?? []]))]);
 
+  // Those with files that couldn't be read when last looked at, likewise.
+  const unsure = $derived([...new Map(going.filter((p) => p.keep_unsure?.length).map((p) => [p.keep, p.keep_unsure ?? []]))]);
+
   /** What goes with a folder, and what of it doesn't. @param {Planned} p */
   function flags(p) {
     const mine = every.find((c) => c.folder === p.folder);
@@ -63,7 +66,9 @@
     if (own.length) out.push({ cls: '', text: `${named(own)} ${own.length === 1 ? 'goes' : 'go'} with it: ${own.length === 1 ? 'it is' : 'they are'} about this copy’s own files` });
     if (p.locked.length) out.push({ cls: 'is-warn', text: `${named(p.locked)} ${p.locked.length === 1 ? 'is' : 'are'} marked read-only, so ${p.locked.length === 1 ? 'it stays' : 'they stay'}` });
     if (p.silent?.length) out.push({ cls: '', text: silentLine(p.silent) });
-    if (p.broken.length) out.push({ cls: 'is-warn', text: `${named(p.broken)} can’t be read` });
+    if (p.unsure?.length) out.push({ cls: 'is-warn', text: unsureLine(p.unsure) });
+    const broken = p.broken.filter((f) => !p.unsure?.includes(f));
+    if (broken.length) out.push({ cls: 'is-warn', text: `${named(broken)} can’t be read` });
     if (p.leave.length) out.push({ cls: '', text: `${andList(p.leave)}, inside it, ${p.leave.length === 1 ? 'holds' : 'hold'} other music and ${p.leave.length === 1 ? 'stays' : 'stay'}` });
     if (p.links) out.push({ cls: '', text: `${count(p.links, 'link')} in it ${p.links === 1 ? 'goes' : 'go'}; what ${p.links === 1 ? 'it points' : 'they point'} at stays` });
     return out;
@@ -136,6 +141,9 @@
     {/each}
     {#each faulty as [folder, silent] (folder)}
       <p class="dl-faulty"><strong>The copy you keep has {count(silent.length, 'track')} that {silent.length === 1 ? 'doesn’t' : 'don’t'} play:</strong> {named(silent)}{#if going.length > 1}, in <span class="cq-path">{folder}</span>{/if}.</p>
+    {/each}
+    {#each unsure as [folder, files] (folder)}
+      <p class="dl-faulty"><strong>The copy you keep may not be whole{#if going.length > 1}, <span class="cq-path">{folder}</span>{/if}:</strong> {unsureLine(files)}.</p>
     {/each}
     <ul class="dl-list">
       {#each warnings as w, i (i)}

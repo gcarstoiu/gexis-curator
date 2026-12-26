@@ -5,7 +5,7 @@
 <script>
   import { onMount } from 'svelte';
   import { size } from '../../lib/applying.svelte.js';
-  import { chosen, copies, count, inLibrary, keepBoth, loadDuplicates, viewOf } from '../../lib/duplicates.svelte.js';
+  import { chosen, copies, count, inLibrary, isUnsure, keepBoth, loadDuplicates, viewOf } from '../../lib/duplicates.svelte.js';
   import { onTop } from '../../lib/onTop.js';
   import CopyCards from '../shared/CopyCards.svelte';
   import ListWait from '../shared/ListWait.svelte';
@@ -27,6 +27,7 @@
   const items = $derived(views.flatMap((v) => v.view.items));
   const files = $derived(views.reduce((n, v) => n + v.view.files, 0));
   const bytes = $derived(views.reduce((n, v) => n + v.view.bytes, 0));
+  const unsure = $derived((releases ?? []).some((r) => isUnsure(r.copies)));
   const three = $derived((releases ?? []).some((r) => r.copies.length > 2));
 
   /** @param {import('../../lib/duplicates.svelte.js').Release} r */
@@ -55,7 +56,7 @@
   {#if releases === null && copies.failed}<ListWait line what="copies" failed again={() => loadDuplicates(true)} />{/if}
   {#if releases?.length}
     <p class="cq-hint" style="margin: 0;">
-      The copy to keep is chosen for you: every track first, then lossless, then the higher resolution or bit rate. Tap the other copy to keep it instead.{three ? ' Of three or more, tap each you want to keep.' : ''}
+      The copy to keep is chosen for you: every track first, then lossless, then the higher resolution or bit rate. Tap the other copy to keep it instead.{unsure ? ' Where a file couldn’t be read, none is chosen to go until it can be: tap the one you want to keep.' : ''}{three ? ' Of three or more, tap each you want to keep.' : ''}
     </p>
   {/if}
   {#each views as v (v.release.release)}
@@ -80,7 +81,7 @@
     </div>
   {/if}
   <div class="du-foot">
-    {#if items.length}<p class="cq-hint" style="margin: 0;">{count(files, 'file')} · {size(bytes)}. Delete asks first, and says what goes.</p>{:else if releases?.length}<p class="cq-hint" style="margin: 0;">No copy can be deleted now.</p>{/if}
+    {#if items.length}<p class="cq-hint" style="margin: 0;">{count(files, 'file')} · {size(bytes)}. Delete asks first, and says what goes.</p>{:else if releases?.length}<p class="cq-hint" style="margin: 0;">{unsure ? 'No copy is chosen to go.' : 'No copy can be deleted now.'}</p>{/if}
     <div class="cq-row">
       {#if items.length}
         <button type="button" class="cq-btn cp-delete" onclick={() => (asking = items)}>Delete {items.length === 1 ? '1 copy' : `${items.length} copies`}…</button>

@@ -4,11 +4,14 @@ listed, and albums that an action moves while the check goes on. With the real w
 made-up music."""
 
 import asyncio
+import json
 import os
 from pathlib import Path
 from typing import Any
 
 import pytest
+import sounds_for_tests as made
+from test_health import track
 from test_unread import Client, ClientMaker, album, idle, posted, said, service
 
 from gexis_curator import jobs as jobs_module
@@ -223,6 +226,38 @@ async def test_an_album_renamed_while_a_check_goes_on_stays(
     libraries.on = {}
     await libraries.planned(1, walk(old))
     assert "Band/Named 1" not in known(client)
+
+
+async def test_what_is_known_of_an_album_goes_with_it_though_a_check_read_it_first(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A check that comes by between a rename and the index hearing of it reads the files under
+    their new names, as new ones."""
+    for n in (1, 2):  # not as long as one another
+        track(tmp_path / "share" / "old" / "Band" / "Tide" / f"Song {n}.mp3", n, made.mp3(10 * n))
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    libraries: Libraries = client.app[SERVICE_KEY].libraries
+    await posted(client, "/api/libraries/1/health", {"folders": ["Band/Tide"]})
+    left = {"kind": "damaged", "why": "Damaged inside.", "left": True}
+    libraries.conn.execute(
+        "UPDATE files SET wrong = ? WHERE name = 'Song 2.mp3'", (json.dumps(left),)
+    )
+    marks = "SELECT played, wrong FROM files WHERE folder LIKE 'Band/%' ORDER BY name"
+    before = libraries.conn.execute(marks).fetchall()
+    assert all(played for played, _ in before)
+    real = libraries.moved
+    names: list[str] = []
+
+    def moved(library: int, gone: str, folder: str, files: Any, *more: Any, **by: Any) -> None:
+        names.extend(f["name"] for f in files)
+        libraries.keep(library, folder, [{**f, "wrong": None} for f in files])
+        real(library, gone, folder, files, *more, **by)
+
+    monkeypatch.setattr(libraries, "moved", moved)
+    body: dict[str, Any] = {"folders": ["Band/Tide"], "album": {}, "rename": True}
+    await posted(client, "/api/libraries/1/edit", body)
+    assert libraries.folders(1) == ["Band/2001 - Tide"] and "Song 1.mp3" not in names
+    assert libraries.conn.execute(marks).fetchall() == before
 
 
 async def test_a_folder_that_only_changed_its_capitals_is_no_second_album(

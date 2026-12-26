@@ -311,6 +311,48 @@ async def test_a_file_no_one_may_open_isnt_read_at_every_look(
     assert await look() == 3
 
 
+@pytest.fixture
+def moody(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(KINDS, "scan", "kinds_for_tests:moody_scan")
+
+
+@pytest.mark.parametrize("how", ["failed", "cancelled"])
+async def test_an_album_whose_reading_failed_or_was_cancelled_is_read_at_the_next_look(
+    moody: None, client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    """It counted as read, and waited a day without a word."""
+    monkeypatch.setattr(watch, "SETTLE", 0.0)
+    monkeypatch.setattr(watch, "TICK", 600.0)
+    share = tmp_path / "share"
+    arrive(share / "incoming" / "A first")
+    arrive(share / "incoming" / "New")
+    mood = share / ("away" if how == "failed" else "held")
+    mood.touch()
+    await set_watch(client, str(share / "incoming"))
+    service, jobs = client.app[watch.WATCH_KEY], client.app[JOBS_KEY]
+
+    def checks() -> list[dict[str, Any]]:
+        return [j for j in jobs.all() if (j["library"], j["kind"]) == ("2", "scan")]
+
+    service.due.clear()
+    await watch._round(client.app)
+    if how == "cancelled":
+        await until(lambda: checks()[0]["state"] == "running")
+        assert (await client.post(f"/api/jobs/{checks()[0]['id']}/cancel", json={})).status == 200
+        mood.unlink()
+    await idle(client)
+    mood.unlink(missing_ok=True)
+    # Cancelled, the check is done with the album it was on.
+    first = ["A first"] if how == "cancelled" else []
+    await until(lambda: service.libraries.folders(2) == first)
+    for _ in range(3):
+        service.due.clear()
+        await watch._round(client.app)
+        await idle(client)
+    assert service.libraries.folders(2) == ["A first", "New"]
+    assert len(checks()) == 2
+
+
 async def test_sure_matches_are_moved_in_at_once_when_set(
     client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

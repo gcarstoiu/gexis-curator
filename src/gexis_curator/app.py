@@ -22,6 +22,7 @@ from . import (
     art,
     artists,
     catalogue,
+    changed_before,
     cover_rights,
     covers,
     diagnostics,
@@ -499,6 +500,7 @@ def create_app(
     )
     app.cleanup_ctx.append(watch.poller())
     app.cleanup_ctx.append(cover_rights.lifecycle())
+    app.cleanup_ctx.append(changed_before.lifecycle())
     # Libraries removed whose records are still going (decision 0093).
     app[removing.REMOVALS_KEY] = removing.Removals(app)
     app.cleanup_ctx.append(removing.lifecycle())

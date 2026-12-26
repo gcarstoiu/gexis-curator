@@ -573,6 +573,21 @@ def slow_health(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     return plays.play_album(subject, params, slots)
 
 
+def moody_scan(subject: str, params: Mapping[str, Any], slots: SlotClient) -> Any:
+    """scan.read_folder, which waits while a file "held" is beside the library's folder, and
+    fails while one named "away" is."""
+    from gexis_curator import scan
+
+    beside = Path(params["root"]).parent
+    for _ in range(600):
+        if not (beside / "held").exists():
+            break
+        time.sleep(0.05)
+    if (beside / "away").exists():
+        raise OSError(errno.EIO, os.strerror(errno.EIO))
+    return scan.read_folder(subject, params, slots)
+
+
 def piece_of_sound(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """analysis.analyse_album without Essentia: each track's styles are by its number, and its
     names are noted as it is analysed."""

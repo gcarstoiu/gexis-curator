@@ -406,6 +406,8 @@ class Libraries:
         self.on: Mapping[tuple[str, str], int] = {}
         # The folders a look at a watched folder found that aren't read yet (watch.look).
         self.arriving: dict[int, set[str]] = {}
+        # The libraries whose checks let albums go, until what waits for those is looked at.
+        self.forgot: set[int] = set()
 
     def touched(self, library: int, shape: bool = True) -> None:
         """A library's folders, their summaries or the hints about them changed; shape: more
@@ -732,6 +734,8 @@ class Libraries:
                 " ON CONFLICT (library_id, folder) DO UPDATE SET cover = excluded.cover",
                 [(library, folder, cover, now) for folder, cover in step.covers],
             )
+        if step.left:
+            self.forgot.add(library)
         self.touched(library)
 
     def plan(
@@ -877,7 +881,10 @@ class Libraries:
     def rows(self, library: int, folders: Iterable[str]) -> list[dict[str, Any]]:
         """What the index has of these folders' files, for plays.carried: whether each plays
         goes with it when it is written, renamed, moved or copied."""
-        columns = ("folder", "name", "format", "length", "size", "mtime_ns", "wrong", "played")
+        columns = (
+            *("folder", "name", "format", "length", "size", "mtime_ns"),
+            *("wrong", "played", "read_at"),
+        )
         return [
             dict(zip((*columns, "looked"), row, strict=True))
             for folder in folders
@@ -1014,6 +1021,7 @@ class Libraries:
         follows an apply reads what stayed in them. was: the rows of files that came from
         elsewhere (rows)."""
         was = [*self.rows(library, dict.fromkeys((gone, folder, *pieces))), *was]
+        was = self._but_seen_since(was, gone, folder)
         same = gone == folder and not pieces and bool(files) and self._has_files(library, folder)
         with whole(self.conn):
             first = self._added(library, (gone, *pieces))
@@ -1041,6 +1049,24 @@ class Libraries:
         # Written in where it is, as most albums are, it leaves the library's folders alone.
         self.touched(library, shape=not same)
         self.read_in(library, folder)
+
+    def _but_seen_since(
+        self, was: list[Mapping[str, Any]], gone: str, folder: str
+    ) -> list[Mapping[str, Any]]:
+        """These rows without those of the album's new folder that a check read since the job
+        that moves it there began: of the same files, they say less than what was known."""
+        froms = {gone, *(str(w["folder"]) for w in was)}
+        job = next((job for (_, at), job in list(self.on.items()) if at in froms), None)
+        began = self.conn.execute(
+            "SELECT started FROM jobs WHERE id = ? AND started IS NOT NULL", (job,)
+        ).fetchone()
+        if began is None or froms == {folder}:
+            return was
+
+        def says(w: Mapping[str, Any]) -> bool:
+            return bool(w["played"] or json.loads(w["wrong"] or "{}").get("left"))
+
+        return [w for w in was if w["folder"] != folder or w["read_at"] < began[0] or says(w)]
 
     def replace(
         self, library: int, folder: str, files: list[dict[str, Any]], cover: str | None

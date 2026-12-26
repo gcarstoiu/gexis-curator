@@ -83,6 +83,7 @@ BUSY = {
 }
 STALE = "changed since the last check. Check the library again."
 SILENT = "has a track that doesn’t play, found since it was shown. Look at them again."
+UNSURE = "has a file that couldn’t be read, found since it was shown. Look at them again."
 AGAIN = "changed since it was identified. Identify it again."
 OTHERS = "holds music that is on no track of the release. Move it out first."
 UNREAD_AUDIO = "holds audio the curator can’t read. Move it out first."
@@ -113,8 +114,16 @@ def _is_silent(f: Mapping[str, Any]) -> bool:
     damaged. Not one with another checksum, which plays; nor one of which that was found before
     it was changed, or that is to be looked at again."""
     wrong = f.get("wrong") or {}
-    plays = wrong.get("plays") or wrong.get("kind") == "checksum"
+    plays = wrong.get("plays") or wrong.get("kind") in ("checksum", "disk")
     return bool(wrong and not plays and not wrong.get("unheard") and f.get("looked", True))
+
+
+def _is_unsure(f: Mapping[str, Any]) -> bool:
+    """Whether the disk, or the file's rights, kept it from being read: that says nothing of
+    the file, which may be whole."""
+    if f.get("error"):
+        return "[Errno " in str(f["error"])
+    return (f.get("wrong") or {}).get("kind") == "disk"
 
 
 @dataclass
@@ -133,6 +142,8 @@ class Copy:
     broken: list[str] = field(default_factory=list)
     # The release's that are known not to play, by their place on it: not among its tracks.
     silent: dict[tuple[int, int], str] = field(default_factory=dict)
+    # Those of which it isn't known, as the disk failed for them.
+    unsure: list[str] = field(default_factory=list)
     formats: list[str] = field(default_factory=list)
     lossless: bool = False
     depth: int = 0
@@ -179,7 +190,13 @@ class Copy:
 
 def suggested(copies: Sequence[Copy]) -> dict[str, str]:
     """The copies to delete, each with the one kept in its place: the best copy is kept,
-    and any whose every track a kept copy has can go. Copies are given best first."""
+    and any whose every track a kept copy has can go. Copies are given best first. One with
+    files the disk failed for neither goes nor has another go for it."""
+    return _stood_in([c for c in copies if not c.unsure])
+
+
+def _stood_in(copies: Sequence[Copy]) -> dict[str, str]:
+    """The copies another could stand in for, as far as their files are known."""
     kept: list[Copy] = []
     out: dict[str, str] = {}
     for copy in copies:
@@ -443,10 +460,10 @@ class DuplicateService:
             ]
             copies = sorted((c for c in made if c is not None), key=lambda c: c.folder.casefold())
             copies.sort(key=lambda c: c.rank(), reverse=True)
-            delete = suggested(copies)
-            taking = {*delete, *delete.values()}
+            delete, alike = suggested(copies), _stood_in(copies)
+            taking = {*delete, *delete.values(), *alike, *alike.values()}
             copies = [c for c in copies if c.folder in taking]
-            if not delete:
+            if not copies:
                 continue
             total, about = self._about(copies)
             chosen = marks.get(release, set())
@@ -497,7 +514,7 @@ class DuplicateService:
                 (c for c in full.get("candidates") or [] if c["release"] == release), {}
             )
             for f in used.get("files") or []:
-                if _int(f.get("track")):
+                if f.get("track") is not None:  # one hidden before the first has number 0
                     spots[str(f["file"])] = (_int(f.get("disc")) or 1, _int(f["track"]))
                     recordings[str(f["file"])] = str(f.get("recording") or "")
             seen = (full.get("detail") or {}).get("seen")
@@ -507,12 +524,17 @@ class DuplicateService:
             for f in album["files"]:
                 tags = f["tags"]
                 if tags.get("mb_albumid") == release:
-                    if not track_of(tags):
-                        return None  # without its number, what it is a copy of isn't known
-                    spots[f["name"]] = (disc_of(tags) or 1, track_of(tags))
+                    at = (disc_of(tags) or 1, track_of(tags))
+                    # Without its number, what it is a copy of isn't known; one of a disc may
+                    # have number 0, hidden before the first.
+                    if not at[1] and (tags.get("track") != 0 or at in spots.values()):
+                        return None
+                    spots[f["name"]] = at
                     recordings[f["name"]] = str(tags.get("mb_trackid") or "")
         rates, depths, bits, formats = [], [], [], []
         for f in album["files"]:
+            if _is_unsure(f) and (f.get("error") or f["name"] in spots):
+                copy.unsure.append(f["name"])
             if f.get("error"):
                 copy.broken.append(f["name"])
                 continue
@@ -821,6 +843,7 @@ class DuplicateService:
             "moves": moves,
             "cover": cover,
             "keep_silent": sorted(other.silent.values()),
+            "keep_unsure": other.unsure,
         }
         mark = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
         gone_with = {m["from"] for m in moves} | ({cover["from"]} if cover else set())
@@ -838,7 +861,9 @@ class DuplicateService:
             "locked": mine.found.locked,
             "broken": copy.broken,
             "silent": sorted(copy.silent.values()),
+            "unsure": copy.unsure,
             "keep_silent": plan["keep_silent"],
+            "keep_unsure": plan["keep_unsure"],
             "own": mine.own,
             "lost": lost,
             "moves": [m["from"] for m in moves],
@@ -1049,6 +1074,8 @@ def _still(service: DuplicateService, library: Mapping[str, Any], plan: Mapping[
     why = service.not_keepable(other, writing, waiting)
     if not why and set(other.silent.values()) - set(plan.get("keep_silent", other.silent.values())):
         why = SILENT
+    if not why and set(other.unsure) - set(plan.get("keep_unsure", other.unsure)):
+        why = UNSURE
     return f"the copy kept {why}" if why else ""
 
 
@@ -1142,6 +1169,7 @@ def _shown(service: DuplicateService, library: Mapping[str, Any], detail: bool) 
                 "tracks": len(c.tracks),
                 "missing": _missing(r, c),
                 "silent": sorted(c.silent.values()),
+                "unsure": c.unsure,
                 "how": c.how if c.place == "identify" else None,
             }
             if detail:
@@ -1186,7 +1214,8 @@ def _missing(release: Release, copy: Copy) -> list[list[int]]:
     spots = {s for c in release.copies for s in (*c.tracks, *c.silent)}
     if len({d for d, _ in spots}) == 1:
         disc = next(iter(spots))[0]
-        spots |= {(disc, n) for n in range(1, release.total + 1)}
+        first = 0 if (disc, 0) in spots else 1  # a track hidden before the first
+        spots |= {(disc, n) for n in range(first, first + release.total)}
     return [list(s) for s in sorted(spots - set(copy.tracks) - set(copy.silent))]
 
 
