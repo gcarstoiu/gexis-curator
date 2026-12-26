@@ -444,7 +444,8 @@ class LettingGo:
             folders = [folder, *(libraries.discs(library).get(folder) or [])]
             records, images = undo.records(job, folder)
             into = libraries.landing(home)
-            roots = [(one["folder"], libraries.holds(one["id"])) for one in (home, into)]
+            on = _on(self.jobs, {"kind": "apply", "id": job}, folder)
+            roots = [(one["folder"], _holds(libraries, one, on)) for one in (home, into)]
             params = {"records": records, "images": images, "root": home["folder"], "roots": roots}
             scheduler.current[job] = [folder]  # it is written to, as by the job itself
             try:

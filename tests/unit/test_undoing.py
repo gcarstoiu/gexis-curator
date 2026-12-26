@@ -387,6 +387,23 @@ def test_a_picture_kept_for_undo_that_is_missing_keeps_only_its_own_record(
 # ── A stop ───────────────────────────────────────────────────────────────────────
 
 
+def test_the_last_album_moved_out_and_cut_off_goes_whole(tmp_path: Path) -> None:
+    """Every file was in the library and the folder it came from empty, as the service stopped
+    before it was told: put back first, and moved once more."""
+    curator = Curator(tmp_path, "old", "new")
+    album(tmp_path / "old")
+    changes = renamed("Old", "Band/New", "1.flac", "2.mp3")
+    more = {"target": str(tmp_path / "new"), "mode": "move", "had": False}
+    assert curator.apply("Old", changes, **more)["state"] == "applied"
+    whole = snapshot(tmp_path / "new")
+    assert not list((tmp_path / "old").iterdir())
+    records, images = curator.store.records(1, "Old")
+    curator.job = 0
+    done = curator.apply("Old", changes, begun=records, images=images, **more)
+    assert done["state"] == "applied", done
+    assert snapshot(tmp_path / "new") == whole and not list((tmp_path / "old").iterdir())
+
+
 def test_the_last_album_back_out_of_a_library_is_no_missing_disk(tmp_path: Path) -> None:
     """Moved in from a folder, and back; the service stopped before it was told."""
     curator = Curator(tmp_path, "old", "new")

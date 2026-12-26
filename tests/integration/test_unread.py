@@ -313,3 +313,33 @@ async def test_an_album_cut_short_by_a_restart_goes_whole(
     assert (await posted(again, f"/api/jobs/{job}/undo", {}))[0] == 202
     assert len(list((old / "Band" / "Long").glob("*.mp3"))) == 120
     assert not list(new.iterdir())
+
+
+async def test_the_last_album_of_a_cancelled_move_cut_off_is_put_back(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """All its files were in the library already, and the folder they came from was empty: that
+    is no disk that went away."""
+    old, new = tmp_path / "share" / "old", tmp_path / "share" / "new"
+    album(old / "Band" / "Tide", "Tide", "rel-1", 3)
+    before = sorted(p.relative_to(old).as_posix() for p in old.rglob("*"))
+    client = await service(aiohttp_client, tmp_path, "move")
+    assert (await client.post("/api/libraries/1/move", json={})).status == 202
+    await idle(client)
+    assert len(list(new.rglob("*.mp3"))) == 3 and not list(old.iterdir())
+    # As the service would be told next, were it not stopped, and the job cancelled just then.
+    [job] = [j["id"] for j in client.app[JOBS_KEY].all() if j["kind"] == "apply"]
+    conn = client.app[JOBS_KEY].conn
+    conn.execute("UPDATE jobs SET state = 'cancelled' WHERE id = ?", (job,))
+    conn.execute("UPDATE units SET state = 'pending', result = NULL WHERE job_id = ?", (job,))
+    conn.execute("UPDATE files SET library_id = 1, folder = 'Band/Tide' WHERE library_id = 2")
+    await client.close()
+    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(tmp_path / "share",))
+    again = await aiohttp_client(
+        create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached)
+    )
+    async with asyncio.timeout(15):
+        while len(list(old.rglob("*.mp3"))) < 3 or list(new.iterdir()):
+            await asyncio.sleep(0.05)
+    assert sorted(p.relative_to(old).as_posix() for p in old.rglob("*")) == before
+    await idle(again)
