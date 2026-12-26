@@ -133,8 +133,8 @@ def test_the_last_two_albums_of_an_artist(tmp_path: Path, monkeypatch: pytest.Mo
         ]
         given = {"job": 1, "library": 1, "root": str(tmp_path), "target": str(tmp_path)}
         given |= {"mode": "inplace", "cover": None, "release": None, "id3v23": False}
-        given |= {"cover_file": None, "user_agent": "test", "changes": changes, "theirs": ["band"]}
-        given |= {"template": "%albumartist%/%album%/%track%"}
+        given |= {"cover_file": None, "user_agent": "test", "changes": changes}
+        given |= {"template": "%albumartist%/%album%/%track%", "theirs": [("band", True)]}
         start.wait()
         came[name] = applying.apply_album(f"band/{name}", given, slots)  # type: ignore[arg-type]
 
@@ -171,3 +171,40 @@ def test_albums_that_make_a_new_artists_folder_together(tmp_path: Path) -> None:
     (tmp_path / "file").write_text("x")
     with pytest.raises(FileExistsError):
         writing.make_folder(tmp_path / "file")
+
+
+@pytest.mark.parametrize("there", [".01.curator-new.flac", ""])
+@pytest.mark.parametrize("young", [True, False])
+def test_an_album_on_its_way_into_the_artists_old_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, there: str, young: bool
+) -> None:
+    """Another job copies one there and has only its hidden files yet, or only the folder: that
+    is in use, and isn't carried off with the last of the artist's albums. One left behind long
+    ago is nobody's."""
+    album(tmp_path / "The band" / "Tide", "mp3")
+    (tmp_path / "The band" / "artist.jpg").write_bytes(b"the artist")
+    coming = tmp_path / "The band" / "Ebb"
+    coming.mkdir()
+    if there:
+        (coming / there).write_bytes(b"half")
+    if not young:
+        monkeypatch.setattr(applying, "LEFT", -60.0)
+    names = {"albumartist": "Band", "album": "Tide"}
+    changes = [
+        {
+            "file": f"{n}.mp3",
+            "tags": [],
+            "names": names,
+            "path": {"from": f"The band/Tide/{n}.mp3", "to": f"Band/Tide/{n}.mp3"},
+        }
+        for n in (1, 2)
+    ]
+    given = {"job": 1, "library": 1, "root": str(tmp_path), "target": str(tmp_path)}
+    given |= {"mode": "inplace", "cover": None, "release": None, "id3v23": False}
+    given |= {"cover_file": None, "user_agent": "test", "changes": changes}
+    given |= {"template": "%albumartist%/%album%/%track%", "theirs": [("The band", True)]}
+    done = applying.apply_album("The band/Tide", given, Slots())  # type: ignore[arg-type]
+    assert done["state"] == "applied", done
+    assert coming.exists() is young
+    assert (tmp_path / "Band" / "artist.jpg").exists() is not young
+    assert done["rest"] == {"The band": [1 if young else 0, ""]}

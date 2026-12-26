@@ -98,6 +98,7 @@ WHY = {
     "changed": "changed since identified",
     "gone": "with a file gone",
     "names": "whose names clash",
+    "name": "with a name beside its tracks that can't be read",
     "file": "with a file that can't be written",
     "disk": "the disk failed for",
     "room": "there was no room for",
@@ -2189,10 +2190,26 @@ def stayed(units: Iterable[Mapping[str, Any]]) -> dict[str, int]:
         for folder, (n, why) in (result.get("rest") or {}).items():
             if folder not in least or n <= least[folder][0]:
                 least[folder] = (int(n), str(why))
+    # Each says what is anywhere in it, a folder told of itself too: no file counts twice.
+    for folder in sorted(least, key=len, reverse=True):
+        around = [f for f in least if f != folder and folder.startswith(f"{f}/")]
+        for f in around:
+            least[f] = (max(least[f][0] - least[folder][0], 0), least[f][1])
     return {
         "files": sum(n for n, why in least.values() if why != "names"),
         "artists": sum(n for n, why in least.values() if why == "names"),
     }
+
+
+def unread_lists(units: Iterable[Mapping[str, Any]]) -> list[str]:
+    """The cue sheets and playlists that couldn't be opened, and so name an album's files as they
+    were called (applying._lists_renamed), each by its place in the library."""
+    out = []
+    for unit in units:
+        result = unit["result"] if isinstance(unit["result"], dict) else {}
+        at = str(result.get("to") or unit["subject"])
+        out += [f"{at}/{name}" for name in result.get("unread_lists") or []]
+    return out
 
 
 def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -2234,6 +2251,7 @@ def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return {
         **counts,
         "stayed": stayed(units),
+        "unread_lists": unread_lists(units),
         "whys": [
             {
                 "kind": kind,
@@ -2279,6 +2297,7 @@ async def job_units(request: web.Request) -> web.Response:
             # What its albums took with them, and why others weren't written (0104, 0105).
             "carried": jobs.carried(number),
             "stayed": stayed(found),
+            "unread_lists": unread_lists(found),
             "whys": [{"code": code, "n": n} for code, n in jobs.whys(number)],
         }
 

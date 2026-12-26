@@ -353,6 +353,7 @@ def test_the_artists_picture_goes_only_where_the_old_folder_has_it(
     )
     picture.write_bytes(b"the band")
     more = {"target": str(tmp_path / "new"), "mode": "copy", "lands": True, "of_the_artist": True}
+    more["theirs"] = [("Band", True)]
     done = curator.apply("Band/Old", renamed("Band/Old", "Band/New", "1.flac", "2.mp3"), **more)
     assert done["state"] == "applied" and copy.is_file()
     if old:
@@ -387,6 +388,7 @@ def test_an_artists_picture_handed_on_is_known_by_where_it_came_from(tmp_path: P
     (old / "Band" / "artist.jpg").write_bytes(b"the band")
     more = {"target": str(new), "mode": "copy", "lands": True, "of_the_artist": True}
     for name in ("Band/One", "Other/Two"):
+        more["theirs"] = [(name.split("/")[0], True)]
         changes = renamed(name, name.split("/")[1], "1.flac", "2.mp3")
         assert curator.apply(name, changes, **more)["state"] == "applied"
     before_this_version(curator)
@@ -1202,6 +1204,7 @@ def test_the_artists_files_go_with_the_last_copy(tmp_path: Path) -> None:
             target=str(new),
             mode="copy",
             of_the_artist=True,
+            theirs=[("Band", True)],
         )
     of = {"root": str(old), "had": True}
     more: dict[str, Any] = {"home_root": None, "root": None}

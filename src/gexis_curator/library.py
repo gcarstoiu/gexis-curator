@@ -30,7 +30,7 @@ from typing import Any
 from aiohttp import web
 
 from . import capitals, plays
-from .along import is_its_own
+from .along import has_the_name, is_its_own
 from .answers import worked_out
 from .away import away, says
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
@@ -1086,12 +1086,26 @@ class Libraries:
 
         return [w for w in was if w["folder"] != folder or w["read_at"] < began[0] or says(w)]
 
-    def replace(
-        self, library: int, folder: str, files: list[dict[str, Any]], cover: str | None
+    def parted(
+        self,
+        library: int,
+        folder: str,
+        files: list[dict[str, Any]],
+        cover: str | None,
+        put_back: str,
+        was: Sequence[Mapping[str, Any]],
     ) -> None:
-        """One album folder's files as just read, in place of what the index had: after a
-        folder put together with another is put back (Phase 12)."""
-        self.moved(library, folder, folder, files, cover)
+        """An album folder with its own files as just read, after another's put together with it
+        (Phase 12) went back to theirs (put_back). was: what was known of them all (rows). It
+        came into the library when the two together had."""
+        added = self._added(library, [put_back])
+        with whole(self.conn):
+            self.moved(library, folder, folder, files, cover, was=was)
+            if added:
+                self.conn.execute(
+                    "UPDATE folders SET added = ? WHERE library_id = ? AND folder = ?",
+                    (added, library, folder),
+                )
 
     def left(self, library: int, folder: str, files: list[dict[str, Any]]) -> None:
         """A folder whose copy was deleted (decision 0087) leaves the index, or stays with
@@ -1173,36 +1187,25 @@ class Libraries:
             )
         ]
 
-    def is_the_artists(self, library: int, folder: str) -> bool:
-        """Whether an album's folder is in one of its artist's, whose files (a picture, a
-        biography) are the artist's: every album there is by the same artist, two at least,
-        or the folder has the artist's name; and it holds no music itself (decision 0104)."""
-        parent = folder.rpartition("/")[0]
-        if not parent:
-            return False
-        rows = self.conn.execute(
-            "SELECT folder, named FROM folders WHERE library_id = ? AND (folder = ? OR"
-            " (folder > ? AND folder < ?))",
-            (library, parent, f"{parent}/", f"{parent}0"),  # "0" comes after "/"
-        ).fetchall()
-        if any(there == parent for there, _ in rows):
-            return False
-        artists = {plain(str(json.loads(named).get("artist") or "")) for _, named in rows if named}
-        beside = {str(there)[len(parent) + 1 :].split("/")[0] for there, _ in rows}
-        if len(artists) != 1 or not (artist := artists.pop()):
-            return False
-        return len(beside) > 1 or plain(parent.rpartition("/")[2]) == artist
-
-    def theirs(self, library: int, folder: str, stays: str = "") -> list[str]:
-        """The folders an album is in that are its artist's, the nearest first: every album in
-        one is by the same artist, two at least, or it has the artist's name; its own folder too,
-        where its tracks lie in the artist's. What else is in them goes with the last album that
-        leaves (applying._with_the_artist): as others leave before it, it is noted that they were
-        the artist's. stays: the artist's folder it is to have, up to which they are asked for."""
-        out: list[str] = []
+    def theirs(
+        self, library: int, folder: str, stays: str = "", leaves: bool = True
+    ) -> list[tuple[str, bool]]:
+        """The folders an album is in that can be its artist's, the nearest first, each with
+        whether it is known to be: every album in it is by the same artist, two at least, or it
+        has the artist's name (decision 0104); its own folder too, where its tracks lie in the
+        artist's. With one album in it a file called as an artist's says so, which the worker
+        looks for. Of several only the outermost is the artist's (applying._artists_old): the
+        others are a box set's, or an album's with its copies. What else is in it goes with the
+        last album that leaves (applying._with_the_artist): as others leave before it, it is
+        noted that it was the artist's. stays: the artist's folder it is to have; nothing in that
+        is an older one. leaves: whether the album goes from there, and isn't copied."""
+        if stays and (folder == stays or folder.startswith(f"{stays}/")):
+            return []
+        out: list[tuple[str, bool]] = []
         hinted = self.hinted(library, ARTISTS)
+        noted = ""
         at = folder
-        while at and at != stays:
+        while at:
             artists, albums = self._artists_in(library, at)
             leaf = at.rpartition("/")[2]
             # The discs of one album are in its folder, not in the artist's; so is a second
@@ -1212,18 +1215,22 @@ class Libraries:
                 its = self.named_one(library, at) or {}
                 said = {"album": its.get("title"), "albumartist": its.get("artist")}
                 several = not is_its_own(leaf, [said])
-            if len(artists) == 1 and (several or plain(leaf) in artists or at in hinted):
-                if several and at not in hinted:
-                    self.hint(library, at, ARTISTS, True)
-                out.append(at)
-            elif at != folder and len(artists) != 1:
+            if len(artists) == 1:
+                [name] = artists.values()
+                known = several or at in hinted or has_the_name(leaf, name)
+                if known or at != folder:
+                    out.append((at, known))
+                noted = at if several else noted
+            elif at != folder:
                 break  # of several artists, and so is every folder above it
             at = at.rpartition("/")[0]
+        if leaves and noted and noted not in hinted:
+            self.hint(library, noted, ARTISTS, True)
         return out
 
-    def _artists_in(self, library: int, folder: str) -> tuple[set[str], set[str]]:
-        """The artists of the albums in a folder, as far as one is told from several, and the
-        folders in it that are theirs, "" for itself."""
+    def _artists_in(self, library: int, folder: str) -> tuple[dict[str, str], set[str]]:
+        """The artists of the albums in a folder, as far as one is told from several, each by its
+        name's letters alone; and the folders in it that are theirs, "" for itself."""
         given = (library, folder, f"{folder}/", f"{folder}0")
         there = "library_id = ? AND (folder = ? OR (folder > ? AND folder < ?))"
         named = self.conn.execute(
@@ -1237,7 +1244,7 @@ class Libraries:
         ).fetchall()
         start = len(folder) + 1
         albums = {str(at)[start:].split("/")[0] for (at,) in many}
-        return {plain(name) for (name,) in named if plain(name)}, albums
+        return {plain(name): str(name) for (name,) in named if plain(name)}, albums
 
     def ignored(self, library: int) -> dict[str, set[str]]:
         """Files that can't be read and are left as they are, by album folder."""
@@ -1738,6 +1745,19 @@ class Libraries:
                     " AND files.folder = folders.folder) = ?",
                     rows[at : at + STEP],
                 )
+
+    def asking(self, library: int, names: Sequence[str]) -> dict[str, list[str]]:
+        """The folders whose albums' names ask for each of these, by the answers kept (told)."""
+        out: dict[str, list[str]] = {name: [] for name in names}
+        asks = "COALESCE(json_extract(named, '$.naming.asks'), json_extract(named, '$.naming.to'))"
+        marks = ", ".join("?" * len(out))
+        for folder, name in self.conn.execute(
+            f"SELECT folder, {asks} FROM folders WHERE library_id = ?"  # noqa: S608
+            f" AND named IS NOT NULL AND {asks} IN ({marks})",
+            (library, *out),
+        ):
+            out[str(name)].append(str(folder))
+        return out
 
     def credited(self, library: int) -> list[dict[str, Any]]:
         """Each folder's artists as its files credit them, in order, and the release they

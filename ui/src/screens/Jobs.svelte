@@ -118,6 +118,7 @@
     changed: ['has a file that changed since it was identified', 'have a file that changed since they were identified'],
     gone: ['has a file that is gone', 'have a file that is gone'],
     names: ['can’t be named by the library’s pattern', 'can’t be named by the library’s pattern'],
+    name: ['has a file beside its tracks whose name can’t be read', 'have a file beside their tracks whose name can’t be read'],
     file: ['has a file that can’t be written', 'have a file that can’t be written'],
     disk: ['has a file the disk failed for', 'have a file the disk failed for'],
     room: ['had no room left on the disk', 'had no room left on the disk'],
@@ -337,7 +338,7 @@
       <p class="jb-lead">It waits for the job before it. Each album goes with everything its folder holds: covers, booklets, lyrics and the artist’s own picture.</p>
     {:else}
       <p class="jb-lead"><strong>{verb === 'copied' ? 'Copied' : 'Moved'}{j.state === 'finished' ? '' : ' so far'}.</strong> Everything an album’s folder holds goes with its tracks. These covers, booklets and pictures were in the old folder already: they are {verb} as they are, and none is looked for.</p>
-      {#if r?.carried}{@render tiles([{ num: r.carried.albums, label: r.carried.albums === 1 ? 'album' : 'albums' }, ...carriedTiles(r.carried).filter((t) => t.num), ...stayedTiles(r.stayed, verb === 'copied'), ...ownerTile(r.carried.owners ?? 0)])}{:else}<p class="cq-hint" style="margin: 0;">Reading the report…</p>{/if}
+      {#if r?.carried}{@render tiles([{ num: r.carried.albums, label: r.carried.albums === 1 ? 'album' : 'albums' }, ...carriedTiles(r.carried).filter((t) => t.num), ...stayedTiles(r, verb === 'copied'), ...ownerTile(r.carried.owners ?? 0)])}{:else}<p class="cq-hint" style="margin: 0;">Reading the report…</p>{/if}
     {/if}
     {#if not.length}
       <div class="jb-lines">
