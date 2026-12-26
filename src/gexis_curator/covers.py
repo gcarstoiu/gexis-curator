@@ -41,6 +41,11 @@ SOON = 0.5
 Source = tuple[bytes, int]
 
 
+# A part of every small cover's version. Raised, each is made once more as a list asks for it,
+# the one there shown meanwhile: up to 1, photos taken upright lay on their side.
+MADE = "2"
+
+
 def _hash(text: str) -> str:
     return hashlib.blake2b(text.encode("utf-8", "surrogateescape"), digest_size=12).hexdigest()
 
@@ -90,7 +95,7 @@ class Covers:
         waited for, covers stayed blank just as an action went through the albums (rc.30
         findings)."""
         key = f"{library}-{_hash(album)}"
-        name = f"{key}-{_hash(version)}.jpg"
+        name = f"{key}-{_hash(MADE + version)}.jpg"
         last = self._kept(key)
         if last is not None and last.name == name:
             if time.monotonic() - self.looked.get(name, -LOOK) >= LOOK:
@@ -130,7 +135,7 @@ class Covers:
         read: Callable[[], Source | None],
     ) -> None:
         key = f"{library}-{_hash(album)}"
-        name = f"{key}-{_hash(version)}.jpg"
+        name = f"{key}-{_hash(MADE + version)}.jpg"
         if self._known().get(key) == name:
             # The same by its name, and maybe not by what is in it.
             self.looked[name] = time.monotonic()

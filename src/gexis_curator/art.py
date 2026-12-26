@@ -82,7 +82,7 @@ from .jobs import SCHEDULER_KEY
 from .library import SERVICE_KEY
 from .loose import plain as letters
 from .outside import CLIENT_KEY, OPEN_KEY
-from .pictures import THUMBNAIL, WEB_KEY, Found, NotPublic, Unanswered, as_jpeg
+from .pictures import PREVIEW, THUMBNAIL, WEB_KEY, Found, NotPublic, Unanswered, as_jpeg
 from .pictures import chosen as chosen_search
 from .pictures import fetched as fetched_from
 from .plugins import PLUGINS_KEY
@@ -126,10 +126,17 @@ class ArtService:
     hosts: tuple[str, ...] = HOSTS
     # Whether a picture's address may be on this machine: a test's stand-in.
     anywhere: bool = False
+    # Pictures from the web opened at once: each is as large as its pixels while it is.
+    opening: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
     # What each picture offered was, by its key: its service, kind and credit.
     offered: dict[str, dict[str, Any]] = field(default_factory=dict)
     # The biographies found for other artists the user looked for, by MusicBrainz artist.
     bios: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+
+    async def as_jpeg(self, data: bytes, most: int | None = None) -> tuple[bytes, int, int] | None:
+        """as_jpeg, two at a time."""
+        async with self.opening:
+            return await asyncio.to_thread(as_jpeg, data, most)
 
     def keep(self, key: str, data: bytes) -> Path:
         """A picture kept a day, under its key."""
@@ -290,7 +297,7 @@ async def _web_offers(request: web.Request, words: str, topic: str) -> list[dict
                 )
             except NotPublic:
                 return None
-            if data is None or (made := await asyncio.to_thread(as_jpeg, data)) is None:
+            if data is None or (made := await service.as_jpeg(data, PREVIEW)) is None:
                 return None
             service.keep(key, made[0])
         full = _key(one.full)
@@ -324,7 +331,7 @@ async def _whole(request: web.Request, key: str) -> Path | None:
             data = await fetched_from(request.app[OPEN_KEY], str(at), anywhere=service.anywhere)
         except NotPublic:
             return None
-        if data is not None and (made := await asyncio.to_thread(as_jpeg, data)) is not None:
+        if data is not None and (made := await service.as_jpeg(data)) is not None:
             path = service.keep(key, made[0])
     return path
 
@@ -351,7 +358,7 @@ async def fetch_address(request: web.Request) -> web.Response:
         return refuse(
             "address", "that address isn’t on the public internet. Upload the picture.", 422
         )
-    made = await asyncio.to_thread(as_jpeg, data) if data is not None else None
+    made = await service.as_jpeg(data) if data is not None else None
     if made is None:
         return refuse(
             "picture",
@@ -1165,7 +1172,7 @@ async def choose_artist(request: web.Request) -> web.Response:
     if path is None:
         return _missing(request, body["id"])
     # Written as JPEG, whatever it came as: the names players look for end in .jpg.
-    made = await asyncio.to_thread(as_jpeg, path.read_bytes())
+    made = await art.as_jpeg(path.read_bytes())
     if made is None:
         return refuse("kind", "that picture doesn’t open. Choose another.", 422)
     data, size = made[0], made[1:]
@@ -1203,7 +1210,7 @@ async def upload_artist(request: web.Request) -> web.Response:
                 f"that picture is larger than {LARGEST // (1024 * 1024)} MB. Choose a smaller one.",
                 413,
             )
-    made = await asyncio.to_thread(as_jpeg, bytes(data))
+    made = await request.app[ART_KEY].as_jpeg(bytes(data))
     if made is None:
         return refuse("kind", "that file doesn’t open as a picture. Choose another.", 415)
     data, size = bytearray(made[0]), made[1:]
