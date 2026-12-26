@@ -4,17 +4,23 @@ too (Phase 17; the Library's filters, decision 0053)."""
 
 from __future__ import annotations
 
+import codecs
 import re
 from pathlib import Path
 from typing import Any
 
 LINE = re.compile(r"^\[(\d+):(\d{1,2}(?:\.\d{1,3})?)\]")
+# Times as programs write them, [00:10.50], [00:10:50] or [00:10,50], and the lines many put
+# above them: [ar: Someone], [offset: 0].
+_TIMED = re.compile(r"\[\d+:\d{1,2}(?:[.:,]\d{1,3}){0,2}\]")
+_HEADER = re.compile(r"\[\s*(?:#|[a-z][\w #-]*)\s*:.*\]$", re.IGNORECASE)
 
 
 def is_synced(text: str | None) -> bool:
-    """LRC: every line that isn't blank starts with a time, as Material reads it."""
-    lines = [line for line in (text or "").splitlines() if line.strip()]
-    return bool(lines) and all(LINE.match(line.strip()) for line in lines)
+    """LRC: lines that start with a time, and beside them only blank and header lines."""
+    lines = [line.strip("\ufeff \t") for line in (text or "").splitlines()]
+    timed = [line for line in lines if _TIMED.match(line)]
+    return bool(timed) and all(_TIMED.match(x) or _HEADER.match(x) for x in lines if x)
 
 
 def held(path: Path, text: str | None, sylt: bool) -> str:
@@ -31,7 +37,10 @@ def held(path: Path, text: str | None, sylt: bool) -> str:
 
 
 def _read(path: Path) -> str:
-    return path.read_text(encoding="utf-8", errors="replace")
+    """A lyrics file's words, without the invisible mark some programs begin it with."""
+    data = path.read_bytes()
+    wide = data[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
+    return data.decode("utf-16" if wide else "utf-8-sig", errors="replace")
 
 
 # The most of a lyrics file a page is sent.
