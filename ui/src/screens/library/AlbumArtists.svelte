@@ -10,6 +10,7 @@
   import { saidOf } from '../../lib/jobNames.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { isOk } from '../../lib/api.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ folder: string, title: string, part: 'credits' | 'shown', open: (name: string) => void }} */
   let { folder, title, part, open } = $props();
@@ -96,10 +97,9 @@
   {/if}
 {/if}
 
-<svelte:window onkeydown={(event) => picking && event.key === 'Escape' && (picking = false)} />
 {#if picking && album}
   <button type="button" class="cq-scrim" aria-label="Close" onclick={() => (picking = false)}></button>
-  <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="ta-pick-title">
+  <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="ta-pick-title" tabindex="-1" style="outline: none;" use:onTop={() => (picking = false)}>
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: center;">
       <h2 class="cq-h2" id="ta-pick-title" style="margin: 0;">Shown with {title}</h2>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (picking = false)}>Close</button>

@@ -7,6 +7,7 @@
   import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { PRIMARY, SECONDARY, releaseTypes, keepReleaseTypes, loadReleaseTypes } from '../../lib/artists.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   // A library profile's (decision 0070): the one given, else the shown library's.
   /** @type {{ groups?: { type: string, secondary: string[] }[] | null, profile?: import('../../lib/profiles.svelte.js').Profile | null, close: () => void }} */
@@ -47,10 +48,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="rt-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="rt-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
       <h2 id="rt-title" class="cq-h2" style="min-width: 0;">Release types on artist pages</h2>

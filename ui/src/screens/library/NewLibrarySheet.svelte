@@ -14,6 +14,7 @@
   import { profiles, loadProfiles } from '../../lib/profiles.svelte.js';
   import { players, loadPlayers, andList } from '../../lib/players.svelte.js';
   import { TEMPLATE, example } from '../../lib/names.js';
+  import { onTop } from '../../lib/onTop.js';
   import Explorer from '../shared/Explorer.svelte';
   import ListWait from '../shared/ListWait.svelte';
   import FilesChoice from '../shared/FilesChoice.svelte';
@@ -103,10 +104,8 @@
   ];
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && !making && (browsing ? (browsing = '') : close())} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal cq-modal--wide cq-modal--tall nl-sheet" role="dialog" aria-modal="true" aria-labelledby="nl-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal cq-modal--wide cq-modal--tall nl-sheet" role="dialog" aria-modal="true" aria-labelledby="nl-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={() => (browsing ? (browsing = '') : close())}>
   {#if browsing === 'library'}
     <div class="cq-stack" style="gap: 12px;">
       <h2 id="nl-title" class="cq-h2" style="margin: 0;">The library’s folder</h2>

@@ -2,6 +2,8 @@
 <!-- An editor about to close with changes in it (decision 0095; Better25.dc.html): a tap outside
      it, Escape or Close asks first, where Save and Cancel were. -->
 <script>
+  import { givesBack } from '../../lib/onTop.js';
+
   /** @type {{ n: number, keep: () => void, discard: () => void }} */
   let { n, keep, discard } = $props();
   /** @param {HTMLElement} node */
@@ -11,7 +13,7 @@
 <div class="ed-foot un" role="alertdialog" aria-label="{n === 1 ? '1 change isn’t' : `${n} changes aren’t`} saved">
   <strong>{n === 1 ? '1 change isn’t' : `${n} changes aren’t`} saved</strong>
   <button type="button" class="cq-btn cq-btn--ghost cq-warn" onclick={discard}>Discard {n === 1 ? 'it' : 'them'}</button>
-  <button type="button" class="cq-btn cq-btn--primary" onclick={keep} use:focused>Keep editing</button>
+  <button type="button" class="cq-btn cq-btn--primary" onclick={keep} use:givesBack use:focused>Keep editing</button>
 </div>
 
 <style>

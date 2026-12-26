@@ -8,6 +8,7 @@
   import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { changeProfile, profileQuery } from '../../lib/profiles.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
   import { SAME } from './mock.js';
 
   /** @type {{ profile: import('../../lib/profiles.svelte.js').Profile, close: () => void }} */
@@ -35,10 +36,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="sf-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="sf-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
       <h2 style="min-width: 0;" id="sf-title" class="cq-h2">Same new folder</h2>

@@ -6,6 +6,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, failed, sentence } from '../../lib/toast.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ service: 'fanart' | 'theaudiodb', shown: { set: boolean, end: string | null }, changed: (service: 'fanart' | 'theaudiodb', next: { set: boolean, end: string | null }) => void, close: () => void }} */
   let { service, shown, changed, close } = $props();
@@ -73,10 +74,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="key-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="key-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <form
     class="cq-stack"
     style="gap: 16px;"

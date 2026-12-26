@@ -6,6 +6,7 @@
   import { onMount } from 'svelte';
   import { size } from '../../lib/applying.svelte.js';
   import { chosen, copies, count, inLibrary, keepBoth, loadDuplicates, viewOf } from '../../lib/duplicates.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
   import CopyCards from '../shared/CopyCards.svelte';
   import ListWait from '../shared/ListWait.svelte';
   import DeleteCopies from '../shared/DeleteCopies.svelte';
@@ -40,10 +41,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && !asking && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-sheet du-sheet" role="dialog" aria-modal="true" aria-labelledby="du-title" tabindex="-1" style="outline: none;" bind:this={sheet}>
+<div class="cq-sheet du-sheet" role="dialog" aria-modal="true" aria-labelledby="du-title" tabindex="-1" style="outline: none;" bind:this={sheet} use:onTop={close}>
   <div class="du-head">
     <div style="min-width: 0;">
       <h2 class="cq-h2" id="du-title">Duplicates{releases ? ` · ${count(releases.length, 'release')}` : ''}</h2>

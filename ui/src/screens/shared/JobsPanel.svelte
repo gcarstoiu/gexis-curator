@@ -7,6 +7,7 @@
 <script>
   import { onMount } from 'svelte';
   import { go, route } from '../../lib/router.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
   import { jobsMenu, jobLists, jobName, jobsSaid, liveLine, canCancel, act, pressed, pct, watchLine } from '../../lib/jobs.svelte.js';
 
   const lists = $derived(jobLists());
@@ -30,15 +31,13 @@
     close();
     go('jobs');
   }
-  /** @param {HTMLElement} node */
-  const focused = (node) => node.focus({ preventScroll: true });
 </script>
 
-<svelte:window onkeydown={(event) => jobsMenu.open && event.key === 'Escape' && close()} onresize={resized} />
+<svelte:window onresize={resized} />
 
 {#if jobsMenu.open}
   <button type="button" class="cq-scrim" aria-label="Close the jobs" onclick={close}></button>
-  <div class="jm-drop jm-drop--{jobsMenu.place}" role="dialog" aria-modal="true" aria-label="Jobs" tabindex="-1" style="--top: {jobsMenu.top}px; --right: {jobsMenu.right}px;" use:focused>
+  <div class="jm-drop jm-drop--{jobsMenu.place}" role="dialog" aria-modal="true" aria-label="Jobs" tabindex="-1" style="--top: {jobsMenu.top}px; --right: {jobsMenu.right}px;" use:onTop={close}>
     <div class="jm-head"><strong>Jobs</strong><span class="cq-hint">{jobsSaid()}</span></div>
     {#each lists.live as j (j.id)}
       <div class="jm-row">
