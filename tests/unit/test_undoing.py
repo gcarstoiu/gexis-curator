@@ -387,6 +387,23 @@ def test_a_picture_kept_for_undo_that_is_missing_keeps_only_its_own_record(
 # ── A stop ───────────────────────────────────────────────────────────────────────
 
 
+def test_an_album_cut_off_and_cancelled_leaves_no_folder(tmp_path: Path) -> None:
+    """The file that was being copied as the service went has no record yet, and kept the
+    folder made for it."""
+    curator = Curator(tmp_path, "old", "new")
+    album(tmp_path / "old")
+    more = {"target": str(tmp_path / "new"), "mode": "copy", "lands": True}
+    done = curator.apply("Old", renamed("Old", "Band/New", "1.flac", "2.mp3"), **more)
+    assert done["state"] == "applied", done
+    (tmp_path / "new" / "Band" / "New" / ".3.curator-new.mp3").write_bytes(b"half")
+    records, images = curator.store.records(1, "Old")
+    given = {"records": records, "images": images, "root": str(tmp_path / "old"), "cut_off": True}
+    out = applying.undo_album("Old", {**given, "read": ["Old"]}, curator)  # type: ignore[arg-type]
+    assert outcomes(out) == {"undone"} and not any(r.get("stays") for r in out["results"])
+    assert not list((tmp_path / "new").iterdir())
+    assert len(list((tmp_path / "old").rglob("*.*"))) == 2
+
+
 def test_the_last_album_moved_out_and_cut_off_goes_whole(tmp_path: Path) -> None:
     """Every file was in the library and the folder it came from empty, as the service stopped
     before it was told: put back first, and moved once more."""

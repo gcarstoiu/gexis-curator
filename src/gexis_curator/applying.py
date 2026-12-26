@@ -1930,6 +1930,19 @@ def _only_leftovers(folder: Path, moved: Iterable[Path] = ()) -> bool:
     return True
 
 
+def _half_made_gone(begun: list[dict[str, Any]]) -> None:
+    """The files that were being made in an album's new folder as it was cut off, but for one
+    that is a track's only copy: that has its name again."""
+    for record in begun:
+        _out_of_hiding(record)
+    for record in begun:
+        if record["action"] == "folder" and record["path_after"]:
+            here = Path(record["path_after"])
+            for name in os.listdir(here) if here.is_dir() else ():
+                if writing.is_temp(name) and (here / name).is_file():
+                    (here / name).unlink()
+
+
 def _taken_back(
     begun: list[dict[str, Any]],
     images: Mapping[str, bytes],
@@ -1940,14 +1953,7 @@ def _taken_back(
     before it is written again (decision 0104). It was taken for another album that was there
     already, and half of it stayed. Where something keeps it from that, the album is left as
     it is, its records too."""
-    for record in begun:
-        _out_of_hiding(record)
-    for record in begun:
-        if record["action"] == "folder" and record["path_after"]:
-            here = Path(record["path_after"])
-            for name in os.listdir(here) if here.is_dir() else ():
-                if writing.is_temp(name) and (here / name).is_file():
-                    (here / name).unlink()
+    _half_made_gone(begun)
     told = (_starting(slots), _roots(params), _marking(slots))
     results = undo_records(begun, images, *told, across=_across(slots))
     slots.call("undo.marked", results)
@@ -2462,6 +2468,8 @@ def undo_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> di
     if params.get("later"):
         return _taken_out(params, slots, roots)
     records = params["records"]
+    if params.get("cut_off"):
+        _half_made_gone(records)  # or its new folder would stay for them
     # A copy the user deleted, or moved by hand, counts as gone; and it is said.
     copied = undoing.copies(records)
     missing = bool(copied) and not any(os.path.lexists(r["path_after"]) for r in copied)

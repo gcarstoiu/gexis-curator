@@ -447,6 +447,7 @@ class LettingGo:
             on = _on(self.jobs, {"kind": "apply", "id": job}, folder)
             roots = [(one["folder"], _holds(libraries, one, on)) for one in (home, into)]
             params = {"records": records, "images": images, "root": home["folder"], "roots": roots}
+            params["cut_off"] = True
             scheduler.current[job] = [folder]  # it is written to, as by the job itself
             try:
                 outcome, detail, _asked = await scheduler.ask(
