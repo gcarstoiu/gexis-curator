@@ -12,7 +12,8 @@ import json
 import os
 import re
 from collections import OrderedDict
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,8 @@ from mediafile import ImageType, MediaFile, UnreadableFileError
 from .answers import worked_out
 from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, band, describe, shown
-from .covers import COVERS_KEY
+from .covers import COVERS_KEY, Covers
+from .library import Libraries
 from .listing import AUDIO
 from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, WAITS, MatchService, place
@@ -188,8 +190,8 @@ async def search_albums(request: web.Request) -> web.Response:
     return web.json_response({"found": found})
 
 
-def _inside(library: dict[str, Any], folder: str) -> Path | None:
-    root = Path(os.path.realpath(library["folder"]))
+def _within(root: Path, folder: str) -> Path | None:
+    root = Path(os.path.realpath(root))
     path = Path(os.path.realpath(root / folder))
     return path if path == root or root in path.parents else None
 
@@ -434,8 +436,10 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
                 depths[depth] = depths.get(depth, 0) + 1
             hires += depth > 16 or rate > 48000
         if e:
-            kind = words(e, looked.get(folder), name)
-            lyrics["notlooked" if kind == "waiting" and folder in again else kind] += 1
+            # Apart from kind, its format, by which its bit rate is counted or not: taken for
+            # it, every lossless track was in the graph of the lossy ones' bit rates.
+            standing = words(e, looked.get(folder), name)
+            lyrics["notlooked" if standing == "waiting" and folder in again else standing] += 1
         if "old" not in e:
             continue  # read before tempo, key and moods were kept as values
         read += 1
@@ -640,6 +644,53 @@ def embedded(folder: Path) -> tuple[bytes, str] | None:
     return None
 
 
+def cover_version(libraries: Libraries, library: int, folder: str, cover: str | None) -> str:
+    """Which cover a folder has: its cover file's name, and the picture its files carry."""
+    return f"{cover}|{(libraries.named_one(library, folder) or {}).get('art') or ''}"
+
+
+def _cover_at(root: Path, folder: str, cover: str | None) -> int | None:
+    """When a folder's cover file was written, or else the first of its files."""
+    path = _within(root, folder)
+    if path is None or not path.is_dir():
+        return None
+    if cover and (path / cover).is_file():
+        return (path / cover).stat().st_mtime_ns
+    return next((p.stat().st_mtime_ns for p in _audio_in(path)), None)
+
+
+def _cover_of(root: Path, folder: str, cover: str | None) -> tuple[bytes, int] | None:
+    """A folder's cover as it is on the disk, its cover file or else the one embedded in its
+    files, and when that was written."""
+    path, at = _within(root, folder), _cover_at(root, folder, cover)
+    if path is None or at is None:
+        return None
+    if cover and (path / cover).is_file():
+        return (path / cover).read_bytes(), at
+    found = embedded(path)
+    return (found[0], at) if found else None
+
+
+def covers_ahead(covers: Covers, libraries: Libraries) -> Callable[[int, str], None]:
+    """Told of a folder just read or written: its small cover is made while the disk still has
+    its files at hand (Covers.ahead)."""
+
+    def told(library: int, folder: str) -> None:
+        found = libraries.found(library)
+        known, cover = libraries.cover_of(library, folder)
+        named = libraries.named_one(library, folder) if known else None
+        if found is None or not known or not (cover or (named or {}).get("embedded")):
+            return
+        root = Path(found["folder"])
+        version = cover_version(libraries, library, folder, cover)
+        where = (root, folder, cover)
+        covers.ahead(
+            library, folder, version, partial(_cover_at, *where), partial(_cover_of, *where)
+        )
+
+    return told
+
+
 async def album_cover(request: web.Request) -> web.StreamResponse:
     """The album's cover: the folder's cover file, else the one embedded in its files. With
     ?size=small, as a list shows it (decision 0096). Nothing here touches the music's disk
@@ -657,33 +708,23 @@ async def album_cover(request: web.Request) -> web.StreamResponse:
     if not known:
         return refuse("not found", NO_ALBUM, 404)
 
+    root = Path(library["folder"])
+
     def within() -> Path | None:
-        path = _inside(library, folder)
+        path = _within(root, folder)
         return path if path is not None and path.is_dir() else None
-
-    def written() -> int | None:
-        path = within()
-        if path is None:
-            return None
-        if cover and (path / cover).is_file():
-            return (path / cover).stat().st_mtime_ns
-        return next((p.stat().st_mtime_ns for p in _audio_in(path)), None)
-
-    def read() -> tuple[bytes, int] | None:
-        path, at = within(), written()
-        if path is None or at is None:
-            return None
-        if cover and (path / cover).is_file():
-            return (path / cover).read_bytes(), at
-        found = embedded(path)
-        return (found[0], at) if found else None
 
     headers = {"Cache-Control": "private, max-age=300"}
     if request.query.get("size") == "small":
-        version = f"{cover}|{request.query.get('v', '')}"
-        small = await request.app[COVERS_KEY].small(number, folder, version, written, read)
+        version = cover_version(service.libraries, number, folder, cover)
+        where = (root, folder, cover)
+        small, now = await request.app[COVERS_KEY].small(
+            number, folder, version, partial(_cover_at, *where), partial(_cover_of, *where)
+        )
         if small is not None:
-            return web.FileResponse(small, headers=headers)
+            # The last one, while the new one is made, isn't for the browser to keep.
+            kept = headers if now else {"Cache-Control": "private, no-store"}
+            return web.FileResponse(small, headers=kept)
     path = await asyncio.to_thread(within)
     if path is None:
         return refuse("not found", NO_ALBUM, 404)

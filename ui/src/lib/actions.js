@@ -3,7 +3,7 @@
 // each one's icon and colour, its name, and which albums could use it. One album's actions
 // show what they find and write it at once; several albums' are checked and written in their sheet (0081).
 import { pathFor, TEMPLATE } from './names.js';
-import { unpictured } from './artists.svelte.js';
+import { keyOf, unpictured } from './artists.svelte.js';
 import { albums } from './albums.svelte.js';
 
 /** @type {Record<string, string>} */
@@ -71,7 +71,7 @@ export function editionOf(a, template) {
  * tracks not looked up for lyrics, an artist it is credited to without a picture: each of
  * them, when several (decision 0080), as the credit as a whole is no one artist (rc.20 findings).
  * @param {import('./albums.svelte.js').Album} a @param {string} id
- * @param {{ template?: string | null, lyricsOn: boolean, picture: (name: string) => string }} ctx
+ * @param {{ template?: string | null, lyricsOn: boolean, picture: (c: import('./artists.svelte.js').Credited) => string }} ctx
  */
 export function couldUse(a, id, ctx) {
   // Its disc folders, its tracks in other folders and a second album in its folder too.
@@ -94,13 +94,13 @@ export function couldUse(a, id, ctx) {
  * one by one (rc.20 findings). Home's To do says the same (decision 0083). takes: the albums
  * its sheet opens with.
  * @param {string} id @param {import('./albums.svelte.js').Album[]} albums
- * @param {{ template?: string | null, lyricsOn: boolean, picture: (name: string) => string }} ctx
+ * @param {{ template?: string | null, lyricsOn: boolean, picture: (c: import('./artists.svelte.js').Credited) => string }} ctx
  * @param {import('./runs.svelte.js').Run[]} all
  */
 export function standing(id, albums, ctx, all) {
   const run = all.find((r) => r.action === id && r.state === 'going') ?? null;
   const takes = albums.filter((a) => couldUse(a, id, ctx));
-  const k = id === 'artists' ? new Set(takes.flatMap((a) => unpictured(a, ctx.picture))).size : takes.length;
+  const k = id === 'artists' ? new Set(takes.flatMap((a) => unpictured(a, ctx.picture)).map((c) => keyOf(c))).size : takes.length;
   const silent = id === 'lyrics' && !ctx.lyricsOn;
   const lacks = ACTIONS.find(([x]) => x === id)?.[2] ?? '';
   const says = run

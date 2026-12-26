@@ -17,7 +17,7 @@ import { current } from './library.svelte.js';
  *   waits?: string | null, asked?: string[],
  *   loose?: boolean, place?: 'identify' | 'library', discs?: number, strays?: number, split?: number, albumartists?: string[],
  *   words?: { instrumental: number, waiting: number, notfound: number, notlooked: number } | null,
- *   old?: number, old_read?: boolean, rates?: number[], depths?: number[], bands?: string[], bpms?: number[],
+ *   art?: string, mbartists?: string[], old?: number, old_read?: boolean, rates?: number[], depths?: number[], bands?: string[], bpms?: number[],
  *   keys?: string[], moods?: string[] }} Album
  * @typedef {{ name: string, format: string | null, length: number | null, images: number, error: string | null,
  *   ignored?: boolean, of?: [string, number | null], tags: Record<string, any> }} Track
@@ -84,9 +84,31 @@ export async function searchTracks(text) {
 export function coverUrl(album, small = false) {
   const library = current();
   if (!library || (!album.cover_file && !album.embedded)) return null;
-  // Changed with the cover, so a new one isn't hidden by the browser's copy.
-  const v = `${album.cover_file ?? ''}${album.embedded}${album.state ?? ''}`;
+  // Changed with the cover, so a new one isn't hidden by the browser's copy; and with nothing
+  // else: with the album's state in it, every cover was asked for anew as an action went
+  // through the albums, from disks that were busy with it (rc.30 findings).
+  const v = `${album.cover_file ?? ''}${album.embedded ? 1 : 0}${album.art ?? ''}`;
   return `/api/libraries/${library.id}/album/cover?${new URLSearchParams({ folder: album.folder, v, ...(small ? { size: 'small' } : {}) })}`;
+}
+
+// Covers that didn't come, by address: how often, and while the next try waits.
+const missed = $state(/** @type {Record<string, { n: number, waits: boolean }>} */ ({}));
+/** The cover to show for an album: its address, again after one that didn't come, or null for
+ *  an album without one, or while the next try waits. @param {Album} album @param {boolean} [small] */
+export function coverShown(album, small = false) {
+  const url = coverUrl(album, small);
+  const last = url ? missed[url] : null;
+  if (!url || !last) return url;
+  return last.waits || last.n > 4 ? null : `${url}&again=${last.n}`;
+}
+/** A cover didn't come: asked for again after a while, a few times. It was given up on at once,
+ *  for as long as the page stayed (rc.30 findings). @param {Album} album @param {boolean} [small] */
+export function coverMissed(album, small = false) {
+  const url = coverUrl(album, small);
+  if (!url || missed[url]?.waits) return;
+  const n = (missed[url]?.n ?? 0) + 1;
+  missed[url] = { n, waits: n <= 4 };
+  if (n <= 4) setTimeout(() => (missed[url] = { n, waits: false }), 2000 * n);
 }
 
 const PREVIEW = ['sure', 'picked', 'edited'];

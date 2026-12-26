@@ -33,6 +33,7 @@ from .body import NO_JOB, read_json, refuse
 from .db import relaxed, whole
 from .limits import Limiter
 from .limits import named as service_name
+from .logs import parts_of
 from .slots import SlotServer
 from .worker import MORE
 
@@ -586,10 +587,17 @@ class Jobs:
         subject of one of them."""
         rows = self.conn.execute(
             "SELECT error, COUNT(*), MIN(subject) FROM units WHERE job_id = ? AND state = 'failed'"
-            " GROUP BY error ORDER BY 2 DESC, 1 LIMIT ?",
-            (job, most),
-        ).fetchall()
-        return [(plain(str(e or "no reason given")), int(n), str(s)) for e, n, s in rows]
+            " GROUP BY error ORDER BY 2 DESC, 1",
+            (job,),
+        )
+        # Added up as they read: what each asked of a service that was away is another error.
+        out: dict[str, tuple[int, str]] = {}
+        for error, n, subject in rows:
+            why = plain(str(error or "no reason given"))
+            before, first = out.get(why, (0, str(subject)))
+            out[why] = (before + int(n), first)
+        ranked = sorted(out.items(), key=lambda one: (-one[1][0], one[0]))
+        return [(why, n, subject) for why, (n, subject) in ranked[:most]]
 
     def whys(self, job: int) -> list[tuple[str, int]]:
         """Why its albums weren't written, by a word for each reason, the most first."""
@@ -781,6 +789,7 @@ FINDS: Mapping[str, str] = {
     "covers": "edit",
     "clean": "edit",
     "rename": "edit",
+    "names": "edit",
     "lyrics": "lyrics",
     "sound": "sound",
 }
@@ -881,10 +890,20 @@ class Scheduler:
         if isinstance(detail, dict) and detail.get("state") in said:
             why = detail.get("reason") or "no reason given"
             state = CAME.get(detail["state"], detail["state"])
-            self._said(logging.INFO, job, subject, "%s: %s", state, why)
+            # The folder in the way is another album's, which its reason names.
+            at = parts_of(str(detail["at"])) if detail.get("at") else []
+            self._said(logging.INFO, job, subject, "%s: %s", state, why, also=at)
 
-    def _said(self, level: int, job: dict[str, Any], subject: str, text: str, *args: Any) -> None:
-        """A unit's entry: its subject by number, never by name."""
+    def _said(
+        self,
+        level: int,
+        job: dict[str, Any],
+        subject: str,
+        text: str,
+        *args: Any,
+        also: Sequence[str] = (),
+    ) -> None:
+        """A unit's entry: its subject by number, never by name. also: what else it names."""
         if not log.isEnabledFor(level):
             return
         what, fields, names = self.about(job, subject)
@@ -895,7 +914,7 @@ class Scheduler:
             job_names.brief(job["name"]),
             what,
             *args,
-            extra={"job": job["id"], **_library_of(job), **fields, "names": names},
+            extra={"job": job["id"], **_library_of(job), **fields, "names": [*names, *also]},
         )
 
     def _started(self, number: int, job: dict[str, Any]) -> None:

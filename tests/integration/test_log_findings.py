@@ -190,8 +190,10 @@ async def test_lists_get_small_covers_kept_until_the_picture_changes(
     assert await colour(size="small") == (SIDE, (1, 0, 0))
     await asyncio.gather(*app[COVERS_KEY].tasks)
     assert await colour(size="small") == (SIDE, (0, 0, 1))
-    # The curator's own, under a new version: at once, in place of the old one.
+    # One the curator wrote, as it reads the folder again: at once, in place of the old one.
     picture(cover, "lime")
+    app[SERVICE_KEY].libraries.read_in(1, "One")
+    await asyncio.gather(*app[COVERS_KEY].tasks)
     assert await colour(size="small", v="2") == (SIDE, (0, 1, 0))
     assert len(list((tmp_path / "config" / "covers").iterdir())) == 1
     # No cover, one that isn't a picture, and a folder the library doesn't hold.
@@ -200,6 +202,8 @@ async def test_lists_get_small_covers_kept_until_the_picture_changes(
             "/api/libraries/1/album/cover", params={"folder": folder, "size": "small"}
         )
         assert asked.status == status
+    # One that can't be made small, with none from before: as it is.
+    app[COVERS_KEY].forget({1})
     cover.write_bytes(b"not a picture")
     asked = await client.get(
         "/api/libraries/1/album/cover", params={"folder": "One", "v": "3", "size": "small"}

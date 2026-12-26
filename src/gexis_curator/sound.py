@@ -10,12 +10,14 @@ waiting for the user's review, or busy, keeps its analysis until the next run pr
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hashlib
 import json
 import os
 import shutil
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -84,6 +86,37 @@ def cores() -> int:
     """The processors this service may use."""
     counted = getattr(os, "process_cpu_count", os.cpu_count)()
     return max(1, int(counted or 1))
+
+
+def real_cores() -> int:
+    """The processor's own cores among those: where each runs two threads, two albums on one
+    take nearly twice as long as one alone."""
+    own, at = set(), {}
+    allowed = os.sched_getaffinity(0) if hasattr(os, "sched_getaffinity") else None
+    try:
+        text = Path("/proc/cpuinfo").read_text()
+    except OSError:
+        return cores()
+    for line in [*text.splitlines(), ""]:
+        name, _, value = line.partition(":")
+        if name.strip() in ("processor", "physical id", "core id"):
+            at[name.strip()] = value.strip()
+        elif not name.strip() and at:
+            if "core id" in at and (allowed is None or int(at.get("processor", -1)) in allowed):
+                own.add((at.get("physical id"), at["core id"]))
+            at = {}
+    return min(len(own), cores()) if own else cores()
+
+
+def held(pids: Sequence[int]) -> int:
+    """The memory these processes hold, in bytes, what they share counted once."""
+    total = 0
+    for pid in pids:
+        with contextlib.suppress(OSError, ValueError, IndexError):
+            for line in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines():
+                if line.startswith("Pss:"):
+                    total += int(line.split()[1]) * 1024
+    return total
 
 
 def memory() -> int | None:
@@ -410,6 +443,16 @@ def _scheduler_poke(request: web.Request, repace: bool = False) -> None:
             scheduler.repace()
 
 
+def _held_now(request: web.Request) -> dict[str, int] | None:
+    """What the albums being analysed now hold of the memory."""
+    if SCHEDULER_KEY not in request.app:
+        return None
+    workers = list(request.app[SCHEDULER_KEY].workers.items())
+    pids = [w.process.pid for key, w in workers if ":sound#" in key and w.process.pid]
+    found = held(pids)
+    return {"bytes": found, "albums": len(pids)} if found else None
+
+
 async def show_sound(request: web.Request) -> web.Response:
     """The sound analysis's settings; with ?profile=, its level is that profile's (0070)."""
     service = request.app[SOUND_KEY]
@@ -423,7 +466,12 @@ async def show_sound(request: web.Request) -> web.Response:
     return web.json_response(
         {
             "settings": chosen,
-            "server": {"cores": cores(), "memory": memory()},
+            "server": {
+                "cores": cores(),
+                "real": real_cores(),
+                "memory": memory(),
+                "held": await asyncio.to_thread(_held_now, request),
+            },
             "models": service.models_state(),
             "download": service.download(),
             "levels": list(analysis.LEVELS),

@@ -8,6 +8,7 @@ export const AREA = {
   missing: 'is-tags',
   inconsistent: 'is-tags',
   tracks: 'is-tags',
+  names: 'is-tags',
   unmatched: 'is-match',
   artwork: 'is-covers',
   split: 'is-files',

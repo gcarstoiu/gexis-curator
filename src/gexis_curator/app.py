@@ -51,6 +51,7 @@ from . import (
 )
 from .access import ACCESS_KEY, Access, BreachCheck, PasswordFile, Scrypt, Sessions
 from .albums import add_routes as add_album_routes
+from .albums import covers_ahead
 from .apply import (
     APPLY_KEY,
     ApplyService,
@@ -329,6 +330,8 @@ def create_app(
     app[artists.ARTISTS_KEY].artists.changed = live.store("artists")
     # Covers as the lists show them (decision 0096), in /config/covers.
     app[covers.COVERS_KEY] = covers.Covers(config.config_dir / "covers")
+    libraries.read_in = covers_ahead(app[covers.COVERS_KEY], libraries)
+    app.on_shutdown.append(lambda ended: ended[covers.COVERS_KEY].stop())
     # Find a cover or a picture (decision 0063): what each service offers, kept a day.
     app[art.ART_KEY] = art.ArtService(config.config_dir / "find-art")
     app[PLAYERS_KEY] = PlayerService(app[PLUGINS_KEY], libraries, app[MATCH_KEY].proposals)

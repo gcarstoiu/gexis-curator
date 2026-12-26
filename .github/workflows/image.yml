@@ -28,13 +28,14 @@ jobs:
       - name: Build
         env:
           ACOUSTID_APP_KEY: ${{ secrets.ACOUSTID_APP_KEY }}
+          BUILD: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
         # The curator's AcoustID application key ships in the image (decision 0015)
         # as a build secret, which stays out of the build history. Runs without
         # the secret, such as pull requests from forks, build without it.
         run: |
           secret=()
           if [ -n "$ACOUSTID_APP_KEY" ]; then secret=(--secret id=acoustid_app_key,env=ACOUSTID_APP_KEY); fi
-          docker build "${secret[@]}" -t "$IMAGE" .
+          docker build "${secret[@]}" --build-arg "CURATOR_BUILD=$BUILD" -t "$IMAGE" .
       - name: Carries the AcoustID application key, outside the build history
         if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
         env:

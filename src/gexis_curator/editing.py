@@ -59,6 +59,7 @@ from .proposals import (
     as_it_waits,
 )
 from .slots import SlotClient
+from .spelling import respelt
 from .tags import (
     EDIT_ALBUM,
     EDIT_TRACK,
@@ -173,6 +174,7 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     # Tags other programs left, ticked to be cleared (decision 0056), with those cleared
     # by what already waits for the album.
     clean = [str(n) for n in params.get("clean") or []]
+    respell = params.get("respell")
     drops: dict[str, list[str]] = {}
     read: list[tuple[str, dict[str, Any], dict[str, Any], dict[str, Any]]] = []
     for name in names:
@@ -201,6 +203,10 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         fields = list(dict.fromkeys([*FIELDS, *DATE_PARTS, "genre", *NAMING, *proposed, *mine]))
         now = {f: _now(path, media, f) for f in fields}
         after = {**now, **proposed, **mine}
+        if respell:
+            # One artist's other names written as one (spelling.py), wherever they are.
+            for f in ("artist", "albumartist", *_LISTS.values()):
+                after[f] = respelt(after.get(f), respell["from"], respell["to"])
         # A name written by hand replaces the list of separate names, where the file has one.
         for single, listed in _LISTS.items():
             if single in mine and _none(after.get(listed)):
@@ -576,6 +582,7 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
             "by_hand": sorted(set((waiting or {}).get("by_hand") or []) | set(_fields(params))),
             # Moved or copied into the library its folder is kept for (decision 0092).
             **({"place": params["place"]} if params.get("place") else {}),
+            **({"respelt": True} if params.get("respell") else {}),
             # What a sound or lyrics run found and that waited is written with it.
             **{k: True for k in ("sound", "lyrics") if (waiting or {}).get(k)},
         }

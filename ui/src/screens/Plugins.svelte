@@ -12,7 +12,8 @@
   import { when } from '../lib/library.svelte.js';
   import PluginSheet from './plugins/PluginSheet.svelte';
   import { andList } from '../lib/players.svelte.js';
-  import { BUILT } from './plugins/mock.js';
+  import { BUILT, usedOf } from './plugins/mock.js';
+  import { pluginsAt } from '../lib/router.svelte.js';
 
   // The built-ins' notes, as drawn; the profiles are one row with no switch (canvas version 55).
   const NOTES = /** @type {Record<string, string>} */ (Object.fromEntries(BUILT.map(([id, , , note]) => [id, note])));
@@ -173,6 +174,11 @@
           (catalogue.read ? ` Showing the copy read on ${when(catalogue.read)}.` : ' Nothing is listed, and nothing can be installed from it.'),
   );
 
+  // Another page may open it at the catalogue (Identify, about Discogs).
+  onMount(() => {
+    if (pluginsAt.tab) tab = pluginsAt.tab;
+    pluginsAt.tab = '';
+  });
   const tabs = [
     ['installed', 'Installed'],
     ['catalogue', 'Catalogue'],
@@ -186,6 +192,7 @@
       <span class="cq-li__title">{p.name}</span>
       <span class="cq-li__meta">{kindsOf(p.kinds)} · {origin(p)}</span>
       <span class="cq-hint {cls}">{text}</span>
+      {#if !p.builtin}{#each usedOf(p) as [where, how] (where)}<span class="pl-used"><strong>{where}</strong> {how}</span>{/each}{/if}
     </div>
     {#if p.settings.length}
       <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (sheet = p.id)}>Settings</button>
@@ -268,6 +275,7 @@
             <div class="cq-tile" style="gap: 10px;">
               <span class="cq-li__title">{c.name}</span>
               <span class="cq-tile__label">{c.summary}</span>
+              {#each usedOf(c) as [where, how] (where)}<span class="pl-used"><strong>{where}</strong> {how}</span>{/each}
               <span class="cq-li__meta">{kindsOf(c.kinds)} · {c.version}</span>
               <span class="cq-li__meta">{contacts(c.hosts, c.contacts).slice(0, -1)}</span>
               <span class="cq-li__meta">Licence {c.licence} · by {c.author} · <a href={c.source} target="_blank" rel="noopener noreferrer">source</a></span>
@@ -314,3 +322,7 @@
     close={() => (removing = null)}
   />
 {/if}
+
+<style>
+  .pl-used { font-size: 14px; color: var(--ink-body); }
+</style>
