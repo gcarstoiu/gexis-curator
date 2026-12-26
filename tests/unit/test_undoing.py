@@ -2252,3 +2252,36 @@ def test_an_album_twice_in_its_disc_folders(curator: Curator) -> None:
     assert not {"Tide/CD1", "Tide/CD2"} & there
     assert outcomes(curator.undo(1, "Band/Tide")) == {"undone"}
     assert everything(root) == before
+
+
+def test_a_folder_that_was_made_twice_goes_with_the_last_that_leaves_it(tmp_path: Path) -> None:
+    """Left empty in between: whichever write is undone first, nobody's folder stays behind, and
+    one that was there before is never taken away."""
+    for n, order in enumerate(list(itertools.permutations(range(1, 5)))[::3]):
+        (base := tmp_path / f"{n}").mkdir()
+        curator = Curator(base)
+        root = curator.root
+        album(root, "Old/Tide", ("1.mp3",))
+        album(root, "Else/Ebb", ("2.mp3",))
+        before = sorted(p.relative_to(root).as_posix() for p in root.rglob("*"))
+        steps = [("Old/Tide", "Band/Tide"), ("Band/Tide", "Tide"), ("Tide", "Band/Tide")]
+        for folder, to in steps:
+            name = "1.mp3"
+            assert curator.apply(folder, renamed(folder, to, name))["to"] == to
+        curator.apply("Else/Ebb", renamed("Else/Ebb", "Band/Ebb", "2.mp3"))
+        at = {1: "Old/Tide", 2: "Band/Tide", 3: "Tide", 4: "Else/Ebb"}
+        to_of = {1: "Band/Tide", 2: "Tide", 3: "Band/Tide"}
+        open_ = {1, 2, 3, 4}
+        for job in order:
+            open_.discard(job)
+            later = [j for j in sorted(open_) if j > job and job != 4 and j != 4]
+            home = to_of[later[-1]] if later else at[job]
+            assert outcomes(curator.undo(job, at[job], home=home)) == {"undone"}, order
+            known = at[job]
+            for j in later:
+                curator.store.rehoused(j, at[j], known)
+                curator.results[(j, known)] = curator.results.pop((j, at[j]))
+                at[j], known = known, to_of[j]
+        after = sorted(p.relative_to(root).as_posix() for p in root.rglob("*"))
+        assert after == before, order
+        curator.conn.close()

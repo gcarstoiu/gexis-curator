@@ -406,6 +406,7 @@ def _never_away(left: list[Record], later: list[Record], call: Call) -> None:
             if r["action"] == "folder"
             and r["detail"].get("made")
             and _path(r, "after") == _path(record, "before")
+            and int(r["id"]) > int(record["id"])  # not who made it first, handed on to it
         ]
         if again:
             if was := record["detail"].get("was"):
