@@ -17,9 +17,9 @@ import { nameOf, startedOf } from './jobNames.js';
  *   players: string[], player_names: string[], favour: string | null, id3: string, template: string | null,
  *   set_by: number | null, several: Several,
  *   counts: { albums: number, files: number, bytes: number, stale?: number, wrong?: number }, profile: { id: number, name: string } | null,
- *   watched_for?: number | null, every?: number | null, watch?: Watch | null, source_for?: number | null,
+ *   empty?: boolean, watched_for?: number | null, every?: number | null, watch?: Watch | null, source_for?: number | null,
  *   loose: import('./loose.svelte.js').Way, loose_ask: boolean }} Library
- * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null }} Watch
+ * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null, unopened?: string[] }} Watch
  * @typedef {{ id: number, library: string, kind: string, state: string, created: string,
  *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } ,
  *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, seconds_left: number | null }[],
@@ -27,7 +27,8 @@ import { nameOf, startedOf } from './jobNames.js';
  *   found?: number, wrong?: number, waiting?: string, now?: string[], name?: { act: string, what: string }, at?: number, left?: Record<string, number>, again?: number }} Job
  * @typedef {{ album: string, message: string, title?: string, artist?: string, file?: string, folders?: string[] }} Finding
  * @typedef {{ section: string, title: string, about: string, source: string, findings: Finding[], error: string | null }} Section
- * @typedef {{ id: number, created: string, summary: Record<string, number>, sections: Section[],
+ * @typedef {{ section: string, title: string, about: string, found: { name: string, why: string }[] }} Outside
+ * @typedef {{ id: number, created: string, summary: Record<string, number>, sections: Section[], outside?: Outside[],
  *   albums: Record<string, { title: string, artist: string, files: number, formats: string[] }> }} Report
  */
 
@@ -150,7 +151,7 @@ export async function loadWatch(id) {
 
 const WATCH_FAULTS = /** @type {Record<string, (data: any) => string>} */ ({
   every: () => 'Choose how often to look.',
-  folder: () => 'That folder can’t be watched: it must be inside a mounted folder, and not hidden.',
+  folder: () => 'That folder can’t be watched: it must be inside a mounted folder, and no system’s own, such as a recycle bin.',
   taken: (d) => `That folder is the ${d.library} library already.`,
   inside: (d) => `That folder is inside the ${d.library} library. Choose one outside it.`,
   holds: (d) => `That folder holds the ${d.library} library. Choose one beside it.`,
@@ -159,6 +160,12 @@ const WATCH_FAULTS = /** @type {Record<string, (data: any) => string>} */ ({
   busy: () => 'A job of the watched folder is under way. Change this once it has finished.',
   written: (d) => d.reason || 'Albums moved in from the watched folder can still be put back. Put them back, or clear the undo records, first.',
 });
+
+/** What is said of a watched folder's files that can't be opened. @param {string[]} files */
+export const unopened = (files) =>
+  files.length === 1
+    ? `${files[0]} can’t be opened. It is tried again when something changes there, or once a day.`
+    : `${files[0]} and ${(files.length - 1).toLocaleString('en-GB')} more can’t be opened. They are tried again when something changes there, or once a day.`;
 
 /** Watch a folder, change how often, or stop (folder null). @param {number} id @param {string | null} folder @param {number} every */
 export async function setWatch(id, folder, every) {

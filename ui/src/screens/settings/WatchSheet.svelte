@@ -4,8 +4,9 @@
 <script>
   import { onDestroy, onMount, untrack } from 'svelte';
   import Explorer from '../shared/Explorer.svelte';
+  import { api, isOk } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
-  import { setWatch } from '../../lib/library.svelte.js';
+  import { setWatch, unopened } from '../../lib/library.svelte.js';
   import { TEMPLATE } from '../../lib/names.js';
 
   /** @type {{ library: import('../../lib/library.svelte.js').Library, close: () => void }} */
@@ -19,10 +20,17 @@
   let browsing = $state(false);
   let busy = $state(false);
   let fault = $state('');
-  onMount(() => dialog?.focus());
   // It can be closed before the answer is here, and another sheet open in its place.
   let here = true;
   onDestroy(() => (here = false));
+  /** How the folder watched now stands: why its albums wait, and its files that can't be opened. */
+  let stands = $state.raw(/** @type {import('../../lib/library.svelte.js').Watch | null} */ (null));
+  onMount(async () => {
+    dialog?.focus();
+    if (!was?.folder) return;
+    const { status, data } = await api(`/api/libraries/${library.id}/watch`);
+    if (isOk(status)) stands = /** @type {import('../../lib/library.svelte.js').Watch} */ (data);
+  });
 
   const EVERY = [
     [1, 'Every minute'],
@@ -85,6 +93,9 @@
         </ol>
       {:else if was?.folder}
         <p class="cq-sub" style="margin: 0;">Saved, {was.folder} is no longer watched. Albums still there stay as they are; what waits for them in Identify, or to be written, is dropped.</p>
+      {/if}
+      {#if on && stands && folder === stands.folder}
+        {#each [stands.fault, stands.unopened?.length ? unopened(stands.unopened) : ''].filter(Boolean) as line (line)}<p class="cq-hint cq-warn" style="margin: 0; overflow-wrap: anywhere;">{line}</p>{/each}
       {/if}
       {#if fault}<p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>{/if}
       <div class="cq-row">

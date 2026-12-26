@@ -33,6 +33,7 @@ from .body import NO_JOB, read_json, refuse
 from .db import relaxed, whole
 from .limits import Limiter
 from .limits import named as service_name
+from .listing import Unlisted
 from .logs import parts_of
 from .slots import SlotServer
 from .worker import MORE
@@ -760,9 +761,9 @@ class Hooks:
     unit's subject give parameters laid over the job's), and keeps what comes back
     (record: the job, subject, outcome and detail give what the unit's row keeps)."""
 
-    # What a job added with "listing" found to do, as its first step in the worker gave it:
-    # keeps it, and gives the job's subjects.
-    listed: Callable[[dict[str, Any], Any], Awaitable[list[str]]] | None = None
+    # What a job added with "listing" found to do, as its first step in the worker gave it,
+    # and what that step answered: keeps it, and gives the job's subjects.
+    listed: Callable[[dict[str, Any], Any, Any], Awaitable[list[str]]] | None = None
     prepare: Callable[[dict[str, Any], str], Mapping[str, Any]] | None = None
     record: Callable[[dict[str, Any], str, str, Any], Any] | None = None
     # Whether a result kept because its album was busy or changed under it (state
@@ -1358,6 +1359,13 @@ class Scheduler:
         found = self.found.pop(number, {})
         if self.jobs.state(number) == "cancelled" or self.gone(library):
             return
+        listed, subjects = self.hooks[job["kind"]].listed, list[str]()
+        assert listed is not None
+        if outcome != "failed":
+            try:
+                subjects = await listed(job, found, detail)
+            except Unlisted as error:
+                outcome, detail = "failed", str(error)
         if outcome == "failed":
             if detail == "The worker stopped.":
                 self.workers.pop(library).stop()
@@ -1369,9 +1377,7 @@ class Scheduler:
             )
             self.jobs.unlisted(number, plain(str(detail)))
         else:
-            listed = self.hooks[job["kind"]].listed
-            assert listed is not None
-            await self.jobs.listed(number, await listed(job, found))
+            await self.jobs.listed(number, subjects)
         job["params"].pop("listing", None)
 
     def told_found(self, said: Mapping[str, Any]) -> None:

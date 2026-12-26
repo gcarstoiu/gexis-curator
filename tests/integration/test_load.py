@@ -171,7 +171,7 @@ async def test_the_answer_comes_before_the_folders_are_looked_through(
 
     monkeypatch.setattr("gexis_curator.scan.walking", never)
     monkeypatch.setattr("gexis_curator.scan.walk_one", never)
-    monkeypatch.setattr("gexis_curator.watch.walk", never)
+    monkeypatch.setattr("gexis_curator.watch.walking", never)
     added = await add(client, music, load="load")
     job = (await added.json())["job"]
     assert job["units"]["total"] == 0 and job["params"]["listing"] is True

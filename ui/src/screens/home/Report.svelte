@@ -36,6 +36,8 @@
       .join(', '),
   );
   const total = $derived(found.reduce((n, s) => n + s.findings.length, 0));
+  // What the check had to leave out: no albums, so apart from the checks and their count.
+  const outside = $derived(report?.outside ?? []);
 
   // Each album finding opens it in Edit; one without MusicBrainz IDs is matched or opened in
   // Review first when that is what it waits for; one without a cover opens Edit at the
@@ -76,7 +78,7 @@
       return { label: 'Put together', go: () => (together = { title, folders }) };
     }
     const a = known.get(f.album);
-    if (a && ['shorter', 'formats'].includes(section)) return { label: 'Open the album', go: () => ((albums.open = a.folder), go('library')) };
+    if (a && ['shorter', 'formats', 'parts'].includes(section)) return { label: 'Open the album', go: () => ((albums.open = a.folder), go('library')) };
     if (!a || !EDITABLE.includes(section) || ['working', 'editing', 'applying'].includes(a.state ?? '')) return null;
     if (section === 'artwork') return { label: 'Add a cover', go: () => (editing = { folder: a.folder, browse: true }) };
     if (section === 'unmatched' && !a.state) return { label: 'Identify', go: () => (matching = [a.folder]) };
@@ -111,9 +113,39 @@
   }
 </script>
 
+<!-- What the check had to leave out: what needs the user first, and the bins last. -->
+{#snippet apart(/** @type {import('../../lib/library.svelte.js').Outside[]} */ parts)}
+  {#each parts as part (part.section)}
+    {@const isOpen = !!open[part.section]}
+    {@const list = all[part.section] ? part.found : part.found.slice(0, SHOWN)}
+    <div>
+      <button type="button" class="ho-fold {isOpen ? 'is-open' : ''}" id={'report-' + part.section} aria-expanded={isOpen ? 'true' : 'false'} onclick={() => (open = { ...open, [part.section]: !isOpen })}>
+        <span class="ho-dot {part.section === 'bins' ? '' : 'is-warn'}"></span>
+        <span class="ho-fold__title">{part.title}</span>
+        <span class="cq-count cq-count--quiet">{part.found.length}</span>
+        <span class="ho-fold__chev" aria-hidden="true"></span>
+      </button>
+      {#if isOpen}
+        <div class="ho-foldbody">
+          <p class="cq-hint">{part.about}</p>
+          <div class="cq-list">
+            {#each list as f, n (n)}
+              <div class="cq-li"><div class="cq-li__main"><span class="cq-li__title">{f.name}</span><span class="cq-li__meta">{f.why}</span></div></div>
+            {/each}
+            {#if part.found.length > list.length}
+              <div class="cq-li"><button type="button" class="cq-linkbtn cq-quiet" onclick={() => (all = { ...all, [part.section]: true })}>{part.found.length - list.length} more</button></div>
+            {/if}
+          </div>
+        </div>
+      {/if}
+    </div>
+  {/each}
+{/snippet}
+
 <section class="cq-card" aria-label="The health report" id="report">
   <SectionLabel count={total}>The health report</SectionLabel>
   <p class="cq-hint">Every check of the last run, with what it found. Open one to see its albums and fix them.</p>
+  {@render apart(outside.filter((o) => o.section !== 'bins'))}
   <div>
     {#each found as section (section.section)}
       {@const isOpen = !!open[section.section]}
@@ -153,6 +185,7 @@
     {/each}
   </div>
   {#if nothing}<p class="cq-hint" style="margin: 0;">Nothing found: {nothing}.</p>{/if}
+  {@render apart(outside.filter((o) => o.section === 'bins'))}
 </section>
 
 <Held of={together}>

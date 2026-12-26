@@ -15,6 +15,7 @@ export const AREA = {
   unreadable: 'is-files',
   shorter: 'is-files',
   formats: 'is-files',
+  parts: 'is-files',
   ignored: 'is-files',
 };
 

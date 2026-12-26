@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+from answers_for_tests import in_library
 from mediafile import MediaFile
 
 from gexis_curator import lyrics
@@ -219,6 +220,7 @@ async def test_lyrics_undone_are_looked_up_again(
     assert (await (await client.get("/api/libraries/1/lyrics")).json())["albums"] == 1
     [album] = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
     assert album["words"]["waiting"] == 0 and album["words"]["notlooked"] == 2
+    in_library(client)
     facts = await (await client.get("/api/libraries/1/facts")).json()
     assert facts["lyrics"]["waiting"] == 0 and facts["lyrics"]["notlooked"] >= 2
     asked = len(lrclib.asked)

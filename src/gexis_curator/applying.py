@@ -21,7 +21,15 @@ import struct
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Container,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from functools import partial
@@ -33,8 +41,9 @@ from mediafile import Image, ImageType, MediaFile, UnreadableFileError
 from mutagen.mp4 import MP4
 
 from . import beside, copying, credits, in_place, matching, mend, several, writing
+from .away import away, says
 from .listing import COVER_NAMES as PLAYED_COVERS
-from .listing import IMAGES, cover_file
+from .listing import IMAGES, as_told, cover_file, left_out, legible
 from .scan import read_file
 from .slots import SlotClient
 from .tags import remove_old
@@ -608,7 +617,7 @@ def _audio(folder: Path) -> list[dict[str, Any]]:
     files = [
         folder / name
         for name in sorted(os.listdir(folder))
-        if not name.startswith(".")
+        if not left_out(name)
         and Path(name).suffix.lower() in matching.AUDIO
         and (folder / name).is_file()
         and not (folder / name).is_symlink()
@@ -672,6 +681,8 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         _taken_back(params["begun"], params.get("images") or {}, slots)
     if params.get("quarantine"):
         return quarantine(subject, params, slots)
+    if (home := params.get("home")) and (gone := away(home, bool(params.get("had")))):
+        return _refused(Refused(f"It stays where it is: {says(gone)}", "disk"))
     if params.get("loose"):
         return _apply_loose(subject, params, slots)
     root, target = Path(params["root"]), Path(params["target"])
@@ -691,6 +702,8 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
             root, target, subject, params["changes"], copy, edited, move, several, apart, aside
         )
         _check(plan, copy, edited)
+        if not tags_only and any(p["dest"].parent != p["source"].parent for p in plan):
+            _all_legible(here, root, params.get("pieces") or [])
         if parts:
             for part in parts:
                 mine = {p["dest"].parent for p in plan if p["key"] in set(part["files"])}
@@ -835,7 +848,7 @@ def _behind(here: Path, pieces: Sequence[str], went: set[Path]) -> list[str]:
             for piece in ("", *pieces)
             for name in sorted(os.listdir(here / piece))
             if Path(name).suffix.lower() in matching.AUDIO
-            and not name.startswith(".")
+            and not left_out(name)
             and here / piece / name not in went
         ]
 
@@ -1177,7 +1190,7 @@ def _as_album(source: Path, folder: Path, change: Mapping[str, Any]) -> dict[str
     home = change["home"]
     beside = None
     for name in sorted(os.listdir(folder)) if folder.is_dir() else ():
-        if name.startswith(".") or Path(name).suffix.lower() not in matching.AUDIO:
+        if left_out(name) or Path(name).suffix.lower() not in matching.AUDIO:
             continue
         with contextlib.suppress(Exception):  # one that can't be read says nothing
             media = MediaFile(str(folder / name))
@@ -1523,7 +1536,7 @@ def _rename(album: Album, record: dict[str, Any], source: Path, dest: Path) -> N
 
 def _has_audio(folder: Path) -> bool:
     return any(
-        Path(name).suffix.lower() in matching.AUDIO and not name.startswith(".")
+        Path(name).suffix.lower() in matching.AUDIO and not left_out(name)
         for _, _, names in os.walk(folder)
         for name in names
     )
@@ -1639,6 +1652,24 @@ def _others(
         copier.finish()
 
 
+def _all_legible(here: Path, root: Path, pieces: Collection[str] = ()) -> None:
+    """Refuses to move an album with anything in its folder, a booklet perhaps, whose name can't
+    be read: no record can be kept of it, and it would be left behind. The user names it."""
+    if here == root:
+        return
+    for at, folders, names in os.walk(here):
+        for name in (*folders, *names):
+            if not legible(name):
+                told = as_told((Path(at) / name).relative_to(here).as_posix())
+                raise Refused(
+                    f"The name of “{told}” in its folder is in an old character set and can’t be "
+                    "read. Rename it first."
+                )
+        if Path(at) == here:
+            # Folders with other music stay where they are, whatever is in them.
+            folders[:] = [f for f in folders if f in pieces or not _has_audio(here / f)]
+
+
 def _files_in(folder: Path) -> list[str]:
     return [name for _, _, names in os.walk(folder) for name in names]
 
@@ -1664,6 +1695,7 @@ def _extras(
     went: Counter[str] = Counter()
     if here == root:
         return went
+    _all_legible(here, root)
     stray = {
         path
         for name in os.listdir(here)
@@ -1716,7 +1748,7 @@ def _of_the_artist(album: Album, here: Path, new: Path, copier: copying.Copier |
         for path in beside
         if path.is_file()
         and not path.is_symlink()
-        and not path.name.startswith(".")
+        and not left_out(path.name)
         and not _is_taken(new.parent / path.name)
     ]
     for path in files:
@@ -1768,7 +1800,7 @@ def _one_cover_file(album: Album, path: Path) -> None:
 
 def _first_audio(folder: Path) -> Path | None:
     for name in sorted(os.listdir(folder)):
-        if not name.startswith(".") and Path(name).suffix.lower() in matching.AUDIO:
+        if not left_out(name) and Path(name).suffix.lower() in matching.AUDIO:
             return folder / name
     return None
 

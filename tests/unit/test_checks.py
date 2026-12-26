@@ -8,6 +8,7 @@ from gexis_curator.checks import (
     credits,
     describe,
     formats,
+    in_part,
     inconsistent,
     missing,
     report,
@@ -113,6 +114,35 @@ def test_tracks() -> None:
         "shared": "2 files share track 2; track 1 missing; 1 of 3 without a track number",
         "discs": "track 2 missing on disc 2",
     }
+
+
+def test_a_number_that_can_be_none_is_named_and_not_counted_up_to() -> None:
+    """A date, or the highest there is, as a track's number: every number up to it was listed,
+    which took all the memory there was."""
+    most = 4294967295
+    albums = [
+        album("one", file("1.mp3", track=1, tracktotal=most), file("2.mp3", track=most)),
+        album("dated", *(file(f"{n}.mp3", track=20231100 + n, disctotal=most) for n in range(9))),
+        album("discs", file("a.mp3", track=1, disc=1), file("b.mp3", track=1, disc=100)),
+    ]
+    found = tracks(albums)
+    assert [f["message"] for f in found] == [
+        f"2.mp3: its track number is {most}.",
+        *(f"{n}.mp3: its track number is {20231100 + n}." for n in range(5)),
+        "4 more files have such a number.",
+        "b.mp3: its disc number is 100.",
+        "2 files share track 1",
+    ]
+    assert [f.get("file") for f in found][:2] == ["2.mp3", "0.mp3"]
+
+
+def test_what_a_file_was_read_without() -> None:
+    odd = {**file("7.ogg", **FULL), "extra": {"unread": ["a picture", "a tag"]}}
+    [found] = in_part([album("one", file("1.mp3"), odd)])
+    assert (found["file"], found["message"]) == (
+        "7.ogg",
+        "7.ogg: a picture and a tag can’t be read",
+    )
 
 
 def test_a_missing_disc_is_named_and_each_disc_numbered_from_one() -> None:
@@ -301,6 +331,7 @@ def test_the_report_names_albums_and_counts_the_tiles() -> None:
         "names",
         "artwork",
         "unreadable",
+        "parts",
         "shorter",
         "formats",
     ]

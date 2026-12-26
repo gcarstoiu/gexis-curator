@@ -28,6 +28,7 @@
   import SortSheet from './identify/SortSheet.svelte';
   import FindSheet from './identify/FindSheet.svelte';
   import UnreadList from './identify/UnreadList.svelte';
+  import EmptyNotice from './shared/EmptyNotice.svelte';
   import OtherSource from './identify/OtherSource.svelte';
   import { albums } from '../lib/albums.svelte.js';
   import { folders, loadFolders, undoPick, discsApart, leaveTracks, asOne, choosePair, stateOf, CHIP_OF, identifyCounts, grouped } from '../lib/folders.svelte.js';
@@ -974,6 +975,7 @@
     <div class="id-checked"><span>{checkedSays}</span><button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Check again</button></div>
   </div>
 
+  <EmptyNotice />
   {#if sides.length}
     <div class="id-by">
       <span id="id-where">Folders in</span>

@@ -465,7 +465,14 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
         stopped half way through it, to be put back first (decision 0104)."""
         records, images = service.undo.records(job["id"], folder)
         begun = {"begun": records, "images": images} if records else {}
-        return {**prepared(job, folder), **begun}
+        out = {**prepared(job, folder), **begun}
+        if out.get("mode") in ("copy", "move"):
+            # Into another folder, which is to be there: not its mount point alone (away.py).
+            library = service.libraries.found(job["params"]["library"])
+            assert library is not None
+            home = service.libraries.landing(library)
+            out |= {"home": home["folder"], "had": service.libraries.holds(home["id"])}
+        return out
 
     def prepared(job: dict[str, Any], folder: str) -> dict[str, Any]:
         if job["params"].get("cover_only"):
@@ -605,6 +612,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
         seen = found["detail"].get("seen") if found else None
         chosen = (found or {}).get("chosen") or {}
         into = None
+        also: list[str] = []
         copied = detail.get("copied")
         # Whether its files play goes with them, wherever they go (decision 0113).
         inner = [f"{folder}/{p}" if folder else p for p in detail.get("pieces") or []]
@@ -618,6 +626,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 detail = {**detail, "to": service.libraries.inside(source, detail["to"])}
                 for other in detail.get("also_to") or []:
                     to = service.libraries.inside(source, other["to"])
+                    also.append(to)
                     cover = cover_file(other["names"])
                     service.libraries.moved(into, to, to, other["files"], cover, was=played)
         if copied and into is not None:
@@ -741,6 +750,8 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             "wrote": written_all(chosen, bool(tags)),
             **{k: detail.get(k) for k in keep},
             **({"split": True} if detail.get("also_to") else {}),
+            # The other albums of the folder, in the library it went to: gone with an Undo.
+            **({"also": also} if also else {}),
             **beside,
             **together,
             **moved,
@@ -1112,6 +1123,9 @@ def undo_hooks(service: ApplyService) -> Hooks:
             theirs = service.proposals.find(int(copy_in), moved_to)
             if theirs is not None:
                 service.proposals.forget(theirs["id"])
+        if applied.get("also") and all(r["outcome"] == "undone" for r in detail["results"]):
+            for other in applied["also"]:
+                service.libraries.left(int(applied["into"]), other, [])
         found = service.proposals.find(
             into if into is not None else library, moved_to if "files" in detail else folder
         )
@@ -1398,6 +1412,13 @@ async def apply_one(request: web.Request) -> web.Response:
 CHOOSE = "choose first what happens to the two copies."
 
 
+async def _away(service: ApplyService, library: dict[str, Any]) -> str | None:
+    """Why an album used now can't go where it is to go, moved or copied, if it can't."""
+    if library["mode"] == "inplace" or not library["copy_to"]:
+        return None
+    return await asyncio.to_thread(service.libraries.why_not_into, library)
+
+
 async def use_release(request: web.Request) -> web.Response:
     """Use (decision 0079): the release an album in Identify is identified as, or another of
     its candidates or a pasted link, its tags written into the files at once."""
@@ -1417,6 +1438,8 @@ async def use_release(request: web.Request) -> web.Response:
         return refuse("state", album_is(found["state"]), 409, state=found["state"])
     if service.place_of(found) != "identify":
         return refuse("state", "that album is in Library already. Reload the page.", 409)
+    if why := await _away(service, library):
+        return refuse("away", why, 409)
     if request.app[MATCH_KEY].is_loose(found):
         return refuse("loose", LOOSE, 409)
     part = body.get("part") or 0
@@ -1481,6 +1504,8 @@ async def use_many(request: web.Request) -> web.Response:
         return refuse(
             "nothing", "none of those albums has a release to use now. Reload the page.", 409
         )
+    if why := await _away(service, library):
+        return refuse("away", why, 409)
     beside = bool(body.get("beside"))
     job = queue_apply(service, library, chosen, tags_only=True, beside=beside)
     service.poke(request)

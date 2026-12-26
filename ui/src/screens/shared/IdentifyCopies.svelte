@@ -44,6 +44,7 @@
       { label: 'Where', a: a.folder, b: b.folder, up: '' },
       { label: 'Format', a: [format(a), quality(a)].filter(Boolean).join(' · '), b: [format(b), quality(b)].filter(Boolean).join(' · '), up: worth(a, b) ? 'a' : worth(b, a) ? 'b' : '' },
       { label: 'Tracks', a: trackLine(r, a), b: trackLine(r, b), up: a.tracks > b.tracks ? 'a' : b.tracks > a.tracks ? 'b' : '' },
+      ...(a.silent?.length || b.silent?.length ? [{ label: 'Don’t play', a: named(a.silent ?? []) || 'none', b: named(b.silent ?? []) || 'none', up: '' }] : []),
       { label: 'Size', a: line(a), b: line(b), up: '' },
       { label: 'Cover', a: cover(a) ? `${cover(a)} px` : 'none', b: cover(b) ? `${cover(b)} px` : 'none', up: cover(a) > cover(b) ? 'a' : cover(b) > cover(a) ? 'b' : '' },
       { label: 'Other files', a: others(a), b: others(b), up: '' },

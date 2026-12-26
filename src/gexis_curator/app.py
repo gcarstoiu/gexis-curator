@@ -226,6 +226,7 @@ def _queue(
         scheduler.paces.update(paces or {})
         scheduler.held, scheduler.there = app[ONE_KEY].held, app[ONE_KEY].there
         scheduler.at_now = undone_at(app[JOBS_KEY])
+        app[SERVICE_KEY].libraries.on = scheduler.on
         scheduler.describe = _describer(app)
         scheduler.called = _caller(app)
         # The log names units by number, and workers send their records to it (0061).
