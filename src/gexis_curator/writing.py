@@ -62,6 +62,10 @@ class Failing(Exception):
     """A file of an album that couldn't be written, and why in words the user can use."""
 
 
+class NotRemoved(OSError):
+    """A file copied to another mount whose original can't be removed; the copy is gone again."""
+
+
 @dataclass(frozen=True)
 class Layout:
     """Where a file's audio is: bytes start to end. For Ogg, the pages from start on."""
@@ -559,21 +563,23 @@ def copy_as_it_is(source: Path, target: Path) -> str:
 
 
 def move(source: Path, target: Path) -> list[Path]:
-    """Rename a file, never over another. Returns the folders it had to make."""
+    """Rename a file, never over another. Returns the folders it had to make. A folder can't
+    go to another mount this way (EXDEV): what it holds goes file by file."""
     made = []
     for folder in reversed(target.parents):
         if not folder.exists():
             make_folder(folder)
             made.append(folder)
-    if target.exists():
+    if os.path.lexists(target):
         raise FileExistsError(f"{target.name} is already there")
     try:
         os.rename(source, target)
     except OSError as error:
-        if error.errno != errno.EXDEV:
+        if error.errno != errno.EXDEV or source.is_dir():
             raise
         _across(source, target)
-    settled(target.parent)
+    else:
+        settled(target.parent)
     if source.parent != target.parent:
         settled(source.parent)
     return made
@@ -581,7 +587,9 @@ def move(source: Path, target: Path) -> list[Path]:
 
 def _across(source: Path, target: Path) -> None:
     """A move between two mounts, which can't be renamed even on one disk (a watched
-    folder and its library, mounted apart): copied, checked, and only then removed."""
+    folder and its library, mounted apart): copied, checked, and only once the disk has the
+    copy and its name is the original removed. One that can't be removed keeps its place, and
+    the copy goes again."""
     temp = beside(target)
     try:
         shutil.copyfile(source, temp)
@@ -591,14 +599,32 @@ def _across(source: Path, target: Path) -> None:
             os.fsync(f.fileno())
         if _digest_of(temp) != _digest_of(source):
             raise OSError(f"{target.name} didn't arrive whole")
-        if target.exists():
+        if os.path.lexists(target):
             raise FileExistsError(f"{target.name} is already there")
         os.replace(temp, target)
     except BaseException:
         with contextlib.suppress(OSError):
             temp.unlink()
         raise
-    source.unlink()
+    try:
+        settled(target.parent)
+        source.unlink()
+    except BaseException as error:
+        if os.path.lexists(source):
+            with contextlib.suppress(OSError):
+                target.unlink()
+        if isinstance(error, OSError):
+            raise NotRemoved(error.errno, error.strerror) from error
+        raise
+
+
+def hidden(path: Path) -> Path | None:
+    """What a stop left of a file under the hidden name it had on its way to this one, by the
+    names this version and earlier ones gave."""
+    for name in (beside(path), path.with_name(f".{path.name}{_TEMP}")):
+        if os.path.lexists(name):
+            return name
+    return None
 
 
 def _digest_of(path: Path) -> str:
