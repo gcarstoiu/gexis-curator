@@ -238,7 +238,7 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     if names and not read:
         return {"state": "refused", "reason": naming.UNREAD}
     files = [
-        naming.File(name, {**after, **kinds[name][0]}, folder=where.get(name, subject), ending="")
+        naming.File(name, {**kinds[name][0], **after}, folder=where.get(name, subject), ending="")
         for name, _, _, after in read
     ]
     named = {f.name: f for f in files}
@@ -436,7 +436,7 @@ def _for_rename(
 def _cover_search(service: MatchService, library: dict[str, Any], folder: str) -> dict[str, Any]:
     """What Covers looks a cover up by (decision 0079): the MusicBrainz release and release
     group the album's files name, and the user's sources in order, with their keys. In a folder
-    with several albums, those of each that has no picture yet, with its files."""
+    with several albums, those of each that has no picture yet, or of all, with its files."""
     album = service.libraries.album(library["id"], folder) or {}
     each = naming.albums_of(album.get("files") or [])
     lacking = [files for files in each if len(each) > 1 and not any(f["images"] for f in files)]
@@ -447,7 +447,7 @@ def _cover_search(service: MatchService, library: dict[str, Any], folder: str) -
             "release_group": files[0]["tags"].get("mb_releasegroupid"),
             **({"files": [f["name"] for f in files]} if len(each) > 1 else {}),
         }
-        for files in lacking or each[:1]
+        for files in lacking or each
     ]
     return {"cover_for": wanted, **service.cover_sources(library["id"])}
 

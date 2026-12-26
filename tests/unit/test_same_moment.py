@@ -104,3 +104,45 @@ def test_two_at_the_same_moment(
     assert len(folders) == len(kinds) and "Band/Tide" in folders
     for folder in folders:
         assert len({p.suffix for p in (tmp_path / folder).iterdir()}) == 1
+
+
+def test_the_last_two_albums_of_an_artist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both find the old folder empty but for the artist's picture: one takes it along."""
+    names = [f"Album {n}" for n in range(6)]
+    for name in names:
+        album(tmp_path / "band" / name, "mp3")
+    (tmp_path / "band" / "artist.jpg").write_bytes(b"the artist")
+    move = writing.move
+
+    def slowly(source: Path, target: Path, across: Any = None) -> list[Path]:
+        time.sleep(0.02)
+        return move(source, target, across)
+
+    monkeypatch.setattr(writing, "move", slowly)
+    slots, start = Slots(), threading.Barrier(len(names))
+    came: dict[str, dict[str, Any]] = {}
+
+    def run(name: str) -> None:
+        changes = [
+            {
+                "file": f"{n}.mp3",
+                "tags": [],
+                "path": {"from": f"band/{name}/{n}.mp3", "to": f"Band/{name}/{n}.mp3"},
+            }
+            for n in (1, 2)
+        ]
+        given = {"job": 1, "library": 1, "root": str(tmp_path), "target": str(tmp_path)}
+        given |= {"mode": "inplace", "cover": None, "release": None, "id3v23": False}
+        given |= {"cover_file": None, "user_agent": "test", "changes": changes, "theirs": ["band"]}
+        given |= {"template": "%albumartist%/%album%/%track%"}
+        start.wait()
+        came[name] = applying.apply_album(f"band/{name}", given, slots)  # type: ignore[arg-type]
+
+    threads = [threading.Thread(target=run, args=(name,)) for name in names]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert {done["state"] for done in came.values()} == {"applied"}, came
+    assert (tmp_path / "Band" / "artist.jpg").read_bytes() == b"the artist"
+    assert not (tmp_path / "band").exists()

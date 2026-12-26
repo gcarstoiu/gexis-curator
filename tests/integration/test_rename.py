@@ -212,6 +212,7 @@ async def test_the_artists_files_go_with_the_last_of_its_albums(
         artists_own(old / old_name)
         (old / old_name / "extrafanart").mkdir()
         (old / old_name / "extrafanart/1.jpg").write_bytes(b"live")
+        (old / old_name / ".DS_Store").write_bytes(b"a system's")
         album(old / old_name, "rel-0", album="Early", **more)
         for n in (1, 2):
             album(old / old_name / f"Album {n}", f"rel-{n}", album=f"Album {n}", **more)
@@ -224,7 +225,7 @@ async def test_the_artists_files_go_with_the_last_of_its_albums(
     )
     assert {n.split("/")[0] for n in names(old)} == {artist}
     top = {n for n in names(old) if n.count("/") == 1}
-    assert top == {f"{artist}/artist.jpg", f"{artist}/biography.txt"}
+    assert top == {f"{artist}/{n}" for n in ("artist.jpg", "biography.txt", ".DS_Store")}
     assert (old / artist / "extrafanart/1.jpg").is_file() and not (old / old_name).exists()
     for job in reversed(jobs):
         await undone(client, job)
@@ -266,6 +267,26 @@ async def test_a_rename_undone_under_one_that_took_the_artists_files_further(
     for each in sorted(written, key=lambda j: -j["id"]):
         await undone(client, each)
     assert set(await rows(client)) == {"Band, The/Ebb", "Band, The/Tide"}
+    assert tree(old) == before
+
+
+async def test_the_artists_files_stay_with_music_the_curator_doesnt_read(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    def build(old: Path) -> None:
+        artists_own(old / "Band, The")
+        for n in (1, 2):
+            album(old / f"Band, The/Album {n}", f"rel-{n}", album=f"Album {n}")
+        (old / "Band, The/Dusk (SACD)").mkdir()
+        (old / "Band, The/Dusk (SACD)/1.dff").write_bytes(b"FRM8" + bytes(5000))
+
+    client, old = await library(aiohttp_client, tmp_path, build)
+    before = tree(old)
+    job = await rename(client, "Band, The/Album 1", "Band, The/Album 2")
+    stays = {"Band, The/artist.jpg", "Band, The/biography.txt", "Band, The/Dusk (SACD)/1.dff"}
+    assert {n for n in names(old) if n.startswith("Band, The/")} == stays
+    assert (await came(client, job))["stayed"] == {"files": 2, "artists": 0}
+    await undone(client, job)
     assert tree(old) == before
 
 

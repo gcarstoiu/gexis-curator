@@ -201,7 +201,7 @@ def _cover_only(service: ApplyService, job: dict[str, Any], folder: str) -> dict
 
 # Why Rename couldn't name an album, where that is of the album or its folder and not of the
 # moment, as a full disk is: it isn't counted among those to rename until it changes.
-_LASTING = ("names", "there", "file")
+_LASTING = ("names", "there")
 
 
 def _why(detail: Any) -> tuple[str, str]:
@@ -601,7 +601,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             # TheAudioDB's follow the order of sources (Phase 15).
             "cover": None if kept else _cover(found["chosen"].get("cover"), service.covers()),
             # A folder with several albums: each one's own (decision 0079).
-            "covers": found["chosen"].get("covers"),
+            "covers": None if kept else found["chosen"].get("covers"),
             "release": found["chosen"]["release"],
             # The job's own params come with these: a clean copy or a watched folder's album
             # is written whole, even when Use asked for its tags only (decision 0079).

@@ -188,7 +188,7 @@ def _renames(name: Mapping[str, Any], brief: Mapping[str, Any] | None) -> dict[s
     before = brief is not None and brief["state"] == "applied" and detail.get("tags_only")
     # Used by a version that didn't keep what Use left for Rename.
     comes = bool(before and not kept and (whole.get("pulls") or whole.get("parts")))
-    parts = kept.get("parts") or whole.get("parts") or []
+    parts = kept.get("parts") or []
     rename = bool(name.get("rename") or (comes and not name.get("settled")))
     return {
         "rename": rename and not name.get("why") and not detail.get("collection"),

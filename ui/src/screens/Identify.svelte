@@ -261,8 +261,8 @@
         : st === 'stuck' ? whyNot(r)
         : st === 'ready' ? `Its tags name its release: ${ownLine(r)}`
         : st === 'edited' || st === 'done' || st === 'going' || st === 'stays' || st === 'waiting' || st === 'kept' ? (c ? releaseLine(c) : ownLine(r))
-        : st === 'pick' ? (c ? releaseLine(c) + (two ? ` · ${again(r)}` : '') : ownLine(r))
-        : c ? releaseLine(c) + (two ? ` · ${again(r)}` : '')
+        : st === 'pick' ? (c ? releaseLine(c) + (two ? ` · and ${again(r)}` : '') : ownLine(r))
+        : c ? releaseLine(c) + (two ? ` · and ${again(r)}` : '')
         : ownLine(r);
       const relSays =
         r.pick_failed ? `The release you picked wasn’t looked up: ${r.pick_failed}. Try again.`

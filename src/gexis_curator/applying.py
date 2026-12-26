@@ -466,7 +466,7 @@ def _plan(
     albums = [[p for p in plan if p["key"] in set(part["files"])] for part in parts] or [plan]
     if len(albums) > 1:
         _side_by_side_again(albums, target)
-    elif renamed and not (copy or move or apart or several or together):
+    if renamed and not (copy or move or apart or together):
         _looked_again(root, subject, albums)
     dests = [p["dest"] for p in plan]
     if len(set(dests)) != len(dests):
@@ -809,8 +809,10 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
             bool(params.get("moves_only")),
         )
         _check(plan, copy, edited)
-        goes = Along(here, root, params) if not tags_only else None
-        if goes is not None and any(p["dest"].parent != p["source"].parent for p in plan):
+        # What goes with them is looked at only where the tracks leave their folder.
+        leaves = not tags_only and any(p["dest"].parent != p["source"].parent for p in plan)
+        goes = Along(here, root, params) if leaves else None
+        if goes is not None:
             goes.all_legible()
         if parts:
             for part in parts:
@@ -821,7 +823,6 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
         return _refused(error)
     if tags_only:
         return _apply_tags(subject, params, slots, plan)
-    assert goes is not None
     if parts:
         return _apply_parts(subject, params, slots, plan, parts, goes)
     if params.get("covers"):
@@ -842,7 +843,8 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
         cover, note = fetch_cover(params["release"], slots, params["user_agent"], params["cover"])
     # Putting folders together only moves files: no cover is saved over the folder's own.
     # With a cover file there already, none is made of the one the tracks carry.
-    has_cover = goes.takes(str(params.get("cover_file") or ""))
+    held = str(params.get("cover_file") or "")
+    has_cover = goes.takes(held) if goes is not None else bool(held)
     keep_cover = None if cover or has_cover or params.get("moves_only") else _embedded(plan)
     album = Album(subject, params, slots)
     # Nothing renamed, in place (decision 0079: an edit written at once): the album stays in
@@ -862,7 +864,7 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
     pieces = [here / piece for piece in params.get("pieces") or []]
 
     def besides(copier: copying.Copier | None) -> None:
-        if new == here:
+        if new == here or goes is None:
             return
         planned = {p["source"] for p in plan} | album.sidecars
         for piece in pieces:
@@ -882,9 +884,11 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
         if not copy:
             for piece in pieces:
                 _tidy(album, piece, root)
-            _tidy(album, here, root)
             if new != here:
-                went["artist"] = _with_the_artist(album, root, target, new, params, rest)
+                # One at a time: two albums may be the last to leave.
+                with _alone(slots, "artists"):
+                    _tidy(album, here, root)
+                    went["artist"] = _with_the_artist(album, root, target, new, params, rest)
         corrected = _lists_renamed(album, plan, here, pieces, root)
     except Exception as error:
         return _failed(album, error)
@@ -940,7 +944,7 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
         ]
     if not copy and new != here:
         out["stayed"] = _behind(here, params.get("pieces") or [], set())
-    if new != here:
+    if goes is not None and new != here:
         _told_rest(rest, subject, goes, album)
         out |= {"rest": rest} if rest else {}
     return out
@@ -1122,7 +1126,7 @@ def _apply_parts(
     slots: SlotClient,
     plan: list[dict[str, Any]],
     parts: list[dict[str, Any]],
-    goes: Along,
+    goes: Along | None,
 ) -> dict[str, Any]:
     """A folder holding two albums (decision 0077), or one twice: each written into its own
     folder, with its own cover; the folder's other files go with the first, and audio files
@@ -1150,12 +1154,9 @@ def _apply_parts(
                 )
             new = mine[0]["dest"].parent
             # The folder's own cover stays the first one's, where that is known to be its.
-            its = (
-                not made
-                and (new == here or once)
-                and goes.takes(str(params.get("cover_file") or ""))
-            )
-            keep_cover = None if cover or its else _embedded(mine)
+            held = str(params.get("cover_file") or "")
+            its = not made and (new == here or once) and (goes is None or goes.takes(held))
+            keep_cover = None if cover or (held and its) else _embedded(mine)
             done = _written(album, mine, cover, bool(params.get("id3v23")), copy)
             counts["written"] += done["written"]
             counts["renamed"] += done["renamed"]
@@ -1163,12 +1164,13 @@ def _apply_parts(
             name = _cover_file(album, new / cover_name(saved), saved) if saved else None
             made.append({"new": new, "cover": name, "note": note})
         first = made[0]["new"] if made else here
-        if first != here:
+        if first != here and goes is not None:
             planned = {p["source"] for p in plan} | album.sidecars
             others = _others(album, here, first, copy, planned, goes)
             if not copy and here not in [m["new"] for m in made]:
-                _tidy(album, here, root)
-                others["artist"] = _with_the_artist(album, root, target, first, params, rest)
+                with _alone(slots, "artists"):
+                    _tidy(album, here, root)
+                    others["artist"] = _with_the_artist(album, root, target, first, params, rest)
             counts["moved"] = others.total()
         if not copy:
             _tidy(album, here, root)
@@ -1211,7 +1213,8 @@ def _apply_parts(
     if here not in [m["new"] for m in made]:
         if not copy:
             out["stayed"] = _behind(here, params.get("pieces") or [], set())
-        _told_rest(rest, subject, goes, album)
+        if goes is not None:
+            _told_rest(rest, subject, goes, album)
         out |= {"rest": rest} if rest else {}
     return out
 
@@ -2052,14 +2055,18 @@ def _with_the_artist(
             break  # it is the artist's still
         if not at.is_dir():
             continue
-        if at == root or along.holds(at, along.ANY):
+        if at == root or _has_audio(at):
+            break  # another album is there still, and says what stays
+        if along.holds(at, along.ANY):
+            rest[folder] = [_unnamed_in(at), ""]
             break
-        there = [p for p in sorted(at.iterdir()) if not p.is_symlink() and not left_out(p.name)]
-        for path in there if home else ():
+        for path in sorted(at.iterdir()) if home else ():
             dest = target / home / path.name
-            if _is_taken(dest):
+            if path.is_symlink() or writing.is_temp(path.name) or _is_taken(dest):
                 continue
-            went += len(_files_in(path)) if path.is_dir() else 1
+            # What a system keeps there for itself goes too, untold, or the folder would stay.
+            n = len(_files_in(path)) if path.is_dir() else 1
+            went += 0 if left_out(path.name) else n
             (_move_folder if path.is_dir() else _move_file)(album, path, dest)
         _tidy(album, at, root)
         rest[folder] = [_unnamed_in(at), "" if home else "names"]

@@ -58,3 +58,41 @@ def test_no_release_named_no_cover_found(tmp_path: Path, monkeypatch: pytest.Mon
     wanted = {"source": "MusicBrainz", "release": "rel-1", "release_group": None}
     result = editing.edit_album("A", params(tmp_path, cover_for=[wanted]), NO_SLOTS)
     assert result["reason"] == "None of your cover sources has one for its release."
+
+
+def test_each_album_of_a_folder_that_lacks_a_cover_is_looked_for() -> None:
+    def file(name: str, release: str, group: str | None, images: int = 0) -> dict[str, Any]:
+        return {"name": name, "tags": tagged(release, group), "images": images, "error": None}
+
+    def tagged(release: str, group: str | None) -> dict[str, Any]:
+        return {"mb_albumid": release} | ({"mb_releasegroupid": group} if group else {})
+
+    class Service:
+        libraries: Any = None
+
+        def __init__(self, files: list[dict[str, Any]]) -> None:
+            self.libraries = self
+            self.files = files
+
+        def album(self, _library: int, _folder: str) -> dict[str, Any]:
+            return {"files": self.files}
+
+        def cover_sources(self, _library: int) -> dict[str, Any]:
+            return {}
+
+    def asked(*files: dict[str, Any]) -> list[tuple[str, list[str] | None]]:
+        service: Any = Service(list(files))
+        wanted = editing._cover_search(service, {"id": 1}, "In")["cover_for"]
+        return [(w["release"], w.get("files")) for w in wanted]
+
+    tide = [file("1", "tide", "t"), file("2", "tide", None), file("3", "tide live", "t")]
+    ebb = [file("4", "ebb", "e"), file("5", "ebb", "e")]
+    assert asked(*tide) == [("tide", None)]  # editions of one album are one here
+    assert asked(*tide, *ebb) == [("tide", ["1", "2", "3"]), ("ebb", ["4", "5"])]
+    # One that has a picture keeps it; where all have, the user asked for them anew.
+    covered = [{**f, "images": 1} for f in tide]
+    assert asked(*covered, *ebb) == [("ebb", ["4", "5"])]
+    assert len(asked(*covered, *({**f, "images": 1} for f in ebb))) == 2
+    # A file or so of another makes no second album.
+    assert asked(*tide, ebb[0]) == [("tide", None)]
+    assert asked() == []

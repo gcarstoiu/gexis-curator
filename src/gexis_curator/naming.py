@@ -228,8 +228,9 @@ def albums_of(files: Sequence[Mapping[str, Any]]) -> list[list[Mapping[str, Any]
 
 # ── What the index says ────────────────────────────────────────────────────────────────
 
-# As many albums as this are read at once, rather than one by one.
-MANY = 100
+# Where more than one in so many albums are to be worked out, all are read at once; else, as
+# while a library loads and is asked for every few seconds, one by one.
+ONE_IN = 4
 
 
 @dataclass(frozen=True)
@@ -372,8 +373,9 @@ def standing(
             fresh[its[0]] = (now, dict(was))
         kept[unit] = was
     if ask:
-        now_of = libraries.fingerprints(library, ask if len(ask) <= MANY else ())
-        if len(ask) > MANY:
+        whole = len(ask) * ONE_IN > len(named)
+        now_of = libraries.fingerprints(library, () if whole else ask)
+        if whole:
             albums = {a["folder"]: a for a in libraries.albums(library)}
         else:
             albums = {f: a for f in ask if (a := libraries.album(library, f))}

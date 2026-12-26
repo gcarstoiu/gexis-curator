@@ -1725,19 +1725,19 @@ class Libraries:
     def told(self, library: int, answers: Mapping[str, tuple[str, Mapping[str, Any]]]) -> None:
         """What Rename would make of these folders' albums (naming.py), kept with each one's
         summary: not where its files are others by now than those it was worked out from."""
-        if not answers:
-            return
-        with whole(self.conn):
-            self.conn.executemany(
-                "UPDATE folders SET named = json_set(named, '$.naming', json(?))"  # noqa: S608
-                f" WHERE library_id = ? AND folder = ? AND named IS NOT NULL AND (SELECT {_FILES}"
-                " FROM files WHERE files.library_id = folders.library_id"
-                " AND files.folder = folders.folder) = ?",
-                [
-                    (json.dumps(answer), library, folder, mark)
-                    for folder, (mark, answer) in answers.items()
-                ],
-            )
+        rows = [
+            (json.dumps(answer), library, folder, mark)
+            for folder, (mark, answer) in answers.items()
+        ]
+        for at in range(0, len(rows), STEP):  # with room between them for what a job writes
+            with whole(self.conn):
+                self.conn.executemany(
+                    "UPDATE folders SET named = json_set(named, '$.naming', json(?))"  # noqa: S608
+                    " WHERE library_id = ? AND folder = ? AND named IS NOT NULL"
+                    f" AND (SELECT {_FILES} FROM files WHERE files.library_id = folders.library_id"
+                    " AND files.folder = folders.folder) = ?",
+                    rows[at : at + STEP],
+                )
 
     def credited(self, library: int) -> list[dict[str, Any]]:
         """Each folder's artists as its files credit them, in order, and the release they
