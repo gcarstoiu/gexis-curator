@@ -73,6 +73,8 @@
   // the names one is written under there.
   let theirs = $state(/** @type {string[]} */ ([]));
   let writes = $state(/** @type {string[]} */ ([]));
+  // The one there players look for first: the curator's, where it stands beside the user's own.
+  let first = $state(/** @type {import('../../lib/artists.svelte.js').First | null} */ (null));
   let inPlace = $state(false);
   const stays = $derived(theirs.length > 0 && !inPlace);
   /** @param {string[]} items */
@@ -100,6 +102,7 @@
     sources = listed.data.sources ?? [];
     theirs = listed.data.own ?? [];
     writes = listed.data.writes ?? [];
+    first = listed.data.first ?? null;
     for (const s of sources) {
       if (s.state !== 'ready') continue;
       asked[s.id] = { state: 'asking' };
@@ -477,7 +480,7 @@
 
   {#if !cover && theirs.length}
     <div class="fa-own">
-      <p>{name}’s folder has {theirs.length === 1 ? 'a picture' : 'pictures'} of your own: {andList(theirs)}. Players show {theirs.length === 1 ? 'it' : 'those'}.</p>
+      <p>{name}’s folder has {theirs.length === 1 ? 'a picture' : 'pictures'} of your own: {andList(theirs)}. {first && !first.own ? `Players look for ${first.name} first, which the curator wrote.` : `Players show ${theirs.length === 1 ? 'it' : 'those'}.`}</p>
       <button type="button" class="cq-checkrow cq-checkrow--plain {inPlace ? 'is-on' : ''}" role="checkbox" aria-checked={inPlace ? 'true' : 'false'} onclick={() => (inPlace = !inPlace)}
         ><span class="cq-check__box" aria-hidden="true"></span><span style="text-align: left;">Put this one in {theirs.length === 1 ? 'its' : 'their'} place. Put back brings yours back.</span></button
       >

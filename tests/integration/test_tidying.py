@@ -3,6 +3,8 @@
 
 import asyncio
 import os
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -93,3 +95,28 @@ async def test_it_runs_soon_after_the_start_and_ends_with_the_service(tmp_path: 
         with pytest.raises(StopAsyncIteration):
             await anext(life)
     assert ran == [1, 2]
+
+
+async def test_a_stop_doesnt_wait_for_a_disk_that_doesnt_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    go, asked = threading.Event(), threading.Event()
+
+    def stuck() -> None:
+        asked.set()
+        go.wait(30)
+
+    async def once(_app: Any) -> None:
+        await asyncio.to_thread(stuck)
+
+    monkeypatch.setattr(tidying, "once", once)
+    monkeypatch.setattr(tidying, "PATIENT", 0.1)
+    life = tidying.daily(0.0)(web.Application())
+    await anext(life)
+    while not asked.is_set():
+        await asyncio.sleep(0.01)
+    began = time.monotonic()
+    with pytest.raises(StopAsyncIteration):
+        await anext(life)
+    assert time.monotonic() - began < 5
+    go.set()

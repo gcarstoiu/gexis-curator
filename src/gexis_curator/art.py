@@ -65,12 +65,10 @@ from .artists import (
     keep_own,
     keep_picture,
     listed_in,
-    own_files,
-    own_of,
     queue_albums,
     queue_files,
-    standing,
     waiting,
+    whose,
     with_bio,
 )
 from .body import NO_ALBUM, NO_ARTIST, NO_LIBRARY, UNEXPECTED, album_is, read_json, refuse
@@ -1046,9 +1044,9 @@ async def artist_sources(request: web.Request) -> web.Response:
     sources = _artist_sources(request, found["library"]["id"], topic, bool(who))
     entry = found["entry"]
     writes = list(files_of(topic, bool(entry.get("tracks")))) if entry["folder"] else []
-    # The user's own in the artist's folder, which a choice doesn't replace unasked.
-    own = await asyncio.to_thread(own_of, request.app[ARTISTS_KEY], found["library"], entry, topic)
-    return web.json_response({"sources": sources, "writes": writes, "own": own})
+    # Whose the ones in the artist's folder are: a choice doesn't replace the user's unasked.
+    there = await asyncio.to_thread(whose, request.app[ARTISTS_KEY], found["library"], entry, topic)
+    return web.json_response({"sources": sources, "writes": writes, **there})
 
 
 async def artist_art(request: web.Request) -> web.Response:
@@ -1093,18 +1091,14 @@ async def _keep_artist(
     mbid, folder = entry["mbid"], str(entry["folder"] or "")
     replace = str(asked.get("replace")).lower() in ("true", "1")
 
-    def beside() -> tuple[bool, list[str], list[dict[str, Any]]]:
-        """Whether the curator's own is there to be written anew, and the user's."""
-        root, names = Path(library["folder"]), files_of(topic, bool(entry.get("tracks")))
-        if not folder:
-            return False, [], []
-        kept = (service.artists.one(library["id"], mbid) or {}).get("detail") or {}
-        own = own_files(root / folder, names, kept.get("written") or [])
-        ours = set(own) != set(standing(root / folder, names))
-        return ours, own, keep_own(root, folder, own, service.staging) if replace else []
+    def beside() -> tuple[list[str], list[dict[str, Any]]]:
+        """The user's own in the folder, and, as they may give way, what is kept of them."""
+        own = whose(service, library, entry, topic)["own"]
+        root = Path(library["folder"])
+        return own, keep_own(root, folder, own, service.staging) if replace else []
 
     try:
-        ours, own, given = await asyncio.to_thread(beside)
+        own, given = await asyncio.to_thread(beside)
     except OSError:
         return refuse("own", "your own pictures there couldn’t be read, so they stay.", 409)
     kept = service.artists.one(library["id"], mbid)
@@ -1128,10 +1122,13 @@ async def _keep_artist(
     detail["by_hand"] = sorted({*(detail.get("by_hand") or []), topic})
     detail["write_error"] = None
     if given:
-        now_kept = {g["name"] for g in given}
-        before = [g for g in detail.get("replaced") or [] if g["name"] not in now_kept]
+        # In place of what gave way there under that name before: not in another folder.
+        now_kept = {(g["folder"], g["name"]) for g in given}
+        earlier = detail.get("replaced") or []
+        before = [g for g in earlier if (g["folder"], g["name"]) not in now_kept]
         detail["replaced"] = [*before, *given]
-    stays = own if not (ours or replace) else []
+    # Nothing is written beside them either, nor over one the curator wrote there before.
+    stays = [] if replace else own
     if stays:
         topics.remove(topic)
     service.artists.keep(library["id"], mbid, "writing" if topics else "written", detail)

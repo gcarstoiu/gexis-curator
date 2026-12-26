@@ -72,7 +72,8 @@
     return ['from ' + p.source, p.width && p.height ? `${p.width} × ${p.height}` : '', p.licence].filter(Boolean).join(' · ');
   });
   const bioSays = $derived(who?.detail?.bio ? ['from ' + who.detail.bio.source, who.detail.bio.licence].filter(Boolean).join(' · ') : 'none found yet');
-  const pictured = $derived((who?.detail?.written ?? []).some((f) => f.name === 'folder.jpg' || f.name === 'artist.jpg'));
+  // Whether the picture shown is the one in its folder: beside the user's own, it is only kept.
+  const pictured = $derived((who?.detail?.written ?? []).some((f) => f.name !== 'artist.nfo' && who?.detail?.picture?.staged?.startsWith(f.sha256)));
   const described = $derived((who?.detail?.written ?? []).some((f) => f.name === 'artist.nfo'));
   const kept = $derived(
     who?.folder && mine.length && !pictured
@@ -163,9 +164,12 @@
     const gone = new Set([...own, ...former.map((w) => w.name), ...albumsOf.flatMap((a) => a.names)]);
     const names = ['folder.jpg', 'artist.jpg', 'fanart.jpg', 'artist.nfo'].filter((n) => gone.has(n));
     const folders = [...new Set([...(own.length ? [d?.written_in || who?.folder || ''] : []), ...former.map((w) => w.folder), ...albumsOf.map((a) => a.folder)])].filter(Boolean);
-    return `Removes ${andList(names)} from ${andList(folders.length > 6 ? [...folders.slice(0, 5), `${folders.length - 5} more folders`] : folders)}.`;
+    return names.length === 0 ? '' : `Removes ${andList(names)} from ${andList(folders.length > 6 ? [...folders.slice(0, 5), `${folders.length - 5} more folders`] : folders)}.`;
   });
-  const comes = $derived((who?.detail?.replaced ?? []).map((f) => f.name));
+  // The user's own that gave way: back with it, but for one whose name another of theirs has by now.
+  const gave = $derived((who?.detail?.replaced ?? []).map((f) => ({ name: f.name, taken: f.folder === who?.folder && mine.includes(f.name) })));
+  const comes = $derived(gave.filter((f) => !f.taken).map((f) => f.name));
+  const taken = $derived(gave.filter((f) => f.taken).map((f) => f.name));
 
   /** @param {string} title */
   const code = (title) =>
@@ -187,7 +191,8 @@
         {#if chip}<span class="cq-chip {chip.cls}">{chip.text}</span>{/if}
       </div>
       {#if who}<p class="ap-facts">{factsLine(who, own.length)}</p>{/if}
-      {#if mine.length}<p class="cq-hint" style="margin: 0;">Players show {mine[0]} from its folder, which is yours.</p>{/if}
+      {#if mine.length && it?.first && !it.first.own}<p class="cq-hint" style="margin: 0;">Players look for {it.first.name} in its folder first, which the curator wrote. {andList(mine)} beside it {mine.length === 1 ? 'is' : 'are'} yours.</p>
+      {:else if mine.length}<p class="cq-hint" style="margin: 0;">Players show {mine[0]} from its folder, which is yours.</p>{/if}
       {#if who?.ways}
         <div class="ap-ways">
           <p>Its albums write the name in {who.ways.length} ways, so players show {who.ways.length === 2 ? 'two' : 'several'} artists: {#each who.ways as w, i (w.name)}{i ? ', ' : ''}<strong>{w.name}</strong> on {w.albums}{w.apart ? ` (it differs in ${w.apart})` : ''}{/each}.</p>
@@ -220,7 +225,7 @@
       <div class="cq-row" style="gap: 10px; flex-wrap: wrap;">
         <button type="button" class="cq-btn cq-btn--primary" disabled={!own.length} onclick={() => select(own.map((a) => a.folder))}>Select albums</button>
         {#if mbid}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => (finding = true)}>Find a picture…</button>{/if}
-        {#if who && who.state !== 'writing' && ((who.detail?.written ?? []).length || (who.wrote ?? []).length)}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Put back</button>{/if}
+        {#if who && who.state !== 'writing' && ((who.detail?.written ?? []).length || (who.wrote ?? []).length || comes.length)}<button type="button" class="cq-btn cq-btn--quiet" onclick={() => (asking = true)}>Put back</button>{/if}
       </div>
       {#if !mbid}<p class="cq-hint" style="margin: 0;">Its facts, picture and the rest of its discography need its MusicBrainz artist, which none of its albums’ files name yet: Identify again on one of them finds it.</p>{/if}
     </div>
@@ -327,7 +332,7 @@
 {#if asking && who}
   <ConfirmSheet
     title={`Put back ${name}’s files?`}
-    lines={[goes, ...(comes.length ? [`Your own ${andList(comes)} ${comes.length === 1 ? 'comes' : 'come'} back.`] : []), 'A file changed since it was written is kept. Nothing found waits to be written again: Artist pictures looks the artist up again when it next runs.']}
+    lines={[...(goes ? [goes] : []), ...(comes.length ? [`Your own ${andList(comes)} ${comes.length === 1 ? 'comes' : 'come'} back.`] : []), ...(taken.length ? [`The ${andList(taken)} you had there before stays in the curator: another has that name now.`] : []), 'A file changed since it was written is kept. Nothing found waits to be written again: Artist pictures looks the artist up again when it next runs.']}
     confirm="Put back"
     go={putBack}
     close={() => (asking = false)}

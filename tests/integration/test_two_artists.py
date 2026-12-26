@@ -447,3 +447,41 @@ async def test_files_written_before_an_earlier_rename_are_known_by_their_content
     await idle(client)
     assert not (music / new / NFO).exists()
     assert (music / new / "artist.jpg").read_bytes() == b"the user's own by now"
+
+
+async def test_one_name_whatever_the_list_beside_it_says(client: Client, tmp_path: Path) -> None:
+    """An album artist that is one of the names to replace, and a list with a third spelling."""
+    mbid, music = "a4444444-0000-0000-0000-000000000000", tmp_path / "music" / "Low Tides"
+    full = "The Low Tides"
+    lists = ([full], ["LOW TIDES"], ["Low Tides", "Marram"], ["Marram"], None)
+    for n, names in enumerate(lists):
+        name = full if n == 0 else "Low Tides"
+        more: dict[str, Any] = {"albumartists": names, "artists": names} if names else {}
+        of: dict[str, Any] = {"artist": name, "albumartist": name, "mb_albumartistid": mbid}
+        make(music / str(n) / "01.mp3", title="t", album=str(n), **of, **more)
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await client.post("/api/libraries/1/artists/name", json={"mbid": mbid, "name": full})
+    await idle(client)
+    for n, names in enumerate(([full], [full], [full, "Marram"], ["Marram"], None)):
+        media = MediaFile(str(music / str(n) / "01.mp3"))
+        assert (media.artist, media.albumartist) == (full, full), n
+        assert (media.artists, media.albumartists) == (names, names), n
+    artists, _ = await shown(client)
+    assert "ways" not in artists[mbid]
+
+
+async def test_a_band_named_after_its_leader_keeps_its_name(client: Client, tmp_path: Path) -> None:
+    mbid, music = "a4444444-0000-0000-0000-000000000000", tmp_path / "music" / "Season"
+    band = "Ann Kite & The Season"
+    for n, name in enumerate((band, band, band, "Ann Kite")):
+        of: dict[str, Any] = {"albumartist": name, "mb_albumartistid": mbid}
+        make(music / str(n) / "01.mp3", title="t", album=str(n), **of)
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    artists, _ = await shown(client)
+    assert artists[mbid]["name"] == band
+    assert [(w["name"], w["albums"]) for w in artists[mbid]["ways"]] == [(band, 3), ("Ann Kite", 1)]
+    report = (await (await client.get("/api/libraries/1/report")).json())["report"]
+    [section] = [s for s in report["sections"] if s["section"] == "names"]
+    assert [f["title"] for f in section["findings"]] == [band]
