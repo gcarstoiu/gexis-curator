@@ -13,6 +13,9 @@ it goes on, and then the one from before may have it again, once what took that 
 undone. A few files' records are looked up one by one, each in an index, so that it takes a
 moment however much was ever written.
 
+All of it is read as it was at one moment (db.at_once): an album is written to while its page
+is open. And no record is followed twice, whatever the records say.
+
 A folder beside the tracks, as of scans, goes along whole, by one record: what lies in it,
 such as a cue sheet with a record of its own, is followed through that (_through)."""
 
@@ -21,11 +24,12 @@ from __future__ import annotations
 import os
 import sqlite3
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from heapq import heappop, heappush
 from typing import Any
 
+from .db import at_once
 from .jobs import Jobs
 from .library import Libraries
 from .listing import AUDIO
@@ -99,7 +103,9 @@ class Write:
 
     @property
     def copies(self) -> bool:
-        return self.result.get("mode") == "copy" or any(r.action == "copy" for r in self.rows)
+        # Not one that has a copied picture of the artist's to take away, handed on to it.
+        copied = any(r.action == "copy" and r.carries for r in self.rows)
+        return self.result.get("mode") == "copy" or copied
 
     @property
     def stays(self) -> bool:
@@ -269,6 +275,10 @@ class Trail:
     def after(self, job: int, folder: str) -> After:
         """What was written to an album since a job wrote to it, followed through every place
         its files had."""
+        with at_once(self.conn):
+            return self._after(job, folder)
+
+    def _after(self, job: int, folder: str) -> After:
         first = self._write(job, folder)
         out = After()
         if not first.rows:
@@ -346,6 +356,23 @@ class Trail:
         out.crossed = bool(out.writes) and self._crossed(first, seen)
         return out
 
+    def passed(
+        self, job: int, folder: str, others: Collection[tuple[int, str]]
+    ) -> dict[int, tuple[int, str]] | None:
+        """The files beside an album's tracks that another album took along since, such as the
+        artist's picture: by the record of each, whose they are now (others). None where one of
+        them did more to it than that."""
+        with at_once(self.conn):
+            out = {}
+            for row in self._write(job, folder).rows:
+                then = self._at(row.last).next.get(row.id)
+                if then is None or then.write not in others:
+                    continue
+                if row.carries or then.action != "move":
+                    return None
+                out[row.id] = then.write
+            return out
+
     def _on(self, rows: Sequence[Row], files: dict[str, Row], inside: _Inside) -> set[str]:
         """These files as a write left them; where those are that it was about."""
         touched = set[str]()
@@ -379,10 +406,12 @@ class Trail:
             there = self._in((write.library, write.folder), LAST)
             return any(came(r) and r.id < write.began for r in there)
         for row in carried:
-            was: Row | None = row
-            while was is not None and (was := self._at(was.first).prev.get(was.id)) is not None:
-                if came(was):
+            was, seen = row, {row.id}
+            while (one := self._at(was.first).prev.get(was.id)) is not None and one.id not in seen:
+                if came(one):
                     return True
+                was = one
+                seen.add(one.id)
         return False
 
     def _crossed(self, first: Write, known: set[tuple[int, str]]) -> bool:
@@ -404,6 +433,10 @@ class Trail:
         """What was written to the album in a folder now, or in these: its disc folders; the
         newest first. Followed back through every place its files had, and no further: what
         another album had there before is that one's."""
+        with at_once(self.conn):
+            return self._written(library, folders)
+
+    def _written(self, library: int, folders: Sequence[str]) -> list[Write]:
         files: dict[str, Row] = {}
         for folder in folders:
             for path in {r.last for r in self._in((library, folder), LAST)}:
@@ -412,6 +445,7 @@ class Trail:
         homes: dict[Home, int] = {(library, folder): _ALL for folder in folders}
         seen: dict[tuple[int, str], Write] = {}
         out: list[Write] = []
+        used = set[tuple[int, str]]()  # the records the files were followed through
         while True:
             there = list(files.values())
             for home, before in homes.items():
@@ -423,15 +457,18 @@ class Trail:
             write = seen.get(key) or self._write(*key)
             again = key in seen
             seen[key] = write
-            here = self._back(write, files)
+            here = self._back(write, files, used)
+            for path in [p for p, row in files.items() if row.id == newest.id]:
+                files.pop(path)  # a record that is of nothing here: never asked for again
             write.mine |= {r.id for r in here if not r.whole}
             home = (write.library, write.folder)
             by_folder = homes.get(home, 0) > write.began
             if by_folder:
                 homes[home] = write.began
             if again:
-                if homes.get(home, 0) > newest.id:  # a record handed on to it since
-                    homes[home] = newest.id
+                its = (newest.library, newest.folder)
+                if homes.get(its, 0) > newest.id:  # a record handed on to it since
+                    homes[its] = newest.id
                 continue
             carried = [r for r in here if r.carries]
             left = not write.stays and any(
@@ -471,8 +508,9 @@ class Trail:
             (start, f"{start[:-1]}0", len(start) + 1),  # "0" follows "/"
         )
 
-    def _back(self, write: Write, files: dict[str, Row]) -> list[Row]:
-        """The records of a write about these files; each is where it was before then."""
+    def _back(self, write: Write, files: dict[str, Row], used: set[tuple[int, str]]) -> list[Row]:
+        """The records of a write about these files; each is where it was before then. used:
+        those followed already, and none is twice."""
         out = []
         inside = _Inside(files)
         for step in reversed(_steps(write.rows)):
@@ -483,8 +521,10 @@ class Trail:
             for row in here:
                 inside.gone(row.last)
                 files.pop(row.last)
+            used |= {(r.id, r.last) for r in here}
             for row in here:
-                if (was := self._at(row.first).prev.get(row.id)) is not None:
+                was = self._at(row.first).prev.get(row.id)
+                if was is not None and (was.id, was.last) not in used:
                     files[was.last] = was
                     inside.came(was.last)
             out += here

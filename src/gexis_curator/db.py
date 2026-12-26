@@ -574,6 +574,21 @@ def whole(conn: sqlite3.Connection) -> Iterator[None]:
 
 
 @contextlib.contextmanager
+def at_once(conn: sqlite3.Connection) -> Iterator[None]:
+    """All that is read inside is as it is now, whatever is written meanwhile: half of it from
+    before a write and half from after it says what never was. Nothing is held up by it."""
+    within = conn.within() if isinstance(conn, SharedConnection) else conn.in_transaction
+    if within:
+        yield
+        return
+    conn.execute("BEGIN")
+    try:
+        yield
+    finally:
+        _undone(conn)
+
+
+@contextlib.contextmanager
 def relaxed(conn: sqlite3.Connection) -> Iterator[None]:
     """What is committed inside doesn't wait for the disk to have it: a power cut may lose
     the last of it, and never harms the rest (WAL mode, SQLite's documentation of

@@ -918,3 +918,63 @@ async def test_undone_in_any_order_an_album_is_where_it_was(curator: Curator, ho
             assert await curator.undo(used, folder) == {folder: UNDONE}, order
         assert known_as(curator, folder) == before[folder], order
     assert await places(curator) == at_first and snapshot(curator.music) == kept
+
+
+# ── The artist's files, which several albums share ────────────────────────────────
+
+
+@pytest.mark.parametrize("first", ["Ebb", "Tide"])
+async def test_what_another_album_took_along_stands_in_no_ones_way(
+    curator: Curator, first: str
+) -> None:
+    """The artist's picture came into the library with one album, and to the folder's new name
+    with the other: the copy of the first couldn't be undone, for a write that its Changes didn't
+    list."""
+    old, new = curator.music / "old", curator.music / "new"
+    for title in ("Ebb", "Tide"):
+        album(old / "Band" / title, title)
+    (old / "Band" / "artist.jpg").write_bytes(b"the band")
+    await curator.up()
+    await curator.add("copy", "old", "new")
+    await curator.write(1, "Band/Ebb", "Band/Tide", album={"genre": "Folk"})
+    given = {"albumartist": "The Band"}
+    await curator.write(2, "Band/Ebb", "Band/Tide", album=given)
+    await curator.write(2, "Band/Ebb", "Band/Tide", rename=True)
+    assert (new / "The Band" / "artist.jpg").is_file() and not (new / "Band").exists()
+    for title in (first, "Tide" if first == "Ebb" else "Ebb"):
+        for left in (3, 2, 1):
+            [at] = [f for f in curator.index(2) if f.endswith(title)]
+            changes = await curator.changes(2, at)
+            assert len(changes) == left
+            [came] = (await curator.undo(changes[0]["job"], changes[0]["folder"])).values()
+            assert came == UNDONE
+            held = [p.read_bytes() for p in new.rglob("artist.jpg")]
+            assert held == [b"the band"] or not curator.index(2)
+    assert list(new.iterdir()) == [] and (old / "Band" / "artist.jpg").is_file()
+    assert curator.client.app[APPLY_KEY].undo.space()["albums"] == 0
+
+
+async def test_a_copied_picture_goes_with_the_album_a_rename_brought_there(
+    curator: Curator,
+) -> None:
+    """Undone, the copy it had come with left it behind for the album there by another name,
+    and no Undo ever took it away."""
+    old, new = curator.music / "old", curator.music / "new"
+    album(old / "Else" / "Ebb", "Ebb", albumartist="Someone")
+    album(old / "Band" / "Tide", "Tide")
+    (old / "Band" / "artist.jpg").write_bytes(b"the band")
+    await curator.up()
+    await curator.add("copy", "old", "new")
+    jobs = [await curator.write(1, "Else/Ebb", album={"genre": "Folk"})]
+    jobs.append(await curator.write(2, "Else/Ebb", album={"albumartist": "Band"}))
+    jobs.append(await curator.write(2, "Else/Ebb", rename=True))
+    jobs.append(await curator.write(1, "Band/Tide", album={"genre": "Folk"}))
+    [renamed] = [f for f in curator.index(2) if "Ebb" in f]
+    assert await curator.undo(jobs[3]) == {"Band/Tide": UNDONE}
+    assert (new / "Band" / "artist.jpg").is_file()
+    jobs[3] = await curator.write(2, renamed, album={"genre": "Jazz"})
+    # Under a later one it stays with what is there; and is no copy of that album's.
+    assert [c["what"] for c in await curator.changes(2, renamed)][:2] == ["edit", "rename"]
+    for job in (jobs[2], jobs[3], jobs[1], jobs[0]):
+        assert set(map(str, (await curator.undo(job)).values())) == {str(UNDONE)}
+    assert list(new.iterdir()) == [] and (old / "Band" / "artist.jpg").is_file()
