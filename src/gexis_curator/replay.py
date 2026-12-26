@@ -18,9 +18,10 @@ through that too: a cue sheet in it is found where the folder went (_within)."""
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -85,6 +86,18 @@ class Outcome:
     renewed: list[Record] = field(default_factory=list)
     images: dict[str, bytes] = field(default_factory=dict)
     made: list[Path] = field(default_factory=list)  # folders made for a file to go back to
+
+    @contextlib.contextmanager
+    def once_more(self, record: Record) -> Iterator[None]:
+        """Where something passing keeps what goes along with a file from its place, as the
+        disk may, that file's record stays: the next try has it to begin with."""
+        from .applying import _why_again
+
+        try:
+            yield
+        except Exception as error:
+            why = {"id": record["id"], "outcome": AGAIN, "note": _why_again(error)}
+            self.results = [r for r in self.results if r["id"] != record["id"]] + [why]
 
 
 def _path(record: Record, which: str) -> str | None:
@@ -252,7 +265,8 @@ def taken_out(
             from .applying import _folder_again
 
             if not Path(gone).exists() and not roots.away(Path(gone)):
-                _folder_again(Path(gone), record["detail"].get("was"))
+                with contextlib.suppress(OSError):  # its files say why, as they go back
+                    _folder_again(Path(gone), record["detail"].get("was"))
     since: list[_Chain] = []  # what later jobs did with each file, as it is without this one
     along: list[_Chain] = []  # those that go back with a folder of this job's
     turn = _in_turn(chains)
@@ -293,17 +307,22 @@ def taken_out(
         ]
         if outcome == "undone":
             for record in (r for r in ours if r["action"] == "copy"):
-                [one] = [r for r in out.results if r["id"] == record["id"]]
-                one |= _picture_of_others(record, Path(_names(chain)[-1]), roots)
+                with out.once_more(record):
+                    [one] = [r for r in out.results if r["id"] == record["id"]]
+                    one |= _picture_of_others(record, Path(_names(chain)[-1]), roots)
             since.append(_without(chain))
         elif chain.carried:
             along.append(chain)
-    _brought_back(mine, since, call)
+    first = next((r for r in mine if r["action"] in ("move", "tags")), mine[0])
+    with out.once_more(first):
+        _brought_back(mine, since, call)
     from .applying import _folder_gone, _not_needed
 
+    if all(r["outcome"] != AGAIN for r in out.results):
+        with out.once_more(first):
+            _capitals(mine, later, call)
     whole = all(r["outcome"] != AGAIN for r in out.results)
     if whole:
-        _capitals(mine, later, call)
         _not_needed(mine)
         passed_on = _left_by_later(mine, later, call)
     else:

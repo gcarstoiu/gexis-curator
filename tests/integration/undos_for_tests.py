@@ -19,6 +19,23 @@ def slow_undo(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dic
     return applying.undo_album(subject, params, slots)
 
 
+def stumbling_undo(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """A disk that fails as a cover is moved, as long as a file called stumbles lies beside the
+    library's folder."""
+    real = writing.move
+
+    def move(source: Path, target: Path, across: Any = None) -> list[Path]:
+        if source.name == "cover.jpg" and Path(params["root"]).with_name("stumbles").exists():
+            raise OSError(errno.EIO, "Input/output error")
+        return real(source, target, across)
+
+    writing.move = move
+    try:
+        return applying.undo_album(subject, params, slots)
+    finally:
+        writing.move = real
+
+
 def slow_apply(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """A disk that takes its time over each file."""
     real = writing.move

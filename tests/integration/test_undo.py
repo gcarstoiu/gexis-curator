@@ -978,3 +978,91 @@ async def test_a_copied_picture_goes_with_the_album_a_rename_brought_there(
     for job in (jobs[2], jobs[3], jobs[1], jobs[0]):
         assert set(map(str, (await curator.undo(job)).values())) == {str(UNDONE)}
     assert list(new.iterdir()) == [] and (old / "Band" / "artist.jpg").is_file()
+
+
+async def test_the_artists_picture_goes_back_though_the_album_that_took_it_was_deleted(
+    curator: Curator,
+) -> None:
+    """The copy deleted in Duplicates was the last to leave the artist's old folder: Undo of the
+    others left the picture behind, and an empty folder."""
+    old = curator.music / "Bands"
+    for name, kind in (("A tide", "flac"), ("Z tide", "mp3")):
+        album(old / name, "Tide", kind)
+    (old / "artist.jpg").write_bytes(b"the band")
+    (old / "extrafanart").mkdir()
+    (old / "extrafanart" / "1.jpg").write_bytes(b"live")
+    old.chmod(0o750)
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    rename = await curator.write(1, "Bands/A tide", "Bands/Z tide", rename=True)
+    assert not old.exists() and (curator.music / "Band" / "artist.jpg").is_file()
+    [mp3] = [p.parent for p in curator.music.rglob("*.mp3") if p.stem.startswith("01")]
+    [flac] = [p.parent for p in curator.music.rglob("*.flac") if p.stem.startswith("01")]
+    folder, keep = (p.relative_to(curator.music).as_posix() for p in (mp3, flac))
+    item = {"folder": folder, "keep": keep, "move": False}
+    planned = await curator.ask("1/duplicates/plan", {"items": [item]})
+    item["mark"] = planned["items"][0]["mark"]
+    await curator.ask("1/duplicates/delete", {"items": [item], "confirmed": True})
+    await curator.idle()
+    assert not mp3.exists() and (curator.music / "Band" / "artist.jpg").is_file()
+    assert set(map(str, (await curator.undo(rename)).values())) == {str(UNDONE)}
+    assert snapshot(curator.music) == {k: v for k, v in before.items() if "/Z tide/" not in k}
+    assert old.stat().st_mode & 0o777 == 0o750 and [p.name for p in curator.music.iterdir()] == [
+        "Bands"
+    ]
+
+
+async def test_an_album_goes_back_once_another_is_in_its_folder(curator: Curator) -> None:
+    """Two that look at one folder at the same moment take turns: the album came back into the
+    folder as another was on its way there, and they were one."""
+    album(curator.music / "Band" / "2001 - Tide", "Tide")
+    album(curator.music / "misc" / "y", "Tide", "mp3", tracks=3)
+    await curator.up(apply="slow_apply")
+    await curator.add()
+    await curator.write(1, "Band/2001 - Tide", album={"album": "Ebb"})
+    rename = await curator.write(1, "Band/2001 - Tide", rename=True)
+    await curator.ask("1/edit", {"folders": ["misc/y"], "album": {}, "rename": True})
+    there = curator.music / "Band" / "2001 - Tide"
+    for _ in range(400):
+        if there.is_dir() and any(there.iterdir()):
+            break
+        await asyncio.sleep(0.02)
+    came = await curator.undo(rename)
+    assert came == {
+        "Band/2001 - Tide": {
+            "state": "not undone",
+            "left": [
+                "its old folder, Band/2001 - Tide, holds another album now: “Tide” by Band. "
+                "Nothing was put back. Once that album is somewhere else, Undo works again."
+            ],
+        }
+    }
+    assert sorted(p.suffix for p in there.iterdir()) == [".mp3"] * 3
+
+
+async def test_what_keeps_a_later_cover_from_going_along_is_passing(
+    curator: Curator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The disk failed as the cover went after its album: the album was put back, the job said
+    a fault of the program, and the cover was left alone in the folder."""
+    album(curator.music / "tide", "Tide")
+    await curator.up(undo="stumbling_undo")
+    await curator.add()
+    before = snapshot(curator.music)
+    rename = await curator.write(1, "tide", rename=True)
+    [now] = curator.index(1)
+    chosen = await cover(curator, now, picture(80, "red"))
+    (curator.base / "stumbles").touch()
+    [came] = (await curator.undo(rename)).values()
+    assert came == {
+        "state": "partly undone",
+        "left": [
+            "1 file couldn’t be put back: the disk gave an error (Input/output error). Undo tries "
+            "it again."
+        ],
+    }
+    (curator.base / "stumbles").unlink()
+    assert await curator.undo(rename) == {"tide": UNDONE}
+    assert await curator.undo(chosen) == {"tide": UNDONE}
+    assert snapshot(curator.music) == before and curator.index(1) == ["tide"]

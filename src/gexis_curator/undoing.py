@@ -515,7 +515,8 @@ def taken(path: Path, folder: str) -> str:
         named = f": “{album}”" + (f" by {artist}" if artist else "") if album else ""
     except Exception:  # not one that says
         named = ""
+    there = f"its old folder, {folder}," if folder else "the library’s own folder, where it was,"
     return (
-        f"its old folder, {folder}, holds another album now{named}. Nothing was put back. Once "
-        "that album is somewhere else, Undo works again."
+        f"{there} holds another album now{named}. Nothing was put back. Once that album is "
+        "somewhere else, Undo works again."
     )

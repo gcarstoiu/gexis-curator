@@ -959,10 +959,7 @@ class DuplicateService:
         number, conn = int(library["id"]), self.libraries.conn
         for write in self._writes(number, [folder])[folder]:
             if trail.alone(write):
-                conn.execute(
-                    "DELETE FROM undo WHERE library_id = ? AND job_id = ? AND folder = ?",
-                    (write.library, write.job, write.folder),
-                )
+                self.undo.without(write.job, write.library, write.folder)
             conn.executemany("DELETE FROM undo WHERE id = ?", [(r,) for r in write.mine])
         self.undo.untidy = True  # its images go as the job ends
         for name in (folder, *pieces):

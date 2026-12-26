@@ -255,28 +255,63 @@ class UndoStore:
             (*write, record),
         )
 
-    def _handed_on(self, record: int, folder: str, folds: bool) -> None:
+    def _handed_on(self, record: int, folder: str, folds: bool = False, by: str = LAST) -> bool:
         """A folder's record goes to another album in it that can still be undone, one of the
-        same job where there is one; that of a file of the artist's, copied with an album, to
-        another there, a copy if one is. folds: it has other capitals now, and its disk doesn't
-        tell them apart: whatever the others' records call it, it is theirs."""
+        same job where there is one; that of a file of the artist's to another there: a copied
+        one's to a copy if one is, a moved one's to one that left the same folder. folds: it has
+        other capitals now, and its disk doesn't tell them apart: whatever the others' records
+        call it, it is theirs. by: FIRST, for one that was in that folder. Whether one is."""
         first, end = f"{folder.rstrip('/')}/", f"{folder.rstrip('/')}0"  # "0" follows "/"
-        last = LAST.replace("path", "o.path")
+        path, was = by.replace("path", "o.path"), FIRST.replace("path", "o.path")
         if folds:  # one by one, as no index is of that
-            first, end, last = first.lower(), end.lower(), f"lower({last})"
+            first, end, path = first.lower(), end.lower(), f"lower({path})"
+        old = self.conn.execute(
+            "SELECT path_before FROM undo WHERE id = ? AND action = 'move'", (record,)
+        ).fetchone()
+        left = f"{os.path.dirname(old[0])}/" if old and old[0] else ""
         row = self.conn.execute(
             f"SELECT o.job_id, o.library_id, o.folder FROM undo o, undo r WHERE r.id = ?"  # noqa: S608
-            f" AND {last} >= ? AND {last} < ?"
+            f" AND {path} >= ? AND {path} < ?"
             " AND o.state IN ('kept', 'written') AND o.action != 'folder' AND o.id != r.id"
             " AND (r.action = 'folder' OR json_extract(o.detail, '$.of_the_artist') IS NULL)"
-            # A copy goes with the last copy there; or with an album a Rename brought there.
             " ORDER BY r.action = 'copy' AND o.action = 'copy' DESC,"
-            " r.action = 'copy' AND o.action IN ('move', 'tags') DESC,"
-            " o.job_id = r.job_id DESC, o.id DESC LIMIT 1",
-            (record, first, end),
+            " r.action != 'folder' AND o.action IN ('move', 'tags') DESC,"
+            f" substr({was}, 1, ?) = ? DESC, o.job_id = r.job_id DESC, o.id DESC LIMIT 1",
+            (record, first, end, len(left), left),
         ).fetchone()
         if row is not None:
             self._now_of(record, row)
+        return row is not None
+
+    def without(self, job: int, library: int, folder: str) -> None:
+        """What a write says of an album that was deleted is forgotten; what it says of files
+        and folders that are still there for others, such as the artist's picture, is theirs."""
+        with whole(self.conn):
+            rows = self.conn.execute(
+                "SELECT id, action, path_before, path_after, json_extract(detail, '$.made') FROM"
+                " undo WHERE job_id = ? AND library_id = ? AND folder = ?"
+                " AND state IN ('kept', 'written')",
+                (job, library, folder),
+            ).fetchall()
+            others = []
+            for record, action, before, after, made in rows:
+                at = str(after or before)
+                if action == "folder" and not made and before == at:
+                    others.append((record, str(before), FIRST))  # one it left empty
+                elif action == "folder" and made and os.path.isdir(at):
+                    others.append((record, at, LAST))
+                elif action in ("move", "copy") and os.path.lexists(at):
+                    others.append((record, os.path.dirname(at), LAST))
+            self.conn.execute(
+                "DELETE FROM undo WHERE job_id = ? AND library_id = ? AND folder = ?"
+                " AND id NOT IN (SELECT value FROM json_each(?))",
+                (job, library, folder, json.dumps([record for record, _, _ in others])),
+            )
+            # Those of its own that nobody is there for go too, once all are asked for.
+            away = {record: self._handed_on(record, at, by=by) for record, at, by in others}
+            self.conn.executemany(
+                "DELETE FROM undo WHERE id = ?", [(r,) for r, theirs in away.items() if not theirs]
+            )
 
     def coming(self, given: dict[str, Any]) -> None:
         """A file is about to be put as it is without one job's change (mine), under later

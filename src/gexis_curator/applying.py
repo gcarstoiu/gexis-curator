@@ -753,7 +753,31 @@ TURNS = 64
 def _its_turn(slots: SlotClient, changes: Iterable[Mapping[str, Any]]) -> Iterator[None]:
     """Two albums for one new folder are looked at and written one after the other, or each
     would find it free: whichever is second sees the first."""
-    tops = {str(c["path"]["to"]).rpartition("/")[0].casefold() for c in changes if c.get("path")}
+    with _turns(slots, {str(c["path"]["to"]).rpartition("/")[0] for c in changes if c.get("path")}):
+        yield
+
+
+def _back_in_turn(
+    subject: str, params: Mapping[str, Any], slots: SlotClient
+) -> contextlib.AbstractContextManager[None]:
+    """An album goes back into a folder that another may be on its way into: the two take turns
+    as well."""
+    roots = [params.get("home_root"), params.get("root"), *(r for r, _ in params["roots"] or ())]
+    folders = {subject, str(params.get("home") or subject)}
+    for record in (r for r in params["records"] if undoing.goes_back(r)):
+        folder = os.path.dirname(record["path_before"])
+        inside = [folder[len(root) + 1 :] for root in roots if root and _within(folder, root)]
+        folders |= set(inside[:1])
+    return _turns(slots, folders)
+
+
+def _within(folder: str, root: str) -> bool:
+    return folder == root or folder.startswith(f"{root.rstrip('/')}/")
+
+
+@contextlib.contextmanager
+def _turns(slots: SlotClient, folders: Iterable[str]) -> Iterator[None]:
+    tops = {folder.casefold() for folder in folders}
     turns = sorted({int(hashlib.sha256(top.encode()).hexdigest(), 16) % TURNS for top in tops})
     with contextlib.ExitStack() as held:
         for turn in turns:
@@ -2936,6 +2960,11 @@ def _landed(records: list[dict[str, Any]]) -> list[str]:
 def undo_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """An undo unit: put one album back as its records say, and read it again; and the
     folder it was put together with, which keeps its own files (Phase 12)."""
+    with _back_in_turn(subject, params, slots):
+        return _undone(subject, params, slots)
+
+
+def _undone(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     roots = undoing.Roots(params.get("roots") or ())
     read = undoing.Read()
     if why := _stays(subject, params, roots):
