@@ -312,6 +312,7 @@ async def test_a_large_folder_is_played_a_piece_at_a_time(
         answer = await client.post("/api/libraries/1/health", json={"folders": ["Podcast"]})
         job = int((await answer.json())["job"]["id"])
         while played() < 2 * pieces_done:
+            assert queue.state(job) in ("queued", "running"), queue.results(job)
             await asyncio.sleep(0.02)
         return job
 
