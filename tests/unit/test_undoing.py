@@ -2313,3 +2313,29 @@ def test_a_cover_back_under_two_renames_is_no_later_write_of_the_next_album(
     for job, folder in ((4, "Old/A"), (3, "P/Ebb"), (2, "Old/B")):
         assert outcomes(curator.undo(job, folder)) == {"undone"}
     assert snapshot(root) == before
+
+
+def test_a_track_that_was_elsewhere_isnt_taken_for_one_that_went_along(curator: Curator) -> None:
+    """A Rename that failed left the album in two folders, and the rest got another name: with
+    the first half back, the edit from before stays on its track, "gone", as it was looked for
+    where the rest is."""
+    root = curator.root
+    album(root)
+    (root / "Old" / "all.m3u").write_text("mine")
+    before = snapshot(root)
+    curator.apply("Old", [titled("1.flac", "Song 1", "A"), titled("2.mp3", "Song 2", "B")])
+    curator.apply("Old", renamed("Old", "Half", "1.flac"))
+    (root / "Half" / "all.m3u").rename(root / "Old" / "all.m3u")
+    curator.conn.execute("DELETE FROM undo WHERE path_after LIKE '%m3u'")
+    curator.apply("Old", renamed("Old", "New", "2.mp3"))
+    assert outcomes(curator.undo(2, "Old")) == {"undone"}
+    assert (root / "Old" / "1.flac").is_file() and (root / "New" / "2.mp3").is_file()
+    assert outcomes(curator.undo(1, "Old", home="New", now="New")) == {"undone"}
+    assert MediaFile(str(root / "Old" / "1.flac")).title == "Song 1"
+    assert MediaFile(str(root / "New" / "2.mp3")).title == "Song 2"
+    # Of the two halves the second sees another album in the first, and waits, as it says.
+    assert "holds another album now" in curator.undo(3, "Old")["stays"]
+    (root / "Old" / "1.flac").rename(root / "aside.flac")
+    assert outcomes(curator.undo(3, "Old")) == {"undone"}
+    (root / "aside.flac").rename(root / "Old" / "1.flac")
+    assert snapshot(root) == before

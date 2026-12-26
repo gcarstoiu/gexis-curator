@@ -78,6 +78,12 @@ class _Chain:
         return [r for r, m in self.records if not m and not any(k in r for k in apart)]
 
     @property
+    def away(self) -> bool:
+        """Whether the last that was written of it is that it was taken away."""
+        made = next((r for r, _ in reversed(self.records) if r["action"] in ("cover", "file")), {})
+        return made.get("state") == "written" and made["detail"].get("sha_after", "") is None
+
+    @property
     def carried(self) -> set[int]:
         """This job's records of folders that took it along."""
         return {r["within"] for r, is_mine in self.records if is_mine and "within" in r}
@@ -174,7 +180,10 @@ def _chains(mine: list[Record], later: list[Record]) -> list[_Chain]:
         gone = {_path(r, "before") for r in emptied if (r.get("job"), r.get("folder")) == write}
         here = {id(chain) for chain in moved}
         for path in [p for p in at if os.path.dirname(p) in gone and id(at[p]) not in here]:
-            # Taken away by then, it would have gone with the rest, were it there.
+            # Taken away by then, it would have gone with the rest, were it there. One that is
+            # there was elsewhere then, as a track of an album that a fault left in two folders.
+            if undoing.is_music(Path(path)) or (not at[path].away and os.path.lexists(path)):
+                continue
             if (home := _left(os.path.dirname(path), carried)) is None:
                 continue
             new, chain = new - 1, at[path]
