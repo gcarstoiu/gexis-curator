@@ -308,6 +308,8 @@ async def test_a_worker_killed_as_it_greets_stops_no_other(bench: Bench) -> None
     for _ in range(3):
         cut = socket.socket(socket.AF_UNIX)
         cut.connect(bench.slots.address)
+        # Its greeting is read first: without it, the version before got past this too.
+        cut.recv(4096)
         cut.close()
     bench.slots.calls["keep"] = lambda _payload: None
     job = bench.add("1", "undo", ["a0"])
@@ -421,9 +423,9 @@ async def test_long_albums_leave_the_pages_their_threads(bench: Bench) -> None:
     from concurrent.futures import ThreadPoolExecutor
 
     asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(2))
-    for n in range(5):
+    for n in range(4):  # as many as leave none of the two threads free at the look
         bench.add(str(n), "edit", ["a0"], sleep=2)
-    while len(bench.done()) < 5:
+    while len(bench.done()) < 4:
         await asyncio.sleep(0.02)
     began = time.monotonic()
     await asyncio.to_thread(lambda: None)

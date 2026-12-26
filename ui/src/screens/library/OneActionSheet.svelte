@@ -15,6 +15,7 @@
   import { go } from '../../lib/router.svelte.js';
   import { ACTIONS, COLOR, icon } from '../../lib/actions.js';
   import { runOfKey } from '../../lib/runs.svelte.js';
+  import { heldBy } from '../../lib/jobs.svelte.js';
   import { onTop } from '../../lib/onTop.js';
   import HealthCame from '../shared/HealthCame.svelte';
 
@@ -220,7 +221,7 @@
         {/each}
       </div>
     {:else if phase === 'working'}
-      <div class="oa-busy" role="status"><span class="oa-spin" aria-hidden="true"></span><span>{working}</span></div>
+      <div class="oa-busy" role="status"><span class="oa-spin" aria-hidden="true"></span><span>{heldBy(lib.jobs.find((x) => x.id === job)) || working}</span></div>
     {:else if phase === 'shown'}
       <p class="cq-sub" style="margin: 0;">{found.lead}</p>
       {#if found.rows.length}<div class="oa-table {action === 'rename' ? '' : 'is-tracks'}" role="table" aria-label={name}>

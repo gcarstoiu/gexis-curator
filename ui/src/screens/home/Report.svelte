@@ -93,6 +93,10 @@
     return { label: 'Edit', go: () => (editing = { folder: a.folder, browse: false }) };
   }
 
+  /** How many a section is about: albums, as Home counts them, where its title says so. One with
+   *  two odd track numbers counted as two. @param {{ title: string, findings: import('../../lib/library.svelte.js').Finding[] }} section */
+  const countOf = (section) => (section.title.startsWith('Albums') ? new Set(section.findings.map((f) => f.album)).size : section.findings.length);
+
   /** @param {import('../../lib/library.svelte.js').Finding} f */
   function item(f) {
     const album = report?.albums[f.album];
@@ -159,7 +163,7 @@
       >
         <span class="ho-dot {AREA[section.section] ?? 'is-upkeep'}"></span>
         <span class="ho-fold__title">{section.title}</span>
-        {#if section.error}<span class="cq-chip cq-chip--warn">couldn’t run</span>{:else}<span class="cq-count cq-count--quiet">{section.findings.length}</span>{/if}
+        {#if section.error}<span class="cq-chip cq-chip--warn">couldn’t run</span>{:else}<span class="cq-count cq-count--quiet">{countOf(section)}</span>{/if}
         <span class="ho-fold__chev" aria-hidden="true"></span>
       </button>
       {#if isOpen}
