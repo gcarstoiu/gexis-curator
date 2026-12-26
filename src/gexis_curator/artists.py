@@ -40,7 +40,7 @@ from urllib.parse import quote
 
 from aiohttp import ClientError, ClientTimeout, web
 
-from . import fanart, theaudiodb
+from . import fanart, one_go, theaudiodb
 from .answers import worked_out
 from .body import NO_ARTIST, NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse
 from .checks import credits, release_of
@@ -52,6 +52,7 @@ from .outside import CLIENT_KEY, USER_AGENT
 from .settings import Settings, asked
 from .slots import SlotClient
 from .sources import used
+from .spelling import apart, best
 
 log = logging.getLogger(__name__)
 
@@ -817,9 +818,12 @@ def album_artists(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, An
                     "shared": [],
                     "parents": Counter(),
                     "names": set(),
+                    # The albums each way of writing its name is on.
+                    "spelt": defaultdict(list),
                 },
             )
-            entry["name"] = entry["name"] or name
+            if name:
+                entry["spelt"][name].append(album["folder"])
             entry["names"].add(_called(name))
             entry["albums"].append(album["folder"])
             if len(credited) > 1:
@@ -851,6 +855,7 @@ def album_artists(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, An
             entry["folder"] = min(mine, key=lambda p: (-parents[p], p))
         else:
             entry["folder"] = only if only and by_parent[only] == {mbid} else None
+        entry["name"] = best(entry["spelt"])
         out[mbid] = entry
     return out
 
@@ -915,10 +920,24 @@ class ArtistService:
     ) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, Any]]:
         found = self.artists.all(library["id"])
         artists = album_artists(self.credited(library["id"]))
-        # Each artist named by the look-up when its albums' files didn't name it.
         for mbid, entry in artists.items():
-            if not entry["name"] and mbid in found:
-                entry["name"] = str((found[mbid]["detail"].get("facts") or {}).get("name") or "")
+            # As MusicBrainz writes it, where an album does, or where none names it.
+            known = str(((found.get(mbid) or {}).get("detail", {}).get("facts") or {}).get("name"))
+            known = "" if known == "None" else known
+            spelt = entry.pop("spelt")
+            entry["name"] = best(spelt, known)
+            if len(spelt) > 1:
+                entry["ways"] = [
+                    {
+                        "name": n,
+                        "albums": len(on),
+                        "known": n == known,
+                        "apart": "" if n == entry["name"] else apart(entry["name"], n),
+                    }
+                    for n, on in sorted(
+                        spelt.items(), key=lambda w: (w[0] != entry["name"], -len(w[1]), w[0])
+                    )
+                ]
         shown = self.shown(library["id"])
         for folder, album in shown.items():
             with_it = artists.get(album["shown"])
@@ -1473,6 +1492,41 @@ async def pick_bio(request: web.Request) -> web.Response:
     return web.json_response({"job": service.jobs.get(job)}, status=202)
 
 
+async def one_name(request: web.Request) -> web.Response:
+    """One way to write an artist's name on every album of theirs, in place of the others
+    (rc.30 findings): of MusicBrainz's artist, so of no one else's albums. Written in one go,
+    with each album's Undo."""
+    service, library = _library(request)
+    body = await read_json(request, {"mbid": str, "name": str})
+    if library is None:
+        return refuse("not found", NO_LIBRARY, 404)
+    if library["mode"] == "copy":
+        return refuse(
+            "copy",
+            "the albums of this folder are only copied from, so nothing is written there. Use "
+            "one name in the library they go into.",
+            409,
+        )
+    entry = album_artists(service.credited(library["id"])).get(body["mbid"])
+    if entry is None:
+        return refuse("not found", NO_ARTIST, 404)
+    spelt = entry["spelt"]
+    facts = (service.artists.all(library["id"]).get(body["mbid"]) or {}).get("detail") or {}
+    if body["name"] not in {*spelt, (facts.get("facts") or {}).get("name")}:
+        return refuse("name", UNEXPECTED, 422)
+    others = [n for n in spelt if n != body["name"]]
+    folders = sorted({f for n in others for f in spelt[n]})
+    if not folders:
+        return refuse("nothing", "its albums write one name already. Reload the page.", 409)
+    respell = {"from": others, "to": body["name"]}
+    job = one_go.start(
+        service.jobs, library["id"], "names", folders, {"respell": respell}, now=True
+    )
+    if SCHEDULER_KEY in request.app:
+        request.app[SCHEDULER_KEY].poke()
+    return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
 async def artists_plan(request: web.Request) -> web.Response:
     """What a look-up would do, said before it starts: how many artists, which services."""
     service, library = _library(request)
@@ -1741,5 +1795,6 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/look-up", look_up_artists)
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/put-back", put_back_artists)
     app.router.add_post(r"/api/libraries/{id:\d+}/artists/bio", pick_bio)
+    app.router.add_post(r"/api/libraries/{id:\d+}/artists/name", one_name)
     app.router.add_post(r"/api/libraries/{id:\d+}/album/artist", pick_album_artist)
     app.router.add_get(r"/api/artists/{artist:\d+}/{kind:[a-z]+}", artist_picture)

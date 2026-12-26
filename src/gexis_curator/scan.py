@@ -9,6 +9,7 @@ silently.
 
 from __future__ import annotations
 
+import hashlib
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -82,13 +83,16 @@ def read_file(path: Path) -> dict[str, Any]:
     if len(ids) > 1:
         tags["mbartists"] = ids
     images = media.images or []
+    front = [i for i in images if i.type == ImageType.front] or images
     entry.update(
         format=media.type,
         length=round(float(media.length or 0), 3),
         tags=tags,
         images=len(images),
         front=any(image.type == ImageType.front for image in images),
-        extra=_extra(path, media),
+        extra=_extra(path, media)
+        # Which cover it carries: the small one a list shows is made anew only for another.
+        | ({"art": hashlib.sha256(front[0].data).hexdigest()[:12]} if front else {}),
         read_v=READ_VERSION,
     )
     return entry

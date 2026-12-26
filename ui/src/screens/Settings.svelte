@@ -19,7 +19,7 @@
   import SoundSheet from './settings/SoundSheet.svelte';
   import Diagnostics from './settings/Diagnostics.svelte';
   import { diagView } from '../lib/diagnostics.svelte.js';
-  import { sound, loadSound } from '../lib/sound.svelte.js';
+  import { sound, loadSound, holds } from '../lib/sound.svelte.js';
   import { undo, loadUndo, size } from '../lib/applying.svelte.js';
   import { TABS, WHEN, PRIORITY } from './settings/mock.js';
 
@@ -156,7 +156,7 @@
         type="choice"
         label="Albums at the same time"
         value={sound.loaded ? String(sound.settings.at) : ''}
-        note={sound.settings.at === 1 ? 'One processor core, and up to 2.4 GB of memory.' : `${sound.settings.at} cores, and up to ${(2.4 * sound.settings.at).toFixed(1)} GB of memory.`}
+        note={sound.settings.at === 1 ? 'One processor core, and about 1 GB of memory.' : `${sound.settings.at} processor cores, and about ${Math.round(holds(sound.settings.at).all)} GB of memory.`}
         marks="N"
         onTap={() => (soundSheet = 'at')}
       />

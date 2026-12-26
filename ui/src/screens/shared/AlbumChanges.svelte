@@ -28,6 +28,7 @@
     sound: ['sound', 'Sound · tempo, key and moods'],
     lyrics: ['lyrics', 'Lyrics'],
     edit: ['apply', 'Edit · tags by hand'],
+    names: ['artists', 'One name · for its artist'],
     together: ['rename', 'Put together · files moved in'],
     aside: ['clean', 'Set aside · a file moved out'],
     changes: ['apply', 'Changes written'],

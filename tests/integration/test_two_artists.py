@@ -14,6 +14,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
 from audio_for_tests import make
+from mediafile import MediaFile
 
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
@@ -222,3 +223,59 @@ async def test_the_users_own_file_in_the_album_is_never_replaced(
     assert (duets / "artist.jpg").read_bytes() == b"the user's own"
     _, albums = await shown(client)
     assert [w["name"] for w in albums[DUETS]["written"]] == ["artist.nfo"]
+
+
+async def test_one_name_for_an_artist_written_in_two_ways(client: Client, tmp_path: Path) -> None:
+    """rc.30 findings: one MusicBrainz artist, whose albums write the name with one apostrophe
+    or another, was two artists on Library."""
+    curly, straight = "Kite\u2019s Season", "Kite's Season"
+    music = tmp_path / "music"
+    for n, name in enumerate((curly, curly, straight), 1):
+        make(
+            music / "Kites" / f"200{n} - Kites {n}" / "01.mp3",
+            title="t",
+            album=f"Kites {n}",
+            artist=name,
+            albumartist=name,
+            mb_albumartistid="a4444444-0000-0000-0000-000000000000",
+        )
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    mbid = "a4444444-0000-0000-0000-000000000000"
+    artists, _ = await shown(client)
+    who = artists[mbid]
+    assert (who["name"], len(who["albums"])) == (curly, 3)
+    assert [(w["name"], w["albums"], w["apart"]) for w in who["ways"]] == [
+        (curly, 2, ""),
+        (straight, 1, "the apostrophe"),
+    ]
+    assert "ways" not in artists[ROOF]
+    report = (await (await client.get("/api/libraries/1/report")).json())["report"]
+    [section] = [s for s in report["sections"] if s["section"] == "names"]
+    assert [(f["title"], f["artist"]) for f in section["findings"]] == [(curly, mbid)]
+    # Another artist's name, or one of no album, isn't one to write.
+    refused = await client.post(
+        "/api/libraries/1/artists/name", json={"mbid": mbid, "name": "Someone"}
+    )
+    assert refused.status == 422
+    response = await client.post(
+        "/api/libraries/1/artists/name", json={"mbid": mbid, "name": curly}
+    )
+    job = (await response.json())["job"]
+    assert response.status == 202 and job["name"]["act"] == "Write one name for an artist in"
+    assert job["units"]["total"] == 1
+    await idle(client)
+    third = music / "Kites" / "2003 - Kites 3" / "01.mp3"
+    media = MediaFile(str(third))
+    assert (media.artist, media.albumartist, media.album) == (curly, curly, "Kites 3")
+    artists, _ = await shown(client)
+    assert "ways" not in artists[mbid] and len(artists[mbid]["albums"]) == 3
+    # The album's Changes name it, and Undo puts the old name back.
+    where = {"folder": "Kites/2003 - Kites 3"}
+    changes = await (await client.get("/api/libraries/1/album/changes", params=where)).json()
+    assert [c["what"] for c in changes["changes"]] == ["names"]
+    await client.post(f"/api/jobs/{job['id']}/undo", json={})
+    await idle(client)
+    assert MediaFile(str(third)).albumartist == straight
+    again = await client.post("/api/libraries/1/artists/name", json={"mbid": ROOF, "name": "x"})
+    assert again.status == 422

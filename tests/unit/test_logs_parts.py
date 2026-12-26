@@ -12,6 +12,7 @@ import pytest
 
 from gexis_curator import logs
 from gexis_curator.keys import hide
+from gexis_curator.limits import own
 
 
 def cleaned(text: str, names: tuple[str, ...] = ()) -> str:
@@ -72,6 +73,35 @@ def test_names_are_blanked_wherever_they_stand_but_never_inside_a_placeholder() 
         "2020",
         "Album",
     ]
+
+
+def test_what_reasons_name_is_blanked() -> None:
+    """What the log of release candidate 30 kept of names: a file named in a reason, the parts
+    of a path the album's own names left, a name of two letters, and one that is also part of
+    a word. Every name here is made up."""
+    assert cleaned("not written: 01 Paper kites.mp3 is already in <library 1>/…") == (
+        "not written: <file> is already in <library 1>/…"
+    )
+    there = "The same release is already in the library, in {}, so the album stays where it is."
+    said = there.format("Kite Season/2009 - A kite on the line")
+    assert cleaned(said, ("Kite Season",)) == there.format("<name>/…")
+    assert cleaned(there.format("QZ/Tide & Others"), ("QZ", "Tide")) == there.format("<name>/…")
+    assert cleaned("the tides rose; Tide is gone", ("Tide",)) == "the tides rose; <name> is gone"
+    kept = "3 files changed where they are (7 s reading), cover.jpg among them"
+    assert cleaned(kept) == kept
+
+
+def test_the_users_own_servers_arent_named() -> None:
+    cleaner = logs.Cleaner(own=lambda: ["gotify.example.net", "10.0.0.7"])
+    assert cleaner.text("gotify.example.net didn’t answer a request") == (
+        "<your server> didn’t answer a request"
+    )
+    assert cleaner.text("sent to https://gotify.example.net:8080/message") == (
+        "sent to https://<your server>"
+    )
+    assert cleaner.text("my.gotify.example.net.org") == "my.gotify.example.net.org"
+    assert [h for h in ("lrclib.net", "assets.fanart.tv", "ia800.archive.org") if own(h)] == []
+    assert own("gotify.example.net") and own("notfanart.tv")
 
 
 def test_a_traceback_keeps_only_the_curators_own_frames() -> None:

@@ -17,6 +17,8 @@
   import { say, failed } from '../../lib/toast.svelte.js';
   import { lib, current, loadReport } from '../../lib/library.svelte.js';
   import { AREA } from './home.js';
+  import { artists } from '../../lib/artists.svelte.js';
+  import OneNameSheet from '../library/OneNameSheet.svelte';
 
   /** @type {{ open: Record<string, boolean> }} */
   let { open = $bindable() } = $props();
@@ -49,6 +51,7 @@
   let together = $state(null);
   /** @type {{ folder: string, name: string } | null} */
   let unreadable = $state(null);
+  let naming = $state(/** @type {import('../../lib/artists.svelte.js').Artist | null} */ (null));
 
   /** @param {string} section @param {import('../../lib/library.svelte.js').Finding} f */
   function action(section, f) {
@@ -59,6 +62,11 @@
     if (section === 'unreadable' && f.file) {
       const name = f.file;
       return { label: 'Choose', go: () => (unreadable = { folder: f.album, name }) };
+    }
+    if (section === 'names') {
+      // One written since the report has no button until it is made again.
+      const who = artists.list.find((x) => x.mbid === f.artist && x.ways);
+      return who ? { label: 'Use one name', go: () => (naming = who) } : null;
     }
     if (section === 'split') {
       // A part moved since the check has no button until checked again.
@@ -85,6 +93,7 @@
   /** @param {import('../../lib/library.svelte.js').Finding} f */
   function item(f) {
     const album = report?.albums[f.album];
+    if (f.title) return { title: f.title, meta: f.message };
     return {
       title: album?.title ?? f.album,
       meta: [album?.artist || 'no artist tag', f.message].join(' · '),
@@ -148,6 +157,11 @@
 <Held of={together}>
   {#snippet children(it)}
     <TogetherSheet title={it.title} folders={it.folders} close={() => (together = null)} />
+  {/snippet}
+</Held>
+<Held of={naming}>
+  {#snippet children(who)}
+    <OneNameSheet {who} close={() => (naming = null)} />
   {/snippet}
 </Held>
 <Held of={unreadable}>

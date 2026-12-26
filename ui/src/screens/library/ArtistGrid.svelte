@@ -2,36 +2,54 @@
 <!-- The Library's Artists view (Filters.dc.html, canvas version 127; decision 0053): each album
      artist with its picture, else its initials, and how many albums it has here. With a
      filter on, only artists with an album it shows. An album credited to several artists
-     counts under each (decision 0080). -->
+     counts under each (decision 0080). One MusicBrainz artist is one, whatever its albums' tags
+     write; chips narrow it to those without a picture, or written in several ways (rc.30
+     findings; R30-artists.dc.html). -->
 <script>
   import { nameOrder, textOrder } from '../../lib/sorting.js';
-  import { artistPicture, initials, shade, creditedNames } from '../../lib/artists.svelte.js';
+  import { artistPicture, initials, shade, creditedOf, keyOf, byVarious } from '../../lib/artists.svelte.js';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
-  /** @type {{ albums: Album[], byName: Map<string, import('../../lib/artists.svelte.js').Artist>, open: (name: string) => void }} */
-  let { albums, byName, open } = $props();
+  /** @type {{ albums: Album[], whoOf: (c: import('../../lib/artists.svelte.js').Credited) => import('../../lib/artists.svelte.js').Artist | null, open: (name: string, id: string) => void }} */
+  let { albums, whoOf, open } = $props();
   let sort = $state('name');
+  let only = $state(/** @type {'all' | 'none' | 'ways'} */ ('all'));
   /** @type {Record<string, boolean>} */
   let broken = $state({});
 
   const NONE = 'No artist tag';
-  const list = $derived.by(() => {
-    /** @type {Map<string, { name: string, n: number, added: string, shared: number, with: Set<string> }>} */
+  const every = $derived.by(() => {
+    /** @type {Map<string, { key: string, id: string, name: string, who: import('../../lib/artists.svelte.js').Artist | null, n: number, added: string, shared: number, with: Set<string>, pictured: boolean }>} */
     const map = new Map();
     for (const a of albums) {
-      const names = creditedNames(a, NONE);
-      for (const name of names) {
-        const e = map.get(name) ?? { name, n: 0, added: '', shared: 0, with: new Set() };
+      const credited = creditedOf(a, NONE);
+      for (const c of credited) {
+        const key = keyOf(c, whoOf);
+        let e = map.get(key);
+        if (!e) {
+          const who = c.name === NONE ? null : whoOf(c);
+          e = { key, id: who?.mbid ?? c.id, name: who?.name || c.name, who, n: 0, added: '', shared: 0, with: new Set(), pictured: c.name === NONE || byVarious(a) || (!!who && !!artistPicture(who)) };
+          map.set(key, e);
+        }
         e.n += 1;
-        if (names.length > 1) {
+        if (credited.length > 1) {
           e.shared += 1;
-          for (const other of names) if (other !== name) e.with.add(other);
+          for (const other of credited) if (other !== c) e.with.add(whoOf(other)?.name || other.name);
         }
         if ((a.added ?? '') > e.added) e.added = a.added ?? '';
-        map.set(name, e);
       }
     }
-    const all = [...map.values()];
+    return [...map.values()];
+  });
+  const chips = $derived(
+    [
+      { id: /** @type {const} */ ('all'), label: 'All', n: every.length },
+      { id: /** @type {const} */ ('none'), label: 'Without a picture', n: every.filter((e) => !e.pictured).length },
+      { id: /** @type {const} */ ('ways'), label: 'Written in several ways', n: every.filter((e) => e.who?.ways).length },
+    ].filter((c) => c.id === 'all' || c.n || only === c.id),
+  );
+  const list = $derived.by(() => {
+    const all = every.filter((e) => only === 'all' || (only === 'none' ? !e.pictured : !!e.who?.ways));
     /** @param {{ name: string }} x @param {{ name: string }} y */
     const byText = (x, y) => (x.name === NONE ? 1 : y.name === NONE ? -1 : nameOrder(x.name, y.name));
     if (sort === 'most') return all.sort((x, y) => y.n - x.n || byText(x, y));
@@ -41,7 +59,12 @@
 </script>
 
 <div class="ag-head">
-  <span class="ag-count">{list.length} {list.length === 1 ? 'artist' : 'artists'} · album artists, as the tags name them</span>
+  <span class="ag-count">{list.length} {list.length === 1 ? 'artist' : 'artists'}</span>
+  {#if chips.length > 1}
+    <div class="ag-chips" role="group" aria-label="Which artists">
+      {#each chips as c (c.id)}<button type="button" class="ag-chip {only === c.id ? 'is-on' : ''}" aria-pressed={only === c.id ? 'true' : 'false'} onclick={() => (only = c.id)}>{c.label} <b>{c.n.toLocaleString('en-GB')}</b></button>{/each}
+    </div>
+  {/if}
   <label class="ag-sort"
     ><span class="cq-hint">Sort</span>
     <select class="ag-select" bind:value={sort}>
@@ -52,17 +75,16 @@
   </label>
 </div>
 <div class="ag-grid">
-  {#each list as e (e.name)}
-    {@const who = byName.get(e.name.toLocaleLowerCase())}
-    {@const url = who && !broken[e.name] ? artistPicture(who) : null}
-    <button type="button" class="ag-tile" onclick={() => open(e.name)}>
+  {#each list as e (e.key)}
+    {@const url = e.who && !broken[e.key] ? artistPicture(e.who) : null}
+    <button type="button" class="ag-tile" onclick={() => open(e.name, e.id)}>
       {#if url}
-        <img class="ag-pic" src={url} alt="" loading="lazy" onerror={() => (broken = { ...broken, [e.name]: true })} />
+        <img class="ag-pic" src={url} alt="" loading="lazy" onerror={() => (broken = { ...broken, [e.key]: true })} />
       {:else}
         <span class="ag-pic is-none" style="background: radial-gradient(circle at 35% 30%, {shade(e.name)}, #14232c);" aria-hidden="true">{e.name === NONE ? '?' : initials(e.name)}</span>
       {/if}
       <span class="ag-name">{e.name}</span>
-      <span class="ag-meta">{e.n} {e.n === 1 ? 'album' : 'albums'}{e.shared && e.shared === e.n ? `, with ${[...e.with].join(' & ')}` : ''}</span>
+      <span class="ag-meta">{e.n} {e.n === 1 ? 'album' : 'albums'}{e.shared && e.shared === e.n ? `, with ${[...e.with].join(' & ')}` : ''}{e.who?.ways ? ` · written ${e.who.ways.length} ways` : ''}</span>
     </button>
   {/each}
 </div>
@@ -71,6 +93,10 @@
 <style>
   .ag-head { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between; }
   .ag-count { font: 600 14px var(--font-mono); color: var(--ink-body); }
+  .ag-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-right: auto; }
+  .ag-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; cursor: pointer; }
+  .ag-chip.is-on { background: var(--fill-raised); color: var(--ink); box-shadow: var(--ring-ink); }
+  .ag-chip b { font: 600 12px var(--font-mono); color: var(--ink-quiet); }
   .ag-sort { display: flex; align-items: center; gap: 8px; }
   .ag-select { min-height: 44px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: rgba(8, 12, 16, 0.45); color: var(--ink); font: inherit; font-size: 15px; }
   .ag-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 24px 16px; }

@@ -9,6 +9,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { say, fail, failed } from '../../lib/toast.svelte.js';
   import { when } from '../../lib/library.svelte.js';
+  import { usedOf } from './mock.js';
 
   /** @typedef {import('./types').Row} Row */
   /** @typedef {import('./types').Plugin} Plugin */
@@ -152,6 +153,7 @@
     </div>
     <div class="cq-stack" style="gap: 4px;">
       <span class="cq-li__meta">{kinds} · {plugin.builtin ? 'built in' : `${plugin.version} · ${plugin.licence} · ${plugin.origin === 'catalogue' ? 'from the catalogue' : 'added by hand'}`}</span>
+      {#if !plugin.builtin}{#each usedOf(plugin) as [where, how] (where)}<span style="font-size: 15px;"><strong>{where}</strong> {how}</span>{/each}{/if}
       <span class="cq-hint">{hosts}</span>
     </div>
     <div class="cq-card" style="gap: 8px; padding: 0; border: 0; background: transparent;">

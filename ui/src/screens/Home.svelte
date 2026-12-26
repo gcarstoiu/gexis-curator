@@ -14,7 +14,7 @@
   import CheckSheet from './shared/CheckSheet.svelte';
   import RunningNow from './shared/RunningNow.svelte';
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
-  import { artists, loadArtists, pictureIn } from '../lib/artists.svelte.js';
+  import { artists, loadArtists, pictureIn, whoIn } from '../lib/artists.svelte.js';
   import { albums, loadAlbums } from '../lib/albums.svelte.js';
   import { folders, loadFolders, identifyCounts } from '../lib/folders.svelte.js';
   import { sources } from '../lib/moving.svelte.js';
@@ -261,16 +261,29 @@
     const out = [
       { title: 'Formats', note: 'Tracks by file type.', kind: 'bars', rows: rows(f.formats.map((/** @type {any} */ x) => [FORMAT[x.format] ?? x.format, x.n, { field: 'format', values: [x.format] }])), split: `${share(f.lossless, f.tracks)} lossless` },
       { title: 'Sample rate', note: 'Tracks by sample rate.', kind: 'bars', rows: rows(f.samplerates.map((/** @type {any} */ x) => [khz(x.hz), x.n, { field: 'rate', values: [String(x.hz)] }])) },
-      {
-        title: 'Bit depth and bit rate',
-        note: 'Lossless tracks by depth; lossy ones by bit rate.',
-        kind: 'bars',
-        rows: rows([
-          ...f.bitdepths.map((/** @type {any} */ x) => /** @type {[string, number, any]} */ ([`${x.bits}-bit`, x.n, { field: 'depth', values: [String(x.bits)] }])),
-          ...f.bitrates.map((/** @type {any} */ x) => /** @type {[string, number, any]} */ ([x.band, x.n, { field: 'bitrate', values: [x.band] }])),
-        ]),
-        split: `${share(f.hires, f.tracks)} of tracks are hi-res: more than 16 bits or above 48 kHz`,
-      },
+      // Two things, each with a graph of its own (rc.30 findings).
+      ...(f.bitdepths.length
+        ? [
+            {
+              title: 'Bit depth',
+              note: 'Lossless tracks, by the bits of each sample.',
+              kind: /** @type {const} */ ('bars'),
+              rows: rows(f.bitdepths.map((/** @type {any} */ x) => [`${x.bits}-bit`, x.n, { field: 'depth', values: [String(x.bits)] }])),
+              split: `${share(f.hires, f.tracks)} of all tracks are hi-res: more than 16 bits or above 48 kHz`,
+            },
+          ]
+        : []),
+      ...(f.bitrates.length
+        ? [
+            {
+              title: 'Bit rate',
+              note: 'Lossy tracks, by the data they hold for each second.',
+              kind: /** @type {const} */ ('bars'),
+              rows: rows(f.bitrates.map((/** @type {any} */ x) => [x.band, x.n, { field: 'bitrate', values: [x.band] }])),
+              split: `${share(f.bitrates.reduce((/** @type {number} */ n, /** @type {any} */ x) => n + x.n, 0), f.tracks)} of all tracks are lossy`,
+            },
+          ]
+        : []),
       {
         title: 'Tempo',
         note: f.median_bpm ? `In BPM, of the tracks with a tempo. Median ${f.median_bpm} BPM. ${later}` : `No track has a tempo yet: the sound analysis finds it. ${later}`,
@@ -331,8 +344,7 @@
     return { n: c.todo, meta: parts.length ? `${parts.join(' · ')}.` : '' };
   });
   const identified = $derived(library && albums.library === library.id ? albums.list.filter((a) => (a.place ?? 'library') === 'library') : []);
-  const byName = $derived(new Map(artists.list.map((a) => [a.name.toLocaleLowerCase(), a])));
-  const needCtx = $derived({ template: library?.template, lyricsOn: lyrics.on, picture: pictureIn(byName) });
+  const needCtx = $derived({ template: library?.template, lyricsOn: lyrics.on, picture: pictureIn(whoIn(artists.list)) });
   const actions = $derived(
     library && albums.library === library.id
       ? ACTIONS.map(([id, label]) => {

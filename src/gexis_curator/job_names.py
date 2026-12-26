@@ -16,6 +16,7 @@ WRITES: dict[str, str] = {
     "identify": "release tags",
     "sort": "loose tracks",
     "edit": "edits",
+    "names": "one name for an artist",
     "rename": "new names",
     "move": "albums moved",
     "copy": "albums copied",
@@ -62,6 +63,7 @@ _ACTS = {
     "covers": "Look up covers for",
     "clean": "Clean up",
     "rename": "Rename",
+    "names": "Write one name for an artist in",
     "lyrics": "Look up lyrics for",
     "sound": "Analyse the sound of",
 }

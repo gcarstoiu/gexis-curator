@@ -15,6 +15,7 @@ import asyncio
 import heapq
 import itertools
 import logging
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -76,6 +77,28 @@ NAMES: Mapping[str, str] = {
     "lrclib.net": "LRCLIB",
     "api.pwnedpasswords.com": "Have I Been Pwned",
 }
+
+
+# The other hosts of the services the curator and its plugins ask, known to everyone; any
+# other is a server of the user's own.
+PUBLIC = (
+    *NAMES,
+    "archive.org",
+    "fanart.tv",
+    "theaudiodb.com",
+    "wikimedia.org",
+    "discogs.com",
+    "github.com",
+    "githubusercontent.com",
+    "search.brave.com",
+)
+
+
+def own(host: str) -> bool:
+    """Whether a host is a server of the user's own, by its name; one asked by its address is
+    blanked as any address is."""
+    named_so = not re.fullmatch(r"[\d.]+|\[?[0-9a-fA-F:]+\]?", host)
+    return named_so and not any(host == p or host.endswith(f".{p}") for p in PUBLIC)
 
 
 def named(host: str) -> str:

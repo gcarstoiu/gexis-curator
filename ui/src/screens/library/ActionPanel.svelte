@@ -12,7 +12,7 @@
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
   /** @type {{ albums: Album[], selecting: boolean, filtered: boolean, shown: number, allShown: boolean,
-   *   ctx: { template?: string | null, lyricsOn: boolean, picture: (name: string) => string },
+   *   ctx: { template?: string | null, lyricsOn: boolean, picture: (c: import('../../lib/artists.svelte.js').Credited) => string },
    *   open: (id: string, albums: Album[], run: string) => void, toggleAll: () => void, together: () => void, done: () => void,
    *   duplicates: { says: string, off: boolean, n: number }, openDuplicates: () => void }} */
   let { albums, selecting, filtered, shown, allShown, ctx, open, toggleAll, together, done, duplicates, openDuplicates } = $props();

@@ -265,6 +265,7 @@ def written_all(chosen: Mapping[str, Any], tags_only: bool) -> list[str]:
         ("sound", chosen.get("sound")),
         ("lyrics", chosen.get("lyrics")),
         ("edit", chosen.get("by_hand")),
+        ("names", chosen.get("respelt")),
         (place, True) if place else ("rename", any(c.get("path") for c in changes)),
         ("clean", any(c.get("drop") for c in changes)),
         ("covers", chosen.get("cover") or chosen.get("cover_path")),

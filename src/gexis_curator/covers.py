@@ -15,8 +15,9 @@ import io
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from pathlib import Path
+from typing import Any
 
 from aiohttp import web
 
@@ -27,8 +28,12 @@ SIDE = 360
 QUALITY = 82
 # How often a kept one is compared with what it was made from (seconds).
 LOOK = 600.0
-# How many are made at once: each decodes a whole picture.
+# How many are made at once: each decodes a whole picture. And of those no one waits for,
+# made ahead as an album is read or written.
 AT_ONCE = 6
+AHEAD = 2
+# How long a list waits for a new one where it can show the album's last (seconds).
+SOON = 0.5
 
 # What a small cover is made from: its bytes, and when the file they are in was written.
 Source = tuple[bytes, int]
@@ -43,6 +48,11 @@ class Covers:
         self.folder = folder
         folder.mkdir(mode=0o700, exist_ok=True)
         self.making = asyncio.Semaphore(AT_ONCE)
+        # Those being made now, by name: asked for again meanwhile, they are made once.
+        self.coming: dict[str, asyncio.Task[bool]] = {}
+        # Those to be made that no one waits for, by name: for which album, and from what.
+        self.later: dict[str, tuple[str, Callable[[], Source | None]]] = {}
+        self.at_it = 0
         # When each was last compared with what it was made from.
         self.looked: dict[str, float] = {}
         # The one kept for each album, by its library and folder; read from the disk once.
@@ -58,6 +68,11 @@ class Covers:
             }
         return self.names
 
+    def _kept(self, key: str) -> Path | None:
+        name = self._known().get(key)
+        path = self.folder / name if name else None
+        return path if path is not None and path.is_file() else None
+
     async def small(
         self,
         library: int,
@@ -65,34 +80,103 @@ class Covers:
         version: str,
         written: Callable[[], int | None],
         read: Callable[[], Source | None],
-    ) -> Path | None:
+    ) -> tuple[Path | None, bool]:
         """The album's small cover, made if there is none for this version of it; none when
-        its picture can't be made small. written: when its file was, read: its bytes too."""
+        its picture can't be made small. written: when its file was, read: its bytes too.
+        And whether it is this version's: where its disk is busy, a list shows the last one it
+        had while the new one is made. Made anew after each change of an album's state, and
+        waited for, covers stayed blank just as an action went through the albums (rc.30
+        findings)."""
         key = f"{library}-{_hash(album)}"
         name = f"{key}-{_hash(version)}.jpg"
-        path = self.folder / name
-        if self._known().get(key) == name and path.is_file():
+        last = self._kept(key)
+        if last is not None and last.name == name:
             if time.monotonic() - self.looked.get(name, -LOOK) >= LOOK:
                 self.looked[name] = time.monotonic()
-                task = asyncio.create_task(self._look(key, path, written))
-                self.tasks.add(task)
-                task.add_done_callback(self.tasks.discard)
-            return path
+                self._behind(self._look(last, written, read))
+            return last, True
+        busy = len(self.coming) >= AT_ONCE
+        self.later.pop(name, None)
+        made = self._come(key, name, read)
+        if last is not None:
+            if not busy:
+                await asyncio.wait({made}, timeout=SOON)
+            if not made.done():
+                return last, False
+        return (self.folder / name if await asyncio.shield(made) else None), True
+
+    def ahead(
+        self,
+        library: int,
+        album: str,
+        version: str,
+        written: Callable[[], int | None],
+        read: Callable[[], Source | None],
+    ) -> None:
+        """An album's small cover made before a list asks for it: as its files were just read
+        or written, the disk has them at hand."""
+        with contextlib.suppress(RuntimeError):
+            asyncio.get_running_loop()
+            self._ahead(library, album, version, written, read)
+
+    def _ahead(
+        self,
+        library: int,
+        album: str,
+        version: str,
+        written: Callable[[], int | None],
+        read: Callable[[], Source | None],
+    ) -> None:
+        key = f"{library}-{_hash(album)}"
+        name = f"{key}-{_hash(version)}.jpg"
+        if self._known().get(key) == name:
+            # The same by its name, and maybe not by what is in it.
+            self.looked[name] = time.monotonic()
+            self._behind(self._look(self.folder / name, written, read))
+            return
+        self.later[name] = (key, read)
+        if self.at_it < AHEAD:
+            self.at_it += 1
+            self._behind(self._all_later())
+
+    async def _all_later(self) -> None:
+        try:
+            while self.later:
+                name = next(iter(self.later))
+                key, read = self.later.pop(name)
+                await self._come(key, name, read)
+        finally:
+            self.at_it -= 1
+
+    def _behind(self, what: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.create_task(what)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    def _come(self, key: str, name: str, read: Callable[[], Source | None]) -> asyncio.Task[bool]:
+        """One being made, or about to be."""
+        task = self.coming.get(name)
+        if task is None:
+            task = self.coming[name] = asyncio.create_task(self._made(key, name, read))
+            task.add_done_callback(lambda _done: self.coming.pop(name, None))
+        return task
+
+    async def _made(self, key: str, name: str, read: Callable[[], Source | None]) -> bool:
         async with self.making:
-            if self._known().get(key) == name and path.is_file():
-                return path  # made while this one waited
-            made = await asyncio.to_thread(_make, path, read)
-        if not made:
-            return None
+            if not await asyncio.to_thread(_make, self.folder / name, read):
+                return False
         before = self._known().get(key)
         if before and before != name:
             (self.folder / before).unlink(missing_ok=True)
         self._known()[key] = name
         self.looked[name] = time.monotonic()
-        return path
+        return True
 
-    async def _look(self, key: str, path: Path, written: Callable[[], int | None]) -> None:
-        """Its file was changed by another program: made again the next time."""
+    async def _look(
+        self, path: Path, written: Callable[[], int | None], read: Callable[[], Source | None]
+    ) -> None:
+        """Its file was changed by another program, or its tags were: made again, in place of
+        the one there."""
 
         def changed() -> bool:
             with contextlib.suppress(OSError):
@@ -101,8 +185,16 @@ class Covers:
             return False
 
         if await asyncio.to_thread(changed):
-            self._known().pop(key, None)
-            path.unlink(missing_ok=True)
+            async with self.making:
+                await asyncio.to_thread(_make, path, read)
+
+    async def stop(self) -> None:
+        """With the service: what is being made is made another time."""
+        self.later.clear()
+        tasks = [*self.tasks, *self.coming.values()]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     def forget(self, libraries: set[int]) -> None:
         """The covers of libraries that are gone."""

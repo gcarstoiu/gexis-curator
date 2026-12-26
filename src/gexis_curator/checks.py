@@ -21,6 +21,7 @@ from pathlib import PurePath
 from typing import Any
 
 from .slots import SlotClient
+from .spelling import apart, best
 
 Album = Mapping[str, Any]
 Finding = dict[str, Any]
@@ -48,6 +49,10 @@ def _common(values: Sequence[Any]) -> Any:
 
 def _files(n: int) -> str:
     return f"{n} file" if n == 1 else f"{n} files"
+
+
+def _albums(n: int) -> str:
+    return f"{n} album" if n == 1 else f"{n} albums"
 
 
 def _untagged(album: Album) -> bool:
@@ -313,6 +318,34 @@ def unmatched(albums: Sequence[Album]) -> list[Finding]:
     return found
 
 
+def names(albums: Sequence[Album]) -> list[Finding]:
+    """One MusicBrainz artist under several names, which players show as several artists."""
+    ways: dict[str, dict[str, list[str]]] = {}
+    for album in albums:
+        for mbid, name in credits(album):
+            if mbid and name:
+                ways.setdefault(mbid, {}).setdefault(name, []).append(album["folder"])
+    found = []
+    for mbid, spelt in ways.items():
+        if len(spelt) < 2:
+            continue
+        first = best(spelt)
+        others = sorted((n for n in spelt if n != first), key=lambda n: (-len(spelt[n]), n))
+        said = [
+            f"“{n}” on {len(spelt[n])}" + (f", apart by {why}" if (why := apart(first, n)) else "")
+            for n in others
+        ]
+        found.append(
+            {
+                "album": spelt[others[0]][0],
+                "title": first,
+                "artist": mbid,
+                "message": f"on {_albums(len(spelt[first]))} · " + " · ".join(said),
+            }
+        )
+    return sorted(found, key=lambda f: str(f["title"]).casefold())
+
+
 def artwork(albums: Sequence[Album]) -> list[Finding]:
     """A cover counts when it is embedded in every file and saved in the folder."""
     found = []
@@ -389,6 +422,12 @@ BUILT_IN = (
         unmatched,
     ),
     Check(
+        "names",
+        "Artists written in several ways",
+        "One MusicBrainz artist under several names, which players show as several artists.",
+        names,
+    ),
+    Check(
         "artwork",
         "Albums without a front cover",
         "A cover counts when it is embedded in every file and saved in the folder.",
@@ -460,6 +499,7 @@ def describe(album: Album) -> dict[str, Any]:
         "seconds": round(sum(float(f.get("length") or 0) for f in files)),
         "matched": bool(files) and all(f["tags"].get("mb_albumid") for f in files),
         "embedded": sum(1 for f in files if f.get("images")),
+        "art": next((a for f in files if (a := (f.get("extra") or {}).get("art"))), ""),
         "unreadable": len(album["files"]) - len(files),
         **_for_filters(files, formats),
         # Whom its files credit and the release they name, for the artists (decision 0080):

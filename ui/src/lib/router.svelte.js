@@ -42,7 +42,8 @@ function pageAt(path) {
 }
 
 /** What is open on Library, and where it was opened from, in the words its way back shows.
- * @typedef {{ album?: string, artist?: string, from: string }} Opened */
+ * id: the MusicBrainz artist, where one is known.
+ * @typedef {{ album?: string, artist?: string, id?: string, from: string }} Opened */
 
 export const route = $state({
   page: pageAt(location.pathname),
@@ -54,6 +55,9 @@ export const route = $state({
   const path = moved && [...PAGES, ...OUTSIDE].find(([id]) => id === moved)?.[2];
   if (path) history.replaceState(null, '', path);
 }
+
+/** The tab Plugins opens at, where another page sends there. */
+export const pluginsAt = $state({ tab: '' });
 
 /** Show a screen. @param {Page} page */
 export function go(page) {
