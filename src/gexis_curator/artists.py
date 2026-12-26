@@ -675,14 +675,14 @@ def keep_own(root: Path, folder: str, names: Sequence[str], staging: Path) -> li
         with (staging / kept).open("rb") as f:
             os.fsync(f.fileno())
         digest = kept.split(".")[0]
-        out.append({"name": name, "sha256": digest, "mtime_ns": at, "folder": folder})
+        out.append({"name": name, "sha256": digest, "mtime_ns": at, "folder": folder, "kept": kept})
     return out
 
 
 def _brought_back(here: Path, staging: Path, file: Mapping[str, Any]) -> bool:
     """One of the user's own files back in its folder; False where it can't be: another file
     has its name by now, or the one kept can't be read."""
-    target, kept, digest = here / file["name"], staging / f"{file['sha256']}.own", file["sha256"]
+    target, kept, digest = here / file["name"], staging / str(file["kept"]), file["sha256"]
     if _same(target, digest):
         return True
     if not _same(kept, digest) or not _new_file(target, kept.read_bytes()):

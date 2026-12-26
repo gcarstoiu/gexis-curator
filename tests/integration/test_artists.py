@@ -375,7 +375,7 @@ async def own_there(client: Client) -> list[str]:
 
 @pytest.mark.parametrize("names", [("Folder.jpg",), ("folder.png", "artist.JPEG"), ("folder.jpg",)])
 async def test_the_users_own_pictures_stay_unless_said_otherwise(
-    client: Client, tmp_path: Path, names: tuple[str, ...]
+    client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, names: tuple[str, ...]
 ) -> None:
     band = tmp_path / "music" / "Band"
     for n, name in enumerate(names):
@@ -405,6 +405,9 @@ async def test_the_users_own_pictures_stay_unless_said_otherwise(
     assert await own_there(client) == []
     await uploaded(client, BAND, drawn(30))
     assert files_in(band)["folder.jpg"][0] == drawn(30)
+    # What was given away for it isn't what no one has any more.
+    monkeypatch.setattr(tidying, "YOUNG", -60.0)
+    await tidying.once(client.app)
     assert len(list(client.app[ARTISTS_KEY].staging.glob("*.own"))) == len(names)
 
     # Put back brings each back as it was, to the byte, its time too.
@@ -413,6 +416,8 @@ async def test_the_users_own_pictures_stay_unless_said_otherwise(
     await idle(client)
     assert files_in(band) == before
     assert client.app[ARTISTS_KEY].artists.all(1)[BAND]["detail"]["replaced"] == []
+    await tidying.once(client.app)
+    assert not list(client.app[ARTISTS_KEY].staging.glob("*.own"))
 
 
 async def test_the_users_own_picture_is_never_lost_where_writing_fails(
