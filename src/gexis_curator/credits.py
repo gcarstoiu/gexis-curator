@@ -102,6 +102,12 @@ def _as_text(pair: list[str]) -> str:
     return f"{name} ({role})" if role else name
 
 
+def same_text(held: list[list[str]] | None, given: list[list[str]] | None) -> bool:
+    """Whether performers are the same text in a file that holds them as text: "Name (US)" is
+    what US by Name is written as, and a performer called just that, who has no role."""
+    return [_as_text(p) for p in held or []] == [_as_text(p) for p in given or []]
+
+
 def read(path: Path) -> dict[str, Any]:
     """The credits a file carries, as matching compares them: lists of names, performers
     as [role, name] pairs, the work and movement's name as text, the movement a number."""
@@ -141,6 +147,8 @@ def _values(tags: Any, kind: str, key: str) -> list[str]:
         return []
     if kind == "mp4" and key.startswith("----:"):
         return [bytes(v).decode("utf-8", "replace") for v in found if bytes(v)]
+    if kind == "ape" and hasattr(found, "__iter__"):
+        found = list(found)  # as text, its several values are one, joined by a null
     if not isinstance(found, list):
         found = [found]
     return [str(v) for v in found if str(v)]

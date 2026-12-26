@@ -14,7 +14,7 @@ import { match, loadProposals } from './matching.svelte.js';
  * @typedef {{ folder: string, title: string, titled: boolean, artist: string, year: number | null, files: number, formats: string[],
  *   unread: string[], broken?: string[], proposal: number | null, state: string, place: 'identify' | 'library', hand: boolean, named: boolean,
  *   release: Shown | null, candidates: boolean, to: string[], mapped: number,
- *   extra: string[], error: string | null, undo: boolean, pieces: string[], piece_files: number[], apart: string | null,
+ *   extra: string[], odd?: string[], error: string | null, pick_failed?: string | null, look_failed?: string | null, changed?: number, undo: boolean, pieces: string[], piece_files: number[], apart: string | null,
  *   pulls: { folder: string, file: string, track: number | null }[],
  *   gives: { to: string, title: string, file: string, track: number | null, into: string }[], leave: boolean,
  *   parts: { release: Shown, to: string[], mapped: number }[], whole: boolean,

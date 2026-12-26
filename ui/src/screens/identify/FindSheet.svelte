@@ -23,7 +23,7 @@
    * @typedef {{ release: string, title: string, artist: string, year: number | null, country: string | null, media: string | null, label: string | null, disambiguation: string | null, tracks: number, distance: number, files: On[], missing: Track[], extra_files: string[] }} Edition
    * @typedef {{ editions: Edition[], total: number, files: { file: string, length: number | null }[] }} Editions
    */
-  /** @type {{ library: number, row: FolderRow, goes: 'copy' | 'move' | null, queue: (row: FolderRow) => { rows: FolderRow[], left: string }, done: () => void, close: () => void }} */
+  /** @type {{ library: number, row: FolderRow, goes: 'copy' | 'move' | null, queue: (row: FolderRow) => { rows: FolderRow[], left: string }, done: () => unknown, close: () => void }} */
   let { library, row, goes, queue, done, close } = $props();
 
   // How many of an artist's albums, or an album's editions, show before the rest is asked for.
@@ -65,7 +65,22 @@
   let scrolled = 0;
   let pairing = $state.raw(/** @type {(Track & { key: string }) | null} */ (null));
   let using = $state(false);
-  let following = $state.raw(/** @type {{ next: FolderRow | null, says: string, title: string } | null} */ (null));
+  let following = $state.raw(/** @type {{ folder: string, next: FolderRow | null, says: string, title: string } | null} */ (null));
+  /** Whether the folders were read again since Use was pressed: what the row said before is of no use. */
+  let read = $state(false);
+  // Use looks the release up first, and writes its tags once it is found: what is said is what
+  // happens, by the folder's own row.
+  const stands = $derived.by(() => {
+    if (!following) return { says: '', failed: false };
+    const its = read ? folders.rows.find((r) => r.folder === following?.folder) : undefined;
+    const looking = { says: 'Looking the release up…', failed: false };
+    if (!read || its?.state === 'working') return looking;
+    if (its?.stuck) return { says: `Its tags weren’t written: ${its.stuck.why.replace(/\.$/, '')}.`, failed: true };
+    if (its?.pick_failed) return { says: `The release you picked wasn’t looked up: ${its.pick_failed}. Try again.`, failed: true };
+    if (its?.state === 'review' && its.pair?.how === 'wait') return { says: 'Another folder is this release too. Choose first what happens to the two copies, on its row.', failed: false };
+    if (its?.place === 'identify' && its.state !== 'applying') return looking;
+    return { says: goes ? `${following.title} is being ${goes === 'copy' ? 'copied' : 'moved'} into your library.` : `The tags of ${following.title} are being written.`, failed: false };
+  });
 
   // An answer to a question that isn't the last one asked is left aside.
   let asked = 0;
@@ -285,14 +300,17 @@
     }
     const i = line.rows.findIndex((r) => r.folder === now.folder);
     const rest = line.rows.filter((r) => r.folder !== now.folder);
+    read = false;
     following = {
+      folder: now.folder,
       title: edition.title,
       // The one after it in the list, or the first once the list has ended.
       next: (i >= 0 ? line.rows[i + 1] : null) ?? rest[0] ?? null,
       says: rest.length ? `${count(rest.length, 'folder')} ${rest.length === 1 ? line.left.replace(/^are/, 'is').replace(/^have/, 'has') : line.left}.` : line.left ? 'That was the last of them.' : '',
     };
     show('done');
-    done();
+    await done();
+    read = true;
   }
 
   async function identifySame() {
@@ -458,8 +476,9 @@
     {#if view === 'done' && following}
       {@const { next } = following}
       <div class="hm-done">
-        <p><strong>{goes ? `${following.title} is being ${goes === 'copy' ? 'copied' : 'moved'} into your library.` : `The tags of ${following.title} are being written.`}</strong> {following.says}</p>
-        {#if next}<button type="button" class="cq-btn cq-btn--primary" onclick={() => start(next)}>Next: {leaf(next.folder)}</button>{:else}<button type="button" class="cq-btn cq-btn--primary" onclick={close}>Close</button>{/if}
+        <p role="status"><strong>{stands.says}</strong>{stands.failed ? '' : ` ${following.says}`}</p>
+        {#if stands.failed}<button type="button" class="cq-btn cq-btn--primary" disabled={using} onclick={use}>Try again</button>{/if}
+        {#if next}<button type="button" class="cq-btn {stands.failed ? 'cq-btn--ghost' : 'cq-btn--primary'}" onclick={() => start(next)}>Next: {leaf(next.folder)}</button>{:else}<button type="button" class="cq-btn {stands.failed ? 'cq-btn--ghost' : 'cq-btn--primary'}" onclick={close}>Close</button>{/if}
       </div>
     {/if}
 

@@ -34,6 +34,7 @@ from .job_names import ordered, said
 from .jobs import MANY, SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .library import Libraries
 from .listing import cover_file
+from .matching import LEFT_ALONE
 from .one_go import HELD_BY, OneGo
 from .outside import USER_AGENT
 
@@ -42,15 +43,17 @@ from .players import ID3_DEFAULT
 from .proposals import (
     IN_PREVIEW,
     MATCH_KEY,
-    NOT_A_RELEASE,
     PREVIEWED,
     USABLE,
     WAITS,
     Proposals,
     found_again,
+    is_stuck,
+    not_a_release,
     place,
     queue_pick,
     release_id,
+    stands,
 )
 from .undo import UndoStore
 
@@ -103,22 +106,24 @@ class ApplyService:
     def write_queue(self, library: dict[str, Any], folders: list[str]) -> str:
         """The queue Use's writing goes on (decision 0079): the one picks take, beside a long
         match or the check that follows each write, so the user isn't kept waiting; the
-        library's own when one of these albums still waits there, matched or written. A check
+        library's own when one of these albums still waits there to be written. A check
         beside it reads each file whole, before or after: files are written to a copy and
-        swapped in, and the check after the write reads them again."""
+        swapped in, and the check after the write reads them again. A match still to come to
+        one leaves it alone (proposals.stands)."""
         own = str(library["id"])
-        if set(folders) & set(self.jobs.pending_subjects([own])):
-            return own
-        return f"{own}:you"
+        return own if self._waits([own], folders) else f"{own}:you"
+
+    def _waits(self, queues: list[str], folders: list[str]) -> bool:
+        """Whether one of these albums waits on these queues, for more than a match."""
+        pending = self.jobs.pending_subjects(queues)
+        return any(set(pending.get(f, ())) - {"match"} for f in folders)
 
     def going_queue(self, library: dict[str, Any], folders: list[str]) -> str:
         """The queue for many albums on their way into another folder: one of its own, since
         that takes hours. On the one picks take, a pick, or working out where more of them
         go, waited for all of them (George's log of 25 December 2026)."""
         own = str(library["id"])
-        if set(folders) & set(self.jobs.pending_subjects([own, f"{own}:you"])):
-            return own
-        return f"{own}:copy"
+        return own if self._waits([own, f"{own}:you"], folders) else f"{own}:copy"
 
 
 def _cover(cover: dict[str, Any] | None, caa_on: bool) -> dict[str, Any] | None:
@@ -1177,10 +1182,13 @@ def queue_apply(
         for found in chosen:
             # Where the album is shown while it is written: where it was (decision 0079).
             at = service.place_of(found)
-            service.proposals.set_state(
-                found["id"], "applying", {**found["detail"], "was": found["state"], "at": at}
-            )
+            # A release used settles what the last look-up couldn't.
+            settled = {"pick_error": None, "look_failed": None} if tags_only else {}
+            now = {**found["detail"], **settled, "was": found["state"], "at": at}
+            service.proposals.set_state(found["id"], "applying", now)
     folders = [f["folder"] for f in chosen]
+    if after is None:
+        stands(service.proposals, service.jobs, library["id"], folders)
     what = ordered(w for f in chosen for w in written_all(f.get("chosen") or {}, tags_only))
     away = library["mode"] in ("copy", "move") and bool(library["copy_to"])
     if away and len(folders) >= MANY and (tags_only or place is not None):
@@ -1257,6 +1265,12 @@ def _nothing(service: ApplyService, library: dict[str, Any]) -> str:
     return "nothing chosen waits to be written. Reload the page: it may have changed."
 
 
+def _changed(found: Mapping[str, Any]) -> bool:
+    """Whether a folder's files changed since it was identified, so that Use all leaves it to
+    be identified again; not one that was used already, and couldn't be written."""
+    return bool(found["detail"].get("changed")) and not is_stuck(found)
+
+
 def apply_sure(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], None]:
     """Told of each finished job: a match started with sure matches set to be applied
     (decision 0041) has the albums it chose without asking applied at once, in the same
@@ -1268,11 +1282,16 @@ def apply_sure(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], N
         library = service.libraries.found(int(job["params"]["library"]))
         if library is None:
             return
-        matched = {u["subject"] for u in service.jobs.results(int(job["id"]))}
+        matched = {
+            u["subject"]
+            for u in service.jobs.results(int(job["id"]))
+            # Not one the user used and took back meanwhile.
+            if (u["result"] or {}).get("state") != LEFT_ALONE
+        }
         chosen = [
             {**b, "library": library["id"]}
             for b in service.proposals.briefs(library["id"], ("sure",))
-            if b["folder"] in matched and b["brief"].get("release")
+            if b["folder"] in matched and b["brief"].get("release") and not _changed(b)
         ]
         if chosen:
             # As Use does: the release's tags only (decision 0079).
@@ -1366,6 +1385,9 @@ async def apply_one(request: web.Request) -> web.Response:
     return _queue_apply(request, service, library, [found])
 
 
+CHOOSE = "choose first what happens to the two copies."
+
+
 async def use_release(request: web.Request) -> web.Response:
     """Use (decision 0079): the release an album in Identify is identified as, or another of
     its candidates or a pasted link, its tags written into the files at once."""
@@ -1393,10 +1415,13 @@ async def use_release(request: web.Request) -> web.Response:
         return refuse("part", UNEXPECTED, 422)
     in_use = parts[part]["release"] if parts else (found["chosen"] or {}).get("release")
     candidates = parts[part]["candidates"] if part else found["candidates"]
+    release = release_id(body["release"], candidates) if "release" in body else in_use
+    if (found["detail"].get("pair") or {}).get("how") == "wait" and release == in_use:
+        # Written, it would wait for the choice all the same: it said "Started" and did nothing.
+        return refuse("choose", CHOOSE, 409)
     if "release" in body:
-        release = release_id(body["release"], candidates)
         if release is None:
-            return refuse("link", NOT_A_RELEASE, 422)
+            return not_a_release(body["release"])
         chosen = by_hand(body)
         if isinstance(chosen, str):
             return refuse("pairs", chosen, 422)
@@ -1414,7 +1439,8 @@ async def use_release(request: web.Request) -> web.Response:
 
 async def use_many(request: web.Request) -> web.Response:
     """Use the releases of several albums in Identify at once (decision 0079): those sure
-    of their release, or with one picked; the others are left as they are."""
+    of their release, or with one picked; the others are left as they are. One whose files
+    changed since it was identified is left out, and counted (left_out)."""
     service = request.app[APPLY_KEY]
     body = await read_json(request, {"proposals": list, "beside": bool}, optional=("beside",))
     library = service.libraries.found(int(request.match_info["id"]))
@@ -1422,13 +1448,25 @@ async def use_many(request: web.Request) -> web.Response:
         return refuse("not found", NO_LIBRARY, 404)
     wanted = {p for p in body["proposals"] if isinstance(p, int)}
     # None is read whole: their tags are all that is written, and there can be thousands.
-    chosen = [
+    usable = [
         found
         for b in service.proposals.briefs(library["id"], USABLE)
         if b["id"] in wanted
         and b["brief"].get("release")
         and service.place_of(found := {**b, "library": library["id"]}) == "identify"
     ]
+    chosen = [found for found in usable if not _changed(found)]
+    if usable and not chosen:
+        return refuse(
+            "changed",
+            "their files changed since they were identified. Identify them again first.",
+            409,
+        )
+    if not chosen and any(
+        b["id"] in wanted and (b["detail"].get("pair") or {}).get("how") == "wait"
+        for b in service.proposals.briefs(library["id"], ("review",))
+    ):
+        return refuse("choose", CHOOSE, 409)
     if not chosen:
         return refuse(
             "nothing", "none of those albums has a release to use now. Reload the page.", 409
@@ -1436,7 +1474,10 @@ async def use_many(request: web.Request) -> web.Response:
     beside = bool(body.get("beside"))
     job = queue_apply(service, library, chosen, tags_only=True, beside=beside)
     service.poke(request)
-    return web.json_response({"job": service.jobs.get(job), "albums": len(chosen)}, status=202)
+    left_out = len(usable) - len(chosen)
+    return web.json_response(
+        {"job": service.jobs.get(job), "albums": len(chosen), "left_out": left_out}, status=202
+    )
 
 
 async def add_to_library(request: web.Request) -> web.Response:
@@ -1451,6 +1492,7 @@ async def add_to_library(request: web.Request) -> web.Response:
             "state", "only an album edited by hand waits to be added. Reload the page.", 409
         )
     service.proposals.set_state(found["id"], "applied", {**found["detail"], "added": True})
+    stands(service.proposals, service.jobs, int(found["library"]), [found["folder"]])
     return web.json_response({"proposal": service.proposals.get(found["id"])})
 
 

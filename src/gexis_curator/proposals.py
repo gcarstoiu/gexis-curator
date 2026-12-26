@@ -21,12 +21,14 @@ long match, and its requests count as ones the user waits for.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 import math
 import os
 import re
 import sqlite3
+import statistics
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -54,7 +56,7 @@ from .db import whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs, plain
 from .keys import KeyService
 from .library import Libraries, disc_groups
-from .matching import FIELDS, NAMING, path_for
+from .matching import FIELDS, LEFT_ALONE, NAMING, path_for
 from .outside import USER_AGENT
 from .plugins import PluginService
 from .settings import Settings, asked
@@ -140,6 +142,12 @@ def is_stuck(found: Mapping[str, Any] | None) -> bool:
 
 # States in which an album is being looked up, edited or written.
 _UNDER_WAY = ("working", "editing", "applying")
+# The newest match that is to leave an album alone, in its detail: the user picked a release
+# for it, used one or edited it after that match was asked for, and before it came to it.
+SPARED = "spared"
+# A folder of Identify whose release was found, or is to be picked: what a check finds new or
+# changed in it since is told.
+_FOUND = ("sure", "review", "picked")
 
 
 def place(found: Mapping[str, Any] | None, matched: bool) -> str:
@@ -192,8 +200,10 @@ DONE = (
     "editing",
     "edited",
 )
+# A MusicBrainz ID, with what its link says it is of: a release, its album (a release group),
+# a recording and so on; nothing for an ID alone.
 _RELEASE = re.compile(
-    r"(?:musicbrainz\.org/release/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+    r"(?:([a-z-]+)/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
 )
 
 
@@ -209,14 +219,30 @@ NOT_A_RELEASE = (
 )
 
 
+ALBUM_LINK = (
+    "that is the link of an album with several releases. Open one of its releases on "
+    "MusicBrainz and paste that link."
+)
+
+
+def not_a_release(text: str) -> web.Response:
+    """Why nothing can be looked up by what was pasted (release_id)."""
+    found = _RELEASE.search(text.lower())
+    if found and found.group(1) == "release-group":
+        return refuse("album link", ALBUM_LINK, 422)
+    return refuse("link", NOT_A_RELEASE, 422)
+
+
 def release_id(text: str, candidates: Sequence[Mapping[str, Any]] = ()) -> str | None:
     """The release to look up: a MusicBrainz release ID, from its link or alone; one of
     the album's candidates, from whichever source; or another source's link, which the
     worker hands to every switched-on source (Phase 10). None if it is none of these."""
     text = text.strip()
     found = _RELEASE.search(text.lower())
-    if found:
-        return found.group(1)
+    if found and found.group(1) in (None, "release"):
+        return found.group(2)
+    if found and (found.group(1) == "release-group" or "musicbrainz.org/" in text.lower()):
+        return None  # an album's, a recording's or an artist's
     if any(c.get("release") == text for c in candidates):
         return text
     return text if _LINK.fullmatch(text) else None
@@ -495,6 +521,26 @@ class Proposals:
         ).fetchone()
         return dict(json.loads(row[0]) or {}) if row and row[0] else {}
 
+    def standing(self, library: int, folder: str) -> tuple[str | None, int]:
+        """An album's state, None without a proposal; and the newest match that is to leave
+        it alone (SPARED), 0 for none."""
+        row = self.conn.execute(
+            f"SELECT state, json_extract(detail, '$.{SPARED}') FROM proposals"  # noqa: S608
+            " WHERE library_id = ? AND folder = ?",
+            (library, folder),
+        ).fetchone()
+        return (str(row[0]), int(row[1] or 0)) if row else (None, 0)
+
+    def mark(self, library: int, marks: Mapping[str, Any], key: str) -> None:
+        """One thing in the detail of each of these albums, by their folders, and no more of
+        them read or written."""
+        with whole(self.conn):
+            self.conn.executemany(
+                "UPDATE proposals SET detail = json_set(detail, '$.' || ?, json(?))"
+                " WHERE library_id = ? AND folder = ?",
+                [(key, json.dumps(value), library, folder) for folder, value in marks.items()],
+            )
+
     def job_of(self, proposal: int) -> int | None:
         """The job that found an album's proposal, if one did."""
         row = self.conn.execute("SELECT job_id FROM proposals WHERE id = ?", (proposal,)).fetchone()
@@ -639,6 +685,22 @@ class Proposals:
         return out
 
 
+def stands(proposals: Proposals, jobs: Jobs, library: int, folders: Collection[str]) -> None:
+    """What the user just did to these folders by hand stands: a match asked for before that,
+    which hasn't come to them yet, leaves them alone. It took a pick, a release used and typed
+    titles for its own to replace. One asked for later looks them up as any other."""
+    coming = proposals.conn.execute(
+        "SELECT u.subject, MAX(u.job_id) FROM units u WHERE u.state = 'pending' AND u.job_id IN"
+        # With one just cancelled, whose folders in progress still end.
+        " (SELECT id FROM jobs WHERE library = ? AND kind = 'match' AND state != 'finished'"
+        " ORDER BY id DESC LIMIT 5) GROUP BY u.subject",
+        (str(library),),
+    ).fetchall()
+    mine = set(folders)
+    if marks := {str(folder): int(job) for folder, job in coming if folder in mine}:
+        proposals.mark(library, marks, SPARED)
+
+
 def _renamed(change: dict[str, Any], folder: str, template: str) -> dict[str, Any]:
     """One file's change named by the template; one matched before ph-first-release carries no
     names and keeps its path."""
@@ -723,6 +785,9 @@ class MatchService:
     _identify: dict[int, tuple[str, int]] = dataclass_field(default_factory=dict)
     # Each library's facts for Home, with what they were read at (albums.library_facts).
     facts: dict[int, tuple[str, dict[str, Any]]] = dataclass_field(default_factory=dict)
+    # What AcoustID said of a folder's files before it stayed away, until the folder's result
+    # is kept: by library and folder (heard_so_far).
+    so_far: dict[tuple[int, str], dict[str, Any]] = dataclass_field(default_factory=dict)
 
     def store(self, library: int) -> Settings | None:
         """The settings a library's matches follow: its profile's (decision 0070)."""
@@ -802,15 +867,64 @@ class MatchService:
     def before(self, library: int, folder: str) -> dict[str, Any]:
         """What the last look-up left of a folder, while its files are as they were then:
         the names the user typed for it (said, decision 0102), and what AcoustID told of its
-        files (heard)."""
+        files (heard); and whether it failed (failed). Once a release or an edit was written the
+        files say themselves what they are: a few words typed to find it were all it was
+        compared with, and it was no sure match. Undone, they count again."""
         detail = self.proposals.known(library, folder)
-        kept = {k: detail[k] for k in ("said", "heard") if detail.get(k)}
+        written = self.proposals.standing(library, folder)[0] in ("applied", "up to date")
+        parts = ("heard",) if written and not detail.get("look_failed") else ("said", "heard")
+        kept = {k: detail[k] for k in parts if detail.get(k)}
         if not kept or detail.get("seen") != self.libraries.signature(library, folder):
             return {}
         if "heard" in kept:
             whole = self.proposals.find(library, folder) or {}
             kept["heard"] = (whole.get("detail") or {}).get("heard") or {}
-        return kept
+        return {**kept, "failed": bool(detail.get("look_failed") or detail.get("error"))}
+
+    def heard_so_far(self, told: Mapping[str, Any]) -> None:
+        """A worker hands over what AcoustID said of a folder's files before it stayed away."""
+        self.so_far[(int(told["library"]), str(told["folder"]))] = dict(told["heard"])
+
+    def kept_for_next(self, library: int, folder: str, said: Mapping[str, Any]) -> dict[str, Any]:
+        """What a look-up that failed leaves for the next try, for the folder's detail: the names
+        typed for it, before or now (said), and what AcoustID did say of its files."""
+        before = self.before(library, folder)
+        names = {**before.get("said", {}), **said}
+        heard = {**before.get("heard", {}), **self.so_far.pop((library, folder), {})}
+        kept = {k: v for k, v in (("said", names), ("heard", heard)) if v}
+        if not kept:
+            return {}
+        return {**dict.fromkeys(("said", "heard")), **kept, "seen": self.seen(library, folder)}
+
+    def seen(self, library: int, folder: str) -> str | None:
+        """A folder's files as the index has them now, as one mark; None for one not in it."""
+        return self.libraries.signature(library, folder)
+
+    def noticed(self, library: int, folder: str, names: Sequence[str]) -> None:
+        """Files a check found new or changed (never the curator's own writing, which the index
+        has already): where their folder was identified before, its row says so, and Use all
+        leaves it out. One whose writing failed says that; its files were put back."""
+        parent, _, leaf = folder.rpartition("/")
+        album = next(
+            (f for f in (folder, parent) if self.proposals.standing(library, f)[0] in _FOUND), None
+        )
+        if album is None:
+            return
+        pieces = [folder] if album == folder else self.libraries.discs(library).get(album) or []
+        if folder not in pieces:
+            return
+        detail = self.proposals.known(library, album)
+        if detail.get("apply_error"):
+            return
+        new = names if album == folder else [f"{leaf}/{n}" for n in names]
+        there = {
+            n if album == folder else f"{p.rsplit('/', 1)[-1]}/{n}"
+            for p in pieces
+            for n in self.libraries.indexed(library, p)
+        }
+        changed = sorted({*(detail.get("changed") or []), *new} & there)
+        self.proposals.mark(library, {album: changed}, "changed")
+        self.proposals.told(library)
 
     def _collection(self, library: int, folder: str) -> dict[str, Any]:
         """Whether a folder is loose tracks kept together, and the release each was from."""
@@ -869,7 +983,7 @@ class MatchService:
 
     def reasons(self, library: dict[str, Any]) -> dict[str, str]:
         """What a match takes (Phase 8, M13), and why: albums with no proposal yet (new),
-        those a busy service made fail (failed), those skipped in review (skipped, asked
+        those whose last look-up failed (failed), those skipped in review (skipped, asked
         again, as beets' incremental_skip_later does), and those whose files changed since
         they were matched or written (changed). Albums being written are left alone."""
         # Only state and checksum are needed: the kept summaries, not every change.
@@ -888,6 +1002,8 @@ class MatchService:
                 out[folder] = "failed"
             elif found["state"] in ("working", "editing", "applying"):
                 continue
+            elif found["detail"].get("look_failed"):
+                out[folder] = "failed"
             elif found["detail"].get("seen") not in (None, seen.get(folder)):
                 out[folder] = "changed"
         return out
@@ -916,7 +1032,10 @@ class MatchService:
             return b["brief"].get("chosen") or b["brief"].get("top") or {}
 
         giving = [b for b in live if b["brief"].get("extra")]
-        wanting = [b for b in live if used(b).get("missing_tracks")]
+        # Loose tracks may give one, and get none: no release is theirs to miss tracks of
+        # (decision 0097), and they were offered the compilation one of them is on.
+        loose = {b["folder"] for b in live if self.is_loose({**b, "library": library})}
+        wanting = [b for b in live if used(b).get("missing_tracks") and b["folder"] not in loose]
         if not giving or not wanting:
             return {}
         leave = self.libraries.hinted(library, "leave")
@@ -945,7 +1064,7 @@ class MatchService:
                     "missing": shown.get("missing") or [],
                     "heard": (full.get("detail") or {}).get("heard") or {},
                     "tags": {f["name"]: f["tags"] for f in files},
-                    "leave": b["folder"] in leave,
+                    "leave": b["folder"] in leave or b["folder"] in loose,
                     "tried": tried[b["folder"]],
                 }
             )
@@ -1198,6 +1317,25 @@ class MatchService:
         template = self.libraries.landing(found).get("template") or TEMPLATE
         return keep_hand(chosen, hand, album["files"], folder, template)
 
+    def _pace(self, library: int) -> float | None:
+        """Seconds a folder took in the library's last match of at least ENOUGH of them, apart
+        from the look at tracks found elsewhere that follows one by itself (0078)."""
+        row = self.jobs.conn.execute(
+            "SELECT id, started FROM jobs j WHERE library = ? AND kind = 'match'"
+            " AND state = 'finished' AND started IS NOT NULL"
+            " AND json_extract(params, '$.extras') IS NULL"
+            " AND (SELECT COUNT(*) FROM units WHERE job_id = j.id) >= ? ORDER BY id DESC LIMIT 1",
+            (str(library), ENOUGH),
+        ).fetchone()
+        if row is None:
+            return None
+        ends = self.jobs.conn.execute(
+            "SELECT finished FROM units WHERE job_id = ? AND finished IS NOT NULL"
+            " ORDER BY finished",
+            (row[0],),
+        ).fetchall()
+        return pace([str(row[1]), *(str(end[0]) for end in ends)])
+
     def plan(self, library: dict[str, Any], folders: Sequence[str] | None = None) -> dict[str, Any]:
         """What a match would do, said before it starts (George, 16 December 2026): how
         many albums and why, which services, and roughly how long. With folders, only
@@ -1206,29 +1344,14 @@ class MatchService:
         why = {r: sum(1 for v in reasons.values() if v == r) for r in REASONS}
         params = self.params(library, "")
         sources = ["MusicBrainz", *(s["name"] for s in params["sources"])]
-        # The pace: the library's last match, else Finding 007's measured pace against
-        # the public MusicBrainz (14 s of requests and 0.5 s of the curator's own work an
-        # album, and 2.7 s more for AcoustID's lookups); a mirror unmeasured gives none.
-        last = next(
-            (
-                j
-                for j in self.jobs.all()
-                if j["library"] == str(library["id"])
-                and j["kind"] == "match"
-                and j["state"] == "finished"
-                and j["started"]
-                and j["finished"]
-                and j["units"]["total"]
-            ),
-            None,
-        )
+        # The pace: the library's last match of some size, else Finding 007's measured pace
+        # against the public MusicBrainz (14 s of requests and 0.5 s of the curator's own work
+        # an album, and 2.7 s more for AcoustID's lookups); a mirror unmeasured gives none.
+        last = self._pace(library["id"])
         each: float | None
         basis: str | None
         if last is not None:
-            seconds = (
-                datetime.fromisoformat(last["finished"]) - datetime.fromisoformat(last["started"])
-            ).total_seconds()
-            each, basis = seconds / last["units"]["total"], "last"
+            each, basis = last, "last"
         elif params["musicbrainz"] is None:
             each, basis = (17.2 if params["acoustid"] else 14.5), "measured"
         else:
@@ -1251,9 +1374,29 @@ class MatchService:
         }
 
 
+# How many folders a match has for its pace to say what the next takes.
+ENOUGH = 10
+
+
+def pace(times: Sequence[str]) -> float | None:
+    """Seconds a unit took, from when a job started and each of its units ended. A gap many
+    times longer than the usual one is a pause, a night perhaps, and no work."""
+    at = [datetime.fromisoformat(t) for t in times]
+    gaps = [(b - a).total_seconds() for a, b in itertools.pairwise(at)]
+    if not gaps:
+        return None
+    longest = max(60.0, 10 * statistics.median(gaps))
+    return statistics.mean(g for g in gaps if g <= longest)
+
+
 def _hand(service: MatchService, library: int, folder: str) -> list[str]:
     found = service.proposals.find(library, folder)
     return list((found or {}).get("detail", {}).get("hand") or [])
+
+
+def _on(found: Mapping[str, Any], release: str | None) -> bool:
+    """Whether an album is on this release, or on none yet."""
+    return (found["chosen"] or {}).get("release") in (None, release)
 
 
 def match_hooks(service: MatchService) -> Hooks:
@@ -1261,6 +1404,10 @@ def match_hooks(service: MatchService) -> Hooks:
         library = service.libraries.found(job["params"]["library"])
         if library is None:
             return {}
+        state, spared = service.proposals.standing(library["id"], folder)
+        gone = service.seen(library["id"], folder) is None
+        if gone or job["id"] <= spared or state in _UNDER_WAY:
+            return {"leave": True}
         params = service.params(library, folder)
         # The threshold the match started with, though the setting changes meanwhile.
         if "threshold" in job["params"]:
@@ -1274,25 +1421,40 @@ def match_hooks(service: MatchService) -> Hooks:
             params["extra"] = extras.get(folder) or []
             params["release"] = (job["params"].get("releases") or {}).get(folder)
             params["heard"] = (job["params"].get("heard") or {}).get(folder) or {}
+            picked = service.proposals.find(library["id"], folder) if state == "picked" else None
+            params["picked"] = picked is not None and _on(picked, params["release"])
         elif params["acoustid"]:
-            # Identified again: only the files it didn't know are asked about (decision 0102).
+            # Identified again: only the files it didn't know are asked about (decision 0102);
+            # after a try that failed, only those it hadn't come to.
             heard = before.get("heard") or {}
-            params["heard"] = {name: known for name, known in heard.items() if known}
+            tried = before.get("failed")
+            params["heard"] = {name: known for name, known in heard.items() if known or tried}
         return params
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
         library = job["params"]["library"]
+        state, spared = service.proposals.standing(library, folder)
+        if job["id"] <= spared or service.seen(library, folder) is None:
+            # As the user left it; or it went into the library meanwhile, or from the disk.
+            service.so_far.pop((library, folder), None)
+            return {"state": LEFT_ALONE} if outcome == "done" else detail
         gathered = bool(job["params"].get("extras"))
+        if gathered:
+            service.so_far.pop((library, folder), None)
+        if outcome == "done" and (
+            detail.get("state") == LEFT_ALONE or (state in _UNDER_WAY and not gathered)
+        ):
+            # Something else is on it, such as one of Library's actions, which its result would
+            # take the album from: it is looked up again once that is done (again).
+            return {"state": "waiting"}
         before = service.proposals.find(library, folder) if gathered else None
         came: dict[str, Any] = {}
         if gathered:
-            waits = before is not None and before["state"] in ("sure", "picked", "review")
+            on = (job["params"].get("releases") or {}).get(folder)
+            # Still on the release its tracks were found for, not on one picked since.
+            waits = before is not None and before["state"] in _FOUND and _on(before, on)
             if waits and outcome == "done":
-                came = came_in(
-                    detail,
-                    job["params"]["extras"].get(folder) or [],
-                    (job["params"].get("releases") or {}).get(folder),
-                )
+                came = came_in(detail, job["params"]["extras"].get(folder) or [], on)
                 known = gathered_of(before, came["release"]).get("left") or []
                 came["left"] = sorted({*came["left"], *known})
                 if not came["files"] and before is not None:
@@ -1302,14 +1464,14 @@ def match_hooks(service: MatchService) -> Hooks:
             if not waits or not came.get("files"):
                 # Its tracks couldn't be gathered: it waits as it did (decision 0078).
                 return {"state": before["state"] if before else "failed"}
+        if outcome != "done":
+            if state not in _UNDER_WAY:
+                failed(job, folder, plain(str(detail)))
+            return detail
         typed: dict[str, Any] = {}
         said = {**service.before(library, folder).get("said", {}), **job["params"].get("said", {})}
         if said:
             typed = {"said": said, "seen": service.libraries.signature(library, folder)}
-        if outcome != "done":
-            failed = {"error": plain(str(detail)), **typed}
-            service.proposals.keep(library, folder, "failed", [], None, failed, job["id"])
-            return detail
         extra = {k: detail.get(k) for k in ("acoustid", "files", "recordings", "heard")}
         extra.update(typed)
         if detail.get("said"):
@@ -1351,7 +1513,35 @@ def match_hooks(service: MatchService) -> Hooks:
         )
         return {"state": state}
 
-    return Hooks(prepare=prepare, record=record)
+    def failed(job: dict[str, Any], folder: str, why: str) -> None:
+        """A look-up that failed changes nothing: the album keeps its release, the others found
+        and the fields edited by hand (0040), says that it failed, and is tried again. One that
+        had nothing yet is a failed one."""
+        library = job["params"]["library"]
+        kept = service.kept_for_next(library, folder, job["params"].get("said") or {})
+        found = service.proposals.find(library, folder)
+        detail = {**(found["detail"] if found else {}), **kept}
+        if (
+            found
+            and found["state"] != "failed"
+            and (
+                found["candidates"]
+                or found["chosen"]
+                or found["detail"].get("loose")
+                or found["state"] in ("applied", "up to date")
+            )
+        ):
+            now = {**detail, "look_failed": why}
+            service.proposals.set_state(found["id"], found["state"], now)
+        else:
+            now = {**detail, "error": why}
+            service.proposals.keep(library, folder, "failed", [], None, now, job["id"])
+
+    def again(job: dict[str, Any], folder: str) -> bool:
+        state, spared = service.proposals.standing(job["params"]["library"], folder)
+        return state not in _UNDER_WAY and job["id"] > spared
+
+    return Hooks(prepare=prepare, record=record, again=again)
 
 
 def same_folder(service: MatchService) -> Callable[[Any, dict[str, Any]], None]:
@@ -1440,6 +1630,21 @@ def identify_after(service: MatchService) -> Callable[[Any, dict[str, Any]], Non
     return finished
 
 
+# Why a release picked wasn't looked up, as the rest of a sentence.
+NO_SUCH = "there is no release by that link"
+
+
+def _in_words(why: str | None) -> str | None:
+    """Why a service gave no answer, as the middle of a sentence and without the numbers and
+    the address in it; one kept by an earlier version said only "not found"."""
+    if not why:
+        return None
+    if re.search(r"\b(?:429|50[0234])\b", why):
+        its = "/ws/2/" in why or "MusicBrainz" in why
+        return f"{'MusicBrainz' if its else 'the service'} is busy"
+    return NO_SUCH if why == "not found" else why.strip().rstrip(".")
+
+
 def pick_hooks(service: MatchService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.found(job["params"]["library"])
@@ -1463,19 +1668,21 @@ def pick_hooks(service: MatchService) -> Hooks:
         if found is None:
             return detail
         if outcome != "done" or detail.get("state") != "picked":
-            # In plain words: a service that couldn't be reached isn't a release not found.
-            why = "not found" if outcome == "done" else plain(str(detail))
-            service.proposals.set_state(
-                found["id"], "review", {**found["detail"], "pick_error": why}
-            )
-            return {"state": "review", "error": why}
+            why = NO_SUCH if outcome == "done" else plain(str(detail))
+            # Nothing else takes a folder being looked up: it is as it was when that was asked.
+            was = found["detail"].get("asked_in") or "review"
+            back = {k: v for k, v in found["detail"].items() if k != "asked_in"}
+            if was != "picked":
+                back.pop("before_pick", None)  # no pick to undo
+            typed = service.kept_for_next(library, folder, {}) if outcome != "done" else {}
+            service.proposals.set_state(found["id"], was, {**back, **typed, "pick_error": why})
+            return {"state": was, "error": why}
         candidates = found["candidates"]
         if not any(c["release"] == detail["candidate"]["release"] for c in candidates):
             candidates = [*candidates, detail["candidate"]]
         extra = {
-            **found["detail"],
-            "pick_error": None,
-            "apply_error": None,
+            **{k: v for k, v in found["detail"].items() if k not in ("asked_in", "changed")},
+            **dict.fromkeys(("error", "pick_error", "look_failed", "apply_error")),
             "seen": service.libraries.signature(library, folder),
             **({"heard": detail["heard"]} if detail.get("heard") is not None else {}),
         }
@@ -1560,6 +1767,8 @@ def _brief(candidates: list[Any], chosen: Any) -> dict[str, Any]:
             if n
         ],
         "mapped": len(used.get("files") or []) if used else 0,
+        # Those clearly another recording than the track they are on, which keep it from sure.
+        "odd": list(used.get("odd") or []) if used else [],
         "extra": (list(used.get("extra_files") or []) if used else [])
         # In a folder holding two albums, the files that fit neither (decision 0077).
         + [
@@ -1955,6 +2164,17 @@ async def folder_matches(request: web.Request) -> web.Response:
     )
 
 
+def _in_doubt(found: Mapping[str, Any] | None) -> bool:
+    """Whether a folder's files changed since it was identified, and it still waits for Use;
+    one that was used and couldn't be written says that instead."""
+    return bool(
+        found
+        and found["state"] in _FOUND
+        and (found.get("detail") or {}).get("changed")
+        and not is_stuck(found)
+    )
+
+
 def _matched(service: MatchService, library: int, goes: str | None = None) -> dict[str, Any]:
     """goes: how an album goes into the library its folder is kept for (decision 0092)."""
     names = service.libraries.named(library)
@@ -2066,11 +2286,17 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
                 "to": [folder if w is None else w for w in brief.get("to") or []],
                 "mapped": brief.get("mapped", 0),
                 "extra": brief.get("extra") or [],
-                # Why it wasn't found, picked, written or edited, the last time it was tried.
+                "odd": brief.get("odd") or [],
+                # Why it wasn't found, written or edited, the last time it was tried.
                 "error": detail.get("error")
-                or detail.get("pick_error")
                 or detail.get("apply_error")
                 or detail.get("edit_error"),
+                # Why the release picked last wasn't looked up, or the folder not looked at again:
+                # it is as it was before.
+                "pick_failed": _in_words(detail.get("pick_error")),
+                "look_failed": _in_words(detail.get("look_failed")),
+                # How many of its files a check found new or changed since it was identified.
+                "changed": len(detail.get("changed") or []) if _in_doubt(found) else 0,
                 "undo": bool(detail.get("before_pick")),
                 # An album of disc folders: its discs; a disc matched on its own: its album's.
                 "pieces": pieces,
@@ -2189,10 +2415,11 @@ def queue_pick(
         return refuse("not found", NO_LIBRARY, 404)
     # What it was before the first pick since its match, for Undo in Library → Folders
     # (decision 0073); a pick picked again keeps the first.
-    detail = found["detail"]
+    detail = {**found["detail"], "pick_error": None, "asked_in": found["state"]}
     if not detail.get("before_pick") and found["state"] in ("sure", "review", "skipped"):
         detail = {**detail, "before_pick": {"state": found["state"], "chosen": found["chosen"]}}
     service.proposals.set_state(found["id"], "working", detail)
+    stands(service.proposals, service.jobs, library["id"], [found["folder"]])
     params: dict[str, Any] = {
         "library": library["id"],
         "root": library["folder"],
@@ -2226,7 +2453,7 @@ async def pick_candidate(request: web.Request) -> web.Response:
     candidates = parts[part]["candidates"] if part else found["candidates"]
     release = release_id(body["release"], candidates)
     if release is None:
-        return refuse("link", NOT_A_RELEASE, 422)
+        return not_a_release(body["release"])
     if service.is_loose(found):
         return refuse("loose", LOOSE, 409)
     if found["state"] == "working":
@@ -2255,7 +2482,9 @@ async def undo_pick(request: web.Request) -> web.Response:
     before = found["detail"].get("before_pick")
     if found["state"] != "picked" or not before:
         return refuse("state", "that album has no release picked to undo. Reload the page.", 409)
-    detail = {k: v for k, v in found["detail"].items() if k not in ("before_pick", "pick_error")}
+    # A match still to come to it looks it up after all.
+    gone = ("before_pick", "pick_error", SPARED)
+    detail = {k: v for k, v in found["detail"].items() if k not in gone}
     service.proposals.restore(found["id"], before["state"], before["chosen"], detail)
     service.pairs(found["library"])
     return web.json_response({"proposal": service.proposals.get(found["id"])})
@@ -2281,6 +2510,8 @@ async def choose_pair(request: web.Request) -> web.Response:
             else:
                 detail["pair_choice"] = body["how"]
             service.proposals.set_state(b["id"], b["state"], detail)
+    if body["how"] != "wait":
+        stands(service.proposals, service.jobs, library, [found["folder"], *pair["with"]])
     service.pairs(library)
     return web.json_response({"proposal": service.proposals.get(found["id"])})
 

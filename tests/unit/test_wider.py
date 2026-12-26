@@ -157,8 +157,8 @@ def test_names_spelled_slightly_differently() -> None:
     # Of those as near, the one with as many tracks as there are files first.
     assert [g["group"] for g in found] == ["right", "longer"]
     assert ask.asked == [
-        "artist:((Exmple OR Exmple~2) AND (Duo OR Duo~1))"
-        " AND release:((Paper OR Paper~1) (Lantrens OR Lantrens~2))"
+        "artist:((exmple OR exmple~2) AND (duo OR duo~1))"
+        " AND release:((paper OR paper~1) (lantrens OR lantrens~2))"
     ]
     assert wider.by_names(ask, "", "Paper Lanterns", 6) == [] and len(ask.asked) == 1
 
@@ -166,7 +166,7 @@ def test_names_spelled_slightly_differently() -> None:
 def test_a_short_artist_s_name_spelled_wrong_is_found_by_the_album() -> None:
     ask: Any = Search([], [release("1", "Lateral", "Tool", "right"), release("2", "L", "X", "no")])
     assert [g["group"] for g in wider.by_names(ask, "Tol", "Laterla", 6)] == ["right"]
-    assert ask.asked[1] == "release:((Laterla OR Laterla~2)) AND tracks:6"
+    assert ask.asked[1] == "release:((laterla OR laterla~2)) AND tracks:6"
 
 
 def test_how_much_of_two_names_is_the_same() -> None:
@@ -175,7 +175,11 @@ def test_how_much_of_two_names_is_the_same() -> None:
     assert wider.alike("Example Duo", "Example Duo & A Friend") >= wider.ALIKE
     assert wider.alike("Air", "Fairground Attraction") < wider.ALIKE
     assert wider.alike("Paper Lanterns", "Lantern Paper") < wider.ALIKE
-    assert wider.words("Sharon O’Neill's 2nd") == ["Sharon", "O’Neill's", "2nd"]
+    assert wider.words("Sharon O’Neill's 2nd") == ["sharon", "o’neill's", "2nd"]
+    # AND, OR and NOT in capitals are the search's own commands.
+    assert wider.named("MARRAM AND ORIOLE", "LIVE OR NOT") == (
+        "artist:(marram AND and AND oriole) AND release:(live or not)"
+    )
 
 
 # With beets -----------------------------------------------------------------------------

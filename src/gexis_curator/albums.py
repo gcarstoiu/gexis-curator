@@ -41,6 +41,11 @@ def _service(request: web.Request) -> tuple[MatchService, dict[str, Any] | None]
     return service, service.libraries.found(int(request.match_info["id"]))
 
 
+def _not_again(brief: Mapping[str, Any]) -> bool:
+    """Whether an identified album couldn't be identified again, the last time it was asked."""
+    return brief["state"] in ("applied", "up to date") and bool(brief["detail"].get("look_failed"))
+
+
 def listed(
     service: MatchService,
     library: int,
@@ -101,7 +106,8 @@ def listed(
                 "words": counts,
                 "cover_file": cover,
                 "added": added,
-                "state": brief["state"] if brief else None,
+                # One whose last look-up failed keeps its place, and says so.
+                "state": ("failed" if _not_again(brief) else brief["state"]) if brief else None,
                 "proposal": brief["id"] if brief else None,
                 "place": place(brief, releases.get(folder, False)),
                 # Loose tracks kept together, or an artist's (decision 0097).

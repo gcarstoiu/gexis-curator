@@ -347,6 +347,8 @@ class Libraries:
         self.changed: Callable[[int | None], None] = _quiet
         # Told of each folder whose files were just read, or written, by its library.
         self.read_in: Callable[[int, str], None] = lambda _library, _folder: None
+        # Told of each folder's files that a check found new or changed (proposals.noticed).
+        self.noticed: Callable[[int, str, list[str]], None] = lambda *_: None
         self.reported: Callable[[int | None], None] = _quiet
         # How often each library's folders or their summaries have changed since the start,
         # and what was worked out from them at a count: asked for by every screen, over and
@@ -1574,8 +1576,11 @@ def scan_hooks(libraries: Libraries) -> Hooks:
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
         if outcome != "done":
             return detail
-        files = detail["files"]
-        libraries.keep(job["params"]["library"], folder, files)
+        library, files = job["params"]["library"], detail["files"]
+        had = libraries.indexed(library, folder)
+        libraries.keep(library, folder, files)
+        if new := [f["name"] for f in files if had.get(f["name"]) != (f["size"], f["mtime_ns"])]:
+            libraries.noticed(library, folder, new)
         return {
             "read": len(files),
             "unreadable": sum(1 for f in files if "error" in f),
