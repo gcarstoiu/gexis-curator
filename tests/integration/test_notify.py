@@ -225,6 +225,36 @@ async def test_a_picture_that_goes_wrong_leaves_the_words(
     assert answer["result"] == {"ok": True, "error": None}
 
 
+async def test_a_notifier_that_never_answers_doesnt_silence_the_others(
+    client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(notify, "SENDING", 2.0)
+    await set_to(client, tmp_path)
+    plugins = tmp_path / "config" / "plugins"
+    slow = plugins / "a-slow"
+    slow.mkdir()
+    (slow / "a_slow.py").write_text(
+        "import time\nclass Slow:\n    def __init__(self, settings): pass\n"
+        "    def notify(self, message): time.sleep(600)\n"
+    )
+    manifest = json.loads((plugins / "file-notifier" / "plugin.json").read_text())
+    manifest |= {"id": "a-slow", "name": "Slow", "entry": "a_slow:Slow", "settings": []}
+    (slow / "plugin.json").write_text(json.dumps(manifest))
+    for plugin in ("a-slow", "file-notifier"):
+        await client.post(f"/api/plugins/{plugin}/switch", json={"on": True})
+    began = time.monotonic()
+    assert (await client.post("/api/libraries/1/match", json={})).status == 202
+    await idle(client)
+    assert [m["event"] for m in sent(tmp_path)] == ["match"]
+    shown = await (await client.get("/api/plugins")).json()
+    last = {p["id"]: p["last"] for p in shown["plugins"] if "notifier" in p["kinds"]}
+    assert (last["a-slow"]["ok"], last["a-slow"]["error"]) == (False, "it didn’t answer")
+    assert last["file-notifier"]["ok"] is True
+    answer = await (await client.post("/api/plugins/a-slow/test", json={})).json()
+    assert answer["result"] == {"ok": False, "error": "it didn’t answer"}
+    assert time.monotonic() - began < 30
+
+
 async def test_messages_go_in_the_order_their_jobs_finished(
     aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -9,8 +9,8 @@ python form, a notifier runs in a worker, never in the service: a worker of its 
 outside the job queue, so notifications never show on the Jobs page or wait behind a
 long match. The picture is drawn in another worker first, so a cover that ends that
 worker, or takes too long, costs the message its picture and nothing else. A notifier
-that fails is not asked again for that message; its last result, sent or failed and why,
-is kept for its row on the Plugins page.
+that fails, or doesn't answer within a minute, is not asked again for that message; its
+last result, sent or failed and why, is kept for its row on the Plugins page.
 """
 
 from __future__ import annotations
@@ -45,6 +45,8 @@ log = logging.getLogger(__name__)
 # How long the picture may take before the message goes without it, in seconds: a cover on
 # a share that doesn't answer holds its worker, not the message.
 PATIENCE = 20.0
+# And how long a notifier may take over a message, before the others get theirs.
+SENDING = 60.0
 
 
 def _now() -> str:
@@ -274,7 +276,12 @@ class Notifications:
                 "picture": picture,
                 "user_agent": USER_AGENT,
             }
-            outcome, detail, _asked = await scheduler.call("notify", "notify", plugin["id"], params)
+            try:
+                outcome, detail, _asked = await asyncio.wait_for(
+                    scheduler.call("notify", "notify", plugin["id"], params), SENDING
+                )
+            except TimeoutError:
+                outcome, detail = "failed", "it didn’t answer"
             ok = outcome == "done"
             error = None if ok else plain(str(detail))
             if not ok:
