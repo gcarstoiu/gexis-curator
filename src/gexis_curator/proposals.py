@@ -261,7 +261,7 @@ _GIVEN = ("id", "library", "folder", "state", "updated", "detail", "kept", "cand
 # What of a proposal's detail is large, or can be, and stands apart with its candidates and
 # changes (decision 0100): what AcoustID heard of each file, and what the album had before an
 # edit, a pick or a pair. The lists get a mark in its place, with the little they need of it.
-LARGE = ("heard", "pre_edit", "before_edit", "before_pick", "pair_chosen")
+LARGE = ("heard", "pre_edit", "before", "before_edit", "before_pick", "pair_chosen")
 MARK = "_kept"
 # The mark of an album being edited: its changes from before are those the store still has.
 AS_IT_IS = "_as_it_is"

@@ -18,7 +18,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import trail
+from . import standing, trail
 from .along import artists_folder
 from .answers import worked_out
 from .body import (
@@ -749,8 +749,6 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             # Fields edited by hand stay edited when the album is matched again (0040).
             by_hand = (found.get("chosen") or {}).get("by_hand") or []
             hand = sorted(set(found["detail"].get("hand") or []) | set(by_hand))
-            # What the album was before the action found this, for Undo (decision 0082).
-            before = _before_edit(found) if was == "edited" else None
             # What Use left for Rename stays with the album until its files get their names.
             rest = found["detail"].get("for_rename")
             if detail.get("tags_only"):
@@ -761,10 +759,11 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 **{
                     k: v
                     for k, v in found["detail"].items()
-                    if k not in ("pre_edit", "before_edit", "for_rename", HELD_BY)
+                    if k not in ("pre_edit", "before_edit", "was", "for_rename", HELD_BY)
                 },
                 **({"for_rename": rest} if rest else {}),
-                **({"before_edit": before} if was == "edited" else {}),
+                # What the album was before this was written, for Undo (decision 0082).
+                standing.BEFORE: standing.before_write(found, was),
                 "apply_error": None,
                 "applied_by": job["id"],
                 "from": folder,
@@ -1041,46 +1040,45 @@ def _unsorted(
     service.proposals.move(found["id"], folder, "review", back, library=library)
 
 
-# An apply from before decision 0082 kept no record of the album before its edit.
-_UNKNOWN: dict[str, Any] = {}
-
-
-def _before_edit(found: Mapping[str, Any]) -> dict[str, Any] | None:
-    """An edited album's state before the action found its changes, with the one detail
-    the apply replaces that the album needs back (Use's tags only); None if it had none."""
-    pre = found["detail"].get("pre_edit")
-    # What another action had found, written with it: the album was as before that one.
-    while pre and pre.get("state") == "edited":
-        if "pre_edit" not in pre:
-            # Kept before rc.22, which said no more: identified if a release was written.
-            chosen = pre.get("chosen") or {}
-            pre = {"state": "applied", "chosen": chosen} if chosen.get("release") else None
-        else:
-            pre = pre["pre_edit"]
-    if not pre:
-        return None
-    return {**pre, "tags_only": bool(found["detail"].get("tags_only"))}
-
-
-def _as_before(
-    proposals: Proposals,
+def _without_it(
+    service: ApplyService,
     found: Mapping[str, Any],
-    before: dict[str, Any] | None,
-    back: dict[str, Any],
+    of: int,
+    applied: Mapping[str, Any],
+    *,
+    moved: Mapping[int, str] | None = None,
+    rest: bool = True,
+) -> dict[str, Any] | None:
+    """An album's proposal without what a job wrote (standing.py); None where it is to have
+    none."""
+    library, folder = int(found["library"]), str(found["folder"])
+
+    def alone() -> bool:
+        return not any(
+            w.job < of and not (w.result.get("cover_only") or w.result.get("quarantine"))
+            for w in written_to(service, library, folder)
+        )
+
+    left = applied.get("for_rename") if rest else None
+    return standing.undone(found, of, alone, left, moved)
+
+
+def _is_now(
+    service: ApplyService,
+    found: Mapping[str, Any],
+    now: Mapping[str, Any] | None,
+    library: int,
+    folder: str,
+    seen: str | None,
 ) -> None:
-    """An undone album as it was before the action found its changes (decision 0082): its
-    proposal as it was then, or none if it had none. Written before 0082, the state then
-    isn't known: identified if a release was written, else none."""
-    if before is _UNKNOWN:
-        chosen = found.get("chosen") or {}
-        before = {"state": "applied", "chosen": chosen} if chosen.get("release") else None
-    if before is None:
-        proposals.forget(found["id"])
+    """An album's proposal once a write to it is undone, and its folder."""
+    if now is None:
+        service.proposals.forget(found["id"])
         return
-    detail = {k: v for k, v in back.items() if k not in ("tags_only", "edit_error")}
-    if before.get("tags_only"):
-        detail["tags_only"] = True
-    proposals.restore(found["id"], before["state"], before.get("chosen"), detail)
+    detail = now["detail"] | ({"seen": seen} if seen is not None else {})
+    service.proposals.move(found["id"], folder, now["state"], detail, library=library)
+    if now["chosen"] != found["chosen"]:
+        service.proposals.restore(found["id"], now["state"], now["chosen"], detail)
 
 
 def _new_home(service: ApplyService, after: Since, folder: str) -> str:
@@ -1130,6 +1128,7 @@ def _taken_out(
     assert job is not None
     before = detail["before"]
     now, home = before["now"], detail["to"]
+    moved: dict[int, str] = {}
     if home == detail["home"]:
         at = folder
         for number, theirs in before["later"]:
@@ -1139,6 +1138,7 @@ def _taken_out(
             if (at, new) != (theirs, to):
                 service.undo.rehoused(number, theirs, at)
                 service.jobs.rehoused(number, theirs, at, new)
+                moved[number] = at
             at = new
     if now != home:
         service.jobs.follow(library, now, home, of)
@@ -1150,13 +1150,14 @@ def _taken_out(
         if each not in there and each.startswith((f"{now}/", f"{home}/")):
             service.libraries.left(library, each, [])
     found = service.proposals.find(library, now)
+    applied = service.jobs.result(of, folder) or {}
     if found is not None:
+        whole = home == detail["home"]
+        same = {**found, "folder": home}
+        left = _without_it(service, same, of, applied, moved=moved, rest=whole)
         seen = service.libraries.signature(library, home)
-        rest = (service.jobs.result(of, folder) or {}).get("for_rename")
-        again = {"for_rename": rest} if rest and home == detail["home"] else {}
-        kept = {**found["detail"], "seen": seen, **again}
-        service.proposals.move(found["id"], home, found["state"], kept, library=library)
-    wrote = (service.jobs.result(of, folder) or {}).get("wrote") or []
+        _is_now(service, found, left, library, home, seen)
+    wrote = applied.get("wrote") or []
     found_again(service.proposals.conn, library, home, {w: True for w in wrote})
     return _came_to(detail["results"])
 
@@ -1396,42 +1397,20 @@ def _put_back(
         for name in params["names"].get(folder) or []:
             service.libraries.ignore(library, folder, name, False)
         service.proposals.told(library)
+    # An album copied since is still that copy's original, whatever else of it is undone.
     copies = applied.get("mode") == "copy"
-    if found and not copies and not cover_only and found["detail"].get("copied") is not None:
-        # Copied since, which is no change of it: it is still that copy's original.
-        seen = service.libraries.signature(library, folder)
-        now = {**found["detail"], "seen": seen}
-        service.proposals.move(found["id"], folder, found["state"], now, library=library)
-        wrote = applied.get("wrote") or []
-        found_again(service.proposals.conn, library, folder, {w: True for w in wrote})
-    elif found and found["state"] == "applied" and not cover_only:
-        back = {
-            k: v
-            for k, v in found["detail"].items()
-            if k not in ("applied_by", "from", "copied", "behind")
-        }
-        if applied.get("for_rename"):
-            back["for_rename"] = applied["for_rename"]
-        # Put back, the fields edited by hand have their old values again.
-        by_hand = set((found.get("chosen") or {}).get("by_hand") or [])
-        if by_hand and back.get("hand"):
-            left = sorted(set(back["hand"]) - by_hand)
-            if left:
-                back["hand"] = left
-            else:
-                back.pop("hand")
-        if "files" in detail or detail.get("read") is not None:
-            back["seen"] = service.libraries.signature(library, folder)
-        was = back.pop("was", "sure")
-        before = back.pop("before_edit", _UNKNOWN)
-        service.proposals.move(found["id"], folder, was, back, library=library)
-        if was in WAITS:
-            # Nothing the action found waits to be written again: the album is as it
-            # was before (decision 0082).
-            _as_before(service.proposals, found, before, back)
+    if found and not cover_only and found["state"] in ("applied", *WAITS):
+        kept = found["detail"]
+        if copies:
+            kept = {k: v for k, v in kept.items() if k not in ("copied", "behind")}
+        same = {**found, "library": library, "folder": folder, "detail": kept}
+        read_again = "files" in detail or detail.get("read") is not None or bool(kept.get("copied"))
+        seen = service.libraries.signature(library, folder) if read_again else None
+        _is_now(service, found, _without_it(service, same, of, applied), library, folder, seen)
         # Sound values or lyrics it wrote are gone: offered again by the next run (rc.20
         # findings).
-        found_again(service.proposals.conn, library, folder, found["chosen"])
+        wrote = {w: True for w in applied.get("wrote") or []}
+        found_again(service.proposals.conn, library, folder, wrote or found["chosen"])
     elif cover_only and found and "files" in detail and found["detail"].get("seen"):
         seen = service.libraries.signature(library, folder)
         service.proposals.set_state(found["id"], found["state"], {**found["detail"], "seen": seen})

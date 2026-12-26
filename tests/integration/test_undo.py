@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import itertools
 import shutil
 import threading
 from collections.abc import Awaitable, Callable
@@ -856,3 +857,64 @@ async def test_one_album_of_a_run_whose_folder_another_took_along(curator: Curat
     assert await curator.undo(run) == {"Nils old/Tide/MP3": UNDONE}
     assert snapshot(curator.music) == before
     assert sorted(curator.index(1)) == ["Nils old/Tide", "Nils old/Tide/MP3"]
+
+
+# ── Where an album is once its writes are undone ──────────────────────────────────
+
+
+def known_as(curator: Curator, folder: str) -> dict[str, Any] | None:
+    """An album's proposal, but for what each look at its files or each try changes."""
+    found = curator.client.app[APPLY_KEY].proposals.find(1, folder)
+    if found is None:
+        return None
+    own = {k: v for k, v in found["detail"].items() if v and k not in ("seen", "spared")}
+    return {**{k: found[k] for k in ("state", "chosen", "candidates")}, "detail": own}
+
+
+async def places(curator: Curator) -> dict[str, str]:
+    return {a["folder"]: a["place"] for a in (await curator.ask("1/albums"))["albums"]}
+
+
+@pytest.mark.parametrize("how", ["named", "unknown", "found", "used"])
+async def test_undone_in_any_order_an_album_is_where_it_was(curator: Curator, how: str) -> None:
+    """Whether its files named a release and it was never looked up, they named none, or it was
+    looked up here and waits, or was used: with no proposal of its own if it had none. Two
+    actions undone one after the other left it in Identify as sure of no release."""
+    kinds = ["named", "unknown", "found", "used"]
+    orders = list(itertools.permutations(range(4)))[kinds.index(how) :: 5]
+    named: dict[str, Any] = {} if how == "named" else {"mb_albumid": None}
+    folders = [f"Album {n}" for n in range(len(orders))]
+    for folder in folders:
+        album(curator.music / folder, folder, **named, comments="ripped")
+    await curator.up()
+    await curator.add()
+    if how in ("found", "used"):
+        await curator.ask("1/match", {"folders": folders})
+        await curator.idle()
+    before, at_first = {f: known_as(curator, f) for f in folders}, await places(curator)
+    kept = snapshot(curator.music)
+    assert {b and b["state"] for b in before.values()} == {
+        "sure" if how in ("found", "used") else None
+    }
+    used = 0
+    if how == "used":
+        rows = (await curator.ask("1/matches"))["rows"]
+        await curator.ask("1/use", {"proposals": [r["proposal"] for r in rows]})
+        await curator.idle()
+        used = curator.last()
+    writes = [await curator.write(1, *folders, album={"genre": "Folk", "year": 1999})]
+    covers = {folder: await cover(curator, folder, picture(80, "red")) for folder in folders}
+    writes += [0, await curator.write(1, *folders, rename=True)]
+    to = {folder: came["to"] for folder, came in curator.came(writes[2]).items()}
+    writes.append(await curator.write(1, *to.values(), album={"genre": "Jazz"}))
+    undo = curator.client.app[APPLY_KEY].undo
+    for folder, order in zip(folders, orders, strict=True):
+        for step in order:
+            job = covers[folder] if step == 1 else writes[step]
+            [under] = {folder, to[folder]} & set(undo.folders(job))
+            assert await curator.undo(job, under) == {under: UNDONE}, (order, step)
+        if used:
+            assert (known_as(curator, folder) or {}).get("state") == "applied", order
+            assert await curator.undo(used, folder) == {folder: UNDONE}, order
+        assert known_as(curator, folder) == before[folder], order
+    assert await places(curator) == at_first and snapshot(curator.music) == kept
