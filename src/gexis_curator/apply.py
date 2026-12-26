@@ -19,6 +19,7 @@ from typing import Any
 from aiohttp import web
 
 from . import trail
+from .along import artists_folder
 from .answers import worked_out
 from .body import (
     LOOSE,
@@ -31,11 +32,11 @@ from .body import (
     refuse,
 )
 from .db import whole
-from .editing import UPLOADS_KEY, left_by_use, prune_uploads, restore
+from .editing import UPLOADS_KEY, left_by_use, prune_uploads, restore, stays_named
 from .finding import by_hand
 from .job_names import ordered, said
 from .jobs import MANY, SCHEDULER_KEY, Hooks, Jobs, Scheduler
-from .library import Libraries
+from .library import ARTISTS, Libraries
 from .listing import cover_file
 from .one_go import HELD_BY, OneGo
 from .outside import USER_AGENT
@@ -46,6 +47,7 @@ from .proposals import (
     IN_PREVIEW,
     MATCH_KEY,
     PREVIEWED,
+    TEMPLATE,
     USABLE,
     WAITS,
     Proposals,
@@ -197,6 +199,11 @@ def _cover_only(service: ApplyService, job: dict[str, Any], folder: str) -> dict
     }
 
 
+# Why Rename couldn't name an album, where that is of the album or its folder and not of the
+# moment, as a full disk is: it isn't counted among those to rename until it changes.
+_LASTING = ("names", "there", "file")
+
+
 def _why(detail: Any) -> tuple[str, str]:
     """Why an album wasn't written, in words, and as the word jobs.WHY knows."""
     if isinstance(detail, dict):
@@ -309,7 +316,7 @@ def written_all(chosen: Mapping[str, Any], tags_only: bool) -> list[str]:
         ("names", chosen.get("respelt")),
         (place, True) if place else ("rename", any(c.get("path") for c in changes)),
         ("clean", any(c.get("drop") for c in changes)),
-        ("covers", chosen.get("cover") or chosen.get("cover_path")),
+        ("covers", chosen.get("cover") or chosen.get("cover_path") or chosen.get("covers")),
     ]
     # The release Use wrote stays with an album's later changes: alone, it is what is written.
     return [w for w, there in found if there] or [
@@ -395,6 +402,9 @@ class Since:
     # Every folder its files are in, by library: those of both albums of a folder taken apart,
     # and another album's where a track of it lies there.
     places: list[tuple[str, str]] = field(default_factory=list)
+    # Those of the later writes that were another album's, which took along what this one had,
+    # such as the artist's picture: they say nothing of where this album is.
+    others: list[tuple[int, str]] = field(default_factory=list)
 
 
 def _by_itself(service: ApplyService, job: int, folder: str) -> bool:
@@ -439,7 +449,8 @@ def since(service: ApplyService, of: Mapping[str, Any], folders: Sequence[str]) 
             apart and not used and not after.crossed and _by_itself(service, number, folder)
         )
         here = {(str(own), folder), *((str(lib), at) for lib, at in after.homes)}
-        out[folder] = Since(now, later, apart, bool(later) and after.half, sorted(here))
+        others = [(w.job, w.folder) for w in after.writes if not w.own]
+        out[folder] = Since(now, later, apart, bool(later) and after.half, sorted(here), others)
     return out
 
 
@@ -472,6 +483,23 @@ def queue_cover(service: ApplyService, library: dict[str, Any], folder: str, pat
         [folder],
         {"library": library["id"], "albums": 1, "cover_only": path},
     )
+
+
+def _theirs(
+    service: ApplyService,
+    library: Mapping[str, Any],
+    landing: Mapping[str, Any],
+    found: Mapping[str, Any],
+    folder: str,
+) -> list[str]:
+    """The artist's folders an album leaves for another (Libraries.theirs)."""
+    to = next((c["path"]["to"] for c in found["chosen"]["changes"] if c.get("path")), "")
+    if not to:
+        return []
+    template = landing.get("template") or TEMPLATE
+    home = artists_folder(template, str(to).rpartition("/")[0])
+    stays = home if library["mode"] == "inplace" else ""
+    return service.libraries.theirs(int(library["id"]), folder, stays)
 
 
 def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
@@ -558,9 +586,13 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             # A copy comes into the library it lands in as it is written (decision 0092).
             "lands": landing["id"] != library["id"],
             # The files in the artist's folder there, such as a picture, go too (0104).
-            "of_the_artist": (copy or move)
+            "of_the_artist": copy
             and landing["id"] != library["id"]
             and service.libraries.is_the_artists(library["id"], folder),
+            # Those of the artist's folders it leaves, with the last of the artist's albums.
+            "theirs": [] if copy else _theirs(service, library, landing, found, folder),
+            "others_left": folder in service.libraries.hinted(library["id"], ARTISTS),
+            "template": landing.get("template") or TEMPLATE,
             "place": found["chosen"].get("place"),
             # The same release there already: beside it, as asked or as the profile says.
             "beside": bool(job["params"].get("beside")) or service.apart(int(landing["id"])),
@@ -568,6 +600,8 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             # A Cover Art Archive cover only while its plugin is on; fanart.tv's and
             # TheAudioDB's follow the order of sources (Phase 15).
             "cover": None if kept else _cover(found["chosen"].get("cover"), service.covers()),
+            # A folder with several albums: each one's own (decision 0079).
+            "covers": found["chosen"].get("covers"),
             "release": found["chosen"]["release"],
             # The job's own params come with these: a clean copy or a watched folder's album
             # is written whole, even when Use asked for its tags only (decision 0079).
@@ -615,6 +649,8 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 back = {k: v for k, v in found["detail"].items() if k not in ("was", "at")}
                 restore(service.proposals, {**found, "detail": back}, why)
                 found_again(service.proposals.conn, library, folder, found["chosen"])
+                if action == "rename" and code in _LASTING:
+                    stays_named(service.proposals, service.libraries, library, folder, why)
             elif found:
                 # It says why, among those not written, rather than among the sure (0105).
                 service.proposals.set_state(
@@ -717,7 +753,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             if detail.get("tags_only"):
                 rest = left_by_use(chosen, found["candidates"])
             elif into is not None or any(c.get("path") for c in chosen.get("changes") or []):
-                used_up, rest = rest, None
+                used_up, rest = rest, _still_left(rest, folder, detail) if into is None else None
             kept = {
                 **{
                     k: v
@@ -766,7 +802,8 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
         # The music left in its old folder, which an Undo finds there again.
         stayed = {"stayed": detail["stayed"]} if "stayed" in detail else {}
         # What went with the tracks, and what copying took (0104).
-        beside = {k: detail[k] for k in ("with", "cover_of", "took", "owners") if detail.get(k)}
+        kinds = ("with", "cover_of", "took", "owners", "rest", "lists", "covered")
+        beside = {k: detail[k] for k in kinds if detail.get(k)}
         # How it was written, so Put back follows it after the library's mode changes; and
         # the folder it was put together into, whose own files Put back leaves (Phase 12).
         tags = detail.get("tags_only")
@@ -801,6 +838,21 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
         }
 
     return Hooks(prepare=prepare, record=record, found=one.found)
+
+
+def _still_left(
+    rest: Mapping[str, Any] | None, folder: str, detail: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """What a Rename leaves of what Use left for it, where the album kept its folder: the files
+    on no track of it, which are there as they were. Without it, the next Rename gave them the
+    names of tracks."""
+    if not rest or detail.get("to") != folder or "files" not in detail:
+        return None
+    named = {str(name) for name in detail.get("given") or []}
+    left = [str(f["name"]) for f in detail["files"] if f["name"] not in named]
+    if not (rest.get("parts") or rest.get("left")) or not left:
+        return None
+    return {"release": rest.get("release"), "strays": [], "parts": [], "left": left}
 
 
 def _sorted(
@@ -1035,6 +1087,8 @@ def _new_home(service: ApplyService, after: Since, folder: str) -> str:
     folder then, unless a later one gave it another."""
     home = folder
     for job, theirs in after.later:
+        if (job, theirs) in after.others:
+            continue
         to = str((service.jobs.result(job, theirs) or {}).get("to") or theirs)
         if to != theirs:
             home = to
@@ -1188,7 +1242,10 @@ def undo_hooks(service: ApplyService) -> Hooks:
                 "root": library["folder"],
                 "home": _new_home(service, after, folder),
                 "now": after.now,
-                "before": {"now": after.now, "later": after.later},
+                "before": {
+                    "now": after.now,
+                    "later": [write for write in after.later if write not in after.others],
+                },
             }
         in_place = library is not None and (written or library["mode"]) != "copy"
         return {
@@ -1268,6 +1325,10 @@ def _put_back(
         service.jobs.follow(library, str(applied["to"]), folder, job["id"])
     for read in detail.get("read") or []:
         service.libraries.keep(library, read["folder"], read["files"])
+    back_in = detail.get("back") or []
+    home = into if into is not None else library
+    played = service.libraries.rows(home, [moved_to]) if back_in else []
+    service.libraries.in_discs(home, moved_to, folder, back_in)
     if into is not None and "files" in detail:
         service.libraries.carry(
             into, moved_to, library, folder, detail["files"], cover_file(detail["names"])
@@ -1276,6 +1337,11 @@ def _put_back(
         service.libraries.moved(
             library, moved_to, folder, detail["files"], cover_file(detail["names"])
         )
+    for read in back_in:
+        at, cover = str(read["folder"]), cover_file(read["names"])
+        service.libraries.moved(library, at, at, read["files"], cover, was=played)
+    if back_in and not detail["files"]:
+        service.libraries.left(library, folder, [])  # it only holds its discs
         if "also_files" in detail:
             # The folder it was put together into keeps its own files.
             service.libraries.replace(

@@ -78,6 +78,17 @@ def _candidate(album: str, release: str, tracks: int, extra: list[str]) -> dict[
     }
 
 
+def of_discs(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """A folder that holds the discs of one album, named as it is."""
+    root = Path(params["root"])
+    names = sorted(p.relative_to(root / subject).as_posix() for p in root.glob(f"{subject}/*/*"))
+    album, release = Path(subject).name, "rel-discs"
+    changes = _changes(root, subject, names, album, release)
+    chosen = {"release": release, "cover": None, "changes": changes}
+    seen = {"acoustid": False, "files": len(names), "recordings": 0, "state": "sure"}
+    return {**seen, "candidates": [_candidate(album, release, len(names), [])], "chosen": chosen}
+
+
 def match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
     """Mixed: files a… and b… are two albums; Lacks: its last track is Guest's file z.mp3;
     Extra: a file memo.mp3 on no track; any other folder is one album of its name."""

@@ -75,8 +75,8 @@ def about(path: Path, tags: Sequence[Mapping[str, Any]] = ()) -> dict[str, str]:
     return said_by({f: of(f) for f in _SAYS}, getattr(media, "format", ""), path.parent.name)
 
 
-def _told(path: Path) -> About:
-    return about(path)
+def _told(paths: Sequence[Path]) -> list[About]:
+    return [about(path) for path in paths]
 
 
 def disc_of(folder: str) -> str:
@@ -138,27 +138,27 @@ def folder_for[File](
     subject: str,
     mine: Callable[[], Sequence[About]],
     there: Callable[[str, bool], Sequence[File]],
-    tell: Callable[[File], About],
+    tell: Callable[[Sequence[File]], Sequence[About]],
     given: Container[str] = (),
 ) -> tuple[str, Sequence[File]]:
     """The folder an album in one (subject) gets, whose names ask for another (top): that one,
     unless another album has its music there; else the one beside it that it has already, or
     none, where it needs a new one: then with the files it is to be told apart from.
     mine: what its files say; there: the music of others in a folder, and in those directly in
-    it (True) or not; tell: what one of these says; given: the folders that the other albums
+    it (True) or not; tell: what these say; given: the folders that the other albums
     of this folder get. Asks the disk, or the index (naming.py), for no more than it needs."""
     taken = top in given
     if not top or (top == subject and not taken):
         return top, ()
     files = there(top, True)
     inside = subject.startswith(f"{top}/") and not taken
-    if files and inside and is_a_disc(mine(), [tell(f) for f in files]):
+    if files and inside and is_a_disc(mine(), tell(files)):
         return top, ()
     above = subject.rpartition("/")[0]
     if not files and not taken and above and above != top:
         # A second version, kept inside the album's folder: the name is the album's.
         above_it = there(above, False)
-        if above_it and _is_a_version(mine(), [tell(f) for f in above_it]):
+        if above_it and _is_a_version(mine(), tell(above_it)):
             files = above_it
     if not files and not taken:
         return top, ()
@@ -174,12 +174,14 @@ def on_the_disk(
     mine: Sequence[Path],
     says: Callable[[], Sequence[About]],
     given: Mapping[str, About] = MappingProxyType({}),
+    again: bool = False,
 ) -> str:
     """folder_for, by what is on the disk now; a new folder beside the other by the first name
-    that is free. given: with what the album says that gets each."""
+    that is free. given: with what the album says that gets each. again: just before it is
+    written, when only what is in the folder counts: the name was worked out before."""
 
     def there(folder: str, inside: bool) -> list[Path]:
-        return others(root / folder, mine, inside)
+        return others(root / folder, mine, inside) if inside or not again else []
 
     folder, its = folder_for(top, subject, says, there, _told, given)
     if folder:

@@ -669,7 +669,7 @@ LOSSLESS = frozenset({"FLAC", "ALAC", "WAV", "AIFF", "APE", "WV", "DSF"})
 
 # What an album's summary keeps for the service alone: left out of what the screens and the
 # report get.
-INSIDE = ("unlyriced", "voiceless", "credits", "release", "titled")
+INSIDE = ("unlyriced", "voiceless", "credits", "release", "titled", "naming")
 
 
 def shown(named: Mapping[str, Any]) -> dict[str, Any]:

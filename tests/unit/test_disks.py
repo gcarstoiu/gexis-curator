@@ -279,8 +279,13 @@ def test_a_name_is_cut_to_what_a_disk_takes(tmp_path: Path) -> None:
     # The number stays where it stands behind the title, and no letter is halved.
     path = matching.path_for("%title% - %track%", {**FIELDS, "title": KOREAN}, ".flac")
     assert path.endswith(" - 04.flac") and lengths(path)[0] <= writing.NAME_MADE
-    path = matching.path_for("%album%/%track%", {**FIELDS, "album": "é" * 200}, ".mp3")
-    assert path.split("/")[0] == "é" * 80
+    # An accent stays with its letter; and where the two make one, they are one.
+    for letter, whole, n in (
+        ("q\N{COMBINING ACUTE ACCENT}", "q\N{COMBINING ACUTE ACCENT}", 80),
+        ("e\N{COMBINING ACUTE ACCENT}", "\N{LATIN SMALL LETTER E WITH ACUTE}", 120),
+    ):
+        path = matching.path_for("%album%/%track%", {**FIELDS, "album": letter * 200}, ".mp3")
+        assert path.split("/")[0] == whole * n
     two = {**FIELDS, "artist": "A" * 200, "title": "B" * 190}
     path = matching.path_for("%track% %artist% - %title%", two, ".mp3")
     assert path.startswith("04 A") and path.count("B") > 40 and lengths(path) == [240]

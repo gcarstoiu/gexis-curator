@@ -106,7 +106,8 @@ def read_file(path: Path, opened: dict[str, mend.Mended | None] | None = None) -
         # Which cover it carries: the small one a list shows is made anew only for another.
         | ({"art": hashlib.sha256(front[0].data).hexdigest()[:12]} if front else {})
         # What of it couldn't be read, for the health report.
-        | ({"unread": parts.unread} if parts.unread else {}),
+        | ({"unread": parts.unread} if parts.unread else {})
+        | {"naming": parts.read("a tag", partial(_naming, media), dict[str, Any]())},
         # What the disk didn't give is asked for once more by the next check.
         read_v=READ_VERSION - parts.refused,
     )
@@ -164,6 +165,23 @@ def _credited(media: MediaFile) -> list[str]:
         return several.read_opened(media.mgfile, family).get("albumartist") or []
     except KeyError, ValueError:
         return []
+
+
+# What names can be made from (matching.NAMING) and the index doesn't keep otherwise. A file
+# read before it was kept lacks "naming": it is read once more only where the library's names
+# ask for one of these (Libraries.compared).
+NAMED_BY = ("original_year", "albumtype", "label", "country")
+
+
+def _naming(media: MediaFile) -> dict[str, Any]:
+    """What else a file's names may be made from, as Rename reads it (editing._now): these
+    fields, and its artist and album artist where they hold several names."""
+    out = {f: v for f in NAMED_BY if (v := getattr(media, f, None)) not in (None, "", 0)}
+    family = several.FAMILY.get(type(media.mgfile).__name__)
+    if family is not None:
+        found = several.read_opened(media.mgfile, family)
+        out |= {f: v for f in several.FIELDS if len(v := found.get(f) or []) > 1}
+    return out
 
 
 def _moods(opened: Any) -> list[str]:

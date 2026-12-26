@@ -10,15 +10,22 @@ library's names or the files left out of it change: thousands are listed every f
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
-from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from . import twice
+from . import beside, twice
 from .applying import numbered
-from .matching import NAMING, path_for
+from .matching import NAMING, SECOND_ALBUM, path_for
+from .scan import NAMED_BY
+
+if TYPE_CHECKING:
+    from .library import Libraries
 
 # Raised when the same files get other names than they did: every album is looked at again.
 VERSION = 1
@@ -199,3 +206,259 @@ def place(
         for f in mine if new != top else ():
             f.to = new + f.to[len(top) :]
     return SWAPPED if strict and _swapped(files) else "", parts
+
+
+def albums_of(files: Sequence[Mapping[str, Any]]) -> list[list[Mapping[str, Any]]]:
+    """The albums a folder's files are of, as the index has them, the largest first, by the
+    release groups they name: two editions of one album are one here, as its tracks may name
+    several. A file or so of another makes no second album (matching.SECOND_ALBUM)."""
+    named = [f for f in files if (f.get("tags") or {}).get("mb_albumid")]
+    group = {
+        f["tags"]["mb_albumid"]: f["tags"]["mb_releasegroupid"]
+        for f in named
+        if f["tags"].get("mb_releasegroupid")
+    }
+    each: dict[str, list[Mapping[str, Any]]] = {}
+    for f in named:
+        release = f["tags"]["mb_albumid"]
+        each.setdefault(str(group.get(release) or release), []).append(f)
+    albums = sorted(each.values(), key=len, reverse=True)
+    return [a for n, a in enumerate(albums) if not n or len(a) >= SECOND_ALBUM]
+
+
+# ── What the index says ────────────────────────────────────────────────────────────────
+
+# As many albums as this are read at once, rather than one by one.
+MANY = 100
+
+
+@dataclass(frozen=True)
+class Left:
+    """What of an album isn't renamed with it, or differently: the files left as they are, and
+    what Use left for Rename (editing.left_by_use)."""
+
+    out: Collection[str] = ()
+    rest: Mapping[str, Any] = field(default_factory=dict)
+
+    @property
+    def files(self) -> set[str]:
+        return {*self.out, *(self.rest.get("left") or ())}
+
+
+def left_out(
+    ignored: Mapping[str, Collection[str]], folder: str, pieces: Sequence[str] = ()
+) -> set[str]:
+    """An album's files left as they are (Libraries.ignored), as its own names call them: those
+    of a disc folder with it before them."""
+    if not pieces:
+        return set(ignored.get(folder, ()))
+    return {f"{p.rsplit('/', 1)[-1]}/{n}" for p in pieces for n in ignored.get(p, ())}
+
+
+def mark_of(template: str, left: Left, files: Sequence[Mapping[str, Any]] | None = None) -> str:
+    """What an answer was worked out from, beside the album's files; with them for an album of
+    disc folders, whose answer is kept with its first disc."""
+    said: list[Any] = [VERSION, template, sorted(left.out), left.rest or None]
+    if files is not None:
+        said.append([[f["name"], f["tags"], (f.get("extra") or {}).get("naming")] for f in files])
+    text = json.dumps(said, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _ending(name: str, kind: Any) -> str:
+    """mend.ending, by the format the file was read as."""
+    own = os.path.splitext(name)[1].lower()
+    right = {"mp3": ".mp3", "flac": ".flac"}.get(str(kind or "").lower())
+    return right if right and own in (".mp3", ".flac") else own
+
+
+def answer(
+    folder: str, files: Sequence[Mapping[str, Any]], template: str, left: Left
+) -> dict[str, Any]:
+    """What Rename would make of an album, by what the index has of its files: the folder its
+    names ask for (to), whether any file gets another name (off), or why it can't be renamed
+    (why); unsure, where the names are made from what isn't kept of its files yet, which the
+    next check reads. bare: whether it is several albums, one of them without a picture."""
+    away = left.files
+    whole = [f for f in files if not f.get("error")]
+    held = [
+        (f, {**f["tags"], **((f.get("extra") or {}).get("naming") or {})})
+        for f in whole
+        if f["name"] not in away
+    ]
+    mine = [
+        File(str(f["name"]), tags, _ending(str(f["name"]), f.get("format")), folder)
+        for f, tags in held
+    ]
+    each = albums_of(whole)
+    out: dict[str, Any] = {}
+    if len(each) > 1 and not all(any(f["images"] for f in of) for of in each):
+        out["bare"] = True
+    if not mine:
+        return out | {"to": folder}
+    asked = [f for f in NAMED_BY if f"%{f}%" in template]
+    if asked and any("naming" not in (f.get("extra") or {}) for f, _ in held):
+        return out | {"to": folder, "unsure": True}
+    parts = [p["files"] for p in left.rest.get("parts") or ()]
+    why, _ = place(mine, template, parts if len(parts) > 1 else ())
+    if why:
+        return out | {"to": folder, "why": why}
+    off = any(f.to.rpartition("/")[2] != f.name for f in mine)
+    return out | {"to": mine[0].to.rpartition("/")[0], **({"off": True} if off else {})}
+
+
+class _Index:
+    """Where other albums' music is, by the index, as beside.py asks it."""
+
+    def __init__(self, libraries: Libraries, library: int, folders: Collection[str]) -> None:
+        self.libraries, self.library = libraries, library
+        self.folders = set(folders)
+        self.inside: dict[str, list[str]] = defaultdict(list)
+        for folder in folders:
+            self.inside[folder.rpartition("/")[0]].append(folder)
+        self._said: dict[str, list[beside.About]] = {}
+
+    def there(self, own: Collection[str], top: str, inside: bool) -> list[str]:
+        there = [top] if top in self.folders else []
+        there += [f for f in self.inside.get(top, ()) if inside and f != top]
+        return [f for f in there if f not in own]
+
+    def tell(self, folders: Sequence[str]) -> list[beside.About]:
+        for folder in folders:
+            if folder not in self._said:
+                album = self.libraries.album(self.library, folder) or {}
+                self._said[folder] = [
+                    beside.said_by(f["tags"], f.get("format"), folder.rpartition("/")[2])
+                    for f in album.get("files") or ()
+                    if not f.get("error")
+                ]
+        return [said for folder in folders for said in self._said[folder]]
+
+
+def standing(
+    libraries: Libraries,
+    library: int,
+    template: str,
+    named: Mapping[str, Mapping[str, Any]],
+    left: Mapping[str, Left],
+    discs: Mapping[str, tuple[Sequence[str], Mapping[str, Any]]],
+) -> dict[str, dict[str, Any]]:
+    """For each album, whether Rename would change its folder or any file's name (rename), and
+    the folder it would get (to) or why it can't be renamed (why); which edition it is, where
+    another album has its folder's name (edition). named: each folder's summary, with the
+    answer kept with it; left: what isn't renamed with an album; discs: the albums of disc
+    folders, each with these and its files."""
+    kept: dict[str, Mapping[str, Any]] = {}
+    marks: dict[str, str] = {}
+    pieces = {piece for its, _ in discs.values() for piece in its}
+    nothing = Left()
+    ask = []
+    for folder, summary in named.items():
+        if folder in pieces:
+            continue
+        marks[folder] = mark_of(template, left.get(folder, nothing))
+        was = summary.get("naming") or {}
+        if was.get("mark") == marks[folder]:
+            kept[folder] = was
+        else:
+            ask.append(folder)
+    fresh: dict[str, tuple[str, dict[str, Any]]] = {}
+    for unit, (its, album) in discs.items():
+        mark = mark_of(template, left.get(unit, nothing), album["files"])
+        was = (named.get(its[0]) or {}).get("naming") or {}
+        if was.get("mark") != mark:
+            [now] = libraries.fingerprints(library, [its[0]]).values() or [""]
+            was = {"mark": mark, **answer(unit, album["files"], template, left.get(unit, nothing))}
+            fresh[its[0]] = (now, dict(was))
+        kept[unit] = was
+    if ask:
+        now_of = libraries.fingerprints(library, ask if len(ask) <= MANY else ())
+        if len(ask) > MANY:
+            albums = {a["folder"]: a for a in libraries.albums(library)}
+        else:
+            albums = {f: a for f in ask if (a := libraries.album(library, f))}
+        for folder in ask:
+            if folder in albums:
+                files = albums[folder]["files"]
+                said = answer(folder, files, template, left.get(folder, nothing))
+                kept[folder] = {"mark": marks[folder], **said}
+                fresh[folder] = (now_of.get(folder, ""), dict(kept[folder]))
+    libraries.told(library, fresh)
+    index = _Index(libraries, library, named)
+    out = {}
+    for folder, was in kept.items():
+        own = {folder, *(discs[folder][0] if folder in discs else ())}
+        out[folder] = _now(index, folder, own, was, left.get(folder, nothing).rest)
+    return out
+
+
+def _now(
+    index: _Index, folder: str, own: set[str], was: Mapping[str, Any], rest: Mapping[str, Any]
+) -> dict[str, Any]:
+    """An album's answer with what lies around it now, which other albums change. settled:
+    Rename came to it, and had nothing more to do."""
+    out: dict[str, Any] = {k: True for k, on in was.items() if k == "bare" and on}
+    if was.get("used"):
+        out["settled"] = True
+    if why := was.get("why"):
+        return out | {"rename": False, "why": why}
+    to = str(was["to"])
+    here = to
+    if to != folder:
+        here, _ = beside.folder_for(
+            to,
+            folder,
+            lambda: index.tell(sorted(own & index.folders)),
+            lambda top, inside: index.there(own, top, inside),
+            index.tell,
+        )
+        if here == folder and beside.is_beside(folder, to):
+            out["edition"] = folder[len(to) + 2 : -1]
+        elif not here:
+            out["beside"] = True
+    comes = bool(rest.get("strays")) or len(rest.get("parts") or ()) > 1
+    more = not was.get("used") and comes
+    out["rename"] = bool(here != folder or was.get("off") or was.get("unsure") or more)
+    if to != folder and "edition" not in out:
+        out["to"] = to
+    return out
+
+
+def in_turn(libraries: Libraries, library: int, folders: Sequence[str]) -> list[str]:
+    """Albums to rename, in their order but for those whose new folder another of them has now
+    and leaves: they come after it, or each would get one beside it that nothing asks for any
+    more; and so does a second version of an album kept inside the album's folder."""
+    named = libraries.named(library)
+    to_of = {f: str((named.get(f, {}).get("naming") or {}).get("to") or f) for f in folders}
+    after: dict[str, int] = {}
+
+    def place_of(folder: str, seen: tuple[str, ...] = ()) -> int:
+        if folder in after or folder in seen:
+            return after.get(folder, 0)
+        to, above = to_of[folder], folder.rpartition("/")[0]
+        first = [to] if to != folder and to_of.get(to, to) != to else []
+        first += [above] if above and to_of.get(above) == to else []
+        after[folder] = max((place_of(f, (*seen, folder)) + 1 for f in first), default=0)
+        return after[folder]
+
+    return sorted(folders, key=place_of)
+
+
+def as_found(
+    libraries: Libraries, library: int, folder: str, template: str, left: Left, why: str = ""
+) -> None:
+    """What Rename came to for an album it left as it is, by the files themselves: it has its
+    names already, or can't get them (why). Kept in place of the index's answer, which goes by
+    less: else the album would be to rename for ever."""
+    pieces = libraries.discs(library).get(folder) or []
+    at = pieces[0] if pieces else folder
+    album = libraries.album(library, folder)
+    if album is None:
+        return
+    mark = mark_of(template, left, album["files"] if pieces else None)
+    now = libraries.fingerprints(library, [at]).get(at, "")
+    said = answer(folder, album["files"], template, left)
+    to = said["to"] if beside.is_beside(folder, said["to"]) else folder
+    bare = {"bare": True} if said.get("bare") else {}
+    found = {"mark": mark, "to": to, "used": True, **bare, **({"why": why} if why else {})}
+    libraries.told(library, {at: (now, found)})

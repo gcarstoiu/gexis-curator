@@ -195,7 +195,7 @@ def where_now(record: Record) -> str:
     return str(record["path_after"] or record["detail"].get("to"))
 
 
-def _goes_back(record: Record) -> bool:
+def goes_back(record: Record) -> bool:
     """Whether a record moved a music file out of its folder."""
     before, after = record["path_before"], record["path_after"] or record["detail"].get("to")
     return bool(
@@ -219,7 +219,7 @@ def in_the_way(
     as those on no track of the album are; None where that wasn't kept, before release
     candidate 32: then only a folder that was left empty can be told. back: files put back
     there by an Undo that got only so far. now: where a record's file is."""
-    moved = {str(r["path_before"]): (now(r), r) for r in records if _goes_back(r)}
+    moved = {str(r["path_before"]): (now(r), r) for r in records if goes_back(r)}
     emptied = {
         str(r["path_before"])
         for r in records

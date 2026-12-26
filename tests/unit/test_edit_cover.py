@@ -37,7 +37,7 @@ def test_a_cover_found_waits_with_the_album(
     monkeypatch.setattr(editing, "choose_cover", found)
     wanted = {"source": "MusicBrainz", "release": "rel-1", "release_group": "group-1"}
     result = editing.edit_album(
-        "A", params(tmp_path, cover_for=wanted, cover_order=["caa"]), NO_SLOTS
+        "A", params(tmp_path, cover_for=[wanted], cover_order=["caa"]), NO_SLOTS
     )
     assert result["state"] == "edited", result
     assert result["cover_found"]["url"] == "https://coverartarchive.org/x.jpg"
@@ -49,12 +49,12 @@ def test_a_cover_found_waits_with_the_album(
 def test_no_release_named_no_cover_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     album(tmp_path)
     monkeypatch.setattr(editing, "choose_cover", lambda *_: None)
-    result = editing.edit_album("A", params(tmp_path, cover_for=None), NO_SLOTS)
+    result = editing.edit_album("A", params(tmp_path, cover_for=[]), NO_SLOTS)
     assert result == {
         "state": "refused",
         "reason": "Its files name no MusicBrainz release, which covers are found by.",
         "code": "none",
     }
     wanted = {"source": "MusicBrainz", "release": "rel-1", "release_group": None}
-    result = editing.edit_album("A", params(tmp_path, cover_for=wanted), NO_SLOTS)
+    result = editing.edit_album("A", params(tmp_path, cover_for=[wanted]), NO_SLOTS)
     assert result["reason"] == "None of your cover sources has one for its release."

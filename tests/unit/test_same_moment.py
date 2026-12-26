@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Two jobs that give two copies of an album one new folder at the same moment: each found it
+free, and both ended up in it (the review of release candidate 31)."""
+
+import contextlib
+import shutil
+import threading
+import time
+from collections import defaultdict
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mediafile import MediaFile
+
+from gexis_curator import applying, writing
+
+SILENCE = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
+
+
+class Slots:
+    """The service's side: turns, and records that are only counted."""
+
+    def __init__(self) -> None:
+        self.turns: dict[str, threading.Lock] = defaultdict(threading.Lock)
+        self.count = 0
+
+    @contextlib.contextmanager
+    def alone(self, what: str) -> Iterator[None]:
+        with self.turns[what]:
+            yield
+
+    def call(self, name: str, given: Any) -> Any:
+        self.count += 1
+        if name == "undo.keep_all":
+            return [self.count] * len(given)
+        return self.count
+
+
+def album(folder: Path, kind: str) -> None:
+    folder.mkdir(parents=True)
+    for n in (1, 2):
+        path = folder / f"{n}.{kind}"
+        shutil.copyfile(SILENCE / f"silence.{kind}", path)
+        media = MediaFile(str(path))
+        media.title, media.album, media.artist, media.track = f"Song {n}", "Tide", "Band", n
+        media.mb_albumid = "rel-1"
+        media.save()
+
+
+def rename(root: Path, folder: str, kind: str, slots: Slots) -> dict[str, Any]:
+    changes = [
+        {
+            "file": f"{n}.{kind}",
+            "tags": [],
+            "path": {"from": f"{folder}/{n}.{kind}", "to": f"Band/Tide/0{n}.{kind}"},
+        }
+        for n in (1, 2)
+    ]
+    params = {"job": 1, "library": 1, "root": str(root), "target": str(root), "mode": "inplace"}
+    more = {"cover": None, "release": None, "id3v23": False, "cover_file": None}
+    given = {**params, **more, "changes": changes, "user_agent": "test"}
+    return applying.apply_album(folder, given, slots)  # type: ignore[arg-type]
+
+
+def test_what_came_since_the_names_were_worked_out(tmp_path: Path) -> None:
+    album(tmp_path / "one", "flac")
+    album(tmp_path / "two", "mp3")
+    slots = Slots()
+    assert rename(tmp_path, "one", "flac", slots)["to"] == "Band/Tide"
+    assert rename(tmp_path, "two", "mp3", slots)["to"] == "Band/Tide (MP3)"
+    assert not (tmp_path / "two").exists()
+
+
+@pytest.mark.parametrize("wait", [0.0, 0.2])
+def test_two_at_the_same_moment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wait: float
+) -> None:
+    kinds = ("flac", "mp3", "ogg", "wav")
+    for kind in kinds:
+        album(tmp_path / kind, kind)
+    move = writing.move
+
+    def slowly(source: Path, target: Path, across: Any = None) -> list[Path]:
+        time.sleep(wait)
+        return move(source, target, across)
+
+    monkeypatch.setattr(writing, "move", slowly)
+    slots, start = Slots(), threading.Barrier(len(kinds))
+    came: dict[str, dict[str, Any]] = {}
+
+    def run(kind: str) -> None:
+        start.wait()
+        came[kind] = rename(tmp_path, kind, kind, slots)
+
+    threads = [threading.Thread(target=run, args=(kind,)) for kind in kinds]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert {done["state"] for done in came.values()} == {"applied"}
+    folders = {done["to"] for done in came.values()}
+    assert len(folders) == len(kinds) and "Band/Tide" in folders
+    for folder in folders:
+        assert len({p.suffix for p in (tmp_path / folder).iterdir()}) == 1
