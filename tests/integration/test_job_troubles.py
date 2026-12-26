@@ -5,6 +5,7 @@ greets (the review of release candidate 31). Real workers, a scheduler of its ow
 
 import asyncio
 import shutil
+import socket
 import sqlite3
 import threading
 import time
@@ -304,8 +305,6 @@ async def test_albums_that_need_a_service_asking_for_hours_fail_and_the_job_goes
 
 
 async def test_a_worker_killed_as_it_greets_stops_no_other(bench: Bench) -> None:
-    import socket
-
     for _ in range(3):
         cut = socket.socket(socket.AF_UNIX)
         cut.connect(bench.slots.address)
@@ -354,6 +353,17 @@ async def test_a_job_joined_while_it_ends_goes_on(bench: Bench) -> None:
         job = bench.add(queue, kind, ["a0"])
         await bench.until(job, "finished")
         assert states(bench, job) == ["done", "done"]
+
+
+async def test_a_stop_as_a_worker_is_killed_in_its_greeting_ends(tmp_path: Path) -> None:
+    """The stop greeted the slot server itself, and waited for an answer for ever where that
+    had met the broken greeting just then."""
+    for _ in range(150):
+        slots = SlotServer(Limiter(), asyncio.get_running_loop())
+        with socket.socket(socket.AF_UNIX) as cut:
+            cut.connect(slots.address)
+        await asyncio.wait_for(asyncio.to_thread(slots.close), 5)
+        assert not Path(slots.address).exists()
 
 
 async def test_every_worker_is_told_to_stop_at_once(tmp_path: Path) -> None:

@@ -17,6 +17,7 @@ import fcntl
 import logging
 import secrets
 import shutil
+import socket
 import tempfile
 import threading
 import time
@@ -114,8 +115,11 @@ class SlotServer:
 
     def close(self) -> None:
         self.closing = True
-        with contextlib.suppress(OSError):  # wake the accepting thread
-            Client(self.address, family="AF_UNIX", authkey=self.authkey).close()
+        # Wakes the accepting thread. Without a greeting: that thread may have ended just now,
+        # as with a worker stopped in the middle of its own, and none would ever answer.
+        with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as wake:
+            wake.settimeout(1)
+            wake.connect(self.address)
         self.listener.close()
         shutil.rmtree(self.folder, ignore_errors=True)
 
