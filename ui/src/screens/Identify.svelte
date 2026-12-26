@@ -262,6 +262,7 @@
         : ownLine(r);
       const relSays =
         r.pick_failed ? `The release you picked wasn’t looked up: ${r.pick_failed}. Try again.`
+        : changed && r.changed_all ? 'Its files changed since it was identified.'
         : changed ? `${count(newer, 'file')} changed or ${newer === 1 ? 'was' : 'were'} added since it was identified.`
         : st === 'clash' && r.pair ? `Another copy is in ${listed(r.pair.with)}.`
         : is;

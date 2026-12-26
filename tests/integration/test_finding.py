@@ -63,7 +63,7 @@ async def client(aiohttp_client: ClientMaker, tmp_path: Path) -> Client:
     # With a key, what AcoustID heard before is asked with.
     app: Any = client.app
     app[KEYS_KEY].app_key = "app"
-    app[KEYS_KEY].keys.put("acoustid", "user")
+    app[KEYS_KEY].keys.put("acoustid", "USERKEY")
     await client.post("/api/libraries/1/match", json={"folders": ["Hard", "Busy", "Sure"]})
     await idle(client)
     return client
