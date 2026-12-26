@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 import test_unread
-from mediafile import MediaFile
+from mediafile import Image, ImageType, MediaFile
 from test_unread import SILENCE, ClientMaker, idle, posted, said, service
 from world_for_tests import KINDS, WORLD, ident, picture
 
@@ -331,6 +331,112 @@ async def test_the_second_discs_files_come_along_with_a_number(
         *("Scans/back.jpg", "Scans (2)/back.jpg"),
     }
     assert not (old / "Band/Tide").exists()
+    await undone(client, job)
+    assert tree(old) == before
+
+
+def disc(folder: Path, d: int, cover: str = "cover.jpg") -> None:
+    """One disc of an album with everything beside its tracks that discs have."""
+    album(folder, "rel-1", disc=d, disctotal=2)
+    (folder / "01 Song 1.lrc").write_text(f"[00:01.00] disc {d}")
+    (folder / cover).write_bytes(picture(f"disc {d}"))
+    (folder / "rip.log").write_text(f"log {d}")
+    (folder / "disc.cue").write_text('FILE "01 Song 1.mp3" MP3\nFILE "02 Song 2.mp3" MP3\n')
+    (folder / "Scans").mkdir()
+    (folder / "Scans/back.jpg").write_bytes(b"back %d" % d)
+
+
+BESIDE = {
+    *("cover.jpg", "cover (2).jpg", "rip.log", "rip (2).log", "disc.cue", "disc (2).cue"),
+    *("Scans/back.jpg", "Scans (2)/back.jpg", "1-01 Song 1.lrc", "2-01 Song 1.lrc"),
+}
+
+
+@pytest.mark.parametrize("second", ["cover.jpg", "folder.jpg"])
+async def test_the_discs_of_an_album_whose_folder_keeps_its_name_come_up_into_it(
+    aiohttp_client: ClientMaker, tmp_path: Path, second: str
+) -> None:
+    """The usual case: only the discs are joined. Their covers, scans and logs stayed behind, in
+    two folders without music."""
+    tide = "Band/2001 - Tide"
+
+    def build(old: Path) -> None:
+        disc(old / tide / "CD1", 1, "folder.jpg" if second == "cover.jpg" else "cover.jpg")
+        disc(old / tide / "CD2", 2, second)
+        # What isn't the discs': the album's own booklet, and a folder with other music.
+        (old / tide / "booklet.pdf").write_bytes(b"booklet")
+        album(old / tide / "CD2/Interview", "rel-9", album="Talk")
+
+    client, old = await library(aiohttp_client, tmp_path, build)
+    before = tree(old)
+    # The interview is an album of its own to the index: only the discs are joined here.
+    job = await rename(client, tide)
+    here = {Path(n).relative_to(tide).as_posix() for n in names(old)}
+    talk = {f"CD2/Interview/0{i} Song {i}.mp3" for i in (1, 2)}
+    first, other = (
+        ("folder.jpg", "cover (2).jpg")
+        if second == "cover.jpg"
+        else ("cover.jpg", "folder (2).jpg")
+    )
+    tracks = {f"{d}-0{i} Song {i}.mp3" for d in (1, 2) for i in (1, 2)}
+    covers = {"cover.jpg", "cover (2).jpg"}
+    assert here == (BESIDE - covers) | {first, other, "booklet.pdf"} | tracks | talk
+    assert not (old / tide / "CD1").exists()
+    assert '"2-01 Song 1.mp3"' in (old / tide / "disc (2).cue").read_text()
+    # The first disc's cover is the album's: none is to be looked for.
+    row = (await rows(client))[tide]
+    assert (row["cover_file"], row["rename"], row["discs"]) == (first, False, 0)
+    again = await came(client, await rename(client, tide))
+    assert (again["written"], again["without"]) == (0, 1)
+    await undone(client, job)
+    assert tree(old) == before
+
+
+async def test_a_disc_inside_brings_its_files_and_leaves_the_albums(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """The first disc lies in the album's folder itself."""
+    tide = "Band/2001 - Tide"
+
+    def build(old: Path) -> None:
+        disc(old / tide, 1, "folder.jpg")
+        disc(old / tide / "CD2", 2)
+        for path in (old / tide / "CD2").glob("*.mp3"):
+            media = MediaFile(str(path))
+            media.images = [Image(picture("in the files"), type=ImageType.front)]
+            media.save()
+
+    client, old = await library(aiohttp_client, tmp_path, build)
+    before = tree(old)
+    job = await rename(client, tide, f"{tide}/CD2")
+    here = {Path(n).relative_to(tide).as_posix(): b for n, b in tree(old).items()}
+    assert {n for n in here if not n.endswith(".mp3")} == (BESIDE - {"cover.jpg"}) | {"folder.jpg"}
+    assert here["folder.jpg"] == picture("disc 1") and here["cover (2).jpg"] == picture("disc 2")
+    row = (await rows(client))[tide]
+    assert (row["cover_file"], row["rename"]) == ("folder.jpg", False)
+    await undone(client, job)
+    assert tree(old) == before
+
+
+async def test_a_disc_inside_without_a_cover_file_leaves_the_albums_cover(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """The cover its tracks carry was saved over the album's own."""
+    tide = "Band/2001 - Tide"
+
+    def build(old: Path) -> None:
+        disc(old / tide, 1)
+        disc(old / tide / "CD2", 2)
+        (old / tide / "CD2/cover.jpg").unlink()
+        for path in (old / tide / "CD2").glob("*.mp3"):
+            media = MediaFile(str(path))
+            media.images = [Image(picture("in the files"), type=ImageType.front)]
+            media.save()
+
+    client, old = await library(aiohttp_client, tmp_path, build)
+    before = tree(old)
+    job = await rename(client, tide, f"{tide}/CD2")
+    assert (old / tide / "cover.jpg").read_bytes() == picture("disc 1")
     await undone(client, job)
     assert tree(old) == before
 

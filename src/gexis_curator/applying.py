@@ -873,12 +873,14 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
     pieces = [here / piece for piece in params.get("pieces") or []]
 
     def besides(copier: copying.Copier | None) -> None:
-        if new == here or goes is None:
+        if goes is None:
             return
         planned = {p["source"] for p in plan} | album.sidecars
-        for piece in pieces:
-            to = to_of.get(piece, new) if len(discs) > 1 else new
-            went.update(_extras(album, piece, to, copier, planned, goes))
+        # Also where the album's folder keeps its name, and only its discs are put together.
+        to = {piece: to_of.get(piece, new) if len(discs) > 1 else new for piece in pieces}
+        went.update(_of_the_discs(album, root, params, to, copier, planned))
+        if new == here:
+            return
         went.update(_extras(album, here, new, copier, planned, goes, set(pieces)))
         if copier is not None and params.get("of_the_artist"):
             went["artist"] = _of_the_artist(album, here, target, new, copier, params, rest)
@@ -886,7 +888,10 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
     try:
         counts = _written(album, plan, cover, bool(params.get("id3v23")), copy, besides)
         went["lyrics"] += counts.pop("lyrics", 0)
-        saved = cover or keep_cover
+        # The one its tracks carry doesn't take the place of one that is there, as where a disc
+        # joins its album.
+        joins = keep_cover is not None and album.root is not None and _has_cover(new)
+        saved = cover or (None if joins else keep_cover)
         name = None
         if saved:
             name = _cover_file(album, new / cover_name(saved), saved)
@@ -953,8 +958,8 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
         ]
     if not copy and new != here:
         out["stayed"] = _behind(here, params.get("pieces") or [], set())
-    if goes is not None and new != here:
-        _told_rest(rest, subject, goes, album)
+    if goes is not None and (new != here or pieces):
+        _told_rest(rest, subject, goes, album, new == here)
         out |= {"rest": rest} if rest else {}
     return out
 
@@ -1177,9 +1182,12 @@ def _apply_parts(
             name = _cover_file(album, new / cover_name(saved), saved) if saved else None
             made.append({"new": new, "cover": name, "note": note})
         first = made[0]["new"] if made else here
-        if first != here and goes is not None:
+        if goes is not None:
             planned = {p["source"] for p in plan} | album.sidecars
-            others = _others(album, here, first, copy, planned, goes)
+            to = dict.fromkeys(pieces, first)
+            others = _others(album, here, first, copy, planned, goes, root, params, to)
+            for piece in pieces if not copy else ():
+                _tidy(album, piece, root)
             if not copy and here not in [m["new"] for m in made]:
                 with _alone(slots, "artists"):
                     _tidy(album, here, root)
@@ -1943,16 +1951,46 @@ class Along:
 
 
 def _others(
-    album: Album, here: Path, new: Path, copy: bool, planned: set[Path], goes: Along
+    album: Album,
+    here: Path,
+    new: Path,
+    copy: bool,
+    planned: set[Path],
+    goes: Along,
+    root: Path | None = None,
+    params: Mapping[str, Any] = MappingProxyType({}),
+    discs: Mapping[Path, Path] = MappingProxyType({}),
 ) -> Counter[str]:
-    """_extras, with nothing else on its way."""
-    if not copy:
-        return _extras(album, here, new, None, planned, goes)
-    copier = copying.Copier(album.copied)
+    """_extras, with nothing else on its way; first of the album's disc folders, if it has any
+    (_of_the_discs)."""
+    copier = copying.Copier(album.copied) if copy else None
     try:
-        return _extras(album, here, new, copier, planned, goes)
+        went = _of_the_discs(album, root, params, discs, copier, planned) if root else Counter()
+        if new != here:
+            went.update(_extras(album, here, new, copier, planned, goes, set(discs)))
+        return went
     finally:
-        copier.finish()
+        if copier is not None:
+            copier.finish()
+
+
+def _of_the_discs(
+    album: Album,
+    root: Path,
+    params: Mapping[str, Any],
+    discs: Mapping[Path, Path],
+    copier: copying.Copier | None,
+    planned: set[Path],
+) -> Counter[str]:
+    """What else the disc folders of an album hold goes into the folder their tracks go to
+    (discs: each with that), the first disc's before the second's, whose cover isn't to be the
+    album's. All of it is the album's, whatever else lies beside the discs."""
+    went: Counter[str] = Counter()
+    for n, (piece, new) in enumerate(discs.items()):
+        if piece != new:
+            goes = Along(piece, root, params, own=True)
+            went.update(_extras(album, piece, new, copier, planned, goes, later=n > 0))
+    return went
 
 
 def _files_in(folder: Path) -> list[str]:
@@ -1967,6 +2005,7 @@ def _extras(
     planned: set[Path],
     goes: Along,
     pieces: Collection[Path] = (),
+    later: bool = False,
 ) -> Counter[str]:
     """What else the album's folder holds goes with it: covers, booklets and other files
     that aren't audio, and subfolders without music; how many of each kind. A name taken in the
@@ -1975,10 +2014,14 @@ def _extras(
     lyrics files (0072). Nothing goes from the library's own folder, whose other contents
     aren't this album's; from one with other albums only a cover (Along); and the album's own
     tracks, written already, never go twice (a copy leaves them in place under their old
-    names)."""
+    names). later: of a disc that isn't the first, as one is that joins its album's folder: its
+    cover gets a number where there is one already, of whatever name, or players and Library
+    would show it as the album's."""
     went: Counter[str] = Counter()
     if here == goes.root:
         return went
+    held = copier.names(new) if copier is not None else os.listdir(new) if new.is_dir() else ()
+    covered = (later or new in here.parents) and cover_file(held) is not None
     stray = {
         path
         for name in os.listdir(here)
@@ -1997,14 +2040,15 @@ def _extras(
         if not (goes.takes_folder(source) if folder else source.is_file() and goes.takes(name)):
             continue
         there = copier.names(new) if copier is not None else set()
-        if name in there or os.path.lexists(dest):
+        second = covered and not folder and _kind(name) == "covers"
+        if second or name in there or os.path.lexists(dest):
             if copier is None and writing.itself(source, dest):
                 continue  # its folder got other capitals, on a disk that ignores them
             # Another disc's cover that is the same file goes once; it may be on its way yet.
             if copier is not None and _alike(source, copier.coming.get(dest, dest)):
                 album.went.add(source)
                 continue
-            dest = new / numbered(name, there | set(os.listdir(new)))
+            dest = new / numbered(name, {name} | there | set(os.listdir(new)))
         if copier is not None and folder:
             names = _copy_folder(album, copier, source, dest)
         elif copier is not None:
@@ -2112,13 +2156,16 @@ def _unnamed_in(folder: Path) -> int:
     return n
 
 
-def _told_rest(rest: dict[str, Any], subject: str, goes: Along, album: Album) -> None:
-    """How much of what is in the album's old folder, but for music, didn't go with it."""
+def _told_rest(
+    rest: dict[str, Any], subject: str, goes: Along, album: Album, stays: bool = False
+) -> None:
+    """How much of what is in the album's old folder, but for music, didn't go with it; or in
+    its disc folders alone, where the album keeps its folder (stays)."""
     if subject in rest or goes.here == goes.root:
         return
     left = 0
     for folder in (goes.here, *(goes.here / piece for piece in sorted(goes.pieces))):
-        if not folder.is_dir():
+        if not folder.is_dir() or (stays and folder == goes.here):
             continue
         lyrics = {
             side
@@ -2566,6 +2613,9 @@ def _undo(
     if action == "move" and before and after:
         return _moved_back(before, after, state, detail, roots, across)
     if action in ("cover", "file") and after:
+        if state == "kept":
+            # Cut off as it was written: the half of it that may be there isn't the user's.
+            writing.gone(writing.beside(after))
         return _file_back(after, detail, state, images, roots)
     return "left", f"An undo record of an unknown kind ({action})."
 
