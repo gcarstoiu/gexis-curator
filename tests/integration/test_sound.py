@@ -419,6 +419,24 @@ async def test_a_folder_changed_since_a_piece_was_kept_is_analysed_anew(
     assert (tmp_path / "analysed").read_text().split() == [f"{n:02d}" for n in range(2, 8)]
 
 
+async def test_a_file_replaced_while_its_piece_is_analysed_is_analysed_anew(
+    large: Client, tmp_path: Path
+) -> None:
+    await large.post("/api/libraries/1/sound", json={})
+    noted = tmp_path / "analysed"
+    for _ in range(600):
+        if noted.exists():
+            break
+        await asyncio.sleep(0.01)
+    # As a check finds it: the first piece, of two files, is still under way.
+    conn = large.app[JOBS_KEY].conn
+    conn.execute("UPDATE files SET mtime_ns = mtime_ns + 1 WHERE name = '01.mp3'")
+    assert large.app[SOUND_KEY].sound.get(1, "Podcast") is None
+    await idle(large)
+    names = [f"{n:02d}" for n in range(1, 8)]
+    assert noted.read_text().split() == [*names[:2], *names]
+
+
 async def test_an_album_none_of_whose_tracks_could_be_analysed(
     large: Client, tmp_path: Path
 ) -> None:

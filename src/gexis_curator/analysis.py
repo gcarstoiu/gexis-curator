@@ -476,7 +476,7 @@ def analyse_album(subject: str, params: Mapping[str, Any], slots: SlotClient) ->
         found = analyse(here, take, tools)
         part = together(part, found) if part else found
         if len(take) < len(left):
-            return {"state": "part", "part": part}
+            return {"state": "part", "part": part, "seen": params.get("seen")}
         if all("error" in t for t in part["tracks"].values()):
             return {"state": "failed", "sound": whole(part, tools), "reason": _why_none(part)}
         sound = whole(part, tools)
