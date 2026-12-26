@@ -17,6 +17,9 @@ export const LEVELS = /** @type {const} */ (['error', 'warning', 'info', 'debug'
 export const diag = $state({
   /** @type {Record<string, any> | null} */
   status: null,
+  /** The status, or the log, couldn't be read the last time it was asked for. */
+  noStatus: false,
+  noLog: false,
   /** @type {Entry[]} */
   entries: [],
   more: false,
@@ -32,6 +35,7 @@ export const diagView = $state({ ref: /** @type {string | null} */ (null) });
 export async function loadStatus() {
   const { status, data } = await api('/api/diagnostics/status');
   if (isOk(status)) diag.status = data;
+  diag.noStatus = !isOk(status);
 }
 
 // The page keeps at most this many of the newest: left open over a busy log, it got slower
@@ -49,6 +53,7 @@ export async function loadLog(older = false) {
     return api(`/api/diagnostics/log?${query}`);
   };
   let { status, data } = await ask(200);
+  diag.noLog = !isOk(status);
   if (!isOk(status)) return false;
   if (older) {
     diag.entries = [...diag.entries, ...(data.entries ?? [])];
