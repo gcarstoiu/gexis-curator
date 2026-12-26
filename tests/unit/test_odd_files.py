@@ -12,17 +12,19 @@ import resource
 import shutil
 import signal
 import struct
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import mutagen
 import pytest
 from mediafile import Image, ImageType, MediaFile
 from test_applying import AUDIO, Slots, snapshot
 from test_disks import apply, params, undone
 from test_writing import FILES, png
 
-from gexis_curator import applying, editing, writing
+from gexis_curator import applying, copying, editing, jobs, writing
 
 TITLE = [{"field": "title", "from": None, "to": "Song"}]
 LONG = [{"field": "comments", "from": None, "to": "la " * 4000}]
@@ -214,7 +216,7 @@ def test_no_room_for_the_tags_counts_among_those_without_room() -> None:
         try:
             raise OSError(errno.ENOSPC, "No space left on device")
         except OSError as error:
-            raise applying.mutagen.MutagenError(str(error)) from error
+            raise mutagen.MutagenError(str(error)) from error
 
     with pytest.raises(OSError) as said:
         edit()
@@ -243,3 +245,163 @@ def test_the_audio_is_found_past_a_damaged_tag(tmp_path: Path) -> None:
     with path.open("ab") as f:
         f.write(b"APETAGEX" + struct.pack("<IIII", 2000, 0, 0, 0) + bytes(8))
     assert writing.layout(path).end == end + 32
+
+
+def pages(data: bytes) -> list[bytes]:
+    out, pos = [], 0
+    while pos < len(data):
+        table = data[pos + 27 : pos + 27 + data[pos + 26]]
+        end = pos + 27 + len(table) + sum(table)
+        out.append(data[pos:end])
+        pos = end
+    return out
+
+
+def numbered(page: bytes, number: int, serial: bytes = b"") -> bytes:
+    blank = page[:14] + (serial or page[14:18]) + struct.pack("<I", number) + bytes(4) + page[26:]
+    return blank[:22] + writing._ogg_checksum(blank) + blank[26:]
+
+
+def odd_ogg(kind: str, what: str) -> bytes:
+    """An Ogg file as a broken-off download, a joined recording or a bad spot leaves it."""
+    data = (AUDIO / f"silence.{kind}").read_bytes()
+    first, second, *rest = pages(data)
+    # More pages than the second of silence has: the last ones once more, numbered on.
+    many = [first, second, *rest]
+    for _ in range(6):
+        many += [numbered(rest[-1], len(many))]
+    if what == "cut off":
+        return b"".join(many)[:-5]
+    if what == "a page lost":
+        return b"".join(many[:-3] + many[-2:])
+    if what == "two streams":
+        return data + b"".join(numbered(p, n, b"abcd") for n, p in enumerate(pages(data)))
+    if what == "numbers from elsewhere":
+        far = 0xFFFFFFFE  # and on, past the last number there is
+        return b"".join(
+            many[:-4] + [numbered(p, (far + n) % (1 << 32)) for n, p in enumerate(many[-4:])]
+        )
+    bad = many[-2]
+    return b"".join([*many[:-2], bad[:22] + b"\x01\x02\x03\x04" + bad[26:], many[-1]])
+
+
+ODD = ["cut off", "a page lost", "two streams", "numbers from elsewhere", "a wrong checksum"]
+
+
+@pytest.mark.parametrize("kind", ["ogg", "opus"])
+@pytest.mark.parametrize("what", ODD)
+def test_a_damaged_ogg_file_comes_back_byte_for_byte(tmp_path: Path, kind: str, what: str) -> None:
+    path = song(tmp_path, kind)
+    path.write_bytes(odd_ogg(kind, what))
+    states = [path.read_bytes()]
+    done = []
+    album = [{"field": "album", "from": None, "to": "x" * 30000}]
+    # One cut off takes only what needs no further page: mutagen can't number it.
+    for tags in (TITLE, LONG, album) if what != "cut off" else (TITLE,):
+        out, slots = written(tmp_path, tags, path.name)
+        assert out["state"] == "applied", out
+        done.append(slots)
+        states.append(path.read_bytes())
+    # One after the other, each from what the one before left.
+    for slots in reversed(done):
+        states.pop()
+        assert undone(slots) == [] and path.read_bytes() == states[-1]
+
+
+def test_an_ogg_file_that_isnt_damaged_has_nothing_odd(tmp_path: Path) -> None:
+    for kind in ("ogg", "opus"):
+        path = song(tmp_path, kind)
+        where = writing.layout(path)
+        assert writing.odd_pages(path, where, writing.envelope(path, where)[0]) == {}
+
+
+def test_an_undo_that_isnt_exact_says_so(tmp_path: Path) -> None:
+    """A record kept by an earlier version, which didn't keep what was unusual."""
+    path = song(tmp_path, "ogg")
+    path.write_bytes(odd_ogg("ogg", "a wrong checksum"))
+    _, slots = written(tmp_path, LONG, path.name)
+    records = [r | {"id": n} for n, r in slots.records.items()]
+    assert records[0]["detail"].pop("odd")["sums"]
+    [result] = applying.undo_records(records, {})
+    assert result["outcome"] == "undone"
+    assert result["note"] == (
+        "1.ogg has its old tags and its sound again, but isn’t the same byte for byte: it was "
+        "damaged before the curator wrote to it."
+    )
+
+
+def test_a_hard_linked_odd_file_keeps_its_pages(tmp_path: Path) -> None:
+    path = song(tmp_path, "ogg")
+    path.write_bytes(odd_ogg("ogg", "a page lost"))
+    written(tmp_path, TITLE, path.name)  # which leaves room in it for the next
+    # That set the numbers right: they are made odd again.
+    *rest, last = pages(path.read_bytes())
+    path.write_bytes(b"".join([*rest, numbered(last, 99)]))
+    before = path.read_bytes()
+    again = [{"field": "title", "from": "Song", "to": "Tune"}]
+    _, slots = written(tmp_path, again, path.name)
+    assert "in_place" in slots.records[1]["detail"]
+    os.link(path, tmp_path / "other.ogg")
+    assert undone(slots) == [] and path.read_bytes() == before
+    assert (tmp_path / "other.ogg").read_bytes() != before
+
+
+def of_another(monkeypatch: pytest.MonkeyPatch, *paths: Path) -> None:
+    """Files another user put there."""
+    theirs, real = {p.stat().st_ino for p in paths}, Path.stat
+    for path in paths:  # their numbers aren't given to a new file while they are open
+        monkeypatch.setattr(sys, f"curator_{path.name}", path.open("rb"), raising=False)
+
+    def stat(path: Path, **more: Any) -> os.stat_result:
+        found = real(path, **more)
+        if found.st_ino not in theirs:
+            return found
+        parts: Any = found.__reduce__()
+        fields, named = parts[1]
+        return os.stat_result((*fields[:4], 7, *fields[5:]), named)
+
+    monkeypatch.setattr(Path, "stat", stat)
+
+
+def test_files_of_another_user_are_written_and_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = [song(tmp_path, name=str(n)) for n in (1, 2, 3)]
+    of_another(monkeypatch, *paths[:2])
+    assert paths[0].stat().st_uid == 7 and paths[2].stat().st_uid != 7
+    # A small change goes into the file itself, which stays theirs.
+    out, slots = written(tmp_path, TITLE, *(p.name for p in paths))
+    assert out["state"] == "applied" and "owners" not in out
+    undone(slots)
+    out, _ = written(tmp_path, LONG, *(p.name for p in paths))
+    assert out["state"] == "applied" and out["owners"] == 2
+    unit = {"state": "done", "error": None, "subject": "Old", "result": out}
+    assert jobs.came([unit, unit])["owners"] == 4
+
+
+@pytest.mark.parametrize("fails", [1, 99])
+@pytest.mark.parametrize("tags_only", [False, True])
+def test_a_disk_that_fails_once_all_is_written_is_asked_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails: int, tags_only: bool
+) -> None:
+    paths = [song(tmp_path, name=str(n)) for n in (1, 2)]
+    monkeypatch.setattr(copying, "WAITS", (0.0, 0.0))
+    real, left = applying._audio, [fails]
+
+    def failing(folder: Path) -> list[dict[str, Any]]:
+        left[0] -= 1
+        if left[0] >= 0:
+            raise OSError(errno.EIO, "Input/output error")
+        return real(folder)
+
+    monkeypatch.setattr(applying, "_audio", failing)
+    given = params(tmp_path, [p.name for p in paths], None if tags_only else "New")
+    for change in given["changes"]:
+        change["tags"] = TITLE
+    slots = Slots()
+    out = apply({**given, "tags_only": tags_only}, slots)
+    assert out["state"] == "applied"
+    files = out["read"][0]["files"] if tags_only else out["files"]
+    assert [f["name"] for f in files] == ["1.flac", "2.flac"]
+    assert bool(out.get("unread")) == (fails > 1) == (files[0]["size"] == 0)
+    assert undone(slots) == []

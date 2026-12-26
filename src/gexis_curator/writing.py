@@ -12,7 +12,8 @@ after it. Tags live in the first and last parts; the audio part is never touched
 
 Ogg files are the exception to "never touched": when a tag grows by a page, every later
 page is numbered anew, so for Ogg the audio is compared page by page without the page
-numbers and checksums, and undo numbers the pages back.
+numbers and checksums, and undo numbers the pages back, those of a damaged file as they
+were (odd_pages).
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ import zlib
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 import mutagen
 from mutagen.flac import Picture, VCFLACDict
@@ -837,9 +838,31 @@ def _digest_of(path: Path) -> str:
     return digest.hexdigest()
 
 
-def rebuild(current: Path, head: bytes, tail: bytes, digest: str) -> Examined:
+def odd_pages(path: Path, where: Layout, head: bytes) -> dict[str, Any]:
+    """What is unusual about an Ogg file's audio pages, as in one that was cut off, joined or
+    damaged: each page whose number doesn't follow the one before, and each whose checksum
+    isn't its own. A write sets both right, so the undo record keeps them, as "odd"."""
+    if not where.ogg:
+        return {}
+    numbers, sums, expected = [], [], _pages_in(head)
+    with path.open("rb") as f:
+        for n, (_, header, table, length) in enumerate(
+            _ogg_pages(f, where.start, path.stat().st_size)
+        ):
+            (number,) = struct.unpack("<I", header[18:22])
+            if number != expected:
+                numbers.append([n, number])
+            expected = (number + 1) & 0xFFFFFFFF
+            if _ogg_checksum(header + table + f.read(length)) != header[22:26]:
+                sums.append([n, header[22:26].hex()])
+    return {"odd": {"numbers": numbers, "sums": sums}} if numbers or sums else {}
+
+
+def rebuild(
+    current: Path, head: bytes, tail: bytes, digest: str, odd: Mapping[str, Any] | None = None
+) -> Examined:
     """Put a file back as it was: its old head and tail around the audio it has now.
-    The audio is checked first and again after."""
+    The audio is checked first and again after. odd: what was unusual about it (odd_pages)."""
     now = examine(current)
     if now.digest != digest:
         raise AudioChanged("its audio isn't the audio that was written")
@@ -848,7 +871,7 @@ def rebuild(current: Path, head: bytes, tail: bytes, digest: str) -> Examined:
         with current.open("rb") as f, temp.open("wb") as out:
             out.write(head)
             if now.layout.ogg:
-                _renumber(f, now.layout.start, now.size, out, _pages_in(head))
+                _renumber(f, now.layout.start, now.size, out, _pages_in(head), odd or {})
             else:
                 f.seek(now.layout.start)
                 left = now.layout.end - now.layout.start
@@ -881,8 +904,15 @@ def _pages_in(head: bytes) -> int:
     return count
 
 
-def _renumber(f: BinaryIO, start: int, size: int, out: BinaryIO, first: int) -> None:
-    for number, (_, header, table, length) in enumerate(_ogg_pages(f, start, size), first):
+def _renumber(
+    f: BinaryIO, start: int, size: int, out: BinaryIO, first: int, odd: Mapping[str, Any]
+) -> None:
+    numbers = {int(n): int(number) for n, number in odd.get("numbers", ())}
+    sums = {int(n): bytes.fromhex(kept) for n, kept in odd.get("sums", ())}
+    number = first
+    for n, (_, header, table, length) in enumerate(_ogg_pages(f, start, size)):
+        number = numbers.get(n, number)
         page = header[:18] + struct.pack("<I", number) + b"\0\0\0\0" + header[26:27] + table
         page += f.read(length)
-        out.write(page[:22] + _ogg_checksum(page) + page[26:])
+        out.write(page[:22] + (sums.get(n) or _ogg_checksum(page)) + page[26:])
+        number = (number + 1) & 0xFFFFFFFF

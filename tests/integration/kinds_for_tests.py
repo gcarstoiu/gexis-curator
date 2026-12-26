@@ -2,6 +2,7 @@
 """Kinds of job used by the job-queue tests. They run in real worker processes,
 which import this module by its name, so it stays on the tests' import path."""
 
+import errno
 import os
 import time
 from collections.abc import Mapping
@@ -469,3 +470,20 @@ def slow_apply(_subject: str, _params: Mapping[str, Any], _slots: SlotClient) ->
     """An album being written: long enough to ask for something meanwhile, and refused."""
     time.sleep(2)
     return {"state": "refused", "reason": "Only a test."}
+
+
+def late_apply(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """The real one, over a disk that fails for good once the album is written, and a file of
+    it that was another user's."""
+    from gexis_curator import applying, copying
+
+    def failing(folder: Path) -> list[dict[str, Any]]:
+        raise OSError(errno.EIO, f"Input/output error: {folder.name}")
+
+    real, waits = applying._audio, copying.WAITS
+    applying._audio, copying.WAITS = failing, (0.0, 0.0)
+    try:
+        out = applying.apply_album(subject, params, slots)
+    finally:
+        applying._audio, copying.WAITS = real, waits
+    return {**out, "owners": 1}

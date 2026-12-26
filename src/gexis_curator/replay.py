@@ -248,7 +248,8 @@ def _tags(
             else:
                 if _sha(temp) != record["detail"].get("sha_after"):
                     raise Changed(_since(now))
-                writing.rebuild(temp, head, tail, record["detail"]["digest"])
+                kept = record["detail"]
+                writing.rebuild(temp, head, tail, kept["digest"], kept.get("odd"))
             if not is_mine:
                 again.append(
                     (record, raw_tags.changed(raw_tags.read(temp, version), after), version)
@@ -279,7 +280,7 @@ def _written_again(
     detail = {
         k: v
         for k, v in record["detail"].items()
-        if k not in ("in_place", "digest", "sha_before", "sha_after", "cuts")
+        if k not in ("in_place", "digest", "sha_before", "sha_after", "cuts", "odd")
     }
     made = in_place.worked_out(temp, edit)
     if made is not None:
@@ -290,11 +291,13 @@ def _written_again(
         before = writing.examine(temp)
         head, tail = writing.envelope(temp, before.layout)
         packed, pieces = writing.pack(head, tail, held, before.layout.ogg)
+        odd = writing.odd_pages(temp, before.layout, head)
         after = writing.write_copy(temp, temp, edit, before)
         detail |= {
             "digest": before.digest,
             "sha_before": before.sha256,
             "sha_after": after.sha256,
+            **odd,
         }
     record.update(
         head=packed.head,

@@ -200,6 +200,8 @@ class Album:
         self._keeping = threading.Lock()
         # What copying took, for the job's end in the log: bytes, and seconds of each part.
         self.took: dict[str, float] = defaultdict(float)
+        # Files another user put there that are the curator's own since they were written anew.
+        self.owners = 0
 
     def keep(
         self,
@@ -252,6 +254,14 @@ class Album:
             "uses": sorted(pieces),
             "images": {k: v for k, v in pieces.items() if k not in self.sent},
         }
+
+    @contextlib.contextmanager
+    def written_anew(self, source: Path, dest: Path) -> Iterator[None]:
+        """Counts a file that has another owner afterwards: a new file in the place of another
+        user's is the curator's, unless the service may give files away (same_owner)."""
+        was = source.stat().st_uid
+        yield
+        self.owners += dest.stat().st_uid != was
 
     def spent(self, on: str, since: float) -> None:
         """Seconds of an album's writing, for the job's end in the log."""
@@ -756,32 +766,57 @@ def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
         "cover_note": note,
         **counts,
         "moved": went.total(),
+        **_owners(album),
         # What went with the tracks, by kind; the cover saved came from the tracks' own.
         "with": {k: n for k, n in went.items() if n},
         **({"cover_of": "tracks"} if name and not cover else {}),
         **({"took": {k: round(n, 2) for k, n in album.took.items()}} if album.took else {}),
     }
     if not copy:
-        out["files"] = _audio(new)
-        out["names"] = sorted(os.listdir(new))
+        out["files"], out["names"] = _now(new, plan, out)
     elif params.get("lands"):
-        out["copied"] = {"files": _audio(new), "names": sorted(os.listdir(new))}
+        files, names = _now(new, plan, out)
+        out["copied"] = {"files": files, "names": names}
         out["behind"] = _behind(here, params.get("pieces") or [], {p["source"] for p in plan})
     root_path = Path(params["root"])
     if stays:
         # Each other folder written in, read again: disc folders, another album's folder.
         others = sorted({p["dest"].parent for p in plan} - {new})
-        out["read"] = [{"folder": _folder_of(root_path, f), "files": _audio(f)} for f in others]
+        out["read"] = [
+            {"folder": _folder_of(root_path, f), "files": _now(f, plan, out)[0]} for f in others
+        ]
     elif not copy:
         # The other albums' folders its tracks came from (decision 0078), read again.
         came = sorted({p["source"].parent for p in plan} - {here, new, *pieces})
         if came:
             out["read"] = [
-                {"folder": _folder_of(root_path, f), "files": _audio(f)} for f in came if f.is_dir()
+                {"folder": _folder_of(root_path, f), "files": _now(f, plan, out)[0]}
+                for f in came
+                if f.is_dir()
             ]
     if move:
         out["mode"] = "move"
     return out
+
+
+def _owners(album: Album) -> dict[str, int]:
+    return {"owners": album.owners} if album.owners else {}
+
+
+def _now(
+    folder: Path, plan: Sequence[Mapping[str, Any]], out: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """A folder read again once it is written: its music, and all its names. A disk that fails
+    for a moment is asked again. Where it goes on failing, the album is written all the same:
+    its files are known by their names until the check that follows the job reads them, and out
+    says so ("unread")."""
+    try:
+        return copying.patiently(lambda: (_audio(folder), sorted(os.listdir(folder))))
+    except OSError as error:
+        log.info("Not read again once it was written: %s", error.strerror)
+        out["unread"] = True
+        names = sorted(p["dest"].name for p in plan if p["dest"].parent == folder)
+        return [{"name": name, "size": 0, "mtime_ns": 0} for name in names], names
 
 
 def _behind(here: Path, pieces: Sequence[str], went: set[Path]) -> list[str]:
@@ -898,7 +933,7 @@ def _apply_tags(
         return _failed(album, error)
     root = Path(params["root"])
     folders = sorted({p["dest"].parent for p in plan})
-    return {
+    out: dict[str, Any] = {
         "state": "applied",
         "from": subject,
         "to": subject,
@@ -906,8 +941,10 @@ def _apply_tags(
         "cover_note": "",
         "tags_only": True,
         **counts,
-        "read": [{"folder": _folder_of(root, f), "files": _audio(f)} for f in folders],
+        **_owners(album),
     }
+    out["read"] = [{"folder": _folder_of(root, f), "files": _now(f, plan, out)[0]} for f in folders]
+    return out
 
 
 def _apply_parts(
@@ -965,24 +1002,19 @@ def _apply_parts(
         "cover": made[0]["cover"] if made else None,
         "cover_note": made[0]["note"] if made else "",
         **counts,
-        # The other albums' folders, for the index (decision 0077).
-        "also_to": [
-            {
-                "to": where(m["new"]),
-                **(
-                    {}
-                    if copy and not lands
-                    else {"files": _audio(m["new"]), "names": sorted(os.listdir(m["new"]))}
-                ),
-            }
-            for m in made[1:]
-        ],
+        **_owners(album),
     }
+
+    def read_again(folder: Path) -> dict[str, Any]:
+        return dict(zip(("files", "names"), _now(folder, plan, out), strict=True))
+
+    # The other albums' folders, for the index (decision 0077).
+    out["also_to"] = [
+        {"to": where(m["new"]), **({} if copy and not lands else read_again(m["new"]))}
+        for m in made[1:]
+    ]
     if made and (not copy or lands):
-        read = {
-            "files": _audio(made[0]["new"]),
-            "names": sorted(os.listdir(made[0]["new"])),
-        }
+        read = read_again(made[0]["new"])
         out.update({"copied": read} if copy else read)
     if made and copy and lands:
         went = {p["source"] for p in plan}
@@ -1060,20 +1092,20 @@ def _apply_loose(subject: str, params: Mapping[str, Any], slots: SlotClient) -> 
         "cover": None,
         "cover_note": "",
         **counts,
+        **_owners(album),
         "taken": taken,
-        # Each other folder its tracks went to.
-        "also_to": [
-            {
-                "kind": part["kind"],
-                "release": part["release"],
-                "to": folder.relative_to(target).as_posix() if folder != target else "",
-                "files": _audio(folder),
-                "names": sorted(os.listdir(folder)),
-            }
-            for part, folder in made
-            if folder not in came
-        ],
     }
+    # Each other folder its tracks went to.
+    out["also_to"] = [
+        {
+            "kind": part["kind"],
+            "release": part["release"],
+            "to": folder.relative_to(target).as_posix() if folder != target else "",
+            **dict(zip(("files", "names"), _now(folder, plan, out), strict=True)),
+        }
+        for part, folder in made
+        if folder not in came
+    ]
     if not copy:
         # What is left where they came from: the folder, or its disc folders.
         out["here"] = [
@@ -1187,7 +1219,8 @@ def _write(
     done = _into_the_files(album, plan, cover, v23)
     for p in plan:
         try:
-            _one(album, p, cover, v23, done.get(p["source"]))
+            with album.written_anew(p["source"], p["dest"]):
+                _one(album, p, cover, v23, done.get(p["source"]))
         except Exception as error:
             _names(error, p["source"])
             raise
@@ -1418,7 +1451,12 @@ def _file(p: dict[str, Any], album: Album, cover: bytes | None, v23: bool) -> No
             head, tail = writing.envelope(source, before.layout)
             images = [i.data for i in MediaFile(str(source)).images or []]
             packed, pieces = writing.pack(head, tail, images, before.layout.ogg)
-            detail = {"digest": before.digest, "sha_before": before.sha256, "to": str(dest)}
+            detail = {
+                "digest": before.digest,
+                "sha_before": before.sha256,
+                "to": str(dest),
+                **writing.odd_pages(source, before.layout, head),
+            }
             record = album.keep("tags", source, None, detail, packed, pieces)
             try:
                 after = writing.write_copy(source, source, edit, before)
@@ -1521,7 +1559,8 @@ def _move_file(album: Album, source: Path, dest: Path) -> None:
     """A file that goes with the tracks, such as a cover, moved, its record first."""
     record = album.keep("move", source, dest, {})
     try:
-        writing.move(source, dest)
+        with album.written_anew(source, dest):
+            writing.move(source, dest)
     except Exception as error:
         _names(error, source)
         raise
@@ -1923,7 +1962,12 @@ def _undo_tags(
             return "left", f"{before.name} couldn’t go back: another file has its old name."
         writing.move(current, before)
     head, tail = _ends(record, images)
-    writing.rebuild(before, head, tail, detail["digest"])
+    restored = writing.rebuild(before, head, tail, detail["digest"], detail.get("odd"))
+    if restored.sha256 != detail["sha_before"]:
+        return "undone", (
+            f"{before.name} has its old tags and its sound again, but isn’t the same byte for"
+            " byte: it was damaged before the curator wrote to it."
+        )
     return "undone", ""
 
 
@@ -1956,7 +2000,9 @@ def _undo_in_place(
     if sure and state not in ("before", "after"):
         return "left", f"{current.name} changed since it was written, so it was left as it is."
     if sure and state == "after" and current.stat().st_nlink > 1:
-        writing.rebuild(current, head, tail, writing.examine(current).digest)
+        now = writing.examine(current)
+        odd = writing.odd_pages(current, now.layout, head)
+        writing.rebuild(current, head, tail, now.digest, odd.get("odd"))
     elif state != "before":
         starting(record["id"])
         if in_place.put_back(current, kept, head, tail) == "changed":

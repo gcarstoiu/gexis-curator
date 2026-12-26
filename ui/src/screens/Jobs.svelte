@@ -13,7 +13,7 @@
   import { go } from '../lib/router.svelte.js';
   import { say, failed } from '../lib/toast.svelte.js';
   import { lib, shownLibrary, showLibrary, identifyIn } from '../lib/library.svelte.js';
-  import { undo, loadUndo, undoJob, jobReport, albumName } from '../lib/applying.svelte.js';
+  import { undo, loadUndo, undoJob, jobReport, albumName, OWNER } from '../lib/applying.svelte.js';
   import {
     jobsView, jobGroups, groupTitle, groupLine, groupStamp, groupTroubled, chain, cancelGroup,
     jobName, liveLine, nowLine, outcome, troubled, canCancel, act, day, stamp, pct, watchLine,
@@ -133,6 +133,9 @@
     const cover = r.cover ? 'cover saved' : r.cover_note ? r.cover_note.replace(/\.$/, '') : '';
     return [files, where, cover].filter(Boolean).join(' · ');
   }
+
+  /** Files another user put there, the curator's since. @param {number} n */
+  const ownerTile = (n) => (n ? [{ num: n, label: n === 1 ? 'file changed owner' : 'files changed owner', hint: OWNER }] : []);
 
   /**
    * A job's report, from what its units came to: a lead, its figures, and the jobs that
@@ -329,7 +332,7 @@
       <p class="jb-lead">It waits for the job before it. Each album goes with everything its folder holds: covers, booklets, lyrics and the artist’s own picture.</p>
     {:else}
       <p class="jb-lead"><strong>{verb === 'copied' ? 'Copied' : 'Moved'}{j.state === 'finished' ? '' : ' so far'}.</strong> Everything an album’s folder holds goes with its tracks. These covers, booklets and pictures were in the old folder already: they are {verb} as they are, and none is looked for.</p>
-      {#if r?.carried}{@render tiles([{ num: r.carried.albums, label: r.carried.albums === 1 ? 'album' : 'albums' }, ...carriedTiles(r.carried).filter((t) => t.num)])}{:else}<p class="cq-hint" style="margin: 0;">Reading the report…</p>{/if}
+      {#if r?.carried}{@render tiles([{ num: r.carried.albums, label: r.carried.albums === 1 ? 'album' : 'albums' }, ...carriedTiles(r.carried).filter((t) => t.num), ...ownerTile(r.carried.owners ?? 0)])}{:else}<p class="cq-hint" style="margin: 0;">Reading the report…</p>{/if}
     {/if}
     {#if not.length}
       <div class="jb-lines">
@@ -364,6 +367,7 @@
         { num: count(j.id, 'applied'), label: `${count(j.id, 'applied') === 1 ? 'album' : 'albums'} written`, hint: 'tags, covers and names' },
         { num: not, label: 'not written', hint: j.params?.tags_only ? 'nothing written to them; they stay in Identify' : 'nothing written to them; they wait on Library', warn: not > 0 },
         { num: (units[j.id] ?? []).filter((u) => u.result?.cover).length, label: 'covers saved' },
+        ...ownerTile((units[j.id] ?? []).reduce((n, u) => n + (u.result?.owners ?? 0), 0)),
       ])}
     {/if}
     {#if not}
