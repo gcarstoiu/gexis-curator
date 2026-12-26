@@ -233,7 +233,7 @@ class UndoStore:
                     "uses": uses if isinstance(uses, list) else json.loads(images),
                 }
                 rows.append(self._added(new, "next"))
-            detail["next"] = {"rows": rows, "sha": given.get("sha"), "at": given.get("at")}
+            detail["next"] = {"rows": rows, **{k: given.get(k) for k in ("sha", "at", "began")}}
             self.conn.execute(
                 "UPDATE undo SET detail = ? WHERE id = ?", (json.dumps(detail), mine[0])
             )
@@ -249,7 +249,8 @@ class UndoStore:
     def came(self, mine: list[int]) -> None:
         """The file is as coming() said: its later records are those kept then, and this
         job's own are done with, which the end of the album marks (done: the names the file
-        had before and after it)."""
+        had before and after it). Until then they are of the file as the first later one found
+        it, so that what came after is found by them still (trail.py)."""
         with whole(self.conn):
             row = self.conn.execute("SELECT detail FROM undo WHERE id = ?", (mine[0],)).fetchone()
             coming = json.loads(row[0]).get("next") or {}
@@ -268,14 +269,15 @@ class UndoStore:
                     (json.dumps(detail), it["as"], number, it["for"]),
                 )
             for record in mine:
-                detail, at = self._forgotten(record), coming.get("at")
+                detail = self._forgotten(record)
+                began = coming.get("began") if coming.get("at") else None  # else it is gone
                 was = self.conn.execute(
                     "SELECT path_before, path_after FROM undo WHERE id = ?", (record,)
                 ).fetchone()
                 self.conn.execute(
                     "UPDATE undo SET detail = ?, path_before = COALESCE(?, path_before),"
                     " path_after = COALESCE(?, path_after) WHERE id = ?",
-                    (json.dumps({**detail, "done": list(was)}), at, at, record),
+                    (json.dumps({**detail, "done": list(was)}), began, began, record),
                 )
 
     def rehoused(self, job: int, old: str, new: str) -> None:

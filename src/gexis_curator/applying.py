@@ -2002,6 +2002,8 @@ def undo_records(
     made: list[dict[str, Any]] = []
 
     def back(record: dict[str, Any]) -> dict[str, Any]:
+        if record["detail"].get("done"):  # from under later changes, before a stop
+            return {"id": record["id"], "outcome": "undone", "note": ""}
         try:
             told = partial(across, record["id"])
             outcome, note = _undo(record, images, starting, roots, sha, told)

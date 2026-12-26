@@ -143,7 +143,7 @@ def taken_out(
             if not all(r["detail"].get("done") for r in ours):
                 done = Outcome()
                 if not _carried_on(chain, ours, call):
-                    _one(chain, known, done, partial(_told, call, ours), roots)
+                    _one(chain, known, done, partial(_told, call, ours, chain.began), roots)
                     call("undo.came", [r["id"] for r in ours])
                 known.update(done.images)
                 out.renewed += done.renewed
@@ -249,8 +249,8 @@ def _in_turn(chains: list[_Chain]) -> list[_Chain]:
     return out
 
 
-def _told(call: Call, ours: list[Record], given: dict[str, Any]) -> None:
-    call("undo.coming", {**given, "mine": [r["id"] for r in ours]})
+def _told(call: Call, ours: list[Record], began: str, given: dict[str, Any]) -> None:
+    call("undo.coming", {**given, "began": began, "mine": [r["id"] for r in ours]})
 
 
 def _carried_on(chain: _Chain, ours: list[Record], call: Call) -> bool:
@@ -306,7 +306,7 @@ def _brought_back(mine: list[Record], others: list[_Chain], call: Call) -> None:
     homes: dict[Path, set[Path]] = {}
     made = {_path(r, "after") for r in mine if r["action"] == "folder" and r["detail"].get("made")}
     for record in mine:
-        # One done with before a stop is where it goes already, and says where it was.
+        # One done with before a stop says where it was.
         paths = record["detail"].get("done") or (record["path_before"], record["path_after"])
         before, after = paths
         carries = record["action"] in ("move", "tags") and before and after

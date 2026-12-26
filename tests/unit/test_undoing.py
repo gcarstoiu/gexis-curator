@@ -1190,3 +1190,26 @@ def test_an_album_back_in_a_folder_by_a_later_change_stays_there(
         there = whole if job in (1, 3) else whole - {"New/cover.png"} if job == 2 else set(before)
         assert set(snapshot(root)) == there, job
     assert snapshot(root) == before and [p.name for p in root.iterdir()] == ["Old"]
+
+
+def test_a_stop_once_all_that_changed_later_is_done(curator: Curator) -> None:
+    """What is left then has nothing later: the file done with isn't taken for one that someone
+    else changed, and the later change is known to be of it."""
+    root = curator.root
+    for disc in ("CD1", "CD2"):
+        album(root, f"Old/{disc}", ("1.flac",))
+    before = snapshot(root)
+    both = [titled("CD1/1.flac", "Song 1", "A"), titled("CD2/1.flac", "Song 1", "B")]
+    curator.apply("Old", both, pieces=["CD1", "CD2"])
+    curator.apply("Old/CD1", renamed("Old/CD1", "New", "1.flac"))
+    curator.stop_at = 3
+    curator.calls.clear()
+    with pytest.raises(Stop):
+        curator.undo(1, "Old")
+    curator.stop_at = 0
+    assert [w.job for w in trail(curator).after(1, "Old").writes] == [2]
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    titles = {MediaFile(str(p)).title for p in root.rglob("*.flac")}
+    assert titles == {"Song 1"} and (root / "New" / "1.flac").is_file()
+    assert outcomes(curator.undo(2, "Old/CD1")) == {"undone"}
+    assert snapshot(root) == before
