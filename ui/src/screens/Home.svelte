@@ -85,7 +85,7 @@
     await lists;
   }
   // Again when another library is shown, or a job ends.
-  const finishedJobs = $derived(lib.jobs.filter((j) => j.state === 'finished').length);
+  const finishedJobs = $derived(lib.facts.ended.finished);
   const asked = follower();
   $effect(() => {
     if (asked(library?.id ?? null, lib.jobsLoaded ? `${finishedJobs}` : null, null)) untrack(loadAside);

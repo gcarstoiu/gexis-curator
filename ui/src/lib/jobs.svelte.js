@@ -103,13 +103,27 @@ export function left(seconds) {
   return hours < 36 ? `about ${hours} hours left` : `about ${Math.round(hours / 24)} days left`;
 }
 
+/** Each service that asked to be left alone, and until when. @param {Job} j */
+export const asksToWait = (j) => (j.services ?? []).flatMap((s) => (s.until ? [`${s.name} asks to wait until ${clock(s.until)}.`] : []));
+
+/** A time today as 14:20, another day's with its date. @param {string} iso */
+export function clock(iso) {
+  const at = new Date(iso);
+  const time = at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return at.toDateString() === new Date().toDateString() ? time : `${at.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, ${time}`;
+}
+
 /** A job that runs or waits, in one line: how far, and what holds it. @param {Job} j */
 export function liveLine(j) {
   const { done, total } = j.units;
   // A check finds the library's folders first (rc.23 findings).
   if (j.kind === 'scan' && j.params?.listing && j.state !== 'queued') return j.state === 'paused' ? 'Paused' : j.found ? `Looking through the folders · ${j.found.toLocaleString('en-GB')} found so far` : 'Looking through the folders';
   const far = `${(done + (j.again ?? 0)).toLocaleString('en-GB')} of ${total.toLocaleString('en-GB')}`;
+  // Paused by itself, as the disk is full, say.
+  if (j.state === 'paused' && j.params?.why) return `Paused: ${j.params.why}. Resume tries it again.`;
   if (j.state === 'paused') return `Paused at ${far}; it carries on from the next`;
+  // Its library's folder isn't there: it goes on by itself once it is.
+  if (j.away) return `Waits for the music folder: ${j.away} It carries on by itself.`;
   // Held by its schedule, set in Settings → Sound (decision 0047).
   if (j.waiting !== undefined) return `${far} · ${j.waiting ? `waits until ${j.waiting}, as set in Settings → Sound` : 'paused in Settings → Sound'}`;
   if (j.state === 'queued') return isBeside(j) ? (lib.jobs.some((x) => x.library === j.library && x.id < j.id && LIVE.includes(x.state)) ? 'Waits for the same action before it' : 'Starting · it runs beside the other jobs') : 'Waits for the job before it';
@@ -117,7 +131,8 @@ export function liveLine(j) {
   // Its albums that changed under it, being proposed again from what was kept.
   if (j.again) parts.push(`last ${j.again} being taken up again`);
   if (j.seconds_left != null && done < total) parts.push(left(j.seconds_left));
-  const busy = (j.services ?? []).filter((s) => s.busy).map((s) => s.name);
+  parts.push(...asksToWait(j));
+  const busy = (j.services ?? []).filter((s) => s.busy && !s.until).map((s) => s.name);
   if (busy.length) parts.push(`waiting for ${busy.join(' and ')}`);
   return parts.join(' · ');
 }
@@ -127,7 +142,7 @@ export function nowLine(j) {
   // The sound analysis says how many it does at once, and which (rc.21 findings).
   const pace = j.at === undefined || j.params?.now || actionOf(j) !== 'sound' ? '' : `${j.at} at ${j.at === 1 ? 'a time' : 'once'}, as set in Settings → Sound.`;
   if (j.now?.length) return `${pace ? pace + ' ' : ''}Now: ${j.now.length > 1 ? `${j.now.slice(0, -1).join(', ')} and ${j.now[j.now.length - 1]}` : j.now[0]}`;
-  const doing = DOING[j.kind];
+  const doing = j.kind === 'match' && j.params?.apply ? 'those sure of their release are written when it ends' : DOING[j.kind];
   return doing ? doing[0].toUpperCase() + doing.slice(1) : '';
 }
 
@@ -160,7 +175,7 @@ export function outcome(j) {
 export const troubled = (j) => j.state === 'cancelled' || j.units.failed > 0 || (j.kind === 'apply' && (j.outcomes?.['not applied'] ?? 0) + (j.outcomes?.['not edited'] ?? 0) > 0);
 
 /** @param {Job} j */
-export const canCancel = (j) => j.state === 'queued' || !!actionOf(j) || !PAUSE_ONLY.includes(j.kind);
+export const canCancel = (j) => j.state === 'queued' || !!j.away || !!actionOf(j) || !PAUSE_ONLY.includes(j.kind);
 
 /** Pause, resume or cancel a job; what is in progress always finishes. @param {Job} j @param {'pause' | 'resume' | 'cancel'} action */
 export async function act(j, action) {

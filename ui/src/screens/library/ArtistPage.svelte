@@ -33,7 +33,7 @@
     if (!releaseTypes.loaded) loadReleaseTypes();
   });
   // A picture written, or put back, shows here once its job ends (decision 0064).
-  const filesEnded = $derived(lib.jobs.filter((j) => ['artists', 'artist-files', 'album-artist'].includes(j.kind) && !['queued', 'running', 'paused'].includes(j.state)).length);
+  const filesEnded = $derived(lib.facts.ended.artists);
   let seenEnded = -1;
   $effect(() => {
     const ended = filesEnded;

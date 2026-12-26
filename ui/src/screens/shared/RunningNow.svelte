@@ -27,7 +27,7 @@
         const meta = [];
         const finding = j.kind === 'scan' && !!j.params?.listing && j.state === 'running';
         if (finding) meta.push(liveLine(j));
-        else if (j.state === 'paused') meta.push(`Paused at ${done} of ${total}; it carries on from the next`);
+        else if (j.state === 'paused' || j.away) meta.push(liveLine(j));
         else if (held) meta.push(j.waiting ? `Waits until ${j.waiting}, as set in Settings → Sound` : 'Paused in Settings → Sound');
         else if (j.state === 'queued') meta.push('Starting');
         else {

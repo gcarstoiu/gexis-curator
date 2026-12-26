@@ -10,7 +10,7 @@ import { current } from './library.svelte.js';
 /**
  * @typedef {{ folder: string, title: string, artist: string, files: number, formats: string[], year: number | null,
  *   genre: string, seconds: number, matched: boolean, embedded: number, unreadable: number, wrong?: number, played?: boolean, cover_file: string | null,
- *   added: string | null, state: string | null, proposal: number | null, found: boolean,
+ *   added: string | null, state: string | null, proposal: number | null, unwritten?: string | null, found: boolean,
  *   albumartist?: string, artists?: string[], mbartist?: string, releasegroup?: string, quality?: string,
  *   read?: boolean, lyrics?: { synced: number, plain: number }, bpm?: number, key?: number, mood?: number,
  *   looked?: { state: string, instrumental: number } | null, analysed?: string | null, written?: string | null,
@@ -153,6 +153,7 @@ export async function sendEdit(body) {
  */
 export function status(a) {
   // A sure release waits in Identify.
+  if (a.unwritten) return { tag: 'Not written', cls: 'is-warn', line: `Your edit wasn’t written: ${a.unwritten.replace(/\.$/, '')}.` };
   if (a.state === 'edited') return { tag: 'Being written', cls: '', line: 'What was found for it is written next.' };
   if (PREVIEW.includes(a.state ?? '')) return { tag: 'Waiting in Identify', cls: 'is-ok', line: 'Its release waits for Use in Identify. Nothing is written until then.' };
   if (a.state === 'applying') return { tag: 'Being written', cls: '', line: 'Its changes are being written now.' };

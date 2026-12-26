@@ -37,6 +37,7 @@
   import RunSheet from './library/RunSheet.svelte';
   import AlbumChanges from './shared/AlbumChanges.svelte';
   import AlbumArtists from './library/AlbumArtists.svelte';
+  import NotWritten from './library/NotWritten.svelte';
   import { runs, sawRun } from '../lib/runs.svelte.js';
   import OneActionSheet from './library/OneActionSheet.svelte';
   import { COLOR, ACTIONS, icon, couldUse, namedFolder, editionOf } from '../lib/actions.js';
@@ -95,7 +96,7 @@
   // Again when another library is shown, a check finishes, or a proposal changes.
   const check = $derived(latestCheck());
   // A cover written by hand shows once its job ends (decision 0064).
-  const coversWritten = $derived(lib.jobs.filter((j) => j.kind === 'apply' && j.params?.cover_only && j.state === 'finished').length);
+  const coversWritten = $derived(lib.facts.ended.covers);
   const reread = paced(
     () => {
       loadAlbums();
@@ -613,7 +614,8 @@
         </div>
         <div class="cq-stack" style="gap: 6px;">
           <span class="lb-tag {said?.cls}">{said?.tag}</span>
-          <span class="cq-hint">{said?.line}</span>
+          <span class="cq-hint" style="overflow-wrap: anywhere;">{said?.line}</span>
+          {#if album.unwritten}<NotWritten {album} />{/if}
           {#each silent.slice(0, 3) as f (f.name)}<span class="cq-hint cq-warn" style="overflow-wrap: anywhere;">{f.name}: {f.wrong}</span>{/each}
           {#if silent.length > 3}<span class="cq-hint cq-warn">and {count(silent.length - 3, 'more file')} that {silent.length === 4 ? 'doesn’t' : 'don’t'} play.</span>{/if}
         </div>
@@ -621,7 +623,7 @@
         {#if actions.length}
           <div class="cq-actions">
             {#each actions as b, i (b.label)}
-              <button type="button" class="cq-btn {i === 0 ? 'cq-btn--primary' : 'cq-btn--ghost'}" onclick={b.go}>{b.label}</button>
+              <button type="button" class="cq-btn {i === 0 && !album.unwritten ? 'cq-btn--primary' : 'cq-btn--ghost'}" onclick={b.go}>{b.label}</button>
             {/each}
           </div>
         {/if}
