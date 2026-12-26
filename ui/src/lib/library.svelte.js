@@ -435,6 +435,8 @@ export async function changeCheck(action) {
 export function describeLibrary(/** @type {Library} */ library) {
   const from = sourcesOf(library);
   const mode = library.mode === 'move' ? `new music, moved into ${library.copy_to} when applied` : from.length ? `${from[0].mode === 'copy' ? 'copied' : 'moved'} from ${from.map((l) => l.folder).join(' and ')}` : 'cleaned in place';
+  // Not where it had been paused or resumed meanwhile, as from another device.
+  if (!isOk(result.status) && latestCheck()?.active?.id === active.id && (latestCheck()?.active?.state === 'paused') === (action === 'resume')) failed(result, `It wasn’t ${action === 'pause' ? 'paused' : 'resumed'}`);
   const names = library.player_names;
   const players = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
   return { mode, players };
