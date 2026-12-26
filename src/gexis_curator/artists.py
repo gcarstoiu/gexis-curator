@@ -1449,13 +1449,15 @@ async def put_back_artists(request: web.Request) -> web.Response:
     wanted = body.get("artists")
     if wanted is not None and not all(isinstance(i, int) for i in wanted):
         return refuse("artists", UNEXPECTED, 422)
-    # Whatever the curator wrote, while something else may still wait (decision 0064).
+    # Whatever the curator wrote, while something else may still wait (decision 0064), and
+    # wherever the artist's albums are by now: the job looks where it was written.
+    albums = service.shown(library["id"]).values()
+    beside = {w.get("mbid") for album in albums for w in album["written"]}
     ids = [
         a["id"]
-        for a in service.states(library)
-        if a["id"] is not None
-        and a["state"] in ("written", "found", "dismissed")
-        and (((a.get("detail") or {}).get("written") and a["folder"]) or a["wrote"])
+        for mbid, a in service.artists.all(library["id"]).items()
+        if a["state"] != "writing"
+        and (a["detail"].get("written") or mbid in beside)
         and (wanted is None or a["id"] in wanted)
     ]
     if not ids:

@@ -357,3 +357,36 @@ async def test_the_report_and_the_page_suggest_one_spelling(client: Client, tmp_
     report = (await (await client.get("/api/libraries/1/report")).json())["report"]
     [section] = [s for s in report["sections"] if s["section"] == "names"]
     assert [f["title"] for f in section["findings"]] == ["Kites"]
+
+
+async def test_what_was_written_is_put_back_wherever_the_artist_is_now(
+    client: Client, tmp_path: Path
+) -> None:
+    """A guest picked as the artist shown with an album is kept in the curator; and an artist's
+    folder is no longer its own once another's album is in it."""
+    music = tmp_path / "music"
+    of: dict[str, Any] = {"title": "t", "albumartist": "Alone", "mb_albumartistid": "a5" + ROOF[2:]}
+    make(music / "Rock" / "1" / "01.mp3", album="1", **of)
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    await client.post("/api/libraries/1/artists/look-up", json={})
+    await idle(client)
+    await client.post("/api/libraries/1/album/artist", json={"folder": DUETS, "mbid": KITE})
+    await idle(client)
+    more: dict[str, Any] = {"albumartist": "Marram", "mb_albumartistid": "b6" + ROOF[2:]}
+    make(music / "Rock" / "2" / "01.mp3", title="t", album="2", **more)
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    artists, _ = await shown(client)
+    alone, kite = artists["a5" + ROOF[2:]], artists[KITE]
+    assert kite["state"] == "kept" and kite["wrote"] == [DUETS]
+    assert alone["folder"] is None and (music / "Rock" / "folder.jpg").is_file()
+    (music / "Rock" / "artist.nfo").write_text("changed since")
+    ids = [alone["id"], kite["id"]]
+    back = await client.post("/api/libraries/1/artists/put-back", json={"artists": ids})
+    assert back.status == 202
+    await idle(client)
+    assert {p.name for p in (music / "Rock").iterdir()} == {"1", "2", "artist.nfo"}
+    assert {p.name for p in (music / DUETS).iterdir()} == {"01.mp3", "02.mp3"}
+    again = await client.post("/api/libraries/1/artists/put-back", json={"artists": ids})
+    assert again.status == 409
