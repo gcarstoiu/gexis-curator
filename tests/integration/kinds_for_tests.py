@@ -2,6 +2,8 @@
 """Kinds of job used by the job-queue tests. They run in real worker processes,
 which import this module by its name, so it stays on the tests' import path."""
 
+import errno
+import json
 import os
 import time
 from collections.abc import Mapping
@@ -36,6 +38,40 @@ def fussy(subject: str, _params: Mapping[str, Any], _slots: SlotClient) -> str:
     if subject == "bad":
         raise ValueError("no such album")
     return subject
+
+
+def crowded(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
+    """An album written, unless the disk is full: the file `full` says so. Notes the album."""
+    _note(params, subject)
+    if Path(params["full"]).exists():
+        why = "01.mp3: there is no room left on the disk. What was written was put back."
+        return {"state": "failed", "reason": why, "code": "room", "results": []}
+    return {"state": "applied"}
+
+
+def keeps(subject: str, _params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """Hands the service something to keep, as an undo record."""
+    slots.call("keep", subject)
+    return {"state": "applied"}
+
+
+def needs(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """An album (a…) that needs an outside service, whose failure to answer is told as any
+    other; or one (b…) that doesn't."""
+    if subject.startswith("a"):
+        try:
+            slots.slot(params["host"])
+        except Exception as error:
+            raise RuntimeError(f"it couldn't be reached ({type(error).__name__})") from None
+    return {"state": "nothing"}
+
+
+def slow_read(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """A folder read as the scan reads it, in its own time."""
+    from gexis_curator.scan import read_folder
+
+    time.sleep(0.05)
+    return read_folder(subject, params, slots)
 
 
 def leaky(subject: str, params: Mapping[str, Any], slots: SlotClient) -> None:
@@ -157,6 +193,8 @@ def _kept(of: Mapping[str, str]) -> dict[str, Any]:
 
 def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
     """Stands in for matching.match_album, by the album folder's name."""
+    if params.get("leave"):
+        return {"state": "left alone"}
     seen = {"acoustid": bool(params.get("acoustid")), "files": 1, "recordings": 0}
     if subject == "Busy":
         raise RuntimeError("Failed: MusicBrainz answered HTTP 503")
@@ -459,6 +497,43 @@ def fake_cover_edit(subject: str, params: Mapping[str, Any], _slots: SlotClient)
     }
 
 
+def gated_match(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """As fake_match, but each look-up is noted, with what it was given, and waits while there
+    is a file called hold, or hold and the folder's name; with one called busy MusicBrainz
+    refuses, and with one called half AcoustID has answered for some of the files only."""
+    if params.get("leave"):
+        return {"state": "left alone"}
+    gate = Path(params["root"]).parent / "gate"
+    given = {k: params.get(k) for k in ("heard", "said", "picked")}
+    with (gate / "looked").open("a", encoding="utf-8") as noted:
+        noted.write(json.dumps({"folder": subject, **given}) + "\n")
+    for _ in range(600):
+        if not ((gate / "hold").exists() or (gate / f"hold {subject}").exists()):
+            break
+        time.sleep(0.05)
+    if (gate / "half").exists():
+        told = {"library": params["library"], "folder": subject}
+        slots.call("match.heard", {**told, "heard": {"01.mp3": ["rec-1"], "02.mp3": []}})
+        raise RuntimeError("NotHeard: AcoustID didn’t answer.")
+    if (gate / "busy").exists():
+        raise RuntimeError("Failed: MusicBrainz answered HTTP 503")
+    found = fake_match(subject, params, slots)
+    if params.get("picked"):
+        # A release the user picked stays it, sure or not.
+        found = {**found, "state": "sure", "chosen": _chosen("north", changed=True)}
+    return found
+
+
+def busy_pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """As fake_pick, but for a release called busy, which MusicBrainz gives no answer about."""
+    if params["release"].startswith("busy"):
+        raise RuntimeError(
+            "Failed: HTTPError: 503 Server Error: Service Temporarily Unavailable for url: "
+            "http://made-up/ws/2/release/1"
+        )
+    return fake_pick(subject, params, slots)
+
+
 def slow_match(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """A look-up that takes a minute, as a busy service makes one."""
     time.sleep(60)
@@ -469,3 +544,56 @@ def slow_apply(_subject: str, _params: Mapping[str, Any], _slots: SlotClient) ->
     """An album being written: long enough to ask for something meanwhile, and refused."""
     time.sleep(2)
     return {"state": "refused", "reason": "Only a test."}
+
+
+def late_apply(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """The real one, over a disk that fails for good once the album is written, and a file of
+    it that was another user's."""
+    from gexis_curator import applying, copying
+
+    def failing(folder: Path) -> list[dict[str, Any]]:
+        raise OSError(errno.EIO, f"Input/output error: {folder.name}")
+
+    real, waits = applying._audio, copying.WAITS
+    applying._audio, copying.WAITS = failing, (0.0, 0.0)
+    try:
+        out = applying.apply_album(subject, params, slots)
+    finally:
+        applying._audio, copying.WAITS = real, waits
+    return {**out, "owners": 1}
+
+
+def slow_health(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """plays.play_album, each piece noted by its files' names, and taking a moment."""
+    from gexis_curator import plays
+
+    with (Path(params["root"]).parent / "pieces").open("a", encoding="utf-8") as noted:
+        noted.write(" ".join(f["name"][:2] for f in params["files"]) + "\n")
+    time.sleep(0.3)
+    return plays.play_album(subject, params, slots)
+
+
+def piece_of_sound(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """analysis.analyse_album without Essentia: each track's styles are by its number, and its
+    names are noted as it is analysed."""
+    from gexis_curator import analysis
+
+    noted = Path(params["root"]).parent / "analysed"
+    if (noted.parent / "broken").exists():
+
+        def track(path: Path, _tools: Any) -> tuple[dict[str, Any], Any]:
+            raise RuntimeError("no sound")
+    else:
+
+        def track(path: Path, _tools: Any) -> tuple[dict[str, Any], Any]:
+            number = int(path.name[:2])
+            with noted.open("a", encoding="utf-8") as names:
+                names.write(f"{path.name[:2]} ")
+            time.sleep(0.1)
+            keys = {p: ["A", "minor", 0.9] for p in analysis.PROFILES}
+            found = {"bpm": 120.2, "bpm_confidence": 3.0, "keys": keys, "moods": {}}
+            return found, [number / 10, 0.1]
+
+    tools = {"effnet": 1, "style_names": ["Rock---Indie", "Folk"]}
+    vars(analysis).update(_track=track, _essentia=lambda _models: tools, PIECE=2)
+    return analysis.analyse_album(subject, params, slots)

@@ -5,8 +5,9 @@
 <script>
   import { onMount } from 'svelte';
 
-  /** @type {{ title: string, lines?: string[], note?: string, warn?: string, confirm: string, danger?: boolean,
-   *   go: () => Promise<void> | void, close: () => void, ready?: boolean, cancel?: string }} */
+  /** go: gives false where the sheet is to stay open.
+   * @type {{ title: string, lines?: string[], note?: string, warn?: string, confirm: string, danger?: boolean,
+   *   go: () => Promise<boolean | void> | boolean | void, close: () => void, ready?: boolean, cancel?: string }} */
   let { title, lines = [], note = '', warn = '', confirm, danger = false, go, close, ready = true, cancel = '' } = $props();
 
   let busy = $state(false);
@@ -17,11 +18,12 @@
   async function run() {
     if (busy || !ready) return;
     busy = true;
+    let stays = false;
     try {
-      await go();
+      stays = (await go()) === false;
     } finally {
       busy = false;
-      close();
+      if (!stays) close();
     }
   }
 </script>

@@ -68,7 +68,7 @@
     {#if what}
       <p class="cq-sub" style="margin: 0;">What the curator knows of it goes: {goes}.{library.profile ? ` Its profile, ${library.profile.name}, stays, and so do your keys and settings.` : ''}</p>
       {#if what.undo}<p class="rl-warn">What the curator wrote to {n(what.undo)} of its albums can’t be undone any more.</p>{/if}
-      {#if what.writing}<p class="cq-fielderr" role="alert" style="margin: 0;">Its files are being written now ({what.writing}). Wait until that has finished, or cancel it in Jobs, then remove the library.</p>{/if}
+      {#if what.writing}<p class="cq-fielderr" role="alert" style="margin: 0;">Its files are being written now ({what.writing}). Wait until it has finished, or pause it in Jobs.</p>{/if}
     {:else if !fault}
       <p class="cq-hint" role="status" style="margin: 0;">Counting what goes…</p>
     {/if}

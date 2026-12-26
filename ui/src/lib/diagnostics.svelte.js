@@ -34,23 +34,38 @@ export async function loadStatus() {
   if (isOk(status)) diag.status = data;
 }
 
+// The page keeps at most this many of the newest: left open over a busy log, it got slower
+// and slower. Show older brings the ones before them.
+export const KEEP = 1000;
+
 /** The newest entries, or with older, the next ones after those shown. @param {boolean} [older] */
 export async function loadLog(older = false) {
-  const query = new URLSearchParams({ level: diag.level, limit: '200' });
-  if (diag.q.trim()) query.set('q', diag.q.trim());
-  const last = diag.entries[diag.entries.length - 1];
-  if (older && last) query.set('before', String(last.seq));
-  const { status, data } = await api(`/api/diagnostics/log?${query}`);
+  /** @param {number} limit */
+  const ask = (limit) => {
+    const query = new URLSearchParams({ level: diag.level, limit: String(limit) });
+    if (diag.q.trim()) query.set('q', diag.q.trim());
+    const last = diag.entries[diag.entries.length - 1];
+    if (older && last) query.set('before', String(last.seq));
+    return api(`/api/diagnostics/log?${query}`);
+  };
+  let { status, data } = await ask(200);
+  if (!isOk(status)) return false;
+  if (older) {
+    diag.entries = [...diag.entries, ...(data.entries ?? [])];
+    diag.more = !!data.more;
+    return true;
+  }
+  // Live: the newest page, then those shown already. More than a page came since: all of it,
+  // so that none is missing between the two.
+  const parts = () => !!diag.entries.length && !!data.more && data.entries[data.entries.length - 1].seq > diag.entries[0].seq;
+  if (parts()) ({ status, data } = await ask(KEEP));
   if (!isOk(status)) return false;
   const found = /** @type {Entry[]} */ (data.entries ?? []);
-  if (older) diag.entries = [...diag.entries, ...found];
-  else {
-    // Live: the newest page, keeping older pages already shown.
-    const newest = found.length ? found[found.length - 1].seq : Infinity;
-    diag.entries = [...found, ...diag.entries.filter((e) => e.seq < newest)];
-    if (!diag.loaded || diag.entries.length === found.length) diag.more = !!data.more;
-  }
-  if (older) diag.more = !!data.more;
+  const newest = found.length ? found[found.length - 1].seq : Infinity;
+  const every = parts() ? found : [...found, ...diag.entries.filter((e) => e.seq < newest)];
+  if (!diag.loaded || every.length === found.length) diag.more = !!data.more;
+  if (every.length > KEEP) diag.more = true;
+  diag.entries = every.slice(0, KEEP);
   diag.loaded = true;
   return true;
 }

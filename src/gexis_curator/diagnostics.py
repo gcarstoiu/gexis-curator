@@ -504,10 +504,52 @@ def _not_read(errors: Sequence[tuple[str, str]]) -> dict[str, int]:
     return dict(out.most_common(20))
 
 
-def _contents(app: web.Application, status: dict[str, Any]) -> dict[str, str]:
+def _jobs(found: Diagnostics) -> list[dict[str, Any]]:
+    """The last jobs, and why their units failed without a name in it. Read in a thread: a
+    reason is compared with every name its job holds, of which there can be thousands."""
+    jobs = []
+    for job in found.jobs.latest(JOBS_IN_ZIP):
+        why: Counter[str] = Counter()
+        head = str(job["library"]).split(":")[0]
+        failures = found.jobs.failures(job["id"])
+        # A look-up of artists brings their names, the same for all its reasons.
+        artists = [str(n) for n in (job["params"].get("names") or {}).values()]
+        if artists:
+            artists += [part for subject, _ in failures for part in logs.parts_of(subject)]
+        # Each different reason once: what it can name is of the first album it is said of.
+        said: dict[str, str] = {}
+        for subject, error in failures:
+            if error not in said:
+                names = artists or logs.parts_of(subject)
+                if head.isdigit() and not artists:
+                    names += found.libraries.names(int(head), subject)
+                said[error] = found.pipeline.cleaner.text(error, names)
+            why[said[error]] += 1
+        jobs.append(
+            {
+                "job": job["id"],
+                "queue": job["library"],
+                "kind": job["kind"],
+                # What the screens call it: the act and counts, no name from the music.
+                "name": job_names.said(job["name"]),
+                "state": job["state"],
+                "created": job["created"],
+                "started": job["started"],
+                "finished": job["finished"],
+                "units": job["units"],
+                "outcomes": job["outcomes"],
+                "params": {k: job["params"][k] for k in SAFE_PARAMS if k in job["params"]},
+                "failures": [{"reason": r, "count": n} for r, n in why.most_common(20)],
+            }
+        )
+    return jobs
+
+
+def _contents(
+    app: web.Application, status: dict[str, Any], jobs: list[dict[str, Any]]
+) -> dict[str, str]:
     """The zip's files but the log's, each as text; read in the service's own thread."""
     found = app[DIAGNOSTICS_KEY]
-    cleaner = found.pipeline.cleaner
     settings = {
         key: (
             found.settings.get(key) if key in SAFE_SETTINGS else _set_only(found.settings.get(key))
@@ -561,29 +603,6 @@ def _contents(app: web.Application, status: dict[str, Any]) -> dict[str, str]:
         }
         for profile in app[PROFILES_KEY].all()
     ]
-    jobs = []
-    for job in found.jobs.latest(JOBS_IN_ZIP):
-        why: Counter[str] = Counter()
-        names_of_job = [str(n) for n in (job["params"].get("names") or {}).values()]
-        for subject, error in found.jobs.failures(job["id"]):
-            why[cleaner.text(error, [*logs.parts_of(subject), *names_of_job])] += 1
-        jobs.append(
-            {
-                "job": job["id"],
-                "queue": job["library"],
-                "kind": job["kind"],
-                # What the screens call it: the act and counts, no name from the music.
-                "name": job_names.said(job["name"]),
-                "state": job["state"],
-                "created": job["created"],
-                "started": job["started"],
-                "finished": job["finished"],
-                "units": job["units"],
-                "outcomes": job["outcomes"],
-                "params": {k: job["params"][k] for k in SAFE_PARAMS if k in job["params"]},
-                "failures": [{"reason": r, "count": n} for r, n in why.most_common(20)],
-            }
-        )
     about = {
         "curator": __version__,
         # Which image: its release, or the commit it was built from.
@@ -643,22 +662,23 @@ def _zipped(contents: dict[str, str], files: list[Path]) -> bytes:
             made.writestr(name, text)
         for path in files:
             with contextlib.suppress(OSError):
-                made.writestr(f"logs/{path.name}", _mended(path.read_text(encoding="utf-8")))
+                kept = path.read_text(encoding="utf-8", errors="replace")
+                made.writestr(f"logs/{path.name}", _mended(kept))
     return out.getvalue()
 
 
 def _mended(kept: str) -> str:
-    """A day of the log, less what an earlier version left of a name (rc.27 findings)."""
-    lines = kept.splitlines(keepends=True)
+    """A day of the log, less what an earlier version left of a name (rc.27 and rc.31
+    findings)."""
+    lines = kept.split("\n")
     for n, line in enumerate(lines):
-        if "/…'" in line or '/…\\"' in line:
+        if logs.may_hold_a_name(line):
             with contextlib.suppress(ValueError):
                 entry = json.loads(line)
-                for key in ("message", "detail"):
-                    if key in entry:
-                        entry[key] = logs.mended(entry[key])
-                lines[n] = json.dumps(entry, ensure_ascii=False) + "\n"
-    return "".join(lines)
+                clean = {k: logs.mended(entry[k]) for k in ("message", "detail") if k in entry}
+                if clean.items() - entry.items():
+                    lines[n] = json.dumps({**entry, **clean}, ensure_ascii=False)
+    return "\n".join(lines)
 
 
 # ── The API ────────────────────────────────────────────────────────────────────
@@ -752,7 +772,7 @@ async def page_error(request: web.Request) -> web.Response:
 async def download(request: web.Request) -> web.Response:
     found = request.app[DIAGNOSTICS_KEY]
     status = await status_of(request.app, named_too=False)
-    contents = _contents(request.app, status)
+    contents = _contents(request.app, status, await asyncio.to_thread(_jobs, found))
     body = await asyncio.to_thread(_zipped, contents, found.pipeline.files())
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
     log.info("Diagnostics downloaded")

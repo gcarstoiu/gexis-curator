@@ -93,7 +93,10 @@ def main(
                 loaded[kind] = _load(kinds[kind])
             result = loaded[kind](subject, params, slots)
         except Exception as error:  # any failure fails only this unit
-            units.send(("failed", f"{type(error).__name__}: {error}", slots.take()))
+            why = slots.asked_to_wait or f"{type(error).__name__}: {error}"
+            units.send(("failed", why, slots.take()))
         else:
+            if slots.asked_to_wait and isinstance(result, dict) and result.get("code") == "service":
+                result["reason"] = slots.asked_to_wait
             # With what the unit asked of each outside service, for the job's progress.
             units.send(("done", result, slots.take()))

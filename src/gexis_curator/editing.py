@@ -35,7 +35,7 @@ from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
 from .library import SERVICE_KEY, resolve
-from .listing import AUDIO
+from .listing import AUDIO, left_out
 from .lrc import is_synced
 from .matching import (
     DATE_PARTS,
@@ -57,6 +57,7 @@ from .proposals import (
     MatchService,
     Proposals,
     as_it_waits,
+    stands,
 )
 from .slots import SlotClient
 from .spelling import respelt
@@ -114,10 +115,12 @@ def _audio(here: Path, skip: Sequence[str] = ()) -> list[str]:
     return [
         name
         for name in sorted(os.listdir(here))
-        if not name.startswith(".")
+        if not left_out(name)
         and name not in skip
         and Path(name).suffix.lower() in AUDIO
         and (here / name).is_file()
+        # A link to another album's file isn't in the index either (listing.py).
+        and not (here / name).is_symlink()
     ]
 
 
@@ -204,9 +207,14 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         now = {f: _now(path, media, f) for f in fields}
         after = {**now, **proposed, **mine}
         if respell:
-            # One artist's other names written as one (spelling.py), wherever they are.
-            for f in ("artist", "albumartist", *_LISTS.values()):
-                after[f] = respelt(after.get(f), respell["from"], respell["to"])
+            # One artist's other names written as one (spelling.py), wherever they are: not in
+            # the text of another, where the file lists its artists and this one isn't there.
+            mine_of = {*respell["from"], respell["to"]}
+            for single, listed in _LISTS.items():
+                if mine_of.isdisjoint(after.get(listed) or mine_of):
+                    continue
+                for f in (single, listed):
+                    after[f] = respelt(after.get(f), respell["from"], respell["to"])
         # A name written by hand replaces the list of separate names, where the file has one.
         for single, listed in _LISTS.items():
             if single in mine and _none(after.get(listed)):
@@ -847,7 +855,10 @@ async def edit_albums(request: web.Request) -> web.Response:
         if write and p and p["state"] in IN_PREVIEW and service.place_of(p) == "library"
     ]
     if waiting:
-        return refuse("preview", FREE_SAID["preview"], 409, folder=waiting[0])
+        stands = (found[waiting[0]] or {})["detail"].get("apply_error")
+        return refuse(
+            "preview", FREE_SAID["unwritten" if stands else "preview"], 409, folder=waiting[0]
+        )
     if not typed:
         # An action takes each album as it comes to it, and waits for one something is on.
         return _action(request, service, library["id"], folders, body)
@@ -903,6 +914,7 @@ def _action(
 def taken_up(service: MatchService, library: int, folders: list[str]) -> None:
     """These albums are being worked on from here."""
     service.proposals.take_up(library, folders)
+    stands(service.proposals, service.jobs, library, folders)
 
 
 def _wait(
@@ -921,6 +933,8 @@ def _wait(
 FREE_SAID = {
     "busy": "an album here is being looked up, edited or applied now. Wait for it to finish.",
     "preview": "an album here is being written now. Wait for it to finish.",
+    "unwritten": "an edit of an album here couldn’t be written. Try it again or drop it first, on "
+    "the album’s page.",
 }
 
 

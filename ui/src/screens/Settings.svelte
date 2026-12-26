@@ -2,7 +2,7 @@
 <!-- Ports design/screens/Settings.dc.html. -->
 <script>
   import SettingRow from '../lib/ds/SettingRow.svelte';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { say, failed } from '../lib/toast.svelte.js';
   import { go } from '../lib/router.svelte.js';
   import { api, isOk } from '../lib/api.js';
@@ -10,6 +10,8 @@
   import Libraries from './settings/Libraries.svelte';
   import { settingsView } from '../lib/library.svelte.js';
   import Profiles from './settings/Profiles.svelte';
+  import Held from './shared/Held.svelte';
+  import NotRead from './settings/NotRead.svelte';
   import KeySheet from './settings/KeySheet.svelte';
   import PasswordSheet from './settings/PasswordSheet.svelte';
   import HomeSheet from './settings/HomeSheet.svelte';
@@ -36,9 +38,16 @@
     }
   });
   let clearSheet = $state(false);
+  // The tabs whose settings couldn't be read, the last time they were asked for.
+  let failedTabs = $state(/** @type {string[]} */ ([]));
+  /** @param {string} of @param {() => Promise<boolean>} load */
+  async function read(of, load) {
+    failedTabs = failedTabs.filter((t) => t !== of);
+    if (!(await load())) failedTabs = [...failedTabs.filter((t) => t !== of), of];
+  }
   $effect(() => {
-    if (tab === 'undo') loadUndo();
-    if (tab === 'sound') loadSound();
+    if (tab === 'undo') untrack(() => read('undo', loadUndo));
+    if (tab === 'sound') untrack(() => read('sound', loadSound));
   });
   // While the models download, their row follows it (George's rc.6 findings).
   $effect(() => {
@@ -66,7 +75,7 @@
           ]
         : ['Not downloaded', 'Needed for moods and styles; tempo and key work without them.'],
   );
-  let version = $state('');
+  let version = $state('Reading…');
   /** @type {import('../lib/acoustid.svelte.js').Shown} */
   let acoustid = $state({ set: false, end: null });
   // fanart.tv's and TheAudioDB's keys, the user's own, and each topic's sources in order
@@ -106,21 +115,22 @@
     say('The password is asked at home again');
   }
 
+  let keysRead = $state(false);
+  /** Services and keys: shown once all of it is here. */
+  async function loadKeys() {
+    const [keys, pictures, server] = await Promise.all([api('/api/keys'), api('/api/pictures/web'), api('/api/musicbrainz')]);
+    if (![keys, pictures, server].every((x) => isOk(x.status))) return false;
+    acoustid = keys.data.acoustid;
+    fanart = keys.data.fanart ?? fanart;
+    theaudiodb = keys.data.theaudiodb ?? theaudiodb;
+    web = /** @type {typeof web} */ (pictures.data);
+    mirror = server.data.mirror;
+    keysRead = true;
+    return true;
+  }
   onMount(() => {
-    api('/api/health').then(({ data }) => (version = data.version ?? ''));
-    api('/api/keys').then(({ status, data }) => {
-      if (isOk(status)) {
-        acoustid = data.acoustid;
-        fanart = data.fanart ?? fanart;
-        theaudiodb = data.theaudiodb ?? theaudiodb;
-      }
-    });
-    api('/api/pictures/web').then(({ status, data }) => {
-      if (isOk(status)) web = /** @type {typeof web} */ (data);
-    });
-    api('/api/musicbrainz').then(({ status, data }) => {
-      if (isOk(status)) mirror = data.mirror;
-    });
+    api('/api/health').then(({ status, data }) => (version = isOk(status) ? data.version : 'Couldn’t be read'));
+    read('keys', loadKeys);
   });
 
   async function logOut() {
@@ -158,20 +168,24 @@
   {#if tab === 'sound'}
     <div class="cq-card" style="gap: 8px;">
       <SettingRow type="group" label="Sound analysis" accent="var(--group-enrich)" />
-      <SettingRow type="choice" label="When it runs" value={sound.loaded ? whenRow[0] : ''} note={whenRow[1]} marks="N" onTap={() => (soundSheet = 'when')} />
-      <SettingRow
-        type="choice"
-        label="Albums at the same time"
-        value={sound.loaded ? String(sound.settings.at) : ''}
-        note={sound.settings.at === 1 ? 'One processor core, and about 1 GB of memory.' : `${sound.settings.at} processor cores, and about ${Math.round(holds(sound.settings.at).all)} GB of memory.`}
-        marks="N"
-        onTap={() => (soundSheet = 'at')}
-      />
-      <SettingRow type="choice" label="Priority" value={sound.loaded ? pick(PRIORITY, sound.settings.priority)[1] : ''} note={pick(PRIORITY, sound.settings.priority)[2]} marks="N" onTap={() => (soundSheet = 'priority')} />
-      <SettingRow type="text" label="Mood and style models" value={sound.loaded ? modelsRow[0] : ''} note={modelsRow[1]} marks="N" onTap={() => (soundSheet = 'models')} />
-      {#if sound.models === 'downloading'}
-        {@const pct = sound.download ? Math.round((100 * sound.download.bytes) / sound.download.total) : 0}
-        <div class="st-bar" role="progressbar" aria-label="Models downloaded" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100"><i style="width: {pct}%"></i></div>
+      {#if !sound.loaded || failedTabs.includes('sound')}
+        <NotRead failed={failedTabs.includes('sound')} again={() => read('sound', loadSound)} />
+      {:else}
+        <SettingRow type="choice" label="When it runs" value={whenRow[0]} note={whenRow[1]} marks="N" onTap={() => (soundSheet = 'when')} />
+        <SettingRow
+          type="choice"
+          label="Albums at the same time"
+          value={String(sound.settings.at)}
+          note={sound.settings.at === 1 ? 'One processor core, and about 1 GB of memory.' : `${sound.settings.at} processor cores, and about ${Math.round(holds(sound.settings.at).all)} GB of memory.`}
+          marks="N"
+          onTap={() => (soundSheet = 'at')}
+        />
+        <SettingRow type="choice" label="Priority" value={pick(PRIORITY, sound.settings.priority)[1]} note={pick(PRIORITY, sound.settings.priority)[2]} marks="N" onTap={() => (soundSheet = 'priority')} />
+        <SettingRow type="text" label="Mood and style models" value={modelsRow[0]} note={modelsRow[1]} marks="N" onTap={() => (soundSheet = 'models')} />
+        {#if sound.models === 'downloading'}
+          {@const pct = sound.download ? Math.round((100 * sound.download.bytes) / sound.download.total) : 0}
+          <div class="st-bar" role="progressbar" aria-label="Models downloaded" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100"><i style="width: {pct}%"></i></div>
+        {/if}
       {/if}
     </div>
     <p class="cq-hint">How sure the analysis must be before a value is written is set in each profile, in Profiles.</p>
@@ -183,47 +197,51 @@
   {#if tab === 'keys'}
     <div class="cq-card" style="gap: 8px;">
       <SettingRow type="group" label="Services and keys" accent="var(--group-device)" />
-      <SettingRow
-        type="text"
-        label="AcoustID"
-        value={acoustid.set ? `•••• •••• ${acoustid.end}` : 'None'}
-        note={acoustid.set ? 'Connected. AcoustID needs it for fingerprint lookups from 1 January 2027.' : 'Files with wrong or missing tags can’t be identified until a key is added.'}
-        marks="N"
-        onTap={() => (keySheet = 'open')}
-      />
-      <SettingRow
-        type="text"
-        label="MusicBrainz server"
-        value={mirror ? `Your mirror · ${mirror.replace(/^https?:\/\//, '')}` : 'The public MusicBrainz'}
-        note={mirror ? 'Asked as fast as it answers. Sends as gexis-curator.' : 'No key needed. At most one request every 2 seconds; sends as gexis-curator.'}
-        marks="N"
-        onTap={() => (mirrorSheet = true)}
-      />
-      <SettingRow
-        type="text"
-        label="fanart.tv"
-        value={fanart.set ? `•••• •••• ${fanart.end}` : 'None'}
-        note={fanart.set ? 'Artist pictures, backgrounds and album covers, in each profile’s order.' : 'Add a key for fanart.tv’s pictures. Until then, the next source in a profile’s order is used.'}
-        marks="N"
-        onTap={() => (keySheet2 = 'fanart')}
-      />
-      <SettingRow
-        type="text"
-        label="TheAudioDB"
-        value={theaudiodb.set ? `•••• •••• ${theaudiodb.end}` : 'None'}
-        note={theaudiodb.set ? 'Artist pictures, backgrounds, biographies and album covers, in each profile’s order.' : 'A paid key gives TheAudioDB’s pictures, backgrounds, biographies and covers.'}
-        marks="N"
-        onTap={() => (keySheet2 = 'theaudiodb')}
-      />
-      <SettingRow
-        type="text"
-        label="Web picture search"
-        value={web.kind === 'searxng' ? `Your SearXNG · ${(web.url ?? '').replace(/^https?:\/\//, '')}` : web.kind === 'brave' ? 'Brave Search' : 'None'}
-        note={web.kind === 'off' ? 'For pictures no service has: your own SearXNG server, or Brave with a key.' : 'Asked while you look for a picture or a cover.'}
-        marks="N"
-        onTap={() => (webSheet = true)}
-      />
-      <SettingRow type="readonly" label="Cover Art Archive" value="No key needed" marks="R" />
+      {#if !keysRead}
+        <NotRead failed={failedTabs.includes('keys')} again={() => read('keys', loadKeys)} />
+      {:else}
+        <SettingRow
+          type="text"
+          label="AcoustID"
+          value={acoustid.set ? `•••• •••• ${acoustid.end}` : 'None'}
+          note={acoustid.set ? 'Connected. AcoustID needs it for fingerprint lookups from 1 January 2027.' : 'Files with wrong or missing tags can’t be identified until a key is added.'}
+          marks="N"
+          onTap={() => (keySheet = 'open')}
+        />
+        <SettingRow
+          type="text"
+          label="MusicBrainz server"
+          value={mirror ? `Your mirror · ${mirror.replace(/^https?:\/\//, '')}` : 'The public MusicBrainz'}
+          note={mirror ? 'Asked as fast as it answers. Sends as gexis-curator.' : 'No key needed. At most one request every 2 seconds; sends as gexis-curator.'}
+          marks="N"
+          onTap={() => (mirrorSheet = true)}
+        />
+        <SettingRow
+          type="text"
+          label="fanart.tv"
+          value={fanart.set ? `•••• •••• ${fanart.end}` : 'None'}
+          note={fanart.set ? 'Artist pictures, backgrounds and album covers, in each profile’s order.' : 'Add a key for fanart.tv’s pictures. Until then, the next source in a profile’s order is used.'}
+          marks="N"
+          onTap={() => (keySheet2 = 'fanart')}
+        />
+        <SettingRow
+          type="text"
+          label="TheAudioDB"
+          value={theaudiodb.set ? `•••• •••• ${theaudiodb.end}` : 'None'}
+          note={theaudiodb.set ? 'Artist pictures, backgrounds, biographies and album covers, in each profile’s order.' : 'A paid key gives TheAudioDB’s pictures, backgrounds, biographies and covers.'}
+          marks="N"
+          onTap={() => (keySheet2 = 'theaudiodb')}
+        />
+        <SettingRow
+          type="text"
+          label="Web picture search"
+          value={web.kind === 'searxng' ? `Your SearXNG · ${(web.url ?? '').replace(/^https?:\/\//, '')}` : web.kind === 'brave' ? 'Brave Search' : 'None'}
+          note={web.kind === 'off' ? 'For pictures no service has: your own SearXNG server, or Brave with a key.' : 'Asked while you look for a picture or a cover.'}
+          marks="N"
+          onTap={() => (webSheet = true)}
+        />
+        <SettingRow type="readonly" label="Cover Art Archive" value="No key needed" marks="R" />
+      {/if}
     </div>
     <p class="cq-hint">Which sources are asked, in what order, and whether lyrics are looked up are set in each profile, in Profiles.</p>
   {/if}
@@ -235,14 +253,16 @@
   {#if passwordSheet}
     <PasswordSheet close={() => (passwordSheet = false)} />
   {/if}
-  {#if keySheet2}
-    <ServiceKeySheet
-      service={keySheet2}
-      shown={keySheet2 === 'fanart' ? fanart : theaudiodb}
-      changed={(next) => (keySheet2 === 'fanart' ? (fanart = next) : (theaudiodb = next))}
-      close={() => (keySheet2 = '')}
-    />
-  {/if}
+  <Held of={keySheet2 || null}>
+    {#snippet children(service)}
+      <ServiceKeySheet
+        {service}
+        shown={service === 'fanart' ? fanart : theaudiodb}
+        changed={(of, next) => (of === 'fanart' ? (fanart = next) : (theaudiodb = next))}
+        close={() => (keySheet2 = '')}
+      />
+    {/snippet}
+  </Held>
   {#if webSheet}
     <WebPicturesSheet current={web} changed={(next) => (web = next)} close={() => (webSheet = false)} />
   {/if}
@@ -261,8 +281,12 @@
     <div class="cq-card" style="gap: 8px;">
       <SettingRow type="group" label="Undo" accent="var(--group-handoff)" />
       <SettingRow type="readonly" label="Keep undo records" value="Until cleared" marks="R" />
-      <SettingRow type="readonly" label="Space used" value={undo.loaded ? `${size(undo.bytes)} · ${undo.albums} ${undo.albums === 1 ? 'album' : 'albums'}` : '…'} note="What each file had around its audio, and each distinct cover once." marks="N" />
-      <SettingRow type="action" label="Clear undo records" danger={true} marks="N" onTap={() => (undo.albums || undo.bytes ? (clearSheet = true) : say('Nothing to clear'))} />
+      {#if !undo.loaded || failedTabs.includes('undo')}
+        <NotRead failed={failedTabs.includes('undo')} again={() => read('undo', loadUndo)} />
+      {:else}
+        <SettingRow type="readonly" label="Space used" value={`${size(undo.bytes)} · ${undo.albums} ${undo.albums === 1 ? 'album' : 'albums'}`} note="What each file had around its audio, and each distinct cover once." marks="N" />
+        <SettingRow type="action" label="Clear undo records" danger={true} marks="N" onTap={() => (undo.albums || undo.bytes ? (clearSheet = true) : say('Nothing to clear'))} />
+      {/if}
     </div>
   {/if}
 
@@ -274,7 +298,7 @@
         type="toggle"
         label="Ask for the password at home"
         value={session.askAtHome}
-        note={session.askAtHome ? 'Every device asks for it.' : 'Devices on your home network open the curator without it. Elsewhere, and through a reverse proxy, it is still asked.'}
+        note={session.askAtHome ? 'Every device asks for it.' : 'Devices on your home network open the curator without it. Elsewhere it is still asked.'}
         marks="N"
         onChange={askAtHome}
       />

@@ -22,7 +22,7 @@ from typing import Any
 
 from .plays import clock
 from .slots import SlotClient
-from .spelling import apart, best
+from .spelling import alone, apart, best, of_all
 
 Album = Mapping[str, Any]
 Finding = dict[str, Any]
@@ -124,6 +124,46 @@ def _int(value: Any) -> int:
         return 0
 
 
+# Above these, a track's or a disc's number is none: a date, or what a program writes for none.
+# Listing every number up to one took all the memory there was.
+TRACKS, DISCS = 999, 99
+
+
+def _capped(value: Any, most: int) -> int:
+    number = _int(value)
+    return number if 0 < number <= most else 0
+
+
+def track_of(tags: Mapping[str, Any]) -> int:
+    """A file's track number, 0 where it has none."""
+    return _capped(tags.get("track"), TRACKS)
+
+
+def disc_of(tags: Mapping[str, Any]) -> int:
+    """A file's disc number, 0 where it has none."""
+    return _capped(tags.get("disc"), DISCS)
+
+
+# How many files of an album with a number that can't be one are named.
+_ODD = 5
+
+
+def _odd(album: Album) -> list[Finding]:
+    """The files whose track or disc number can't be one, the first few by name."""
+    said = [
+        (f["name"], f"{f['name']}: its {what} number is {number}.")
+        for f in _readable(album)
+        for what, most in (("track", TRACKS), ("disc", DISCS))
+        if (number := _int(f["tags"].get(what))) and not _capped(number, most)
+    ]
+    if len(said) > _ODD + 1:
+        said[_ODD:] = [("", f"{len(said) - _ODD:,} more files have such a number.")]
+    return [
+        {"album": album["folder"], **({"file": name} if name else {}), "message": message}
+        for name, message in said
+    ]
+
+
 def _listed(numbers: Sequence[int]) -> str:
     """The first five numbers of a report line."""
     return ", ".join(str(n) for n in numbers[:5]) + (" and more" if len(numbers) > 5 else "")
@@ -140,10 +180,11 @@ def tracks(albums: Sequence[Album]) -> list[Finding]:
     Each disc's tracks are reported from 1, also on an album numbered straight through its
     discs, as beets does by default and some programs do, where disc 2 carries on from disc 1
     (rc.9 findings)."""
-    found = []
+    found: list[Finding] = []
     for album in albums:
         files = _readable(album)
-        numbered = [f for f in files if _int(f["tags"].get("track"))]
+        found += _odd(album)
+        numbered = [f for f in files if track_of(f["tags"])]
         if not numbered:
             continue
         # A file without a disc number, of an album in disc folders, is on its folder's.
@@ -153,15 +194,16 @@ def tracks(albums: Sequence[Album]) -> list[Finding]:
         discs: dict[int, list[Mapping[str, Any]]] = {}
         for f in numbered:
             its_folder = by_folder.get(f["name"].split("/")[0], 1)
-            discs.setdefault(_int(f["tags"].get("disc")) or its_folder, []).append(f)
+            discs.setdefault(disc_of(f["tags"]) or its_folder, []).append(f)
         order = sorted(discs)
-        numbers = {d: [_int(f["tags"]["track"]) for f in discs[d]] for d in order}
+        numbers = {d: [track_of(f["tags"]) for f in discs[d]] for d in order}
         here = len({(d, n) for d in order for n in numbers[d]})
-        said = _int(_common([f["tags"].get("tracktotal") for f in numbered]))
+        said = _capped(_common([f["tags"].get("tracktotal") for f in numbered]), TRACKS)
         # Only files that carry disc numbers can say a disc is missing: without them every
         # file counts as disc 1.
-        tagged = any(_int(f["tags"].get("disc")) for f in numbered)
-        disctotal = _int(_common([f["tags"].get("disctotal") for f in numbered])) if tagged else 0
+        tagged = any(disc_of(f["tags"]) for f in numbered)
+        disctotal = _common([f["tags"].get("disctotal") for f in numbered]) if tagged else 0
+        disctotal = _capped(disctotal, DISCS)
         absent = [d for d in range(1, disctotal + 1) if d not in discs]
         several = len(order) > 1 or bool(absent)
         parts = []
@@ -195,7 +237,7 @@ def tracks(albums: Sequence[Album]) -> list[Finding]:
                 groups.append((d, mine, end, why))
         else:
             for d in order:
-                own = _int(_common([f["tags"].get("tracktotal") for f in discs[d]]))
+                own = _capped(_common([f["tags"].get("tracktotal") for f in discs[d]]), TRACKS)
                 end = own if own > max(numbers[d]) and not absent else max(numbers[d])
                 why = (
                     f": the files say {own} tracks, {len(set(numbers[d]))} are here"
@@ -211,7 +253,7 @@ def tracks(albums: Sequence[Album]) -> list[Finding]:
             gaps = [n for n in range(1, end + 1) if n not in counts]
             if gaps:
                 parts.append(_missing("track", gaps) + where + why)
-        unnumbered = len(files) - len(numbered)
+        unnumbered = sum(1 for f in files if not _int(f["tags"].get("track")))
         if unnumbered:
             parts.append(f"{unnumbered} of {len(files)} without a track number")
         if parts:
@@ -243,9 +285,7 @@ def _copies(one: Sequence[Mapping[str, Any]], other: Sequence[Mapping[str, Any]]
 
     def spots(files: Sequence[Mapping[str, Any]]) -> dict[tuple[int, int], Mapping[str, Any]]:
         return {
-            (_int(f["tags"].get("disc")) or 1, _int(f["tags"]["track"])): f
-            for f in files
-            if _int(f["tags"].get("track"))
+            (disc_of(f["tags"]) or 1, track_of(f["tags"])): f for f in files if track_of(f["tags"])
         }
 
     there = spots(other)
@@ -322,15 +362,22 @@ def unmatched(albums: Sequence[Album]) -> list[Finding]:
 def names(albums: Sequence[Album]) -> list[Finding]:
     """One MusicBrainz artist under several names, which players show as several artists."""
     ways: dict[str, dict[str, list[str]]] = {}
+    known: Mapping[str, str] = {}
     for album in albums:
-        for mbid, name in credits(album):
+        known = album.get("known") or known
+        credited = credits(album)
+        if of_all(credited):
+            continue
+        for mbid, name in credited:
             if mbid and name:
                 ways.setdefault(mbid, {}).setdefault(name, []).append(album["folder"])
     found = []
-    for mbid, spelt in ways.items():
+    for mbid, every in ways.items():
+        spelt = alone(every, known.get(mbid, ""))
         if len(spelt) < 2:
             continue
-        first = best(spelt)
+        # As the artist's page has it (decision 0111).
+        first = best(spelt, known.get(mbid, ""))
         others = sorted((n for n in spelt if n != first), key=lambda n: (-len(spelt[n]), n))
         said = [
             f"“{n}” on {len(spelt[n])}" + (f", apart by {why}" if (why := apart(first, n)) else "")
@@ -397,6 +444,20 @@ def unplayable(albums: Sequence[Album]) -> list[Finding]:
                 message = f"{f['name']}: {why}"
                 found.append({"album": album["folder"], "file": f["name"], "message": message})
     return found
+
+
+def in_part(albums: Sequence[Album]) -> list[Finding]:
+    """Files read without a part of them that couldn't be (scan.read_file), and which."""
+    return [
+        {
+            "album": album["folder"],
+            "file": f["name"],
+            "message": f"{f['name']}: {' and '.join(parts)} can’t be read",
+        }
+        for album in albums
+        for f in _readable(album)
+        if (parts := (f.get("extra") or {}).get("unread"))
+    ]
 
 
 # How much shorter than on its release a track is told of: another edition's fades and gaps, and
@@ -491,6 +552,13 @@ BUILT_IN = (
         unplayable,
     ),
     Check(
+        "parts",
+        "Files read without a part of them",
+        "A picture or a tag in the file is damaged, or the lyrics beside it can’t be opened. "
+        "The file plays, and its album shows without that part.",
+        in_part,
+    ),
+    Check(
         "shorter",
         "Tracks shorter than on their release",
         "By 20 seconds or more: cut without a trace, or another version of the track.",
@@ -523,6 +591,20 @@ def summary(albums: Sequence[Album], sections: Mapping[str, list[Finding]]) -> d
     }
 
 
+def once(names: Sequence[str], ids: Sequence[str]) -> tuple[list[str], list[str]]:
+    """An album's credited artists, by name and by MusicBrainz artist, each once and in order:
+    some programs leave the same one in a file twice."""
+    if len(names) == len(ids):
+        pairs: dict[str, str] = {}
+        for mbid, name in zip(ids, names, strict=True):
+            pairs.setdefault(mbid, name)
+        return list(pairs.values()), list(pairs)
+    spelt: dict[str, str] = {}
+    for name in names:
+        spelt.setdefault(name.casefold(), name)
+    return list(spelt.values()), list(dict.fromkeys(ids))
+
+
 def credits(album: Mapping[str, Any]) -> list[tuple[str, str]]:
     """The album artists an album credits, each as (MusicBrainz artist, name), in order:
     every one its files list when they list several and agree (decision 0080), else the one
@@ -536,6 +618,7 @@ def credits(album: Mapping[str, Any]) -> list[tuple[str, str]]:
         each = list(next(iter(listed))) if len(listed) == 1 else []
         if len(each) != len(ids):
             each = [common] + [""] * (len(ids) - 1)
+        each, ids = once(each, ids)
         return list(zip(ids, each, strict=True))
     single = {str(t.get("mb_albumartistid") or "") for t in tags}
     mbid = single.pop() if len(single) == 1 else ""
@@ -554,11 +637,11 @@ def describe(album: Album) -> dict[str, Any]:
     files = _readable(album)
     formats = sorted({str(f.get("format") or "").upper() for f in files if f.get("format")})
     year = _common(_tags(album, "year"))
+    title = _common(_tags(album, "album"))
     return {
-        "title": _common(_tags(album, "album"))
-        or PurePath(album["folder"]).name
-        or album["folder"]
-        or "(top folder)",
+        "title": title or PurePath(album["folder"]).name or album["folder"] or "(top folder)",
+        # Whether that is what its files say, or the folder's name in place of it.
+        "titled": bool(title),
         "artist": _common(_tags(album, "albumartist")) or _common(_tags(album, "artist")) or "",
         "files": len(album["files"]),
         "formats": formats,
@@ -586,7 +669,7 @@ LOSSLESS = frozenset({"FLAC", "ALAC", "WAV", "AIFF", "APE", "WV", "DSF"})
 
 # What an album's summary keeps for the service alone: left out of what the screens and the
 # report get.
-INSIDE = ("unlyriced", "voiceless", "credits", "release")
+INSIDE = ("unlyriced", "voiceless", "credits", "release", "titled")
 
 
 def shown(named: Mapping[str, Any]) -> dict[str, Any]:
@@ -611,10 +694,13 @@ def _for_filters(files: list[Mapping[str, Any]], formats: list[str]) -> dict[str
     )
     # And their MusicBrainz artists, in the same order (decision 0080).
     ids = Counter(tuple(f["tags"]["mbartists"]) for f in files if f["tags"].get("mbartists"))
+    names, mbids = once(
+        credits.most_common(1)[0][0] if credits else (), ids.most_common(1)[0][0] if ids else ()
+    )
     return {
         "albumartist": _common(_tags({"files": files}, "albumartist")) or "",
-        "albumartists": list(credits.most_common(1)[0][0]) if credits else [],
-        "mbartists": list(ids.most_common(1)[0][0]) if ids else [],
+        "albumartists": names,
+        "mbartists": mbids,
         "artists": artists[:30],
         "mbartist": _common(_tags({"files": files}, "mb_albumartistid")) or "",
         "releasegroup": _common(_tags({"files": files}, "mb_releasegroupid")) or "",
@@ -706,7 +792,9 @@ def _plugin_check(plugin: Mapping[str, Any]) -> Any:
 def report(_subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
     """The report unit: every built-in check, then every switched-on report_check plugin.
     A check that fails is listed with its error; the others still run."""
-    albums: list[Album] = params["albums"]
+    albums: list[dict[str, Any]] = params["albums"]
+    for album in albums:
+        album["known"] = params.get("known") or {}
     sections: list[dict[str, Any]] = []
     found: dict[str, list[Finding]] = {}
     for check in BUILT_IN:

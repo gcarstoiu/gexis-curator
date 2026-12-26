@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Writing what was checked, and undoing it (Phase 6; decision 0081).
 import { api, isOk } from './api.js';
-import { lib, current } from './library.svelte.js';
+import { lib, current, takeJobs } from './library.svelte.js';
 import { loadProposals } from './matching.svelte.js';
 import { fail } from './toast.svelte.js';
 
@@ -15,16 +15,16 @@ export const undo = $state({
   jobs: {},
 });
 
+/** Gives whether they could be read. */
 export async function loadUndo() {
   const { status, data } = await api('/api/undo');
   if (isOk(status)) Object.assign(undo, data, { loaded: true });
+  return isOk(status);
 }
 
 async function polled() {
   const { status, data } = await api('/api/jobs');
-  if (isOk(status)) {
-    lib.jobs = data.jobs;
-  }
+  if (isOk(status)) takeJobs(data);
 }
 
 /** Write these albums' waiting changes. @param {number[]} ids */
@@ -64,7 +64,12 @@ async function whatWasLeft(job) {
       const notes = u.state === 'failed' ? [u.error] : /** @type {string[]} */ (u.result?.left ?? []);
       const text = notes.filter(Boolean).join(' ');
       const whole = u.result?.state === 'not undone';
-      return text ? [{ head: `${albumName(u.subject)}${whole ? ' wasn’t put back' : ', put back in part'}:`, text }] : [];
+      // Put back whole, but for a few bytes of a file that was damaged before.
+      const said = /** @type {string[]} */ (u.result?.said ?? []).join(' ');
+      return [
+        ...(text ? [{ head: `${albumName(u.subject)}${whole ? ' wasn’t put back' : ', put back in part'}:`, text }] : []),
+        ...(said ? [{ head: `${albumName(u.subject)}, put back:`, text: said }] : []),
+      ];
     });
     if (lines.length) fail(lines);
     return;
@@ -76,6 +81,9 @@ export async function clearUndo() {
   await loadUndo();
   return result;
 }
+
+/** Of files another user put there, which are the curator's once they were written anew. */
+export const OWNER = 'another user’s before, the curator’s now';
 
 /** @param {number} job @returns {Promise<Unit[]>} */
 export async function jobUnits(job) {

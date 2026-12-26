@@ -17,17 +17,18 @@ import { nameOf, startedOf } from './jobNames.js';
  *   players: string[], player_names: string[], favour: string | null, id3: string, template: string | null,
  *   set_by: number | null, several: Several,
  *   counts: { albums: number, files: number, bytes: number, stale?: number, wrong?: number }, profile: { id: number, name: string } | null,
- *   watched_for?: number | null, every?: number | null, watch?: Watch | null, source_for?: number | null,
+ *   empty?: boolean, watched_for?: number | null, every?: number | null, watch?: Watch | null, source_for?: number | null,
  *   loose: import('./loose.svelte.js').Way, loose_ask: boolean }} Library
- * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null }} Watch
+ * @typedef {{ folder: string | null, every: number, library: number | null, fault?: string | null, unopened?: string[] }} Watch
  * @typedef {{ id: number, library: string, kind: string, state: string, created: string,
  *   started: string | null, finished: string | null, units: { total: number, done: number, failed: number } ,
- *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, seconds_left: number | null }[],
+ *   services?: { name: string, done: number, left: number | null, every: number, busy: boolean, until?: string | null, seconds_left: number | null }[],
  *   seconds_left?: number | null, params?: Record<string, any>, outcomes?: Record<string, number>,
- *   found?: number, wrong?: number, waiting?: string, now?: string[], name?: { act: string, what: string }, at?: number, left?: Record<string, number>, again?: number }} Job
+ *   found?: number, wrong?: number, waiting?: string, away?: string, now?: string[], name?: { act: string, what: string }, at?: number, left?: Record<string, number>, again?: number }} Job
  * @typedef {{ album: string, message: string, title?: string, artist?: string, file?: string, folders?: string[] }} Finding
  * @typedef {{ section: string, title: string, about: string, source: string, findings: Finding[], error: string | null }} Section
- * @typedef {{ id: number, created: string, summary: Record<string, number>, sections: Section[],
+ * @typedef {{ section: string, title: string, about: string, found: { name: string, why: string }[] }} Outside
+ * @typedef {{ id: number, created: string, summary: Record<string, number>, sections: Section[], outside?: Outside[],
  *   albums: Record<string, { title: string, artist: string, files: number, formats: string[] }> }} Report
  */
 
@@ -49,6 +50,9 @@ export const lib = $state({
   libraries: [],
   /** @type {Job[]} */
   jobs: [],
+  /** What the screens go by of the jobs that aren't sent, which are all but the newest: each library's first check, and how many jobs ended.
+   * @type {{ loaded: Record<string, { id: number, finished: string }>, ended: { finished: number, cancelled: number, covers: number, artists: number } }} */
+  facts: { loaded: {}, ended: { finished: 0, cancelled: 0, covers: 0, artists: 0 } },
   jobsLoaded: false,
   /** The jobs were asked for once, whatever came of it. */
   jobsAsked: false,
@@ -66,6 +70,8 @@ export const lib = $state({
   },
   /** The library the report is of, once it is read; null when it is to be read again. @type {number | null} */
   reportOf: null,
+  /** The report couldn't be read, the last time it was asked for. */
+  reportFailed: false,
 });
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -117,6 +123,7 @@ export function showLibrary(id) {
   lib.report = null;
   lib.previous = null;
   lib.reportOf = null;
+  lib.reportFailed = false;
 }
 
 export async function loadLibraries() {
@@ -147,7 +154,7 @@ export async function loadWatch(id) {
 
 const WATCH_FAULTS = /** @type {Record<string, (data: any) => string>} */ ({
   every: () => 'Choose how often to look.',
-  folder: () => 'That folder can’t be watched: it must be inside a mounted folder, and not hidden.',
+  folder: () => 'That folder can’t be watched: it must be inside a mounted folder, and no system’s own, such as a recycle bin.',
   taken: (d) => `That folder is the ${d.library} library already.`,
   inside: (d) => `That folder is inside the ${d.library} library. Choose one outside it.`,
   holds: (d) => `That folder holds the ${d.library} library. Choose one beside it.`,
@@ -156,6 +163,12 @@ const WATCH_FAULTS = /** @type {Record<string, (data: any) => string>} */ ({
   busy: () => 'A job of the watched folder is under way. Change this once it has finished.',
   written: (d) => d.reason || 'Albums moved in from the watched folder can still be put back. Put them back, or clear the undo records, first.',
 });
+
+/** What is said of a watched folder's files that can't be opened. @param {string[]} files */
+export const unopened = (files) =>
+  files.length === 1
+    ? `${files[0]} can’t be opened. It is tried again when something changes there, or once a day.`
+    : `${files[0]} and ${(files.length - 1).toLocaleString('en-GB')} more can’t be opened. They are tried again when something changes there, or once a day.`;
 
 /** Watch a folder, change how often, or stop (folder null). @param {number} id @param {string | null} folder @param {number} every */
 export async function setWatch(id, folder, every) {
@@ -175,12 +188,15 @@ export const loadReport = single(async () => {
   const library = current();
   if (!library) return;
   const { status, data, same } = await ask(`/api/libraries/${library.id}/report`, reported === library.id && lib.report !== null);
+  // One that comes once another library is shown is not that one's.
+  if (current()?.id !== library.id) return;
   if (isOk(status)) {
     lib.report = data.report;
     lib.previous = data.previous;
     reported = library.id;
   }
   if (same || isOk(status)) lib.reportOf = library.id;
+  lib.reportFailed = !same && !isOk(status);
 });
 
 // The pages that read the health report. A large library's is large: the others don't ask
@@ -225,7 +241,7 @@ export function loading() {
   const check = latestCheck();
   if (!check?.active) return null;
   const { scan, active } = check;
-  const before = lib.jobs.some((j) => j.library === scan.library && j.kind === 'scan' && j.state === 'finished' && j.id < scan.id);
+  const before = (lib.facts.loaded[scan.library]?.id ?? scan.id) < scan.id;
   if (before && !scan.params?.load) return null;
   const { done, failed: bad, total } = scan.units;
   const finding = !!scan.params?.listing;
@@ -255,7 +271,7 @@ export function stillLoading() {
   if (!now || !library) return null;
   const scan = latestCheck()?.scan;
   if (!scan || scan.library === String(library.id)) return now;
-  const used = lib.jobs.some((j) => j.library === String(library.id) && j.kind === 'scan' && j.state === 'finished' && !!j.finished && j.finished < scan.created);
+  const used = (lib.facts.loaded[String(library.id)]?.finished ?? scan.created) < scan.created;
   return used ? null : now;
 }
 
@@ -298,7 +314,7 @@ export function activity() {
   return {
     state: paused ? 'paused' : 'running', running: !paused, finding: false, pct, bar: paused ? 'cq-bar--idle' : '', chip: paused ? '' : 'cq-chip--ok',
     line: `${nameOf(running)} · ${paused ? 'paused at ' : ''}${done} of ${total}`,
-    sub: `${done} of ${total} ${running.kind === 'delete-copies' ? 'folders' : 'albums'} · ${running.kind === 'match' ? 'nothing is written' : running.kind === 'delete-copies' ? 'it can’t be undone' : 'undo kept for every file'}`,
+    sub: `${done} of ${total} ${running.kind === 'delete-copies' ? 'folders' : 'albums'} · ${running.kind === 'match' ? (running.params?.apply ? 'those sure of their release are written when it ends' : 'nothing is written') : running.kind === 'delete-copies' ? 'it can’t be undone' : 'undo kept for every file'}`,
   };
 }
 
@@ -323,6 +339,17 @@ export function progress() {
   const doing = writing ? 'writing the report' : finding ? (scan.found ? `${n(scan.found)} folders found so far` : 'looking through its folders') : read;
   return { state: 'running', running: true, finding, pct, bar: '', chip: 'cq-chip--ok', line: `${act} · ${doing}`, sub: `${doing[0].toUpperCase()}${doing.slice(1)} · nothing is changed` };
 }
+
+/**
+ * Which jobs have ended, as a mark that changes with each that does: what they wrote is read
+ * again then. How many have wouldn't do, as the jobs listed are the newest; and one cancelled
+ * still finishes what it is at. @param {(j: Job) => boolean} [which]
+ */
+export const endedMark = (which = () => true) =>
+  lib.jobs
+    .filter((j) => !['running', 'queued', 'paused'].includes(j.state) && which(j))
+    .map((j) => (j.state === 'cancelled' ? `${j.id}:${j.units.done + j.units.failed}` : j.id))
+    .join();
 
 /** @type {(() => unknown)[]} */
 const ended = [];
@@ -354,12 +381,18 @@ async function poll() {
   }
 }
 
+/** The jobs as the service sends them: what runs or waits, the newest that ended, and what it says of the rest. @param {any} data */
+export function takeJobs(data) {
+  lib.jobs = data.jobs;
+  lib.facts = { loaded: data.loaded, ended: data.ended };
+}
+
 async function read() {
   const was = latestCheck()?.active;
   const before = new Set(lib.jobs.filter((j) => ['running', 'queued', 'paused'].includes(j.state)).map((j) => j.id));
   const { status, data } = await api('/api/jobs');
   if (isOk(status)) {
-    lib.jobs = data.jobs;
+    takeJobs(data);
     lib.jobsLoaded = true;
   }
   lib.jobsAsked = true;
@@ -415,9 +448,11 @@ export const checkSaid = (check) => (typeof check === 'object' ? `${startedOf(ch
 export async function changeCheck(action) {
   const active = latestCheck()?.active;
   if (!active) return;
-  await api(`/api/jobs/${active.id}/${action}`, {});
+  const result = await api(`/api/jobs/${active.id}/${action}`, {});
   clearTimeout(timer);
   if (watching) await poll();
+  // Not where it had been paused or resumed meanwhile, as from another device.
+  if (!isOk(result.status) && latestCheck()?.active?.id === active.id && (latestCheck()?.active?.state === 'paused') === (action === 'resume')) failed(result, `It wasn’t ${action === 'pause' ? 'paused' : 'resumed'}`);
 }
 
 /** The library's mode and players, as Home and the sidebar say them. */

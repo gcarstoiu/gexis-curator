@@ -27,19 +27,25 @@ export const filter = $state({
   /** @type {Saved[]} */
   saved: [],
   loaded: false,
+  /** The saved filters couldn't be read, the last time they were asked for. */
+  failed: false,
 });
 
 export async function loadFilters() {
   const { status, data } = await api('/api/filters');
-  if (isOk(status)) filter.saved = data.filters;
-  filter.loaded = true;
+  if (isOk(status)) Object.assign(filter, { saved: data.filters, loaded: true });
+  filter.failed = !isOk(status);
 }
 
-/** @param {Saved[]} list */
-export async function keepFilters(list) {
-  const result = await api('/api/filters', { filters: list });
-  if (isOk(result.status)) filter.saved = result.data.filters;
-  return { ...result, error: result.data?.error };
+/**
+ * Save, rename or delete one filter: the service changes its own list and gives it back, with
+ * what was saved elsewhere meanwhile.
+ * @param {'save' | 'rename' | 'delete'} what @param {{ name: string, conds?: Cond[], to?: string }} body
+ */
+export async function changeFilter(what, body) {
+  const result = await api(`/api/filters/${what}`, body);
+  if (result.data?.filters) Object.assign(filter, { saved: result.data.filters, loaded: true, failed: false });
+  return result;
 }
 
 const DAY = 86400000;

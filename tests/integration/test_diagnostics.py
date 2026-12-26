@@ -4,9 +4,10 @@
 import asyncio
 import io
 import json
+import threading
 import time
 import zipfile
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from audio_for_tests import make
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, LIMITER_KEY, create_app
 from gexis_curator.config import Config
+from gexis_curator.diagnostics import DIAGNOSTICS_KEY
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.keys import KEYS_KEY
 from gexis_curator.library import Libraries
@@ -222,7 +224,6 @@ async def test_debugging_switches_off_and_ends_by_itself(client: Client) -> None
     off = await (await client.post("/api/diagnostics/debug", json={"on": False})).json()
     assert off == {"debug_until": None}
     found = client.app
-    from gexis_curator.diagnostics import DIAGNOSTICS_KEY
     from gexis_curator.logs import DEBUG_KEY
 
     found[DIAGNOSTICS_KEY].settings.put(DEBUG_KEY, "2020-01-01T00:00:00+00:00")
@@ -339,6 +340,103 @@ async def test_what_an_earlier_version_left_of_a_name_stays_out_of_the_zip(
     shown = made.read("logs/curator-2026-12-20-01.jsonl").decode().splitlines()
     assert json.loads(shown[0]) == {**kept, "message": "error reading <library 1>/…"}
     assert shown[1:] == [line.rstrip("\n") for line in lines[1:]]
+
+
+async def test_a_files_name_with_brackets_or_a_colon_reaches_neither_log_nor_zip(
+    client: Client, tmp_path: Path
+) -> None:
+    """A damaged file's name was kept up to its first bracket, in the log and in jobs.json."""
+    names = (f"03 {TITLE} (Wumpus Mix).flac", f"04 {TITLE}: Wumpus.mp3")
+    music = tmp_path / "music"
+    for name in names:
+        (music / FOLDER / name).write_bytes(b"nothing" * 40)
+    body = {"folder": str(music), "mode": "inplace", "copy_to": None, "players": ["lyrion"]}
+    library = (await (await client.post("/api/libraries", json=body)).json())["library"]["id"]
+    assert (await client.post(f"/api/libraries/{library}/scan", json={})).status == 202
+    jobs = client.app[JOBS_KEY]
+    await until(lambda: not jobs.runnable())
+    edit = {"folders": [FOLDER], "album": {"genre": ["Quux"]}}
+    assert (await client.post(f"/api/libraries/{library}/edit", json=edit)).status == 202
+    await until(lambda: not jobs.runnable())
+    # And one that fails with it: a unit's error, as jobs.json gives it.
+    job = jobs.add(str(library), "leaky", [FOLDER], {"library": library})
+    await until(lambda: jobs.state(job) == "finished")
+    jobs.conn.execute(
+        "UPDATE units SET error = ? WHERE job_id = ?", (f"{names[1]}: the disk gave an error", job)
+    )
+    # What release candidate 31 wrote of it.
+    kept = {"seq": 1, "time": "2026-12-20T10:00:00.000+00:00", "level": "info", "area": "Jobs"}
+    before = f"Job 5 (edit), album 1: left as they are: 03 {TITLE} (<file> can’t be read"
+    (tmp_path / "config" / "logs" / "curator-2026-12-20-01.jsonl").write_text(
+        json.dumps({**kept, "message": before}, ensure_ascii=False) + "\n"
+    )
+    made = zipfile.ZipFile(io.BytesIO(await (await client.get("/api/diagnostics/zip")).read()))
+    for name in made.namelist():
+        text = made.read(name).decode()
+        assert leaks(text) == [] and "wumpus" not in text.casefold(), name
+    assert (
+        "left as they are: <file> can’t be read"
+        in made.read("logs/curator-2026-12-20-01.jsonl").decode()
+    )
+    [failed] = [j for j in json.loads(made.read("jobs.json")) if j["job"] == job]
+    assert failed["failures"] == [{"reason": "<file>: the disk gave an error", "count": 1}]
+
+
+async def test_a_line_cut_inside_a_sign_stops_neither_log_nor_zip(
+    client: Client, tmp_path: Path
+) -> None:
+    kept = {"seq": 0, "time": "2026-12-20T10:00:00.000+00:00", "level": "info", "area": "Jobs"}
+    line = json.dumps({**kept, "message": "it couldn’t"}, ensure_ascii=False).encode() + b"\n"
+    cut = line[: line.index("’".encode()) + 1]
+    file = "curator-2026-12-20-01.jsonl"
+    (tmp_path / "config" / "logs" / file).write_bytes(cut + b"\n" + line)
+    assert (await client.get("/api/diagnostics/status")).status == 200
+    found = await client.get("/api/diagnostics/log", params={"q": "it couldn"})
+    assert [e["message"] for e in (await found.json())["entries"]] == ["it couldn’t"]
+    zipped = await client.get("/api/diagnostics/zip")
+    assert zipped.status == 200
+    made = zipfile.ZipFile(io.BytesIO(await zipped.read())).read(f"logs/{file}").decode()
+    assert made.splitlines()[0].endswith("it couldn�") and made.encode().endswith(line)
+
+
+async def test_why_many_artists_failed_is_cleaned_once_and_in_the_background(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A look-up of 2,000 artists that MusicBrainz failed held every page for 5 seconds: each
+    failure was compared with every artist's name, on the service's own thread."""
+    named = {f"{n:08x}-0000-4000-8000-000000000000": f"Zqxartist {n:04d}" for n in range(400)}
+    jobs = client.app[JOBS_KEY]
+    job = jobs.add("1:artists", "artists", list(named), {"library": 1, "names": named})
+    jobs.set_state(job, "cancelled")
+    jobs.conn.execute(
+        "UPDATE units SET state = 'failed', error = 'Failed: MusicBrainz answered HTTP 503'"
+        " WHERE job_id = ?",
+        (job,),
+    )
+    # Two hold an artist's name: their own, and another's.
+    for seq, name in ((3, "Zqxartist 0003"), (5, "Zqxartist 0399")):
+        jobs.conn.execute(
+            "UPDATE units SET error = ? WHERE job_id = ? AND seq = ?", (f"{name} is gone", job, seq)
+        )
+    cleaner = client.app[DIAGNOSTICS_KEY].pipeline.cleaner
+    here = threading.get_ident()
+    asked: list[bool] = []
+    plain = cleaner.text
+
+    def text(said: str, names: Iterable[str] = ()) -> str:
+        if "HTTP 503" in said or "is gone" in said:
+            asked.append(threading.get_ident() == here)
+        return plain(said, names)
+
+    monkeypatch.setattr(cleaner, "text", text)
+    made = zipfile.ZipFile(io.BytesIO(await (await client.get("/api/diagnostics/zip")).read()))
+    assert asked == [False] * 3
+    [shown] = [j for j in json.loads(made.read("jobs.json")) if j["job"] == job]
+    assert shown["failures"] == [
+        {"reason": "Failed: MusicBrainz answered HTTP 503", "count": 198},
+        {"reason": "<name> is gone", "count": 2},
+    ]
+    assert leaks(made.read("jobs.json").decode()) == []
 
 
 async def test_a_service_named_by_its_address_is_blanked_in_the_zip(client: Client) -> None:

@@ -14,7 +14,13 @@ from aiohttp import web
 # such as "Match didn’t start: " (decision 0061): lower case, what happened or why, then what
 # to do. Never a name from the music; counts are fine.
 
+# What a request may hold: every album of a library of any size, by name, for one that was let
+# in (access.py says so on the request); for anyone else the megabyte aiohttp takes by itself.
+LARGEST = 64 * 1024 * 1024
+LET_IN = web.RequestKey("let_in", bool)
+
 UNEXPECTED = "the screen sent something the curator didn’t expect. Reload the page and try again."
+TOO_LARGE = "that is more than the curator takes at once. Choose fewer albums and try again."
 NO_LIBRARY = "that library isn’t there any more. Reload the page."
 NO_PROFILE = "that profile isn’t there any more. Reload the page."
 NO_ALBUM = (
@@ -85,8 +91,14 @@ async def read_json(
     """The body, with every key of the shape but the optional ones."""
     if request.content_type != "application/json":
         raise _bad("send JSON", 415)
+    if request.get(LET_IN):
+        request = request.clone(client_max_size=LARGEST)
     try:
         data = await request.json()
+    except web.HTTPRequestEntityTooLarge as error:
+        error.content_type = "application/json"
+        error.text = json.dumps({"error": "too large", "message": TOO_LARGE})
+        raise
     except ValueError:
         raise _bad("not valid JSON") from None
     if not isinstance(data, dict) or not set(shape) - set(optional) <= set(data) <= set(shape):

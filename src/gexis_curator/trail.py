@@ -279,7 +279,9 @@ class Trail:
                 if not write.copies and not write.result.get("quarantine"):
                     homes.update(dict.fromkeys(self._where(write), write.rows[-1].id))
         out.half = any(r.open for w in (first, *out.writes) for r in w.rows)
-        out.homes = {*homes, *(h for p in out.files if (h := self._named(os.path.dirname(p))))}
+        # Not of what lies beside the tracks, as the artist's picture does.
+        tracks = [path for path, row in out.files.items() if row.carries]
+        out.homes = {*homes, *(h for p in tracks if (h := self._named(os.path.dirname(p))))}
         out.crossed = bool(out.writes) and self._crossed(first, seen)
         return out
 

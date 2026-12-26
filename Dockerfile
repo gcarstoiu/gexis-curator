@@ -32,12 +32,15 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends flac libchromaprint-tools gpgv opus-tools \
     && rm -rf /var/lib/apt/lists/*
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml requirements.lock README.md LICENSE ./
 COPY src ./src
 COPY tools/licences.py tools/debian_licences.py ./tools/
+# The packages in exactly the versions of requirements.lock, checked against their checksums, so
+# that a release is what its candidate was (tools/lock.py makes the list).
 # The licence lists of everything installed: the Python packages, checked against GPL-3.0
 # (Phase 3, criterion 7), and the Debian packages with their sources (ph-first-release, M16).
-RUN pip install --no-compile ".[analysis]" \
+RUN pip install --no-compile --require-hashes --no-deps -r requirements.lock \
+    && pip install --no-compile --no-deps . \
     && mkdir -p /app/licences \
     && python tools/licences.py /app/licences/python.json \
     && python tools/debian_licences.py /app/licences/debian.json

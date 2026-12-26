@@ -11,14 +11,15 @@ from __future__ import annotations
 
 import hashlib
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from mediafile import FileTypeError, ImageType, MediaFile, UnreadableFileError
 
 from . import faults, mend, plays, several
-from .listing import Listing, walk_one, walking
+from .listing import Listing, Passed, Unlisted, walk_one, walking
 from .lrc import held
 from .slots import SlotClient
 from .tags import old_tags
@@ -35,8 +36,9 @@ READ_VERSION = 6
 
 # A file that couldn't be read before version 2 of trying is tried again: files that play are
 # opened though mutagen alone doesn't (mend.py); and before version 3 what is wrong with it
-# wasn't kept (decision 0113).
-TRIED = 3
+# wasn't kept (decision 0113); and before version 4 one that ends in zeros was said to play, and
+# one with another right ending of its sort to need its usual one (faults.py).
+TRIED = 4
 # How long what is wrong with a folder's files is looked for: a file that can't be read is read
 # from beginning to end for it.
 LONG = 60.0
@@ -73,37 +75,60 @@ def read_file(path: Path, opened: dict[str, mend.Mended | None] | None = None) -
     entry: dict[str, Any] = {"name": path.name, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
     try:
         media = _opened(path)
-    except (FileTypeError, UnreadableFileError) as error:
+    except Exception as error:  # what else a damaged file makes the tag layer stumble over
         entry["error"] = f"{type(error).__name__}: {error}"
         entry["read_v"] = TRIED
         return entry
     if opened is not None:
         opened[path.name] = mend.of(media.mgfile)
+    parts = _Parts()
     tags = {}
     for field in FIELDS:
-        value = getattr(media, field)
+        value = parts.read("a tag", partial(getattr, media, field), None)
         if value not in (None, ""):
             tags[field] = value
-    credited = _credited(media)
+    credited: list[str] = parts.read("a tag", partial(_credited, media), list[str]())
     if len(credited) > 1:
         tags["albumartists"] = credited
-    ids = [str(i) for i in media.mb_albumartistids or [] if i]
+    ids = [str(i) for i in parts.read("a tag", lambda: media.mb_albumartistids, None) or [] if i]
     if len(ids) > 1:
         tags["mbartists"] = ids
-    images = media.images or []
+    images = parts.read("a picture", lambda: media.images, None) or []
     front = [i for i in images if i.type == ImageType.front] or images
+    extra = _extra(path, media, parts)
     entry.update(
         format=media.type,
         length=round(float(media.length or 0), 3),
         tags=tags,
         images=len(images),
         front=any(image.type == ImageType.front for image in images),
-        extra=_extra(path, media)
+        extra=extra
         # Which cover it carries: the small one a list shows is made anew only for another.
-        | ({"art": hashlib.sha256(front[0].data).hexdigest()[:12]} if front else {}),
-        read_v=READ_VERSION,
+        | ({"art": hashlib.sha256(front[0].data).hexdigest()[:12]} if front else {})
+        # What of it couldn't be read, for the health report.
+        | ({"unread": parts.unread} if parts.unread else {}),
+        # What the disk didn't give is asked for once more by the next check.
+        read_v=READ_VERSION - parts.refused,
     )
     return entry
+
+
+class _Parts:
+    """A file read part by part: one that can't be read, such as a damaged picture, is left out
+    and named. It took the whole album with it, though the file plays."""
+
+    def __init__(self) -> None:
+        self.unread: list[str] = []
+        self.refused = False
+
+    def read[T](self, part: str, how: Callable[[], T], without: T) -> T:
+        try:
+            return how()
+        except Exception as error:
+            self.refused |= isinstance(error, OSError) and error.errno is not None
+            if part not in self.unread:
+                self.unread.append(part)
+            return without
 
 
 def _opened(path: Path) -> MediaFile:
@@ -141,36 +166,43 @@ def _credited(media: MediaFile) -> list[str]:
         return []
 
 
-def _extra(path: Path, media: MediaFile) -> dict[str, Any]:
+def _moods(opened: Any) -> list[str]:
+    try:
+        return several.read_opened(opened, several.FAMILY[type(opened).__name__]).get("mood") or []
+    except KeyError, ValueError:
+        return []
+
+
+def _extra(path: Path, media: MediaFile, parts: _Parts) -> dict[str, Any]:
     """What the Library's filters and Home's facts ask beyond the kept tags: the audio's
     rate, depth and bit rate, its lyrics, tempo, key and moods, and the tags other
     programs left."""
     opened = media.mgfile
     tags = getattr(opened, "tags", None)
     sylt = hasattr(tags, "getall") and bool(tags.getall("SYLT"))  # type: ignore[union-attr]
-    try:
-        moods = several.read_opened(opened, several.FAMILY[type(opened).__name__]).get("mood")
-    except KeyError, ValueError:
-        moods = None
+    moods = parts.read("a tag", partial(_moods, opened), list[str]())
+    lyrics = parts.read("a tag", lambda: media.lyrics, None)
     return {
         "samplerate": int(media.samplerate or 0),
         "bitdepth": int(media.bitdepth or 0),
         "bitrate": int(media.bitrate or 0),
-        "lyrics": held(path, media.lyrics, sylt),
+        "lyrics": parts.read("the lyrics beside it", partial(held, path, lyrics, sylt), ""),
         # Values since version 3, for Home's facts; each still reads as whether it has one.
-        "bpm": int(media.bpm or 0),
-        "key": str(media.initial_key or ""),
-        "mood": [str(m) for m in moods or [] if str(m).strip()][:12],
-        "old": old_tags(media),
+        "bpm": parts.read("a tag", lambda: int(media.bpm or 0), 0),
+        "key": parts.read("a tag", lambda: str(media.initial_key or ""), ""),
+        "mood": [str(m) for m in moods if str(m).strip()][:12],
+        "old": parts.read("a tag", lambda: old_tags(media), list[str]()),
     }
 
 
-def list_library(_subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, int]:
+def list_library(_subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """What a check does before its first unit: every folder of the library that holds
     audio, handed to the service twice a second as they are found, and never very many at
-    once: taking in a large library in one piece held every screen up."""
+    once: taking in a large library in one piece held every screen up. passed: what it had to
+    leave out."""
     root = Path(params["root"])
     found: dict[str, Listing] = {}
+    passed = Passed()
     folders, said = 0, time.monotonic()
 
     def hand_over() -> None:
@@ -178,7 +210,7 @@ def list_library(_subject: str, params: Mapping[str, Any], slots: SlotClient) ->
         found.clear()
 
     try:
-        for folder, listing in walking(root, params.get("skip") or ()):
+        for folder, listing in walking(root, params.get("skip") or (), passed):
             found[folder] = listing
             folders += 1
             now = time.monotonic()
@@ -191,11 +223,7 @@ def list_library(_subject: str, params: Mapping[str, Any], slots: SlotClient) ->
             f"check the library again. ({error.strerror})"
         ) from error
     hand_over()
-    return {"folders": folders}
-
-
-class Unlisted(Exception):
-    """The library's own folder can't be listed."""
+    return {"folders": folders, "passed": passed}
 
 
 def read_folder(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
@@ -206,12 +234,25 @@ def read_folder(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
     known, stale = params["known"], set(params["stale"])
     files = []
     opened: dict[str, mend.Mended | None] = {}
-    for name, seen in walk_one(root, subject).items():
+    try:
+        there = walk_one(root, subject)
+    except OSError as error:
+        raise Unlisted(
+            f"The folder can’t be read ({error.strerror or error}). What is known of its music "
+            "is kept."
+        ) from error
+    for name, seen in there.items():
         if known.get(name) != seen or name in stale:
             try:
                 files.append(read_file(root / subject / name, opened))
             except FileNotFoundError:
                 continue  # gone since it was listed
+            except OSError as error:
+                size, mtime = seen
+                files.append(
+                    {"name": name, "size": size, "mtime_ns": mtime, "error": str(error)}
+                    | {"read_v": TRIED}
+                )
     _begun(root / subject, files, opened)
     return {"files": files}
 

@@ -36,7 +36,7 @@ from .body import (
     refuse,
     why_held,
 )
-from .jobs import SCHEDULER_KEY, Hooks, Jobs, Pace
+from .jobs import SCHEDULER_KEY, Hooks, Jobs, Pace, Step
 from .library import Libraries
 from .one_go import OneGo, start
 from .outside import USER_AGENT
@@ -62,6 +62,9 @@ PRIORITY = {"lowest": 19, "normal": 0}
 HELD = ("review", "working", "applying", "editing")
 # Of those, the ones that wait in Identify; an action comes to the others in their turn.
 IDENTIFYING = ("review", "working")
+# The states of an analysis kept that is offered again: what it wrote was undone, or its
+# proposal discarded; or none of its tracks could be analysed, the first time.
+OFFERED = ("again", "failed")
 MODELS_JOB = "sound:models"
 
 
@@ -211,9 +214,11 @@ class Sound:
         return {"state": row[0], "sound": json.loads(row[1]), "analysed": row[2]}
 
     def states(self, library: int) -> dict[str, str]:
+        """Each album's, but for those analysed in part, which are still to do."""
         return dict(
             self.conn.execute(
-                "SELECT folder, state FROM sound WHERE library_id = ?", (library,)
+                "SELECT folder, state FROM sound WHERE library_id = ? AND state != 'part'",
+                (library,),
             ).fetchall()
         )
 
@@ -270,14 +275,15 @@ class SoundService:
         return [
             f
             for f in self.libraries.albums_in(library)
-            if states.get(f) not in held and kept.get(f) in (None, "waiting", "again")
+            if states.get(f) not in held and kept.get(f) in (None, "waiting", *OFFERED)
         ]
 
     def free(self, library: int, folder: str) -> bool:
-        """Whether an album's kept analysis can be proposed now."""
+        """Whether an album's kept analysis can be proposed now, or gone on with."""
         found = self.matches.proposals.find(library, folder)
         kept = self.sound.get(library, folder)
-        return bool(kept and kept["state"] == "waiting") and not (found and found["state"] in HELD)
+        ready = bool(kept and kept["state"] in ("waiting", "part"))
+        return ready and not (found and found["state"] in HELD)
 
     def waiting(self, library: int) -> list[str]:
         """Albums whose analysis waits to be proposed, and that are free now."""
@@ -353,8 +359,12 @@ def sound_hooks(service: SoundService, one: OneGo) -> Hooks:
             kept["state"], found, service.libraries.named_one(library["id"], folder)
         )
         landing = service.libraries.landing(library)
+        seen = service.libraries.signature(library["id"], folder)
+        # A large folder analysed in part, whose files are as they were then.
+        part = kept["sound"] if kept and kept["state"] == "part" else None
         return {
             **job["params"],
+            "part": part["part"] if part and part["seen"] == seen else None,
             "skip": sorted(service.matches.left(library["id"], folder)),
             "pieces": service.matches.pieces(library["id"], folder),
             "root": library["folder"],
@@ -371,7 +381,23 @@ def sound_hooks(service: SoundService, one: OneGo) -> Hooks:
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
         library = job["params"]["library"]
-        if outcome != "done" or not isinstance(detail, dict) or detail.get("state") != "analysed":
+        if outcome != "done" or not isinstance(detail, dict):
+            return detail
+        if detail.get("state") == "part":
+            part = {
+                "part": detail["part"],
+                "seen": service.libraries.signature(library, folder),
+                "failed": _failed_before(service.sound.get(library, folder)),
+            }
+            service.sound.keep(library, folder, "part", part)
+            return {"state": "waiting", "part": True}
+        if detail.get("state") == "failed":
+            # What the disk didn't give may come the next time; not every time, for ever.
+            once = _failed_before(service.sound.get(library, folder))
+            service.sound.keep(library, folder, "unheard" if once else "failed", detail["sound"])
+            last = " It isn’t offered again. Start Sound from its page to try once more."
+            return {"state": "not analysed", "reason": detail["reason"] + (last if once else "")}
+        if detail.get("state") != "analysed":
             return detail
         found = service.matches.proposals.find(library, folder)
         sound = detail["sound"]
@@ -425,7 +451,20 @@ def sound_hooks(service: SoundService, one: OneGo) -> Hooks:
     def again(job: dict[str, Any], folder: str) -> bool:
         return service.free(int(job["params"]["library"]), folder)
 
-    return Hooks(prepare=prepare, record=record, again=again, then=one.then)
+    def then(job: dict[str, Any], folder: str, detail: Any) -> list[Step]:
+        if isinstance(detail, dict) and detail.get("part"):
+            # The next piece, unless the job was paused or cancelled meanwhile.
+            return [Step(job, folder)] if service.jobs.state(job["id"]) == "running" else []
+        return one.then(job, folder, detail)
+
+    return Hooks(prepare=prepare, record=record, again=again, then=then)
+
+
+def _failed_before(kept: Mapping[str, Any] | None) -> bool:
+    """Whether an album's last analysis came to nothing, for any of its tracks."""
+    if kept is None:
+        return False
+    return kept["state"] in ("failed", "unheard") or bool(kept["sound"].get("failed"))
 
 
 def make_pace(service: SoundService) -> Callable[[], Pace]:
@@ -637,7 +676,7 @@ async def album_sound(request: web.Request) -> web.Response:
     if library is None or folder is None:
         return refuse("not found", NO_ALBUM, 404)
     found = service.sound.get(library["id"], folder)
-    if found is None:
+    if found is None or found["state"] == "part":
         return web.json_response({"sound": None})
     return web.json_response({"sound": _shown(found, service.sure(library["id"]))})
 

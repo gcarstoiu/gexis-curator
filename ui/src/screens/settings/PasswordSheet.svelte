@@ -7,6 +7,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
+  import { unanswered } from '../../lib/session.svelte.js';
 
   /** @type {{ close: () => void }} */
   let { close } = $props();
@@ -17,6 +18,7 @@
   let fault = $state(/** @type {'' | 'wrong' | 'short' | 'differ' | 'breached'} */ (''));
   let length = $state(0);
   let waitLeft = $state(0);
+  let noAnswer = $state('');
   let busy = $state(false);
   /** @type {ReturnType<typeof setInterval> | undefined} */
   let ticker;
@@ -54,7 +56,9 @@
   async function submit() {
     if (busy || waitLeft > 0) return;
     busy = true;
-    const { status, data } = await api('/api/password', { current, password, again });
+    noAnswer = '';
+    const result = await api('/api/password', { current, password, again });
+    const { status, data } = result;
     busy = false;
     if (isOk(status)) {
       close();
@@ -64,11 +68,14 @@
     if (status === 429) {
       fault = '';
       countDown(data.seconds ?? 30);
-    } else if (status === 403) {
+    } else if (data.error === 'wrong') {
       fault = 'wrong';
     } else if (status === 422) {
       fault = data.error;
       length = data.length ?? 0;
+    } else {
+      fault = '';
+      noAnswer = unanswered(result);
     }
   }
 </script>
@@ -109,6 +116,7 @@
       {#if fault === 'differ'}<p id="pw-again-err" class="cq-fielderr" role="alert">The two passwords aren’t the same.</p>{/if}
     </div>
     <p class="cq-hint">Other browsers are logged out. This one stays logged in.</p>
+    {#if noAnswer}<p class="cq-fielderr" role="alert">{noAnswer}</p>{/if}
     <div class="cq-row">
       <button type="submit" class="cq-btn cq-btn--primary" disabled={busy || waitLeft > 0}>Change the password</button>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>

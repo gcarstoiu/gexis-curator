@@ -42,7 +42,7 @@ def mounts(tmp_path: Path) -> dict[str, Path]:
     (music / "Band" / "Album" / "Scans" / "notes.txt").write_text("not an image")
     make(downloads / "complete" / "music" / "New" / "01.mp3", title="New", track=1)
     (downloads / "complete" / "podcasts").mkdir(parents=True)
-    (downloads / ".hidden").mkdir()
+    (downloads / ".Recycle.Bin").mkdir()
     (tmp_path / "outside").mkdir()
     png(tmp_path / "outside" / "secret.png", 600, 600)
     (downloads / "escape").symlink_to(tmp_path / "outside")
@@ -81,7 +81,7 @@ async def test_the_mounted_folders_first(client: Client, mounts: dict[str, Path]
     assert shown["path"] is None
     rows = {r["name"]: r for r in shown["folders"]}
     assert list(rows) == [str(mounts["music"]), str(mounts["downloads"]), str(mounts["archive"])]
-    # Hidden folders and links aren't counted, as the scan leaves them out.
+    # Recycle bins and links aren't counted, as the scan leaves them out.
     assert rows[str(mounts["downloads"])]["folders"] == 1
     assert all(r["why"] == "" for r in rows.values())
     assert (await add(client, mounts["music"]))[0] == 201
@@ -109,7 +109,7 @@ async def test_opening_a_folder(client: Client, mounts: dict[str, Path]) -> None
         "relative/path",
         "{downloads}/../outside",
         "{downloads}/escape",
-        "{downloads}/.hidden",
+        "{downloads}/.Recycle.Bin",
     ],
 )
 async def test_nothing_outside_the_mounts(

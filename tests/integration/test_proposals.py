@@ -4,6 +4,7 @@ stand-ins for the matching units (Phase 5, criteria 1 and 3)."""
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient
 from answers_for_tests import answer as answered
 from audio_for_tests import make
+from kinds_for_tests import fake_match
 from mediafile import MediaFile
 
 from gexis_curator.access import Scrypt
@@ -106,7 +108,9 @@ async def test_pick_a_candidate_or_a_link_or_skip(client: Client) -> None:
     assert gone.status == 202
     await idle(client)
     detail = (await (await client.get(f"/api/proposals/{hard}")).json())["proposal"]
-    assert (detail["state"], detail["detail"]["pick_error"]) == ("review", "not found")
+    # The release picked before it stays the one, and it says why the other wasn't looked up.
+    assert (detail["state"], detail["chosen"]["release"]) == ("picked", RELEASE)
+    assert detail["detail"]["pick_error"] == "there is no release by that link"
     bad = await client.post(f"/api/proposals/{hard}/pick", json={"release": "not a link"})
     assert (bad.status, await answered(bad)) == (422, {"error": "link"})
     # A candidate from any source, and another source's link, are looked up (Phase 10).
@@ -199,7 +203,42 @@ async def test_a_match_says_what_it_will_do_first(client: Client) -> None:
     plan = await (await client.get("/api/libraries/1/match/plan")).json()
     # Busy failed on MusicBrainz's refusal; Hard waits for review and isn't asked again.
     assert plan["albums"] == 1 and plan["reasons"]["failed"] == 1
-    assert plan["basis"] == "last" and plan["seconds"] is not None
+    # Four folders say little of how long the next hundred take.
+    assert (plan["basis"], plan["seconds"]) == ("measured", 14)
+
+
+async def test_how_long_a_match_takes_goes_by_the_last_of_some_size(client: Client) -> None:
+    jobs = client.app[JOBS_KEY]
+
+    def ran(folders: int, each: int, pause: int = 0, **params: Any) -> None:
+        """A finished match, a unit every so many seconds, and one long pause in the middle."""
+        job = jobs.add("1", "match", [f"Made up {n}" for n in range(folders)], params)
+        start = datetime(2026, 12, 26, tzinfo=UTC)
+        for n in range(folders):
+            end = start + timedelta(seconds=each * (n + 1) + (pause if n * 2 >= folders else 0))
+            jobs.conn.execute(
+                "UPDATE units SET state = 'done', finished = ? WHERE job_id = ? AND seq = ?",
+                (end.isoformat(timespec="seconds"), job, n),
+            )
+        jobs.conn.execute(
+            "UPDATE jobs SET state = 'finished', started = ?, finished = ? WHERE id = ?",
+            (start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds"), job),
+        )
+
+    async def said() -> tuple[int, str]:
+        plan = await (await client.get("/api/libraries/1/match/plan")).json()
+        assert plan["albums"] == 4
+        return plan["seconds"], plan["basis"]
+
+    ran(12, 9, library=1)
+    assert await said() == (36, "last")
+    # Neither one folder, nor the look at tracks found elsewhere that follows by itself.
+    ran(1, 1, library=1)
+    ran(12, 1, library=1, extras={"North": ["Quiet/n2.mp3"]})
+    assert await said() == (36, "last")
+    # A night's pause is no work.
+    ran(12, 5, 28_800, library=1)
+    assert await said() == (20, "last")
 
 
 async def test_albums_chosen_are_matched_again(client: Client) -> None:
@@ -539,6 +578,70 @@ async def test_a_gathered_track_is_one_albums_and_comes_with_a_pick(client: Clie
     assert [p["file"] for p in rows["East"]["pulls"]] == ["n7.mp3"]
 
 
+async def test_a_picked_release_stays_picked_when_its_track_turns_up(client: Client) -> None:
+    """A link pasted and not used yet: North's track turns up in Quiet's folder."""
+    library = (await (await client.get("/api/libraries")).json())["libraries"][0]
+    music = Path(library["folder"])
+    make(music / "North" / "01.mp3", title="tmp", album="North")
+    make(music / "Quiet" / "01.mp3", title="tmp", album="Quiet")
+    make(music / "Quiet" / "n2.mp3", title="Two", album="North")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    service = client.app[MATCH_KEY]
+    hooks = match_hooks(service)
+    assert hooks.prepare is not None and hooks.record is not None
+    await client.post("/api/libraries/1/match", json={"folders": ["North"]})
+    await idle(client)
+    north = service.proposals.find(1, "North")
+    assert north is not None and north["state"] == "review"
+    chosen: dict[str, Any] = {"release": "north", "changes": [], "cover": None}
+    kept = {**north["detail"], "before_pick": {"state": "review", "chosen": None}}
+    service.proposals.keep(1, "North", "picked", north["candidates"], chosen, kept, None)
+    extras = {"extras": {"North": ["Quiet/n2.mp3"]}, "releases": {"North": "north"}}
+    job = {"id": 99, "params": {"library": 1, "threshold": 0.04, **extras}}
+    # The match is told that it was picked, and works its changes out, sure or not
+    # (matching.match_album).
+    assert hooks.prepare(job, "North")["picked"] is True
+    await client.post("/api/libraries/1/match", json={"folders": ["Quiet"]})
+    await idle(client)
+    rows = await folder_rows(client)
+    assert (rows["North"]["state"], rows["North"]["undo"]) == ("picked", True)
+    assert [p["file"] for p in rows["North"]["pulls"]] == ["n2.mp3"]
+    # Another release picked since the track was found: what was found is for the other.
+    other = {**chosen, "release": "north-b"}
+    service.proposals.keep(1, "North", "picked", north["candidates"], other, kept, None)
+    given = hooks.prepare(job, "North")
+    assert given["picked"] is False
+    result = fake_match("North", {**given, "library": 1}, None)  # type: ignore[arg-type]
+    assert hooks.record(job, "North", "done", result) == {"state": "picked"}
+    after = service.proposals.find(1, "North")
+    assert after is not None and after["chosen"]["release"] == "north-b"
+
+
+async def test_loose_tracks_get_no_tracks_and_may_give_one(client: Client) -> None:
+    """A folder of loose tracks was offered the compilation a stray elsewhere is on, and lost
+    Sort out."""
+    service = client.app[MATCH_KEY]
+    keep = service.proposals.keep
+    lacks = {"track": 2, "disc": 1, "title": "Two", "length": 1.0, "recording": "rec-2"}
+    near = {
+        **{"release": "hits", "title": "Hits", "artist": "Various", "distance": 0.6},
+        **{"acoustid": {"files": 1, "agree": 1}, "missing_tracks": 1, "missing": [lacks]},
+        **{"files": [{"file": "01.mp3", "track": 1}], "extra_files": ["09.mp3"]},
+    }
+    loose = {"loose": {"albums": 10, "known": 12}, "heard": {"09.mp3": ["rec-9"]}}
+    keep(1, "Hard", "review", [near], None, loose, None, {"groups": []})
+    stray = {**near, "release": "sure", "extra_files": ["02.mp3"], "missing_tracks": 0}
+    one: dict[str, Any] = {"release": "sure", "changes": [], "cover": None}
+    keep(1, "Sure", "sure", [{**stray, "missing": []}], one, {"heard": {"02.mp3": ["rec-2"]}}, None)
+    assert service.gathering(1) == {}
+    # An album that misses a track one of them is gets it.
+    lacking = {**lacks, "recording": "rec-9"}
+    other = {**near, "release": "same", "extra_files": [], "missing": [lacking]}
+    keep(1, "Same", "review", [other], None, {"heard": {}}, None)
+    assert {f: g["extra"] for f, g in service.gathering(1).items()} == {"Same": ["Hard/09.mp3"]}
+
+
 async def test_a_folder_of_two_albums_shows_both_and_each_can_be_picked(client: Client) -> None:
     """Decision 0077: a folder split into two albums lists the second on its row; another
     release picked for it changes only its files; matched as one album when chosen."""
@@ -641,7 +744,21 @@ async def test_copies_bound_for_one_folder_follow_same_new_folder(client: Client
     await setting("wait")
     rows = await two()
     assert [rows[f]["state"] for f in rows] == ["review", "review"]
+    # What the rows show the three choices by, and why Use waits for one of them.
+    assert [rows[f]["pair"]["how"] for f in rows] == ["wait", "wait"]
     pid = rows["Lanterns"]["proposal"]
+    both = [rows[f]["proposal"] for f in rows]
+    for path, body in (
+        *((f"/api/proposals/{p}/use", b) for p in both for b in ({}, {"release": "lanterns"})),
+        ("/api/libraries/1/use", {"proposals": both}),
+    ):
+        refused = await client.post(path, json=body)
+        said = await refused.json()
+        assert (refused.status, said["error"]) == (409, "choose")
+        assert said["message"] == "choose first what happens to the two copies."
+    # Another release is another matter.
+    other = await client.post(f"/api/proposals/{both[1]}/use", json={"release": "00000000"})
+    assert other.status == 422
     chose = await client.post(f"/api/proposals/{pid}/pair", json={"how": "together"})
     assert chose.status == 200
     rows = await two()
@@ -657,6 +774,45 @@ async def test_copies_bound_for_one_folder_follow_same_new_folder(client: Client
     assert client.app[MATCH_KEY].proposals.changes == changes
     bad = await client.post(f"/api/matching?profile={profile}", json={"same": "maybe"})
     assert bad.status == 422
+
+
+@pytest.mark.parametrize(
+    ("how", "places", "left"),
+    [
+        ("leave", ["library", "identify"], "Lanterns MP3/01.mp3"),
+        ("apart", ["library", "library"], "Duo/2012 - Lanterns (MP3)/01 Star.mp3"),
+    ],
+)
+async def test_the_choice_for_two_copies_is_followed_by_use_and_rename(
+    client: Client, how: str, places: list[str], left: str
+) -> None:
+    library = (await (await client.get("/api/libraries")).json())["libraries"][0]
+    music, two = Path(library["folder"]), ("Lanterns", "Lanterns MP3")
+    tags: dict[str, Any] = {
+        **{"title": "Star", "album": "Lanterns", "artist": "Duo", "albumartist": "Duo"},
+        **{"year": 2012, "track": 1, "mb_albumid": "lanterns"},
+    }
+    for folder, name in zip(two, ("01.flac", "01.mp3"), strict=True):
+        make(music / folder / name, **tags)
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    profile = library["profile"]["id"]
+    await client.post(f"/api/matching?profile={profile}", json={"same": "wait"})
+    await client.post("/api/libraries/1/match", json={"folders": list(two)})
+    await idle(client)
+    rows = await folder_rows(client)
+    await client.post(f"/api/proposals/{rows['Lanterns']['proposal']}/pair", json={"how": how})
+    both = [rows[f]["proposal"] for f in two]
+    assert (await client.post("/api/libraries/1/use", json={"proposals": both})).status == 202
+    await idle(client)
+    rows = await folder_rows(client)
+    assert [rows[f]["place"] for f in two] == places
+    there = [f for f in two if rows[f]["place"] == "library"]
+    body = {"folders": there, "album": {}, "rename": True}
+    assert (await client.post("/api/libraries/1/edit", json=body)).status == 202
+    await idle(client)
+    assert (music / "Duo/2012 - Lanterns/01 Star.flac").is_file()
+    assert (music / left).is_file()
 
 
 async def test_a_recipe_can_leave_names_out_of_a_match(client: Client) -> None:

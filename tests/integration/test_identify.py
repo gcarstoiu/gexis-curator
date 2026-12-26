@@ -257,7 +257,7 @@ async def test_an_edit_written_at_once_waits_for_what_the_preview_holds(client: 
     assert (response.status, (await answered(response))["error"]) == (409, "preview")
 
 
-async def test_use_waits_only_behind_a_job_holding_the_album(client: Client) -> None:
+async def test_use_waits_only_behind_a_job_writing_the_album(client: Client) -> None:
     service = client.app[APPLY_KEY]
     library = service.libraries.get(1)
     assert library is not None
@@ -266,13 +266,17 @@ async def test_use_waits_only_behind_a_job_holding_the_album(client: Client) -> 
     # Held, as paused jobs: still waiting on the library's queue, never run here.
     match = jobs.add("1", "match", ["Sure"], {"library": 1})
     jobs.set_state(match, "paused")
+    # A match still to come to it leaves it alone (test_by_hand.py).
+    assert service.write_queue(library, ["Sure"]) == "1:you"
+    write = jobs.add("1", "apply", ["Sure"], {"library": 1})
+    jobs.set_state(write, "paused")
     assert service.write_queue(library, ["Sure"]) == "1"
     assert service.write_queue(library, ["Hard"]) == "1:you"
     # A check waiting there doesn't hold it: it reads each file before or after the write.
     scan = jobs.add("1", "scan", [""], {"library": 1})
     jobs.set_state(scan, "paused")
     assert service.write_queue(library, ["Hard"]) == "1:you"
-    for job in (match, scan):
+    for job in (match, write, scan):
         jobs.set_state(job, "cancelled")
 
 
@@ -319,3 +323,23 @@ async def test_an_album_of_disc_folders_is_edited_where_its_files_are(
     await idle(client)
     assert MediaFile(str(music / "Tide" / "CD2" / "01.mp3")).genre is None
     assert (await rows(client))["Tide"]["pieces"] == ["Tide/CD1", "Tide/CD2"]
+
+
+async def test_a_folder_whose_files_name_no_album_says_so(client: Client, tmp_path: Path) -> None:
+    """The folder's name stands in for the title in the lists; Identify said that the tags
+    say it."""
+    make(tmp_path / "music" / "Untold" / "01.mp3", title="tmp", artist="Kestrel")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    listed = await rows(client)
+    assert {f: r["titled"] for f, r in listed.items()} == {
+        **dict.fromkeys(("Busy", "Hard", "Loose", "Sure"), True),
+        "Untold": False,
+    }
+    assert (listed["Untold"]["title"], listed["Untold"]["artist"]) == ("Untold", "Kestrel")
+    # It is for this list alone, and known of what an earlier version kept too.
+    assert "titled" not in (await albums(client))["Sure"]
+    libraries = client.app[MATCH_KEY].libraries
+    libraries.conn.execute("UPDATE folders SET named = json_remove(named, '$.titled')")
+    libraries.touched(1)
+    assert (await rows(client))["Untold"]["titled"] is False

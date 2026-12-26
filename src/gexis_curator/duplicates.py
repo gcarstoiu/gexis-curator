@@ -23,7 +23,7 @@ import logging
 import os
 import re
 import sqlite3
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -35,7 +35,7 @@ from . import job_names, trail
 from .answers import worked_out
 from .applying import cover_name, dimensions
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
-from .checks import LOSSLESS
+from .checks import LOSSLESS, TRACKS, disc_of, track_of
 from .deleting import (
     GONE,
     MUSIC,
@@ -50,7 +50,7 @@ from .deleting import (
 )
 from .jobs import FINDS, MANY, SCHEDULER_KEY, Hooks, Jobs
 from .library import Libraries
-from .listing import COVER_NAMES, IMAGES
+from .listing import COVER_NAMES, IMAGES, left_out
 from .proposals import MatchService
 from .undo import UndoStore
 
@@ -82,6 +82,7 @@ BUSY = {
     "deleting": "is being deleted already.",
 }
 STALE = "changed since the last check. Check the library again."
+SILENT = "has a track that doesn’t play, found since it was shown. Look at them again."
 AGAIN = "changed since it was identified. Identify it again."
 OTHERS = "holds music that is on no track of the release. Move it out first."
 UNREAD_AUDIO = "holds audio the curator can’t read. Move it out first."
@@ -107,6 +108,15 @@ def _int(value: Any) -> int:
         return 0
 
 
+def _is_silent(f: Mapping[str, Any]) -> bool:
+    """Whether a file is known not to play, whether the user left it or not: it stops early, or is
+    damaged. Not one with another checksum, which plays; nor one of which that was found before
+    it was changed, or that is to be looked at again."""
+    wrong = f.get("wrong") or {}
+    plays = wrong.get("plays") or wrong.get("kind") == "checksum"
+    return bool(wrong and not plays and not wrong.get("unheard") and f.get("looked", True))
+
+
 @dataclass
 class Copy:
     """One folder of a release, from the index and what was found for it."""
@@ -121,6 +131,8 @@ class Copy:
     files: list[str] = field(default_factory=list)
     others: list[str] = field(default_factory=list)
     broken: list[str] = field(default_factory=list)
+    # The release's that are known not to play, by their place on it: not among its tracks.
+    silent: dict[tuple[int, int], str] = field(default_factory=dict)
     formats: list[str] = field(default_factory=list)
     lossless: bool = False
     depth: int = 0
@@ -495,9 +507,9 @@ class DuplicateService:
             for f in album["files"]:
                 tags = f["tags"]
                 if tags.get("mb_albumid") == release:
-                    if not _int(tags.get("track")):
+                    if not track_of(tags):
                         return None  # without its number, what it is a copy of isn't known
-                    spots[f["name"]] = (_int(tags.get("disc")) or 1, _int(tags["track"]))
+                    spots[f["name"]] = (disc_of(tags) or 1, track_of(tags))
                     recordings[f["name"]] = str(tags.get("mb_trackid") or "")
         rates, depths, bits, formats = [], [], [], []
         for f in album["files"]:
@@ -510,15 +522,19 @@ class DuplicateService:
                 continue
             copy.files.append(f["name"])
             length = float(f.get("length") or 0)
-            if spot not in copy.tracks or length > copy.tracks[spot][1]:
+            if _is_silent(f):
+                copy.silent.setdefault(spot, f["name"])
+            elif spot not in copy.tracks or length > copy.tracks[spot][1]:
                 copy.tracks[spot] = (recordings.get(f["name"], ""), length)
             extra = f.get("extra") or {}
             formats.append(str(f.get("format") or "").upper())
             rates.append(_int(extra.get("samplerate")))
             depths.append(_int(extra.get("bitdepth")))
             bits.append(_int(extra.get("bitrate")))
-        if not copy.tracks:
+        if not copy.files:
             return None
+        # A track of which another file plays is there.
+        copy.silent = {s: name for s, name in copy.silent.items() if s not in copy.tracks}
         copy.formats = sorted({f for f in formats if f})
         copy.lossless = all(f in LOSSLESS for f in formats)
         copy.depth, copy.rate = min(depths), min(rates)
@@ -531,7 +547,7 @@ class DuplicateService:
                 "year": first.get("year"),
                 "said": {
                     d: max(
-                        _int(f["tags"].get("tracktotal"))
+                        min(_int(f["tags"].get("tracktotal")), TRACKS)
                         for f in album["files"]
                         if f["name"] in spots and spots[f["name"]][0] == d
                     )
@@ -543,7 +559,7 @@ class DuplicateService:
     @staticmethod
     def _about(copies: Sequence[Copy]) -> tuple[int, dict[str, Any]]:
         """How many tracks the release has, as far as is known, and what it is called."""
-        spots = {s for c in copies for s in c.tracks}
+        spots = {s for c in copies for s in (*c.tracks, *c.silent)}
         total = max((_int(c.about.get("tracks")) for c in copies), default=0)
         if not total:
             by_disc = {d: max(n for e, n in spots if e == d) for d in {s[0] for s in spots}}
@@ -643,7 +659,7 @@ class DuplicateService:
                 f["link"]
                 or not f["size"]
                 or end in MUSIC
-                or any(part.startswith(".") for part in path.parts)
+                or any(left_out(part) for part in path.parts)
                 or name.casefold() in JUNK
                 or f["path"] in covers
             ):
@@ -728,10 +744,16 @@ class DuplicateService:
     # ── The plan ─────────────────────────────────────────────────────────────
 
     def plan(
-        self, library: Mapping[str, Any], folder: str, keep: str, move: bool
+        self,
+        library: Mapping[str, Any],
+        folder: str,
+        keep: str,
+        move: bool,
+        undoable: Collection[str] = (),
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """What deleting one copy in another's favour takes, from the disk as it is now: the
-        plan a worker follows, and what the user is shown of it. Refused if it can't be."""
+        plan a worker follows, and what the user is shown of it. Refused if it can't be.
+        undoable: the copies with something written to them that can still be undone."""
         number, root = int(library["id"]), Path(library["folder"])
         found = next(
             (
@@ -798,6 +820,7 @@ class DuplicateService:
             "move": bool(moves or cover),
             "moves": moves,
             "cover": cover,
+            "keep_silent": sorted(other.silent.values()),
         }
         mark = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
         gone_with = {m["from"] for m in moves} | ({cover["from"]} if cover else set())
@@ -814,12 +837,14 @@ class DuplicateService:
             "leave": mine.found.leave,
             "locked": mine.found.locked,
             "broken": copy.broken,
+            "silent": sorted(copy.silent.values()),
+            "keep_silent": plan["keep_silent"],
             "own": mine.own,
             "lost": lost,
             "moves": [m["from"] for m in moves],
             "cover": bool(cover),
             "aside": [a["to"] for a in cover["aside"]] if cover else [],
-            "written": self.undoable(library, folder),
+            "written": folder in undoable,
             "mark": mark,
         }
 
@@ -898,9 +923,9 @@ class DuplicateService:
             found.ahead()
         return {f: found.written(library, [f, *discs.get(f, [])]) for f in asked}
 
-    def undoable(self, library: Mapping[str, Any], folder: str) -> bool:
-        """Whether something written to a folder's files can still be undone."""
-        return bool(self._writes(int(library["id"]), [folder])[folder])
+    def undoable(self, library: Mapping[str, Any], folders: Collection[str]) -> set[str]:
+        """Those of these folders to whose files something was written that can still be undone."""
+        return {f for f, writes in self._writes(int(library["id"]), folders).items() if writes}
 
     def forget(self, library: Mapping[str, Any], folder: str, pieces: Sequence[str]) -> None:
         """Everything the curator kept for a folder whose copy was deleted: its undo records,
@@ -1022,6 +1047,8 @@ def _still(service: DuplicateService, library: Mapping[str, Any], plan: Mapping[
     if why:
         return f"this copy {why}"
     why = service.not_keepable(other, writing, waiting)
+    if not why and set(other.silent.values()) - set(plan.get("keep_silent", other.silent.values())):
+        why = SILENT
     return f"the copy kept {why}" if why else ""
 
 
@@ -1114,6 +1141,7 @@ def _shown(service: DuplicateService, library: Mapping[str, Any], detail: bool) 
                 "kbps": c.kbps,
                 "tracks": len(c.tracks),
                 "missing": _missing(r, c),
+                "silent": sorted(c.silent.values()),
                 "how": c.how if c.place == "identify" else None,
             }
             if detail:
@@ -1153,12 +1181,13 @@ def _shown(service: DuplicateService, library: Mapping[str, Any], detail: bool) 
 
 
 def _missing(release: Release, copy: Copy) -> list[list[int]]:
-    """The tracks a copy hasn't, as far as the release's are known: [disc, number]."""
-    spots = {s for c in release.copies for s in c.tracks}
+    """The tracks a copy hasn't, as far as the release's are known: [disc, number]. Those that
+    don't play are there, and named (silent)."""
+    spots = {s for c in release.copies for s in (*c.tracks, *c.silent)}
     if len({d for d, _ in spots}) == 1:
         disc = next(iter(spots))[0]
         spots |= {(disc, n) for n in range(1, release.total + 1)}
-    return [list(s) for s in sorted(spots - set(copy.tracks))]
+    return [list(s) for s in sorted(spots - set(copy.tracks) - set(copy.silent))]
 
 
 def _wrote(history: Sequence[tuple[int, str, list[str]]]) -> list[str]:
@@ -1223,10 +1252,11 @@ def _planned(
     service: DuplicateService, library: Mapping[str, Any], items: Sequence[Mapping[str, Any]]
 ) -> list[tuple[dict[str, Any] | None, dict[str, Any]]]:
     """Each copy's plan and what is shown of it, or why there is none."""
+    undoable = service.undoable(library, [str(item["folder"]) for item in items])
     out: list[tuple[dict[str, Any] | None, dict[str, Any]]] = []
     for item in items:
         try:
-            out.append(service.plan(library, item["folder"], item["keep"], item["move"]))
+            out.append(service.plan(library, item["folder"], item["keep"], item["move"], undoable))
         except (Refused, OSError) as error:
             why = str(error) if isinstance(error, Refused) else "can’t be read from the disk now."
             out.append((None, {"folder": item["folder"], "keep": item["keep"], "why": why}))

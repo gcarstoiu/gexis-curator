@@ -16,14 +16,16 @@ export const sound = $state({
   download: /** @type {{ files: number, of: number, bytes: number, total: number } | null} */ (null),
 });
 
+/** Gives whether it could be read. */
 export async function loadSound() {
   const { status, data } = await api('/api/sound');
-  if (!isOk(status)) return;
+  if (!isOk(status)) return false;
   sound.settings = data.settings;
   sound.server = data.server;
   sound.models = data.models;
   sound.download = data.download ?? null;
   sound.loaded = true;
+  return true;
 }
 
 /** @param {Record<string, unknown>} changes */

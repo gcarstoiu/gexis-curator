@@ -10,7 +10,7 @@ import { size } from './applying.svelte.js';
 /**
  * @typedef {{ library: number, folder: string, copy_to: string, mode: 'move' | 'copy', there: boolean, ready: number,
  *   stayed: number, working: number, copied: number, behind: number, identify: number, sure: number, stuck: number, back: boolean }} Source
- * @typedef {{ albums: number, tracks: number, covers: number, made: number, scans: number, lyrics: number, artist: number, other: number, bytes: number }} Carried what went with the albums, by kind (0104)
+ * @typedef {{ albums: number, tracks: number, covers: number, made: number, scans: number, lyrics: number, artist: number, other: number, bytes: number, owners?: number }} Carried what went with the albums, by kind (0104)
  * @typedef {{ folder: string, file: string, why: 'unread' | 'extra', of: string | null }} Left a music file that stays, and why
  * @typedef {{ mode: 'move' | 'copy', folder: string, to: string, ready: string[], stayed: { folder: string, reason: string }[],
  *   behind: Left[], waiting: number, sizes: Record<string, number>, free: number | null, renames: boolean, there: Record<string, string>, releases: Record<string, string> }} Plan
@@ -21,6 +21,8 @@ export const moving = $state({
   library: null,
   /** @type {Source[]} */
   sources: [],
+  /** They couldn't be read, the last time they were asked for. */
+  failed: false,
   /** What the library's own folder holds: its albums, those for Identify, and what waits to be written there. */
   own: { albums: 0, identify: 0, edited: 0 },
 });
@@ -44,7 +46,9 @@ export const loadMoving = single(async () => {
   }
   const { status, data } = await api(`/api/libraries/${library.id}/sources`);
   readAt = Date.now();
-  if (!isOk(status) || shownLibrary()?.id !== library.id) return;
+  if (shownLibrary()?.id !== library.id) return;
+  moving.failed = !isOk(status);
+  if (moving.failed) return;
   moving.sources = data.sources;
   moving.own = data.own;
   moving.library = library.id;
@@ -61,6 +65,9 @@ export function refreshMoving() {
 
 /** The shown library's sources, once read. @returns {Source[]} */
 export const sources = () => (moving.library !== null && moving.library === shownLibrary()?.id ? moving.sources : []);
+
+/** Whether the shown library has sources that couldn't be read. */
+export const sourcesLost = () => moving.failed && moving.library !== shownLibrary()?.id && sourcesOf(shownLibrary()).length > 0;
 
 /** How many folders wait in Identify, the library's own and those its music comes from; null where it has none. */
 export const toIdentify = () => (sources().length ? sources().reduce((n, s) => n + s.identify, moving.own.identify) : null);

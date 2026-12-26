@@ -12,7 +12,8 @@ after it. Tags live in the first and last parts; the audio part is never touched
 
 Ogg files are the exception to "never touched": when a tag grows by a page, every later
 page is numbered anew, so for Ogg the audio is compared page by page without the page
-numbers and checksums, and undo numbers the pages back.
+numbers and checksums, and undo numbers the pages back, those of a damaged file as they
+were (odd_pages).
 """
 
 from __future__ import annotations
@@ -24,11 +25,12 @@ import os
 import shutil
 import stat
 import struct
+import unicodedata
 import zlib
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
-from typing import BinaryIO
+from pathlib import Path, PurePosixPath
+from typing import Any, BinaryIO
 
 import mutagen
 from mutagen.flac import Picture, VCFLACDict
@@ -54,12 +56,20 @@ class AudioChanged(Exception):
     """Writing would have changed the audio; nothing was replaced."""
 
 
+class NotTheSame(Exception):
+    """The file isn't the one the change was worked out for; nothing was written."""
+
+
 class NotKept(Exception):
     """The tags written aren't found when the file is read again; nothing was replaced."""
 
 
 class Failing(Exception):
     """A file of an album that couldn't be written, and why in words the user can use."""
+
+
+class NotRemoved(OSError):
+    """A file copied to another mount whose original can't be removed; the copy is gone again."""
 
 
 @dataclass(frozen=True)
@@ -80,6 +90,8 @@ class Examined:
     digest: str  # the audio's SHA-256, as compared before and after a write
     sha256: str  # the whole file's
     size: int
+    # When it was looked at, to know whether anything changed it since.
+    stamp: tuple[int, int] = (0, 0)
 
 
 def layout(path: Path) -> Layout:
@@ -155,7 +167,9 @@ def _trailing(f: BinaryIO, end: int, short: int = 0) -> int:
             if footer[:8] == b"APETAGEX":
                 size, flags = struct.unpack("<I4xI", footer[12:24])
                 total = size + (32 if flags & 0x80000000 else 0)
-                if total > end:
+                # One that says it is shorter than its own footer is damaged: it stays where it
+                # is, with the audio, and nothing is looked for before it.
+                if size < 32 or total > end:
                     break
                 end -= total
                 continue
@@ -326,6 +340,7 @@ def _ogg_checksum(page: bytes) -> bytes:
 
 def examine(path: Path, found: Layout | None = None) -> Examined:
     """The file's layout, its audio's digest and its own checksum."""
+    stamp = _stamp(path)
     where = found or layout(path)
     whole, audio = hashlib.sha256(), hashlib.sha256()
     size = path.stat().st_size
@@ -342,7 +357,12 @@ def examine(path: Path, found: Layout | None = None) -> Examined:
             for _, header, table, length in _ogg_pages(f, where.start, size):
                 # Everything but the page's number and checksum.
                 audio.update(header[4:18] + header[26:27] + table + f.read(length))
-    return Examined(where, audio.hexdigest(), whole.hexdigest(), size)
+    return Examined(where, audio.hexdigest(), whole.hexdigest(), size, stamp)
+
+
+def _stamp(path: Path) -> tuple[int, int]:
+    there = path.stat()
+    return there.st_size, there.st_mtime_ns
 
 
 def envelope(path: Path, where: Layout) -> tuple[bytes, bytes]:
@@ -475,6 +495,38 @@ def same_owner(source: Path, target: Path) -> None:
         os.chown(target, stat.st_uid, stat.st_gid)
 
 
+# Where a file system keeps the list of who else may use a file.
+_LISTS = ("system.posix_acl_access", "system.nfs4_acl", "system.richacl")
+
+
+def _same_list(source: Path, target: Path) -> None:
+    """The original's access list, or none where it has none: a new file may have got one from
+    its folder. A disk that has no such lists, or doesn't take this one, goes without."""
+    for name in _LISTS:
+        try:
+            held: bytes | None = os.getxattr(source, name)
+        except OSError:
+            held = None
+        with contextlib.suppress(OSError):
+            if held is not None:
+                os.setxattr(target, name, held)
+            elif name in os.listxattr(target):
+                os.removexattr(target, name)
+
+
+def takes_its_place(source: Path, target: Path) -> None:
+    """A new file that takes the place of another gets its permissions, owner and access list,
+    and the notes other programs attached to it (its extended attributes), as a small change
+    in the file itself keeps them. What the disk doesn't take is left out."""
+    _same_list(source, target)
+    same_owner(source, target)
+    with contextlib.suppress(OSError):
+        for name in os.listxattr(source):
+            if name not in _LISTS and not name.startswith("security."):
+                with contextlib.suppress(OSError):
+                    os.setxattr(target, name, os.getxattr(source, name))
+
+
 def make_folder(folder: Path) -> None:
     """A folder made in a library takes its parent's permissions and, where the service
     may set them, its owner and group. The service's own umask (077, for /config) never
@@ -491,6 +543,7 @@ def like_its_neighbours(path: Path, beside: Path | None = None) -> None:
     """A file made beside an album's files, such as its cover, takes their permissions and
     owner: those of the file given, else the folder's without the right to run it."""
     if beside is not None and beside.is_file():
+        _same_list(beside, path)
         same_owner(beside, path)
         return
     folder = path.parent.stat()
@@ -500,18 +553,67 @@ def like_its_neighbours(path: Path, beside: Path | None = None) -> None:
 
 
 _TEMP = ".curator-new"
+# How long a disk lets a name be, in bytes; and how long the curator makes one from tags, which
+# leaves room for " (2)" or "(MP3)" after it, and for a lyrics file's second ending.
+NAME_MAX = 255
+NAME_MADE = 240
+
+
+def in_bytes(name: str) -> int:
+    return len(name.encode("utf-8", "surrogatepass"))
+
+
+def cut(name: str, most: int) -> str:
+    """A name's beginning that takes this many bytes at most, ending with a whole letter: not
+    before an accent, or another part, that belongs to it."""
+    size = 0
+    for n, letter in enumerate(name):
+        size += in_bytes(letter)
+        if size > most:
+            while n and (_belongs(name[n]) or name[n - 1] == "‍"):
+                n -= 1
+            return name[:n]
+    return name
+
+
+def _belongs(letter: str) -> bool:
+    """Whether it is part of the letter before it: an accent, or a vowel of a Korean one."""
+    return unicodedata.category(letter)[0] == "M" or "ᅠ" <= letter <= "ᇿ"
+
+
+def fitting(path: str) -> str:
+    """A place made from tags, each of its names cut to what a disk takes."""
+    *folders, file = path.split("/")
+    ending = PurePosixPath(file).suffix
+    stem = file.removesuffix(ending)
+    names = [cut(f, NAME_MADE).rstrip(" .") if in_bytes(f) > NAME_MADE else f for f in folders]
+    if in_bytes(file) > NAME_MADE:
+        file = cut(stem, NAME_MADE - in_bytes(ending)).rstrip(" .") + ending
+    return "/".join([*names, file])
 
 
 def beside(target: Path) -> Path:
     """The hidden name a file has while it is written, with its own ending: by another,
     mutagen took a FLAC file that begins with ID3 tags for an MP3 (George's log of 25
-    December 2026)."""
-    return target.with_name(f".{target.stem}{_TEMP}{target.suffix}")
+    December 2026). Cut where the disk wouldn't take it, with a mark that tells two long names
+    apart."""
+    name = f".{target.stem}{_TEMP}{target.suffix}"
+    if in_bytes(name) > NAME_MAX:
+        ending = target.suffix if in_bytes(target.suffix) < 16 else ""
+        mark = hashlib.sha256(os.fsencode(target.name)).hexdigest()[:8]
+        name = f"~{mark}{_TEMP}{ending}"
+        name = f".{cut(target.name, NAME_MAX - 1 - in_bytes(name))}{name}"
+    return target.with_name(name)
 
 
 def is_temp(name: str) -> bool:
     """Whether a file has such a name, or one from before it kept its ending."""
     return name.startswith(".") and (name.endswith(_TEMP) or Path(name).stem.endswith(_TEMP))
+
+
+def ending_of_temp(name: str) -> str:
+    """The ending of the file such a name is of."""
+    return Path(name.removesuffix(_TEMP)).suffix.lower()
 
 
 def write_copy(
@@ -521,12 +623,12 @@ def write_copy(
     the original's, and put the copy at target in one step (target may be source).
     Nothing at target is touched unless every check passes."""
     temp = beside(target)
-    if before.layout.mended is not None:
-        mend.write(source, temp, before.layout.mended)
-    else:
-        shutil.copyfile(source, temp)
     try:
-        same_owner(source, temp)
+        if before.layout.mended is not None:
+            mend.write(source, temp, before.layout.mended)
+        else:
+            shutil.copyfile(source, temp)
+        takes_its_place(source, temp)
         edit(temp)
         after = examine(temp)
         if after.digest != before.digest:
@@ -535,9 +637,11 @@ def write_copy(
             temp.unlink()  # as it is already
             return after
         settled(temp)
+        if _stamp(source) != before.stamp:
+            raise NotTheSame(f"{source.name} changed while it was being written.")
         os.replace(temp, target)
     except BaseException:
-        temp.unlink(missing_ok=True)
+        gone(temp)
         raise
     settled(target.parent)
     return after
@@ -555,31 +659,145 @@ def copy_as_it_is(source: Path, target: Path) -> str:
         settled(temp)
         os.replace(temp, target)
     except BaseException:
-        temp.unlink(missing_ok=True)
+        gone(temp)
         raise
     settled(target.parent)
     return digest
 
 
+def gone(temp: Path) -> None:
+    """A file whose writing failed, removed, so that it takes no room and is in no one's way;
+    that it can't be hides nothing of why."""
+    with contextlib.suppress(OSError):
+        temp.unlink(missing_ok=True)
+
+
+# What a disk or a share answers where a file can't have two names, or not this way.
+_NO_LINKS = (
+    errno.EPERM,
+    errno.EOPNOTSUPP,
+    errno.ENOTSUP,
+    errno.ENOSYS,
+    errno.EMLINK,
+    errno.EXDEV,
+    errno.EINVAL,
+)
+
+
+def named(temp: Path, target: Path) -> None:
+    """Give a file another name on the same disk, never over a file there. Where a link can't
+    be made, as on some disks and shares, by a rename once the name is seen to be free."""
+    try:
+        os.link(temp, target, follow_symlinks=False)
+    except FileExistsError:
+        raise
+    except OSError as error:
+        if error.errno not in _NO_LINKS:
+            raise
+        if os.path.lexists(target):
+            raise FileExistsError(errno.EEXIST, "taken") from error
+        os.rename(temp, target)
+        return
+    temp.unlink()
+
+
+def rights(path: Path) -> list[int]:
+    """Who may read and change a file, as an undo record keeps it."""
+    there = path.stat()
+    return [stat.S_IMODE(there.st_mode), there.st_uid, there.st_gid]
+
+
+def with_rights(path: Path, like: Path | None, had: Sequence[int] | None = None) -> None:
+    """A file made anew gets the rights of the one given (like_its_neighbours), or those the
+    one it is there for had."""
+    like_its_neighbours(path, like)
+    if had:
+        os.chmod(path, had[0])
+        with contextlib.suppress(PermissionError):
+            os.chown(path, had[1], had[2])
+
+
+def write_new(
+    path: Path,
+    data: bytes,
+    like: Path | None,
+    over: bool = False,
+    had: Sequence[int] | None = None,
+) -> None:
+    """A small file, such as a cover, written whole under its hidden name first, with the
+    rights of the file given (like_its_neighbours), or those it had: over the one there, or
+    never over one."""
+    temp = beside(path)
+    try:
+        with temp.open("wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        with_rights(temp, like, had)
+        if over:
+            os.replace(temp, path)
+        else:
+            named(temp, path)
+    except BaseException:
+        gone(temp)
+        raise
+
+
+def itself(source: Path, target: Path) -> bool:
+    """Whether a name is another way to write the one a file or folder has already, on a disk
+    or a share that doesn't tell capitals apart: it has the one entry, not both."""
+    try:
+        one, other = source.lstat(), target.lstat()
+        if (one.st_dev, one.st_ino) != (other.st_dev, other.st_ino):
+            return False
+        if not source.parent.samefile(target.parent):
+            return False
+        return source.name == target.name or not (
+            {source.name, target.name} <= set(os.listdir(target.parent))
+        )
+    except OSError:
+        return False
+
+
+def _respelled(source: Path, target: Path) -> None:
+    """A name's capitals changed where it stays the same one to the disk, which takes a rename
+    onto itself for done: by way of a hidden name, which a stop in between leaves (hidden)."""
+    if source.name == target.name:
+        return  # only its folder is written otherwise
+    between = beside(target)
+    os.rename(source, between)
+    try:
+        os.rename(between, target)
+    except BaseException:
+        os.rename(between, source)
+        raise
+
+
 def move(source: Path, target: Path, across: Callable[[], None] | None = None) -> list[Path]:
-    """Rename a file, never over another. Returns the folders it had to make. across: told
-    before a move between two mounts, which a stop may leave with the file in both."""
+    """Rename a file, never over another. Returns the folders it had to make. A folder can't
+    go to another mount this way (EXDEV): what it holds goes file by file. across: told before
+    a file does, which a stop may leave in both places."""
+    if not os.path.lexists(source):
+        # Its disk may have gone: no folders are made then, as the library's own would be anew.
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(source))
     made = []
     for folder in reversed(target.parents):
         if not folder.exists():
             make_folder(folder)
             made.append(folder)
-    if target.exists():
+    respelled = os.path.lexists(target) and itself(source, target)
+    if os.path.lexists(target) and not respelled:
         raise FileExistsError(f"{target.name} is already there")
     try:
-        os.rename(source, target)
+        (_respelled if respelled else os.rename)(source, target)
     except OSError as error:
-        if error.errno != errno.EXDEV:
+        if error.errno != errno.EXDEV or source.is_dir():
             raise
         if across is not None:
             across()
         _across(source, target)
-    settled(target.parent)
+    else:
+        settled(target.parent)
     if source.parent != target.parent:
         settled(source.parent)
     return made
@@ -587,7 +805,9 @@ def move(source: Path, target: Path, across: Callable[[], None] | None = None) -
 
 def _across(source: Path, target: Path) -> None:
     """A move between two mounts, which can't be renamed even on one disk (a watched
-    folder and its library, mounted apart): copied, checked, and only then removed."""
+    folder and its library, mounted apart): copied, checked, and only once the disk has the
+    copy and its name is the original removed. One that can't be removed keeps its place, and
+    the copy goes again."""
     temp = beside(target)
     try:
         shutil.copyfile(source, temp)
@@ -597,14 +817,32 @@ def _across(source: Path, target: Path) -> None:
             os.fsync(f.fileno())
         if _digest_of(temp) != _digest_of(source):
             raise OSError(f"{target.name} didn't arrive whole")
-        if target.exists():
+        if os.path.lexists(target):
             raise FileExistsError(f"{target.name} is already there")
         os.replace(temp, target)
     except BaseException:
-        with contextlib.suppress(OSError):
-            temp.unlink()
+        gone(temp)
         raise
-    source.unlink()
+    try:
+        settled(target.parent)
+        try:
+            source.unlink()
+        except OSError as error:
+            raise NotRemoved(error.errno, error.strerror) from error
+    except BaseException:
+        if os.path.lexists(source):
+            gone(target)
+        raise
+
+
+def hidden(path: Path) -> Path | None:
+    """What a stop left of a file under the hidden name it had on its way to this one, by the
+    names this version and earlier ones gave."""
+    return next((name for name in hidden_names(path) if os.path.lexists(name)), None)
+
+
+def hidden_names(path: Path) -> tuple[Path, Path]:
+    return beside(path), path.with_name(f".{path.name}{_TEMP}")
 
 
 def _digest_of(path: Path) -> str:
@@ -615,9 +853,31 @@ def _digest_of(path: Path) -> str:
     return digest.hexdigest()
 
 
-def rebuild(current: Path, head: bytes, tail: bytes, digest: str) -> Examined:
+def odd_pages(path: Path, where: Layout, head: bytes) -> dict[str, Any]:
+    """What is unusual about an Ogg file's audio pages, as in one that was cut off, joined or
+    damaged: each page whose number doesn't follow the one before, and each whose checksum
+    isn't its own. A write sets both right, so the undo record keeps them, as "odd"."""
+    if not where.ogg:
+        return {}
+    numbers, sums, expected = [], [], _pages_in(head)
+    with path.open("rb") as f:
+        for n, (_, header, table, length) in enumerate(
+            _ogg_pages(f, where.start, path.stat().st_size)
+        ):
+            (number,) = struct.unpack("<I", header[18:22])
+            if number != expected:
+                numbers.append([n, number])
+            expected = (number + 1) & 0xFFFFFFFF
+            if _ogg_checksum(header + table + f.read(length)) != header[22:26]:
+                sums.append([n, header[22:26].hex()])
+    return {"odd": {"numbers": numbers, "sums": sums}} if numbers or sums else {}
+
+
+def rebuild(
+    current: Path, head: bytes, tail: bytes, digest: str, odd: Mapping[str, Any] | None = None
+) -> Examined:
     """Put a file back as it was: its old head and tail around the audio it has now.
-    The audio is checked first and again after."""
+    The audio is checked first and again after. odd: what was unusual about it (odd_pages)."""
     now = examine(current)
     if now.digest != digest:
         raise AudioChanged("its audio isn't the audio that was written")
@@ -626,7 +886,7 @@ def rebuild(current: Path, head: bytes, tail: bytes, digest: str) -> Examined:
         with current.open("rb") as f, temp.open("wb") as out:
             out.write(head)
             if now.layout.ogg:
-                _renumber(f, now.layout.start, now.size, out, _pages_in(head))
+                _renumber(f, now.layout.start, now.size, out, _pages_in(head), odd or {})
             else:
                 f.seek(now.layout.start)
                 left = now.layout.end - now.layout.start
@@ -637,14 +897,14 @@ def rebuild(current: Path, head: bytes, tail: bytes, digest: str) -> Examined:
                     out.write(chunk)
                     left -= len(chunk)
             out.write(tail)
-        same_owner(current, temp)
+        takes_its_place(current, temp)
         restored = examine(temp)
         if restored.digest != digest:
             raise AudioChanged("putting the old tags back would have changed the audio")
         settled(temp)
         os.replace(temp, current)
     except BaseException:
-        temp.unlink(missing_ok=True)
+        gone(temp)
         raise
     settled(current.parent)
     return restored
@@ -659,8 +919,15 @@ def _pages_in(head: bytes) -> int:
     return count
 
 
-def _renumber(f: BinaryIO, start: int, size: int, out: BinaryIO, first: int) -> None:
-    for number, (_, header, table, length) in enumerate(_ogg_pages(f, start, size), first):
+def _renumber(
+    f: BinaryIO, start: int, size: int, out: BinaryIO, first: int, odd: Mapping[str, Any]
+) -> None:
+    numbers = {int(n): int(number) for n, number in odd.get("numbers", ())}
+    sums = {int(n): bytes.fromhex(kept) for n, kept in odd.get("sums", ())}
+    number = first
+    for n, (_, header, table, length) in enumerate(_ogg_pages(f, start, size)):
+        number = numbers.get(n, number)
         page = header[:18] + struct.pack("<I", number) + b"\0\0\0\0" + header[26:27] + table
         page += f.read(length)
-        out.write(page[:22] + _ogg_checksum(page) + page[26:])
+        out.write(page[:22] + (sums.get(n) or _ogg_checksum(page)) + page[26:])
+        number = (number + 1) & 0xFFFFFFFF

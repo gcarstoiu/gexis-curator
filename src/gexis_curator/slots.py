@@ -17,6 +17,7 @@ import fcntl
 import logging
 import secrets
 import shutil
+import socket
 import tempfile
 import threading
 import time
@@ -25,9 +26,13 @@ from multiprocessing.connection import Client, Connection, Listener
 from pathlib import Path
 from typing import Any
 
-from .limits import Limiter
+from .limits import AskedToWait, Limiter
+from .trouble import UNKEPT, trouble
 
 log = logging.getLogger(__name__)
+
+# The answer that lets a request leave; any other says why it may not.
+GO = "go"
 
 
 class SlotServer:
@@ -49,10 +54,13 @@ class SlotServer:
         while not self.closing:
             try:
                 conn = self.listener.accept()
-            except OSError:
+            except Exception:
+                # Whatever is wrong with one greeting, such as a worker killed in the middle
+                # of it: the next worker is answered, or every job would stand still.
                 if self.closing:
                     return
                 log.warning("A connection to the slot socket failed its handshake")
+                time.sleep(0.05)  # one that fails each time doesn't fill the log
                 continue
             if self.closing:
                 conn.close()
@@ -71,9 +79,13 @@ class SlotServer:
                     turn = asyncio.run_coroutine_threadsafe(
                         self.limiter.slot(host, urgent=urgent), self.loop
                     )
-                    turn.result()
+                    try:
+                        turn.result()
+                    except AskedToWait as error:
+                        conn.send(str(error))
+                        continue
                     waited = time.monotonic() - began
-                    conn.send("go")
+                    conn.send(GO)
                 elif message[0] == "answered":
                     _, host, status, wait, *rest = message
                     took = rest[0] if rest else None
@@ -98,12 +110,16 @@ class SlotServer:
             return ("ok", handler(payload))
         except Exception as error:
             log.exception("A worker's %s call failed", name)
-            return ("error", str(error))
+            why = trouble(error)
+            return ("error", f"{UNKEPT}{why}" if why else str(error))
 
     def close(self) -> None:
         self.closing = True
-        with contextlib.suppress(OSError):  # wake the accepting thread
-            Client(self.address, family="AF_UNIX", authkey=self.authkey).close()
+        # Wakes the accepting thread. Without a greeting: that thread may have ended just now,
+        # as with a worker stopped in the middle of its own, and none would ever answer.
+        with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as wake:
+            wake.settimeout(1)
+            wake.connect(self.address)
         self.listener.close()
         shutil.rmtree(self.folder, ignore_errors=True)
 
@@ -121,6 +137,9 @@ class SlotClient:
         # Requests per host since the last take(): what a unit asked of each service.
         self._counts: dict[str, int] = {}
         self._counting = threading.Lock()
+        # Why a request of the unit may not leave, where one mayn't: what it fails with, as
+        # what asked for it says only that a service couldn't be reached.
+        self.asked_to_wait = ""
 
     def _conn(self) -> Connection:
         conn: Connection | None = getattr(self._local, "conn", None)
@@ -131,11 +150,13 @@ class SlotClient:
 
     def slot(self, host: str, *, urgent: bool | None = None) -> None:
         """Block until a request to this host may leave."""
-        with self._counting:
-            self._counts[host] = self._counts.get(host, 0) + 1
         conn = self._conn()
         conn.send(("slot", host, self.urgent if urgent is None else urgent))
-        conn.recv()
+        if (answer := conn.recv()) != GO:
+            self.asked_to_wait = str(answer)
+            raise AskedToWait(self.asked_to_wait)
+        with self._counting:
+            self._counts[host] = self._counts.get(host, 0) + 1
 
     def answered(
         self, host: str, status: int, wait: float | None = None, took: float | None = None
@@ -153,6 +174,7 @@ class SlotClient:
 
     def take(self) -> dict[str, int]:
         """The requests counted per host since the last time, and start again."""
+        self.asked_to_wait = ""
         with self._counting:
             counts, self._counts = self._counts, {}
         return counts

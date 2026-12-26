@@ -13,11 +13,11 @@
   import { go } from '../lib/router.svelte.js';
   import { say, failed } from '../lib/toast.svelte.js';
   import { lib, shownLibrary, showLibrary, identifyIn } from '../lib/library.svelte.js';
-  import { undo, loadUndo, undoJob, jobReport, albumName } from '../lib/applying.svelte.js';
+  import { undo, loadUndo, undoJob, jobReport, albumName, OWNER } from '../lib/applying.svelte.js';
   import {
     jobsView, jobGroups, groupTitle, groupLine, groupStamp, groupTroubled, chain, cancelGroup,
     jobName, liveLine, nowLine, outcome, troubled, canCancel, act, day, stamp, pct, watchLine,
-    whose,
+    whose, pressed, asksToWait, clock,
   } from '../lib/jobs.svelte.js';
   import { startedOf } from '../lib/jobNames.js';
   import { carriedTiles, carriedLine } from '../lib/moving.svelte.js';
@@ -134,6 +134,9 @@
     return [files, where, cover].filter(Boolean).join(' · ');
   }
 
+  /** Files another user put there, the curator's since. @param {number} n */
+  const ownerTile = (n) => (n ? [{ num: n, label: n === 1 ? 'file changed owner' : 'files changed owner', hint: OWNER }] : []);
+
   /**
    * A job's report, from what its units came to: a lead, its figures, and the jobs that
    * wrote nothing or more say so first.
@@ -170,7 +173,9 @@
     const c = chain(g);
     const sofar = g.state !== 'done' ? 'So far. ' : '';
     const folder = g.watched?.folder ?? '';
-    const sure = c.apply ? (g.watched ? ` Those sure of their release were tagged and moved into ${c.into}.` : ' Those sure of their release had their tags written when it ended, as the library’s profile says.') : c.waiting ? ' Those sure of their release wait in Identify for Use.' : '';
+    // The sure ones are written as soon as the last folder is identified, as the profile says.
+    const writes = !!c.match?.params?.apply && !['finished', 'cancelled'].includes(c.match.state);
+    const sure = c.apply ? (g.watched ? ` Those sure of their release were tagged and moved into ${c.into}.` : ' Those sure of their release had their tags written when it ended, as the library’s profile says.') : writes ? ' Those sure of their release are written when it ends. Pause it to look at them first.' : c.waiting ? ' Those sure of their release wait in Identify for Use.' : '';
     const lead = g.watched
       ? `${sofar}New albums in ${folder}, checked and identified on MusicBrainz.${sure}${c.review || c.retry || c.notApplied || c.waiting ? ` The others stay in ${folder}.` : ''}`
       : `${sofar}Folders identified on MusicBrainz.${sure} Nothing else is written until you use a release.`;
@@ -178,7 +183,7 @@
     const tiles = [
       g.watched ? { num: c.came, label: 'came in' } : { num: c.matched, label: 'identified' },
       ...(c.apply ? [{ num: c.written, label: g.watched ? `moved into ${c.into}` : 'written', hint: g.watched ? 'tags, covers and names' : 'their tags' }] : []),
-      ...(c.waiting ? [{ num: c.waiting, label: 'sure, in Identify', hint: 'written when you use them' }] : []),
+      ...(c.waiting ? [{ num: c.waiting, label: 'sure, in Identify', hint: writes ? 'written when it ends' : 'written when you use them' }] : []),
       { num: c.review, label: 'to pick a release', hint: 'no candidate sure enough' },
       ...(!g.watched && c.current ? [{ num: c.current, label: 'already up to date' }] : []),
       ...(c.retry ? [{ num: c.retry, label: 'to try again', hint: 'no answer; tried again in the next match', warn: true }] : []),
@@ -250,12 +255,12 @@
       name: s.name,
       done: s.done,
       left: s.left ?? '–',
-      pace: j.state === 'paused' ? 'paused' : s.busy ? (s.every >= 1 ? `busy · retry every ${Math.round(s.every)} s` : 'busy') : pace(s.every),
+      pace: j.state === 'paused' ? 'paused' : s.until ? `asks to wait until ${clock(s.until)}` : s.busy ? (s.every >= 1 ? `busy · retry every ${Math.round(s.every)} s` : 'busy') : pace(s.every),
       paceCls: j.state !== 'paused' && s.busy ? 'cq-warn' : '',
       time: j.state === 'paused' ? '–' : s.left === 0 ? 'done' : s.busy ? 'unknown' : s.seconds_left == null ? '–' : span(s.seconds_left),
     }));
   /** @param {Job} j */
-  const slowed = (j) => (j.state === 'paused' ? [] : (j.services ?? []).filter((s) => s.busy).map((s) => s.name));
+  const slowed = (j) => (j.state === 'paused' ? [] : (j.services ?? []).filter((s) => s.busy && !s.until).map((s) => s.name));
   /** @param {Job} j */
   const dot = (j) => (j.state === 'running' ? 'is-run' : j.state === 'queued' || j.state === 'paused' ? 'is-wait' : troubled(j) ? 'is-warn' : 'is-ok');
   /** @param {Group} g */
@@ -264,7 +269,7 @@
 
 {#snippet live(/** @type {Job} */ j, /** @type {boolean} */ isOpen)}
   <div class="jb-live">
-    <div class="cq-bar {j.state === 'paused' ? 'cq-bar--idle' : slowed(j).length ? 'cq-bar--warn' : ''}" aria-hidden="true"><span style="width: {pct(j)}%;"></span></div>
+    <div class="cq-bar {j.state === 'paused' ? 'cq-bar--idle' : slowed(j).length || asksToWait(j).length ? 'cq-bar--warn' : ''}" aria-hidden="true"><span style="width: {pct(j)}%;"></span></div>
     {#if j.state === 'running' && nowLine(j)}<span class="jb-live__now">{nowLine(j)}</span>{/if}
     {#if slowed(j).length}
       <div class="cq-banner" style="margin: 0;">
@@ -299,8 +304,8 @@
       </div>
     {/if}
     <div class="cq-row jb-acts">
-      <button type="button" class="cq-btn cq-btn--quiet jb-small" onclick={() => act(j, j.state === 'paused' ? 'resume' : 'pause')}>{j.state === 'paused' ? 'Resume' : 'Pause'}</button>
-      {#if canCancel(j)}<button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => act(j, 'cancel')}>Cancel</button>{/if}
+      <button type="button" class="cq-btn cq-btn--quiet jb-small" disabled={pressed.ids.includes(j.id)} onclick={() => act(j, j.state === 'paused' ? 'resume' : 'pause')}>{j.state === 'paused' ? 'Resume' : 'Pause'}</button>
+      {#if canCancel(j)}<button type="button" class="cq-btn cq-btn--ghost jb-small" disabled={pressed.ids.includes(j.id)} onclick={() => act(j, 'cancel')}>Cancel</button>{/if}
     </div>
   </div>
 {/snippet}
@@ -332,7 +337,7 @@
       <p class="jb-lead">It waits for the job before it. Each album goes with everything its folder holds: covers, booklets, lyrics and the artist’s own picture.</p>
     {:else}
       <p class="jb-lead"><strong>{verb === 'copied' ? 'Copied' : 'Moved'}{j.state === 'finished' ? '' : ' so far'}.</strong> Everything an album’s folder holds goes with its tracks. These covers, booklets and pictures were in the old folder already: they are {verb} as they are, and none is looked for.</p>
-      {#if r?.carried}{@render tiles([{ num: r.carried.albums, label: r.carried.albums === 1 ? 'album' : 'albums' }, ...carriedTiles(r.carried).filter((t) => t.num)])}{:else}<p class="cq-hint" style="margin: 0;">Reading the report…</p>{/if}
+      {#if r?.carried}{@render tiles([{ num: r.carried.albums, label: r.carried.albums === 1 ? 'album' : 'albums' }, ...carriedTiles(r.carried).filter((t) => t.num), ...ownerTile(r.carried.owners ?? 0)])}{:else}<p class="cq-hint" style="margin: 0;">Reading the report…</p>{/if}
     {/if}
     {#if not.length}
       <div class="jb-lines">
@@ -367,6 +372,7 @@
         { num: count(j.id, 'applied'), label: `${count(j.id, 'applied') === 1 ? 'album' : 'albums'} written`, hint: 'tags, covers and names' },
         { num: not, label: 'not written', hint: halfWritten(j) ? 'listed below, with why' : j.params?.tags_only ? 'nothing written to them; they stay in Identify' : 'nothing written to them; they wait on Library', warn: not > 0 },
         { num: (units[j.id] ?? []).filter((u) => u.result?.cover).length, label: 'covers saved' },
+        ...ownerTile((units[j.id] ?? []).reduce((n, u) => n + (u.result?.owners ?? 0), 0)),
       ])}
     {/if}
     {#if not}
@@ -396,9 +402,10 @@
     {#if undo.jobs[j.id]}{@const n = undo.jobs[j.id]?.albums ?? count(j.id, 'applied')}<p class="cq-hint" style="margin: 0;">Undo puts {n === 1 ? 'the album’s files' : `the ${plural(n)}’ files`} back as they were before this job: tags, covers and names. It asks first.</p>{/if}
   {:else if j.kind === 'match'}
     {@const skipped = failedUnits(j.id)}
-    <p class="jb-lead">Folders identified on MusicBrainz. Nothing is written until you use a release in Identify.</p>
+    {@const writes = !!j.params?.apply}
+    <p class="jb-lead">Folders identified on MusicBrainz. {writes ? 'Those sure of their release are written when it ends. Pause it to look at them first.' : 'Nothing is written until you use a release in Identify.'}</p>
     {@render tiles([
-      { num: count(j.id, 'sure') + count(j.id, 'picked'), label: 'sure, in Identify', hint: 'written when you use them' },
+      { num: count(j.id, 'sure') + count(j.id, 'picked'), label: 'sure, in Identify', hint: writes ? 'written when it ends' : 'written when you use them' },
       { num: count(j.id, 'review'), label: 'to pick a release', hint: 'no candidate sure enough' },
       { num: count(j.id, 'up to date'), label: 'already up to date' },
       ...(skipped.length ? [{ num: skipped.length, label: 'no answer', hint: 'tried again in the next match', warn: true }] : []),
@@ -540,8 +547,8 @@
               {:else if g.state === 'waiting'}
                 <div class="jb-live">
                   <div class="cq-row jb-acts">
-                    {#if !many && g.root.kind === 'sound'}<button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => act(g.root, 'pause')}>Pause</button>{/if}
-                    {#if g.jobs.some((j) => canCancel(j))}<button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => cancelGroup(g)}>Cancel</button>{/if}
+                    {#if !many && g.root.kind === 'sound'}<button type="button" class="cq-btn cq-btn--ghost jb-small" disabled={pressed.ids.includes(g.root.id)} onclick={() => act(g.root, 'pause')}>Pause</button>{/if}
+                    {#if g.jobs.some((j) => canCancel(j))}<button type="button" class="cq-btn cq-btn--ghost jb-small" disabled={g.jobs.some((j) => pressed.ids.includes(j.id))} onclick={() => cancelGroup(g)}>Cancel</button>{/if}
                   </div>
                 </div>
               {/if}

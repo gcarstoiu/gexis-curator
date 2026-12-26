@@ -194,6 +194,52 @@ async def test_what_only_looks_things_up_stops_and_its_worker_with_it(
     assert client.app[JOBS_KEY].all()[0]["state"] == "finished"
 
 
+async def test_one_removed_while_it_loads_leaves_nothing_behind(
+    aiohttp_client: ClientMaker, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Two parts of the curator stopped its workers, and the second closed what the first had:
+    "Bad file descriptor", and its records stayed until the next start."""
+    client = await started(aiohttp_client, tmp_path, {"scan": "kinds_for_tests:slow_read"})
+    for n in range(40):
+        shutil.copytree(tmp_path / "share/music/Plain", tmp_path / f"share/more/A{n}")
+    body = {"folder": str(tmp_path / "share/more"), "mode": "inplace", "players": ["lyrion"]}
+    scheduler = client.app[SCHEDULER_KEY]
+    for turn in range(3):
+        made = await client.post("/api/libraries", json={**body, "load": "load"})
+        assert made.status == 201
+        number = (await made.json())["library"]["id"]
+        for _ in range(300):
+            await asyncio.sleep(0.02)
+            if len(scheduler.current.get(max(scheduler.current, default=0), [])) >= 3:
+                break
+        await asyncio.sleep(0.03 * turn)
+        assert (await client.post(f"/api/libraries/{number}/remove", json={})).status == 200
+        async with asyncio.timeout(10):
+            await cleared(client)
+        assert rows_of(client, number) == {}
+    assert "couldn't be cleared" not in caplog.text
+
+
+async def test_clearing_that_fails_is_tried_again(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = await started(aiohttp_client, tmp_path)
+    monkeypatch.setattr(removing, "RETRY", 0.1)
+    real, left = removing.Removals._emptied, [2]
+
+    def emptied(self: removing.Removals, all_of: removing.Going) -> int:
+        if left[0]:
+            left[0] -= 1
+            raise OSError(9, "Bad file descriptor")
+        return real(self, all_of)
+
+    monkeypatch.setattr(removing.Removals, "_emptied", emptied)
+    assert (await client.post("/api/libraries/1/remove", json={})).status == 200
+    async with asyncio.timeout(10):
+        await cleared(client)
+    assert left == [0] and rows_of(client, 1) == {}
+
+
 async def test_a_write_under_way_ends_first(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
     client = await started(aiohttp_client, tmp_path, {"apply": "kinds_for_tests:slow_apply"})
     chosen: dict[str, Any] = {"release": None, "changes": [], "cover": None}
@@ -286,6 +332,39 @@ async def test_a_restart_carries_on_clearing_a_removed_library(
     assert await libraries(again) == [(2, "Vinyl")]
     await cleared(again)
     assert rows_of(again, 1) == {}
+
+
+async def test_stops_in_the_middle_of_clearing_harm_nothing(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """The database was closed under the thread that clears a removed library's records: the
+    whole service crashed as it stopped, once in some stops."""
+    client = await started(aiohttp_client, tmp_path)
+    conn, many = client.app[JOBS_KEY].conn, 30_000
+    row = conn.execute("SELECT size, mtime_ns, tags, images, front, read_at FROM files").fetchone()
+    conn.executemany(
+        "INSERT INTO files (library_id, folder, name, size, mtime_ns, tags, images, front, read_at)"
+        " VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [(f"F{n // 10}", f"{n}.mp3", *row) for n in range(many)],
+    )
+    assert (await client.post("/api/libraries/1/remove", json={})).status == 200
+    config, left, in_the_middle = client.app[CONFIG_KEY], many + 2, 0
+    for turn in range(40):
+        await asyncio.sleep(0.01 * (turn % 7))
+        removals = client.app[removing.REMOVALS_KEY]
+        await client.close()
+        assert not removals.clearing.locked()
+        client = await aiohttp_client(
+            create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached)
+        )
+        before, left = left, rows_of(client, 1).get("files", 0)
+        assert left <= before
+        in_the_middle += 0 < left < before
+    assert in_the_middle >= 3
+    # Taken up at each start, it comes to its end.
+    await client.post("/api/login", json={"password": PASSWORD})
+    await cleared(client)
+    assert rows_of(client, 1) == {} and await libraries(client) == [(2, "Vinyl")]
 
 
 async def test_keys_and_settings_stay_when_the_last_library_goes(

@@ -406,10 +406,12 @@ def test_a_move_between_two_disks_cut_off_is_finished(
     def two_disks(_source: Any, _target: Any) -> None:
         raise OSError(errno.EXDEV, "Invalid cross-device link")
 
+    off: list[Path] = []
     real = Path.unlink
 
     def cut(path: Path, missing_ok: bool = False) -> None:
-        if path == root / "New" / "1.flac":
+        if path == root / "New" / "1.flac" or off:
+            off.append(path)  # nothing is removed after it, nor put right
             raise Stop
         real(path, missing_ok)
 
@@ -1087,3 +1089,60 @@ def test_two_albums_that_had_one_folder_after_another(curator: Curator) -> None:
     for job, folder in ((3, "B"), (4, "A")):
         assert outcomes(curator.undo(job, folder)) == {"undone"}
     assert snapshot(root) == before
+
+
+def test_a_cover_taken_away_for_another_is_back_under_later_changes(
+    curator: Curator, tmp_path: Path
+) -> None:
+    root = curator.root
+    album(root)
+    (root / "Old" / "cover.jpg").write_bytes(b"\xff\xd8\xff a picture of old")
+    (root / "Old" / "cover.jpg").chmod(0o640)
+    before = snapshot(root)
+    chosen = tmp_path / "chosen.png"
+    chosen.write_bytes(png(600, 1))
+    given: list[dict[str, Any]] = [
+        {"file": n, "tags": [], "path": None} for n in ("1.flac", "2.mp3")
+    ]
+    curator.apply("Old", given, cover_path=str(chosen), by_hand=True)
+    assert sorted(p.name for p in (root / "Old").iterdir()) == ["1.flac", "2.mp3", "cover.png"]
+    curator.apply("Old", [titled("1.flac", "Song 1", "Other")])
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    assert sorted(p.name for p in (root / "Old").iterdir()) == ["1.flac", "2.mp3", "cover.jpg"]
+    assert (root / "Old" / "cover.jpg").stat().st_mode & 0o777 == 0o640
+    assert MediaFile(str(root / "Old" / "1.flac")).title == "Other"
+    assert outcomes(curator.undo(2, "Old")) == {"undone"}
+    assert snapshot(root) == before
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["whole", "cut off"])
+def test_an_album_back_in_a_folder_by_a_later_change_stays_there(
+    curator: Curator, tmp_path: Path, cut: bool
+) -> None:
+    """Out of its folder, back into it, and out again: the first undone, the last still holds,
+    and a cover written meanwhile goes where the album does."""
+    root = curator.root
+    album(root)
+    before = snapshot(root)
+    chosen = tmp_path / "chosen.png"
+    chosen.write_bytes(png(600, 1))
+    names = ("1.flac", "2.mp3")
+    given: list[dict[str, Any]] = [{"file": n, "tags": [], "path": None} for n in names]
+    curator.apply("Old", renamed("Old", "New", *names))
+    curator.apply("New", given, cover_path=str(chosen), by_hand=True)
+    curator.apply("New", renamed("New", "Old", *names))
+    curator.apply("Old", renamed("Old", "New", *names))
+    whole = {f"New/{n}" for n in (*names, "cover.png")}
+    for job, folder in ((1, "Old"), (3, "New"), (2, "New"), (4, "Old")):
+        curator.calls.clear()
+        curator.stop_at = 3 if cut else 0
+        try:
+            done = curator.undo(job, folder, **({"home": "New"} if job != 4 else {}))
+        except Stop:
+            curator.stop_at = 0
+            done = curator.undo(job, folder, **({"home": "New"} if job != 4 else {}))
+        curator.stop_at = 0
+        assert outcomes(done) == {"undone"} and "stays" not in done, (job, done)
+        there = whole if job in (1, 3) else whole - {"New/cover.png"} if job == 2 else set(before)
+        assert set(snapshot(root)) == there, job
+    assert snapshot(root) == before and [p.name for p in root.iterdir()] == ["Old"]

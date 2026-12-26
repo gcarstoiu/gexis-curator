@@ -88,7 +88,7 @@
         >
       {/each}
     </div>
-    <p class="cq-hint" style="margin: 0;">A field marked Mixed differs between the albums; left empty, each keeps its own. A new album artist or year also renames their folders, by the library’s names.</p>
+    <p class="cq-hint" style="margin: 0;">A field marked Mixed differs between the albums; left empty, each keeps its own. A new album artist or year changes the tags. Rename then gives their folders the new names.</p>
     {#if matched}
       <p class="cq-hint" style="margin: 0;">Some of them are identified as MusicBrainz releases. What you change here stays changed: identifying them again later doesn’t put the releases’ values back.</p>
     {/if}
@@ -100,7 +100,7 @@
         <span class="cq-hint">{busy ? 'Working out the changes from the files…' : n === 0 ? 'No changes yet' : `${count(n, 'field')} on ${count(folders.length, 'album')}, marked in teal`}</span>
         <div class="cq-row" style="gap: 10px;">
           <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
-          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !n} onclick={add}>Work out the changes</button>
+          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !n} onclick={add}>Write to {count(folders.length, 'album')}</button>
         </div>
       </div>
     {/if}

@@ -7,7 +7,7 @@
 <script>
   import { onMount } from 'svelte';
   import { go, route } from '../../lib/router.svelte.js';
-  import { jobsMenu, jobLists, jobName, jobsSaid, liveLine, canCancel, act, pct, watchLine } from '../../lib/jobs.svelte.js';
+  import { jobsMenu, jobLists, jobName, jobsSaid, liveLine, canCancel, act, pressed, pct, watchLine } from '../../lib/jobs.svelte.js';
 
   const lists = $derived(jobLists());
   // Albums asked for that wait for something to be written first: listed, not counted as jobs.
@@ -43,14 +43,14 @@
     {#each lists.live as j (j.id)}
       <div class="jm-row">
         <div class="jm-main"><strong>{jobName(j)}</strong><span>{liveLine(j)}</span></div>
-        <button type="button" class="cq-btn cq-btn--ghost jm-small" onclick={() => act(j, j.state === 'paused' ? 'resume' : 'pause')}>{j.state === 'paused' ? 'Resume' : 'Pause'}</button>
+        <button type="button" class="cq-btn cq-btn--ghost jm-small" disabled={pressed.ids.includes(j.id)} onclick={() => act(j, j.state === 'paused' ? 'resume' : 'pause')}>{j.state === 'paused' ? 'Resume' : 'Pause'}</button>
         <div class="cq-bar {j.state === 'paused' ? 'cq-bar--idle' : ''}" aria-hidden="true"><span style="width: {pct(j)}%;"></span></div>
       </div>
     {/each}
     {#each lists.waiting as j (j.id)}
       <div class="jm-row">
         <div class="jm-main"><strong>{jobName(j)}</strong><span>{liveLine(j)}</span></div>
-        {#if canCancel(j)}<button type="button" class="cq-btn cq-btn--ghost jm-small" onclick={() => act(j, 'cancel')}>Cancel</button>{/if}
+        {#if canCancel(j)}<button type="button" class="cq-btn cq-btn--ghost jm-small" disabled={pressed.ids.includes(j.id)} onclick={() => act(j, 'cancel')}>Cancel</button>{/if}
       </div>
     {/each}
     {#if watching}

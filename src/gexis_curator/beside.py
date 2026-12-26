@@ -13,7 +13,9 @@ from typing import Any
 
 from mediafile import MediaFile
 
+from .listing import left_out
 from .matching import AUDIO, _part
+from .writing import NAME_MAX, in_bytes
 
 # An edition's words longer than this say too much for a folder's name.
 LONGEST = 60
@@ -26,7 +28,7 @@ def _audio(folder: Path) -> list[Path]:
         found += [
             path
             for path in sorted(here.iterdir())
-            if path.suffix.lower() in AUDIO and not path.name.startswith(".") and path.is_file()
+            if path.suffix.lower() in AUDIO and not left_out(path.name) and path.is_file()
         ]
     return found
 
@@ -74,7 +76,9 @@ def name(top: Path, mine: Mapping[str, str], theirs: Mapping[str, str]) -> Path:
     if mine["format"] and mine["format"] != theirs["format"]:
         marks.append(mine["format"])
     marks += [str(n) for n in range(2, 1000)]
-    free = (top.with_name(f"{top.name} ({mark})") for mark in marks)
+    names = (f"{top.name} ({mark})" for mark in marks)
+    # What doesn't fit beside a long name goes unsaid, as an edition's many words do.
+    free = (top.with_name(name) for name in names if in_bytes(name) <= NAME_MAX)
     return next(path for path in free if not os.path.lexists(path))
 
 

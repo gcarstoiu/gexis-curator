@@ -5,6 +5,7 @@ whether another album has the folder this one goes back to."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -15,13 +16,20 @@ from mediafile import MediaFile
 
 from . import in_place, writing
 from .away import away, says
-from .listing import AUDIO
+from .listing import AUDIO, left_out
 
 Record = dict[str, Any]
 
 
+def respelt(record: Mapping[str, Any]) -> bool:
+    """Whether a record is of a folder given other capitals, on a disk that doesn't tell them
+    apart: no file went anywhere."""
+    before, after = record["path_before"], record["path_after"]
+    return bool(record["action"] == "folder" and before and after and before != after)
+
+
 def is_music(path: Path) -> bool:
-    return path.suffix.lower() in AUDIO and not path.name.startswith(".")
+    return path.suffix.lower() in AUDIO and not left_out(path.name)
 
 
 def sha_of(path: Path) -> str:
@@ -37,7 +45,8 @@ def one_file(one: Path, other: Path) -> bool:
     name on the disk (a hard link) is a file of its own: the other keeps what it has."""
     if not os.path.samefile(one, other):
         return False
-    return one.is_symlink() or other.is_symlink() or one.stat().st_nlink < 2
+    linked = one.is_symlink() or other.is_symlink()
+    return linked or one.stat().st_nlink < 2 or writing.itself(one, other)
 
 
 def twice(one: Path, other: Path) -> bool:
@@ -214,9 +223,21 @@ def in_the_way(
     emptied = {
         str(r["path_before"])
         for r in records
-        if r["action"] == "folder" and not r["detail"].get("made")
+        if r["action"] == "folder" and not r["detail"].get("made") and not respelt(r)
     }
     where = {now(r) for r in records if r["action"] != "folder"}
+    ours: set[tuple[int, int]] = set()  # by what they are, told of last, as it asks the disk
+
+    def is_ours(path: Path) -> bool:
+        """One of its own under a name in other capitals, on a disk that doesn't tell them
+        apart."""
+        for each in where if not ours else ():
+            with contextlib.suppress(OSError):
+                there = os.stat(each)
+                ours.add((there.st_dev, there.st_ino))
+        there = path.stat()
+        return (there.st_dev, there.st_ino) in ours
+
     # Put there before a stop, and not told yet (replay.py).
     where |= {str((r["detail"].get("next") or {}).get("at")) for r in records}
     for folder in dict.fromkeys(os.path.dirname(p) for p in moved):
@@ -232,13 +253,15 @@ def in_the_way(
                 # It never left, or is back; or it was on its way between two disks.
                 if record["state"] == "kept" or mine == str(path) or not os.path.lexists(mine):
                     continue
-                if not record["detail"].get("across") or not twice(Path(mine), path):
+                half = record["detail"].get("across") and twice(Path(mine), path)
+                if not half and not is_ours(path):
                     return path
                 continue
             if str(path) in where or str(path) in back:
                 continue
             known = path.relative_to(home).as_posix() in stayed if stayed is not None else None
-            if (known is False or (known is None and folder in emptied)) and _plays(path):
+            another = known is False or (known is None and folder in emptied)
+            if another and not is_ours(path) and _plays(path):
                 return path
     return None
 

@@ -1,0 +1,222 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What the user said of files that don't play, as they change on the disk: left as they are,
+they stay so while the same is wrong with them; one repaired is its album's again; and the
+WavPack files wrongly said to stop early are looked at again, and no others."""
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+import pytest
+import sounds_for_tests as made
+from mediafile import MediaFile
+from test_health import WHOLE, damaged, listed, track
+from test_unread import BROKEN, Client, ClientMaker, album, posted, said, service
+
+from gexis_curator import plays, watch
+from gexis_curator.db import SCHEMA, open_database
+from gexis_curator.library import SERVICE_KEY, Libraries
+from gexis_curator.listing import walk
+
+CLOSED = made.closed((made.SILENCE / "silence.wv").read_bytes())
+
+
+async def leave(client: Client, folder: str, name: str) -> None:
+    body = {"folder": folder, "name": name, "ignore": True}
+    assert (await posted(client, "/api/libraries/1/leave", body))[0] == 200
+
+
+async def left(client: Client) -> dict[str, bool]:
+    files = (await said(client, "/api/libraries/1/album?folder=Band/Tide"))["files"]
+    return {f["name"]: f["ignored"] for f in files}
+
+
+def retagged(path: Path) -> None:
+    """Another program changes its genre."""
+    media = MediaFile(str(path))
+    media.genre = "Folk, and a good deal of it"
+    media.save()
+
+
+async def test_left_as_it_is_whatever_another_program_writes(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    folder = tmp_path / "share" / "old" / "Band" / "Tide"
+    track(folder / "01.mp3", 1, WHOLE)
+    track(folder / "02.mp3", 2, made.mp3(70))
+    data = (folder / "02.mp3").read_bytes()
+    (folder / "02.mp3").write_bytes(data[: len(data) // 2])
+    track(folder / "03.mp3", 3, damaged())
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    await posted(client, "/api/libraries/1/health", {"folders": ["Band/Tide"]})
+    assert set(await listed(client)) == {"Band/Tide/02.mp3", "Band/Tide/03.mp3"}
+    for name in ("02.mp3", "03.mp3"):
+        await leave(client, "Band/Tide", name)
+    for name in ("02.mp3", "03.mp3"):
+        retagged(folder / name)
+    await posted(client, "/api/libraries/1/scan", {})
+    assert await listed(client) == {}
+    # Nor does playing them whole again bring them back.
+    await posted(client, "/api/libraries/1/health", {"folders": ["Band/Tide"]})
+    assert await listed(client) == {}
+    # Something else is wrong with one now: that is told.
+    (folder / "02.mp3").write_bytes(data[: len(data) // 4])
+    await posted(client, "/api/libraries/1/scan", {})
+    assert await listed(client) == {"Band/Tide/02.mp3": "Stops early: 0:17 of 1:10 are there."}
+
+
+async def test_a_file_repaired_belongs_to_its_album_again(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    folder = tmp_path / "share" / "old" / "Band" / "Tide"
+    album(folder, "Tide", "rel-1")
+    for name in ("03 zeros.mp3", "04 empty.mp3"):
+        (folder / name).write_bytes(BROKEN[name][0])
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    for name in ("03 zeros.mp3", "04 empty.mp3"):
+        await leave(client, "Band/Tide", name)
+    # Checked with nothing changed, or with another fault, they are left as before.
+    (folder / "04 empty.mp3").write_bytes(BROKEN["05 page.mp3"][0])
+    await posted(client, "/api/libraries/1/scan", {})
+    assert [n for n, off in (await left(client)).items() if off] == [
+        "03 zeros.mp3",
+        "04 empty.mp3",
+    ]
+    (folder / "03 zeros.mp3").write_bytes((folder / "01 Song 1.mp3").read_bytes())
+    await posted(client, "/api/libraries/1/scan", {})
+    assert [n for n, off in (await left(client)).items() if off] == ["04 empty.mp3"]
+
+
+async def test_a_file_only_left_for_quarantine_goes_by_what_is_wrong_with_it(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """One that stops early, copied into quarantine from a folder never changed, can be read:
+    that alone doesn't bring it back."""
+    folder = tmp_path / "share" / "old" / "Band" / "Tide"
+    track(folder / "01.mp3", 1, WHOLE)
+    track(folder / "02.mp3", 2, made.mp3(70))
+    data = (folder / "02.mp3").read_bytes()
+    (folder / "02.mp3").write_bytes(data[: len(data) // 2])
+    client = await service(aiohttp_client, tmp_path, "copy")
+    found = (await said(client, "/api/libraries/1/unreadable"))["files"]
+    await posted(client, "/api/libraries/1/quarantine", {"files": found})
+    retagged(folder / "02.mp3")
+    await posted(client, "/api/libraries/1/scan", {})
+    assert await left(client) == {"01.mp3": False, "02.mp3": True}
+    (folder / "02.mp3").write_bytes(data)
+    await posted(client, "/api/libraries/1/scan", {})
+    assert await left(client) == {"01.mp3": False, "02.mp3": False}
+
+
+def _rc31(path: Path, rows: list[tuple[str, str, str | None]]) -> None:
+    """A database as release candidate 31 left it, with these files: name, what is said to be
+    wrong with it, and when it was played whole."""
+    conn = sqlite3.connect(path, isolation_level=None)
+    for statements in SCHEMA[:33]:
+        for statement in statements:
+            conn.execute(statement)
+    conn.execute("PRAGMA user_version = 33")
+    conn.execute(
+        "INSERT INTO libraries (name, folder, mode, players, created)"
+        " VALUES ('Music', ?, 'inplace', '[]', 'x')",
+        (str(path.parent / "music"),),
+    )
+    conn.execute("INSERT INTO folders (library_id, folder) VALUES (1, 'A')")
+    for name, wrong, played in rows:
+        stat = (path.parent / "music" / "A" / name).stat()
+        conn.execute(
+            "INSERT INTO files (library_id, folder, name, size, mtime_ns, format, length, tags,"
+            " images, front, read_at, read_v, wrong, played)"
+            " VALUES (1, 'A', ?, ?, ?, 'x', 20, '{}', 0, 0, 'then', 6, ?, ?)",
+            (name, stat.st_size, stat.st_mtime_ns, wrong or None, played),
+        )
+    conn.close()
+
+
+async def test_wavpack_files_said_to_stop_early_are_looked_at_again(tmp_path: Path) -> None:
+    folder = tmp_path / "music" / "A"
+    folder.mkdir(parents=True)
+    short = made.wavpack(20)[: 532 * 12]
+    for name, data in (("1.wv", CLOSED), ("2.WV", CLOSED), ("3.wv", short), ("4.wv", CLOSED)):
+        (folder / name).write_bytes(data)
+    (folder / "5.mp3").write_bytes(made.mp3(20)[:9000])
+    said_then = '{"kind": "short", "why": "Stops early: 0:00 of 0:20 are there."%s}'
+    stops = plays.ends(folder / "3.wv", MediaFile(str(folder / "3.wv")).length)
+    assert stops is not None and stops["kind"] == "short"
+    truly = json.dumps({**stops, "left": True})
+    _rc31(
+        tmp_path / "curator.db",
+        [
+            ("1.wv", said_then % "", None),
+            ("2.WV", said_then % ', "left": true', "2026-12-20T00:00:00+00:00"),
+            ("3.wv", truly, "2026-12-20T00:00:00+00:00"),
+            ("4.wv", "", "2026-12-20T00:00:00+00:00"),
+            ("5.mp3", '{"kind": "short", "why": "Stops early."}', None),
+        ],
+    )
+    libraries = Libraries(open_database(tmp_path / "curator.db"))
+    assert libraries.plan(1, walk(tmp_path / "music")) == ["A"]
+    assert libraries.stale(1, "A") == {"1.wv", "2.WV", "3.wv"}
+    # Not known to be faulty until then: Duplicates doesn't go by it.
+    [found] = libraries.albums(1)
+    assert {f["name"]: f["looked"] for f in found["files"]} == {
+        "1.wv": False,
+        "2.WV": False,
+        "3.wv": False,
+        "4.wv": True,
+        "5.mp3": True,
+    }
+    from gexis_curator.scan import read_folder
+
+    params = {"root": str(tmp_path / "music"), "known": libraries.indexed(1, "A")}
+    params["stale"] = sorted(libraries.stale(1, "A"))
+    read: list[dict[str, Any]] = read_folder("A", params, None)["files"]  # type: ignore[arg-type]
+    libraries.keep(1, "A", read)
+    [found] = libraries.albums(1)
+    wrong = {f["name"]: f["wrong"] for f in found["files"]}
+    assert (wrong["1.wv"], wrong["2.WV"], wrong["4.wv"]) == (None, None, None)
+    assert wrong["3.wv"] == {**stops, "left": True}
+    assert wrong["5.mp3"]["why"] == "Stops early."
+    assert libraries.plan(1, walk(tmp_path / "music")) == []
+
+
+@pytest.fixture(autouse=True)
+def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(watch, "TICK", 600.0)
+
+
+async def test_the_list_looks_at_them_again_too(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    folder = tmp_path / "share" / "old" / "Band" / "Tide"
+    folder.mkdir(parents=True)
+    (folder / "01.wv").write_bytes(CLOSED)
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    conn = client.app[SERVICE_KEY].libraries.conn
+    conn.execute('UPDATE files SET read_v = 5, wrong = \'{"kind": "short", "why": "Stops early"}\'')
+    found = await said(client, "/api/libraries/1/unreadable")
+    assert (found["files"], found["well"], found["mended"]) == ([], 1, ["Band/Tide"])
+    assert conn.execute("SELECT wrong, played FROM files").fetchall() == [(None, None)]
+
+
+def test_lyrics_that_count_as_plain_are_looked_at_again(tmp_path: Path) -> None:
+    """Synced lyrics under a title line counted as plain ones (lrc.py): only a file with plain
+    ones is read again, and what is known of whether it plays stays."""
+    folder = tmp_path / "music" / "A"
+    folder.mkdir(parents=True)
+    words = {"1.mp3": "plain", "2.mp3": "synced", "3.mp3": ""}
+    for name in words:
+        (folder / name).write_bytes(made.mp3(20))
+    then = "2026-12-20T00:00:00+00:00"
+    _rc31(tmp_path / "curator.db", [(name, "", then) for name in words])
+    conn = sqlite3.connect(tmp_path / "curator.db", isolation_level=None)
+    for name, lyrics in words.items():
+        conn.execute(
+            "UPDATE files SET extra = json_object('lyrics', ?) WHERE name = ?", (lyrics, name)
+        )
+    conn.close()
+    libraries = Libraries(open_database(tmp_path / "curator.db"))
+    assert libraries.stale(1, "A") == {"1.mp3"}
+    played = libraries.conn.execute("SELECT DISTINCT played FROM files").fetchall()
+    assert played == [(then,)]

@@ -54,7 +54,9 @@ DEBUG_HOURS = 24
 DEBUG_KEY = "diagnostics.debug_until"
 # A request slower than this is a Warning.
 SLOW = 2.0
-FILE = re.compile(r"^curator-(\d{4}-\d{2}-\d{2})-(\d{2})\.jsonl$")
+# A day has as many parts as it takes: from the hundredth on, they were seen as no log of its own
+# and never cleared (rc.31 review).
+FILE = re.compile(r"^curator-(\d{4}-\d{2}-\d{2})-(\d{2,})\.jsonl$")
 
 # Each module's area, as the screens filter by it; other packages by their top name.
 _AREAS = {
@@ -153,13 +155,25 @@ _FILE_END = re.compile(
     r"|m3u8?|pls|pdf|nfo|jpe?g|png|gif|webp|bmp|tiff?|json|xml|db|zip)(?=[:'\"),;\]]|\s*$)",
     re.IGNORECASE,
 )
-# A music file named in a sentence, with what stands before its name since the last break:
-# "01 Song.mp3 is already in …" kept its name (rc.30 findings).
-_SONG = re.compile(
-    r"(?:(?<=: )|(?<=\()|(?<=“)|^)[^:(“”\n/]*?[^\s:(“”/]"
-    r"\.(?:mp3|flac|og[ga]|opus|m4[ab]|aac|wav|aiff?|wma|ape|wv|mpc|ds[fd])(?!\w)",
-    re.IGNORECASE | re.MULTILINE,
+# Where a file named in a sentence ends: the ending of music, or of what stands beside a track
+# under its name. "<file>" is one already blanked, of which an earlier version left a part.
+_SONG_END = re.compile(
+    r"(?:<file>|\.(?:mp3|flac|og[ga]|opus|m4[ab]|aac|wav|aiff?|wma|ape|wv|mpc|ds[fd]"
+    r"|lrc|txt|cue|m3u8?))(?!\w)",
+    re.IGNORECASE,
 )
+# The curator's own words before a file's name: whom an entry is about and what came of it, an
+# error's type. A name can hold any sign, a colon or a bracket too, so only these end where it
+# may begin: what else stands before it on the line is blanked with it.
+_SONG_LEAD = re.compile(
+    r"(?:Job \d+ \([^()\n]*\), [a-z ]+(?: \d+)?: (?:[a-z][a-z ]*: )?|Not written: "
+    r"|(?:not written|left as they are|deleted in part|failed): )?"
+    r"(?:[A-Z]\w*(?:Error|Exception): )?(?:\[Errno -?\d+\] [^:\n]*: )?"
+)
+_FINISHED = re.compile(r"Job \d+ finished: ")
+_FAILED = re.compile(r"(?<=[(\s])\d+ failed: ")
+# A path or an address of its own, which the later steps blank: a file's name holds no slash.
+_ELSEWHERE = re.compile(r"(?:^|(?<=[\s'\"“(=]))/(?!api/|\{)\S|://|~/")
 # What follows a blanked name in a path given from the library's folder: "<name>/2003 - <name>".
 _WITHIN = re.compile(r"(?<=<name>)/[^\n/]*?(?=, so |, else |, and |[.:;)\]”]|\s*$)", re.MULTILINE)
 # What the log held before a path ended where it does now: the rest of a name with an
@@ -201,11 +215,45 @@ def _paths(text: str, start: re.Pattern[str], label: str, whole: bool = True) ->
     return "".join([*out, text[at:]])
 
 
+def _song(text: str) -> str:
+    """What names a file, whole, by "<file>": to its last ending, from where the curator's own
+    words end."""
+    ends = [e for e in _SONG_END.finditer(text) if e.start()]
+    if elsewhere := _ELSEWHERE.search(text):
+        ends = [e for e in ends if e.end() <= elsewhere.start()]
+    if not ends:
+        return text
+    lead = _SONG_LEAD.match(text)
+    at = lead.end() if lead else 0
+    at = at if at <= ends[-1].start() else 0
+    at += text[at] in "“'\""
+    return f"{text[:at]}<file>{text[ends[-1].end() :]}"
+
+
+def _songs(text: str) -> str:
+    """Each line less the files it names. How a job finished names one for each reason."""
+    if not _SONG_END.search(text):
+        return text
+    out = []
+    for line in text.split("\n"):
+        starts = [0]
+        if _FINISHED.match(line):
+            starts += [found.end() for found in _FAILED.finditer(line)]
+        parts = [line[a:b] for a, b in zip(starts, [*starts[1:], len(line)], strict=True)]
+        out.append("".join(_song(part) for part in parts))
+    return "\n".join(out)
+
+
+def may_hold_a_name(line: str) -> bool:
+    """Whether a kept line is one to be mended: quick, as there are many."""
+    return "/…'" in line or '/…\\"' in line or _SONG_END.search(line) is not None
+
+
 def mended(text: str) -> str:
     """An entry written before, less what was left of a name in it."""
     while found := _CUT.search(text):
         text = text[: found.start()] + text[_path_end(text, found.end()) :]
-    return text
+    return _songs(text)
 
 
 @dataclass
@@ -231,7 +279,7 @@ class Cleaner:
             text = _paths(text, re.compile(here + "/"), label + "/…")
             # The folder itself, not another whose name starts as its own does.
             text = label.join(re.split(here + r"(?![\w/-]| [^\n]*/)", text))
-        text = _SONG.sub("<file>", text)
+        text = _songs(text)
         # The names an entry is about: its album's folder, artist and titles; never inside
         # what is already blanked, nor inside a word: a short title was taken out of the
         # curator's own words, and a name of two letters stood as it was (rc.30 findings).
@@ -368,6 +416,7 @@ class Pipeline(logging.Handler):
         self.buffer: deque[dict[str, Any]] = deque(maxlen=BUFFER)
         self.file: TextIO | None = None
         self.path: Path | None = None
+        self.unwritten = False
         self.seq = 0
         self._queue: Any = None
         self._listener: threading.Thread | None = None
@@ -381,17 +430,17 @@ class Pipeline(logging.Handler):
     # Files ──────────────────────────────────────────────────────────────────
 
     def files(self) -> list[Path]:
-        """The log's files, oldest first."""
+        """The log's files, oldest first: by their day, then their number."""
         try:
-            found = [p for p in self.folder.iterdir() if FILE.match(p.name)]
+            found = [(m, p) for p in self.folder.iterdir() if (m := FILE.match(p.name))]
         except OSError:
             return []
-        return sorted(found, key=lambda p: p.name)
+        return [p for _, p in sorted(found, key=lambda f: (f[0].group(1), int(f[0].group(2))))]
 
     def _last(self) -> tuple[int, str | None]:
         for path in reversed(self.files()):
-            last = _last_line(path)
-            if last:
+            # The last whole line: a full disk or a power cut may have broken off the one after.
+            for last in reversed(_last_lines(path)):
                 with contextlib.suppress(ValueError, KeyError, TypeError):
                     entry = json.loads(last)
                     return int(entry["seq"]), str(entry.get("time") or "") or None
@@ -417,7 +466,7 @@ class Pipeline(logging.Handler):
                 path.unlink()
                 total -= sizes[path]
 
-    def _open(self) -> TextIO | None:
+    def _open(self) -> TextIO:
         """The file to write to: today's latest part, or the next once it is full."""
         day = self.clock().date().isoformat()
         if self.file is not None and self.path is not None:
@@ -430,11 +479,9 @@ class Pipeline(logging.Handler):
         if parts and _size(parts[-1]) >= PART_BYTES:
             part += 1
         self.path = self.folder / f"curator-{day}-{part:02d}.jsonl"
-        try:
-            self.file = self.path.open("a", encoding="utf-8")
-        except OSError:
-            self.file = None
-            return None
+        self.file = self.path.open("a", encoding="utf-8")
+        if _broken_off(self.path):
+            self.file.write("\n")
         self.prune()
         return self.file
 
@@ -448,15 +495,26 @@ class Pipeline(logging.Handler):
             self.seq += 1
             entry = entry_of(record, self.cleaner, self.seq)
             self.buffer.append(entry)
-            file = self._open()
-            if file is not None:
-                file.write(json.dumps(entry, ensure_ascii=False) + "\n")
-                file.flush()
+            self._write(json.dumps(entry, ensure_ascii=False) + "\n")
             stream = self.stream()
             stream.write(line_of(entry) + "\n")
             stream.flush()
         except Exception:
             self.handleError(record)
+
+    def _write(self, line: str) -> None:
+        """Into the day's file. Where it can't be, as on a full disk, that is said once, and
+        the entry still goes to the container's output."""
+        try:
+            file = self._open()
+            file.write(line)
+            file.flush()
+        except OSError as error:
+            if not self.unwritten:
+                sys.stderr.write(f"The log's file can't be written: {error.strerror}.\n")
+            self.unwritten = True
+        else:
+            self.unwritten = False
 
     def handleError(self, record: logging.LogRecord) -> None:
         # Never print the record raw, as logging's own handleError would.
@@ -466,7 +524,8 @@ class Pipeline(logging.Handler):
     def close(self) -> None:
         with self.lock or contextlib.nullcontext():
             if self.file is not None:
-                self.file.close()
+                with contextlib.suppress(OSError):  # what a full disk didn't take
+                    self.file.close()
                 self.file = None
         self.stop_workers()
         super().close()
@@ -540,7 +599,7 @@ class Pipeline(logging.Handler):
         below = held[0]["seq"] if held else None
         for path in reversed(self.files()):
             try:
-                lines = path.read_text(encoding="utf-8").splitlines()
+                lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
             except OSError:
                 continue
             for line in reversed(lines):
@@ -596,23 +655,31 @@ def _size(path: Path) -> int:
 
 def _first_line(path: Path) -> str:
     try:
-        with path.open(encoding="utf-8") as file:
+        with path.open(encoding="utf-8", errors="replace") as file:
             return file.readline().strip()
     except OSError:
         return ""
 
 
-def _last_line(path: Path) -> str:
+def _last_lines(path: Path) -> list[str]:
     try:
         with path.open("rb") as file:
             file.seek(0, os.SEEK_END)
             end = file.tell()
             step = min(end, 65536)
             file.seek(end - step)
-            lines = file.read(step).decode("utf-8", "replace").strip().splitlines()
-            return lines[-1] if lines else ""
+            return file.read(step).decode("utf-8", "replace").strip().split("\n")
     except OSError:
-        return ""
+        return []
+
+
+def _broken_off(path: Path) -> bool:
+    """Whether the file ends within a line."""
+    with path.open("rb") as file:
+        if not file.seek(0, os.SEEK_END):
+            return False
+        file.seek(-1, os.SEEK_END)
+        return file.read(1) != b"\n"
 
 
 class _Early(logging.StreamHandler):  # type: ignore[type-arg]

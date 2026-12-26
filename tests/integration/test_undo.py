@@ -275,7 +275,10 @@ async def test_a_copy_that_isnt_found_is_said_to_be_gone(curator: Curator) -> No
 # ── A fault of the disk ──────────────────────────────────────────────────────────
 
 
-async def test_undo_all_while_the_folder_is_away_can_be_asked_again(curator: Curator) -> None:
+async def test_undo_all_while_the_folder_is_away_waits_for_it(
+    curator: Curator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(jobs, "LOOK_AGAIN", 0.2)
     for name in ("Tide", "Ebb", "Neap"):
         album(curator.music / "lib" / name, name)
     await curator.up()
@@ -283,11 +286,14 @@ async def test_undo_all_while_the_folder_is_away_can_be_asked_again(curator: Cur
     before = snapshot(curator.music)
     job = await curator.write(1, "Tide", "Ebb", "Neap", album={"genre": "Folk"})
     (curator.music / "lib").rename(curator.base / "away")
-    came = await curator.undo(job)
-    assert {r["state"] for r in came.values()} == {"not undone"}
-    assert "isn’t there" in came["Tide"]["left"][0]
+    going = asyncio.create_task(curator.undo(job))
+    scheduler = curator.client.app[SCHEDULER_KEY]
+    async with asyncio.timeout(20):
+        while not scheduler.away:
+            await asyncio.sleep(0.05)
+    assert "isn’t there" in next(iter(scheduler.away.values())) and not going.done()
     (curator.base / "away").rename(curator.music / "lib")
-    assert await curator.undo(job) == dict.fromkeys(("Tide", "Ebb", "Neap"), UNDONE)
+    assert await going == dict.fromkeys(("Tide", "Ebb", "Neap"), UNDONE)
     assert snapshot(curator.music) == before
 
 

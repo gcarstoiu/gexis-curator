@@ -3,6 +3,7 @@
 each sort of file; what is damaged inside; what is no fault; and what is known of a file as it
 is written, renamed and copied."""
 
+import json
 import os
 import re
 import shutil
@@ -10,6 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import mutagen
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "integration"))
@@ -28,6 +30,7 @@ SORTS = {
     "a.aiff": made.aiff(200),
     "a.m4a": made.mp4(400_000),
     "a.wv": made.wavpack(200),
+    "b.wv": made.closed(made.wavpack(200)),
     "a.wma": made.wma(400_000),
     "a.ape": made.ape(400_000),
     "a.dsf": made.dsf(400_000),
@@ -155,6 +158,33 @@ def test_the_pages_of_an_ogg_file() -> None:
 
 
 @pytest.mark.skipif(not HAS_FLAC, reason="needs flac, which the image has")
+def test_a_wavpack_file_whose_last_block_holds_no_sound(tmp_path: Path) -> None:
+    """The place it gives was taken for the end of the music: 0:00."""
+    path = tmp_path / "a.wv"
+    path.write_bytes(made.closed((made.SILENCE / "silence.wv").read_bytes()))
+    media = mutagen.File(path)
+    assert plays.whole(path, media.info.length) is None
+
+
+def test_a_recording_of_a_station_that_was_playing(tmp_path: Path) -> None:
+    """It begins with the pages that say what it is, and goes on where the station was."""
+    data = made.ogg(200)
+    pages, at = [], 0
+    while at < len(data):
+        end = at + 27 + data[at + 26] + sum(data[at + 27 : at + 27 + data[at + 26]])
+        pages.append(data[at:end])
+        at = end
+    heads = sum(1 for p in pages if not int.from_bytes(p[6:14], "little"))
+    assert heads
+    live = pages[:heads] + pages[len(pages) // 2 :]
+    assert plays._pages(b"".join(live), 100) is None
+    # A page of the music missing is damage as ever, there and in any file.
+    gap = len(live) * 3 // 4
+    for held in (live[:gap] + live[gap + 1 :], pages[: heads + 3] + pages[heads + 9 :]):
+        found = plays._pages(b"".join(held), 100)
+        assert found is not None and found[1] is True
+
+
 def test_a_flac_files_own_checksum(tmp_path: Path) -> None:
     path = tmp_path / "a.flac"
     path.write_bytes(SORTS["a.flac"])
@@ -245,3 +275,31 @@ def test_what_is_known_of_a_file_goes_with_it() -> None:
     assert known("2.flac", 180.5, wrong=None) == (None, None, True)
     # Read again as it was: what playing it whole came to stays.
     assert known("2.flac", 180.5, wrong=None, size=9, mtime_ns=1) == (None, "2026-12-26", True)
+
+
+def test_what_the_user_left_stays_left_while_the_same_is_wrong_with_it() -> None:
+    def left(why: str, kind: str, **more: Any) -> dict[str, Any]:
+        wrong = {"kind": kind, "why": why, "left": True}
+        return {**row("1.flac", 90.0, **more), "wrong": json.dumps(wrong)}
+
+    def now(was: dict[str, Any], wrong: Any, length: float = 90.0, **more: Any) -> Any:
+        f = {"name": "1.flac", "format": "FLAC", "length": length, "size": 10, "mtime_ns": 2}
+        return plays.carried([{**f, "wrong": wrong, **more}], [was])[0].wrong
+
+    short, other = {"kind": "short", "why": "Stops early"}, {"kind": "open", "why": "Not opened"}
+    assert now(left("Stops early", "short"), short) == {**short, "left": True}
+    assert now(left("Stops early", "short"), other) == other
+    # A whole one in its place, as its end tells.
+    assert now(left("Stops early", "short", played="2026-12-26"), None) is None
+    # Damage inside is heard only by playing it whole: tags changed by another program say
+    # nothing of it, music of another length does.
+    inside = left("Damaged 0:50", "damaged", played="2026-12-26")
+    kept = now(inside, None)
+    assert (kept["why"], kept["left"], kept["unheard"]) == ("Damaged 0:50", True, True)
+    again = {**inside, "wrong": json.dumps(kept), "played": None}
+    assert now(again, None) == kept
+    assert now(inside, None, length=95.0) is None
+    # Played once more, it is known again.
+    assert now(again, None, played="2026-12-27") is None
+    same = {"kind": "damaged", "why": "Damaged 0:50"}
+    assert now(again, same, played="2026-12-27") == {**same, "left": True}

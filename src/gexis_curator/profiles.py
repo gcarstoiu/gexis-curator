@@ -227,7 +227,7 @@ def shape(
             to = printed
         now = credit.get("now", {}).get(name) or []
         current: Any = now[0] if len(now) == 1 else (list(now) or None)
-        if current != to:
+        if current != to and not (family == "id3v23" and several.is_joined(current, to)):
             out.append({"field": name, "from": current, "to": to})
     return out
 

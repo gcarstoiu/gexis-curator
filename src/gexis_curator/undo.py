@@ -180,16 +180,21 @@ class UndoStore:
                 self.mark(result["id"], result["outcome"], result["note"] or None)
             for result in results:
                 if result.get("stays"):
-                    self._handed_on(result["id"], str(result["stays"]))
+                    folds = bool(result.get("folds"))
+                    self._handed_on(result["id"], str(result["stays"]), folds)
 
-    def _handed_on(self, record: int, folder: str) -> None:
+    def _handed_on(self, record: int, folder: str, folds: bool) -> None:
         """A folder's record goes to another album in it that can still be undone, one of the
         same job where there is one; that of a file of the artist's, copied with an album, to
-        another copy there."""
+        another copy there. folds: it has other capitals now, and its disk doesn't tell them
+        apart: whatever the others' records call it, it is theirs."""
         first, end = f"{folder.rstrip('/')}/", f"{folder.rstrip('/')}0"  # "0" follows "/"
+        last = LAST.replace("path", "o.path")
+        if folds:  # one by one, as no index is of that
+            first, end, last = first.lower(), end.lower(), f"lower({last})"
         row = self.conn.execute(
             f"SELECT o.job_id, o.library_id, o.folder FROM undo o, undo r WHERE r.id = ?"  # noqa: S608
-            f" AND {LAST.replace('path', 'o.path')} >= ? AND {LAST.replace('path', 'o.path')} < ?"
+            f" AND {last} >= ? AND {last} < ?"
             " AND o.state IN ('kept', 'written') AND o.action != 'folder' AND o.id != r.id"
             " AND (r.action = 'folder' OR o.action = 'copy'"
             " AND json_extract(o.detail, '$.of_the_artist') IS NULL)"

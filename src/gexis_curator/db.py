@@ -443,7 +443,27 @@ SCHEMA: list[list[str]] = [
         "ALTER TABLE files ADD COLUMN played TEXT",
         "ALTER TABLE folders ADD COLUMN lengths TEXT",
     ],
-    # undo slice: what was written to an album is found by its files' own paths, and by its
+    # 34: whether a library's last check found nothing where it had albums, which waits for the
+    # user's word; and what it had to leave out, in JSON. And two sorts of files are looked at
+    # again by the next check, and no other: WavPack files said to stop early, as whole ones were
+    # (plays.py), and those whose lyrics count as plain, as synced ones under a title line did
+    # (lrc.py).
+    [
+        "ALTER TABLE libraries ADD COLUMN empty INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE libraries ADD COLUMN passed TEXT",
+        "UPDATE files SET read_v = MIN(read_v, 5), played = NULL"
+        " WHERE wrong IS NOT NULL AND name LIKE '%.wv'"
+        " AND json_extract(wrong, '$.kind') = 'short'",
+        "UPDATE files SET read_v = MIN(read_v, 5) WHERE error IS NULL AND wrong IS NULL"
+        " AND json_extract(extra, '$.lyrics') = 'plain'",
+    ],
+    # 35: the jobs that run, those that ended last, and a library's newest check are asked for
+    # every second, and found without reading every job there ever was.
+    [
+        "CREATE INDEX jobs_by_state ON jobs (state, finished)",
+        "CREATE INDEX jobs_by_queue ON jobs (library, kind)",
+    ],
+    # 36: what was written to an album is found by its files' own paths, and by its
     # folder (trail.py): a few records of each file, however many are kept. And an album among
     # a job's, by its name.
     [
@@ -510,17 +530,27 @@ class SharedConnection(sqlite3.Connection):
         try:
             cursor = conn.executemany(sql, parameters)
         except BaseException:
-            conn.execute("ROLLBACK")
+            _undone(conn)
             raise
         conn.execute("COMMIT")
         return cursor
 
     def close(self) -> None:
+        """A thread that is still at work is told to stop, and its connection goes with it:
+        closed under it, the whole service crashed as it stopped."""
         with self._lock:
             others, self._others = self._others, []
         for conn in others:
-            conn.close()
+            with contextlib.suppress(sqlite3.Error):
+                conn.interrupt()
         super().close()
+
+
+def _undone(conn: sqlite3.Connection) -> None:
+    """A transaction that failed, closed. SQLite has done so itself where the disk is full, and
+    an error of its own then stood in place of that one."""
+    with contextlib.suppress(sqlite3.OperationalError):
+        conn.execute("ROLLBACK")
 
 
 @contextlib.contextmanager
@@ -537,10 +567,10 @@ def whole(conn: sqlite3.Connection) -> Iterator[None]:
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield
+        conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        _undone(conn)
         raise
-    conn.execute("COMMIT")
 
 
 @contextlib.contextmanager

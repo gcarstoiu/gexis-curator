@@ -292,6 +292,160 @@ async def test_what_was_undone_is_offered_again_from_what_was_kept(
         assert found is not None and found["state"] == "applied" and found["chosen"]["sound"]
 
 
+async def test_what_was_found_goes_with_the_files_new_names(
+    client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sound, Rename, Undo of Sound, then Sound again: nothing was written the second time, as
+    what was kept went by the old names, and the albums counted as done."""
+    queue, music = client.app[JOBS_KEY], tmp_path / "music"
+
+    def by_name(folder: str) -> dict[str, object]:
+        kept = client.app[SOUND_KEY].sound.get(1, folder)
+        assert kept is not None
+        return dict(kept["sound"]["tracks"])
+
+    for path in music.rglob("0*"):
+        media = MediaFile(str(path))
+        media.title, media.track, media.year = f"Song {path.stem[3:]}", int(path.name[:2]), 2001
+        media.artist = media.albumartist = "Band"
+        media.save()
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    started = await client.post("/api/libraries/1/sound", json={})
+    job = (await started.json())["job"]["id"]
+    await idle(client)
+    before = by_name("One")
+    assert set(before) == {"01 a.flac", "02 b.mp3"}
+    body = {"folders": ["One", "Two", "Three"], "album": {}, "rename": True}
+    assert (await client.post("/api/libraries/1/edit", json=body)).status == 202
+    await idle(client)
+    folders = {
+        next(f["tags"]["album"] for f in a["files"]): a["folder"]
+        for a in client.app[MATCH_KEY].libraries.albums(1)
+    }
+    one = folders["One"]
+    names = {p.name for p in (music / one).iterdir()}
+    assert one != "One" and names.isdisjoint(before) and set(by_name(one)) == names
+    assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 202
+    await idle(client)
+    mp3 = next((music / one).glob("*.mp3"))
+    assert MediaFile(str(mp3)).initial_key is None
+    # Proposed again from what was kept, as the curator does it.
+    monkeypatch.setitem(client.app[SCHEDULER_KEY].kinds, "sound", jobs.KINDS["sound"])
+    started = await client.post("/api/libraries/1/sound", json={})
+    again = (await started.json())["job"]["id"]
+    await idle(client)
+    assert (queue.get(again) or {})["outcomes"] == {"applied": 3}
+    assert MediaFile(str(mp3)).initial_key == "Am"
+
+
+@pytest.fixture
+async def large(aiohttp_client: ClientMaker, tmp_path: Path) -> Client:
+    """A folder of seven tracks, analysed two at a time (kinds_for_tests.piece_of_sound)."""
+    folder = tmp_path / "music" / "Podcast"
+    folder.mkdir(parents=True)
+    for n in range(1, 8):
+        shutil.copyfile(AUDIO / "silence.mp3", folder / f"{n:02d}.mp3")
+    (tmp_path / "config").mkdir()
+    config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(tmp_path / "music",))
+    kinds = {**jobs.KINDS, "sound": "kinds_for_tests:piece_of_sound"}
+    client = await aiohttp_client(
+        create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached, kinds=kinds)
+    )
+    password = "a fairly long test passphrase"
+    await client.post("/api/setup", json={"password": password, "again": password})
+    body = {"folder": str(tmp_path / "music"), "mode": "inplace", "players": ["lyrion"]}
+    assert (await client.post("/api/libraries", json={**body, "load": "load"})).status == 201
+    await idle(client)
+    return client
+
+
+async def begun(client: Client, pieces: int) -> int:
+    """An analysis of the whole library, once so many pieces of its folder are kept."""
+    started = await client.post("/api/libraries/1/sound", json={})
+    job = int((await started.json())["job"]["id"])
+    for _ in range(600):
+        kept = client.app[SOUND_KEY].sound.get(1, "Podcast")
+        if kept and len((kept["sound"].get("part") or kept["sound"])["tracks"]) >= 2 * pieces:
+            return job
+        await asyncio.sleep(0.02)
+    raise TimeoutError
+
+
+async def test_a_large_folder_is_analysed_a_piece_at_a_time(large: Client, tmp_path: Path) -> None:
+    client, noted = large, tmp_path / "analysed"
+    queue = client.app[JOBS_KEY]
+    job = await begun(client, 1)
+    assert (await client.post(f"/api/jobs/{job}/cancel", json={})).status == 200
+    await idle(client)
+    while client.app[SCHEDULER_KEY].current.get(job):
+        await asyncio.sleep(0.02)
+    done = noted.read_text().split()
+    assert 2 <= len(done) < 7 and queue.state(job) == "cancelled"
+    # In part, it isn't analysed yet: Library offers it, and another run goes on from there.
+    assert (await (await client.get("/api/libraries/1/sound")).json())["albums"] == 1
+    [listed] = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
+    assert listed["analysed"] is None
+    shown = await client.get("/api/libraries/1/sound/album", params={"folder": "Podcast"})
+    assert (await shown.json())["sound"] is None
+    job = await begun(client, 2)
+    assert (await client.post(f"/api/jobs/{job}/pause", json={})).status == 200
+    while client.app[SCHEDULER_KEY].current.get(job):
+        await asyncio.sleep(0.02)
+    assert queue.results(job)[0]["state"] == "pending"
+    assert (await client.post(f"/api/jobs/{job}/resume", json={})).status == 200
+    await idle(client)
+    # Each track once, and the styles by all of them: 0.1 to 0.7 come to 0.4 for the first.
+    assert noted.read_text().split() == [f"{n:02d}" for n in range(1, 8)]
+    kept = client.app[SOUND_KEY].sound.get(1, "Podcast")
+    assert kept is not None and len(kept["sound"]["tracks"]) == 7
+    assert kept["sound"]["styles"] == [["Rock---Indie", 0.4], ["Folk", 0.1]]
+    assert (queue.get(job) or {})["outcomes"] == {"applied": 1}
+
+
+async def test_a_folder_changed_since_a_piece_was_kept_is_analysed_anew(
+    large: Client, tmp_path: Path
+) -> None:
+    job = await begun(large, 1)
+    assert (await large.post(f"/api/jobs/{job}/cancel", json={})).status == 200
+    while large.app[SCHEDULER_KEY].current.get(job):
+        await asyncio.sleep(0.02)
+    (tmp_path / "music" / "Podcast" / "01.mp3").unlink()
+    await large.post("/api/libraries/1/scan", json={})
+    await idle(large)
+    (tmp_path / "analysed").unlink()
+    await large.post("/api/libraries/1/sound", json={})
+    await idle(large)
+    assert (tmp_path / "analysed").read_text().split() == [f"{n:02d}" for n in range(2, 8)]
+
+
+async def test_an_album_none_of_whose_tracks_could_be_analysed(
+    large: Client, tmp_path: Path
+) -> None:
+    """It counted as analysed, with nothing found, and was never offered again."""
+    queue = large.app[JOBS_KEY]
+    (tmp_path / "broken").touch()
+
+    async def came() -> tuple[str, int]:
+        started = await large.post("/api/libraries/1/sound", json={"folders": ["Podcast"]})
+        job = (await started.json())["job"]["id"]
+        await idle(large)
+        [why] = (await (await large.get(f"/api/jobs/{job}/came")).json())["whys"]
+        assert why["kind"] == "failed" and (queue.get(job) or {})["outcomes"] == {"not analysed": 1}
+        return why["why"], (await (await large.get("/api/libraries/1/sound")).json())["albums"]
+
+    why = "None of its 7 tracks could be analysed: their sound couldn’t be decoded."
+    # Still to do after the first time; after the second it stays out, and says so.
+    assert await came() == (why, 1)
+    again = f"{why} It isn’t offered again. Start Sound from its page to try once more."
+    assert await came() == (again, 0)
+    (tmp_path / "broken").unlink()
+    await large.post("/api/libraries/1/sound", json={"folders": ["Podcast"]})
+    await idle(large)
+    kept = large.app[SOUND_KEY].sound.get(1, "Podcast")
+    assert kept is not None and kept["state"] == "proposed"
+
+
 def test_an_analysis_kept_from_before_is_proposed_again_once_its_files_lack_it() -> None:
     """Analyses proposed before rc.20 and since undone or discarded weren't marked: one
     whose files have no tempo, key or mood, and that nothing waits to write, is proposed

@@ -48,7 +48,7 @@
     if (forgets) return `The library is ${library.folder} alone from then on. The curator forgets ${source?.folder}: everything in it stays on disk as it is.`;
     if (source && mode === 'inplace') return `The library is ${source.folder} again, as no album has gone to ${wasTo}. No file is touched. ${waits}`;
     if (source && dest === wasTo) return `Albums in ${wasTo} stay as they are. The ones still in ${source.folder} are ${does} there from now on.`;
-    return `${into ? `Its albums go into ${into.name}, and show there. ${library.name} is no library of its own any more.` : `The library is ${dest || 'the new folder'} from now on.`} No file is touched now: the identified albums are ${does} when you say so, in Library, and the rest once you use a release for them. ${waits}`;
+    return `${into ? `Its albums go into ${into.name}, and show there. ${library.name} is no library of its own any more.` : `The library is ${dest || 'the new folder'} from now on.`} No file is touched now: the identified albums are ${does} when you say so, in Identify, and the rest once you use a release for them. ${waits}`;
   });
   const button = $derived(same ? 'No change' : forgets ? `Keep only ${library.folder}` : mode === 'copy' ? 'Build a clean copy' : mode === 'move' ? 'Move into another folder' : 'Clean in place');
 

@@ -21,21 +21,22 @@ import os
 import re
 import sqlite3
 import threading
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
-from . import plays
+from . import capitals, plays
 from .answers import worked_out
+from .away import away, says
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import BUILT_IN, describe
 from .db import relaxed, whole
 from .jobs import SCHEDULER_KEY, Hooks, Jobs
-from .listing import Listing
+from .listing import Listing, Passed, Unlisted, left_out, still_there
 from .loose import plain
 from .plugins import PluginService
 from .scan import READ_VERSION, TRIED
@@ -131,16 +132,22 @@ def mount_of(path: Path, mounts: Iterable[Path]) -> Path | None:
     return None
 
 
+def lies_in(path: Path, folders: Iterable[Path]) -> bool:
+    """Whether a file really is in one of these folders: a link in the music can point to any
+    file the curator can read, its own data included, and a picture shown gives it away."""
+    return mount_of(_real(path), folders) is not None
+
+
 def resolve(text: str, mounts: Sequence[Path]) -> tuple[Path, Path] | None:
     """A folder the screens sent, links resolved, and the mount it is in; None when it
-    is outside every mount, hidden, or not an absolute path."""
+    is outside every mount, in a folder left out by its name, or not an absolute path."""
     if not text.startswith("/") or "\x00" in text:
         return None
     real = _real(text)
     mount = mount_of(real, mounts)
     if mount is None:
         return None
-    if any(part.startswith(".") for part in real.relative_to(mount).parts):
+    if any(left_out(part) for part in real.relative_to(mount).parts):
         return None
     return real, mount
 
@@ -221,7 +228,7 @@ _DISC = tuple(
 
 def _natural(name: str) -> list[Any]:
     """A name's sort key with its numbers as numbers: Disc 2 before Disc 10."""
-    return [int(t) if t.isdigit() else t.casefold() for t in re.split(r"(\d+)", name)]
+    return [int(t) if t.isdecimal() else t.casefold() for t in re.split(r"(\d+)", name)]
 
 
 def disc_groups(folders: Iterable[str], apart: Iterable[str] = ()) -> dict[str, list[str]]:
@@ -251,6 +258,8 @@ def disc_groups(folders: Iterable[str], apart: Iterable[str] = ()) -> dict[str, 
     return out
 
 
+# How many of what a walk had to leave out, of each sort, are kept to be told.
+MOST = 1000
 # How many rows of a walk are kept at a time, between which the screens are answered.
 STEP = 400
 
@@ -282,7 +291,7 @@ _READ = (
 
 
 # What a summary kept by an earlier version may lack: without these it is worked out again.
-_SUMMED = ("unlyriced", "albumartists", "mbartists", "credits", "played")
+_SUMMED = ("unlyriced", "albumartists", "mbartists", "credits", "played", "titled")
 
 
 def _assigned(values: dict[str, Any]) -> str:
@@ -331,6 +340,40 @@ def _of_discs(folder: str, discs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
     }
 
 
+def _renamed(old: Sequence[Mapping[str, Any]], new: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """An album's files by their names before and now: a file only renamed has its size and time,
+    one written has its number and title, or is alone in being as long."""
+
+    def length(f: Mapping[str, Any]) -> tuple[Any, float]:
+        return f.get("format"), round(float(f.get("length") or 0), 1)
+
+    def numbered(f: Mapping[str, Any]) -> tuple[Any, ...]:
+        tags = f.get("tags") or {}
+        return *length(f), tags.get("disc"), tags.get("track"), tags.get("title")
+
+    before = {str(f["name"]): f for f in old}
+    now = {str(f["name"]): f for f in new}
+    out: dict[str, str] = {}
+    marks: tuple[Callable[[Mapping[str, Any]], Any], ...] = (
+        lambda f: (f["size"], f["mtime_ns"]),
+        lambda f: (f["name"], length(f)),
+        numbered,
+        length,
+    )
+    for mark in marks:
+        here: dict[Any, list[str]] = {}
+        for name, f in now.items():
+            here.setdefault(mark(f), []).append(name)
+        there: dict[Any, list[str]] = {}
+        for name, f in before.items():
+            there.setdefault(mark(f), []).append(name)
+        for key, names in there.items():
+            if len(names) == 1 and len(found := here.get(key, [])) == 1:
+                out[names[0]] = found[0]
+                del before[names[0]], now[found[0]]
+    return out
+
+
 class Libraries:
     """The libraries and the index of their files, in the database."""
 
@@ -341,6 +384,8 @@ class Libraries:
         self.changed: Callable[[int | None], None] = _quiet
         # Told of each folder whose files were just read, or written, by its library.
         self.read_in: Callable[[int, str], None] = lambda _library, _folder: None
+        # Told of each folder's files that a check found new or changed (proposals.noticed).
+        self.noticed: Callable[[int, str, list[str]], None] = lambda *_: None
         self.reported: Callable[[int | None], None] = _quiet
         # How often each library's folders or their summaries have changed since the start,
         # and what was worked out from them at a count: asked for by every screen, over and
@@ -357,6 +402,10 @@ class Libraries:
         self._credited: dict[int, tuple[int, list[dict[str, Any]]]] = {}
         self._counts: dict[int, tuple[int, dict[str, int]]] = {}
         self._summing = threading.RLock()
+        # The albums a job is on now, by library and folder: the scheduler's own list.
+        self.on: Mapping[tuple[str, str], int] = {}
+        # The folders a look at a watched folder found that aren't read yet (watch.look).
+        self.arriving: dict[int, set[str]] = {}
 
     def touched(self, library: int, shape: bool = True) -> None:
         """A library's folders, their summaries or the hints about them changed; shape: more
@@ -407,7 +456,7 @@ class Libraries:
         " CASE WHEN p.id IS NULL THEN l.template ELSE p.template END,"
         " CASE WHEN p.id IS NULL THEN l.id3 ELSE p.id3 END,"
         " CASE WHEN p.id IS NULL THEN l.favour ELSE p.favour END,"
-        " l.watched_for, l.every, l.source_for, l.loose, l.loose_ask, p.id, p.name"
+        " l.watched_for, l.every, l.source_for, l.loose, l.loose_ask, l.empty, p.id, p.name"
         " FROM libraries l LEFT JOIN library_profiles p ON p.id = l.profile_id"
     )
 
@@ -495,6 +544,7 @@ class Libraries:
                     "source_for",
                     "loose",
                     "loose_ask",
+                    "empty",
                     "profile_id",
                     "profile_name",
                 ),
@@ -506,6 +556,9 @@ class Libraries:
         # What becomes of a folder of loose tracks, and whether to ask for each (0097).
         library["loose"] = library["loose"] or "together"
         library["loose_ask"] = library["loose_ask"] != 0
+        # Its last check found nothing where it had albums: they are kept, and nothing goes
+        # into it, until one finds its music again or the user says that it is empty.
+        library["empty"] = bool(library["empty"])
         profile_id, profile_name = library.pop("profile_id"), library.pop("profile_name")
         library["profile"] = (
             {"id": profile_id, "name": profile_name} if profile_id is not None else None
@@ -523,14 +576,15 @@ class Libraries:
         stamp = self.stamps.get(library, 0)
         kept = self._counts.get(library)
         if kept is None or kept[0] != stamp:
-            albums, files, size, stale, wrong = self.conn.execute(
-                "SELECT COUNT(DISTINCT folder), COUNT(*), COALESCE(SUM(size), 0),"  # noqa: S608
+            files, size, stale, wrong = self.conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(size), 0),"  # noqa: S608
                 f" COALESCE(SUM(read_v < ? AND error IS NULL), 0), COALESCE(SUM({_WRONG}), 0)"
                 " FROM files WHERE library_id = ?",
                 (READ_VERSION, library),
             ).fetchone()
             counts = {
-                "albums": albums,
+                # As Library lists them: disc folders as one album (0076).
+                "albums": len(self.albums_in(library)),
                 "files": files,
                 "bytes": size,
                 "stale": stale,
@@ -581,9 +635,12 @@ class Libraries:
         ).fetchall()
         return {name: (size, mtime) for name, size, mtime in rows}
 
-    def compared(self, library: int, found: Mapping[str, Listing]) -> Compared:
-        """The index beside a walk. Only reads, so any thread can run it: a library of
-        100,000 files takes a while (rc.23 findings)."""
+    def compared(
+        self, library: int, found: Mapping[str, Listing], passed: Passed | None = None
+    ) -> Compared:
+        """The index beside a walk, and what the walk had to leave out. Only reads, so any
+        thread can run it: a library of 100,000 files takes a while (rc.23 findings)."""
+        passed = passed or Passed()
         known: dict[str, dict[str, tuple[int, int]]] = {}
         stale = set()
         for folder, name, size, mtime, old in self.conn.execute(
@@ -600,14 +657,20 @@ class Libraries:
                 "SELECT folder, cover FROM folders WHERE library_id = ?", (library,)
             ).fetchall()
         )
+        missed = {
+            folder: [n for n in names if folder not in found or n not in found[folder].files]
+            for folder, names in known.items()
+        }
+        missed = {folder: names for folder, names in missed.items() if names}
+        left = [folder for folder in covers if folder not in found]
+        there = self._there(library, {*missed, *left}, passed)
+        gone = []
+        for folder, names in missed.items():
+            stay = there.get(folder, ())
+            gone += [(folder, name) for name in names if stay is not None and name not in stay]
         return Compared(
-            gone=[
-                (folder, name)
-                for folder, names in known.items()
-                for name in names
-                if folder not in found or name not in found[folder].files
-            ],
-            left=[folder for folder in covers if folder not in found],
+            gone=gone,
+            left=[f for f in left if (stay := there.get(f, ())) is not None and not stay],
             covers=[
                 (folder, listing.cover)
                 for folder, listing in found.items()
@@ -618,8 +681,35 @@ class Libraries:
                 for folder, listing in found.items()
                 if folder in stale
                 or any(known.get(folder, nothing).get(n) != v for n, v in listing.files.items())
+            ]
+            # A folder with albums that couldn't be listed is tried once more, and says why.
+            + [
+                folder
+                for folder in (*passed.shut, *passed.unsaid)
+                if folder not in found
+                and any(k == folder or k.startswith(f"{folder}/") for k in known)
             ],
         )
+
+    def _there(
+        self, library: int, missed: set[str], passed: Passed
+    ) -> dict[str, Collection[str] | None]:
+        """Of the folders that a walk didn't find, or not whole, those that aren't gone all the
+        same, with the files still in them; None for all it had. An album renamed or moved in
+        since the walk went by is there, and was forgotten with all that was known of it."""
+        if not missed:
+            return {}
+        row = self.conn.execute("SELECT folder FROM libraries WHERE id = ?", (library,)).fetchone()
+        skip = self.nested({"id": library, "folder": row[0]})
+        there = still_there(Path(row[0]), missed, skip)
+        # Asked after the disk: one a job is on is on its way, and its end tells where it is.
+        on = [folder for _, folder in list(self.on)]
+        for folder in missed:
+            if passed.keeps(folder) or any(
+                folder == at or folder.startswith(f"{at}/") for at in on
+            ):
+                there[folder] = None
+        return there
 
     def _brought(self, library: int, step: Compared) -> None:
         """One step of bringing the index in line with a walk."""
@@ -644,23 +734,107 @@ class Libraries:
             )
         self.touched(library)
 
-    def plan(self, library: int, found: Mapping[str, Listing]) -> list[str]:
+    def plan(
+        self, library: int, found: Mapping[str, Listing], compared: Compared | None = None
+    ) -> list[str]:
         """Bring the index in line with a walk: forget what is gone, keep each folder's
         cover file, and return the folders with files to read."""
-        compared = self.compared(library, found)
+        compared = compared or self.compared(library, found)
         self._brought(library, compared)
         return compared.read
 
-    async def planned(self, library: int, found: Mapping[str, Listing]) -> list[str]:
+    async def planned(
+        self,
+        library: int,
+        found: Mapping[str, Listing],
+        passed: Passed | None = None,
+        emptied: bool = False,
+    ) -> list[str]:
         """plan(), for a check: compared in a thread, and kept a step at a time, with room
-        between them for what the screens ask."""
-        compared = await asyncio.to_thread(self.compared, library, found)
+        between them for what the screens ask. A walk that found nothing where there were
+        albums changes nothing, unless the user said that it is empty (emptied)."""
+        passed = passed or Passed()
+        had = [] if found or emptied else self.folders(library)
+        # A watched folder is empty whenever its albums went into the library.
+        watched = (self.found(library) or {}).get("watched_for")
+        if had and not watched and not any(map(passed.keeps, had)):
+            albums = len(self.albums_in(library))
+            self.looked(library, passed, empty=True)
+            raise Unlisted(
+                "The library’s folder is empty. Is its disk or share connected? Everything known "
+                f"of its {albums:,} {'album' if albums == 1 else 'albums'} is kept."
+            )
+        root = Path(str((self.found(library) or {}).get("folder")))
+        names = await asyncio.to_thread(capitals.changed, self.folders(library), found, root)
+        if names:
+            capitals.carried(self.conn, library, names)
+            self.touched(library)
+        compared = await asyncio.to_thread(self.compared, library, found, passed)
         most = max(len(compared.gone), len(compared.left), len(compared.covers))
         for at in range(0, most, STEP):
             with relaxed(self.conn):
                 self._brought(library, compared.step(at, at + STEP))
             await asyncio.sleep(0)
+        self.looked(library, passed)
         return compared.read
+
+    def looked(self, library: int, passed: Passed, empty: bool = False) -> None:
+        """What a walk of the library came to, but for what it found."""
+        told = {
+            k: dict(list(v.items())[:MOST]) if isinstance(v, dict) else v[:MOST]
+            for k, v in asdict(passed).items()
+        }
+        said = json.dumps(told) if passed != Passed() else None
+        before = self.conn.execute(
+            "SELECT empty, passed FROM libraries WHERE id = ?", (library,)
+        ).fetchone()
+        if before is None or (bool(before[0]), before[1]) == (empty, said):
+            return
+        self.conn.execute(
+            "UPDATE libraries SET empty = ?, passed = ? WHERE id = ?", (int(empty), said, library)
+        )
+        self.changed(library)
+
+    def passed(self, library: int) -> Passed:
+        """What the library's last check had to leave out."""
+        row = self.conn.execute("SELECT passed FROM libraries WHERE id = ?", (library,)).fetchone()
+        return Passed(**json.loads(row[0])) if row and row[0] else Passed()
+
+    def may_come_back(self, library: int, folder: str) -> bool:
+        """Whether what waits for an album that the index doesn't have is to be kept: a watched
+        folder is also empty while its disk isn't connected, and then its albums come back one
+        by one. Until another is read there, or while this one is on its way."""
+        if not (self.found(library) or {}).get("watched_for"):
+            return False
+        coming = self.arriving.get(library, set())
+        return not self.holds(library) or any(
+            c == folder or c.startswith(f"{folder}/") for c in coming
+        )
+
+    def why_not_into(self, library: dict[str, Any], out: bool = True) -> str | None:
+        """Why nothing can go into the library an album of this one lands in, or out of this
+        one (out), as the rest of a sentence. Asks the disk: not on the service's loop."""
+        home = self.landing(library)
+        for one in (home, *([library] if out and library["id"] != home["id"] else [])):
+            why = away(one["folder"], self.holds(one["id"]))
+            if why or one["empty"]:
+                said = (
+                    says(why)
+                    if why
+                    else "the last check found the library’s folder empty. Check it again first."
+                )
+                # Where its music comes from isn't what the user knows as the library.
+                mine = "the library’s folder" if one is home else "the folder its music comes from"
+                return said.replace("the library’s folder", mine)
+        return None
+
+    def holds(self, library: int) -> bool:
+        """Whether the index has any file of a library."""
+        return bool(
+            self.conn.execute(
+                "SELECT EXISTS (SELECT 1 FROM files WHERE library_id = ?)", (library,)
+            ).fetchone()[0]
+        )
 
     def stale(self, library: int, folder: str | None = None) -> set[str]:
         """Folders with files read before the scan's READ_VERSION, or that the disk failed
@@ -754,7 +928,31 @@ class Libraries:
                     for f, known in zip(files, plays.carried(files, was), strict=True)
                 ],
             )
+            self._mended(library, folder, files, was)
             self._summed_one(library, folder)
+
+    def _mended(
+        self,
+        library: int,
+        folder: str,
+        files: Sequence[Mapping[str, Any]],
+        was: Sequence[Mapping[str, Any]],
+    ) -> None:
+        """Files left out of their album at the user's word, with another in their place since
+        that nothing is wrong with, are the album's again."""
+        before = {w["name"]: (w["size"], w["mtime_ns"]) for w in was if w["folder"] == folder}
+        well = [
+            (library, folder, f["name"])
+            for f in files
+            # Just looked at, not only written by the curator.
+            if "wrong" in f
+            and not f["wrong"]
+            and "error" not in f
+            and before.get(f["name"]) != (f["size"], f["mtime_ns"])
+        ]
+        self.conn.executemany(
+            "DELETE FROM ignored WHERE library_id = ? AND folder = ? AND name = ?", well
+        )
 
     def _summed_one(self, library: int, folder: str) -> None:
         """One folder's summary, made from its files as the index has them."""
@@ -818,6 +1016,8 @@ class Libraries:
         was = [*self.rows(library, dict.fromkeys((gone, folder, *pieces))), *was]
         same = gone == folder and not pieces and bool(files) and self._has_files(library, folder)
         with whole(self.conn):
+            first = self._added(library, (gone, *pieces))
+            self._sound_follows(library, gone, pieces, files)
             for piece in pieces:
                 for table in ("files", "folders"):
                     self.conn.execute(
@@ -826,10 +1026,6 @@ class Libraries:
                     )
             if gone != folder:
                 self._follow(library, gone, library, folder, files)
-            # When the album first came in stays with it (the Library page's Recently added).
-            first = self.conn.execute(
-                "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
-            ).fetchone()
             for old in {gone, folder}:
                 self.conn.execute(
                     "DELETE FROM files WHERE library_id = ? AND folder = ?", (library, old)
@@ -839,7 +1035,7 @@ class Libraries:
                 )
             self.conn.execute(
                 "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)",
-                (library, folder, cover, first[0] if first and first[0] else _now()),
+                (library, folder, cover, first or _now()),
             )
             self._kept(library, folder, files, was)
         # Written in where it is, as most albums are, it leaves the library's folders alone.
@@ -879,10 +1075,11 @@ class Libraries:
         """Every file that doesn't play, or couldn't be read when it was last checked, with what
         is wrong with it as far as that is known; or those of some folders."""
         rows = self.conn.execute(
-            "SELECT folder, name, size, mtime_ns, length, error, wrong FROM files"
+            "SELECT folder, name, size, mtime_ns, length, error, wrong, played,"
+            " error IS NOT NULL OR read_v >= ? FROM files"
             " WHERE library_id = ? AND (error IS NOT NULL OR wrong IS NOT NULL)"
             " ORDER BY folder, name",
-            (library,),
+            (HEARD, library),
         )
         only = None if folders is None else set(folders)
         return [
@@ -895,8 +1092,11 @@ class Libraries:
                 "error": error,
                 "unread": error is not None,
                 "wrong": json.loads(wrong) if wrong else None,
+                "played": played,
+                # Not so where what was found is to be looked at again.
+                "looked": bool(looked),
             }
-            for folder, name, size, mtime, length, error, wrong in rows
+            for folder, name, size, mtime, length, error, wrong, played, looked in rows
             if only is None or folder in only
         ]
 
@@ -907,6 +1107,17 @@ class Libraries:
         firsts = {album: pieces[0] for album, pieces in self.discs(library).items()}
         found = {f: (named.get(firsts.get(f, f)) or {}).get("release") for f in [*named, *firsts]}
         return {folder: str(release) for folder, release in found.items() if release}
+
+    def refused(self, library: int) -> list[str]:
+        """The files that couldn't be opened, by their place in the library."""
+        return [
+            f"{folder}/{name}" if folder else str(name)
+            for folder, name in self.conn.execute(
+                "SELECT folder, name FROM files WHERE library_id = ? AND error LIKE '%[Errno %'"
+                " ORDER BY folder, name",
+                (library,),
+            )
+        ]
 
     def errors(self, library: int) -> list[tuple[str, str]]:
         """What the reader said of each file that couldn't be read, by the file's name."""
@@ -1097,6 +1308,51 @@ class Libraries:
             self.touched(library)
             self.changed(library)
 
+    def _added(self, library: int, folders: Iterable[str]) -> str | None:
+        """When an album first came in, which stays with it (the Library page's Recently added):
+        the first of its disc folders, where it was in several."""
+        found = [
+            self.conn.execute(
+                "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, folder)
+            ).fetchone()
+            for folder in folders
+        ]
+        return min((str(row[0]) for row in found if row and row[0]), default=None)
+
+    def _sound_follows(
+        self, library: int, gone: str, pieces: Sequence[str], files: Sequence[Mapping[str, Any]]
+    ) -> None:
+        """What the sound analysis found for an album is kept by its files' names: those they
+        have now, as they are about to be known by them. Under the old ones, nothing of it was
+        written again after an Undo, and the album counted as done."""
+        row = self.conn.execute(
+            "SELECT result FROM sound WHERE library_id = ? AND folder = ?", (library, gone)
+        ).fetchone()
+        found = json.loads(row[0]) if row else {}
+        if not found.get("tracks"):
+            return
+        old = [
+            {**f, "name": f"{piece.rsplit('/', 1)[-1]}/{f['name']}" if piece != gone else f["name"]}
+            for piece in dict.fromkeys((gone, *pieces))
+            for f in self._as_known(library, piece)
+        ]
+        names = _renamed(old, files)
+        tracks = {names.get(name, name): track for name, track in found["tracks"].items()}
+        if tracks.keys() != found["tracks"].keys():
+            self.conn.execute(
+                "UPDATE sound SET result = ? WHERE library_id = ? AND folder = ?",
+                (json.dumps({**found, "tracks": tracks}), library, gone),
+            )
+
+    def _as_known(self, library: int, folder: str) -> list[dict[str, Any]]:
+        columns = ("name", "size", "mtime_ns", "format", "length", "tags")
+        rows = self.conn.execute(
+            f"SELECT {', '.join(columns)} FROM files WHERE library_id = ? AND folder = ?",  # noqa: S608
+            (library, folder),
+        )
+        found = [dict(zip(columns, row, strict=True)) for row in rows]
+        return [{**f, "tags": json.loads(f["tags"])} for f in found]
+
     def _follow(
         self, library: int, gone: str, into: int, folder: str, files: list[dict[str, Any]]
     ) -> None:
@@ -1114,6 +1370,14 @@ class Libraries:
             " WHERE library_id = ? AND folder = ? AND name = ?",
             [(into, folder, library, gone, f["name"]) for f in files],
         )
+        if into == library:
+            # The files written there for the artist shown with it are the curator's still (0080).
+            was, now = (f'"folder": {json.dumps(f)}' for f in (gone, folder))
+            self.conn.execute(
+                "UPDATE album_artists SET written = replace(written, ?, ?)"
+                " WHERE library_id = ? AND instr(written, ?)",
+                (was, now, library, was),
+            )
 
     def carry(
         self,
@@ -1130,6 +1394,8 @@ class Libraries:
         the disc folders it was made of (pieces)."""
         was = self.rows(library, dict.fromkeys((gone, *pieces)))
         with whole(self.conn):
+            first = self._added(library, (gone, *pieces))
+            self._sound_follows(library, gone, pieces, files)
             for piece in pieces:
                 for table in ("files", "folders"):
                     self.conn.execute(
@@ -1137,9 +1403,6 @@ class Libraries:
                         (library, piece),
                     )
             self._follow(library, gone, into, folder, files)
-            first = self.conn.execute(
-                "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
-            ).fetchone()
             self.conn.execute(
                 "DELETE FROM files WHERE library_id = ? AND folder = ?", (library, gone)
             )
@@ -1154,7 +1417,7 @@ class Libraries:
             )
             self.conn.execute(
                 "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)",
-                (into, folder, cover, first[0] if first and first[0] else _now()),
+                (into, folder, cover, first or _now()),
             )
         self.touched(library)
         self.keep(into, folder, files, was)
@@ -1170,9 +1433,9 @@ class Libraries:
             )
             rows = self.conn.execute(
                 "SELECT folder, name, format, length, tags, images, front, error, extra, wrong,"
-                " played FROM files"
+                " played, read_v >= ? FROM files"
                 " WHERE library_id = ? ORDER BY folder, name",
-                (library,),
+                (HEARD, library),
             )
         else:
             covers = dict(
@@ -1183,12 +1446,13 @@ class Libraries:
             )
             rows = self.conn.execute(
                 "SELECT folder, name, format, length, tags, images, front, error, extra, wrong,"
-                " played FROM files"
+                " played, read_v >= ? FROM files"
                 " WHERE library_id = ? AND folder = ? ORDER BY name",
-                (library, only),
+                (HEARD, library, only),
             )
         albums: dict[str, dict[str, Any]] = {}
-        for folder, name, fmt, length, tags, images, front, error, extra, wrong, played in rows:
+        for folder, name, fmt, length, tags, images, front, error, extra, *known in rows:
+            wrong, played, looked = known
             album = albums.setdefault(
                 folder, {"folder": folder, "cover": covers.get(folder), "files": []}
             )
@@ -1204,6 +1468,8 @@ class Libraries:
                     "extra": json.loads(extra) if extra else None,
                     "wrong": json.loads(wrong) if wrong else None,
                     "played": played,
+                    # Not so where what is wrong with it is to be looked at again.
+                    "looked": bool(looked),
                 }
             )
         return list(albums.values())
@@ -1359,6 +1625,14 @@ class Libraries:
             kept = (self.stamps.get(library, 0), rows)
             self._credited[library] = kept
         return kept[1]
+
+    def known(self, library: int) -> dict[str, str]:
+        """What MusicBrainz calls the library's artists, those looked up."""
+        rows = self.conn.execute(
+            "SELECT mbid, json_extract(detail, '$.facts.name') FROM artists WHERE library_id = ?",
+            (library,),
+        )
+        return {str(mbid): str(name) for mbid, name in rows if name}
 
     def releases(self, library: int) -> dict[str, bool]:
         """Whether each folder's files all name a MusicBrainz release, read from the kept
@@ -1537,7 +1811,8 @@ def report_hooks(
         for album in albums:
             if album["folder"] in meant:
                 album["lengths"] = meant[album["folder"]]
-        return {"albums": albums, "plugins": plugins.running("report_check")}
+        known = libraries.known(library)
+        return {"albums": albums, "plugins": plugins.running("report_check"), "known": known}
 
     def record(job: dict[str, Any], _subject: str, outcome: str, detail: Any) -> Any:
         if outcome != "done":
@@ -1555,8 +1830,11 @@ def scan_hooks(libraries: Libraries) -> Hooks:
     """A check first lists the library's folders, in its worker, which gives it its units;
     then each unit reads one folder's new or changed files, which join the index."""
 
-    async def listed(job: dict[str, Any], found: Mapping[str, Listing]) -> list[str]:
-        return await libraries.planned(job["params"]["library"], found)
+    async def listed(job: dict[str, Any], found: Mapping[str, Listing], said: Any) -> list[str]:
+        params = job["params"]
+        return await libraries.planned(
+            params["library"], found, said["passed"], bool(params.get("emptied"))
+        )
 
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = job["params"]["library"]
@@ -1568,8 +1846,11 @@ def scan_hooks(libraries: Libraries) -> Hooks:
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
         if outcome != "done":
             return detail
-        files = detail["files"]
-        libraries.keep(job["params"]["library"], folder, files)
+        library, files = job["params"]["library"], detail["files"]
+        had = libraries.indexed(library, folder)
+        libraries.keep(library, folder, files)
+        if new := [f["name"] for f in files if had.get(f["name"]) != (f["size"], f["mtime_ns"])]:
+            libraries.noticed(library, folder, new)
         return {
             "read": len(files),
             "unreadable": sum(1 for f in files if "error" in f),
@@ -1628,6 +1909,8 @@ async def list_libraries(request: web.Request) -> web.Response:
             "folder": lib["folder"],
             "every": lib["every"],
             "library": lib["id"],
+            # Its files that can't be opened, which hold their albums up.
+            "unopened": service.libraries.refused(lib["id"]),
         }
         for lib in every
         if lib.get("watched_for")
@@ -1686,7 +1969,8 @@ async def add_library(request: web.Request) -> web.Response:
     if found is None or not found[0].is_dir():
         return refuse(
             "folder",
-            "that folder can’t be used: it must be inside a mounted folder, and not hidden.",
+            "that folder can’t be used: it must be inside a mounted folder, and no system’s own, "
+            "such as a recycle bin.",
             422,
         )
     folder = found[0]
@@ -1889,6 +2173,22 @@ async def start_scan(request: web.Request) -> web.Response:
     return web.json_response({"job": service.jobs.get(job)}, status=202)
 
 
+async def emptied(request: web.Request) -> web.Response:
+    """The user says that a library whose last check found nothing really is empty: checked
+    once more, and what was known of its albums forgotten if there is still nothing."""
+    service = request.app[SERVICE_KEY]
+    await read_json(request, {})
+    library = service.libraries.found(int(request.match_info["id"]))
+    if library is None:
+        return refuse("not found", NO_LIBRARY, 404)
+    if not library["empty"]:
+        return refuse("changed", "a check found its music again. Reload the page.", 409)
+    job = queue_check(service, library, {"emptied": True})
+    if SCHEDULER_KEY in request.app:
+        request.app[SCHEDULER_KEY].poke()
+    return web.json_response({"job": service.jobs.get(job)}, status=202)
+
+
 def _listing(report: dict[str, Any]) -> dict[str, Any]:
     """A report with only the albums it lists something about, by what the screens call
     them: every album of a large library made it several times as long."""
@@ -1975,7 +2275,54 @@ def standing(libraries: Libraries, library: int, report: dict[str, Any]) -> dict
     for folder in {f["album"] for f in (*told, *left)} - albums.keys():
         if (named := libraries.named_one(library, folder)) is not None:
             albums[folder] = named
-    return {**report, "sections": sections, "albums": albums}
+    outside = _left_out(libraries.passed(library))
+    return {**report, "sections": sections, "albums": albums, "outside": outside}
+
+
+def _kept_there(folder: str) -> str:
+    name = folder.rsplit("/", 1)[-1].lower()
+    if "snapshot" in name or name == ".zfs":
+        return "snapshots"
+    return "older versions" if name == ".stversions" else "a recycle bin"
+
+
+def _left_out(passed: Passed) -> list[dict[str, Any]]:
+    """What the last check had to leave out, of which it knows no album: beside the report's
+    sections, which are about albums."""
+    shut = {**passed.shut, **passed.unsaid}
+    told = [
+        (
+            "shut",
+            "Folders that can’t be read",
+            "The curator isn’t allowed to open them, or the disk doesn’t give them. What is known "
+            "of their albums is kept as it was.",
+            [(folder or "The library’s own folder", why) for folder, why in sorted(shut.items())],
+        ),
+        (
+            "illegible",
+            "Names that can’t be read",
+            "Folders and files whose names were written in an old character set. They are left "
+            "out until they are renamed.",
+            [(name, "Rename this one") for name in sorted(passed.names)],
+        ),
+        (
+            "bins",
+            "Left out",
+            f"{len(passed.bins):,} {'folder was' if len(passed.bins) == 1 else 'folders were'} "
+            "left out: recycle bins and snapshots.",
+            [(name, _kept_there(name)) for name in sorted(passed.bins)],
+        ),
+    ]
+    return [
+        {
+            "section": section,
+            "title": title,
+            "about": about,
+            "found": [{"name": name, "why": why} for name, why in found],
+        }
+        for section, title, about, found in told
+        if found
+    ]
 
 
 SERVICE_KEY = web.AppKey("library_service", LibraryService)
@@ -1986,4 +2333,5 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get("/api/libraries", list_libraries)
     app.router.add_post("/api/libraries", add_library)
     app.router.add_post(r"/api/libraries/{id:\d+}/scan", start_scan)
+    app.router.add_post(r"/api/libraries/{id:\d+}/emptied", emptied)
     app.router.add_get(r"/api/libraries/{id:\d+}/report", show_report)

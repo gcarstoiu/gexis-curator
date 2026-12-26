@@ -27,7 +27,7 @@
         const meta = [];
         const finding = j.kind === 'scan' && !!j.params?.listing && j.state === 'running';
         if (finding) meta.push(liveLine(j));
-        else if (j.state === 'paused') meta.push(`Paused at ${done} of ${total}; it carries on from the next`);
+        else if (j.state === 'paused' || j.away) meta.push(liveLine(j));
         else if (held) meta.push(j.waiting ? `Waits until ${j.waiting}, as set in Settings → Sound` : 'Paused in Settings → Sound');
         else if (j.state === 'queued') meta.push('Starting');
         else {
@@ -67,7 +67,7 @@
       <span class="rn-meta">{[r.num, r.meta].filter(Boolean).join(' · ')}</span>
     </button>
   {:else}
-    <p class="cq-hint" style="margin: 0;">Nothing is running.</p>
+    <p class="cq-hint" style="margin: 0;">{lib.jobsLoaded ? 'Nothing is running.' : 'Reading what is running…'}</p>
   {/each}
 {:else if runs.length}
   <section class="cq-card rn-card" aria-label="Running now">

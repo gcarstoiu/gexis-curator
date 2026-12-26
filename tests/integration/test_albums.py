@@ -9,11 +9,13 @@ from typing import Any
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient
+from answers_for_tests import in_library
 from audio_for_tests import make
 
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
+from gexis_curator.proposals import MATCH_KEY
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -96,6 +98,20 @@ async def test_a_search_finds_track_titles_and_file_names(client: Client) -> Non
     assert (await get(client, "/api/libraries/1/albums/search", q="m"))[1]["found"] == {}
 
 
+async def test_a_search_finds_every_album_with_the_word(client: Client) -> None:
+    """It stopped at the first 500 by folder, and the page counted them as all."""
+    conn = client.app[MATCH_KEY].libraries.conn
+    columns = [c[1] for c in conn.execute("PRAGMA table_info(files)")]
+    row = conn.execute(f"SELECT {', '.join(columns)} FROM files WHERE name = '02 moon.mp3'")
+    kept = dict(zip(columns, row.fetchone(), strict=True))
+    conn.executemany(
+        f"INSERT INTO files ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+        [tuple({**kept, "folder": f"More {n:03d}"}.values()) for n in range(700)],
+    )
+    found = (await get(client, "/api/libraries/1/albums/search", q="moon"))[1]["found"]
+    assert len(found) == 701 and found["More 699"] == "Track 2: Moon"
+
+
 async def test_one_album_with_its_tracks(client: Client) -> None:
     status, album = await get(client, "/api/libraries/1/album", folder="Galaxy Sleep")
     assert status == 200
@@ -110,6 +126,7 @@ async def test_one_album_with_its_tracks(client: Client) -> None:
 async def test_only_lossy_tracks_are_counted_by_bit_rate(client: Client) -> None:
     """Home's two graphs (rc.30 findings): the bits of a lossless track's samples, and the bit
     rate of a lossy one, which counted the lossless too."""
+    in_library(client)
     facts = await (await client.get("/api/libraries/1/facts")).json()
     formats = {f["format"]: f["n"] for f in facts["formats"]}
     assert formats["FLAC"] == facts["lossless"] > 0 and formats["MP3"] > 0

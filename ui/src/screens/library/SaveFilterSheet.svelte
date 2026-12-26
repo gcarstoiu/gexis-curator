@@ -5,7 +5,7 @@
   import { onMount } from 'svelte';
   import { isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
-  import { filter, keepFilters } from '../../lib/filters.svelte.js';
+  import { filter, changeFilter } from '../../lib/filters.svelte.js';
 
   /** @type {{ summary: string, renaming?: string | null, close: () => void }} */
   let { summary, renaming = null, close } = $props();
@@ -28,11 +28,10 @@
       return;
     }
     busy = true;
-    const list = was ? filter.saved.map((f) => (f.name === was ? { ...f, name: wanted } : f)) : [...filter.saved, { name: wanted, conds: $state.snapshot(filter.conds) }];
-    const result = await keepFilters(list);
+    const result = was ? await changeFilter('rename', { name: was, to: wanted }) : await changeFilter('save', { name: wanted, conds: $state.snapshot(filter.conds) });
     busy = false;
     if (!isOk(result.status)) {
-      fault = sentence(result, result.error ? `It couldn’t be saved: ${result.error}.` : 'It couldn’t be saved. Try again.');
+      fault = sentence(result, 'It couldn’t be saved. Try again.');
       return;
     }
     filter.name = wanted;

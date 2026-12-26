@@ -9,6 +9,7 @@
   import { size } from '../../lib/applying.svelte.js';
   import { besideLibrary, betterFor, chosen, copies, count, flagsOf, format, keepBoth, leaf, loadDuplicates, moving, named, pairsInIdentify, quality, trackLine, viewOf, writtenLine } from '../../lib/duplicates.svelte.js';
   import CopyCards from './CopyCards.svelte';
+  import ListWait from './ListWait.svelte';
   import DeleteCopies from './DeleteCopies.svelte';
 
   /** @typedef {import('../../lib/duplicates.svelte.js').Copy} Copy */
@@ -43,6 +44,7 @@
       { label: 'Where', a: a.folder, b: b.folder, up: '' },
       { label: 'Format', a: [format(a), quality(a)].filter(Boolean).join(' · '), b: [format(b), quality(b)].filter(Boolean).join(' · '), up: worth(a, b) ? 'a' : worth(b, a) ? 'b' : '' },
       { label: 'Tracks', a: trackLine(r, a), b: trackLine(r, b), up: a.tracks > b.tracks ? 'a' : b.tracks > a.tracks ? 'b' : '' },
+      ...(a.silent?.length || b.silent?.length ? [{ label: 'Don’t play', a: named(a.silent ?? []) || 'none', b: named(b.silent ?? []) || 'none', up: '' }] : []),
       { label: 'Size', a: line(a), b: line(b), up: '' },
       { label: 'Cover', a: cover(a) ? `${cover(a)} px` : 'none', b: cover(b) ? `${cover(b)} px` : 'none', up: cover(a) > cover(b) ? 'a' : cover(b) > cover(a) ? 'b' : '' },
       { label: 'Other files', a: others(a), b: others(b), up: '' },
@@ -102,7 +104,9 @@
   }
 </script>
 
-{#if copies.detail === null}
+{#if copies.detail === null && copies.failed}
+  <ListWait line what="copies" failed again={() => loadDuplicates(true)} />
+{:else if copies.detail === null}
   <p class="cq-hint">Looking at each folder on the disk…</p>
 {:else if !beside.length && !pairs.length}
   <div class="cp-empty">No folder is a release that Library or another folder here already has.</div>

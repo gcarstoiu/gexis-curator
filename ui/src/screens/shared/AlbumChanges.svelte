@@ -11,7 +11,7 @@
   import { match } from '../../lib/matching.svelte.js';
   import { undoJob } from '../../lib/applying.svelte.js';
   import { startedOf } from '../../lib/jobNames.js';
-  import { say, failed, dismiss, failure } from '../../lib/toast.svelte.js';
+  import { say, failed, takeBack } from '../../lib/toast.svelte.js';
   import { COLOR, icon } from '../../lib/actions.js';
 
   /** @type {{ folder: string, title: string, quiet?: boolean }} */
@@ -66,7 +66,7 @@
     [changes, phase] = [[], 'reading'];
   });
   // Again as something is written: an action's sheet over it, or one for many albums.
-  const ended = $derived(lib.jobs.filter((j) => ['finished', 'cancelled', 'failed'].includes(j.state)).length);
+  const ended = $derived(lib.facts.ended.finished + lib.facts.ended.cancelled);
   $effect(() => {
     void folder;
     void ended;
@@ -106,11 +106,11 @@
     undoing = null;
     if (!c) return;
     // Why it wasn't put back the last time is out of date once it is asked for again.
-    const refused = `${title} wasn’t put back`;
-    if (failure.lines.some((l) => l.head === `${refused}:`)) dismiss();
+    const key = `undo:${c.job}:${c.folder}`;
+    takeBack(key);
     const result = await undoJob(c.job, c.folder);
     if (isOk(result.status)) say(`${startedOf(result.data.job, c.what === 'sort' ? c.folder : title)} · progress in Jobs`);
-    else failed(result, refused);
+    else failed(result, `${title} wasn’t put back`, key);
     load();
   }
 </script>

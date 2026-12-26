@@ -34,10 +34,6 @@ PIECE = 1 << 18
 CHECK = 1 << 16
 
 
-class NotTheSame(Exception):
-    """The file isn't the one the tags were worked out for; nothing was written."""
-
-
 @dataclass(frozen=True)
 class Change:
     """A file's two ends as they are and as they are to be, and what is between them."""
@@ -176,7 +172,7 @@ def written(path: Path, change: Change) -> None:
             or _read(fd, 0, change.start) != change.head
             or _read(fd, change.end, len(change.tail)) != change.tail
         ):
-            raise NotTheSame(f"{path.name} changed while it was being written.")
+            raise writing.NotTheSame(f"{path.name} changed while it was being written.")
         _over(fd, change, change.new_head, change.new_tail)
     finally:
         os.close(fd)
@@ -186,7 +182,7 @@ def _over(fd: int, at: Any, head: bytes, tail: bytes) -> None:
     """Both ends written where they belong, and read back."""
     old = _read(fd, 0, at.start)
     if len(head) != at.start:
-        raise NotTheSame("The tags kept don’t fit the file.")
+        raise writing.NotTheSame("The tags kept don’t fit the file.")
     if head != old:
         first = next(i for i, (a, b) in enumerate(zip(head, old, strict=True)) if a != b)
         last = next(i for i in range(at.start - 1, -1, -1) if head[i] != old[i])
