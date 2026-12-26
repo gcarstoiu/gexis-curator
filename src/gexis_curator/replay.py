@@ -30,7 +30,7 @@ from typing import Any
 from mediafile import MediaFile
 
 from . import in_place, raw_tags, undoing, writing
-from .applying import COVER_NAMES
+from .applying import COVER_NAMES, numbered
 from .undo import AGAIN
 
 Record = dict[str, Any]
@@ -139,6 +139,7 @@ def _chains(mine: list[Record], later: list[Record]) -> list[_Chain]:
     for record in ordered:
         writes.setdefault((record.get("job"), record.get("folder")), []).append(record)
     emptied = [r for r in later if r["action"] == "folder" and not r["detail"].get("made")]
+    known = {_path(r, which) for r in files for which in ("before", "after")}
     new = 0
     for write, given in sorted(writes.items(), key=lambda each: _began(each[1])):
         # The names one write gave: one file may get the name another of them had, and they
@@ -171,7 +172,8 @@ def _chains(mine: list[Record], later: list[Record]) -> list[_Chain]:
             # Taken away by then, it would have gone with the rest, were it there.
             if (home := _left(os.path.dirname(path), carried)) is None:
                 continue
-            new, chain, to = new - 1, at[path], f"{home}/{os.path.basename(path)}"
+            new, chain = new - 1, at[path]
+            to = _free(home, os.path.basename(path), at, known)
             it = {
                 "id": new,
                 "action": "move",
@@ -181,8 +183,7 @@ def _chains(mine: list[Record], later: list[Record]) -> list[_Chain]:
             }
             chain.records.append(({**it, "path_before": path, "path_after": to}, False))
             chain.now = to
-            if to not in at:
-                at[to] = at.pop(path)
+            at[to] = at.pop(path)
         for record in (r for r in given if not any(r is c for c in carried)):
             begins = _path(record, "before") or _path(record, "after")
             if begins is None:
@@ -237,6 +238,22 @@ def _left(folder: str, carried: list[Record]) -> str | None:
         same = all(os.path.basename(a) == os.path.basename(b) for a, b in discs)
         own = {os.path.dirname(to) if same or len(discs) > 1 else to for _, to in discs}
     return own.pop() if len(own) == 1 else None
+
+
+def _free(home: str, name: str, at: Mapping[str, Any], known: set[str | None]) -> str:
+    """Where a file goes with an album: another disc's cover may have its name in the new folder
+    by then, or a file that nothing is known of, and it gets a number there, as a Rename
+    does (applying._extras)."""
+    there = {n for n in _names_in(home) if f"{home}/{n}" not in known}
+    there |= {os.path.basename(p) for p in at if os.path.dirname(p) == home}
+    return f"{home}/{numbered(name, there)}"
+
+
+def _names_in(folder: str) -> list[str]:
+    try:
+        return os.listdir(folder)
+    except OSError:
+        return []
 
 
 def now_of(mine: list[Record], later: list[Record]) -> Callable[[Record], str]:

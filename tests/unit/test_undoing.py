@@ -2023,6 +2023,32 @@ def test_covers_of_both_formats_are_undone_in_any_order(
         told.curator.conn.close()
 
 
+def test_a_disc_s_cover_that_comes_back_where_the_other_s_is_gets_a_number(
+    curator: Curator, tmp_path: Path
+) -> None:
+    """Both discs were put into one folder since: as a Rename does with the second."""
+    root = curator.root
+    for disc in ("CD1", "CD2"):
+        song(root / "Old" / disc / f"{disc}.mp3")
+        (root / "Old" / disc / "cover.jpg").write_bytes(disc.encode())
+    before = snapshot(root)
+    (tmp_path / "chosen.png").write_bytes(png(300, 1))
+    given: list[dict[str, Any]] = [{"file": "CD1.mp3", "tags": [], "path": None}]
+    more: dict[str, Any] = {"cover_path": str(tmp_path / "chosen.png"), "by_hand": True}
+    curator.apply("Old/CD1", given, cover_file="cover.jpg", **more)
+    changes: list[dict[str, Any]] = [
+        {"file": f, "tags": [], "path": {"from": f"Old/{f}", "to": f"New/{f[4:]}"}}
+        for f in ("CD1/CD1.mp3", "CD2/CD2.mp3")
+    ]
+    assert curator.apply("Old", changes, pieces=["CD1", "CD2"])["state"] == "applied"
+    assert (root / "New" / "cover.jpg").read_bytes() == b"CD2"
+    assert outcomes(curator.undo(1, "Old/CD1", home="New")) == {"undone"}
+    there = {p.name: p.read_bytes() for p in (root / "New").glob("cover*")}
+    assert there == {"cover.jpg": b"CD2", "cover (2).jpg": b"CD1"}
+    assert outcomes(curator.undo(2, "Old")) == {"undone"}
+    assert snapshot(root) == before
+
+
 @pytest.mark.parametrize(("had", "steps"), [("jpg", "rp"), ("jpg", "prr")])
 def test_a_stop_anywhere_as_a_cover_comes_back(tmp_path: Path, had: str, steps: str) -> None:
     for order in list(itertools.permutations(range(1, len(steps) + 1)))[1::3]:
