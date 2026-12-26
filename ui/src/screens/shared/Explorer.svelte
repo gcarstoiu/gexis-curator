@@ -7,6 +7,7 @@
 <script>
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
+  import { givesBack } from '../../lib/onTop.js';
   import ListWait from './ListWait.svelte';
 
   /**
@@ -115,7 +116,7 @@
   const size = (bytes) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
 </script>
 
-<div class="ex">
+<div class="ex" use:givesBack>
   <div class="ex-top">
     {#if !atRoot}
       <button type="button" class="cq-btn cq-btn--ghost ex-up" aria-label="Up one folder" onclick={() => open(shown?.crumbs.at(-2)?.path ?? '')}>‹ Up</button>

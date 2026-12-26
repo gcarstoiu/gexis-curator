@@ -14,6 +14,7 @@
   import { namedFolder } from '../../lib/actions.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { size } from '../../lib/applying.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** folders: the albums whose tags name their release already; sure: those that get its tags.
    *  @type {{ source: { library: number, folder: string, copy_to: string, mode: 'move' | 'copy' }, folders: string[],
@@ -117,10 +118,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && !busy && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={() => !busy && close()}></button>
-<div class="cq-modal cq-modal--wide cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="ms-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal cq-modal--wide cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="ms-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={() => !busy && close()}>
   <div class="cq-stack" style="gap: 14px;">
     <h2 id="ms-title" class="cq-h2" style="margin: 0; overflow-wrap: anywhere;">{title}</h2>
     {#if plan}

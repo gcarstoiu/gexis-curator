@@ -18,6 +18,7 @@
   import { TEMPLATE } from '../../lib/names.js';
   import { ACTIONS, COLOR, icon } from '../../lib/actions.js';
   import { startedOf } from '../../lib/jobNames.js';
+  import { onTop } from '../../lib/onTop.js';
   import RunCame from '../shared/RunCame.svelte';
   import HealthCame from '../shared/HealthCame.svelte';
 
@@ -175,9 +176,8 @@
   const start = () => canStart && begun(request(folders));
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal rs-sheet {phase === 'done' ? 'is-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="rs-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal rs-sheet {phase === 'done' ? 'is-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="rs-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 14px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: center;">
       <div class="cq-row" style="gap: 12px; flex-wrap: nowrap; min-width: 0;">

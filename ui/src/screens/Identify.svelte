@@ -45,6 +45,7 @@
   import { copies, foldersInIdentify, keepBoth, loadDuplicates } from '../lib/duplicates.svelte.js';
   import { checkLibrary, checkSaid, pokeJobs } from '../lib/library.svelte.js';
   import { startedOf } from '../lib/jobNames.js';
+  import { onTop } from '../lib/onTop.js';
 
   /** @typedef {import('../lib/folders.svelte.js').FolderRow} FolderRow */
 
@@ -1165,7 +1166,7 @@
 {/if}
 {#if linking}
   <button type="button" class="cq-scrim" aria-label="Cancel" onclick={() => (linking = null)}></button>
-  <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="id-link-title">
+  <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="id-link-title" tabindex="-1" style="outline: none;" use:onTop={() => (linking = null)}>
     <h2 class="cq-h2" id="id-link-title">The release it is</h2>
     <p class="cq-sub" style="margin: 0;">Paste the address of the release’s page. It is looked up and shown among the releases {leaf(linking.folder)} could be, with the same checks as the others; nothing is written until you use it.</p>
     <label class="cq-label" for="id-link-input">Release address</label>

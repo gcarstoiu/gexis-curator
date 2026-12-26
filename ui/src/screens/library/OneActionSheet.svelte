@@ -15,6 +15,7 @@
   import { go } from '../../lib/router.svelte.js';
   import { ACTIONS, COLOR, icon } from '../../lib/actions.js';
   import { runOfKey } from '../../lib/runs.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
   import HealthCame from '../shared/HealthCame.svelte';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
@@ -191,9 +192,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal {['rename', 'sound', 'health'].includes(action) ? 'oa-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="oa-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal {['rename', 'sound', 'health'].includes(action) ? 'oa-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="oa-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: center;">
       <div class="cq-row" style="gap: 12px; flex-wrap: nowrap; min-width: 0;">

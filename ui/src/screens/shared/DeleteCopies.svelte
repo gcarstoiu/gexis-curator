@@ -11,6 +11,7 @@
   import { andList } from '../../lib/players.svelte.js';
   import { sentence } from '../../lib/toast.svelte.js';
   import { copies, count, deleteCopies, flagsOf, loadDuplicates, moving, named, planDeletion, silentLine } from '../../lib/duplicates.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @typedef {import('../../lib/duplicates.svelte.js').Planned} Planned */
   /** @type {{ items: import('../../lib/duplicates.svelte.js').Item[], close: () => void, started: () => void }} */
@@ -101,10 +102,8 @@
   ]);
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && !busy && close()} />
-
 <button type="button" class="cq-scrim" style="z-index: 29;" aria-label="Cancel" onclick={close}></button>
-<div class="cq-modal dl-modal" role="alertdialog" aria-modal="true" aria-labelledby="dl-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal dl-modal" role="alertdialog" aria-modal="true" aria-labelledby="dl-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={() => !busy && close()}>
   {#if plans === null}
     <h2 class="cq-h2" id="dl-title">Delete from disk?</h2>
     <p class="cq-sub" style="margin: 0;">Looking at each folder on the disk…</p>

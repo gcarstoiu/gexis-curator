@@ -8,6 +8,7 @@
   import { say } from '../../lib/toast.svelte.js';
   import { setWatch, unopened } from '../../lib/library.svelte.js';
   import { TEMPLATE } from '../../lib/names.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ library: import('../../lib/library.svelte.js').Library, close: () => void }} */
   let { library, close } = $props();
@@ -54,10 +55,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && (browsing ? (browsing = false) : close())} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="wf-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="wf-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={() => (browsing ? (browsing = false) : close())}>
   {#if browsing}
     <Explorer purpose="library" exclude={library.folder} start={folder} pick={(chosen) => ((folder = chosen.path), (browsing = false), (fault = ''))} cancel={() => (browsing = false)} />
   {:else}

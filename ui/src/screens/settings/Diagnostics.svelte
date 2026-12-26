@@ -9,6 +9,7 @@
   import { say, fail, failed } from '../../lib/toast.svelte.js';
   import { go } from '../../lib/router.svelte.js';
   import { lib } from '../../lib/library.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
   import { jobsView } from '../../lib/jobs.svelte.js';
   import { KEEP, diag, diagView, loadStatus, loadLog, setDebug, openAlbum, size } from '../../lib/diagnostics.svelte.js';
 
@@ -316,7 +317,7 @@
 
 {#if sheet}
   <button type="button" class="cq-scrim" aria-label="Close" onclick={() => (sheet = false)}></button>
-  <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="dg-title">
+  <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="dg-title" tabindex="-1" style="outline: none;" use:onTop={() => (sheet = false)}>
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
       <h2 class="cq-h2" id="dg-title" style="margin: 0;">Download diagnostics</h2>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (sheet = false)}>Close</button>

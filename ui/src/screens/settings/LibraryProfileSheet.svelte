@@ -7,6 +7,7 @@
   import { say, sentence } from '../../lib/toast.svelte.js';
   import { profiles, chooseProfile } from '../../lib/profiles.svelte.js';
   import { players, andList } from '../../lib/players.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ library: import('../../lib/library.svelte.js').Library, close: () => void }} */
   let { library, close } = $props();
@@ -40,10 +41,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal cq-modal--wide cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="lp-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal cq-modal--wide cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="lp-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
     <div class="cq-stack" style="gap: 14px;">
       <h2 id="lp-title" class="cq-h2">The profile {library.name} uses</h2>
       <div class="cq-stack" role="radiogroup" aria-label="Profile" style="gap: 10px;">

@@ -12,6 +12,7 @@
   import { lib, landsIn, loadLibraries, showLibrary, shownLibrary, pokeJobs } from '../../lib/library.svelte.js';
   import { loadMoving, forgetSource } from '../../lib/moving.svelte.js';
   import { setMode } from '../../lib/players.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** The library, and the folder its music comes from, if it is one's. @type {{ library: import('../../lib/library.svelte.js').Library, source: import('../../lib/library.svelte.js').Library | null, close: () => void }} */
   let { library, source, close } = $props();
@@ -87,10 +88,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && (browsing ? (browsing = false) : close())} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal cq-modal--wide cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="mode-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal cq-modal--wide cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="mode-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={() => (browsing ? (browsing = false) : close())}>
   {#if browsing}
     <div class="cq-stack" style="gap: 12px;">
       <h2 id="mode-title" class="cq-h2" style="margin: 0;">Where {library.name}’s albums go</h2>

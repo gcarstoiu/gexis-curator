@@ -6,6 +6,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import Toggle from '../../lib/ds/Toggle.svelte';
+  import { onTop } from '../../lib/onTop.js';
   import { SOURCE_NAMES, TOPICS } from './mock.js';
 
   // A library profile's order (decision 0070).
@@ -58,10 +59,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="so-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="so-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
       <h2 id="so-title" class="cq-h2" style="min-width: 0;">{about[1]}</h2>

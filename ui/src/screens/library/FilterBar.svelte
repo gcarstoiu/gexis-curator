@@ -7,6 +7,7 @@
   import { onMount } from 'svelte';
   import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
   import { filter, loadFilters, changeFilter, applied, describe, same } from '../../lib/filters.svelte.js';
   import ConditionSheet from './ConditionSheet.svelte';
   import SaveFilterSheet from './SaveFilterSheet.svelte';
@@ -60,8 +61,6 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => menu && event.key === 'Escape' && (menu = false)} />
-
 <div class="fb-bar" role="group" aria-label="Filter">
   <div class="fb-menu">
     <button type="button" class="fb-menubtn" aria-expanded={menu ? 'true' : 'false'} aria-haspopup="menu" onclick={() => (menu = !menu)}
@@ -69,7 +68,7 @@
     >
     {#if menu}
       <button type="button" class="fb-away" aria-label="Close the menu" onclick={() => (menu = false)}></button>
-      <div class="fb-pop" role="menu" aria-label="Saved filters">
+      <div class="fb-pop" role="menu" aria-label="Saved filters" tabindex="-1" style="outline: none;" use:onTop={() => (menu = false)}>
         <button type="button" role="menuitem" class="fb-saved fb-new" onclick={() => ((menu = false), (editing = { index: null }))}><span>+ Add a condition</span></button>
         {#each filter.saved as f, i (f.name)}
           <button type="button" role="menuitem" class="fb-saved {f.name === filter.name ? 'is-on' : ''}" onclick={() => pick(f)}><span>{f.name}</span><small>{counts[i]}</small></button>

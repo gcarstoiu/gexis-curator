@@ -6,6 +6,7 @@
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @typedef {{ kind: 'off' | 'searxng' | 'brave', url: string | null, key: { set: boolean, end: string | null } }} Web */
   /** @type {{ current: Web, changed: (next: Web) => void, close: () => void }} */
@@ -43,9 +44,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="wp-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="wp-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <form class="cq-stack" style="gap: 16px;" onsubmit={(event) => (event.preventDefault(), save())}>
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap;">
       <h2 id="wp-title" class="cq-h2" style="margin: 0;">Web picture search</h2>
