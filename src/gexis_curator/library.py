@@ -764,13 +764,17 @@ class Libraries:
             (json.dumps(describe(album)) if album else None, library, folder),
         )
 
-    def heard(self, library: int, folder: str, files: Sequence[Mapping[str, Any]]) -> None:
-        """What playing a folder's files from beginning to end came to (decision 0113). One the
-        user said to leave stays so while the same is wrong with it."""
+    def heard(self, library: int, folder: str, files: Sequence[Mapping[str, Any]]) -> int:
+        """What playing a folder's files from beginning to end came to (decision 0113), and for
+        how many of them that could be kept: none where the folder was renamed meanwhile. One
+        the user said to leave stays so while the same is wrong with it."""
         now = _now()
         before = {r["name"]: r["wrong"] for r in self.rows(library, [folder])}
+        there = [f for f in files if f["name"] in before]
+        if not there:
+            return 0
         with whole(self.conn):
-            for f in files:
+            for f in there:
                 wrong = f["wrong"]
                 kept = json.loads(before.get(f["name"]) or "null") or {}
                 if wrong and kept.get("left") and kept.get("why") == wrong["why"]:
@@ -782,6 +786,7 @@ class Libraries:
                 )
             self._summed_one(library, folder)
         self.touched(library, shape=False)
+        return len(there)
 
     def let_be(self, library: int, folder: str, name: str, on: bool) -> None:
         """A file that doesn't play, no longer told of; or told of again. It stays its album's,

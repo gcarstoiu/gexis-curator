@@ -98,6 +98,10 @@ def test_what_stands_after_the_music_is_no_fault(tmp_path: Path, name: str) -> N
 
 def test_a_file_that_doesnt_say_how_long_it_is_isnt_called_short(tmp_path: Path) -> None:
     assert why(tmp_path / "a.wav", made.wav(20, says=False), 24000) == ""
+    piped = made.wav(20)
+    at = piped.index(b"data") + 4
+    piped = piped[:at] + (0x7FFFF000).to_bytes(4, "little") + piped[at + 4 :]
+    assert why(tmp_path / "a.wav", piped, 134217) == ""
     silent = made.mp3(200, says=False)
     assert why(tmp_path / "a.mp3", silent[: len(silent) // 2]) == ""
     # A part cut out by a program, frame by frame, with the old count left standing in it.
@@ -227,6 +231,10 @@ def test_what_is_known_of_a_file_goes_with_it() -> None:
     assert known("01 Ebb.flac", 200.0) == ("Damaged", None, True)
     assert known("02 Tide.flac", 180.5) == (None, "2026-12-26", True)
     assert known("03 Kite.flac", 90.0) == (None, None, True)
+    was[2:] = [row(f"{n}.flac", 90.0, played=f"2026-12-2{n}") for n in (3, 4)]
+    assert known("03 Kite.flac", 90.0) == (None, "2026-12-23", True)
+    was[3] = row("4.flac", 90.0, "Damaged", played="2026-12-24")
+    assert known("03 Kite.flac", 90.0) == (None, None, False)
     # As long as one that is still there, it is another.
     beside = [{"name": n, "format": "FLAC", "length": 200.0, "size": 9} for n in ("1.flac", "new")]
     assert [k.looked for k in plays.carried(beside, was)] == [True, False]

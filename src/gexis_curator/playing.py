@@ -99,10 +99,10 @@ def health_hooks(service: HealthService) -> Hooks:
         by_folder: dict[str, list[dict[str, Any]]] = {}
         for f in detail["files"]:
             by_folder.setdefault(f["folder"], []).append(f)
-        for piece, files in by_folder.items():
-            service.libraries.heard(library, piece, files)
-        if not detail["files"]:
-            return {"state": "gone", "files": 0}
+        if not sum(service.libraries.heard(library, *each) for each in by_folder.items()):
+            # Renamed while it was played: its unit follows it (Jobs.follow), and is taken up
+            # again before the job ends.
+            return {"state": "waiting"}
         # With those that can't be read, which were known not to play.
         ignored = service.libraries.untold(library)
         wrong = [
@@ -118,7 +118,10 @@ def health_hooks(service: HealthService) -> Hooks:
             "time": detail["time"],
         }
 
-    return Hooks(prepare=prepare, record=record)
+    def again(job: dict[str, Any], folder: str) -> bool:
+        return bool(service.files(int(job["params"]["library"]), folder))
+
+    return Hooks(prepare=prepare, record=record, again=again)
 
 
 def lengths(matches: MatchService, library: int) -> dict[str, dict[str, float]]:

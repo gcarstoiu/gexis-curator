@@ -254,3 +254,37 @@ async def test_a_track_shorter_than_on_its_release(
         assert shorter[0]["message"].endswith(", 4:00 on its release")
         assert playing.lengths(matches, 1) == {"Band/Tide": lengths}
         matches.proposals.conn.execute("DELETE FROM proposal_parts")
+
+
+async def test_an_album_renamed_while_it_is_played(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What was heard of files that have other names by then isn't lost: they are played once
+    more, where they are now, by the same job."""
+    library(tmp_path / "share" / "old")
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    libraries, first = client.app[MATCH_KEY].libraries, True
+    real = libraries.heard
+
+    def renamed(number: int, folder: str, files: Any) -> int:
+        nonlocal first
+        if first and folder == "Band/Ebb":
+            first = False
+            rows = [
+                {**f, "mtime_ns": 1, "size": 1, "images": 0}
+                for f in libraries.album(number, folder)["files"]  # type: ignore[index]
+            ]
+            (tmp_path / "share" / "old" / folder).rename(tmp_path / "share" / "old" / "Ebb")
+            libraries.moved(number, folder, "Ebb", rows, None)
+            client.app[JOBS_KEY].follow(number, folder, "Ebb", 0)
+        return real(number, folder, files)
+
+    monkeypatch.setattr(libraries, "heard", renamed)
+    folders = {"folders": ["Band/Ebb", "Band/Tide"]}
+    _, body = await posted(client, "/api/libraries/1/health", folders)
+    job = client.app[JOBS_KEY].get(body["job"]["id"])
+    assert job is not None and job["outcomes"] == {"broken": 1, "plays": 1}
+    assert {t: a["played"] for t, a in (await albums(client)).items()} == {
+        "Tide": True,
+        "Ebb": True,
+    }

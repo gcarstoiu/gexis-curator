@@ -30,7 +30,7 @@ function counts(j) {
   const o = j.outcomes ?? {};
   const n = (/** @type {string[]} */ ...states) => states.reduce((sum, s) => sum + (o[s] ?? 0), 0);
   // A health check writes nothing: what plays, what doesn't, and what was renamed under it.
-  if (j.kind === 'health') return { written: n('plays'), without: n('gone'), failed: n('broken') + (j.units?.failed ?? 0) };
+  if (j.kind === 'health') return { written: n('plays'), without: n('waiting'), failed: n('broken') + (j.units?.failed ?? 0) };
   const written = n('applied', 'written');
   const without = n('nothing', 'no old tags', 'already named', 'kept');
   return { written, without, failed: Math.max(0, (j.units?.done ?? 0) + (j.units?.failed ?? 0) - written - without) };

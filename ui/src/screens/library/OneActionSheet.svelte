@@ -125,7 +125,7 @@
     const result = unit.result ?? {};
     await loadAlbums();
     if (action === 'health') {
-      if (result.state === 'gone') return failed('Its files were renamed or are gone since. Try again.');
+      if (result.state === 'waiting') return failed('Its files were renamed or are gone since. Try again.');
       if (result.state === 'plays') found = { lead: `${result.files === 1 ? 'Its one file plays' : `Its ${result.files} files play`} from beginning to end.`, head: [], rows: [], more: '' };
       else found = { lead: `${result.wrong} of its ${count(result.files, 'file')} ${result.wrong === 1 ? 'doesn’t' : 'don’t'} play as ${result.wrong === 1 ? 'it' : 'they'} should.`, head: [], rows: [], more: '' };
       phase = 'shown';

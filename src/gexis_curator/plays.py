@@ -279,7 +279,7 @@ def _chunk_end(f: BinaryIO, size: int, name: bytes, order: str) -> End | None:
         head = f.read(8)
         length = int.from_bytes(head[4:8], "little" if order == "<" else "big")
         if head[:4] == name:
-            if length in (0, 0xFFFFFFFF, 0x7FFFFFFF):
+            if not length or length >= 0x7FFFF000:  # what programs write that can't know it
                 return None
             return End(share=min(1.0, (size - pos - 8) / length))
         pos += 8 + length + (length & 1)
@@ -736,8 +736,8 @@ def carried(files: Sequence[Mapping[str, Any]], was: Sequence[Mapping[str, Any]]
             out.append(_of(mine))
         else:
             alike = [w for w in others if _alike(f, w)]
-            # Several as long as one another tell nothing apart, unless nothing is known of any.
-            one = alike[0] if len(alike) == 1 or (alike and not any(map(_told, alike))) else None
+            # Several as long as one another tell nothing apart, unless the same is known of all.
+            one = alike[0] if len(set(map(_told, alike))) == 1 else None
             out.append(_of(one) if one is not None else Known(None, None, False))
     return out
 
@@ -757,9 +757,9 @@ def _of(row: Mapping[str, Any]) -> Known:
     return Known(wrong, row["played"], bool(row["looked"]))
 
 
-def _told(row: Mapping[str, Any]) -> bool:
-    """Whether something is known of a file that isn't known of every other."""
-    return bool(row["wrong"] or row["played"] or not row["looked"])
+def _told(row: Mapping[str, Any]) -> tuple[Any, bool, bool]:
+    """What is known of a file, but for when it was played."""
+    return row["wrong"], bool(row["played"]), bool(row["looked"])
 
 
 def _unchanged(f: Mapping[str, Any], w: Mapping[str, Any]) -> bool:

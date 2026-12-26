@@ -502,9 +502,9 @@ class Jobs:
         by: the job that gave it that, whose own unit keeps the folder it began with."""
         self.conn.execute(
             "UPDATE units SET subject = ? WHERE subject = ? AND state = 'pending' AND job_id IN"
-            " (SELECT id FROM jobs WHERE state IN ('queued', 'running', 'paused') AND kind ="
-            " 'apply' AND json_extract(params, '$.find') IS NOT NULL AND"
-            " json_extract(params, '$.library') = ? AND id != ?)",
+            " (SELECT id FROM jobs WHERE state IN ('queued', 'running', 'paused') AND"
+            " (kind = 'health' OR kind = 'apply' AND json_extract(params, '$.find') IS NOT NULL)"
+            " AND json_extract(params, '$.library') = ? AND id != ?)",
             (new, old, library, by),
         )
 
@@ -1569,7 +1569,6 @@ CAME = {
     "partly deleted": "deleted in part",
     "plays": "playing from beginning to end",
     "broken": "with files that don't play",
-    "gone": "gone or renamed since",
     "refused": "left as they are",
 }
 
