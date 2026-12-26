@@ -9,16 +9,17 @@
   import { say } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import SectionLabel from '../lib/ds/SectionLabel.svelte';
-  import { lib, current, identifyIn, sourcesOf, latestCheck, checkLibrary, checkSaid, describeLibrary, showLibrary, when } from '../lib/library.svelte.js';
+  import { lib, current, identifyIn, sourcesOf, latestCheck, checkLibrary, checkSaid, describeLibrary, showLibrary, when, loadReport, endedMark } from '../lib/library.svelte.js';
   import { size } from '../lib/applying.svelte.js';
   import CheckSheet from './shared/CheckSheet.svelte';
+  import ListWait from './shared/ListWait.svelte';
   import RunningNow from './shared/RunningNow.svelte';
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import { artists, loadArtists, pictureIn, whoIn } from '../lib/artists.svelte.js';
   import { albums, loadAlbums } from '../lib/albums.svelte.js';
   import { folders, loadFolders, identifyCounts } from '../lib/folders.svelte.js';
-  import { sources } from '../lib/moving.svelte.js';
-  import { ACTIONS, COLOR, icon, standing } from '../lib/actions.js';
+  import { sources, sourcesLost, loadMoving } from '../lib/moving.svelte.js';
+  import { ACTIONS, COLOR, icon, standing, waiting } from '../lib/actions.js';
   import { runs } from '../lib/runs.svelte.js';
   import { follower } from '../lib/paced.js';
   import Report from './home/Report.svelte';
@@ -45,16 +46,21 @@
   /** @type {{ title: string, meta: string, page: 'settings' | 'plugins', action: string }[]} */
   let upkeep = $state([]);
   // The folders to identify where the library's music comes from another folder (0092).
-  let theirs = $state(/** @type {{ library: number, rows: import('../lib/folders.svelte.js').FolderRow[] }} */ ({ library: 0, rows: [] }));
+  let theirs = $state(/** @type {{ library: number, rows: import('../lib/folders.svelte.js').FolderRow[], failed: boolean }} */ ({ library: 0, rows: [], failed: false }));
   async function loadSources() {
     const id = library?.id ?? 0;
     const found = await Promise.all(sourcesOf(library).map((s) => api(`/api/libraries/${s.id}/matches`)));
-    if (id === library?.id) theirs = { library: id, rows: found.flatMap((r) => (isOk(r.status) ? r.data.rows : [])) };
+    if (id !== library?.id) return;
+    if (found.some((r) => !isOk(r.status))) theirs.failed = true;
+    else theirs = { library: id, rows: found.flatMap((r) => r.data.rows), failed: false };
   }
+  // What to do that isn't about the library's albums couldn't be read.
+  let upkeepLost = $state(false);
+  const loadLists = () => Promise.all([loadFolders(), loadSources(), loadAlbums(), loadArtists(), loadLyrics()]);
   async function loadAside() {
     if (!library) return;
     // The figures first, which fill the page; the long lists after them.
-    const figures = loadFacts();
+    const first = loadFacts();
     const [keys, plugins, undo] = await Promise.all([
       api('/api/keys'),
       api('/api/plugins'),
@@ -62,12 +68,11 @@
     ]);
     // Albums that came into the watched folder (decision 0056): what waits for them.
     const watched = library.watch?.library;
-    if (watched) {
-      const { status, data } = await api(`/api/libraries/${watched}/proposals?counts=1`);
-      incoming = isOk(status) ? data.counts : null;
-    } else incoming = null;
-    await figures;
-    const lists = Promise.all([loadFolders(), loadSources(), loadAlbums(), loadArtists(), loadLyrics()]);
+    const came = watched ? await api(`/api/libraries/${watched}/proposals?counts=1`) : null;
+    incoming = came && isOk(came.status) ? came.data.counts : null;
+    upkeepLost = [keys, plugins, undo, came].some((r) => r && !isOk(r.status));
+    await first;
+    const lists = loadLists();
     /** @type {{ title: string, meta: string, page: 'settings' | 'plugins', action: string }[]} */
     const items = [];
     if (isOk(keys.status) && !keys.data.acoustid?.set) {
@@ -84,11 +89,11 @@
     upkeep = items;
     await lists;
   }
-  // Again when another library is shown, or a job ends.
-  const finishedJobs = $derived(lib.jobs.filter((j) => j.state === 'finished').length);
+  // Again when another library is shown, or a job ends, also by being cancelled.
+  const jobsEnded = $derived(endedMark());
   const asked = follower();
   $effect(() => {
-    if (asked(library?.id ?? null, lib.jobsLoaded ? `${finishedJobs}` : null, null)) untrack(loadAside);
+    if (asked(library?.id ?? null, lib.jobsLoaded ? jobsEnded : null, null)) untrack(loadAside);
   });
   // The health report's address opens Home at the report.
   $effect(() => {
@@ -113,17 +118,21 @@
   const ring = $derived(report?.summary.albums ? (2 * Math.PI * 30 * healthy) / report.summary.albums : 0);
 
   // The library's facts (decision 0056), from the check's index; read again when a job ends.
-  /** @type {any} */
-  let facts = $state(null);
+  // They go as another library is shown, and an answer that comes after is dropped.
+  let figures = $state.raw(/** @type {{ library: number, facts: any, failed: boolean }} */ ({ library: 0, facts: null, failed: false }));
+  const ours = $derived(figures.library === library?.id);
+  const facts = $derived(ours ? figures.facts : null);
   async function loadFacts() {
     if (!library) return;
-    const { status, data } = await api(`/api/libraries/${library.id}/facts`);
-    if (isOk(status)) facts = data;
+    const { id } = library;
+    const { status, data } = await api(`/api/libraries/${id}/facts`);
+    if (id !== library?.id) return;
+    figures = { library: id, facts: isOk(status) ? data : facts, failed: !isOk(status) };
   }
   const fmt = (/** @type {number} */ n) => n.toLocaleString('en-GB');
   // Nothing is in the library yet, and albums wait to go into it (decision 0092): that is
   // what there is to say, not a report of no albums.
-  const waitsOutside = $derived(sources().length > 0 && !!facts && !facts.tracks);
+  const waitsOutside = $derived(sources().length > 0 && !!facts && !facts.tracks && !library?.counts.files);
   const share = (/** @type {number} */ n, /** @type {number} */ of) => (of ? `${Math.round((100 * n) / of)}%` : '0%');
   /** Opens the Library with one condition. @param {import('../lib/filters.svelte.js').Cond} cond */
   function openLibrary(cond) {
@@ -250,13 +259,19 @@
     };
   }
 
+  // The graphs count Library's albums: until there is one, each says when it shows.
+  const GRAPHS = ['Formats', 'Sample rate', 'Bit depth', 'Bit rate', 'Tempo', 'Key', 'Moods', 'Lyrics', 'Covers and pictures', 'Years'];
   const cards = $derived.by(() => {
     const f = facts;
-    if (!f || !f.tracks) return /** @type {Card[]} */ ([]);
+    if (!f || !(f.tracks || library?.counts.files)) return /** @type {Card[]} */ ([]);
+    if (!f.formats.length) return GRAPHS.map((title) => /** @type {Card} */ ({ title, note: 'Shows once the first album is in Library.', kind: 'bars', rows: [] }));
     const unread = f.tracks - f.unreadable - f.read;
     const later = unread > 0 ? `${fmt(unread)} ${unread === 1 ? 'track is' : 'tracks are'} read at the next check.` : '';
-    const withPicture = artists.list.filter((a) => a.folder && a.has.some((x) => x === 'folder.jpg' || x === 'artist.jpg')).length;
-    const withFolder = artists.list.filter((a) => a.folder).length;
+    // Of the albums in Library, as every graph is (decision 0079).
+    const here = new Set(identified.map((a) => a.folder));
+    const known = artists.library === library?.id ? artists.list.filter((a) => a.folder && a.albums.some((f) => here.has(f))) : [];
+    const withPicture = known.filter((a) => a.has.some((x) => x === 'folder.jpg' || x === 'artist.jpg')).length;
+    const withFolder = known.length;
     /** @type {Card[]} */
     const out = [
       { title: 'Formats', note: 'Tracks by file type.', kind: 'bars', rows: rows(f.formats.map((/** @type {any} */ x) => [FORMAT[x.format] ?? x.format, x.n, { field: 'format', values: [x.format] }])), split: `${share(f.lossless, f.tracks)} lossless` },
@@ -344,7 +359,7 @@
     return { n: c.todo, meta: parts.length ? `${parts.join(' · ')}.` : '' };
   });
   const identified = $derived(library && albums.library === library.id ? albums.list.filter((a) => (a.place ?? 'library') === 'library') : []);
-  const needCtx = $derived({ template: library?.template, lyricsOn: lyrics.on, picture: pictureIn(whoIn(artists.list)) });
+  const needCtx = $derived({ template: library?.template, lyricsOn: lyrics.on, picture: pictureIn(whoIn(artists.list)), wait: waiting(library?.id) });
   const actions = $derived(
     library && albums.library === library.id
       ? ACTIONS.map(([id, label]) => {
@@ -353,7 +368,23 @@
         })
       : [],
   );
-  const read = $derived(!!library && folders.library === library.id && albums.library === library.id);
+  const read = $derived(!!library && folders.library === library.id && theirs.library === library.id && albums.library === library.id);
+  // Something it goes by couldn't be read, and isn't held from before.
+  const lost = $derived(
+    upkeepLost ||
+      (folders.failed && folders.library !== library?.id) ||
+      (theirs.failed && theirs.library !== library?.id) ||
+      (albums.failed && albums.library !== library?.id) ||
+      (artists.failed && artists.library !== library?.id) ||
+      (lyrics.failed && lyrics.library !== library?.id) ||
+      sourcesLost(),
+  );
+  async function readAgain() {
+    if (sourcesLost()) await loadMoving();
+    await loadAside();
+  }
+  // Albums identified that are still to go into the library, or couldn't (decision 0092).
+  const outside = $derived(sources().some((s) => s.ready + s.working + s.stayed + s.stuck > 0));
   // Shown once both lists are read and the library has folders.
   const standingShown = $derived(!!toIdentify && actions.length > 0 && (folders.rows.length > 0 || theirs.rows.length > 0 || identified.length > 0));
   /** Library, with one action's sheet open for every album that needs it. @param {string} id */
@@ -373,6 +404,7 @@
     if (library?.watch?.library && inUse + inPick) {
       const watched = library.watch.library;
       items.push({
+        id: 'incoming',
         n: inUse + inPick,
         title: inUse + inPick === 1 ? `new album in ${library.watch.folder}` : `new albums in ${library.watch.folder}`,
         meta: `${[inUse ? `${inUse} sure of ${inUse === 1 ? 'its' : 'their'} release` : '', inPick ? `${inPick} to pick a release for` : ''].filter(Boolean).join(', ')}. Used, ${inUse + inPick === 1 ? 'it moves' : 'they move'} into ${library.name}.`,
@@ -404,7 +436,6 @@
 <div class="cq-page">
   <div class="cq-pagehead">
     <div style="min-width: 0;">
-        id: 'incoming',
       <span class="gx-label">Library</span>
       <h1 class="cq-h1">{library?.name ?? ''}</h1>
       {#if library && described}
@@ -413,11 +444,11 @@
         <p class="ho-facts">{[...(hero.length ? [] : [count(library.counts.albums, 'album'), count(library.counts.files, 'track'), size(library.counts.bytes)]), described.mode, `read by ${described.players}`].join('\u00a0· ')}</p>
       {/if}
       <p class="cq-hint" style="margin-top: 4px;">
-        {#if check?.finished}Checked {when(check.finished)} · the check writes nothing{:else if check?.active}Checking now · nothing is changed{:else}Not checked yet{/if}
+        {#if check?.finished}Checked {when(check.finished)} · the check writes nothing{:else if check?.active}Checking now · nothing is changed{:else if lib.jobsLoaded}Not checked yet{/if}
       </p>
     </div>
     <div class="cq-row ho-pagehead-acts">
-      <button type="button" class="cq-btn cq-btn--quiet" disabled={!!check?.active} onclick={() => (sheet = 'check')}>{report ? 'Check again' : 'Check the library'}</button>
+      <button type="button" class="cq-btn cq-btn--quiet" disabled={!!check?.active} onclick={() => (sheet = 'check')}>{report || check?.finished ? 'Check again' : 'Check the library'}</button>
       <!-- Identify, where new music starts (decision 0079). -->
       <button type="button" class="cq-btn cq-btn--primary" onclick={() => go('identify')}>Open Identify</button>
     </div>
@@ -425,13 +456,15 @@
 
   <div class="hc-cols">
     <div class="cq-stack hc-main">
-      {#if hero.length}
-        <section class="hc-hero" aria-label="The library in figures">
-          {#each hero as [num, label] (label)}
-            <div class="cq-tile"><span class="cq-tile__num">{num}</span><span class="cq-tile__label">{label}</span></div>
-          {/each}
-        </section>
-        <p class="cq-hint" style="margin: 0;">Tap a bar or a mood to see those albums in the Library.</p>
+      {#if cards.length}
+        {#if hero.length}
+          <section class="hc-hero" aria-label="The library in figures">
+            {#each hero as [num, label] (label)}
+              <div class="cq-tile"><span class="cq-tile__num">{num}</span><span class="cq-tile__label">{label}</span></div>
+            {/each}
+          </section>
+        {/if}
+        {#if facts?.formats.length}<p class="cq-hint" style="margin: 0;">Tap a bar or a mood to see those albums in the Library.</p>{/if}
         <div class="hc-grid">
           {#each cards as k (k.title)}
             <section class="hc-fact" aria-label={k.title}>
@@ -496,7 +529,9 @@
             </section>
           {/each}
         </div>
-      {:else if !check?.active && !report}
+      {:else if !facts}
+        <ListWait what="library’s figures" failed={ours && figures.failed} again={loadFacts} />
+      {:else if !check?.active && !report && lib.reportOf === library?.id}
         <section class="cq-card" style="gap: 14px; align-items: flex-start;">
           <h2 class="cq-h2">Not checked yet</h2>
           <p class="cq-sub" style="margin: 0;">A check reads every file’s tags and covers, and changes nothing. Then Home shows the library’s facts and its health: what is missing, what disagrees and what is split.</p>
@@ -504,9 +539,12 @@
         </section>
       {/if}
 
-      {#if waitsOutside}<MovingCard />{/if}
-      {#if report && !waitsOutside}
-        <Report bind:open />
+      {#if waitsOutside}
+        <MovingCard />
+      {:else}
+        <!-- One that couldn't be read is said also beside the one from before. -->
+        {#if lib.reportFailed || (!report && lib.reportOf !== library?.id)}<ListWait line what="health report" failed={lib.reportFailed} again={loadReport} />{/if}
+        {#if report}<Report bind:open />{/if}
       {/if}
     </div>
 
@@ -532,7 +570,7 @@
           {:else}
             <div class="hc-id is-off">
               <span class="ho-num">0</span>
-              <span class="hc-todo__main"><span class="hc-todo__title">Nothing to identify</span><span class="hc-todo__meta">Every album is in Library. New folders show up in Identify after the next check.</span></span>
+              <span class="hc-todo__main"><span class="hc-todo__title">Nothing to identify</span><span class="hc-todo__meta">{outside ? 'Every folder is identified. New ones show up in Identify after the next check.' : 'Every album is in Library. New folders show up in Identify after the next check.'}</span></span>
             </div>
           {/if}
           <!-- Then those identified that are still to go into the library (decision 0092). -->
@@ -543,7 +581,9 @@
               <span class="hc-chev" aria-hidden="true"></span>
             </button>
           {/each}
-          {#if identified.length || !toGo.length}
+          {#if !identified.length && !toGo.length}
+            <p class="cq-hint" style="margin: 0;">Rename, Covers and the other actions start once the first album is in Library.</p>
+          {:else if identified.length}
           <p class="hc-sub">Of the {count(identified.length, 'album')} {toGo.length || sources().length ? 'in Library' : 'identified'}</p>
           <div>
             {#each actions as a (a.id)}
@@ -580,9 +620,10 @@
               </button>
             {/each}
           </div>
-        {:else if !standingShown}
+        {:else if !standingShown && !lost}
           <p class="cq-hint" style="margin: 0;">{!read ? 'Reading what is to do…' : `Nothing waits for you${report ? '' : ' yet'}.`}</p>
         {/if}
+        {#if lost}<ListWait line what="list of what is to do" failed again={readAgain} />{/if}
       </section>
 
       {#if report && !waitsOutside}
