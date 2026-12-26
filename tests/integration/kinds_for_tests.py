@@ -2,6 +2,7 @@
 """Kinds of job used by the job-queue tests. They run in real worker processes,
 which import this module by its name, so it stays on the tests' import path."""
 
+import json
 import os
 import time
 from collections.abc import Mapping
@@ -157,6 +158,8 @@ def _kept(of: Mapping[str, str]) -> dict[str, Any]:
 
 def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> dict[str, Any]:
     """Stands in for matching.match_album, by the album folder's name."""
+    if params.get("leave"):
+        return {"state": "left alone"}
     seen = {"acoustid": bool(params.get("acoustid")), "files": 1, "recordings": 0}
     if subject == "Busy":
         raise RuntimeError("Failed: MusicBrainz answered HTTP 503")
@@ -457,6 +460,43 @@ def fake_cover_edit(subject: str, params: Mapping[str, Any], _slots: SlotClient)
         },
         "given": {"cover_for": params.get("cover_for"), "order": params.get("cover_order")},
     }
+
+
+def gated_match(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """As fake_match, but each look-up is noted, with what it was given, and waits while there
+    is a file called hold, or hold and the folder's name; with one called busy MusicBrainz
+    refuses, and with one called half AcoustID has answered for some of the files only."""
+    if params.get("leave"):
+        return {"state": "left alone"}
+    gate = Path(params["root"]).parent / "gate"
+    given = {k: params.get(k) for k in ("heard", "said", "picked")}
+    with (gate / "looked").open("a", encoding="utf-8") as noted:
+        noted.write(json.dumps({"folder": subject, **given}) + "\n")
+    for _ in range(600):
+        if not ((gate / "hold").exists() or (gate / f"hold {subject}").exists()):
+            break
+        time.sleep(0.05)
+    if (gate / "half").exists():
+        told = {"library": params["library"], "folder": subject}
+        slots.call("match.heard", {**told, "heard": {"01.mp3": ["rec-1"], "02.mp3": []}})
+        raise RuntimeError("NotHeard: AcoustID didn’t answer.")
+    if (gate / "busy").exists():
+        raise RuntimeError("Failed: MusicBrainz answered HTTP 503")
+    found = fake_match(subject, params, slots)
+    if params.get("picked"):
+        # A release the user picked stays it, sure or not.
+        found = {**found, "state": "sure", "chosen": _chosen("north", changed=True)}
+    return found
+
+
+def busy_pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+    """As fake_pick, but for a release called busy, which MusicBrainz gives no answer about."""
+    if params["release"].startswith("busy"):
+        raise RuntimeError(
+            "Failed: HTTPError: 503 Server Error: Service Temporarily Unavailable for url: "
+            "http://made-up/ws/2/release/1"
+        )
+    return fake_pick(subject, params, slots)
 
 
 def slow_match(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:

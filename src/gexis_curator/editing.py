@@ -57,6 +57,7 @@ from .proposals import (
     MatchService,
     Proposals,
     as_it_waits,
+    stands,
 )
 from .slots import SlotClient
 from .spelling import respelt
@@ -852,6 +853,7 @@ def _action(
 def taken_up(service: MatchService, library: int, folders: list[str]) -> None:
     """These albums are being worked on from here."""
     service.proposals.take_up(library, folders)
+    stands(service.proposals, service.jobs, library, folders)
 
 
 def _wait(

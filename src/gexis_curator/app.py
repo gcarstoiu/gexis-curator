@@ -318,6 +318,7 @@ def create_app(
     )
     app[MATCH_KEY].server = app[MIRROR_KEY].params
     app[SERVICE_KEY].identifies = app[MATCH_KEY].on
+    libraries.noticed = app[MATCH_KEY].noticed
     app[MATCH_KEY].proposals.changed = live.store("proposals")
     app[MATCH_KEY].settings = settings
     app[sources.SOURCES_KEY] = settings
@@ -409,6 +410,7 @@ def create_app(
     app[MATCH_KEY].keeps = copies.kept_in_identify
     hooks[duplicates.KIND] = duplicates.delete_hooks(copies)
     calls = {
+        "match.heard": app[MATCH_KEY].heard_so_far,
         "undo.keep": undo.keep,
         "undo.keep_all": undo.keep_all,
         "undo.written": undo.written,

@@ -131,7 +131,7 @@ async def test_a_folder_identified_again_keeps_what_was_typed_and_heard(
     client: Client, tmp_path: Path
 ) -> None:
     matches = client.app[MATCH_KEY]
-    job = {"params": {"library": 1, "said": {"artist": "Example Duo"}}}
+    job = {"id": 98, "params": {"library": 1, "said": {"artist": "Example Duo"}}}
     hooks = client.app[SCHEDULER_KEY].hooks["match"]
     assert hooks.prepare is not None
     asked = hooks.prepare(job, "Hard")
@@ -140,7 +140,7 @@ async def test_a_folder_identified_again_keeps_what_was_typed_and_heard(
     body = {"folders": ["Hard", "Busy"], "artist": "Example Duo"}
     await client.post("/api/libraries/1/match", json=body)
     await idle(client)
-    again = {"params": {"library": 1}}
+    again = {"id": 99, "params": {"library": 1}}
     for folder in ("Hard", "Busy"):  # the look-up of the second failed
         assert hooks.prepare(again, folder)["said"] == {"artist": "Example Duo"}
     # Its files changed since, such as by an edit: they say what it is now.
