@@ -157,7 +157,6 @@ def test_the_pages_of_an_ogg_file() -> None:
     assert plays._pages(data[: 831 * 50], 49) == (49, False, False)
 
 
-@pytest.mark.skipif(not HAS_FLAC, reason="needs flac, which the image has")
 def test_a_wavpack_file_whose_last_block_holds_no_sound(tmp_path: Path) -> None:
     """The place it gives was taken for the end of the music: 0:00."""
     path = tmp_path / "a.wv"
@@ -185,6 +184,7 @@ def test_a_recording_of_a_station_that_was_playing(tmp_path: Path) -> None:
         assert found is not None and found[1] is True
 
 
+@pytest.mark.skipif(not HAS_FLAC, reason="needs flac, which the image has")
 def test_a_flac_files_own_checksum(tmp_path: Path) -> None:
     path = tmp_path / "a.flac"
     path.write_bytes(SORTS["a.flac"])
