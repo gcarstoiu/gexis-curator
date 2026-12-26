@@ -65,8 +65,8 @@
   const sel = $derived(route.opened?.album ?? null);
   const artistOpen = $derived(route.opened?.artist ?? null);
   let picking = $state(false);
-  /** @type {string[]} */
-  let picked = $state([]);
+  // The folders ticked: looked up for every album shown, and replaced whole on each change.
+  let picked = $state.raw(/** @type {ReadonlySet<string>} */ (new Set()));
   let cap = $state(STEP);
   let found = $state.raw(/** @type {Record<string, string>} */ ({}));
   /** @type {string[] | null} */
@@ -121,7 +121,7 @@
     const id = library?.id ?? null;
     if (shownId !== null && id !== shownId) {
       untrack(() => {
-        picked = [];
+        picked = new Set();
         picking = false;
         if (route.opened) stayHere(null);
       });
@@ -181,6 +181,8 @@
   const searched = $derived(identified.filter((a) => why(a) !== null));
   // The time Added is counted from, moved on once a minute while the page is open, so a
   // filter of the last few minutes keeps up (decision 0055).
+  // Those ticked that are still there: what the panel counts and acts on.
+  const ticked = $derived(identified.filter((a) => picked.has(a.folder)));
   let clock = $state(Date.now());
   onMount(() => {
     const tick = setInterval(() => (clock = Date.now()), 60000);
@@ -292,8 +294,10 @@
   const double = $derived(copies.library === library?.id ? inLibrary(copies.releases) : []);
   const doubled = $derived(new Map(double.flatMap((r) => r.copies.map((c) => [c.folder, r.copies.length > 2 ? 'In Library more than once' : 'In Library twice']))));
   const twice = $derived.by(() => {
-    if (copies.library === library?.id && !copies.offered) return { says: `Not offered: ${{ readonly: 'its folder is read-only', watched: 'its albums move into its library' }[copies.reason] ?? 'its originals are never touched'}`, off: true, n: 0 };
-    const on = new Set((picking ? identified.filter((a) => picked.includes(a.folder)) : shown).map((a) => a.folder));
+    // Not read yet, or not readable: its sheet then reads them again.
+    if (copies.library !== library?.id || !copies.loaded) return copies.failed ? { says: 'Couldn’t be read', short: 'not read', off: false, n: 0 } : { says: 'Reading…', short: '…', off: true, n: 0 };
+    if (!copies.offered) return { says: `Not offered: ${{ readonly: 'its folder is read-only', watched: 'its albums move into its library' }[copies.reason] ?? 'its originals are never touched'}`, short: 'off', off: true, n: 0 };
+    const on = new Set((picking ? ticked : shown).map((a) => a.folder));
     const here = double.filter((r) => r.copies.some((c) => on.has(c.folder)));
     const spare = here.reduce((n, r) => n + r.copies.filter((c) => c.among).length, 0);
     const kept = copies.kept.length;
@@ -530,7 +534,7 @@
     q = artist?.ways ? '' : (artistOpen ?? '');
     view = 'albums';
     picking = true;
-    picked = [...folders];
+    picked = new Set(folders);
     openHere(null);
   }
 
@@ -540,15 +544,17 @@
       openHere({ album: a.folder, from: 'Library' });
       return;
     }
-    picked = picked.includes(a.folder) ? picked.filter((f) => f !== a.folder) : [...picked, a.folder];
+    const now = new Set(picked);
+    if (!now.delete(a.folder)) now.add(a.folder);
+    picked = now;
   }
-  const allShown = $derived(shown.length > 0 && shown.every((a) => picked.includes(a.folder)));
+  const allShown = $derived(shown.length > 0 && shown.every((a) => picked.has(a.folder)));
   function toggleAll() {
-    picked = allShown ? [] : shown.map((a) => a.folder);
+    picked = new Set(allShown ? [] : shown.map((a) => a.folder));
   }
   function togglePicking() {
     picking = !picking;
-    picked = [];
+    picked = new Set();
   }
   /** @param {string} id */
   function headSort(id) {
@@ -573,7 +579,7 @@
   {@const url = coverShown(a, true)}
   <span class="lb-cover {url ? '' : 'is-none'}"
     >{#if url}<img src={url} alt="" loading="lazy" onerror={() => coverMissed(a, true)} />{:else}{none}{/if}{#if picking}<span
-        class="lb-pick {picked.includes(a.folder) ? 'is-on' : ''}"
+        class="lb-pick {picked.has(a.folder) ? 'is-on' : ''}"
         aria-hidden="true"><span class="cq-check__box"></span></span
       >{:else if doubled.has(a.folder)}<span class="lb-twice" title={doubled.get(a.folder)}>{@html icon('dupes')}<span class="cq-visually-hidden">{doubled.get(a.folder)}</span></span>{/if}</span
   >
@@ -584,7 +590,7 @@
     {#if here}
       <ArtistPage
         name={artistOpen}
-        albums={albums.list}
+        albums={identified}
         id={route.opened?.id}
         who={artist ?? undefined}
         from={route.opened?.from ?? 'Library'}
@@ -792,7 +798,7 @@
         <!-- One place to act on several albums (decision 0079): the albums shown, or those selected. -->
         {#if shown.length || picking}
           <ActionPanel
-            albums={picking ? identified.filter((a) => picked.includes(a.folder)) : shown}
+            albums={picking ? ticked : shown}
             selecting={picking}
             filtered={!!want || filter.conds.length > 0}
             shown={shown.length}
@@ -800,7 +806,7 @@
             ctx={needCtx}
             open={(id, list, run) => (acting = { id, albums: list, run })}
             {toggleAll}
-            together={() => (together = [...picked])}
+            together={() => (together = ticked.map((a) => a.folder))}
             done={togglePicking}
             duplicates={twice}
             openDuplicates={() => (dupes = true)}
@@ -833,7 +839,7 @@
               <div class="lb-grid">
                 {#each g.items as a (a.folder)}
                   {@const w = why(a)}
-                  <button type="button" class="lb-card {picking && picked.includes(a.folder) ? 'is-picked' : ''}" aria-pressed={picking ? (picked.includes(a.folder) ? 'true' : 'false') : undefined} onclick={() => tap(a)}>
+                  <button type="button" class="lb-card {picking && picked.has(a.folder) ? 'is-picked' : ''}" aria-pressed={picking ? (picked.has(a.folder) ? 'true' : 'false') : undefined} onclick={() => tap(a)}>
                     {@render cover(a, 'No cover')}
                     <span class="lb-t">{titled(a)}</span>
                     <span class="lb-m">{meta(a)}</span>
@@ -853,7 +859,7 @@
                 </div>
                 {#each g.items as a (a.folder)}
                   {@const w = why(a)}
-                  <button type="button" class="lb-row {picking && picked.includes(a.folder) ? 'is-picked' : ''}" aria-pressed={picking ? (picked.includes(a.folder) ? 'true' : 'false') : undefined} onclick={() => tap(a)}>
+                  <button type="button" class="lb-row {picking && picked.has(a.folder) ? 'is-picked' : ''}" aria-pressed={picking ? (picked.has(a.folder) ? 'true' : 'false') : undefined} onclick={() => tap(a)}>
                     {@render cover(a, 'None')}
                     <span class="lb-cell">
                       <span class="lb-t">{titled(a)}</span>
@@ -891,7 +897,7 @@
 </Held>
 <Held of={together}>
   {#snippet children(folders)}
-    <BulkEditSheet folders={folders} close={() => (together = null)} done={() => ((picking = false), (picked = []))} />
+    <BulkEditSheet folders={folders} close={() => (together = null)} done={() => ((picking = false), (picked = new Set()))} />
   {/snippet}
 </Held>
 <Held of={findingCover}>
@@ -922,7 +928,7 @@
 {#if library}
   <Held of={matching}>
     {#snippet children(folders)}
-      <MatchSheet library={library.id} folders={folders} close={() => (matching = null)} started={() => ((picking = false), (picked = []))} />
+      <MatchSheet library={library.id} folders={folders} close={() => (matching = null)} started={() => ((picking = false), (picked = new Set()))} />
     {/snippet}
   </Held>
 {/if}
@@ -931,7 +937,7 @@
 {/if}
 <Held of={acting}>
   {#snippet children(run)}
-    <RunSheet action={run.id} albums={run.albums} run={run.run} close={() => ((acting = null), (picking = false), (picked = []))} show={(folders) => ((picking = true), (picked = folders), openHere(null))} />
+    <RunSheet action={run.id} albums={run.albums} run={run.run} close={() => ((acting = null), (picking = false), (picked = new Set()))} show={(folders) => ((picking = true), (picked = new Set(folders)), openHere(null))} />
   {/snippet}
 </Held>
 {#if dupes}

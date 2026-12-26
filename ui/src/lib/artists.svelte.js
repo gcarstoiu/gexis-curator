@@ -187,11 +187,11 @@ export function credits(a) {
   ].filter(Boolean).join(' · ');
 }
 
-/** The facts as one line. @param {Artist} a */
-export function factsLine(a) {
+/** The facts as one line. @param {Artist} a @param {number} albums how many it has in Library */
+export function factsLine(a, albums) {
   const f = a.detail?.facts ?? {};
   const years = f.begin ? `${f.begin.slice(0, 4)} to ${f.end ? f.end.slice(0, 4) : 'now'}` : '';
-  return [f.type, f.area, years, `${a.albums.length} ${a.albums.length === 1 ? 'album' : 'albums'} in this library`].filter(Boolean).join(' · ');
+  return [f.type, f.area, years, `${albums} ${albums === 1 ? 'album' : 'albums'} in this library`].filter(Boolean).join(' · ');
 }
 
 // The release types an artist's page lists (George's rc.8 findings, decision 0055): kept by

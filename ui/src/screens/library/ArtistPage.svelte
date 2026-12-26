@@ -158,7 +158,7 @@
         <h2 class="cq-h1" style="margin: 0; overflow-wrap: anywhere;">{name}</h2>
         {#if chip}<span class="cq-chip {chip.cls}">{chip.text}</span>{/if}
       </div>
-      {#if who}<p class="ap-facts">{factsLine(who)}</p>{/if}
+      {#if who}<p class="ap-facts">{factsLine(who, own.length)}</p>{/if}
       {#if who?.ways}
         <div class="ap-ways">
           <p>Its albums write the name in {who.ways.length} ways, so players show {who.ways.length === 2 ? 'two' : 'several'} artists: {#each who.ways as w, i (w.name)}{i ? ', ' : ''}<strong>{w.name}</strong> on {w.albums}{w.apart ? ` (it differs in ${w.apart})` : ''}{/each}.</p>
