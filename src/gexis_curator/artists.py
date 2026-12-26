@@ -90,7 +90,12 @@ def wanted_of(listed: list[dict[str, Any]]) -> list[dict[str, Any]]:
     but those looked up already. One without such a folder is looked up too, and what is found
     is kept in the curator (decision 0107); once it has one, it is looked up for that. One
     whose picture or background was written by hand, and never looked up, is looked up for
-    what it lacks (decision 0064)."""
+    what it lacks (decision 0064); and so is one left without a picture as a source couldn't
+    be asked, or broke off."""
+
+    def cut_short(detail: Mapping[str, Any]) -> bool:
+        return bool(detail.get("errors")) and not detail.get("picture")
+
     return [
         a
         for a in listed
@@ -99,6 +104,7 @@ def wanted_of(listed: list[dict[str, Any]]) -> list[dict[str, Any]]:
             a["state"] not in ("found", "written", "writing", "dismissed", "kept")
             or (a["state"] == "written" and not looked(a.get("detail")))
             or (a["state"] == "kept" and a["folder"] is not None)
+            or (a["state"] in ("written", "kept") and cut_short(a.get("detail") or {}))
         )
     ]
 
@@ -119,6 +125,19 @@ def written_topics(detail: Mapping[str, Any]) -> list[str]:
     """The topics the curator wrote for an artist, by the files it wrote."""
     names = {str(w.get("name")) for w in detail.get("written") or []}
     return [t for t in TOPICS if names & set(TOPIC_FILES[t])]
+
+
+def _stays(staging: Path, state: str, detail: Mapping[str, Any]) -> list[str]:
+    """The topics a look-up leaves as they are: those written, chosen by hand or found before.
+    What was put back is looked for anew, and so is a picture that isn't kept any more."""
+    mine = written_topics(detail)
+
+    def there(topic: str) -> bool:
+        staged = str(detail[topic].get("staged") or "")
+        return topic == "bio" or (bool(staged) and (staging / staged).is_file())
+
+    back = state in ("undone", "dismissed", "nothing")
+    return [t for t in TOPICS if detail.get(t) and (t in mine or (not back and there(t)))]
 
 
 def waiting(detail: Mapping[str, Any], state: str | None) -> list[str]:
@@ -209,10 +228,13 @@ def _stage(session: Any, url: str, staging: Path) -> dict[str, Any] | None:
     if kind not in ("image/jpeg", "image/jpg"):
         return None
     data = b""
-    for chunk in response.iter_content(65536):
-        data += chunk
-        if len(data) > LARGEST:
-            return None
+    try:
+        for chunk in response.iter_content(65536):
+            data += chunk
+            if len(data) > LARGEST:
+                return None
+    except Exception as error:  # requests' errors, as in _get
+        raise Failed(f"{host} broke off its picture ({type(error).__name__})") from None
     if not data.startswith(b"\xff\xd8"):
         return None
     digest = hashlib.sha256(data).hexdigest()
@@ -626,6 +648,10 @@ def album_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> 
     return {"state": "written", "written": written, "skipped": skipped, "removed": removed}
 
 
+# What an XML file can't hold, whatever a service's text has.
+_NOT_IN_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
 def nfo(detail: Mapping[str, Any], mbid: str) -> str:
     """artist.nfo in Kodi's format (the S7 research, from Kodi 21.3's source): the facts,
     the biography, and every source's credit, at the end of the biography."""
@@ -637,7 +663,7 @@ def nfo(detail: Mapping[str, Any], mbid: str) -> str:
 
     def add(tag: str, value: Any) -> None:
         if value:
-            lines.append(f"    <{tag}>{escape(str(value))}</{tag}>")
+            lines.append(f"    <{tag}>{escape(_NOT_IN_XML.sub('', str(value)))}</{tag}>")
 
     add("name", facts.get("name") or detail.get("name"))
     add("musicBrainzArtistID", mbid)
@@ -1086,29 +1112,30 @@ def artist_hooks(service: ArtistService) -> Hooks:
         if outcome != "done" or detail.get("state") != "found":
             prior, meant = _settled(service.root(library), {**prior, "meant": meant}), None
         # What the curator wrote, by hand or before, stays written and the curator's to put
-        # back; the look-up's find for that topic is never offered over it (decision 0064).
-        mine = written_topics(prior)
+        # back; so does all else the artist has, and a look-up adds what it lacks (0064).
+        mine, was = written_topics(prior), before["state"] if before else "failed"
+        stays = _stays(service.staging, was, prior)
         if outcome != "done":
-            if mine:
-                service.artists.keep(
-                    library, mbid, "written", {**prior, "error": plain(str(detail))}
-                )
-            else:
-                name = names.get(mbid, "")
-                service.artists.keep(
-                    library, mbid, "failed", {"name": name, "error": plain(str(detail))}
-                )
+            state = "written" if mine else "failed" if was in ("writing", "nothing") else was
+            name = prior.get("name") or names.get(mbid, "")
+            kept = {**prior, "name": name, "error": plain(str(detail))}
+            service.artists.keep(library, mbid, state, kept)
             return detail
         kept = {**detail, "name": names.get(mbid) or (detail.get("facts") or {}).get("name", "")}
-        for topic in mine:
-            if prior.get(topic):
+        for topic in {*mine, *stays}:
+            if topic in stays:
                 kept[topic] = prior[topic]
             else:
                 kept.pop(topic, None)
+        if "bio" in stays:
+            # The one shown is among those to choose from, also one found for another (0112).
+            bio, listed = prior["bio"], kept.get("bios") or prior.get("bios") or []
+            same = [bio if b.get("source") == bio.get("source") else b for b in listed]
+            kept["bios"] = same if bio in same else [*same, bio]
         for carried in ("written", "written_in", "written_by", "skipped", "by_hand"):
             if prior.get(carried):
                 kept[carried] = prior[carried]
-        kept["waiting"] = [t for t in TOPICS if detail.get(t) and t not in mine]
+        kept["waiting"] = [t for t in TOPICS if kept.get(t) and t not in mine]
         homeless = not (album_artists(service.credited(library)).get(mbid) or {}).get("folder")
         if homeless:
             # No folder of its own (decision 0080): kept in the curator, and only what goes
@@ -1117,12 +1144,11 @@ def artist_hooks(service: ArtistService) -> Hooks:
                 a["shown"] == mbid and a["in_library"] for a in service.shown(library).values()
             )
             kept["waiting"] = [t for t in kept["waiting"] if t != "background"] if shown else []
-        state = str(detail.get("state", "nothing"))
-        if state == "found":
-            # Written at once (decision 0107), else kept in the curator.
-            state = "writing" if kept["waiting"] else "written" if mine else "kept"
-        elif mine:
-            state = "written"
+        found = detail.get("state") == "found"
+        # Written at once (decision 0107), else kept in the curator.
+        state = "written" if mine else "kept" if found or stays else "nothing"
+        if kept["waiting"]:
+            state = "writing"
         if meant:
             kept["meant"] = meant
             if state != "writing":
@@ -1132,7 +1158,7 @@ def artist_hooks(service: ArtistService) -> Hooks:
         came = {"picture": bool(detail.get("picture")), "bio": bool(detail.get("bio"))}
         if state == "writing":
             return {**came, "state": "found"}
-        if state == "kept":
+        if state == "kept" and found:
             return {**came, "state": "kept", "reason": KEPT, "code": "no folder"}
         why = {} if state == "written" else {"reason": detail.get("reason") or NOTHING}
         return {**came, "state": "written" if state == "written" else "nothing", **why}

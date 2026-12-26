@@ -3,6 +3,7 @@
 look-up job, what it keeps, and the order of sources; a stand-in for the worker."""
 
 import asyncio
+import io
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient
 from answers_for_tests import answer as answered
 from audio_for_tests import make
+from PIL import Image
 
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
@@ -278,3 +280,72 @@ async def test_a_stop_just_after_writing_leaves_no_file_that_looks_like_the_user
     await idle(client)
     assert not (band / "artist.nfo").exists()
     assert (band / "folder.jpg").read_bytes() == b"the user's own"
+
+
+def drawn(shade: int) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (600, 600), (shade, 20, 90)).save(out, "JPEG")
+    return out.getvalue()
+
+
+async def uploaded(client: Client, mbid: str, data: bytes) -> None:
+    sent = await client.post(
+        f"/api/libraries/1/artists/art/upload?mbid={mbid}&topic=picture",
+        data=data,
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert sent.status == 202
+    await idle(client)
+
+
+async def test_a_look_up_leaves_what_an_artist_has(client: Client, tmp_path: Path) -> None:
+    """A picture chosen by hand for an artist without a folder of its own, then Artist pictures
+    for one of its albums; and a look-up that fails."""
+    service = client.app[ARTISTS_KEY]
+    await uploaded(client, SPREAD, drawn(10))
+    chosen = service.artists.all(1)[SPREAD]["detail"]["picture"]
+    [folder, *_] = (await listed(client))[SPREAD]["albums"]
+    # Its sources have nothing for it.
+    await client.post("/api/libraries/1/artists/look-up", json={"folders": [folder]})
+    await idle(client)
+    spread = service.artists.all(1)[SPREAD]
+    assert (spread["state"], spread["detail"]["picture"]) == ("kept", chosen)
+    assert spread["detail"]["facts"] == {"name": "Other"}
+
+    hooks = artist_hooks(service)
+    assert hooks.record is not None
+    job = {"id": 9, "kind": "artists", "params": {"library": 1, "names": {SPREAD: "Spread"}}}
+    bio = {"text": "Made up.", "source": "Wikipedia", "page": "", "licence": ""}
+    theirs = {"staged": "b" * 64 + ".jpg", "source": "fanart.tv"}
+    answer = {"state": "found", "facts": {}, "picture": theirs, "bio": bio, "bios": [bio]}
+    hooks.record(job, SPREAD, "done", answer)
+    spread = service.artists.all(1)[SPREAD]
+    assert (spread["detail"]["picture"], spread["detail"]["bio"]) == (chosen, bio)
+
+    # Another biography chosen stays too, and is still among those to choose from.
+    other = {**bio, "text": "Another life.", "source": "TheAudioDB"}
+    service.artists.set(spread["id"], "kept", {**spread["detail"], "bio": other})
+    hooks.record(job, SPREAD, "done", answer)
+    before = service.artists.all(1)[SPREAD]
+    assert before["detail"]["bio"] == other and before["detail"]["bios"] == [bio, other]
+    hooks.record(job, SPREAD, "failed", "musicbrainz.org couldn't be reached")
+    after = service.artists.all(1)[SPREAD]
+    assert after["detail"].pop("error") and after["state"] == before["state"]
+    assert after["detail"] == before["detail"]
+
+
+async def test_a_picture_kept_is_written_once_the_artist_has_a_folder(
+    client: Client, tmp_path: Path
+) -> None:
+    await uploaded(client, SPREAD, drawn(10))
+    where = tmp_path / "music" / "Spread"
+    album: dict[str, Any] = {"title": "t", "album": "New", "albumartist": "Spread"}
+    make(where / "New" / "01.mp3", **album, mb_albumartistid=SPREAD)
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    assert not (where / "folder.jpg").exists()
+    await client.post("/api/libraries/1/artists/look-up", json={})
+    await idle(client)
+    assert (where / "folder.jpg").read_bytes() == drawn(10)
+    detail = client.app[ARTISTS_KEY].artists.all(1)[SPREAD]["detail"]
+    assert detail["picture"]["source"] == "Uploaded" and detail["waiting"] == []
