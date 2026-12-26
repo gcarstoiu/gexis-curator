@@ -587,3 +587,55 @@ async def test_the_artists_view_gets_small_pictures(client: Client, tmp_path: Pa
     assert len(list(kept.iterdir())) == 2
     await tidying.once(client.app)
     assert await small(url) == ((360, 360), 80)
+
+
+async def test_a_stop_half_way_through_replacing_loses_neither_picture(
+    client: Client, tmp_path: Path
+) -> None:
+    """The user's own was out of the way and the new one written as the service stopped: done
+    once more, the new one is the curator's, and Put back brings the user's own."""
+    band, service = tmp_path / "music" / "Band", client.app[ARTISTS_KEY]
+    (band / "folder.jpg").write_bytes(b"the user's own")
+    given = keep_own(tmp_path / "music", "Band", ["folder.jpg"], service.staging)
+    picture = {"staged": keep_picture(service.staging, drawn(10)), "source": "Uploaded"}
+    detail = {"name": "Band", "picture": picture, "by_hand": ["picture"], "replaced": given}
+    service.artists.keep(1, BAND, "writing", detail)
+    number = service.artists.all(1)[BAND]["id"]
+    hooks = file_hooks(service)
+    assert hooks.prepare is not None and hooks.record is not None
+    job: dict[str, Any] = {
+        "id": 9,
+        "library": "1:you",
+        "kind": "artist-files",
+        "params": {"library": 1, "action": "write", "topics": ["picture"], "replace": True},
+    }
+    params = {**job["params"], **hooks.prepare(job, str(number))}
+    (band / "folder.jpg").rename(band / ".own-folder.jpg.curator-new")
+    (band / "folder.jpg").write_bytes(drawn(10))
+    # Not told: at the next start the unit is done once more.
+    params = {**job["params"], **hooks.prepare(job, str(number))}
+    done = artist_files(str(number), params, None)  # type: ignore[arg-type]
+    assert [w["name"] for w in done["written"]] == ["folder.jpg", "artist.jpg"]
+    assert set(files_in(band)) == {"folder.jpg", "artist.jpg"}
+    hooks.record(job, str(number), "done", done)
+    assert service.artists.all(1)[BAND]["detail"]["replaced"] == given
+    await client.post("/api/libraries/1/artists/put-back", json={})
+    await idle(client)
+    assert {k: v[0] for k, v in files_in(band).items()} == {"folder.jpg": b"the user's own"}
+
+
+async def test_a_picture_of_the_curators_beside_the_users_is_still_written_anew(
+    client: Client, tmp_path: Path
+) -> None:
+    """As a version before this one left it: the curator's folder.jpg beside the user's
+    artist.jpg. The credit is of the one written."""
+    band, service = tmp_path / "music" / "Band", client.app[ARTISTS_KEY]
+    await client.post("/api/libraries/1/artists/look-up", json={})
+    await idle(client)
+    (band / "artist.jpg").write_bytes(b"the user's own")
+    said = await uploaded(client, BAND, drawn(10))
+    assert said["job"] is not None and said["own"] == []
+    assert (band / "folder.jpg").read_bytes() == drawn(10)
+    assert (band / "artist.jpg").read_bytes() == b"the user's own"
+    assert "Picture: Uploaded" in (band / "artist.nfo").read_text()
+    assert service.artists.all(1)[BAND]["state"] == "written"

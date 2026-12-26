@@ -594,8 +594,8 @@ def artist_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) ->
             removed, kept = [*removed, *gone], [*kept, *stay]
         left = []
         for file in own:
-            folder = file["folder"] if file["folder"] in there else [*holds, *there][0]
-            if not _brought_back(root / folder, staging, file):
+            back = [f for f in (file["folder"], *holds, *there) if (root / f).is_dir()]
+            if not back or not _brought_back(root / back[0], staging, file):
                 left.append(file)
         for folder in there:
             with contextlib.suppress(OSError):  # only when nothing else is in it
@@ -625,7 +625,12 @@ def artist_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) ->
         plan.append((files_of(topic, tracks), data))
     if params.get("nfo"):
         plan.append(((NFO,), str(params["nfo"]).encode()))
-    written, skipped = _write_plan(here, plan, earlier, params.get("replaced") or [])
+    given = list(params.get("replaced") or [])
+    written, skipped = _write_plan(here, plan, earlier, given)
+    for file in given:
+        # Left by a stop half-way (_aside).
+        if _same(hidden := here / f".own-{file['name']}.curator-new", file["sha256"]):
+            hidden.unlink()
     removed = []
     if tracks and "artist.jpg" in {w["name"] for w in written}:
         # From a version that wrote folder.jpg there too: it would show the former picture.
@@ -1372,8 +1377,9 @@ def _as_credited(
     out = dict(detail)
     for topic in ("picture", "background"):
         staged = str((detail.get(topic) or {}).get("staged") or "")
-        own = any(name not in names for name in standing(here, files_of(topic, tracks)))
-        if staged.split(".")[0] not in mine and (topic not in topics or (own and not replace)):
+        there = standing(here, files_of(topic, tracks))
+        stays = bool(there) and not replace and names.isdisjoint(there)
+        if staged.split(".")[0] not in mine and (topic not in topics or stays):
             out.pop(topic, None)
     return out
 

@@ -1084,7 +1084,7 @@ async def _keep_artist(
     service = request.app[ARTISTS_KEY]
     library, entry = found["library"], found["entry"]
     mbid, folder = entry["mbid"], str(entry["folder"] or "")
-    replace = bool(asked.get("replace"))
+    replace = str(asked.get("replace")).lower() in ("true", "1")
 
     def beside() -> tuple[bool, list[str], list[dict[str, Any]]]:
         """Whether the curator's own is there to be written anew, and the user's."""
