@@ -2,6 +2,7 @@
 <!-- Add or change one of the Library's filter conditions (Filters.dc.html, canvas version 127;
      decision 0053): first what it is about, then its values. -->
 <script>
+  import { folded } from '../../lib/search.js';
   import { onMount } from 'svelte';
   import { FIELDS, GROUPS, UNITS, healthFields, field as fieldOf, folderOptions, spans, spanWords } from '../../lib/filters.svelte.js';
   import { onTop } from '../../lib/onTop.js';
@@ -43,7 +44,7 @@
   const options = $derived(f?.options?.(albums, ctx) ?? []);
   const unread = $derived(f?.files ? albums.filter((a) => !a.read).length : 0);
   const folders = $derived(f?.kind === 'folders' ? folderOptions(albums) : []);
-  const shownFolders = $derived(folders.filter((o) => !seek.trim() || o.path.toLocaleLowerCase().includes(seek.trim().toLocaleLowerCase())).slice(0, 200));
+  const shownFolders = $derived(folders.filter((o) => !seek.trim() || folded(o.path).includes(folded(seek.trim()))).slice(0, 200));
   const noYear = $derived(albums.filter((a) => a.year == null).length);
 
   /** @param {string} v */

@@ -42,7 +42,8 @@
   import NotWritten from './library/NotWritten.svelte';
   import { runs, sawRun } from '../lib/runs.svelte.js';
   import OneActionSheet from './library/OneActionSheet.svelte';
-  import { COLOR, ACTIONS, icon, couldUse, namedFolder, editionOf } from '../lib/actions.js';
+  import { COLOR, ACTIONS, icon, couldUse } from '../lib/actions.js';
+  import { folded } from '../lib/search.js';
   import { lyrics, loadLyrics } from '../lib/lyrics.svelte.js';
   import ArtistGrid from './library/ArtistGrid.svelte';
   import ArtistPage from './library/ArtistPage.svelte';
@@ -173,12 +174,13 @@
     cap = STEP;
   });
 
-  const want = $derived(q.trim().toLocaleLowerCase());
+  const want = $derived(folded(q.trim()));
+  // Each album's words, once for each list: folding them all at every letter typed takes a while.
+  const words = $derived(new Map(want ? albums.list.map((a) => [a, folded([a.title, a.artist, a.genre, a.folder].join('\n'))]) : []));
   /** Why an album matches the search: '' for its name, artist, genre or folder. @param {Album} a */
   function why(a) {
     if (!want) return '';
-    const text = [a.title, a.artist, a.genre, a.folder].join('\n').toLocaleLowerCase();
-    if (text.includes(want)) return '';
+    if (words.get(a)?.includes(want)) return '';
     return found[a.folder] ?? null;
   }
   // Library holds the albums identified (decision 0079); Identify holds the rest.
@@ -209,7 +211,7 @@
   });
   // What Library's actions read of each album: the library's names, whether lyrics are on,
   // each artist's picture (decision 0079).
-  const needCtx = $derived({ template: library?.template, lyricsOn: lyrics.on, picture: ctx.picture, wait: waiting(library?.id) });
+  const needCtx = $derived({ lyricsOn: lyrics.on, picture: ctx.picture, wait: waiting(library?.id) });
   /** @param {string} x @param {string} y */
   const text = (x, y) => (x === '' ? (y === '' ? 0 : 1) : y === '' ? -1 : nameOrder(x, y));
   const ORDER = /** @type {Record<string, (x: Album, y: Album) => number>} */ ({
@@ -272,8 +274,7 @@
   const count = (n, one, many) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : (many ?? one + 's')}`;
   /** Its title, with which edition it is where another album has its folder's name (0108). @param {Album} a */
   function titled(a) {
-    const edition = editionOf(a, library?.template);
-    return edition ? `${a.title} (${edition})` : a.title;
+    return a.edition ? `${a.title} (${a.edition})` : a.title;
   }
   /** @param {Album} a */
   function meta(a) {
@@ -525,8 +526,11 @@
       /** @type {(() => void) | null} */
       let go = () => (oneAct = { action: /** @type {'rename' | 'clean' | 'sound' | 'lyrics' | 'health'} */ (id), album: a });
       if (id === 'rename' && miss && (a.discs ?? 0) > 1) says = `In ${a.discs} disc folders; Rename puts them in one`;
-      else if (id === 'rename' && (a.strays ?? 0) > 0) says = `${a.strays === 1 ? '1 of its tracks is' : `${a.strays} of its tracks are`} in another album’s folder; Rename brings ${a.strays === 1 ? 'it' : 'them'} here`;
-      else if (id === 'rename' && (a.split ?? 0) > 0) says = 'Its folder holds another album too; Rename puts each in its own folder';
+      else if (id === 'rename' && miss && (a.strays ?? 0) > 0) says = `${a.strays === 1 ? '1 of its tracks is' : `${a.strays} of its tracks are`} in another album’s folder; Rename brings ${a.strays === 1 ? 'it' : 'them'} here`;
+      else if (id === 'rename' && miss && a.twice) says = 'Its folder holds this album twice; Rename puts the second copy in a folder beside it';
+      else if (id === 'rename' && miss && (a.split ?? 0) > 0) says = 'Its folder holds another album too; Rename puts each in its own folder';
+      else if (id === 'rename' && miss) says = a.to ? `${no}: its folder becomes ${a.to}${a.beside ? ' (…), beside another copy' : ''}` : 'Its folder has the pattern’s name, its files don’t all';
+      else if (id === 'rename' && a.stays) says = `Can’t get the pattern’s names: ${a.stays}`;
       if (a.loose && id === 'rename') [says, go] = ['Loose tracks keep their folder and their file names', null];
       if (a.loose && id === 'covers' && !a.cover_file && !a.embedded) says = 'A collection has no cover of its own; you can choose one';
       if (id === 'health' && a.wrong) says = `${count(a.wrong, 'file')} ${a.wrong === 1 ? 'doesn’t' : 'don’t'} play${a.played ? '' : ', by the first look at it'}`;
@@ -534,7 +538,6 @@
       // A run under way has yet to come to it.
       const coming = !!a.asked?.includes(id);
       if (coming) says = 'Its turn comes in the run under way';
-      if (id === 'rename' && miss && !(a.discs || a.strays || a.split)) says = `${no}: its folder becomes ${namedFolder(a, library?.template)}`;
       if (id === 'covers') go = () => (findingCover = a);
       const wait = needCtx.wait[id] ?? '';
       if (id === 'lyrics' && !wait && !lyrics.on) [says, go] = ['Turned off in the library’s profile', null];
@@ -546,7 +549,7 @@
         else if (name && !mbid) says = 'Its files name no MusicBrainz artist';
       }
       if (wait) [says, go] = [wait, null];
-      return { id, label, says, done: (!miss || go === null) && !(id === 'health' && a.wrong), btn, go, off: busy || coming };
+      return { id, label, says, done: (!miss || go === null) && !(id === 'health' && a.wrong) && !(id === 'rename' && a.stays), btn, go, off: busy || coming };
     });
   });
   const NAMES = /** @type {Record<string, string>} */ ({ ...Object.fromEntries(ACTIONS.map(([id, label]) => [id, label])), edit: 'Edit together', names: 'One name' });

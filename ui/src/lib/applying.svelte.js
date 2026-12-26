@@ -84,6 +84,15 @@ export async function clearUndo() {
 
 /** Of files another user put there, which are the curator's once they were written anew. */
 export const OWNER = 'another user’s before, the curator’s now';
+/** The files, but for music, that a run left in the folders their albums had, as tiles (jobs.stayed).
+ *  @param {{ files: number, artists: number } | undefined} s @param {boolean} [copied] */
+export function stayedTiles(s, copied = false) {
+  const did = (/** @type {number} */ n) => (copied ? (n === 1 ? 'wasn’t copied' : 'weren’t copied') : 'stayed');
+  return [
+    ...(s?.files ? [{ num: s.files, label: `${s.files === 1 ? 'file' : 'files'} ${did(s.files)}`, hint: 'in a folder with other albums, or beside music that stays' }] : []),
+    ...(s?.artists ? [{ num: s.artists, label: `${s.artists === 1 ? 'file' : 'files'} of artists ${did(s.artists)}`, hint: 'the library’s names have no folder for an artist' }] : []),
+  ];
+}
 
 /** @param {number} job @returns {Promise<Unit[]>} */
 export async function jobUnits(job) {
@@ -92,7 +101,7 @@ export async function jobUnits(job) {
 
 /** What a job's albums came to: each of them, what went with those copied or moved, by kind
  *  (0104), and why the others weren't written. @param {number} job
- *  @returns {Promise<{ units: Unit[], carried: import('./moving.svelte.js').Carried | null, whys: { code: string, n: number }[] }>} */
+ *  @returns {Promise<{ units: Unit[], carried: import('./moving.svelte.js').Carried | null, whys: { code: string, n: number }[], stayed?: { files: number, artists: number } }>} */
 export async function jobReport(job) {
   const { status, data } = await api(`/api/jobs/${job}/units`);
   return isOk(status) ? /** @type {any} */ (data) : { units: [], carried: null, whys: [] };

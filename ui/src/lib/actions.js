@@ -2,10 +2,8 @@
 // Library's actions (decision 0079), as the design canvas draws them (IdentLibAC.dc.html):
 // each one's icon and colour, its name, and which albums could use it. One album's actions
 // show what they find and write it at once; several albums' are checked and written in their sheet (0081).
-import { pathFor, TEMPLATE } from './names.js';
 import { artists, keyOf, unpictured } from './artists.svelte.js';
 import { lyrics } from './lyrics.svelte.js';
-import { albums } from './albums.svelte.js';
 
 /** @type {Record<string, string>} */
 export const PATHS = {
@@ -40,36 +38,8 @@ export const ACTIONS = /** @type {const} */ ([
 export const icon = (id) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="${COLOR[id]}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[id]}</svg>`;
 
-/** The folder an album's names would give it, by the library's pattern. @param {import('./albums.svelte.js').Album} a @param {string | null | undefined} template */
-export function namedFolder(a, template) {
-  // An album credited to several artists is filed under the first, as Rename files it
-  // (matching.path_for, decision 0062).
-  const credited = a.albumartists ?? [];
-  const fields = { albumartist: credited.length > 1 ? credited[0] : a.albumartist || a.artist, artist: a.artist, album: a.title, year: a.year ?? '', original_year: a.year ?? '', genre: a.genre, track: '1', title: 'x', disc: '1' };
-  const path = pathFor(template || TEMPLATE, fields, '.flac');
-  return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-}
-
-/** @type {{ of: import('./albums.svelte.js').Album[] | null, folders: Set<string> }} */
-let seen = { of: null, folders: new Set() };
-/** Whether an album's folder has the name the pattern gives it, or that with something in
- *  brackets after it where another album has the name (decision 0108).
- * @param {import('./albums.svelte.js').Album} a @param {string | null | undefined} template */
-const named = (a, template) => namedFolder(a, template) === a.folder || editionOf(a, template) !== '';
-
-/** What is in the brackets after the folder's name, where another album has that name: which
- *  edition it is, its format or a number (decision 0108); else ''.
- * @param {import('./albums.svelte.js').Album} a @param {string | null | undefined} template */
-export function editionOf(a, template) {
-  if (!a.folder.endsWith(')')) return '';
-  const wanted = namedFolder(a, template);
-  if (!a.folder.startsWith(`${wanted} (`) || a.folder.includes('/', wanted.length)) return '';
-  if (seen.of !== albums.list) seen = { of: albums.list, folders: new Set(albums.list.map((x) => x.folder)) };
-  return seen.folders.has(wanted) ? a.folder.slice(wanted.length + 2, -1) : '';
-}
-
 /** What the actions read of each album beside the album itself.
- * @typedef {{ template?: string | null, lyricsOn: boolean, picture: (c: import('./artists.svelte.js').Credited) => string, wait?: Record<string, string> }} Need */
+ * @typedef {{ lyricsOn: boolean, picture: (c: import('./artists.svelte.js').Credited) => string, wait?: Record<string, string> }} Need */
 
 /** The actions that can't say yet what they could do for a library, as what they go by isn't
  *  read, or couldn't be: each with that. @param {number | undefined} library @returns {Record<string, string>} */
@@ -79,8 +49,9 @@ export const waiting = (library) => ({
 });
 
 /**
- * Whether an album could use an action: named differently from the library's pattern (its
- * folder, as the album list knows it), without a cover, with old tags, not analysed, with
+ * Whether an album could use an action: whose folder or any file Rename would give another
+ * name (the service says so, by the function that renames), without a cover, with old tags,
+ * not analysed, with
  * tracks not looked up for lyrics, not played through,  an artist it is credited to without a picture: each of
  * them, when several (decision 0080), as the credit as a whole is no one artist (rc.20 findings).
  * @param {import('./albums.svelte.js').Album} a @param {string} id @param {Need} ctx
@@ -91,8 +62,9 @@ export function couldUse(a, id, ctx) {
   // Loose tracks kept together keep their folder and their names (decision 0097).
   // They have no cover of their own to look for either.
   if ((id === 'rename' || id === 'covers') && a.loose) return false;
-  if (id === 'rename') return !named(a, ctx.template) || (a.discs ?? 0) > 1 || (a.strays ?? 0) > 0 || (a.split ?? 0) > 0;
-  if (id === 'covers') return !a.cover_file && !a.embedded;
+  if (id === 'rename') return !!a.rename;
+  // One of several albums in its folder may have one, and another none.
+  if (id === 'covers') return !a.cover_file && (!a.embedded || !!a.bare);
   if (id === 'clean') return !!a.old_read && (a.old ?? 0) > 0;
   if (id === 'sound') return a.analysed == null;
   // Its files that can be read, played from beginning to end (decision 0113).

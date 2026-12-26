@@ -909,6 +909,48 @@ def test_a_folder_of_two_albums_is_split_only_when_both_are_sure(
     assert matching._two_albums(first, {}, params, "New music", 0.04) is None
 
 
+def test_one_album_twice_in_a_folder_is_two_copies_of_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """beets gives each track one of its files, whichever: the parts are whole copies all the
+    same, the better first, by what plays (review of release candidate 31)."""
+    import os
+
+    os.environ["BEETSDIR"] = str(tmp_path / "beets")
+    from beets.autotag.distance import Distance
+    from beets.autotag.hooks import AlbumInfo, TrackInfo
+    from beets.autotag.match import AlbumMatch
+    from beets.library import Item
+
+    tracks = [TrackInfo(title=f"T{n}", track_id=f"t{n}", index=n, length=1.0) for n in (1, 2, 3)]
+    tide = AlbumInfo(tracks=tracks, album="Tide", album_id="tide", artist="A", year=2020)
+    on = {
+        Item(path=str(tmp_path / f"{n}.{kind}").encode(), title=f"T{n}", track=n, format=named): t
+        for kind, named in (("mp3", "MP3"), ("flac", "FLAC"))
+        for n, t in enumerate(tracks, 1)
+    }
+    by_name = {matching._name(item): item for item in on}
+
+    def match(names: list[str], left: list[str]) -> AlbumMatch:
+        mapping = {by_name[n]: on[by_name[n]] for n in names}
+        return AlbumMatch(Distance(), tide, mapping, [by_name[n] for n in left], [])
+
+    class Found:
+        def __init__(self, items: list[Item]) -> None:
+            self.candidates = [match([matching._name(i) for i in items], [])]
+
+    monkeypatch.setattr("beets.autotag.match.tag_album", lambda source, **_: Found(source.items))
+    monkeypatch.setitem(matching._ready, "sources", [])
+    first = match(["1.mp3", "2.flac", "3.flac"], ["1.flac", "2.mp3", "3.mp3"])
+    flac, mp3 = ["1.flac", "2.flac", "3.flac"], ["1.mp3", "2.mp3", "3.mp3"]
+    params = {"template": "%albumartist%/%album%/%track% %title%"}
+    for silent, copies in (([], [flac, mp3]), (["3.flac"], [mp3, flac])):
+        two = matching._two_albums(first, {}, {**params, "silent": silent}, "In", 0.04)
+        assert two is not None and two["state"] == "sure"
+        assert [sorted(p["files"]) for p in two["chosen"]["parts"]] == copies
+        assert {p["release"] for p in two["chosen"]["parts"]} == {"tide"}
+
+
 def test_a_match_without_new_names_changes_only_tags(tmp_path: Path) -> None:
     """Decision 0071: Tidy new music with Rename unticked proposes no paths."""
     made = matching._proposal(

@@ -28,14 +28,15 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Mapping, Sequence
+import unicodedata
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import mutagen
-from mediafile import MediaFile
+from mediafile import TYPES, MediaFile
 
-from . import credits, loose, mend, profiles, several, wider
+from . import credits, loose, mend, profiles, several, twice, wider
 from .limits import retry_after
 from .listing import left_out
 from .slots import SlotClient
@@ -699,8 +700,10 @@ _UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 def _part(value: Any, fallback: str) -> str:
     """One folder or file name: unsafe characters replaced, and separators left over from
-    missing fields trimmed, so "%year% - %album%" with neither set is the fallback."""
-    text = _UNSAFE.sub("_", str(value or "")).strip(" -.")
+    missing fields trimmed, so "%year% - %album%" with neither set is the fallback. In the
+    usual form of accented letters (NFC): the other looks the same, and an artist whose tags
+    have both got two folders."""
+    text = _UNSAFE.sub("_", unicodedata.normalize("NFC", str(value or ""))).strip(" -.")
     return text or fallback
 
 
@@ -771,7 +774,10 @@ def path_for(template: str, fields: Mapping[str, Any], extension: str) -> str:
         return str(raw) if raw not in (None, "", 0) else ""
 
     def filled(piece: str, folder: bool, most: int) -> str:
-        values = {m[1]: value(m, folder) for m in re.finditer(r"%(\w+)%", piece)}
+        values = {
+            m[1]: unicodedata.normalize("NFC", value(m, folder))
+            for m in re.finditer(r"%(\w+)%", piece)
+        }
         for _ in range(len(values) + 1):
             name = _part(re.sub(r"%(\w+)%", lambda m: values[m[1]], piece), "Unknown")
             over = in_bytes(name) - most
@@ -1393,6 +1399,10 @@ def _loose(
 SECOND_ALBUM = 2
 
 
+# A format's name in the index (scan.py), by the one beets has for it.
+_KIND = {called: kind.upper() for kind, called in TYPES.items()}
+
+
 def _two_albums(
     first: Any,
     recordings: Mapping[str, list[str] | None],
@@ -1402,23 +1412,38 @@ def _two_albums(
 ) -> dict[str, Any] | None:
     """A folder holding two albums (decision 0077): the files the best release leaves over,
     matched on their own. Only when both parts are sure enough on their own is the folder
-    split, each part to its own folder; files that fit neither stay where they are."""
+    split, each part to its own folder; files that fit neither stay where they are. Where they
+    are the same release again, the folder holds one album twice: each part is a copy of it,
+    the better one first (twice.py)."""
     left = list(first.extra_items)
     if len(left) < SECOND_ALBUM:
         return None
+    release = first.info.album_id
+
+    def of_it(items: Sequence[Any]) -> list[Any]:
+        """The release these files, or most of them, were found to be on, by themselves."""
+        found: list[Any] = _Folder(list(items), recordings).found(None, release)
+        return found[:1] if found and sure(describe(found[0], recordings), threshold) else []
+
     try:
         second = _shortlist(_Folder(left, recordings).found(True))
         if not second or not sure(describe(second[0], recordings), threshold):
             return None
-        alone = _Folder(list(first.mapping), recordings).found(None, first.info.album_id)
+        again = second[:1] if second[0].info.album_id == release else []
+        if not again and _group_of(second[0]) == _group_of(first):
+            # Of two editions with the same tracks, either may come first.
+            again = [m for m in of_it(left) if m.distance <= second[0].distance]
+        copies = _copies(first, again[0], params, of_it) if again else []
+        alone = copies[0] if copies else of_it(list(first.mapping))
     except Exception as error:
         raise Failed(f"{type(error).__name__}: {error}") from error
-    if not alone or not sure(describe(alone[0], recordings), threshold):
+    if not alone:
         return None
-    parts = [
-        (alone[0], [describe(alone[0], recordings)]),
-        (second[0], [describe(m, recordings) for m in second]),
-    ]
+    parts = [(alone[0], [describe(alone[0], recordings)])]
+    if copies:
+        parts += [(copy[0], [describe(copy[0], recordings)]) for copy in copies[1:]]
+    else:
+        parts.append((second[0], [describe(m, recordings) for m in second]))
     chosen: dict[str, Any] = {"release": parts[0][1][0]["release"], "changes": [], "parts": []}
     for match, candidates in parts:
         made = _proposal(match, recordings, params, subject)
@@ -1433,6 +1458,39 @@ def _two_albums(
         )
     chosen["cover"] = chosen["parts"][0]["cover"]
     return {"state": "sure", "candidates": parts[0][1], "chosen": chosen}
+
+
+def _group_of(match: Any) -> str:
+    return str(match.info.get("releasegroup_id") or match.info.album_id)
+
+
+def _copies(
+    first: Any,
+    again: Any,
+    params: Mapping[str, Any],
+    of_it: Callable[[Sequence[Any]], list[Any]],
+) -> list[list[Any]]:
+    """The copies of one album that a folder holds twice (first, again: its release, with some
+    of the files and with the rest), each matched to the release; none where one of them isn't
+    sure to be it: then the folder is taken as it was found."""
+    silent = set(params.get("silent") or ())
+    here = {_name(item): item for item in [*first.mapping, *again.mapping]}
+
+    def track(item: Any, on: Any) -> twice.Track:
+        return twice.Track(
+            _name(item),
+            (on.medium or 1, _number_of(on)),
+            _KIND.get(str(item.get("format")), ""),
+            int(item.get("samplerate") or 0),
+            int(item.get("bitdepth") or 0),
+            round(int(item.get("bitrate") or 0) / 1000),
+            _name(item) in silent,
+        )
+
+    pairs = [*first.mapping.items(), *again.mapping.items()]
+    named = twice.copies([track(item, on) for item, on in pairs])
+    found = [of_it([here[name] for name in names]) for names in named]
+    return found if len(found) > 1 and all(found) else []
 
 
 def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:

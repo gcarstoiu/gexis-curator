@@ -544,8 +544,14 @@ def make_folder(folder: Path) -> None:
     """A folder made in a library takes its parent's permissions and, where the service
     may set them, its owner and group. The service's own umask (077, for /config) never
     reaches a library: others that read it, such as players or shares, read what the
-    curator makes as they read the rest (George, 16 December 2026)."""
-    folder.mkdir()
+    curator makes as they read the rest (George, 16 December 2026). One that another album's
+    write made at the same moment, as for a new artist, is there."""
+    try:
+        folder.mkdir()
+    except FileExistsError:
+        if folder.is_dir():
+            return
+        raise
     parent = folder.parent.stat()
     os.chmod(folder, stat.S_IMODE(parent.st_mode))
     own(folder, parent.st_uid, parent.st_gid)
@@ -568,6 +574,12 @@ _TEMP = ".curator-new"
 # leaves room for " (2)" or "(MP3)" after it, and for a lyrics file's second ending.
 NAME_MAX = 255
 NAME_MADE = 240
+
+
+def alike(name: str) -> str:
+    """A name as a disk compares it that ignores capitals, or which of the two ways an accent is
+    stored: two names that are one there are the same."""
+    return unicodedata.normalize("NFC", name).casefold()
 
 
 def in_bytes(name: str) -> int:

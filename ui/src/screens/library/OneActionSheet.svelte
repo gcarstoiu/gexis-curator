@@ -152,11 +152,15 @@
     const library = current()?.id ?? 0;
     if (action === 'rename') {
       const moved = result.to !== result.from;
+      const stayed = Object.entries(/** @type {Record<string, [number, string]>} */ (result.rest ?? {})).filter(([, [n]]) => n);
       found = {
         lead: `${count(result.renamed ?? 0, 'file')} renamed by the library’s pattern${result.pieces?.length ? `, from ${result.pieces.length} disc folders into one` : ''}. No tag was touched.`,
         head: ['', 'Before', 'Now'],
-        rows: moved ? [{ a: 'Folder', b: result.from, c: result.to }] : [{ a: 'Folder', b: result.from, c: 'the same', cls: 'is-same' }],
-        more: '',
+        rows: [
+          moved ? { a: 'Folder', b: result.from, c: result.to } : { a: 'Folder', b: result.from, c: 'the same', cls: 'is-same' },
+          ...stayed.map(([at, [n, why]]) => ({ a: 'Stayed', b: `${count(n, 'file')} in ${at}`, c: why === 'names' ? 'the pattern has no folder for an artist' : 'beside other albums, or music that stays', cls: 'is-same' })),
+        ],
+        more: result.lists ? `${count(result.lists, 'cue sheet or playlist', 'cue sheets and playlists')} now ${result.lists === 1 ? 'names' : 'name'} the files as they are called.` : '',
       };
     } else if (action === 'clean') {
       found = { lead: `${count(clearing.length, 'old tag')} removed from ${count(result.written ?? 0, 'file')}: ${clearing.map((t) => t.name).join(', ')}.`, head: [], rows: [], more: '' };

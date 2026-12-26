@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import re
+import unicodedata
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from functools import partial
@@ -27,9 +28,11 @@ from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, band, describe, shown, told
 from .covers import COVERS_KEY, Covers
 from .library import SERVICE_KEY, Libraries, lies_in
-from .listing import AUDIO, left_out
+from .listing import AUDIO
+from .listing import left_out as out_of_listing
+from .naming import Left, left_out, standing
 from .outside import CLIENT_KEY
-from .proposals import MATCH_KEY, WAITS, MatchService, place
+from .proposals import MATCH_KEY, TEMPLATE, WAITS, MatchService, place
 from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_by, read_file, shown_over
 
 # Loose tracks are of every year and genre: most of them say nothing of the collection.
@@ -68,10 +71,13 @@ def listed(
     # holding its discs, its cover and what was found for it its first disc's.
     discs = service.libraries.discs(library)
     units = {f: s for f, s in named.items() if f not in album_of}
+    whole: dict[str, tuple[Sequence[str], Mapping[str, Any]]] = {}
     for unit in discs:
         album = service.libraries.album(library, unit)
         if album and album["files"]:
             units[unit] = describe(album)
+            whole[unit] = (discs[unit], album)
+    names = _names(service, library, named, briefs, whole)
     out = []
     for folder, summary in sorted(units.items()):
         first = (discs.get(folder) or [folder])[0]
@@ -134,6 +140,8 @@ def listed(
                 else len((brief or {}).get("brief", {}).get("parts") or [])
                 if used
                 else 0,
+                # Whether Rename would change its folder or any file's name (naming.py).
+                **_renames(names.get(folder) or {}, brief),
                 # Whether matching found any release for it: "No release found" if not.
                 "found": bool(brief and brief["brief"].get("top")),
                 "looked": (
@@ -146,6 +154,55 @@ def listed(
             }
         )
     return out
+
+
+def _names(
+    service: MatchService,
+    library: int,
+    named: Mapping[str, Mapping[str, Any]],
+    briefs: Mapping[str, Mapping[str, Any]],
+    discs: Mapping[str, tuple[Sequence[str], Mapping[str, Any]]],
+) -> dict[str, dict[str, Any]]:
+    """What Rename would make of each album (naming.standing)."""
+    found = service.libraries.found(library)
+    if found is None:
+        return {}
+    ignored = service.libraries.ignored(library)
+    left = {}
+    for folder in {*ignored, *briefs, *discs}:
+        rest = ((briefs.get(folder) or {}).get("detail") or {}).get("for_rename") or {}
+        out = left_out(ignored, folder, discs[folder][0] if folder in discs else ())
+        if out or rest:
+            left[folder] = Left(out, rest)
+    template = service.libraries.landing(found).get("template") or TEMPLATE
+    return standing(service.libraries, library, template, named, left, discs)
+
+
+def _renames(name: Mapping[str, Any], brief: Mapping[str, Any] | None) -> dict[str, Any]:
+    """An album's row, as far as its names go: whether Rename would change them, the folder it
+    would get, or why it can't have it; which edition it is, where another album has its
+    folder's name; whether one of several albums in its folder has no cover."""
+    detail = (brief or {}).get("detail") or {}
+    kept = detail.get("for_rename") or {}
+    whole = (brief or {}).get("brief") or {}
+    before = brief is not None and brief["state"] == "applied" and detail.get("tags_only")
+    # Used by a version that didn't keep what Use left for Rename, of which the answer doesn't
+    # know then: that a folder's files go into several folders is no reason to stay.
+    left = bool(before and not kept and (whole.get("pulls") or whole.get("parts")))
+    left = left and not name.get("settled")
+    why = None if left else name.get("why")
+    parts = kept.get("parts") or []
+    rename = left or bool(name.get("rename") and not why)
+    return {
+        "rename": rename and not detail.get("collection"),
+        "to": name.get("to"),
+        "beside": bool(name.get("beside")),
+        "stays": why,
+        "edition": name.get("edition") or "",
+        "bare": bool(name.get("bare")),
+        # Whether the albums its folder holds are one, twice.
+        "twice": len(parts) > 1 and len({p.get("release") for p in parts}) == 1,
+    }
 
 
 async def list_albums(request: web.Request) -> web.Response:
@@ -173,10 +230,25 @@ async def list_albums(request: web.Request) -> web.Response:
     return await worked_out(request, lambda: {"albums": gather()}, lasting=True)
 
 
+# Letters with a stroke or two in one, which aren't a letter and an accent: as they are typed
+# where a keyboard has none (ui/src/lib/search.js has the same).
+_TYPED = str.maketrans(
+    {"ø": "o", "ł": "l", "đ": "d", "ð": "d", "ħ": "h", "\N{LATIN SMALL LETTER DOTLESS I}": "i"}
+    | {"æ": "ae", "œ": "oe", "þ": "th"}
+)
+
+
+def folded(text: str) -> str:
+    """A text to search in or for: whatever the case, and with or without its accents, which are
+    stored in two ways that look the same."""
+    apart = unicodedata.normalize("NFD", text).casefold().translate(_TYPED)
+    return "".join(c for c in apart if not "\u0300" <= c <= "\u036f")
+
+
 def searched(service: MatchService, library: int, text: str) -> dict[str, str]:
     """Albums with a track title or file name holding the text, each with the first
     such track, as "Track 3: Neon" or "File: 03 neon.mp3"."""
-    wanted = text.casefold()
+    wanted = folded(text)
     found: dict[str, str] = {}
     album_of = service.album_of(library)  # disc folders joined into an album (0076)
     rows = service.libraries.conn.execute(
@@ -188,9 +260,9 @@ def searched(service: MatchService, library: int, text: str) -> dict[str, str]:
         folder = album_of.get(home, home)
         if folder in found:
             continue
-        if title and wanted in str(title).casefold():
+        if title and wanted in folded(str(title)):
             found[folder] = f"Track {track}: {title}" if track else f"Track: {title}"
-        elif wanted in name.casefold():
+        elif wanted in folded(name):
             found[folder] = f"File: {name}"
     return found
 
@@ -663,7 +735,7 @@ async def old_tags(request: web.Request) -> web.Response:
 def _audio_in(folder: Path) -> Iterator[Path]:
     for name in sorted(os.listdir(folder)):
         path = folder / name
-        if path.suffix.lower() in AUDIO and not left_out(name) and path.is_file():
+        if path.suffix.lower() in AUDIO and not out_of_listing(name) and path.is_file():
             yield path
 
 

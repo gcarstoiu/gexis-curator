@@ -30,6 +30,7 @@ from typing import Any
 from aiohttp import web
 
 from . import capitals, plays
+from .along import is_its_own
 from .answers import worked_out
 from .away import away, says
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
@@ -39,7 +40,7 @@ from .jobs import SCHEDULER_KEY, Hooks, Jobs
 from .listing import Listing, Passed, Unlisted, left_out, still_there
 from .loose import plain
 from .plugins import PluginService
-from .scan import READ_VERSION, TRIED
+from .scan import NAMED_BY, READ_VERSION, TRIED
 
 # Tags that name an album, its artists or its tracks: what the log blanks (decision 0061).
 _NAME_TAGS = frozenset(
@@ -54,6 +55,8 @@ MODES = ("inplace", "copy", "move")
 LAST = "libraries.last"
 # The setting that lists the libraries removed whose rows are still going (removing.py).
 LEAVING = "libraries.leaving"
+# The hint about a folder that it is an artist's, noted as the first of its albums leaves it.
+ARTISTS = "artists"
 # What the folder a library's music comes from is called; the screens name it by its path.
 _OLD = " (old folder)"
 # Mount points that are the system's, not the user's.
@@ -315,6 +318,10 @@ _AGAIN = (
     "COALESCE((error IS NULL AND read_v < ?) OR (error IS NOT NULL AND"
     f" (error LIKE '%[Errno %' OR read_v < {TRIED})), 0)"
 )
+
+
+# A mark of some files, which changes with any of them.
+_FILES = "COUNT(*) || ' ' || SUM(size) || ' ' || SUM(mtime_ns % 1000000007)"
 
 
 # A file that doesn't play, or can't be read (decision 0113), but for those that play all the
@@ -637,6 +644,15 @@ class Libraries:
         ).fetchall()
         return {name: (size, mtime) for name, size, mtime in rows}
 
+    def _again(self, library: int) -> str:
+        """The files the next check reads once more; with those read before what the library's
+        names are made from was kept of them, where they ask for that (scan.NAMED_BY)."""
+        home = self.found(library)
+        template = str((self.landing(home).get("template") if home else "") or "")
+        if not any(f"%{field}%" in template for field in NAMED_BY):
+            return _AGAIN
+        return f"({_AGAIN} OR (error IS NULL AND json_extract(extra, '$.naming') IS NULL))"
+
     def compared(
         self, library: int, found: Mapping[str, Listing], passed: Passed | None = None
     ) -> Compared:
@@ -646,7 +662,7 @@ class Libraries:
         known: dict[str, dict[str, tuple[int, int]]] = {}
         stale = set()
         for folder, name, size, mtime, old in self.conn.execute(
-            f"SELECT folder, name, size, mtime_ns, {_AGAIN} FROM files"  # noqa: S608
+            f"SELECT folder, name, size, mtime_ns, {self._again(library)} FROM files"  # noqa: S608
             " WHERE library_id = ?",
             (READ_VERSION, library),
         ):
@@ -845,12 +861,14 @@ class Libraries:
         for; or, for one folder, those files' names: they are read once more."""
         if folder is None:
             rows = self.conn.execute(
-                f"SELECT DISTINCT folder FROM files WHERE library_id = ? AND {_AGAIN}",  # noqa: S608
+                "SELECT DISTINCT folder FROM files WHERE library_id = ?"  # noqa: S608
+                f" AND {self._again(library)}",
                 (library, READ_VERSION),
             )
         else:
             rows = self.conn.execute(
-                f"SELECT name FROM files WHERE library_id = ? AND folder = ? AND {_AGAIN}",  # noqa: S608
+                "SELECT name FROM files WHERE library_id = ? AND folder = ?"  # noqa: S608
+                f" AND {self._again(library)}",
                 (library, folder, READ_VERSION),
             )
         return {str(r[0]) for r in rows}
@@ -1175,6 +1193,52 @@ class Libraries:
             return False
         return len(beside) > 1 or plain(parent.rpartition("/")[2]) == artist
 
+    def theirs(self, library: int, folder: str, stays: str = "") -> list[str]:
+        """The folders an album is in that are its artist's, the nearest first: every album in
+        one is by the same artist, two at least, or it has the artist's name; its own folder too,
+        where its tracks lie in the artist's. What else is in them goes with the last album that
+        leaves (applying._with_the_artist): as others leave before it, it is noted that they were
+        the artist's. stays: the artist's folder it is to have, up to which they are asked for."""
+        out: list[str] = []
+        hinted = self.hinted(library, ARTISTS)
+        at = folder
+        while at and at != stays:
+            artists, albums = self._artists_in(library, at)
+            leaf = at.rpartition("/")[2]
+            # The discs of one album are in its folder, not in the artist's; so is a second
+            # version of it.
+            several = len(albums) > 1 and at not in self.discs(library)
+            if "" in albums and several:
+                its = self.named_one(library, at) or {}
+                said = {"album": its.get("title"), "albumartist": its.get("artist")}
+                several = not is_its_own(leaf, [said])
+            if len(artists) == 1 and (several or plain(leaf) in artists or at in hinted):
+                if several and at not in hinted:
+                    self.hint(library, at, ARTISTS, True)
+                out.append(at)
+            elif at != folder and len(artists) != 1:
+                break  # of several artists, and so is every folder above it
+            at = at.rpartition("/")[0]
+        return out
+
+    def _artists_in(self, library: int, folder: str) -> tuple[set[str], set[str]]:
+        """The artists of the albums in a folder, as far as one is told from several, and the
+        folders in it that are theirs, "" for itself."""
+        given = (library, folder, f"{folder}/", f"{folder}0")
+        there = "library_id = ? AND (folder = ? OR (folder > ? AND folder < ?))"
+        named = self.conn.execute(
+            f"SELECT DISTINCT json_extract(named, '$.artist') FROM folders WHERE {there}"  # noqa: S608
+            " AND named IS NOT NULL LIMIT 20",
+            given,
+        ).fetchall()
+        many = self.conn.execute(
+            f"SELECT folder FROM folders WHERE {there} LIMIT 20",  # noqa: S608
+            given,
+        ).fetchall()
+        start = len(folder) + 1
+        albums = {str(at)[start:].split("/")[0] for (at,) in many}
+        return {plain(name) for (name,) in named if plain(name)}, albums
+
     def ignored(self, library: int) -> dict[str, set[str]]:
         """Files that can't be read and are left as they are, by album folder."""
         found: dict[str, set[str]] = {}
@@ -1369,6 +1433,20 @@ class Libraries:
                 "UPDATE sound SET result = ? WHERE library_id = ? AND folder = ?",
                 (json.dumps({**found, "tracks": tracks}), library, gone),
             )
+
+    def in_discs(
+        self, library: int, gone: str, folder: str, discs: Sequence[Mapping[str, Any]]
+    ) -> None:
+        """An album goes back to its disc folders: what the sound analysis found for it is by
+        its files' names from the folder that holds them (_sound_follows)."""
+        inside = [d for d in discs if str(d["folder"]).rpartition("/")[0] == folder]
+        files = [
+            {**f, "name": f"{str(d['folder']).rpartition('/')[2]}/{f['name']}"}
+            for d in inside
+            for f in d["files"]
+        ]
+        if files:
+            self._sound_follows(library, gone, (), files)
 
     def _as_known(self, library: int, folder: str) -> list[dict[str, Any]]:
         columns = ("name", "size", "mtime_ns", "format", "length", "tags")
@@ -1633,6 +1711,33 @@ class Libraries:
             [(json.dumps(n), library, f, kept[f]) for f, n in fresh.items()],
         )
         return fresh
+
+    def fingerprints(self, library: int, folders: Sequence[str] = ()) -> dict[str, str]:
+        """A mark of each folder's files, or of these folders', which changes with any of them."""
+        only = " AND folder IN (SELECT value FROM json_each(?))" if folders else ""
+        given = (library, json.dumps(list(folders))) if folders else (library,)
+        rows = self.conn.execute(
+            f"SELECT folder, {_FILES} FROM files WHERE library_id = ?{only} GROUP BY folder",  # noqa: S608
+            given,
+        )
+        return {str(folder): str(mark) for folder, mark in rows}
+
+    def told(self, library: int, answers: Mapping[str, tuple[str, Mapping[str, Any]]]) -> None:
+        """What Rename would make of these folders' albums (naming.py), kept with each one's
+        summary: not where its files are others by now than those it was worked out from."""
+        rows = [
+            (json.dumps(answer), library, folder, mark)
+            for folder, (mark, answer) in answers.items()
+        ]
+        for at in range(0, len(rows), STEP):  # with room between them for what a job writes
+            with whole(self.conn):
+                self.conn.executemany(
+                    "UPDATE folders SET named = json_set(named, '$.naming', json(?))"  # noqa: S608
+                    " WHERE library_id = ? AND folder = ? AND named IS NOT NULL"
+                    f" AND (SELECT {_FILES} FROM files WHERE files.library_id = folders.library_id"
+                    " AND files.folder = folders.folder) = ?",
+                    rows[at : at + STEP],
+                )
 
     def credited(self, library: int) -> list[dict[str, Any]]:
         """Each folder's artists as its files credit them, in order, and the release they

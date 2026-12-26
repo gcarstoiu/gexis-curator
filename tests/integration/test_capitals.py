@@ -300,3 +300,35 @@ async def test_what_was_written_before_and_since_can_all_be_undone(
     assert names(old) == before
     assert libraries.folders(1) == ["the band/2001 - tide", "the band/2002 - Ebb"]
     assert await jobs_of(tide) == await jobs_of(ebb) == []
+
+
+async def test_accents_stored_the_other_way_are_put_right_once(
+    aiohttp_client: ClientMaker, folding: Path
+) -> None:
+    """Such a disk takes both ways of storing an accent for one name, and keeps the one it had:
+    the album was to be renamed again after each Rename (the review of release candidate 31)."""
+    apart, whole = "Zoe\N{COMBINING ACUTE ACCENT}", "Zo\N{LATIN SMALL LETTER E WITH ACUTE}"
+    for title in ("Tide", "Ebb"):
+        album(folding / "old" / apart / f"2001 - {title}", title, apart)
+    (folding / "old" / apart / "artist.jpg").write_bytes(b"picture")
+    before = names(folding / "old")
+    client = await service(aiohttp_client, folding.parent, "inplace")
+    ask = "/api/libraries/1"
+
+    async def to_rename() -> dict[str, bool]:
+        listed = (await said(client, f"{ask}/albums"))["albums"]
+        return {row["folder"]: row["rename"] for row in listed}
+
+    first = await to_rename()
+    assert all(first.values()) and len(first) == 2
+    status, out = await posted(
+        client, f"{ask}/edit", {"folders": list(first), "album": {}, "rename": True}
+    )
+    assert status == 202
+    assert os.listdir(folding / "old") == [whole]
+    assert set((await to_rename()).values()) == {False}
+    await posted(client, f"{ask}/scan", {})
+    now = await to_rename()
+    assert set(now.values()) == {False} and all(f.startswith(f"{whole}/") for f in now)
+    status, _ = await posted(client, f"/api/jobs/{out['job']['id']}/undo", {})
+    assert status == 202 and names(folding / "old") == before

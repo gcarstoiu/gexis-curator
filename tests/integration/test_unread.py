@@ -51,13 +51,17 @@ BROKEN = {
 }
 
 
+# What stands in for a match.
+MATCH = "kinds_for_tests:fake_match"
+
+
 async def service(
     aiohttp_client: ClientMaker, tmp_path: Path, mode: str = "copy", **more: Any
 ) -> Client:
     (tmp_path / "config").mkdir()
     (tmp_path / "share" / "new").mkdir(exist_ok=True)
     config = Config(8484, tmp_path / "config", tmp_path / "no-ui", folders=(tmp_path / "share",))
-    kinds = {**jobs.KINDS, "match": "kinds_for_tests:fake_match"}
+    kinds = {**jobs.KINDS, "match": MATCH}
     client = await aiohttp_client(
         create_app(config, cost=Scrypt(n=2**10), breach_check=never_breached, kinds=kinds)
     )

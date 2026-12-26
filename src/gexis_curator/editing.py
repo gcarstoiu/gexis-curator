@@ -18,10 +18,10 @@ leave a whole folder or file name empty is left as it is, never filed under Unkn
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import re
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -29,12 +29,12 @@ from typing import Any
 from aiohttp import web
 from mediafile import FileTypeError, MediaFile, UnreadableFileError
 
-from . import beside, mend, several
+from . import beside, mend, naming, several
 from .applying import dimensions, numbered
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .folders import COVER_IMAGES, LARGEST
 from .jobs import SCHEDULER_KEY, Hooks
-from .library import SERVICE_KEY, resolve
+from .library import SERVICE_KEY, Libraries, resolve
 from .listing import AUDIO, left_out
 from .lrc import is_synced
 from .matching import (
@@ -46,7 +46,6 @@ from .matching import (
     choose_cover,
     dates_of,
     given,
-    path_for,
 )
 from .one_go import HELD_BY, OneGo
 from .one_go import start as start_action
@@ -180,6 +179,9 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     respell = params.get("respell")
     drops: dict[str, list[str]] = {}
     read: list[tuple[str, dict[str, Any], dict[str, Any], dict[str, Any]]] = []
+    # What else their names go by: which edition each is of, its format, and how it sounds.
+    kinds: dict[str, tuple[dict[str, Any], str, dict[str, Any]]] = {}
+    silent = set(params.get("silent") or ())
     for name in names:
         path = root / where[name] / name if name in where else here / name
         try:
@@ -198,6 +200,8 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
                 "reason": f"{name} can’t be read ({type(error).__name__}), so the album "
                 "can’t be edited. In Edit you can say to leave the file as it is.",
             }
+        edition = {"albumdisambig": media.albumdisambig}
+        kinds[name] = (edition, str(media.format or ""), _sounds(media, name in silent))
         there = set(old_tags(media)) if clean else set()
         waiting = list(base.get(name, {}).get("drop") or [])
         drops[name] = waiting + [n for n in clean if n in there and n not in waiting]
@@ -232,15 +236,24 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
                 return {"state": "refused", "reason": f"A {what} needs its year as well."}
         read.append((name, mine, now, after))
     if names and not read:
-        return {"state": "refused", "reason": "None of its files can be read."}
-    # Without an album artist, the names take the album's most common track artist, so a
-    # loose album isn't filed under Unknown, and all of it stays in one folder.
-    artists = Counter(str(a["artist"]) for _, _, _, a in read if _none(a.get("artist")) is not None)
-    # Ties go to the name first in character order, as the editor works it out.
-    fallback = min(artists.items(), key=lambda kv: (-kv[1], kv[0]))[0] if artists else None
-    # Discs without a count of them: as on an album that says it has several, or one disc's
-    # tracks are named 01 beside another's 2-01 (rc.29 findings).
-    discs = max((_disc(after.get("disc")) for _, _, _, after in read), default=0)
+        return {"state": "refused", "reason": naming.UNREAD}
+    files = [
+        naming.File(name, {**kinds[name][0], **after}, folder=where.get(name, subject), ending="")
+        for name, _, _, after in read
+    ]
+    named = {f.name: f for f in files}
+    split: Sequence[Sequence[str]] = []
+    if rename:
+        for file in files:
+            file.ending = _ending(root, file.old)
+            _, file.kind, file.sound = kinds[file.name]
+        beside_it = _beside(root, subject) if asked and not params.get("place") else None
+        parts = params.get("parts") or []
+        why, split = naming.place(files, template, parts, beside_it, asked)
+        if why:
+            return {"state": "refused", "reason": why, "code": "names"}
+    else:
+        naming.make(files)
     changes = []
     for name, mine, now, after in read:
         tags = [
@@ -248,29 +261,12 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             for f in now
             if not _same(now[f], after[f])
         ]
-        made = {f: after[f] for f in NAMING if _none(after.get(f)) is not None}
-        # An album credited to several artists is filed under the first (decision 0062).
-        credited = after.get("albumartists")
-        if isinstance(credited, list) and len([c for c in credited if c]) > 1:
-            made["albumartists"] = [c for c in credited if c]
-        if "albumartist" not in made and fallback:
-            made["albumartist"] = fallback
-        if discs > 1 and "disctotal" not in made:
-            made["disctotal"] = discs
-        lacking = _unnamed(template, made) if asked else []
-        if lacking:
-            return {
-                "state": "refused",
-                "reason": f"{name} has no {_either(lacking)}, which its names are made from. "
-                "Edit the album first, or identify it again.",
-            }
-        old = f"{where[name]}/{name}" if name in where else f"{subject}/{name}" if subject else name
-        new = path_for(template, made, _ending(root, old)) if rename else old
+        old, new = named[name].old, named[name].to if rename else named[name].old
         change: dict[str, Any] = {
             "file": name,
             "tags": tags,
             "path": {"from": old, "to": new} if new != old else None,
-            "names": made,
+            "names": named[name].made,
         }
         # A track in another album's folder comes from there (decision 0078).
         if name in where:
@@ -296,27 +292,17 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
         if drops.get(name):
             change["drop"] = drops[name]
         changes.append(change)
-    targets = [
-        c["path"]["to"] if c["path"] else f"{c.get('folder', subject)}/{c['file']}" for c in changes
-    ]
-    if len(set(targets)) != len(targets):
-        # The same track twice, or tracks whose tags don't tell them apart: each keeps a name
-        # of its own, as files put together do. Refused, the whole album stayed (rc.29).
-        _apart(changes, targets, subject)
-    if asked and not params.get("place"):
-        # Each album of a folder holding two by itself (0077).
-        for part in params.get("parts") or [names]:
-            _not_into_another(root, subject, [c for c in changes if c["file"] in part])
     if not params.get("find_cover"):
         return {
             "state": "edited",
             "changes": changes,
             "left": len(left) if asked else 0,
-            "split": bool(asked and params.get("parts")),
+            "split": [list(part) for part in split] if asked else [],
         }
     # Covers, in Library (decision 0079): the album's front cover from the first of the
-    # user's sources that has one, by the release its files name.
-    wanted = params.get("cover_for")
+    # user's sources that has one, by the release its files name; in a folder with several
+    # albums, one for each.
+    wanted = params.get("cover_for") or []
     if not wanted:
         return {
             "state": "refused",
@@ -324,13 +310,21 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             "code": "none",
         }
     try:
-        found = choose_cover(wanted, params)
+        chosen = [(album, choose_cover(album, params)) for album in wanted]
     except Failed as error:
         return {"state": "refused", "reason": f"{error}. Try again later.", "code": "service"}
-    if found is None:
-        why = "None of your cover sources has one for its release."
+    found = [(album, cover) for album, cover in chosen if cover is not None]
+    if not found:
+        their = "its release" if len(wanted) == 1 else "the releases in it"
+        why = f"None of your cover sources has one for {their}."
         return {"state": "refused", "reason": why, "code": "none"}
-    return {"state": "edited", "changes": changes, "cover_found": found}
+    if not wanted[0].get("files"):
+        return {"state": "edited", "changes": changes, "cover_found": found[0][1]}
+    each = [
+        {"release": album["release"], "files": album["files"], "cover": cover}
+        for album, cover in found
+    ]
+    return {"state": "edited", "changes": changes, "covers_found": each}
 
 
 def _ending(root: Path, file: str) -> str:
@@ -338,84 +332,34 @@ def _ending(root: Path, file: str) -> str:
     return mend.ending(root / file)
 
 
-def _disc(value: Any) -> int:
-    return int(value) if str(value or "").isdigit() else 0
+def _sounds(media: MediaFile, silent: bool) -> dict[str, Any]:
+    """How a file sounds, by which one of two copies is the better (twice.Track)."""
+    return {
+        "format": str(media.type or "").upper(),
+        "rate": int(media.samplerate or 0),
+        "depth": int(media.bitdepth or 0),
+        "kbps": round(int(media.bitrate or 0) / 1000),
+        "silent": silent,
+    }
 
 
-def _not_into_another(root: Path, subject: str, changes: list[dict[str, Any]]) -> None:
+def _beside(root: Path, subject: str) -> naming.Beside:
     """Rename never puts an album into a folder that holds another's music (decision 0108):
     it gets a folder beside that one, or stays in the one it has there already."""
-    moved = [c for c in changes if c["path"]]
-    parents = {
-        (c["path"]["to"] if c["path"] else f"{c.get('folder', subject)}/{c['file']}").rpartition(
-            "/"
-        )[0]
-        for c in changes
-    }
-    if not moved or len(parents) != 1:
-        return  # files for several folders are refused as they are written
-    [top] = parents
-    mine = [root / c.get("folder", subject) / c["file"] for c in changes]
-    if top in (subject, "") or subject.startswith(f"{top}/"):
-        return
-    if not (there := beside.others(root / top, mine)):
-        return
-    if beside.is_beside(subject, top):
-        new = subject
-    else:
-        own = beside.about(mine[0], changes[0]["tags"])
-        new = beside.name(root / top, own, beside.about(there[0])).relative_to(root).as_posix()
-    for change in moved:
-        path = change["path"]
-        path["to"] = new + path["to"][len(top) :]
-        if path["to"] == path["from"]:
-            change["path"] = None
 
+    def says(f: naming.File) -> dict[str, str]:
+        return beside.said_by(f.tags, f.kind, PurePosixPath(f.old).parent.name)
 
-def _apart(changes: list[dict[str, Any]], targets: list[str], subject: str) -> None:
-    """Files that would get one name get (2), (3) after it; a file that has its name already
-    keeps it, so that nothing changes when names are worked out again."""
-    taken: dict[str, set[str]] = {}
-    for change, target in sorted(
-        zip(changes, targets, strict=True), key=lambda pair: pair[0]["path"] is not None
-    ):
-        folder, _, name = target.rpartition("/")
-        there = taken.setdefault(folder, set())
-        new = numbered(name, there)
-        there.add(new)
-        if new == name:
-            continue
-        home = change.get("folder", subject)
-        old = f"{home}/{change['file']}" if home else change["file"]
-        to = f"{folder}/{new}" if folder else new
-        change["path"] = {"from": old, "to": to} if to != old else None
+    def folder(
+        files: Sequence[naming.File], top: str, given: Mapping[str, Sequence[naming.File]]
+    ) -> str:
+        mine = [root / f.old for f in files]
+        others = {at: says(its[0]) for at, its in given.items()}
+        return beside.on_the_disk(
+            root, top, subject, mine, lambda: [says(f) for f in files], others
+        )
 
-
-# How the fields a name is made from are called in a refusal.
-_SAID = {
-    "albumartist": "album artist",
-    "original_year": "first release year",
-    "albumtype": "release type",
-    "tracktotal": "number of tracks",
-    "disc": "disc number",
-    "disctotal": "number of discs",
-    "track": "track number",
-}
-
-
-def _unnamed(template: str, made: Mapping[str, Any]) -> list[str]:
-    """The fields of a folder or file name the template would leave empty: one made only of
-    fields the file lacks would be called Unknown."""
-    lacking: list[str] = []
-    for piece in template.split("/"):
-        used = re.findall(r"%(\w+)%", piece)
-        if used and all(_none(made.get(f)) is None for f in used):
-            lacking += [_SAID.get(f, f) for f in used if _SAID.get(f, f) not in lacking]
-    return lacking
-
-
-def _either(words: list[str]) -> str:
-    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " or " + words[-1]
+    return folder
 
 
 def _fields(params: Mapping[str, Any]) -> list[str]:
@@ -491,21 +435,20 @@ def _for_rename(
 
 def _cover_search(service: MatchService, library: dict[str, Any], folder: str) -> dict[str, Any]:
     """What Covers looks a cover up by (decision 0079): the MusicBrainz release and release
-    group the album's files name, and the user's sources in order, with their keys."""
+    group the album's files name, and the user's sources in order, with their keys. In a folder
+    with several albums, those of each that has no picture yet, or of all, with its files."""
     album = service.libraries.album(library["id"], folder) or {}
-    tags: dict[str, Any] = next(
-        (f["tags"] for f in album.get("files", []) if (f.get("tags") or {}).get("mb_albumid")),
-        {},
-    )
-    wanted = (
+    each = naming.albums_of(album.get("files") or [])
+    lacking = [files for files in each if len(each) > 1 and not any(f["images"] for f in files)]
+    wanted = [
         {
             "source": MUSICBRAINZ,
-            "release": tags["mb_albumid"],
-            "release_group": tags.get("mb_releasegroupid"),
+            "release": files[0]["tags"]["mb_albumid"],
+            "release_group": files[0]["tags"].get("mb_releasegroupid"),
+            **({"files": [f["name"] for f in files]} if len(each) > 1 else {}),
         }
-        if tags.get("mb_albumid")
-        else None
-    )
+        for files in lacking or each
+    ]
     return {"cover_for": wanted, **service.cover_sources(library["id"])}
 
 
@@ -535,7 +478,9 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
 
     def _rest(found: dict[str, Any], before: Mapping[str, Any]) -> dict[str, Any]:
         rest = _for_rename(service, found, before)
-        return {**rest, "parts": [p["files"] for p in rest["parts"]]}
+        library, folder = int(found["library"]), str(found["folder"])
+        silent = service.silent(library, folder) if rest["parts"] else []
+        return {**rest, "parts": [p["files"] for p in rest["parts"]], "silent": silent}
 
     def known(job: dict[str, Any], folder: str) -> dict[str, Any] | None:
         """The old tags to clear in an album, as its last check read them: its files needn't
@@ -564,7 +509,7 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
             changes.append(
                 {"file": f["name"], "tags": [], "path": None} | ({"drop": drop} if drop else {})
             )
-        return {"state": "edited", "changes": changes, "left": 0, "split": False}
+        return {"state": "edited", "changes": changes, "left": 0, "split": []}
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
         params = job["params"]
@@ -587,6 +532,7 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
         ):
             why = "Its names already follow the library's."
             restore(service.proposals, found, why)
+            stays_named(service.proposals, service.libraries, library, folder)
             return {"state": "already named", "reason": why}
         # Old tags asked to be cleared, and none of them is in the album's files.
         if (
@@ -600,12 +546,14 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
             restore(service.proposals, found, why)
             return {"state": "no old tags", "reason": why}
         found_cover = detail.get("cover_found") if outcome == "done" else None
+        found_covers = detail.get("covers_found") if outcome == "done" else None
         if (
             outcome != "done"
             or detail.get("state") != "edited"
             or not (
                 cover
                 or found_cover
+                or found_covers
                 or params.get("place")
                 or any(
                     c["tags"] or c["path"] or c.get("sidecars") or c.get("drop") for c in changes
@@ -619,18 +567,20 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
             )
             restore(service.proposals, found, why)
             code = str(detail.get("code") or "") if isinstance(detail, dict) else "other"
+            if params.get("rename") and not params.get("place") and outcome == "done":
+                stays_named(service.proposals, service.libraries, library, folder, why)
             # Looked for and not there is no failure: the album has none, and says so.
             state = "nothing" if code == "none" else "not edited"
             return {"state": state, "reason": why, **({"code": code} if code else {})}
         # A folder holding two albums, renamed (decision 0077): each goes to its own folder.
         used = before.get("chosen") if before.get("state") == "applied" else None
+        split = detail.get("split") if params.get("rename") and outcome == "done" else None
+        kept = _for_rename(service, found, before)["parts"] if split else []
+        of = {file: part["release"] for part in kept for file in part["files"]}
         parts = [
-            {"release": part["release"], "files": part["files"], "cover": None}
-            for part in (
-                _for_rename(service, found, before)["parts"]
-                if params.get("rename") and outcome == "done" and detail.get("split")
-                else ()
-            )
+            {"release": of.get(files[0]), "files": files, "cover": None}
+            for files in split or []
+            if files
         ]
         chosen = {
             # The release Use wrote stays the album's, which keeps it in Library (0079).
@@ -641,6 +591,8 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
             # by Covers (decision 0079) replaces what waited.
             "cover": found_cover or (None if cover else (waiting or {}).get("cover")),
             "cover_path": cover or (waiting or {}).get("cover_path"),
+            # In a folder with several albums, each one's own.
+            **({"covers": found_covers} if found_covers else {}),
             "by_hand": sorted(set((waiting or {}).get("by_hand") or []) | set(_fields(params))),
             # Moved or copied into the library its folder is kept for (decision 0092).
             **({"place": params["place"]} if params.get("place") else {}),
@@ -664,6 +616,22 @@ def edit_hooks(service: MatchService, one: OneGo) -> Hooks:
         }
 
     return Hooks(prepare=prepare, record=record, then=one.then, known=known)
+
+
+def stays_named(
+    proposals: Proposals, libraries: Libraries, library: int, folder: str, why: str = ""
+) -> None:
+    """Rename left an album's names as they are: it has them already, or can't get others
+    (why). The count of the albums it would change goes by that from here on."""
+    home = libraries.found(library)
+    if home is None:
+        return
+    template = libraries.landing(home).get("template") or TEMPLATE
+    found = proposals.find(library, folder) or {}
+    rest = (found.get("detail") or {}).get("for_rename") or {}
+    pieces = libraries.discs(library).get(folder) or []
+    left = naming.Left(naming.left_out(libraries.ignored(library), folder, pieces), rest)
+    naming.as_found(libraries, library, folder, template, left, why)
 
 
 def restore(proposals: Proposals, found: dict[str, Any], why: str | None) -> None:
@@ -864,6 +832,9 @@ async def edit_albums(request: web.Request) -> web.Response:
         )
     if not typed:
         # An action takes each album as it comes to it, and waits for one something is on.
+        if rename and len(folders) > 1:
+            of = (service.libraries, library["id"], folders)
+            folders = await asyncio.to_thread(naming.in_turn, *of)
         return _action(request, service, library["id"], folders, body)
     busy = [f for f, p in found.items() if p and p["state"] in ("working", "editing", "applying")]
     if busy:

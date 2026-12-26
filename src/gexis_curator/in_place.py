@@ -237,7 +237,7 @@ def state_of(path: Path, kept: Mapping[str, Any]) -> str:
 
 def is_as_written(path: Path, kept: Mapping[str, Any]) -> bool:
     """Whether a file is as a write left it. A write that changed nothing, whose record says
-    the same of before and after, was kept until release candidate 32."""
+    the same of before and after, was kept until the review of release candidate 31."""
     same = (kept["before"], kept["size"]) == (kept["after"], kept["size_after"])
     return state_of(path, kept) in (("before", "after") if same else ("after",))
 

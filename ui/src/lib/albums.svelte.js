@@ -15,6 +15,7 @@ import { current } from './library.svelte.js';
  *   read?: boolean, lyrics?: { synced: number, plain: number }, bpm?: number, key?: number, mood?: number,
  *   looked?: { state: string, instrumental: number } | null, analysed?: string | null, written?: string | null,
  *   waits?: string | null, asked?: string[],
+ *   rename?: boolean, to?: string | null, beside?: boolean, stays?: string | null, edition?: string, bare?: boolean, twice?: boolean,
  *   loose?: boolean, place?: 'identify' | 'library', discs?: number, strays?: number, split?: number, albumartists?: string[],
  *   words?: { instrumental: number, waiting: number, notfound: number, notlooked: number } | null,
  *   art?: string, mbartists?: string[], old?: number, old_read?: boolean, rates?: number[], depths?: number[], bands?: string[], bpms?: number[],

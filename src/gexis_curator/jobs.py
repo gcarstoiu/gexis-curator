@@ -2178,6 +2178,23 @@ _REASONS = 12
 _NOT_BACK = "couldn’t be put back"
 
 
+def stayed(units: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    """How many files, but for music, an action left in the folders their albums had
+    (applying._told_rest), and how many of these are artists', which the new names have no folder
+    for. Each folder once: several albums may leave it, each with less in it than the one
+    before."""
+    least: dict[str, tuple[int, str]] = {}
+    for unit in units:
+        result = unit["result"] if isinstance(unit["result"], dict) else {}
+        for folder, (n, why) in (result.get("rest") or {}).items():
+            if folder not in least or n <= least[folder][0]:
+                least[folder] = (int(n), str(why))
+    return {
+        "files": sum(n for n, why in least.values() if why != "names"),
+        "artists": sum(n for n, why in least.values() if why == "names"),
+    }
+
+
 def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """What an action's albums or artists came to: how many written, without anything to
     write, kept in the curator or not written, and of these how many have files that couldn't
@@ -2216,6 +2233,7 @@ def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             rows.append(((kind, "Other reasons, each for an album or a few."), rest))
     return {
         **counts,
+        "stayed": stayed(units),
         "whys": [
             {
                 "kind": kind,
@@ -2260,6 +2278,7 @@ async def job_units(request: web.Request) -> web.Response:
             "units": [{**u, "name": names.get(u["subject"])} for u in found],
             # What its albums took with them, and why others weren't written (0104, 0105).
             "carried": jobs.carried(number),
+            "stayed": stayed(found),
             "whys": [{"code": code, "n": n} for code, n in jobs.whys(number)],
         }
 
