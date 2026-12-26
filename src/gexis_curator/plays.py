@@ -21,7 +21,7 @@ import subprocess
 import time
 import zlib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -754,7 +754,8 @@ def carried(files: Sequence[Mapping[str, Any]], was: Sequence[Mapping[str, Any]]
         elif "wrong" in f:  # just looked at: what playing it whole came to stays, unchanged
             kept = mine is not None and mine["played"] and _unchanged(f, mine)
             looked = Known(_left_so(f["wrong"], mine, f), None, True)
-            out.append(_of(mine) if kept and mine is not None else looked)
+            # Looked at now, whatever was so before: else it would be at every check from now on.
+            out.append(replace(_of(mine), looked=True) if kept and mine is not None else looked)
         elif mine is not None and _alike(f, mine):
             out.append(_of(mine))
         else:
