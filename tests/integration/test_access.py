@@ -417,6 +417,7 @@ async def test_first_start_only_under_an_address_or_a_home_name(client: Client) 
         ({"Origin": "http://evil.example.net"}, False),
         ({"Origin": "http://nas.lan:9000"}, False),
         ({"Origin": "null"}, False),
+        ({"Origin": "http://["}, False),
         ({"Sec-Fetch-Site": "cross-site"}, False),
         ({"Sec-Fetch-Site": "same-site", "Origin": "http://nas.lan:9000"}, False),
     ],
