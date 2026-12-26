@@ -2289,8 +2289,12 @@ def _left(
     """An album has left its folder: that goes once empty, and, with the last of an artist's
     albums, what else is in the artist's old one goes along; how many files."""
     at = _artists_old(root, params)
+    if at is not None:
+        # Before it lets go of them: another that is the last to leave takes along what is there,
+        # the empty folder too.
+        _tidy(album, here, at)
     with album.around.alone(_folder_of(root, at) if at is not None else ""):
-        _tidy(album, here, root)
+        _tidy(album, next(f for f in (here, *here.parents) if f.is_dir()), root)
         # Another that was the last to leave may have emptied it while this one waited.
         at = at if at is not None and at.is_dir() else None
         went = _with_the_artist(album, root, target, here, new, params, rest, at)

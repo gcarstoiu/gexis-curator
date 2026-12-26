@@ -1234,8 +1234,9 @@ class Libraries:
                 if named:
                     # It goes before one around it that hasn't the name, such as a genre's.
                     out, own = [(at, True)], True
-                elif not own and (known or at != folder):
-                    out.append((at, known))
+                elif known or at != folder:
+                    # Around one with the name, only by a file called as an artist's.
+                    out.append((at, known and not own))
                 noted = at if several else noted
             elif artists or at != folder:
                 if leaves and artists and at not in mixed:

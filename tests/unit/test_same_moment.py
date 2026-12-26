@@ -132,7 +132,8 @@ def test_a_picture_that_comes_as_the_empty_folder_goes(
 
 
 def test_the_last_two_albums_of_an_artist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Both find the old folder empty but for the artist's picture: one takes it along."""
+    """Both find the old folder empty but for the artist's picture: one takes it along, and not
+    the folder another has emptied and not taken away yet."""
     names = [f"Album {n}" for n in range(6)]
     for name in names:
         album(tmp_path / "band" / name, "mp3")
@@ -152,7 +153,8 @@ def test_the_last_two_albums_of_an_artist(tmp_path: Path, monkeypatch: pytest.Mo
             {
                 "file": f"{n}.mp3",
                 "tags": [],
-                "path": {"from": f"band/{name}/{n}.mp3", "to": f"Band/{name}/{n}.mp3"},
+                "path": {"from": f"band/{name}/{n}.mp3", "to": f"Band/New {name}/{n}.mp3"},
+                "names": {"albumartist": "Band", "album": f"New {name}"},
             }
             for n in (1, 2)
         ]
@@ -170,6 +172,8 @@ def test_the_last_two_albums_of_an_artist(tmp_path: Path, monkeypatch: pytest.Mo
         thread.join()
     assert {done["state"] for done in came.values()} == {"applied"}, came
     assert (tmp_path / "Band" / "artist.jpg").read_bytes() == b"the artist"
+    there = {p.name for p in (tmp_path / "Band").iterdir()}
+    assert there == {"artist.jpg", *(f"New {name}" for name in names)}
     assert not (tmp_path / "band").exists()
 
 

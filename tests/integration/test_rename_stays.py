@@ -368,6 +368,24 @@ async def test_a_folder_with_the_artists_name_goes_before_one_around_it(
     assert tree(old) == before
 
 
+async def test_the_last_album_to_leave_is_called_as_the_artist(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    """The folder with the artist's name is that album's, and not the artist's."""
+    root = tmp_path / "share/old"
+    files(root / "The Band Discography", "artist.jpg", "biography.txt")
+    album(root / "The Band Discography/Ebb", "rel-2", album="Ebb")
+    album(root / "The Band Discography/Sand", "rel-3", album="Sand")
+    album(root / "The Band Discography/The Band", "rel-1", album="Band")
+    before = tree(root)
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    job = await every(client)
+    assert {"Band/artist.jpg", "Band/biography.txt"} <= set(names(root))
+    assert (await came(client, job))["stayed"] == {"files": 0, "artists": 0}
+    await undone(client, job)
+    assert tree(root) == before
+
+
 @pytest.mark.parametrize("written", [True, False])
 @pytest.mark.parametrize("folder", ["Old", "Old/The Band"])
 async def test_an_artists_files_dont_go_to_another_whose_album_left_last(
