@@ -229,15 +229,6 @@
   const title = $derived(heading ? heading : cover ? `Find a cover for ${name}` : topic === 'picture' ? `Find a picture of ${name}` : `Find a background for ${name}`);
   // From Edit the cover goes back to Edit; elsewhere what is chosen is written at once (0064).
   const useLabel = $derived(choosing || (!cover && theirs.length) ? 'Save' : cover ? (pick ? 'Use this cover' : 'Write this cover') : topic === 'picture' ? 'Write this picture' : 'Write this background');
-  const footNote = $derived(
-    cover
-      ? pick
-        ? pickNote || 'It goes into Edit with your other changes; nothing is written until you save.'
-        : `Written now into the album’s ${files ? `${files} ${files === 1 ? 'file' : 'files'}` : 'files'} and its cover file. The album’s Changes can undo it.`
-      : stays
-        ? `Kept in the curator for ${name}, and not written.`
-        : (!theirs.length && pickNote) || `Written now into ${name}’s folder as ${andList(writes) || (topic === 'picture' ? 'folder.jpg and artist.jpg' : 'fanart.jpg')}. Put back, on the artist’s page, removes it.`,
-  );
 
   // The biography ticked, where it is another one: its source, and whose it is where another
   // was looked for.
@@ -248,7 +239,20 @@
   });
   /** What a picture is chosen or uploaded with: in place of the user's own, and the biography. */
   const together = () => ({ ...(theirs.length && inPlace ? { replace: true } : {}), ...newBio });
-  const KEPT = $derived(`Kept for ${name}, not written: the folder’s own pictures stay.`);
+  const KEPT = $derived(newBio ? `The picture is kept for ${name}, not written: the folder’s own pictures stay. The biography changed.` : `Kept for ${name}, not written: the folder’s own pictures stay.`);
+  const footNote = $derived(
+    cover
+      ? pick
+        ? pickNote || 'It goes into Edit with your other changes; nothing is written until you save.'
+        : `Written now into the album’s ${files ? `${files} ${files === 1 ? 'file' : 'files'}` : 'files'} and its cover file. The album’s Changes can undo it.`
+      : stays
+        ? !choosing || selected
+          ? `The ${topic === 'picture' ? 'picture' : 'background'} is kept in the curator for ${name}, and not written.`
+          : newBio
+            ? 'The picture stays as it is: only the biography changes.'
+            : ''
+        : (!theirs.length && pickNote) || `Written now into ${name}’s folder as ${andList(writes) || (topic === 'picture' ? 'folder.jpg and artist.jpg' : 'fanart.jpg')}. Put back, on the artist’s page, removes it.`,
+  );
 
   /** A job started to write what was chosen: said, and Jobs shows it at once. A picture that
    * the user's own stay in place of is kept only. */

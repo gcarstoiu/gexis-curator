@@ -21,7 +21,15 @@ import sqlite3
 import threading
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -444,13 +452,15 @@ class Jobs:
         ).fetchall()
         return [self._shown(row) for row in rows]
 
-    def check_behind(self, queue: str) -> dict[str, Any] | None:
-        """The next check of a library, or its report, that waits on this queue."""
+    def check_behind(self, queue: str, under_way: Iterable[int]) -> dict[str, Any] | None:
+        """The next check of a library, or its report, on this queue that isn't under way: it
+        waits there, or ran ahead of the job before it as the service stopped."""
         row = self.conn.execute(
             "SELECT id, library, kind, state, params, created, started, finished FROM jobs"
-            " WHERE state = 'queued' AND +library = ? AND (+kind = 'report' OR +kind = 'scan'"
-            " AND json_extract(params, '$.listing')) ORDER BY id LIMIT 1",
-            (queue,),
+            " WHERE state IN ('queued', 'running') AND +library = ? AND (+kind = 'report' OR"
+            " +kind = 'scan' AND json_extract(params, '$.listing'))"
+            " AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 1",
+            (queue, json.dumps(sorted(under_way))),
         ).fetchone()
         return self._shown(row) if row else None
 
@@ -462,6 +472,25 @@ class Jobs:
                 "SELECT id FROM jobs WHERE state IN ('queued', 'running', 'paused')"
             )
         }
+
+    def cancelled(self) -> set[int]:
+        rows = self.conn.execute("SELECT id FROM jobs WHERE state = 'cancelled'").fetchall()
+        return {int(row[0]) for row in rows}
+
+    def queue_of(self, job: int) -> str:
+        row = self.conn.execute("SELECT library FROM jobs WHERE id = ?", (job,)).fetchone()
+        return str(row[0]) if row else ""
+
+    def half_done(self, job: Mapping[str, Any]) -> bool:
+        """Whether a job was stopped at an album it had begun to write; or, one of Library's
+        actions, had worked out, as that is written as it was found."""
+        half = self.conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM undo WHERE job_id = ? AND state IN ('kept', 'written'))"
+            " OR EXISTS (SELECT 1 FROM proposals WHERE library_id = ? AND state = 'applying'"
+            " AND json_extract(detail, '$.held_by') = ?)",
+            (job["id"], job["params"].get("library"), job["id"]),
+        ).fetchone()
+        return bool(half[0])
 
     def live_one(self, job: int) -> bool:
         """Whether a job runs, waits to, or is paused."""
@@ -1058,7 +1087,9 @@ class Scheduler:
         # Whether something outside the units has an album: a match, or an edit on its way; and
         # whether that will let go of it by itself.
         self.held: Callable[[dict[str, Any], str], bool] = lambda _job, _subject: False
-        self.coming: Callable[[dict[str, Any], str], bool] = lambda _job, _subject: False
+        self.coming: Callable[[dict[str, Any], str, set[str]], str | None] = lambda *_: None
+        # The queues whose job waits for an album, and the queue of the job that has it.
+        self.waits: dict[str, str] = {}
         # Whether an album is still in its library, as an action comes to it.
         self.there: Callable[[dict[str, Any], str], bool] = lambda _job, _subject: True
         # The folders a unit's album is in now, by library: of an Undo, wherever later writes
@@ -1352,6 +1383,8 @@ class Scheduler:
                 outcome, detail = await self._unit(library, number, job, seq, subject, made)
             except Away:
                 continue
+            finally:
+                self.current[number] = []  # it may wait for hours now, and is on none
             if self.gone(library):
                 break
             if outcome == "done" and self._held(number, seq, job, subject, detail):
@@ -1393,7 +1426,9 @@ class Scheduler:
         self.jobs.changed(None)
         until, queue = time.monotonic() + LOOK_AGAIN, str(job["library"])
         while time.monotonic() < until and self.going(number) and not self.gone(queue):
-            if (check := self.jobs.check_behind(queue)) is not None:
+            # One at a time, whichever lane finds it.
+            alone = queue not in self.checking
+            if alone and (check := self.jobs.check_behind(queue, self.under_way)) is not None:
                 # It says that the folder isn't there, or lets the library go where it really
                 # is empty: behind this job, it waited for a folder that never comes.
                 self.checking[queue] = check["id"]
@@ -1437,12 +1472,24 @@ class Scheduler:
         Another job that wants it too is no reason to wait: two of them waited for each other
         for ever."""
         going = self._taken(number, job, unit[1]) or self.letting[_head(job)] > 0
-        if going or self.coming(job, unit[1]):
+        queue = str(job["library"])
+        # Those that stand still until this job goes on: its own queue, whose other jobs come
+        # after it, and any whose job waits for one of these.
+        still = {queue}
+        while more := {one for one, of in self.waits.items() if of in still} - still:
+            still |= more
+        by = None if going else self.coming(job, unit[1], still)
+        if going or by is not None:
             self.freed.clear()
+            if by is not None:
+                self.waits[queue] = by
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self.freed.wait(), timeout=2)
+            self.waits.pop(queue, None)
             return
         why = "Another job has it, which is paused or was stopped half way."
+        if self.coming(job, unit[1], set()) is not None:
+            why = "Another job has it, which can only go on after this one."
         came = {"state": "not applied", "reason": why, "code": "busy"}
         self._done(number, job, unit[0], "done", came)
 
@@ -1664,6 +1711,8 @@ class Scheduler:
             await lane
         except Exception as error:
             self._halt(number, job, error)
+        finally:
+            self.repaced.set()  # those that wait look again: they may have nothing to wait for
 
     async def _abreast(self, library: str, number: int, job: dict[str, Any]) -> None:
         """A long check's or match's folders, several at once. What is left when it returns,
@@ -2113,6 +2162,7 @@ async def change_job(request: web.Request) -> web.Response:
         await scheduler.has_stopped(number)
     scheduler.repace()  # its lanes that wait end now, and what it held is let go of
     scheduler.poke()
+    scheduler.repace()
     return web.json_response({"job": changed})
 
 

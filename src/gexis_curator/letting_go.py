@@ -16,6 +16,7 @@ import logging
 import os
 from collections.abc import Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -41,22 +42,58 @@ CANCELLED = "the job that was to write it was cancelled"
 CUT_SHORT = "the curator stopped before it was written"
 
 
-def missing(jobs: Jobs, libraries: Libraries, job: Mapping[str, Any]) -> str | None:
-    """Why nothing can be done in a job's library now: its folder isn't there, or the one its
-    albums go into. A watched folder is empty whenever its albums went. Asks the disk."""
-    number = job["params"].get("library") or str(job["library"]).split(":")[0]
-    if not str(number).isdigit() or (library := libraries.found(int(number))) is None:
-        return None
-    home = libraries.landing(library)
-    into = home["id"] != library["id"] and job["kind"] in ("apply", "undo", "")
-    on = _on(jobs, job)
-    for one in [library, home] if into else [library]:
+def missing(
+    jobs: Jobs, libraries: Libraries, job: Mapping[str, Any], folder: str | None = None
+) -> str | None:
+    """Why nothing can be done in a job's library now: a folder that its next album (or this
+    one, folder) needs isn't there. A watched folder is empty whenever its albums went. Asks
+    the disk."""
+    if folder is None and job["kind"] in ("apply", "undo"):
+        unit = jobs.next_unit(job["id"])
+        folder = unit[1] if unit is not None else None
+    on = _on(jobs, job, folder)
+    for one, new in _needed(jobs, libraries, job, folder):
         had = not one.get("watched_for") and _holds(libraries, one, on)
         why = away(one["folder"], had)
         # One nothing went into yet is made with the first album.
-        if why and (had or one is library):
+        if why and (had or not new):
             return says(why)
     return None
+
+
+def _needed(
+    jobs: Jobs, libraries: Libraries, job: Mapping[str, Any], folder: str | None
+) -> list[tuple[dict[str, Any], bool]]:
+    """The libraries whose folders a job reads or writes for an album, and whether that folder
+    may still have to be made. Every job works in its own library's; an album that goes into
+    another needs that one too. An Undo needs only the folders it changes: a copy is taken
+    away from where it went, whether or not what it was made of is there."""
+    params = job["params"]
+    number = params.get("library") or str(job["library"]).split(":")[0]
+    if not str(number).isdigit() or (library := libraries.found(int(number))) is None:
+        return []
+    own, home, mode = [(library, False)], libraries.landing(library), library["mode"]
+    if job["kind"] == "undo":
+        went = jobs.result(int(params["of"]), folder) or {} if folder is not None else {}
+        mode = went.get("mode") or mode
+        if params.get("quarantine"):
+            return [] if mode == "copy" else own
+        there = libraries.found(int(went["into"])) if went.get("into") is not None else home
+        if mode not in ("copy", "move") or there is None or there["id"] == library["id"]:
+            return own
+        return [(there, False)] if mode == "copy" else [*own, (there, False)]
+    if job["kind"] != "apply" or home["id"] == library["id"]:
+        return own
+    if params.get("cover_only") or params.get("quarantine"):
+        return own
+    if mode == "move":
+        # Folders put together stay, and of the folder a library's music comes from, all but
+        # what is used, sorted out or asked to go (apply.prepared).
+        what = params.get("what")
+        goes = params.get("tags_only") or params.get("place") or what == ["sort"]
+        if what == ["together"] or (library["source_for"] and not goes):
+            return own
+    return [*own, (home, True)]
 
 
 def _any(library: int) -> dict[str, Any]:
@@ -64,15 +101,15 @@ def _any(library: int) -> dict[str, Any]:
     return {"kind": "", "library": str(library), "params": {}}
 
 
-def _on(jobs: Jobs, job: Mapping[str, Any]) -> set[str]:
-    """The folders that a job which writes albums or puts them back has at its next one: where
-    its files were, and where they went. With the last album moved out or put back, its
-    library is rightly empty, though the index has it until that is kept."""
-    if job["kind"] not in ("apply", "undo") or (unit := jobs.next_unit(job["id"])) is None:
+def _on(jobs: Jobs, job: Mapping[str, Any], folder: str | None) -> set[str]:
+    """The folders that a job which writes albums or puts them back has at an album: where its
+    files were, and where they went. With the last album moved out or put back, its library
+    is rightly empty, though the index has it until that is kept."""
+    if folder is None or job["kind"] not in ("apply", "undo"):
         return set()
     of = job["params"].get("of") if job["kind"] == "undo" else job["id"]
     rows = jobs.conn.execute(
-        "SELECT path_before, path_after FROM undo WHERE job_id = ? AND folder = ?", (of, unit[1])
+        "SELECT path_before, path_after FROM undo WHERE job_id = ? AND folder = ?", (of, folder)
     ).fetchall()
     return {os.path.dirname(path) for row in rows for path in row if path}
 
@@ -169,9 +206,12 @@ class LettingGo:
         if job["kind"] == "artist-files":
             self._artist(int(subject))
         elif job["kind"] == "artists":
-            found = self.artists.artists.all(library).get(subject)
+            found = self.jobs.conn.execute(
+                "SELECT id FROM artists WHERE library_id = ? AND mbid = ? AND state = 'writing'",
+                (library, subject),
+            ).fetchone()
             if found is not None:
-                self._artist(int(found["id"]))
+                self._artist(int(found[0]))
         elif job["kind"] in ("pick", "edit", "apply"):
             params = job["params"]
             if params.get("cover_only") or params.get("quarantine"):
@@ -204,12 +244,7 @@ class LettingGo:
             " (u.state = 'pending' OR j.kind = 'edit') AND j.kind IN ('pick', 'edit', 'apply')"
         ):
             has.setdefault((int(library), str(folder)), set()).add(int(number) if find else 0)
-        ended = {
-            int(row[0])
-            for row in conn.execute(
-                "SELECT id FROM jobs WHERE state = 'cancelled' AND kind IN ('edit', 'apply')"
-            )
-        }
+        ended = self.jobs.cancelled()
         out = []
         for library, folder, state, held_by, found_by, told in conn.execute(
             f"SELECT library_id, folder, state, json_extract(detail, '$.{HELD_BY}'), job_id,"  # noqa: S608
@@ -364,6 +399,7 @@ class LettingGo:
             try:
                 await self._back(scheduler, job, library, folder)
             finally:
+                scheduler.current.pop(job, None)
                 scheduler.on.pop(key, None)
                 scheduler.freed.set()
 
@@ -380,10 +416,14 @@ class LettingGo:
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
 
-    async def _there(self, scheduler: Scheduler, library: int) -> bool:
-        """Waits for the library's folder; False where the library was removed meanwhile."""
-        libraries, job = self.service.libraries, _any(library)
-        while await asyncio.to_thread(missing, self.jobs, libraries, job) is not None:
+    async def _there(
+        self, scheduler: Scheduler, library: int, job: int | None = None, folder: str | None = None
+    ) -> bool:
+        """Waits for the library's folder, and those a job's album was in; False where the
+        library was removed meanwhile."""
+        of = (self.jobs.get(job) if job is not None else None) or _any(library)
+        look = partial(missing, self.jobs, self.service.libraries, of, folder)
+        while await asyncio.to_thread(look) is not None:
             if scheduler.gone(str(library)):
                 return False
             await asyncio.sleep(LOOK_AGAIN)
@@ -397,7 +437,7 @@ class LettingGo:
         libraries, undo = self.service.libraries, self.service.undo
         tries = 0
         while True:
-            if not await self._there(scheduler, library):
+            if not await self._there(scheduler, library, job, folder):
                 return
             if (home := libraries.found(library)) is None:
                 return
@@ -428,6 +468,7 @@ class LettingGo:
             await asyncio.sleep(1 if tries else LOOK_AGAIN)
         if outcome != "done":
             raise RuntimeError(str(detail))
+        scheduler.current[job] = [folder]  # until its library has it as it is now
         undo.marked(detail["results"])
         paths = [p for r in records for p in (r["path_before"], r["path_after"]) if p]
         await asyncio.to_thread(_cleared, {Path(p).parent for p in paths})

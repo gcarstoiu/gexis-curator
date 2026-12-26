@@ -18,6 +18,7 @@ from aiohttp import web
 
 from . import job_names, profiles, several
 from .body import NO_LIBRARY, UNEXPECTED, read_json, refuse
+from .jobs import SCHEDULER_KEY
 from .library import SERVICE_KEY, Libraries
 from .matching import template_fault
 from .plugins import PluginService
@@ -352,6 +353,13 @@ def busy(request: web.Request, libraries: Sequence[Mapping[str, Any]]) -> str | 
     for other in service.libraries.all(counts=False):
         if service.libraries.landing(other)["id"] in mine:
             mine.add(int(other["id"]))
+    scheduler = request.app.get(SCHEDULER_KEY)
+    # The queues whose job waits for its folder, on no album now.
+    away = {
+        service.jobs.queue_of(n)
+        for n in (scheduler.away if scheduler is not None else ())
+        if scheduler is not None and not scheduler.current.get(n)
+    }
     for job in service.jobs.unfinished():
         head = str(job["library"]).split(":")[0]
         if not head.isdigit() or int(head) not in mine or job["kind"] not in _USES:
@@ -359,17 +367,28 @@ def busy(request: web.Request, libraries: Sequence[Mapping[str, Any]]) -> str | 
         if job["params"].get("find") == "sound":
             continue
         name = job_names.said(job["name"])
-        if job["state"] != "paused":
+        # One that waits for its folder, for days it may be, or behind such a one, is no more
+        # under way than a paused one.
+        waits = job["state"] != "paused" and job["library"] in away
+        if job["state"] != "paused" and not waits:
             return (
                 f"“{name}” is under way, and it names or writes files by these settings. Change "
                 "them once it has finished: see Jobs."
             )
-        # Paused, one that hasn't begun, or whose finds only wait, follows them as others do.
-        if job["kind"] in ("apply", "edit") and job["units"]["done"]:
+        # One that hasn't begun, or whose finds only wait, follows them as others do.
+        if job["kind"] not in ("apply", "edit") or not (
+            job["units"]["done"] or service.jobs.half_done(job)
+        ):
+            continue
+        if waits:
             return (
-                f"“{name}” is paused in Jobs, with part of its albums done by these settings. "
-                "Resume it and let it finish, or cancel it, then change them."
+                f"“{name}” waits for the music folder, with part of its albums done by these "
+                "settings. Let it finish once the folder is back, or cancel it, then change them."
             )
+        return (
+            f"“{name}” is paused in Jobs, with part of its albums done by these settings. "
+            "Resume it and let it finish, or cancel it, then change them."
+        )
     return None
 
 
