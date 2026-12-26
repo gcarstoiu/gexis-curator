@@ -34,7 +34,7 @@ import os
 import re
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -579,8 +579,10 @@ def artist_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) ->
         if places and not there:
             return {"state": "refused", "reason": f"{next(iter(places))} isn't there any more."}
         # The user's own go back where they were, else, a folder renamed since, to the files
-        # that took their place.
-        own = list(params.get("replaced") or [])
+        # that took their place: those last, not to stand in the way of one that was there.
+        own = sorted(
+            params.get("replaced") or [], key=lambda f: not (root / str(f["folder"])).is_dir()
+        )
         holds = [f for f in there if any((root / f / str(w["name"])).is_file() for w in places[f])]
         removed: list[str] = []
         kept: list[str] = []
@@ -620,7 +622,12 @@ def artist_files(subject: str, params: Mapping[str, Any], _slots: SlotClient) ->
         plan.append((files_of(topic, tracks), data))
     if params.get("nfo"):
         plan.append(((NFO,), str(params["nfo"]).encode()))
-    given = list(params.get("replaced") or [])
+    # None goes whose copy isn't there, whole.
+    given = [
+        file
+        for file in params.get("replaced") or []
+        if _same(staging / str(file["kept"]), str(file["sha256"]))
+    ]
     written, skipped = _write_plan(here, plan, earlier, given)
     for file in given:
         # Left by a stop half-way (_aside).
@@ -653,15 +660,18 @@ def own_files(here: Path, names: Sequence[str], earlier: Sequence[Mapping[str, A
     ]
 
 
-def own_of(
+def whose(
     service: ArtistService, library: Mapping[str, Any], entry: Mapping[str, Any], topic: str
-) -> list[str]:
-    """The user's own files for a topic in an artist's folder, as the disk has them now."""
+) -> dict[str, Any]:
+    """The pictures for a topic in an artist's folder, as the disk has them now: the user's own
+    (own), and the one players look for first, with whether it is the user's (first)."""
     if not entry["folder"]:
-        return []
+        return {"own": [], "first": None}
+    here = Path(library["folder"]) / entry["folder"]
     kept = (service.artists.one(library["id"], entry["mbid"]) or {}).get("detail") or {}
     names = files_of(topic, bool(entry.get("tracks")))
-    return own_files(Path(library["folder"]) / entry["folder"], names, kept.get("written") or [])
+    own, there = own_files(here, names, kept.get("written") or []), standing(here, names)
+    return {"own": own, "first": {"name": there[0], "own": there[0] in own} if there else None}
 
 
 def keep_own(root: Path, folder: str, names: Sequence[str], staging: Path) -> list[dict[str, Any]]:
@@ -688,7 +698,7 @@ def _brought_back(here: Path, staging: Path, file: Mapping[str, Any]) -> bool:
     if not _same(kept, digest) or not _new_file(target, kept.read_bytes()):
         return False
     os.utime(target, ns=(file["mtime_ns"], file["mtime_ns"]))
-    return True
+    return _same(target, digest)
 
 
 def _write_plan(
@@ -903,7 +913,7 @@ class Artists:
     def all(self, library: int, texts: bool = True) -> dict[str, dict[str, Any]]:
         """What was found for each, or, for a list of them, that but for the biographies' words,
         which were most of what the Artists view was sent."""
-        detail = "detail" if texts else "json_remove(detail, '$.bios', '$.bio.text')"
+        detail = "detail" if texts else f"json_remove(detail, '$.bios', '$.bio.text', '$.{BACK}')"
         rows = self.conn.execute(
             f"SELECT id, mbid, state, {detail}, updated FROM artists WHERE library_id = ?",  # noqa: S608
             (library,),
@@ -1230,6 +1240,15 @@ class ArtistService:
     def wanted(self, library: dict[str, Any]) -> list[dict[str, Any]]:
         return wanted_of(self.listed(library))
 
+    def let_go(self, own: Iterable[str]) -> None:
+        """The curator's copies of the user's own pictures that are back in their folders, but
+        for one that another artist's was too."""
+        for name in own:
+            if not self.artists.conn.execute(
+                "SELECT 1 FROM artists WHERE instr(detail, ?) LIMIT 1", (name,)
+            ).fetchone():
+                (self.staging / name).unlink(missing_ok=True)
+
     def root(self, library: int) -> Path:
         """The library's folder."""
         found = self.libraries.found(library)
@@ -1456,7 +1475,11 @@ def file_hooks(service: ArtistService) -> Hooks:
             "written": detail.get("written") or [],
             "former": detail.get("former") or [],
             # The user's own that gave way: brought back, or, as the user said so, to give way.
-            "replaced": (detail.get("replaced") or []) if replace or not writing else [],
+            "replaced": [
+                file
+                for file in detail.get("replaced") or []
+                if not writing or (replace and file["folder"] == folder)
+            ],
         }
         if writing and folder:
             meant = detail.get("meant") or []
@@ -1521,6 +1544,8 @@ def file_hooks(service: ArtistService) -> Hooks:
                 replaced=detail["replaced"],
             )
             service.artists.set(found["id"], "undone", kept)
+            back = {f["kept"] for f in found["detail"].get("replaced") or []}
+            service.let_go(back - {f["kept"] for f in detail["replaced"]})
         return detail
 
     def then(job: dict[str, Any], subject: str, detail: Any) -> list[Step]:
@@ -1684,7 +1709,8 @@ async def put_back_artists(request: web.Request) -> web.Response:
         a["id"]
         for mbid, a in service.artists.all(library["id"]).items()
         if a["state"] != "writing"
-        and (a["detail"].get("written") or mbid in beside)
+        # Or one of the user's own is still to come back, where another had its name.
+        and (a["detail"].get("written") or a["detail"].get("replaced") or mbid in beside)
         and (wanted is None or a["id"] in wanted)
     ]
     if not ids:
@@ -1713,25 +1739,26 @@ async def list_artists(request: web.Request) -> web.Response:
 
 
 async def show_artist(request: web.Request) -> web.Response:
-    """One artist for its page and its Change sheet: as listed, with its biographies, and the
-    user's own pictures in its folder, which players show."""
+    """One artist for its page and its Change sheet: as listed, with its biographies, and whose
+    the pictures in its folder are (whose)."""
     service, library = _library(request)
     mbid = request.query.get("mbid", "")
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
-    if mbid not in album_artists(service.credited(library["id"])):
-        return refuse("not found", NO_ARTIST, 404)
 
-    def work() -> dict[str, Any]:
+    def work() -> dict[str, Any] | None:
         entries, found = service._entries(library)
         mine = [e for e in entries if e[0] == mbid]
         if mbid in found and (whole := service.artists.one(library["id"], mbid)):
             found = {mbid: {**found[mbid], "detail": whole["detail"]}}
-        rows = service._merged(mine, found, _has(Path(library["folder"]), mine))
-        own = [{**row, "own": own_of(service, library, row, "picture")} for row in rows]
-        return {"artist": own[0] if own else None}
+        for row in service._merged(mine, found, _has(Path(library["folder"]), mine)):
+            return {**row, **whose(service, library, row, "picture")}
+        return None
 
-    return await worked_out(request, work)
+    artist = await asyncio.to_thread(work)
+    if artist is None:
+        return refuse("not found", NO_ARTIST, 404)
+    return await worked_out(request, lambda: {"artist": artist})
 
 
 async def pick_album_artist(request: web.Request) -> web.Response:

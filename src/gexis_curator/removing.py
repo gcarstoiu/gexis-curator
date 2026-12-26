@@ -19,6 +19,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass
+from typing import Any
 
 from aiohttp import web
 
@@ -87,8 +88,9 @@ def writing(scheduler: Scheduler | None, jobs: Iterable[tuple[int, str]]) -> int
     return next((n for n, kind in jobs if kind in WRITES and scheduler.current.get(n)), None)
 
 
-def _counted(libraries: Libraries, all_of: Going) -> dict[str, int]:
-    """What goes: the folders read, and the albums that can still be undone."""
+def _counted(libraries: Libraries, all_of: Going) -> dict[str, Any]:
+    """What goes: the folders read, the albums that can still be undone, and the artists one of
+    whose pictures took the place of the user's own, which only Put back brings back."""
     marks = ", ".join("?" * len(all_of.ids))
     one = libraries.conn.execute
     return {
@@ -101,6 +103,15 @@ def _counted(libraries: Libraries, all_of: Going) -> dict[str, int]:
             f" WHERE state IN ('kept', 'written') AND library_id IN ({marks})",
             all_of.ids,
         ).fetchone()[0],
+        "replaced": sorted(
+            str(name or "An artist")
+            for (name,) in one(
+                "SELECT COALESCE(NULLIF(json_extract(detail, '$.name'), ''),"  # noqa: S608
+                " json_extract(detail, '$.facts.name')) FROM artists"
+                f" WHERE library_id IN ({marks}) AND json_array_length(detail, '$.replaced') > 0",
+                all_of.ids,
+            )
+        ),
     }
 
 

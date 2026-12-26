@@ -9,11 +9,12 @@ import { loadProfiles, profileQuery } from './profiles.svelte.js';
 /**
  * @typedef {{ staged: string, source: string, page: string, author: string, licence: string, width?: number, height?: number }} Found
  * @typedef {{ text?: string, source: string, page: string, licence: string }} Bio The list has it without its text.
+ * @typedef {{ name: string, own: boolean }} First The picture in an artist's folder players look for first, and whether it is the user's.
  * @typedef {{ mbid: string, name: string, folder: string | null, albums: string[], shared?: string[], shown?: string[], wrote?: string[],
- *   has: string[], own?: string[], id: number | null,
+ *   has: string[], own?: string[], first?: First | null, id: number | null,
  *   state: string | null, detail: { facts?: Record<string, string>, picture?: Found, background?: Found,
  *   bio?: Bio, bios?: Bio[], written?: { name: string, sha256: string }[], written_in?: string | null, former?: { name: string, folder: string }[],
- *   replaced?: { name: string }[], skipped?: string[],
+ *   replaced?: { name: string, folder: string }[], skipped?: string[],
  *   write_error?: string | null, changed_since?: string[], waiting?: Topic[] } | null,
  *   ways?: { name: string, albums: number, known: boolean, apart: string }[] }} Artist
  * @typedef {{ id: string, name: string }} Credited One of an album's artists: its MusicBrainz artist, where its files name one, and its name in them.
@@ -75,8 +76,8 @@ async function act(path, body = {}) {
   return { status, data };
 }
 
-/** One artist as listed, with its biographies' text, and the user's own pictures in its folder
- * (own), the one players look for first before others. @param {string} mbid @returns {Promise<Artist | null>} */
+/** One artist as listed, with its biographies' text, the user's own pictures in its folder (own),
+ * and the one players look for first there. @param {string} mbid @returns {Promise<Artist | null>} */
 export async function loadArtist(mbid) {
   const { status, data } = await api(`/api/libraries/${current()?.id}/artists/one?${new URLSearchParams({ mbid })}`);
   return isOk(status) ? data.artist : null;

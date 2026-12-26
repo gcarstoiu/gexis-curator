@@ -60,7 +60,7 @@ from .proposals import (
     stands,
 )
 from .slots import SlotClient
-from .spelling import respelt
+from .spelling import apart, respelt
 from .tags import (
     EDIT_ALBUM,
     EDIT_TRACK,
@@ -211,10 +211,13 @@ def edit_album(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
             # the text of another, where the file lists its artists and this one isn't there.
             mine_of = {*respell["from"], respell["to"]}
             for single, listed in _LISTS.items():
-                if mine_of.isdisjoint(after.get(listed) or mine_of):
-                    continue
-                for f in (single, listed):
-                    after[f] = respelt(after.get(f), respell["from"], respell["to"])
+                own, names = str(after.get(single) or ""), after.get(listed) or []
+                if own in mine_of and len(names) == 1 and apart(own, names[0]):
+                    # The one artist it lists, in a spelling no album artist has.
+                    after[listed] = names = [own]
+                if own in mine_of or not names or not mine_of.isdisjoint(names):
+                    for f in (single, listed):
+                        after[f] = respelt(after.get(f), respell["from"], respell["to"])
         # A name written by hand replaces the list of separate names, where the file has one.
         for single, listed in _LISTS.items():
             if single in mine and _none(after.get(listed)):

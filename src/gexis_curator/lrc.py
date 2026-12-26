@@ -13,25 +13,28 @@ LINE = re.compile(r"^\[(\d+):(\d{1,2}(?:\.\d{1,3})?)\]")
 # Times as programs write them, [00:10.50], [00:10:50] or [00:10,50], and the lines many put
 # above them: [ar: Someone], [offset: 0].
 _TIMED = re.compile(r"\[\d+:\d{1,2}(?:[.:,]\d{1,3}){0,2}\]")
-_HEADER = re.compile(r"\[\s*(?:#|[a-z][\w #-]*)\s*:.*\]$", re.IGNORECASE)
+_HEADER = re.compile(r"\[\s*(?:#|[^\W\d][\w #-]*)\s*:.*\]$")
 
 
 def is_synced(text: str | None) -> bool:
-    """LRC: lines that start with a time, and beside them only blank and header lines."""
-    lines = [line.strip("\ufeff \t") for line in (text or "").splitlines()]
-    timed = [line for line in lines if _TIMED.match(line)]
-    return bool(timed) and all(_TIMED.match(x) or _HEADER.match(x) for x in lines if x)
+    """LRC: several lines that start with a time, whatever stands beside them, such as a title
+    above, a translation under each or the name of a part between them: Find lyrics put
+    LRCLIB's in place of such a text of the user's own. With one, only header and blank lines
+    may be beside it: words with a time in them are no synced lyrics."""
+    lines = [line.strip("\ufeff\u200b\0 \t") for line in (text or "").splitlines()]
+    timed = sum(1 for line in lines if _TIMED.match(line))
+    return timed > 1 or (
+        timed == 1 and all(_TIMED.match(x) or _HEADER.match(x) for x in lines if x)
+    )
 
 
 def held(path: Path, text: str | None, sylt: bool) -> str:
     """'synced', 'plain' or '': from the files beside the track, an ID3 SYLT frame, and
     its lyrics tag."""
-    side = path.with_suffix(".lrc")
-    if side.is_file() and is_synced(_read(side)):
+    beside = [side for ext in (".lrc", ".txt") if (side := path.with_suffix(ext)).is_file()]
+    if sylt or is_synced(text) or any(is_synced(_read(side)) for side in beside):
         return "synced"
-    if sylt or is_synced(text):
-        return "synced"
-    if (text or "").strip() or path.with_suffix(".txt").is_file() or side.is_file():
+    if (text or "").strip() or beside:
         return "plain"
     return ""
 
@@ -52,8 +55,9 @@ def elsewhere(path: Path, text: str | None, frames: list[Any]) -> dict[str, str]
     where they are, a file beside the track or its synced lyrics frame (SYLT). The page said a
     track had lyrics and showed none (George's findings of 25 December 2026)."""
     side, plain = path.with_suffix(".lrc"), path.with_suffix(".txt")
-    if side.is_file() and is_synced(words := _read(side)):
-        return {"text": words.strip()[:LONGEST], "from": side.name}
+    for file in (side, plain):
+        if file.is_file() and is_synced(words := _read(file)):
+            return {"text": words.strip()[:LONGEST], "from": file.name}
     if frames and not is_synced(text) and (words := _of_frame(frames[0])):
         return {"text": words[:LONGEST], "from": "SYLT"}
     if (text or "").strip():

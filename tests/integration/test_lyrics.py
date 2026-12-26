@@ -149,13 +149,16 @@ async def test_found_lyrics_are_written_at_once(
     assert (await (await client.get("/api/libraries/1/lyrics")).json())["albums"] == 0
 
 
+@pytest.mark.parametrize(
+    "above", ["[ar:Band]\n[ti:Sung]\n[offset:0]\n", "Sung - Band\n\n", "Title: Sung\n", "# mine\n"]
+)
 async def test_the_users_own_synced_lyrics_are_never_replaced(
-    setup: tuple[Client, Lrclib], tmp_path: Path
+    setup: tuple[Client, Lrclib], tmp_path: Path, above: str
 ) -> None:
-    """With header lines above them in the tag, or in the file beside the track."""
+    """With other lines above them in the tag, or in the file beside the track."""
     client, lrclib = setup
     album = tmp_path / "music" / "Album"
-    own = "[ar:Band]\n[ti:Sung]\n[offset:0]\n[00:00.10] my own words\n[00:00.60] checked by hand"
+    own = above + "[00:00.10] my own words\n[00:00.60] checked by hand"
     sung, spoken = album / "01 Sung.flac", album / "02 Spoken.mp3"
     media = MediaFile(str(sung))
     media.lyrics = own

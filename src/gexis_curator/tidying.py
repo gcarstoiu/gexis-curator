@@ -2,7 +2,8 @@
 """What the curator keeps beside the music, put in order as it starts and once a day (the
 review of release candidate 31): artists' pictures replaced by others, and the small covers of
 folders that are gone, go from its data folder; and files it wrote into an album before a
-rename are known as its own again. Nothing in a library's folder is written or removed."""
+rename are known as its own again. Nothing in a library's folder is written or removed, and
+no picture of the user's own that the curator keeps for Put back is."""
 
 from __future__ import annotations
 
@@ -26,7 +27,12 @@ SOON = 60.0
 DAILY = 24 * 3600.0
 # What is younger is left: a picture just chosen may be still to be written.
 YOUNG = 24 * 3600.0
-_KEPT = re.compile(r"[0-9a-f]{64}\.(?:jpg|own)")
+# How long the service, as it stops, waits for what this is at (seconds): a share that doesn't
+# answer holds its thread for minutes.
+PATIENT = 2.0
+# Those of the user's own that gave way to one of them (artists.keep_own) aren't among these:
+# each may be the only one there is, whatever is recorded of it. Put back alone lets one go.
+_KEPT = re.compile(r"[0-9a-f]{64}\.jpg")
 
 
 def pictures(service: ArtistService) -> int:
@@ -123,8 +129,9 @@ def daily(soon: float = SOON) -> Callable[[web.Application], AsyncIterator[None]
 
         task = asyncio.create_task(loop())
         yield
-        # Not cut short: a thread of its would go on with a database that is closed.
         stopping.set()
-        await task
+        await asyncio.wait({task}, timeout=PATIENT)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
     return run

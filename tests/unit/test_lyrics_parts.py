@@ -27,6 +27,12 @@ def test_synced_and_lines_only() -> None:
     assert lrc.is_synced("[ar:Someone]\n[ti: Song: Two]\r\n[#:]\n[offset:+0]\n\n" + SYNCED)
     assert lrc.is_synced("\ufeff" + SYNCED) and lrc.is_synced("[00:00:10] one\n[00:00,60] two")
     assert not lrc.is_synced("[ar: Someone]\n[Chorus: all]") and not lrc.is_synced("[Chorus]\nla")
+    # Several timed lines, whatever else is beside them; one among plain lines is no synced text.
+    for more in ("Song - Someone\n", "Title: Song\nArtist: Someone\n\n", "# checked\n"):
+        assert lrc.is_synced(more + SYNCED)
+    assert lrc.is_synced("[00:01.00] one\nuno\n[00:02.00] two\ndue\n[Chorus]\n[00:03.00] three")
+    assert lrc.is_synced("[\u4f5c\u8bcd: someone]\n[00:01.00] one\n\0")
+    assert not lrc.is_synced("[Verse 1: Someone]\nfirst line\n[Chorus]\n[00:01.00] second")
     enhanced = "[ar: Someone]\n[00:01.00] <00:01.00> word <00:01.50> two\n\n[00:02.00] next"
     assert lyrics.lines_only(enhanced) == "[00:01.00] word two\n[00:02.00] next"
     assert lyrics.last_time("[00:01.00] a\n[01:02.50] b") == 62.5
@@ -87,6 +93,15 @@ def test_what_a_track_has(tmp_path: Path) -> None:
     assert lyrics._has(synced) == "synced"
     plain.with_suffix(".lrc").write_text(SYNCED + "\n")
     assert lyrics._has(plain) == "synced"
+
+
+def test_synced_lyrics_in_a_txt_file_are_synced(tmp_path: Path) -> None:
+    track = _track(tmp_path, lyrics="just words")
+    track.with_suffix(".lrc").write_text("words in the wrong file\n")
+    track.with_suffix(".txt").write_text(f"Song - Someone\n{SYNCED}\n")
+    assert lyrics._has(track) == "synced"
+    found = lrc.elsewhere(track, "just words", [])
+    assert found == {"text": f"Song - Someone\n{SYNCED}", "from": "silence.txt"}
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
