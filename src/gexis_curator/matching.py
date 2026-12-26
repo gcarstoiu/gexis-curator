@@ -949,6 +949,7 @@ def _items(
                 or named in skip
                 or Path(name).suffix.lower() not in AUDIO
                 or not (here / name).is_file()
+                or (here / name).is_symlink()
             ):
                 continue
             try:

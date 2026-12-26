@@ -356,6 +356,8 @@ def _plan(
     for change in changes:
         # A track found in another album's folder comes from there (decision 0078).
         source = (root / change["folder"] if "folder" in change else here) / change["file"]
+        if source.is_symlink():
+            continue  # a link to another album's file is left as it is, as the index does
         if not source.is_file():
             raise Refused(f"{change['file']} is gone since the album {_again(edited)}", "gone")
         if change["path"]:
@@ -577,6 +579,7 @@ def _audio(folder: Path) -> list[dict[str, Any]]:
         if not name.startswith(".")
         and Path(name).suffix.lower() in matching.AUDIO
         and (folder / name).is_file()
+        and not (folder / name).is_symlink()
     ]
     return _side_by_side(read_file, files)
 

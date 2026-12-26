@@ -118,6 +118,8 @@ def _audio(here: Path, skip: Sequence[str] = ()) -> list[str]:
         and name not in skip
         and Path(name).suffix.lower() in AUDIO
         and (here / name).is_file()
+        # A link to another album's file isn't in the index either (listing.py).
+        and not (here / name).is_symlink()
     ]
 
 
