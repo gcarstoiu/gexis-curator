@@ -237,11 +237,11 @@ def _cover_written(
         )
         # The curator's own writing is no change a later match should take the album again for.
         if found and found["detail"].get("seen") is not None:
-            seen = service.libraries.signature(library, detail["to"])
+            seen = _seen(service, library, detail["to"], detail)
             service.proposals.set_state(
                 found["id"], found["state"], {**found["detail"], "seen": seen}
             )
-    keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note")
+    keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note", "owners")
     return {
         "state": "applied",
         "mode": "inplace",
@@ -250,6 +250,13 @@ def _cover_written(
         "wrote": ["covers"],
         **{k: detail.get(k) for k in keep},
     }
+
+
+def _seen(service: ApplyService, library: int, folder: str, detail: Any) -> str | None:
+    """An album's files as they were just written: the curator's own writing is no change a
+    later run should match again. None, for not known, where the disk didn't give them again
+    after (applying._now)."""
+    return None if detail.get("unread") else service.libraries.signature(library, folder)
 
 
 def written_all(chosen: Mapping[str, Any], tags_only: bool) -> list[str]:
@@ -631,12 +638,12 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 cover_file(detail["names"]),
                 inner,
             )
-            seen = service.libraries.signature(into, detail["to"])
+            seen = _seen(service, into, detail["to"], detail)
         elif detail.get("tags_only"):
             # Use wrote tags only (decision 0079): each folder written in, read again.
             for read in detail.get("read") or []:
                 service.libraries.keep(library, read["folder"], read["files"])
-            seen = service.libraries.signature(library, folder)
+            seen = _seen(service, library, folder, detail)
         elif "files" in detail:  # in place: the album's folder is now its new one
             # Other folders it wrote in without moving anything, read again (decision 0079).
             for read in detail.get("read") or []:
@@ -655,8 +662,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                     to, files = other["to"], other["files"]
                     cover = cover_file(other["names"])
                     service.libraries.moved(library, to, to, files, cover, was=played)
-            # The curator's own writing is no change a later run should match again.
-            seen = service.libraries.signature(library, detail["to"])
+            seen = _seen(service, library, detail["to"], detail)
             if chosen.get("together") is not None:
                 # Another folder's files put with it change what the album is: the next match
                 # takes it again.
@@ -685,7 +691,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             if copied and into is not None:
                 # The copy is the library's, known by the same release; the album it was made
                 # of stays, and says so (decision 0092).
-                seen = service.libraries.signature(into, detail["to"])
+                seen = _seen(service, into, detail["to"], detail)
                 service.proposals.keep(
                     into,
                     detail["to"],
@@ -712,7 +718,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             service.jobs.follow(library, folder, detail["to"], job["id"])
         keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note", "pieces")
         # What went with the tracks, and what copying took (0104).
-        beside = {k: detail[k] for k in ("with", "cover_of", "took") if detail.get(k)}
+        beside = {k: detail[k] for k in ("with", "cover_of", "took", "owners") if detail.get(k)}
         # How it was written, so Put back follows it after the library's mode changes; and
         # the folder it was put together into, whose own files Put back leaves (Phase 12).
         tags = detail.get("tags_only")
@@ -772,7 +778,7 @@ def _sorted(
         others.append({"library": into, "folder": to, "kind": other["kind"]})
         cover = cover_file(other["names"])
         service.libraries.moved(into, to, to, other["files"], cover, was=played)
-        seen = service.libraries.signature(into, to)
+        seen = _seen(service, into, to, detail)
         theirs = service.proposals.find(into, to)
         kept = {"seen": seen, "applied_by": job["id"], "sorted": True}
         if theirs is not None:
@@ -810,7 +816,7 @@ def _sorted(
     if way == "together" and any(p["kind"] == way for p in found["chosen"]["loose"]["parts"]):
         if into != library:
             home = {"library": into, "folder": service.libraries.inside(source or {}, folder)}
-        seen = service.libraries.signature(home["library"], home["folder"])
+        seen = _seen(service, home["library"], home["folder"], detail)
         kept = {**base, "added": True, "collection": True, "seen": seen}
         if job["params"].get("copies"):
             service.proposals.keep(
@@ -840,6 +846,7 @@ def _sorted(
         "what": "sort",
         "wrote": ["sort"],
         **{k: detail.get(k) for k in ("from", "to", "written", "renamed", "moved")},
+        **({"owners": detail["owners"]} if detail.get("owners") else {}),
         **({"into": into} if into != library else {}),
         "taken": len(detail["taken"]),
         # The folders its tracks came from, for Undo to read again.
@@ -1150,9 +1157,12 @@ def undo_hooks(service: ApplyService) -> Hooks:
             )
         service.undo.prune()
         left = [r for r in detail["results"] if r["outcome"] != "undone"]
+        # What went back, but not byte for byte, as a file damaged before may.
+        said = [r["note"] for r in detail["results"] if r["outcome"] == "undone" and r["note"]]
         return {
             "state": "undone" if not left else "partly undone",
             "left": [r["note"] for r in left],
+            **({"said": said} if said else {}),
         }
 
     return Hooks(prepare=prepare, record=record)

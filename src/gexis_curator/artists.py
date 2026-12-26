@@ -488,19 +488,14 @@ def look_up(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[
 def _new_file(target: Path, data: bytes) -> str | None:
     """Write a file that doesn't exist yet, in one step, never replacing one; its checksum,
     or None when a file is there already."""
-    from .writing import like_its_neighbours
+    from .writing import write_new
 
     if target.exists():
         return None
-    temp = target.parent / f".{target.name}.curator-new"
-    temp.write_bytes(data)
     try:
-        os.link(temp, target)
+        write_new(target, data, None)
     except FileExistsError:
         return None
-    finally:
-        temp.unlink(missing_ok=True)
-    like_its_neighbours(target)
     return hashlib.sha256(data).hexdigest()
 
 

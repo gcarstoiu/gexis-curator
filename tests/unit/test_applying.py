@@ -39,6 +39,10 @@ class Slots:
             record["path_after"] = payload["path_after"] or record["path_after"]
             record["detail"] = record["detail"] | payload["detail"]
             return None
+        if name == "undo.marked":
+            for one in payload:
+                self.records[one["id"]]["state"] = one["outcome"]
+            return None
         if name == "undo.starting":
             self.records[payload]["state"] = "kept"
             return None

@@ -65,7 +65,12 @@ async function whatWasLeft(job) {
     const lines = units.flatMap((u) => {
       const notes = u.state === 'failed' ? [u.error] : /** @type {string[]} */ (u.result?.left ?? []);
       const text = notes.filter(Boolean).join(' ');
-      return text ? [{ head: `${albumName(u.subject)}, put back in part:`, text }] : [];
+      // Put back whole, but for a few bytes of a file that was damaged before.
+      const said = /** @type {string[]} */ (u.result?.said ?? []).join(' ');
+      return [
+        ...(text ? [{ head: `${albumName(u.subject)}, put back in part:`, text }] : []),
+        ...(said ? [{ head: `${albumName(u.subject)}, put back:`, text: said }] : []),
+      ];
     });
     if (lines.length) fail(lines);
     return;
@@ -77,6 +82,9 @@ export async function clearUndo() {
   await loadUndo();
   return result;
 }
+
+/** Of files another user put there, which are the curator's once they were written anew. */
+export const OWNER = 'another user’s before, the curator’s now';
 
 /** @param {number} job @returns {Promise<Unit[]>} */
 export async function jobUnits(job) {

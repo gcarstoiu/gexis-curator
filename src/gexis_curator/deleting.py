@@ -252,33 +252,8 @@ def embedded_front(path: Path) -> bytes | None:
     return bytes(found[0].data) if found else None
 
 
-# What a link can't be made with on some disks and shares: the new name is then taken by
-# a rename, once it is seen to be free.
-_NO_LINKS = (
-    errno.EPERM,
-    errno.EOPNOTSUPP,
-    errno.ENOTSUP,
-    errno.ENOSYS,
-    errno.EMLINK,
-    errno.EXDEV,
-    errno.EINVAL,
-)
-
-
-def _named(source: Path, target: Path) -> None:
-    """Give a file another name in the same folder or library, never over a file there."""
-    try:
-        os.link(source, target, follow_symlinks=False)
-    except FileExistsError:
-        raise
-    except OSError as error:
-        if error.errno not in _NO_LINKS:
-            raise
-        if os.path.lexists(target):
-            raise FileExistsError(errno.EEXIST, "taken") from error
-        os.rename(source, target)
-        return
-    source.unlink()
+# Give a file another name in the same folder or library, never over a file there.
+_named = writing.named
 
 
 def _why(error: OSError) -> str:

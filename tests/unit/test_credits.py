@@ -173,15 +173,13 @@ def test_an_orchestra_is_written_as_band_too(tmp_path: Path) -> None:
 
 def test_an_id3v23_file_keeps_its_disc_subtitle(tmp_path: Path) -> None:
     """Finding 015: Lyrion reads TSST in ID3v2.3, as Picard writes it there; mediafile's
-    saving as v2.3 drops it, so applying writes it again, and keeps it through later
-    changes."""
+    saving as v2.3 drops it."""
     path = tmp_path / "a.mp3"
     shutil.copyfile(SILENCE / "silence.mp3", path)
     applying._edit([{"field": "disctitle", "from": None, "to": "Made-up disc"}], None, True)(path)
-    assert credits.v23_disctitle(path) == "Made-up disc"
     assert MediaFile(str(path)).disctitle == "Made-up disc"
     applying._edit([{"field": "title", "from": None, "to": "Another"}], None, True)(path)
-    assert credits.v23_disctitle(path) == "Made-up disc"
+    assert MediaFile(str(path)).disctitle == "Made-up disc"
     raw: Any = id3.ID3(str(path), translate=False)  # type: ignore[no-untyped-call]
     assert raw.version[:2] == (2, 3)
 

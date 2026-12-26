@@ -135,6 +135,7 @@ _CARRIED = {
     "small": "took.small",
     "whole": "took.whole",
     "whole_time": "took.whole_time",
+    "owners": "owners",
 }
 
 
@@ -160,6 +161,8 @@ def _took(carried: Mapping[str, float]) -> str:
         )
     if whole:
         parts.append(f"{whole:,.0f} written whole ({carried['whole_time']:,.0f} s)")
+    if owners := carried.get("owners"):
+        parts.append(f"{owners:,.0f} of another user's are the curator's now")
     return "; " + ", ".join(parts)
 
 
@@ -1700,7 +1703,9 @@ def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """What an action's albums or artists came to: how many written, without anything to
     write, kept in the curator or not written, and of these how many have files that couldn't
     be put back; and why, each reason with those it is for."""
-    counts = {"written": 0, "without": 0, "kept": 0, "failed": 0, "changed": 0, "left": 0}
+    # owners: files another user put there, which are the curator's since they were written.
+    kinds = ("written", "without", "kept", "failed", "changed", "left", "owners")
+    counts = dict.fromkeys(kinds, 0)
     whys: dict[tuple[str, str], list[str]] = {}
     whole: dict[tuple[str, str], str] = {}
     for unit in units:
@@ -1711,6 +1716,7 @@ def came(units: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             continue
         if state in _WROTE:
             counts["written"] += 1
+            counts["owners"] += int(result.get("owners") or 0)
             continue
         kind = "without" if state in WITHOUT else "kept" if state == "kept" else "failed"
         counts[kind] += 1

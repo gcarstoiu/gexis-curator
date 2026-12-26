@@ -4,11 +4,12 @@
      reason. In the action's sheet, and on Jobs. -->
 <script>
   import { api, isOk } from '../../lib/api.js';
+  import { OWNER } from '../../lib/applying.svelte.js';
   import { marked } from '../../lib/paced.js';
 
   /** @typedef {import('../../lib/runs.svelte.js').Run} Run */
   /** @typedef {{ kind: 'failed' | 'kept' | 'without', why: string, n: number, subjects: string[], names: string[] }} Why */
-  /** @typedef {{ written: number, without: number, kept: number, failed: number, changed: number, left: number, whys: Why[] }} Came */
+  /** @typedef {{ written: number, without: number, kept: number, failed: number, changed: number, left: number, owners?: number, whys: Why[] }} Came */
   /** @type {{ run: Run, busy?: boolean, again?: ((w: Why) => void) | null, show?: ((w: Why) => void) | null, came?: (found: Came) => void }} */
   let { run, busy = false, again = null, show = null, came = () => {} } = $props();
 
@@ -29,7 +30,7 @@
   $effect(() => reading.stop);
   const tiles = $derived.by(() => {
     // Until it is read, the run's own figures; not yet that nothing of those not written changed.
-    const f = found ?? { ...run, kept: 0, changed: 1, left: run.total - run.done };
+    const f = found ?? { ...run, kept: 0, changed: 1, left: run.total - run.done, owners: 0 };
     const into = /** @type {Record<string, string>} */ ({ covers: 'embedded, and cover.jpg in the folder', artists: 'into the artist’s folder', lyrics: 'in the files, and beside them', rename: 'folders and files' });
     const none = /** @type {Record<string, string>} */ ({ covers: 'without one', lyrics: 'without new lyrics', rename: 'named so already', clean: 'without those tags', sound: 'with nothing to add', artists: 'nothing found' });
     return [
@@ -38,6 +39,7 @@
       ...(f.kept ? [{ n: f.kept, label: 'kept in the curator', hint: 'they have no folder of their own' }] : []),
       ...(f.failed ? [{ n: f.failed, label: 'not written', hint: f.changed ? '' : 'nothing of them was changed', warn: true }] : []),
       ...(run.state === 'going' ? [{ n: f.left, label: 'to come', hint: '' }] : []),
+      ...(f.owners ? [{ n: f.owners, label: f.owners === 1 ? 'file changed owner' : 'files changed owner', hint: OWNER }] : []),
     ];
   });
   // Already right is nothing to list: those with a reason to act on, or to know.

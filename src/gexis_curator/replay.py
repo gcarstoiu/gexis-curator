@@ -185,7 +185,7 @@ def _one(chain: _Chain, images: Mapping[str, bytes], out: Outcome) -> None:
     if any(m for _, m in tags):
         _tags(now, tags, images, renewed, out)
     if at != chain.now:
-        if os.path.lexists(at):
+        if os.path.lexists(at) and not writing.itself(now, Path(at)):
             raise Changed(f"{Path(at).name} couldn’t go back: another file has its old name.")
         writing.move(now, Path(at))
     out.renewed += renewed.values()
@@ -214,10 +214,7 @@ def _file_made(
     if _sha(now) != record["detail"].get("sha_after"):
         raise Changed(f"{now.name} changed since it was saved, so it was left as it is.")
     if replaced:
-        temp = now.with_name(f".{now.name}.curator-new")
-        temp.write_bytes(images[replaced])
-        writing.same_owner(now, temp)
-        os.replace(temp, now)
+        writing.write_new(now, images[replaced], now, over=True)
         return False
     now.unlink()
     return True
@@ -234,9 +231,9 @@ def _tags(
     from .applying import _ends, _sha
 
     temp = writing.beside(now)
-    shutil.copyfile(now, temp)
     try:
-        writing.same_owner(now, temp)
+        shutil.copyfile(now, temp)
+        writing.takes_its_place(now, temp)
         first = next(i for i, (_, is_mine) in enumerate(tags) if is_mine)
         again: list[tuple[Record, raw_tags.Tags, int]] = []
         for record, is_mine in reversed(tags[first:]):
@@ -251,7 +248,8 @@ def _tags(
             else:
                 if _sha(temp) != record["detail"].get("sha_after"):
                     raise Changed(_since(now))
-                writing.rebuild(temp, head, tail, record["detail"]["digest"])
+                kept = record["detail"]
+                writing.rebuild(temp, head, tail, kept["digest"], kept.get("odd"))
             if not is_mine:
                 again.append(
                     (record, raw_tags.changed(raw_tags.read(temp, version), after), version)
@@ -282,7 +280,7 @@ def _written_again(
     detail = {
         k: v
         for k, v in record["detail"].items()
-        if k not in ("in_place", "digest", "sha_before", "sha_after", "cuts")
+        if k not in ("in_place", "digest", "sha_before", "sha_after", "cuts", "odd")
     }
     made = in_place.worked_out(temp, edit)
     if made is not None:
@@ -293,11 +291,13 @@ def _written_again(
         before = writing.examine(temp)
         head, tail = writing.envelope(temp, before.layout)
         packed, pieces = writing.pack(head, tail, held, before.layout.ogg)
+        odd = writing.odd_pages(temp, before.layout, head)
         after = writing.write_copy(temp, temp, edit, before)
         detail |= {
             "digest": before.digest,
             "sha_before": before.sha256,
             "sha_after": after.sha256,
+            **odd,
         }
     record.update(
         head=packed.head,
