@@ -35,7 +35,7 @@ from collections.abc import (
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any
 
@@ -212,8 +212,16 @@ def cover_name(data: bytes) -> str:
 class Album:
     """One album's changes, each kept as an undo record before it is made."""
 
-    def __init__(self, subject: str, params: Mapping[str, Any], slots: SlotClient) -> None:
+    def __init__(
+        self,
+        subject: str,
+        params: Mapping[str, Any],
+        slots: SlotClient,
+        around: Around | None = None,
+    ) -> None:
         self.slots = slots
+        # The folders it leaves and goes to, which it holds while its files are on their way.
+        self.around = around or Around(slots)
         self.base = {"job": params["job"], "library": params["library"], "folder": subject}
         # The library's folder, where its albums are renamed in it.
         self.root = Path(params["root"]) if params.get("mode") == "inplace" else None
@@ -711,14 +719,17 @@ def _listed(params: Mapping[str, Any], folder: str, names: list[str]) -> None:
         f.writelines(lines)
 
 
-def quarantine(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+def quarantine(
+    subject: str, params: Mapping[str, Any], slots: SlotClient, around: Around
+) -> dict[str, Any]:
     """Files that can't be read, put together in one folder where they can be looked at
     (decision 0105), each with its undo record first: moved there, or copied out of a folder
     the curator never changes. The rest of the album stays where it is."""
     here, base = Path(params["root"]) / subject, Path(params["quarantine"])
     names, copy = list(params["names"][subject]), bool(params.get("copy"))
-    album = Album(subject, params, slots)
+    album = Album(subject, params, slots, around)
     try:
+        around.take()
         album.folder(base / subject)
         for name in names:
             source, dest = here / name, base / subject / name
@@ -758,11 +769,10 @@ def _its_turn(slots: SlotClient, changes: Iterable[Mapping[str, Any]]) -> Iterat
         yield
 
 
-def _back_in_turn(
-    subject: str, params: Mapping[str, Any], slots: SlotClient
-) -> contextlib.AbstractContextManager[None]:
+@contextlib.contextmanager
+def _back_in_turn(subject: str, params: Mapping[str, Any], slots: SlotClient) -> Iterator[None]:
     """An album goes back into a folder that another may be on its way into: the two take turns
-    as well."""
+    as well; and no last album of an artist's takes along what is back there already (Around)."""
     known = params.get("roots") or ()
     roots = [params.get("home_root"), params.get("root"), *(root for root, _ in known)]
     folders = {subject, str(params.get("home") or subject)}
@@ -770,30 +780,122 @@ def _back_in_turn(
         folder = os.path.dirname(record["path_before"])
         inside = [folder[len(root) + 1 :] for root in roots if root and _within(folder, root)]
         folders |= set(inside[:1])
-    return _turns(slots, folders)
+    moved = _paths_of([*params["records"], *(params.get("later") or ())])
+    around = Around(slots, folders | _places(moved, roots))
+    with _turns(slots, folders), contextlib.ExitStack() as held:
+        held.callback(around.let_go)
+        around.take()
+        yield
 
 
 def _within(folder: str, root: str) -> bool:
     return folder == root or folder.startswith(f"{root.rstrip('/')}/")
 
 
+def _number(folder: str, of: int) -> int:
+    return int(hashlib.sha256(folder.casefold().encode()).hexdigest(), 16) % of
+
+
 @contextlib.contextmanager
 def _turns(slots: SlotClient, folders: Iterable[str]) -> Iterator[None]:
-    tops = {folder.casefold() for folder in folders}
-    turns = sorted({int(hashlib.sha256(top.encode()).hexdigest(), 16) % TURNS for top in tops})
+    turns = sorted({_number(folder, TURNS) for folder in folders})
     with contextlib.ExitStack() as held:
         for turn in turns:
             held.enter_context(_alone(slots, f"folder-{turn}"))
         yield
 
 
+# How many locks there are for the folders around the albums: each folder has one of them.
+AROUND = 1024
+
+
+class Around:
+    """The folders an album leaves and those it goes to, with all they are in. It holds them
+    shared with others from before its first file goes until all that goes with it is in place;
+    the last album of an artist's folder has that one alone, to look whether it is the last and
+    take along what is left. It took the booklets of another, whose tracks had left already, to
+    where nothing shows them, and that album failed (review of release candidate 31).
+
+    None may wait for a folder alone while it holds any shared: two such would wait for each
+    other for ever. So it lets go of all of its own first. Who holds one shared has its turns
+    already (_turns) and waits for no one who waits here; who has one alone waits only for
+    "artists", which is held by none that waits for any of these."""
+
+    def __init__(self, slots: SlotClient, folders: Iterable[str] = ()) -> None:
+        self.slots = slots
+        within = {p for f in folders for p in (PurePosixPath(f), *PurePosixPath(f).parents)}
+        self.turns = sorted({self._turn(str(p)) for p in within if str(p) != "."})
+        self._held: contextlib.ExitStack | None = None
+
+    @staticmethod
+    def _turn(folder: str) -> int:
+        return _number(unicodedata.normalize("NFC", folder), AROUND)
+
+    def take(self) -> None:
+        """Holds them, shared; or goes on doing so."""
+        if self._held is None:
+            self._held = contextlib.ExitStack()
+            for turn in self.turns:
+                self._held.enter_context(_alone(self.slots, f"around-{turn}", shared=True))
+
+    def let_go(self) -> None:
+        held, self._held = self._held, None
+        if held is not None:
+            held.close()
+
+    @contextlib.contextmanager
+    def alone(self, folder: str) -> Iterator[None]:
+        """The artist's folder alone, "" for none; then what one album does at a time there."""
+        self.let_go()
+        with contextlib.ExitStack() as held:
+            if folder:
+                held.enter_context(_alone(self.slots, f"around-{self._turn(folder)}"))
+            held.enter_context(_alone(self.slots, "artists"))
+            yield
+
+
+def _goes_between(subject: str, params: Mapping[str, Any]) -> set[str]:
+    """The folders an apply takes files from and to, by their places in their libraries; none
+    where it only writes into them."""
+    changes = params.get("changes") or ()
+    paths = [str(c["path"][end]) for c in changes if c.get("path") for end in ("from", "to")]
+    base = params.get("quarantine")
+    begun = params.get("begun") or ()
+    if not (paths or base or begun or params.get("mode") in ("copy", "move")):
+        return set()
+    roots = [str(params[of]) for of in ("root", "target") if params.get(of)]
+    others = [f"{base}/{subject}/-"] if base else []
+    return {
+        subject,
+        *(path.rpartition("/")[0] for path in paths),
+        *(str(c["folder"]) for c in changes if "folder" in c),
+        *_places([*others, *_paths_of(begun)], roots),
+    }
+
+
+def _paths_of(records: Iterable[Mapping[str, Any]]) -> list[str]:
+    """The paths that records are of."""
+    return [str(r[end]) for r in records for end in ("path_before", "path_after") if r[end]]
+
+
+def _places(paths: Iterable[str], roots: Iterable[str | None]) -> set[str]:
+    """The folders these files are in, by their places in each library that has them."""
+    folders = {os.path.dirname(path) for path in paths}
+    known = [root.rstrip("/") for root in roots if root]
+    return {f[len(root) + 1 :] for f in folders for root in known if _within(f, root)}
+
+
 def apply_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """An apply unit: write one album's chosen changes, in place or as a clean copy."""
-    with _its_turn(slots, params.get("changes") or ()):
-        return _applied(subject, params, slots)
+    around = Around(slots, _goes_between(subject, params))
+    with _its_turn(slots, params.get("changes") or ()), contextlib.ExitStack() as held:
+        held.callback(around.let_go)
+        return _applied(subject, params, slots, around)
 
 
-def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+def _applied(
+    subject: str, params: Mapping[str, Any], slots: SlotClient, around: Around
+) -> dict[str, Any]:
     if params.get("gone"):
         return {"state": "refused", "reason": "The album no longer waits to be written."}
     if params.get("written_on"):
@@ -805,16 +907,17 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
             )
         )
     if params.get("begun"):
+        around.take()
         try:
             _taken_back(params["begun"], params.get("images") or {}, slots, params)
         except Refused as error:
             return _refused(error)
     if params.get("quarantine"):
-        return quarantine(subject, params, slots)
+        return quarantine(subject, params, slots, around)
     if (home := params.get("home")) and (gone := away(home, bool(params.get("had")))):
         return _refused(Refused(f"It stays where it is: {says(gone)}", "disk"))
     if params.get("loose"):
-        return _apply_loose(subject, params, slots)
+        return _apply_loose(subject, params, slots, around)
     root, target = Path(params["root"]), Path(params["target"])
     copy = params["mode"] == "copy"
     move = params["mode"] == "move"
@@ -859,7 +962,7 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
     if tags_only:
         return _apply_tags(subject, params, slots, plan)
     if parts:
-        return _apply_parts(subject, params, slots, plan, parts, goes)
+        return _apply_parts(subject, params, slots, plan, parts, goes, around)
     if params.get("covers"):
         return _apply_covers(subject, params, slots, plan)
     cover, note = (None, "")
@@ -881,7 +984,7 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
     held = str(params.get("cover_file") or "")
     has_cover = goes.takes(held) if goes is not None else bool(held)
     keep_cover = None if cover or has_cover or params.get("moves_only") else _embedded(plan)
-    album = Album(subject, params, slots)
+    album = Album(subject, params, slots, around)
     # Nothing renamed, in place (decision 0079: an edit written at once): the album stays in
     # its folder, its disc folders and its tracks in other folders where they are.
     stays = not (copy or move) and all(p["dest"] == p["source"] for p in plan)
@@ -902,16 +1005,18 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
         if goes is None:
             return
         planned = {p["source"] for p in plan} | album.sidecars
+        if new != here:
+            went.update(_extras(album, here, new, copier, planned, goes, set(pieces)))
         # Also where the album's folder keeps its name, and only its discs are put together.
         to = {piece: to_of.get(piece, new) if len(discs) > 1 else new for piece in pieces}
-        went.update(_of_the_discs(album, root, params, to, copier, planned))
+        went.update(_of_the_discs(album, root, params, to, copier, planned, goes))
         if new == here:
             return
-        went.update(_extras(album, here, new, copier, planned, goes, set(pieces)))
         if copier is not None and params.get("of_the_artist"):
             went["artist"] = _of_the_artist(album, here, target, new, copier, params, rest)
 
     try:
+        around.take()
         counts = _written(album, plan, cover, bool(params.get("id3v23")), copy, besides)
         went["lyrics"] += counts.pop("lyrics", 0)
         # The one its tracks carry doesn't take the place of one that is there, as where a disc
@@ -925,10 +1030,7 @@ def _applied(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict
             for piece in pieces:
                 _tidy(album, piece, root)
             if new != here:
-                # One at a time: two albums may be the last to leave.
-                with _alone(slots, "artists"):
-                    _tidy(album, here, root)
-                    went["artist"] = _with_the_artist(album, root, target, here, new, params, rest)
+                went["artist"] = _left(album, root, target, here, new, params, rest)
         corrected = _lists_renamed(album, plan, here, pieces, root)
     except Exception as error:
         return _failed(album, error)
@@ -1107,6 +1209,7 @@ def _failed(album: Album, error: Exception) -> dict[str, Any]:
     if not isinstance(error, (matching.Failed, writing.Unsupported, OSError, Refused)):
         # What the words leave out, for the log.
         log.info("Not written: %s: %s", type(error).__name__, error)
+    album.around.take()
     results = undo_records(
         list(reversed(album.done)),
         album.images,
@@ -1171,6 +1274,7 @@ def _apply_parts(
     plan: list[dict[str, Any]],
     parts: list[dict[str, Any]],
     goes: Along | None,
+    around: Around,
 ) -> dict[str, Any]:
     """A folder holding two albums (decision 0077), or one twice: each written into its own
     folder, with its own cover; the folder's other files go with the first, and audio files
@@ -1179,13 +1283,14 @@ def _apply_parts(
     copy = params["mode"] == "copy"
     lands = bool(params.get("lands"))
     here = root / subject
-    album = Album(subject, params, slots)
+    album = Album(subject, params, slots, around)
     counts = {"written": 0, "renamed": 0, "moved": 0}
     made: list[dict[str, Any]] = []
     rest: dict[str, Any] = {}
     once = len({part["release"] for part in parts}) == 1  # one album, twice
     pieces = [here / piece for piece in params.get("pieces") or []]
     try:
+        around.take()
         for part in parts:
             files = set(part["files"])
             mine = [p for p in plan if p["key"] in files]
@@ -1215,11 +1320,7 @@ def _apply_parts(
             for piece in pieces if not copy else ():
                 _tidy(album, piece, root)
             if not copy and here not in [m["new"] for m in made]:
-                with _alone(slots, "artists"):
-                    _tidy(album, here, root)
-                    others["artist"] = _with_the_artist(
-                        album, root, target, here, first, params, rest
-                    )
+                others["artist"] = _left(album, root, target, here, first, params, rest)
             counts["moved"] = others.total()
         if not copy:
             _tidy(album, here, root)
@@ -1307,7 +1408,9 @@ def _apply_covers(
     return out
 
 
-def _apply_loose(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
+def _apply_loose(
+    subject: str, params: Mapping[str, Any], slots: SlotClient, around: Around
+) -> dict[str, Any]:
     """A folder of loose tracks (decision 0097): the albums nearly whole among them into
     their folders, and the single tracks where the way chosen puts them, whole or not at all.
     A track whose name is taken where it would go stays, with its tags as they are: one of
@@ -1336,11 +1439,12 @@ def _apply_loose(subject: str, params: Mapping[str, Any], slots: SlotClient) -> 
         _check(plan, copy)
     except Refused as error:
         return _refused(error)
-    album = Album(subject, params, slots)
+    album = Album(subject, params, slots, around)
     counts = {"written": 0, "renamed": 0, "moved": 0}
     made: list[tuple[dict[str, Any], Path]] = []
     came = {p["source"].parent for p in plan} if plan and not copy else {here}
     try:
+        around.take()
         for part in params["loose"]["parts"]:
             files = set(part["files"])
             mine = [p for p in plan if p["key"] in files]
@@ -1883,7 +1987,7 @@ def _move_file(album: Album, source: Path, dest: Path) -> None:
             writing.move(source, dest, partial(album.goes_across, record))
     except Exception as error:
         _names(error, source)
-        if isinstance(error, FileExistsError):
+        if isinstance(error, (FileExistsError, PermissionError, writing.NotRemoved)):
             album.not_made([record])
         raise
     album.written(record, dest, {})
@@ -1898,7 +2002,7 @@ def _move_folder(album: Album, source: Path, dest: Path) -> None:
     except OSError as error:
         if error.errno != errno.EXDEV:
             _names(error, source)
-            if isinstance(error, FileExistsError):
+            if isinstance(error, (FileExistsError, PermissionError, writing.NotRemoved)):
                 album.not_made([record])
             raise
     else:
@@ -1990,13 +2094,15 @@ def _others(
     params: Mapping[str, Any] = MappingProxyType({}),
     discs: Mapping[Path, Path] = MappingProxyType({}),
 ) -> Counter[str]:
-    """_extras, with nothing else on its way; first of the album's disc folders, if it has any
+    """_extras, with nothing else on its way; then of the album's disc folders, if it has any
     (_of_the_discs)."""
     copier = copying.Copier(album.copied) if copy else None
     try:
-        went = _of_the_discs(album, root, params, discs, copier, planned) if root else Counter()
+        went: Counter[str] = Counter()
         if new != here:
             went.update(_extras(album, here, new, copier, planned, goes, set(discs)))
+        if root:
+            went.update(_of_the_discs(album, root, params, discs, copier, planned, goes))
         return went
     finally:
         if copier is not None:
@@ -2010,15 +2116,20 @@ def _of_the_discs(
     discs: Mapping[Path, Path],
     copier: copying.Copier | None,
     planned: set[Path],
+    of: Along,
 ) -> Counter[str]:
     """What else the disc folders of an album hold goes into the folder their tracks go to
     (discs: each with that), the first disc's before the second's, whose cover isn't to be the
-    album's. All of it is the album's, whatever else lies beside the discs."""
+    album's; nor is the first one's, where the album had one of its own beside its discs (of).
+    All of it is the album's, whatever else lies beside the discs."""
     went: Counter[str] = Counter()
+    # Gone along already, it is known by where it was.
+    beside = [p.name for p in album.went if p.parent == of.here]
+    own = cover_file(beside) is not None
     for n, (piece, new) in enumerate(discs.items()):
         if piece != new:
             goes = Along(piece, root, params, own=True)
-            went.update(_extras(album, piece, new, copier, planned, goes, later=n > 0))
+            went.update(_extras(album, piece, new, copier, planned, goes, later=own or n > 0))
     return went
 
 
@@ -2112,16 +2223,14 @@ def _artists_old(root: Path, params: Mapping[str, Any]) -> Path | None:
 
 
 def _in_use(folder: Path) -> bool:
-    """Whether something is being written in a folder just now, however deep in it: the
-    curator's hidden files, or a folder made for them, not older than ten minutes (LEFT). An
-    album on its way there found no folder any more (review of release candidate 31)."""
+    """Whether something is being written in a folder just now, however deep in it: a hidden
+    file of the curator's not older than ten minutes (LEFT), as that of a picture. Albums on
+    their way are told by Around."""
     since = time.time() - LEFT
-    for at, folders, names in os.walk(folder):
+    for at, _, names in os.walk(folder):
         with contextlib.suppress(FileNotFoundError):
-            here = Path(at)
-            if any(writing.is_temp(n) and (here / n).lstat().st_ctime >= since for n in names):
-                return True
-            if here != folder and not folders and not names and here.stat().st_mtime >= since:
+            hidden = (Path(at) / n for n in names if writing.is_temp(n))
+            if any(path.lstat().st_ctime >= since for path in hidden):
                 return True
     return False
 
@@ -2138,9 +2247,17 @@ def _of_the_artist(
     """The files of the artist's folder an album is copied from, such as the artist's picture
     and biography, go into the artist's folder it lands in, with the first of the artist's
     albums, but for any there already (decision 0104). Where the library's names have no folder
-    for an artist they stay, and that is told (rest). Tracks beside them may be what a picture
+    for an artist they stay, and that is told (rest); and so are a box set's own files, which
+    lie around the album inside the artist's folder. Tracks beside them may be what a picture
     there is of."""
-    if _artists_old(Path(params["root"]), params) != here.parent:
+    root = Path(params["root"])
+    at = _artists_old(root, params)
+    for around in here.parents if at is not None else ():
+        if at not in around.parents:
+            break
+        if n := _unnamed_in(around):
+            rest[_folder_of(root, around)] = [n, ""]
+    if at != here.parent:
         return 0
     if any(Path(n).suffix.lower() in matching.AUDIO for n in os.listdir(here.parent)):
         return 0
@@ -2152,12 +2269,33 @@ def _of_the_artist(
     home = _artists_home(params, target, new)
     if not home:
         if files:
-            rest[_folder_of(Path(params["root"]), here.parent)] = [len(files), "names"]
+            rest[_folder_of(root, here.parent)] = [len(files), "names"]
         return 0
     files = [path for path in files if not _is_taken(target / home / path.name)]
     for path in files:
         copier.add(path, target / home / path.name, more={"of_the_artist": True})
     return len(files)
+
+
+def _left(
+    album: Album,
+    root: Path,
+    target: Path,
+    here: Path,
+    new: Path,
+    params: Mapping[str, Any],
+    rest: dict[str, Any],
+) -> int:
+    """An album has left its folder: that goes once empty, and, with the last of an artist's
+    albums, what else is in the artist's old one goes along; how many files."""
+    at = _artists_old(root, params)
+    with album.around.alone(_folder_of(root, at) if at is not None else ""):
+        _tidy(album, here, root)
+        # Another that was the last to leave may have emptied it while this one waited.
+        at = at if at is not None and at.is_dir() else None
+        went = _with_the_artist(album, root, target, here, new, params, rest, at)
+    album.around.take()
+    return went
 
 
 def _with_the_artist(
@@ -2168,8 +2306,9 @@ def _with_the_artist(
     new: Path,
     params: Mapping[str, Any],
     rest: dict[str, Any],
+    at: Path | None,
 ) -> int:
-    """What is in the artist's old folder goes to the artist's new one with the last album that
+    """What is in the artist's old folder (at) goes to the artist's new one with the last album that
     leaves it, whoever put it there, and the empty folder goes; but for a name there already, or
     one that can't be read, of which no record can be kept. It stayed alone in the old one, and
     the artist had no picture (review of release candidate 31). Folders in it go where it has
@@ -2177,7 +2316,7 @@ def _with_the_artist(
     albums said whose it is. Where the names have no folder for an artist, all of it stays. What
     stays is told (rest)."""
     home = _artists_home(params, target, new)
-    at, went = _artists_old(root, params), 0
+    went = 0
     leaves = at is not None and at != root and not (home and at == target / home)
     if at is not None and leaves and not _has_albums(at):  # else the last of them says what stays
         music = along.holds(at, along.ANY) or _in_use(at)
@@ -2187,28 +2326,45 @@ def _with_the_artist(
             own = left_out(path.name)
             if path.is_symlink() or writing.is_temp(path.name) or not _all_legible(path):
                 continue
+            if not _can_go(path):
+                continue
             if path.is_dir() and not (named or own or along.is_an_artists_folder(path.name)):
                 continue
             if _is_taken(target / home / path.name):
                 continue
-            went += 0 if own else len(_files_in(path)) if path.is_dir() else 1
+            n = 0 if own else len(_files_in(path)) if path.is_dir() else 1
             # A folder file by file: one that held albums, as a box set's did, is made again as
             # the first of them is undone, and it couldn't go back whole.
             inside = list(path.rglob("*")) if path.is_dir() else []
             whole = not inside or any(p.is_symlink() for p in inside)
             move = _move_file if path.is_file() else _move_folder if whole else _move_inside
-            move(album, path, target / home / path.name)
+            try:
+                move(album, path, target / home / path.name)
+            except (PermissionError, writing.NotRemoved) as error:
+                log.info("Beside an artist's albums, not the curator's to move: %s", error.strerror)
+                continue
+            went += n
         _tidy(album, at, root)
-        rest[_folder_of(root, at)] = [_unnamed_in(at), "" if home or music else "names"]
+        rest[_folder_of(root, at)] = [_unnamed_in(at, True), "" if home or music else "names"]
     # A box set's own files, or those beside an album's copies: around the album, but inside
     # the artist's folder, the old one or the new.
     outer = at or target / home
     for around in here.parents if at or home else ():
         if outer not in around.parents or _has_albums(around):
             break
-        if n := _unnamed_in(around):
+        if n := _unnamed_in(around, True):
             rest[_folder_of(root, around)] = [n, ""]
     return went
+
+
+def _can_go(path: Path) -> bool:
+    """Whether a folder may be taken away with all in it: another program's, as a media server's
+    pictures of an artist, may be one the curator can read and not change. A file goes by the
+    rights of the folder it is in."""
+    if not path.is_dir():
+        return True
+    inside = (Path(at) / name for at, folders, _ in os.walk(path) for name in folders)
+    return all(f.is_symlink() or os.access(f, os.R_OK | os.W_OK | os.X_OK) for f in (path, *inside))
 
 
 def _has_albums(folder: Path) -> bool:
@@ -2228,17 +2384,21 @@ def _all_legible(path: Path) -> bool:
     )
 
 
-def _unnamed_in(folder: Path) -> int:
+def _unnamed_in(folder: Path, all_in_it: bool = False) -> int:
     """How many files there are in a folder but for music and what goes with that; also those
-    whose names can't be read, but not what a system keeps there."""
+    whose names can't be read, but not what a system keeps there. all_in_it: those of folders
+    with music in them too, where the library has no album there any more."""
     if not folder.is_dir():
         return 0
     n = 0
     for path in sorted(folder.iterdir()):
         if path.is_symlink() or not _is_anyones(path.name):
             continue
-        if path.is_dir():
-            n += 0 if along.holds(path, along.ANY) else sum(map(_is_anyones, _files_in(path)))
+        if path.is_dir() and (all_in_it or not along.holds(path, along.ANY)):
+            kept = filter(_is_anyones, _files_in(path))
+            n += sum(Path(name).suffix.lower() not in along.ANY for name in kept)
+        elif path.is_dir():
+            continue
         elif path.suffix.lower() not in along.ANY:
             n += 1
     return n
@@ -2287,7 +2447,8 @@ def _lists_renamed(
     """The cue sheets and playlists that came with an album, or stay in its old folder, name its
     files as they are called now (lists.py); how many were corrected (lists), and the names of
     those that couldn't be opened or written, as another user's may be: they are left as they
-    are, and hold nothing up (unread_lists). What each held is kept for Undo. The library's own
+    are, and hold nothing up (unread_lists); so is one whose own name can't be read, of which
+    no record can be kept. What each held is kept for Undo. The library's own
     folder is no album's: its playlists are of anything."""
     went = {str(p["source"]): str(p["dest"]) for p in plan if p["dest"] != p["source"]}
     if not went:
@@ -2317,11 +2478,14 @@ def _lists_renamed(
             held = path.read_bytes()
         except OSError as error:
             log.info("A list can't be read: %s", error.strerror)
-            unread.append(path.name)
+            unread.append(as_told(path.name))
             continue
         ending = path.suffix.lower()
         now = lists.renamed(held, ending, moved, str(was.parent), str(path.parent))
         if now is None or now == held:
+            continue
+        if not legible(path.name):
+            unread.append(as_told(path.name))
             continue
         old = hashlib.sha256(held).hexdigest()
         record = album.keep("file", path, path, {"replaced": old}, pieces={old: held})
