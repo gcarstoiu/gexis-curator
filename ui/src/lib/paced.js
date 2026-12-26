@@ -60,9 +60,10 @@ export function follower() {
 
 /**
  * @param {() => unknown} load @param {() => number} rows how many the list holds now
+ * @param {() => number} [least] how long a short one stays as it is, at least
  * @returns {{ soon: () => void, stop: () => void }}
  */
-export function paced(load, rows) {
+export function paced(load, rows, least = () => 0) {
   let last = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
@@ -72,7 +73,7 @@ export function paced(load, rows) {
   };
   return {
     soon() {
-      const wait = rows() > LONG ? last + EVERY - Date.now() : 0;
+      const wait = last + (rows() > LONG ? EVERY : least()) - Date.now();
       clearTimeout(timer);
       if (wait <= 0) now();
       else timer = setTimeout(now, wait);

@@ -10,6 +10,7 @@
   import { go } from '../../lib/router.svelte.js';
   import { lib } from '../../lib/library.svelte.js';
   import { onTop } from '../../lib/onTop.js';
+  import NotRead from './NotRead.svelte';
   import { jobsView } from '../../lib/jobs.svelte.js';
   import { KEEP, diag, diagView, loadStatus, loadLog, setDebug, openAlbum, size } from '../../lib/diagnostics.svelte.js';
 
@@ -58,6 +59,7 @@
     clearTimeout(timer);
     timer = setTimeout(() => {
       diag.entries = [];
+      diag.loaded = diag.noLog = false;
       loadLog();
     }, 300);
   });
@@ -159,7 +161,6 @@
   });
   // What needs a look, first.
   const summary = $derived.by(() => {
-    if (!diag.status) return 'Reading…';
     const says = blocks.flatMap((b) => b.rows.map((r) => r.says)).filter(Boolean);
     if (!says.length) return 'Everything answers.';
     const list = says.length === 1 ? says[0] : `${says.slice(0, -1).join(', ')} and ${says[says.length - 1]}`;
@@ -221,7 +222,11 @@
     <div class="dg-head">
       <div style="min-width: 0;">
         <h2 class="cq-h2">How the curator is doing</h2>
-        <p class="cq-hint">{summary}</p>
+        {#if diag.status}
+          <p class="cq-hint">{summary}</p>
+        {:else}
+          <div class="cq-stack" style="gap: 10px; margin-top: 4px;"><NotRead failed={diag.noStatus} again={() => ((diag.noStatus = false), loadStatus())} /></div>
+        {/if}
       </div>
       <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (sheet = true)}>Download diagnostics</button>
     </div>
@@ -259,7 +264,7 @@
         <h2 class="cq-h2">Log</h2>
         <p class="cq-hint">Albums and artists show by number; nothing about the music, keys or addresses is kept. 14 days, at most 50 MB.</p>
       </div>
-      <span class="dg-live"><span class="cq-livedot" aria-hidden="true"></span>Live</span>
+      {#if !diag.noLog}<span class="dg-live"><span class="cq-livedot" aria-hidden="true"></span>Live</span>{/if}
     </div>
     <div class="dg-tools">
       <div class="cq-seg" role="group" aria-label="Levels shown">
@@ -306,7 +311,13 @@
           {/if}
         </div>
       {:else}
-        <p class="cq-hint" style="margin: 12px 4px;">{diag.loaded ? (diag.q.trim() ? 'Nothing in the log matches.' : 'Nothing at these levels yet.') : 'Reading the log…'}</p>
+        <div class="cq-stack" style="gap: 10px; margin: 12px 4px;">
+          {#if diag.loaded && !diag.noLog}
+            <p class="cq-hint" style="margin: 0;">{diag.q.trim() ? 'Nothing in the log matches.' : 'Nothing at these levels yet.'}</p>
+          {:else}
+            <NotRead failed={diag.noLog} again={() => ((diag.noLog = false), loadLog())} />
+          {/if}
+        </div>
       {/each}
     </div>
     {#if diag.more}
