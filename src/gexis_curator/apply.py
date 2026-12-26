@@ -1165,7 +1165,8 @@ def undo_hooks(service: ApplyService) -> Hooks:
             # that was in the folder music comes from may have gone from it.
             away = landing["id"] != library["id"] and (copied or written == "move")
             had = not away or bool(service.libraries.folders(library["id"]))
-            given["roots"] = [(library["folder"], had), (landing["folder"], True)]
+            holds = service.libraries.holds(landing["id"])  # unless it really is empty
+            given["roots"] = [(library["folder"], had), (landing["folder"], holds)]
         if library is not None and copied:
             given["copied"] = _copied(service, library, folder)
         elif library is not None and not applied.get("loose"):

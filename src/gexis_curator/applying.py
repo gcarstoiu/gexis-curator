@@ -2425,7 +2425,13 @@ def _stays(
     """Why an album isn't put back now, in words; '' where it can be. Nothing of it is touched
     then, and it can still be undone."""
     records = params["records"]
-    if away := roots.away(*(Path(p) for r in records for p in _paths(r))):
+    # One that is back already isn't looked for where it was: with the last album out of it, that
+    # library is rightly empty.
+    looked: list[str] = []
+    for record in records:
+        before = record["path_before"]
+        looked += [before] if before and os.path.lexists(before) else _paths(record)
+    if away := roots.away(*map(Path, looked)):
         return (
             f"{away}. Is its disk or share connected? Nothing was put back. Once it is, Undo "
             "works again."

@@ -387,6 +387,28 @@ def test_a_picture_kept_for_undo_that_is_missing_keeps_only_its_own_record(
 # ── A stop ───────────────────────────────────────────────────────────────────────
 
 
+def test_the_last_album_back_out_of_a_library_is_no_missing_disk(tmp_path: Path) -> None:
+    """Moved in from a folder, and back; the service stopped before it was told."""
+    curator = Curator(tmp_path, "old", "new")
+    album(tmp_path / "old")
+    before = snapshot(tmp_path / "old")
+    more = {"target": str(tmp_path / "new"), "mode": "move", "had": False}
+    done = curator.apply("Old", renamed("Old", "Band/New", "1.flac", "2.mp3"), **more)
+    assert done["state"] == "applied", done
+    records, images = curator.store.records(1, "Old")
+    given = {
+        "records": records,
+        "images": images,
+        "root": str(tmp_path / "old"),
+        "home_root": str(tmp_path / "old"),
+        "roots": [(str(tmp_path / "old"), False), (str(tmp_path / "new"), True)],
+    }
+    for _ in range(2):
+        out = applying.undo_album("Old", given, curator)  # type: ignore[arg-type]
+        assert "stays" not in out and outcomes(out) == {"undone"}, out
+        assert snapshot(tmp_path / "old") == before and not list((tmp_path / "new").iterdir())
+
+
 def test_what_is_back_already_is_known_again(curator: Curator, tmp_path: Path) -> None:
     """A cover replaced, names that follow each other and a folder left: a stop after the last
     of it, before the service was told, and it is all done once more."""
