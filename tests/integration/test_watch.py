@@ -108,7 +108,8 @@ async def test_a_watched_folder_is_set_changed_and_turned_off(
     assert await (await client.get("/api/libraries/1/watch")).json() == on
     listed = (await (await client.get("/api/libraries")).json())["libraries"]
     by_id = {lib["id"]: lib for lib in listed}
-    assert by_id[1]["watch"] == {"folder": str(share / "incoming"), "every": 5, "library": 2}
+    watched = {"folder": str(share / "incoming"), "every": 5, "library": 2, "unopened": []}
+    assert by_id[1]["watch"] == watched
     assert (by_id[2]["watched_for"], by_id[2]["mode"], by_id[2]["copy_to"]) == (
         1,
         "move",
