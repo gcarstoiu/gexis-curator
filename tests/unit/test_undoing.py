@@ -168,6 +168,28 @@ def copied(tmp_path: Path) -> tuple[Curator, dict[str, Any]]:
     return curator, of
 
 
+def test_the_first_copy_into_an_empty_library_that_fails_is_whole_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing is there then, as there was before: the library's disk isn't away for that."""
+    curator = Curator(tmp_path, "old", "new")
+    album(tmp_path / "old")
+    real = applying.Album.copied
+
+    def full(self: applying.Album, dest: Path, found: dict[str, Any]) -> None:
+        real(self, dest, found)
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(applying.Album, "copied", full)
+    more = {"target": str(tmp_path / "new"), "mode": "copy", "lands": True, "had": False}
+    # Names without a folder: nothing else is in the library either.
+    changes = [titled(n, "", "", (f"Old/{n}", n)) for n in ("1.flac", "2.mp3")]
+    done = curator.apply("Old", changes, **more)
+    assert done["state"] == "failed" and "part" not in done, done
+    assert done["reason"].endswith("What was written was put back.")
+    assert list((tmp_path / "new").iterdir()) == []
+
+
 def before_this_version(curator: Curator) -> None:
     """The copy's records as release candidate 31 kept them: not where it was copied from."""
     curator.conn.execute("UPDATE undo SET detail = json_remove(detail, '$.of')")

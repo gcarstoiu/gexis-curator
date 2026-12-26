@@ -1898,8 +1898,11 @@ def _tidy(album: Album, here: Path, root: Path) -> None:
 
 
 def _roots(params: Mapping[str, Any]) -> undoing.Roots:
-    """The folders of the libraries an apply writes in: it did, so neither was empty."""
-    return undoing.Roots([(params[k], True) for k in ("root", "target") if params.get(k)])
+    """The folders of the libraries an apply writes in, and whether each had albums: the one
+    this comes from had it (had: of the one it goes into)."""
+    folders = {str(params[k]): k == "root" for k in ("target", "root") if params.get(k)}
+    had = bool(params.get("had", True))
+    return undoing.Roots([(folder, own or had) for folder, own in folders.items()])
 
 
 # How long a hidden file hasn't changed, in seconds, before it is taken for one left behind:

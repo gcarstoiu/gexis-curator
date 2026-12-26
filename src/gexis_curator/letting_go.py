@@ -404,7 +404,7 @@ class LettingGo:
             folders = [folder, *(libraries.discs(library).get(folder) or [])]
             records, images = undo.records(job, folder)
             into = libraries.landing(home)
-            roots = [(home["folder"], into["id"] == home["id"]), (into["folder"], True)]
+            roots = [(one["folder"], libraries.holds(one["id"])) for one in (home, into)]
             params = {"records": records, "images": images, "root": home["folder"], "roots": roots}
             scheduler.current[job] = [folder]  # it is written to, as by the job itself
             try:
@@ -416,6 +416,7 @@ class LettingGo:
             if scheduler.gone(str(library)):
                 return
             if outcome == "done" and detail.get("stays"):
+                await asyncio.sleep(1)
                 continue  # the folder went just now: waited for again
             if outcome == "done" and all(r["outcome"] == "undone" for r in detail["results"]):
                 break
