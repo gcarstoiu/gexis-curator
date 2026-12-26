@@ -299,7 +299,7 @@ async def test_first_start_is_never_skipped(client: Client) -> None:
 @pytest.mark.parametrize(
     ("remote", "home"),
     [
-        ("192.168.178.20", True),
+        ("192.168.1.20", True),
         ("10.1.2.3", True),
         ("172.20.0.5", True),
         ("127.0.0.1", True),
@@ -328,7 +328,7 @@ def test_what_counts_as_home(remote: str, home: bool) -> None:
 # for the browser, a page of the curator.
 
 HOME = (
-    "192.168.178.20:8484",
+    "192.168.1.20:8484",
     "8.8.8.8",
     "[fd12:3456::1]:8484",
     "[fe80::1%25eth0]:8484",
@@ -349,7 +349,7 @@ OTHER = (
     "local.example.net",
     "nas.notfritz.box",
     "fritz.box.example.net",
-    "192.168.178.20.example.net",
+    "192.168.1.20.example.net",
     "[bad",
 )
 
