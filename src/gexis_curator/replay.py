@@ -231,8 +231,8 @@ def _tags(
     from .applying import _ends, _sha
 
     temp = writing.beside(now)
-    shutil.copyfile(now, temp)
     try:
+        shutil.copyfile(now, temp)
         writing.takes_its_place(now, temp)
         first = next(i for i, (_, is_mine) in enumerate(tags) if is_mine)
         again: list[tuple[Record, raw_tags.Tags, int]] = []

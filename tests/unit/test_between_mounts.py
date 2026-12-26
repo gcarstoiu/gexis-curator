@@ -207,6 +207,26 @@ def test_an_old_file_that_cant_be_removed_stays_and_the_copy_goes(
     assert out["state"] == "applied" and names(new) == WHOLE
 
 
+def test_a_new_disk_that_doesnt_take_the_file_leaves_the_old_one(
+    mounts: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old, new = mounts
+    album(old)
+    before = snapshot(old)
+    real = writing.settled
+
+    def settled(path: Path) -> None:
+        if path.name == "Tide" and (path / "02.flac").exists():
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real(path)
+
+    monkeypatch.setattr(writing, "settled", settled)
+    out = applying.apply_album("Rip", params(old, new), Slots())  # type: ignore[arg-type]
+    assert out["code"] == "room"
+    assert out["reason"].startswith("2.flac: there is no room left on the disk.")
+    assert snapshot(old) == before and list(new.iterdir()) == []
+
+
 def test_an_undo_stopped_between_the_two_is_finished(
     mounts: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:

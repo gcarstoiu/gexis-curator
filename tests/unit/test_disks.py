@@ -127,7 +127,9 @@ def test_a_copy_cut_short_by_a_full_disk_goes(
     assert snapshot(tmp_path) == before
 
 
-def test_a_folder_with_leftovers_alone_counts_as_empty(tmp_path: Path) -> None:
+def test_a_folder_with_leftovers_alone_counts_as_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     old, new = tmp_path / "old", tmp_path / "new"
     files = album(old)
     there = new / "Band" / "Tide"
@@ -137,12 +139,16 @@ def test_a_folder_with_leftovers_alone_counts_as_empty(tmp_path: Path) -> None:
     (there / ".cover.png.curator-new").write_bytes(b"x")
     assert apply(given)["code"] == "there"
     (there / "notes.txt").unlink()
+    # One written a moment ago may be another job's.
+    assert apply(given)["code"] == "there"
+    monkeypatch.setattr(applying, "LEFT", -1.0)
     assert apply(given)["state"] == "applied"
     assert sorted(os.listdir(there)) == ["1.flac", "2.mp3"]
     assert not (old / "Old").exists()
 
 
-def test_a_folder_left_with_leftovers_goes(tmp_path: Path) -> None:
+def test_a_folder_left_with_leftovers_goes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(applying, "LEFT", -1.0)
     files = album(tmp_path)
     old = tmp_path / "Old"
     (old / ".cover.png.curator-new").write_bytes(b"x")

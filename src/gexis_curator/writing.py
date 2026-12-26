@@ -663,8 +663,8 @@ def copy_as_it_is(source: Path, target: Path) -> str:
 
 
 def gone(temp: Path) -> None:
-    """A hidden file whose writing failed, removed, so that it takes no room and is in no
-    one's way; that it can't be hides nothing of why."""
+    """A file whose writing failed, removed, so that it takes no room and is in no one's way;
+    that it can't be hides nothing of why."""
     with contextlib.suppress(OSError):
         temp.unlink(missing_ok=True)
 
@@ -810,13 +810,13 @@ def _across(source: Path, target: Path) -> None:
         raise
     try:
         settled(target.parent)
-        source.unlink()
-    except BaseException as error:
-        if os.path.lexists(source):
-            with contextlib.suppress(OSError):
-                target.unlink()
-        if isinstance(error, OSError):
+        try:
+            source.unlink()
+        except OSError as error:
             raise NotRemoved(error.errno, error.strerror) from error
+    except BaseException:
+        if os.path.lexists(source):
+            gone(target)
         raise
 
 

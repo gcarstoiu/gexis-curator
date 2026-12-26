@@ -367,8 +367,8 @@ def _plan(
     for change in changes:
         # A track found in another album's folder comes from there (decision 0078).
         source = (root / change["folder"] if "folder" in change else here) / change["file"]
-        if source.is_symlink():
-            continue  # a link to another album's file is left as it is, as the index does
+        if source.is_symlink() and not copy:
+            continue  # a link to another album's file stays one, as the index leaves it out
         if not source.is_file():
             raise Refused(f"{change['file']} is gone since the album {_again(edited)}", "gone")
         if change["path"]:
@@ -532,7 +532,8 @@ def _as_the_disk_said() -> Iterator[None]:
         said: BaseException | None = error
         while said is not None and not isinstance(said, OSError):
             said = said.__cause__ or said.__context__
-        if said is None or said.errno is None:
+        # EINVAL is a place looked for in a damaged file that isn't there, not the disk.
+        if said is None or said.errno in (None, errno.EINVAL):
             raise
         raise OSError(said.errno, said.strerror) from error
 
@@ -659,7 +660,7 @@ def quarantine(subject: str, params: Mapping[str, Any], slots: SlotClient) -> di
         "from": subject,
         "to": subject,
         "moved": len(names),
-        **({} if copy else {"files": _audio(here), "names": sorted(os.listdir(here))}),
+        **({} if copy else dict(zip(("files", "names"), _again_after(here), strict=True))),
     }
 
 
@@ -803,6 +804,10 @@ def _owners(album: Album) -> dict[str, int]:
     return {"owners": album.owners} if album.owners else {}
 
 
+def _again_after(folder: Path) -> tuple[list[dict[str, Any]], list[str]]:
+    return copying.patiently(lambda: (_audio(folder), sorted(os.listdir(folder))))
+
+
 def _now(
     folder: Path, plan: Sequence[Mapping[str, Any]], out: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], list[str]]:
@@ -811,7 +816,7 @@ def _now(
     its files are known by their names until the check that follows the job reads them, and out
     says so ("unread")."""
     try:
-        return copying.patiently(lambda: (_audio(folder), sorted(os.listdir(folder))))
+        return _again_after(folder)
     except OSError as error:
         log.info("Not read again once it was written: %s", error.strerror)
         out["unread"] = True
@@ -821,15 +826,24 @@ def _now(
 
 def _behind(here: Path, pieces: Sequence[str], went: set[Path]) -> list[str]:
     """The music files of an album's folder that didn't go with a copy of it: those that
-    can't be read, and those on no track of its release (0072), named from its folder."""
-    return [
-        f"{piece}/{name}" if piece else name
-        for piece in ("", *pieces)
-        for name in sorted(os.listdir(here / piece))
-        if Path(name).suffix.lower() in matching.AUDIO
-        and not name.startswith(".")
-        and here / piece / name not in went
-    ]
+    can't be read, and those on no track of its release (0072), named from its folder. None
+    where the disk fails: the copy is made all the same."""
+
+    def listed() -> list[str]:
+        return [
+            f"{piece}/{name}" if piece else name
+            for piece in ("", *pieces)
+            for name in sorted(os.listdir(here / piece))
+            if Path(name).suffix.lower() in matching.AUDIO
+            and not name.startswith(".")
+            and here / piece / name not in went
+        ]
+
+    try:
+        return copying.patiently(listed)
+    except OSError as error:
+        log.info("Not listed again once it was copied: %s", error.strerror)
+        return []
 
 
 # What the disk said, in words.
@@ -1111,8 +1125,13 @@ def _apply_loose(subject: str, params: Mapping[str, Any], slots: SlotClient) -> 
         out["here"] = [
             {
                 "folder": _folder_of(root, folder),
-                "files": _audio(folder) if folder.is_dir() else [],
-                "names": sorted(os.listdir(folder)) if folder.is_dir() else [],
+                **dict(
+                    zip(
+                        ("files", "names"),
+                        _now(folder, plan, out) if folder.is_dir() else ([], []),
+                        strict=True,
+                    )
+                ),
             }
             for folder in sorted(came)
         ]
@@ -1491,7 +1510,12 @@ def _new_file(album: Album, path: Path, data: bytes) -> None:
 def _rename(album: Album, record: dict[str, Any], source: Path, dest: Path) -> None:
     folders = [f for f in reversed(dest.parents) if not f.exists()]
     made = [album.keep("folder", None, folder, {"made": True}) for folder in folders]
-    writing.move(source, dest)
+    try:
+        writing.move(source, dest)
+    except FileExistsError:
+        if record["action"] == "move":
+            album.not_made([record])  # the file of that name is another's, not to be put back
+        raise
     for folder_record, folder in zip(made, folders, strict=True):
         album.written(folder_record, folder, {})
     album.written(record, dest, {})
@@ -1563,6 +1587,8 @@ def _move_file(album: Album, source: Path, dest: Path) -> None:
             writing.move(source, dest)
     except Exception as error:
         _names(error, source)
+        if isinstance(error, FileExistsError):
+            album.not_made([record])
         raise
     album.written(record, dest, {})
 
@@ -1576,6 +1602,8 @@ def _move_folder(album: Album, source: Path, dest: Path) -> None:
     except OSError as error:
         if error.errno != errno.EXDEV:
             _names(error, source)
+            if isinstance(error, FileExistsError):
+                album.not_made([record])
             raise
     else:
         album.written(record, dest, {})
@@ -1762,14 +1790,22 @@ def _tidy(album: Album, here: Path, root: Path) -> None:
         folder = folder.parent
 
 
+# How long a hidden file hasn't changed, in seconds, before it is taken for one left behind:
+# another job may be writing it.
+LEFT = 600.0
+
+
 def _only_leftovers(folder: Path, moved: Iterable[Path] = ()) -> bool:
     """Whether a folder holds nothing but what the curator's own writing left hidden there when
     it broke off, if anything; that goes, but for hidden music, which may be a track's only
     copy: only one of a file that was moved from here."""
     if not folder.is_dir():
         return False
-    there = list(folder.iterdir())
-    if not all(writing.is_temp(path.name) and path.is_file() for path in there):
+    there, since = list(folder.iterdir()), time.time() - LEFT
+    if not all(
+        writing.is_temp(path.name) and path.is_file() and path.stat().st_ctime < since
+        for path in there
+    ):
         return False
     known = {name for path in moved for name in writing.hidden_names(path)} if there else set()
     for path in there:
