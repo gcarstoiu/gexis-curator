@@ -22,7 +22,7 @@
   import { api, isOk } from '../lib/api.js';
   import { say, failed, sentence } from '../lib/toast.svelte.js';
   import { go } from '../lib/router.svelte.js';
-  import { lib, current, shownLibrary, sourcesOf, identifyIn, latestCheck, when, settingsView } from '../lib/library.svelte.js';
+  import { lib, current, shownLibrary, sourcesOf, identifyIn, latestCheck, when, settingsView, working } from '../lib/library.svelte.js';
   import { moving, sources } from '../lib/moving.svelte.js';
   import MoveSheet from './shared/MoveSheet.svelte';
   import SortSheet from './identify/SortSheet.svelte';
@@ -85,6 +85,8 @@
       loadDuplicates(filter === 'dupes');
     },
     () => folders.rows.length,
+    // While jobs identify or write several folders a second, it stands still long enough to be used.
+    () => (working() ? 2000 : 0),
   );
   onMount(() => reread.stop);
   // Read again when another library is shown, a check ends, or a proposal changes.
@@ -357,8 +359,8 @@
       pressed = pressed.filter((f) => f !== folder);
     }
   }
-  // Rows that moved up as one above them left take no press for a moment: it was meant for
-  // the one that was there.
+  // Rows that moved up as the one just pressed left take no press for a moment, and are grey:
+  // it was meant for the one that was there.
   const SETTLE = 800;
   let settling = $state.raw(/** @type {Set<string>} */ (new Set()));
   /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -370,7 +372,7 @@
     drawn = now;
     if (was.of !== now.of) return;
     const all = new Set(shown.map((x) => x.r.folder));
-    const first = was.rows.findIndex((f) => !all.has(f));
+    const first = was.rows.findIndex((f) => !all.has(f) && pressed.includes(f));
     if (first < 0) return;
     settling = new Set(now.rows.slice(first));
     clearTimeout(settleTimer);
@@ -881,6 +883,38 @@
     }
     return out;
   });
+  // The list moves by itself too, as folders are identified: its rows stay as they are, and
+  // only a press on one that wasn't under the finger yet a moment ago is dropped.
+  const MOVED = 400;
+  /** @type {HTMLDivElement | undefined} */
+  let listBox = $state();
+  /** Where the rows were before each move of the last moment. @type {{ at: number, rows: { id: string, top: number, bottom: number }[] }[]} */
+  let before = [];
+  let beforeOf = '';
+  $effect.pre(() => {
+    void [list, parts];
+    const of = `${library?.id} ${filter} ${by}`;
+    const at = performance.now();
+    const rows = [...(untrack(() => listBox)?.querySelectorAll('.id-row') ?? [])].map((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return { id: el.id, top, bottom };
+    });
+    // Another list, as asked for here, didn't move.
+    before = of === beforeOf && rows.length ? [...before.filter((b) => at - b.at < MOVED), { at, rows }] : [];
+    beforeOf = of;
+  });
+  /** @param {MouseEvent} event */
+  function dropStray(event) {
+    const el = /** @type {Element} */ (event.target);
+    const row = el.closest('.cq-btn') && el.closest('.id-row');
+    // From the keyboard, a press is on the button in focus, wherever that is by now.
+    if (!row || !event.detail) return;
+    const y = event.clientY;
+    const now = performance.now();
+    if (before.every((b) => now - b.at > MOVED || b.rows.some((r) => r.id === row.id && r.top <= y && y < r.bottom))) return;
+    event.stopPropagation();
+    say('The list moved just then, so nothing was done. Press again.');
+  }
   const total = $derived(by === 'none' ? shown.length : groups.reduce((n, g) => n + (g.open ? g.rows.length : 0), 0));
   const more = $derived(Math.max(0, total - (by === 'none' ? list.length : parts.reduce((n, g) => n + g.show.length, 0))));
   const checkedSays = $derived(check ? `Checked ${when(check.finished)}${counts.new ? ` · ${count(counts.new, 'folder')} not identified` : ''}` : 'Not checked yet');
@@ -1066,7 +1100,7 @@
           <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (retrying = shown)}>Try {shown.length === 1 ? 'it' : `all ${shown.length.toLocaleString('en-GB')}`} again…</button>
         </div>
       {/if}
-      <div class="id-list">
+      <div class="id-list" bind:this={listBox} onclickcapture={dropStray}>
         <div class="id-head">
           <button type="button" class="cq-check {allOn ? 'is-on' : ''}" aria-label="Tick every folder shown" onclick={() => (ticked = allOn ? [] : tickable.map((x) => x.r.folder))}><span class="cq-check__box"></span></button>
           <span class="id-wide">Folder</span><span class="id-wide">Identified as</span><span class="id-wide"></span>
