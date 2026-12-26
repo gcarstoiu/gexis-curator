@@ -556,6 +556,17 @@ class Proposals:
         ).fetchone()
         return self._shown(row) if row else None
 
+    def copied_as(self, library: int, to: str) -> list[str]:
+        """The folders of a library's albums of which this one, in the library, is the copy."""
+        return [
+            str(row[0])
+            for row in self.conn.execute(
+                "SELECT folder FROM proposals WHERE library_id = ?"
+                " AND json_extract(detail, '$.copied') = ?",
+                (library, to),
+            )
+        ]
+
     def all(
         self, library: int, states: tuple[str, ...] = (), only: Collection[int] | None = None
     ) -> list[dict[str, Any]]:

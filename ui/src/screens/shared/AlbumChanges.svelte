@@ -33,13 +33,14 @@
     aside: ['clean', 'Set aside · a file moved out'],
     changes: ['apply', 'Changes written'],
   });
-  /** copy: how many files an Undo deletes, and what they are copies of; tried: when an Undo got
-   *  only so far, and why.
+  /** copy: how many files an Undo deletes, and what they are copies of; aside: the same, of copies
+   *  put in quarantine; tried: when an Undo got only so far, and why.
    *  @typedef {{ job: number, folder: string, what: string, wrote?: string[], when: string, files?: number,
-   *    copy?: { files: number, from: string }, tried?: { when: string, why: string } }} Change */
+   *    copy?: { files: number, from: string }, aside?: { files: number, from: string }, tried?: { when: string, why: string } }} Change */
   /** What a write was, by the action, or by each of several whose finds were written at once. @param {Change} c */
   const labelOf = (c) => {
     if (c.copy) return `Copy · from ${c.copy.from}`;
+    if (c.aside) return `Set aside · ${c.aside.files === 1 ? 'a file' : files(c.aside.files)} copied out`;
     const each = (c.wrote ?? []).map((w) => (WHAT[w] ?? WHAT.changes)[1].split(' · ')[0]);
     return each.length > 1 ? `${each.slice(0, -1).join(', ')} and ${each[each.length - 1]}` : (WHAT[c.what] ?? WHAT.changes)[1];
   };
@@ -97,6 +98,7 @@
         'What was written to the copy since then has to be undone first.',
       ];
     }
+    if (c.aside) return [`${c.aside.files === 1 ? 'The copy' : 'The copies'} in quarantine ${c.aside.files === 1 ? 'is' : 'are'} deleted: ${files(c.aside.files)}. ${c.aside.files === 1 ? 'The original stays' : 'The originals stay'} in ${c.aside.from}.`];
     if (c.what === 'move') return ['The album goes back to the folder it came from, with the names it had there.', 'What was written to it since then has to be undone first.'];
     if (c.what === 'sort') return [`All ${c.files ?? ''} files sorted out of ${c.folder} go back to it, with the tags and names they had: not only those of ${title}.`, 'What was written to any of them since then has to be undone first.'];
     return [`Its files get back what they had before ${whenOf(c.when).replace(/^Today /, 'today at ').replace(/^Yesterday /, 'yesterday at ')}.`, 'A file changed since then is left as it is, and a message names it.'];
@@ -146,7 +148,7 @@
   <ConfirmSheet
     title="Undo {labelOf(undoing).split(' · ')[0]} for {title}?"
     lines={asks(undoing)}
-    confirm={undoing.copy ? 'Delete the copy' : 'Undo'}
+    confirm={undoing.copy || undoing.aside?.files === 1 ? 'Delete the copy' : undoing.aside ? 'Delete the copies' : 'Undo'}
     go={undoChange}
     close={() => (undoing = null)}
   />

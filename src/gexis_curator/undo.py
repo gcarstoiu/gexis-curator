@@ -17,8 +17,8 @@ import os
 import sqlite3
 import threading
 import time
-from collections import Counter
-from collections.abc import Collection, Iterator
+from collections import Counter, defaultdict, deque
+from collections.abc import Collection, Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -61,6 +61,10 @@ class UndoStore:
         # service stops: what is left goes with the next.
         self.untidy = False
         self._tidying = threading.Lock()
+        # The last number given to a record: that of one that went is given to no other, as
+        # whoever deletes some goes by numbers noted before.
+        self._numbering = threading.Lock()
+        self._last = 0
         self.stopping = threading.Event()
         images.mkdir(mode=0o700, exist_ok=True)
 
@@ -87,12 +91,27 @@ class UndoStore:
         with self._kept(record):
             return self._added(record, "kept")
 
+    def newest(self) -> int:
+        """The number of the last record kept."""
+        with self._numbering:
+            row = self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM undo").fetchone()
+            self._last = max(self._last, int(row[0]))
+            return self._last
+
+    def _number(self) -> int:
+        self.newest()
+        with self._numbering:
+            self._last += 1
+            return self._last
+
     def _added(self, record: dict[str, Any], state: str) -> int:
-        cursor = self.conn.execute(
-            "INSERT INTO undo (job_id, library_id, folder, action, path_before, path_after,"
+        number = self._number()
+        self.conn.execute(
+            "INSERT INTO undo (id, job_id, library_id, folder, action, path_before, path_after,"
             " detail, head, tail, pages, images, state, created)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
+                number,
                 record["job"],
                 record["library"],
                 record["folder"],
@@ -108,7 +127,7 @@ class UndoStore:
                 _now(),
             ),
         )
-        return int(cursor.lastrowid or 0)
+        return number
 
     def keep_all(self, records: list[dict[str, Any]]) -> list[int]:
         """An album's records together, with one wait for the disk (decision 0110)."""
@@ -469,15 +488,18 @@ class UndoStore:
         while: the images of any of them stay (_kept). undoing: the jobs an Undo is under way
         of, whose records say how far it is."""
         with self._tidying:
-            self.untidy = False
+            self._tidied(set(undoing))
+
+    def _tidied(self, undoing: set[int]) -> None:
+        self.untidy = False
+        with self._guard:
+            self._since = set()
+        try:
+            self._forget([[n] for n in self._undone(undoing)])
+            self._unused_images()
+        finally:
             with self._guard:
-                self._since = set()
-            try:
-                self._forget(self._undone(set(undoing)))
-                self._unused_images()
-            finally:
-                with self._guard:
-                    self._since = None
+                self._since = None
 
     def ended(self) -> None:
         """Wait for a tidying under way, once the service is stopping."""
@@ -509,15 +531,20 @@ class UndoStore:
             ).fetchall()
         ]
 
-    def _forget(self, records: Collection[int]) -> None:
-        """Records deleted, some at a time: whatever else is to be kept waits for each."""
-        left = list(records)
+    def _forget(self, records: Iterable[list[int]], but: Collection[int] = ()) -> None:
+        """Records deleted, some at a time: whatever else is to be kept waits for each. What
+        belongs together goes at once. but: none of these jobs', whatever was noted."""
+        left = deque(records)
+        spared = json.dumps(sorted(but))
         while left and not self.stopping.is_set():
-            some, left = left[:STEP], left[STEP:]
+            some: list[int] = []
+            while left and len(some) < STEP:
+                some += left.popleft()
             began = time.monotonic()
             self.conn.execute(
-                "DELETE FROM undo WHERE id IN (SELECT value FROM json_each(?))",
-                (json.dumps(some),),
+                "DELETE FROM undo WHERE id IN (SELECT value FROM json_each(?))"
+                " AND job_id NOT IN (SELECT value FROM json_each(?))",
+                (json.dumps(some), spared),
             )
             if left:
                 time.sleep(min(time.monotonic() - began, 0.2))
@@ -540,15 +567,19 @@ class UndoStore:
                 with contextlib.suppress(OSError):
                     path.unlink()
 
-    def clear(self, busy: Collection[int]) -> None:
-        """Forget every record there is now but those of these jobs, and images no record
-        uses. In a thread, as prune."""
-        gone = [
-            int(row[0])
-            for row in self.conn.execute(
-                "SELECT id FROM undo WHERE job_id NOT IN (SELECT value FROM json_each(?))",
+    def clear(self, busy: Collection[int], upto: int | None = None) -> None:
+        """Forget every record there was when Clear was pressed (upto: newest() then) but those
+        of these jobs, and images no record uses. An album goes whole or not at all: one that
+        was being written then keeps all of its records, though its job has ended since. In a
+        thread, as prune, and one after the other."""
+        last = self.newest() if upto is None else upto
+        with self._tidying:
+            albums: dict[tuple[int, str], list[int]] = defaultdict(list)
+            for number, job, folder in self.conn.execute(
+                "SELECT id, job_id, folder FROM undo"
+                " WHERE job_id NOT IN (SELECT value FROM json_each(?)) ORDER BY id",
                 (json.dumps(sorted(busy)),),
-            ).fetchall()
-        ]
-        self._forget(gone)
-        self.prune(busy)
+            ).fetchall():
+                albums[(int(job), str(folder))].append(int(number))
+            self._forget((of for of in albums.values() if of[-1] <= last), busy)
+            self._tidied(set(busy))

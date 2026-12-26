@@ -20,7 +20,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from .apply import ApplyService
+from .apply import ApplyService, copied_from
 from .artists import BACK, ArtistService, settled_now
 from .away import away, says
 from .db import whole
@@ -448,6 +448,8 @@ class LettingGo:
             roots = [(one["folder"], _holds(libraries, one, on)) for one in (home, into)]
             params = {"records": records, "images": images, "root": home["folder"], "roots": roots}
             params["cut_off"] = True
+            if any(r["action"] == "copy" for r in records):
+                params["copied"] = copied_from(self.service, home, job, folder)
             scheduler.current[job] = [folder]  # it is written to, as by the job itself
             try:
                 outcome, detail, _asked = await scheduler.ask(
@@ -457,6 +459,8 @@ class LettingGo:
                 scheduler.current.pop(job, None)
             if scheduler.gone(str(library)):
                 return
+            if outcome == "done" and detail.get("only_copy"):
+                break  # nothing of it is touched, and its Undo is offered
             if outcome == "done" and detail.get("stays"):
                 await asyncio.sleep(1)
                 continue  # the folder went just now: waited for again
@@ -475,7 +479,7 @@ class LettingGo:
         paths = [p for r in records for p in (r["path_before"], r["path_after"]) if p]
         await asyncio.to_thread(_cleared, {Path(p).parent for p in paths})
         seen = libraries.signature(library, folder)
-        for read in detail["read"]:
+        for read in detail.get("read") or []:
             if read["files"]:
                 libraries.keep(library, read["folder"], read["files"])
         found = self.service.proposals.find(library, folder)
@@ -486,6 +490,7 @@ class LettingGo:
         if found is not None and found["state"] in (*BUSY, "edited"):
             self._album(library, folder, job)
         left = [r["note"] for r in detail["results"] if r["outcome"] != "undone"]
+        left += [detail["stays"]] if detail.get("stays") else []
         log.log(
             logging.WARNING if left else logging.INFO,
             "Job %d was cancelled half way through an album: %s",

@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import shutil
+import threading
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,7 @@ from mediafile import MediaFile
 from gexis_curator import jobs
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
-from gexis_curator.apply import APPLY_KEY
+from gexis_curator.apply import APPLY_KEY, ApplyService
 from gexis_curator.config import Config
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.library import SERVICE_KEY
@@ -650,3 +651,112 @@ async def test_removing_a_library_waits_for_the_album_a_cancelled_job_is_at(
     await curator.ask("1/remove", {})
     assert sorted(p.name for p in there.iterdir()) == [f"0{n} Song {n}.flac" for n in range(1, 5)]
     assert not (curator.music / "tide").exists()
+
+
+# ── After the review of the merged code ─────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("mode", ["move", "copy"])
+async def test_a_run_from_before_is_undone_to_its_end(curator: Curator, mode: str) -> None:
+    """Release candidate 31 didn't note where the second album of a folder went: it stayed in
+    the index, and the library, empty by then, was taken for a disk that went away."""
+    for name in ("a1", "a2", "b1", "b2"):
+        song(curator.music / "old" / "Mixed" / f"{name}.mp3", name, "Old")
+    album(curator.music / "old" / "Alone", "Alone")
+    await curator.up()
+    await curator.add(mode, "old", "new")
+    before = snapshot(curator.music / "old")
+    use = await curator.use("Mixed", "Alone")
+    assert {"Band/2001 - Ayr", "Band/2001 - Bute"} < set(curator.index(2))
+    curator.jobs.conn.execute("UPDATE units SET result = json_remove(result, '$.also')")
+    # The folder of two goes first: the other one waited for a disk for good.
+    assert await curator.undo(use, "Mixed") == {"Mixed": UNDONE}
+    assert len(curator.index(2)) == 1 and curator.states(2).keys() == set(curator.index(2))
+    assert await curator.undo(use) == {"Alone": UNDONE}
+    assert snapshot(curator.music / "old") == before and snapshot(curator.music / "new") == {}
+    assert curator.index(2) == [] and curator.states(2) == {}
+
+
+async def test_what_is_written_after_clear_was_pressed_is_kept(
+    curator: Curator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What an Undo under way needs is worked out first, which takes seconds with many
+    records: an album begun and done meanwhile kept nothing to undo it by."""
+    for name in ("Ebb", "Tide"):
+        album(curator.music / name, name)
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music / "Tide")
+    old = await curator.write(1, "Ebb", album={"genre": "Folk"})
+    service, gate = curator.client.app[APPLY_KEY], threading.Event()
+    real = ApplyService.busy
+
+    def slow(service: ApplyService) -> set[int]:
+        needed = real(service)
+        assert gate.wait(20)
+        return needed
+
+    monkeypatch.setattr(ApplyService, "busy", slow)
+    clearing = asyncio.create_task(curator.ask("/api/undo/clear", {}))
+    await asyncio.sleep(0.2)
+    new = await curator.write(1, "Tide", album={"genre": "Folk"})
+    gate.set()
+    await clearing
+    assert not service.undo.folders(old)
+    assert await curator.undo(new) == {"Tide": UNDONE}
+    assert snapshot(curator.music / "Tide") == before
+
+
+async def test_an_original_renamed_after_its_copy_is_found(curator: Curator) -> None:
+    """Undone or not, what was written to the original is no change of the copy, nor the other
+    way round; and the copy goes only while the original is there, by whatever name."""
+    old, new = curator.music / "old", curator.music / "new"
+    album(old / "tide", "Tide")
+    await curator.up()
+    await curator.add("inplace", "old")
+    before = snapshot(old)
+    edit = await curator.write(1, "tide", album={"genre": "Folk"})
+    rename = await curator.write(1, "tide", rename=True)
+    new.mkdir()
+    await curator.ask("1/mode", {"mode": "copy", "copy_to": str(new)})
+    await curator.idle()
+    source = next(
+        int(x["id"]) for x in (await curator.ask("/api/libraries"))["libraries"] if x["source_for"]
+    )
+    await curator.ask(f"{source}/move", {})
+    await curator.idle()
+    copy = curator.last()
+    assert snapshot(new)
+    assert await curator.undo(rename) == {"tide": UNDONE}
+    assert await curator.undo(edit) == {"tide": UNDONE}
+    assert snapshot(old) == before
+    assert await curator.undo(copy) == {"Band/2001 - Tide": UNDONE}
+    assert snapshot(old) == before and snapshot(new) == {}
+
+
+async def test_the_question_for_a_copy_in_quarantine(curator: Curator) -> None:
+    old = curator.music / "old"
+    album(old / "tide", "Tide")
+    (old / "tide" / "9.mp3").write_bytes(bytes(5000))
+    await curator.up()
+    await curator.add("copy", "old", "new")
+    listed = await curator.ask("1/unreadable")
+    await curator.ask("1/quarantine", {"files": listed["files"]})
+    await curator.idle()
+    [change] = await curator.changes(1, "tide")
+    assert change["what"] == "aside"
+    assert change["aside"] == {"files": 1, "from": str(old / "tide")}
+
+
+async def test_undo_of_use_after_an_edit_that_changed_nothing(curator: Curator) -> None:
+    """The edit kept no record, and the album waits in Identify again."""
+    for name in ("a1", "a2", "b1", "b2"):
+        song(curator.music / "Mixed" / f"{name}.mp3", name, "Old")
+    await curator.up()
+    await curator.add()
+    before = snapshot(curator.music)
+    use = await curator.use("Mixed")
+    assert curator.states(1) == {"Mixed": "applied"}
+    await curator.write(1, "Mixed", album={"albumartist": "Band"})
+    assert await curator.undo(use) == {"Mixed": UNDONE}
+    assert curator.states(1) == {"Mixed": "sure"} and snapshot(curator.music) == before

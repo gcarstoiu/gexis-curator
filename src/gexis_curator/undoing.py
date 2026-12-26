@@ -6,8 +6,10 @@ whether another album has the folder this one goes back to."""
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import os
+import stat
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -93,6 +95,15 @@ def copies(records: Iterable[Record]) -> list[Record]:
     ]
 
 
+def _of_the_disk(error: BaseException) -> OSError | None:
+    """The disk's own error, where mutagen says of it that a file can't be read."""
+    said: BaseException | None = error
+    while said is not None and not isinstance(said, OSError):
+        said = said.__cause__ or said.__context__
+    # EINVAL is a place looked for in a damaged file that isn't there, not the disk.
+    return said if said is not None and said.errno not in (None, errno.EINVAL) else None
+
+
 def _quickly(path: Path) -> tuple[Any, ...]:
     """What tells most music files apart, from a few reads: how much audio it has, and its
     first and last bytes. Ogg's pages are numbered, so only how much."""
@@ -100,7 +111,9 @@ def _quickly(path: Path) -> tuple[Any, ...]:
         where = writing.layout(path)
     except OSError:
         raise
-    except Exception:  # not one the curator can take apart, as in quarantine
+    except Exception as error:  # not one the curator can take apart, as in quarantine
+        if (said := _of_the_disk(error)) is not None:
+            raise said from error
         return ("whole", path.stat().st_size)
     if where.ogg:
         return ("ogg", where.end - where.start)
@@ -116,6 +129,7 @@ class Read:
 
     def __init__(self) -> None:
         self._sums: dict[str, tuple[tuple[int, ...], str]] = {}
+        self._music: dict[str, tuple[tuple[int, ...], tuple[str, str]]] = {}
 
     @staticmethod
     def _mark(path: Path) -> tuple[int, ...]:
@@ -123,68 +137,227 @@ class Read:
         return there.st_ino, there.st_size, there.st_mtime_ns, there.st_ctime_ns
 
     def sha(self, path: Path) -> str:
-        kept = self._sums.get(str(path))
-        return kept[1] if kept is not None and kept[0] == self._mark(path) else sha_of(path)
+        mark, kept = self._mark(path), self._sums.get(str(path))
+        if kept is None or kept[0] != mark:
+            kept = self._sums[str(path)] = (mark, sha_of(path))
+        return kept[1]
 
     def music(self, path: Path) -> tuple[str, str]:
         """All of a file's audio; or all of the file, where the curator can't tell its audio."""
-        mark = self._mark(path)
+        mark, kept = self._mark(path), self._music.get(str(path))
+        if kept is None or kept[0] != mark:
+            kept = self._music[str(path)] = (mark, self._heard(path, mark))
+        return kept[1]
+
+    def _heard(self, path: Path, mark: tuple[int, ...]) -> tuple[str, str]:
         try:
             found = writing.examine(path)
         except OSError:
             raise
-        except Exception:
-            return "file", sha_of(path)
+        except Exception as error:
+            if (said := _of_the_disk(error)) is not None:
+                raise said from error
+            return "file", self.sha(path)
         self._sums[str(path)] = (mark, found.sha256)
         return "audio", found.digest
 
 
-def _same_music(copy: Path, original: Path, read: Read | None) -> bool:
-    if not original.is_file() or original.is_symlink() or one_file(copy, original):
-        return False
-    same = _quickly(copy) == _quickly(original)
-    return same and (read is None or read.music(copy) == read.music(original))
+class _Originals:
+    """The files an album's copy may be of: those its records name, and what else is in the
+    folder it was copied from, where one may have another name since. Each is read once."""
+
+    def __init__(self, copied: Mapping[str, Any], read: Read | None) -> None:
+        self.root, self.read = Path(copied["root"]), read
+        self.folders = [self.root / f for f in dict.fromkeys(copied["folders"])]
+        self._quick: dict[tuple[Any, ...], list[Path]] | None = None
+        self._sizes: dict[Path, dict[int, list[Path]]] = {}
+        # The music that is some copy's already: two tracks may sound the same.
+        self._taken: set[Path] = set()
+        # What the disk said of one that couldn't be read.
+        self.error: OSError | None = None
+
+    def of(self, record: Record) -> Path | None:
+        """The original of a copy, if it is there with the same music; or, of what isn't music,
+        the same byte for byte. The copy has other tags, so the music is compared."""
+        copy, named = Path(record["path_after"]), record["detail"].get("of")
+        if not is_music(copy):
+            return self._same(record, copy, named)
+        quick = _quickly(copy)
+        first = Path(named) if named else None
+        if first is not None and self._first_look(first) == quick and self._is_of(copy, first):
+            self._taken.add(first)
+            return first
+        if self._quick is None:
+            self._quick = {}
+            for each in self._music():
+                self._quick.setdefault(self._first_look(each), []).append(each)
+        found = next((o for o in self._quick.get(quick, []) if self._is_of(copy, o)), None)
+        self._taken |= {found} if found is not None else set()
+        return found
+
+    def _may_be(self, copy: Path, original: Path) -> bool:
+        return original.is_file() and not original.is_symlink() and not one_file(copy, original)
+
+    def _first_look(self, path: Path) -> tuple[Any, ...]:
+        try:
+            return _quickly(path) if stat.S_ISREG(path.stat().st_mode) else ("no file",)
+        except FileNotFoundError, NotADirectoryError:
+            return ("gone",)
+        except OSError as error:
+            self.error = error
+            return ("unread",)
+
+    def _is_of(self, copy: Path, original: Path) -> bool:
+        """Whether two files that look alike are two, with the same music."""
+        if original in self._taken or not self._may_be(copy, original):
+            return False
+        if self.read is None:
+            return True
+        mine = self.read.music(copy)
+        try:
+            return mine == self.read.music(original)
+        except OSError as error:
+            self.error = error
+            return False
+
+    def _music(self) -> list[Path]:
+        return [
+            folder / name
+            for folder in self.folders
+            if folder.is_dir()
+            for name in sorted(os.listdir(folder))
+            if is_music(Path(name))
+        ]
+
+    def _same(self, record: Record, copy: Path, named: str | None) -> Path | None:
+        there = copy.stat().st_size
+        kept = record["detail"].get("sha_after")
+        beside = bool(record["detail"].get("of_the_artist"))
+        for original in [*([Path(named)] if named else []), *self._others(beside).get(there, [])]:
+            if not self._may_be(copy, original) or original.stat().st_size != there:
+                continue
+            try:
+                if self.read is None or self.read.sha(original) == (kept or self.read.sha(copy)):
+                    return original
+            except OSError as error:
+                self.error = error
+        return None
+
+    def _missed(self, error: OSError) -> None:
+        if not isinstance(error, (FileNotFoundError, NotADirectoryError)):
+            self.error = error
+
+    def _others(self, beside: bool) -> dict[int, list[Path]]:
+        """The files of the old folder, by their size: also those in folders inside it, such as
+        scans; or (beside) those of the artist's folder it is in. Of the library's own folder,
+        only what lies in it."""
+        inside = [self.root / self.folders[0].relative_to(self.root).parent] if beside else []
+        found: dict[int, list[Path]] = {}
+        for folder in inside or self.folders:
+            if folder not in self._sizes:
+                sizes: dict[int, list[Path]] = {}
+                for at, inner, names in os.walk(folder, onerror=self._missed):
+                    if beside or folder == self.root:
+                        inner.clear()
+                    for path in (Path(at) / name for name in sorted(names)):
+                        with contextlib.suppress(OSError):
+                            if path.is_file():
+                                sizes.setdefault(path.stat().st_size, []).append(path)
+                self._sizes[folder] = sizes
+            for size, paths in self._sizes[folder].items():
+                found.setdefault(size, []).extend(paths)
+        return found
+
+
+def _alone(record: Record, mine: Sequence[Record]) -> bool:
+    """Whether a file of the artist's, copied with an album, goes with it: no other album of
+    the artist's is there."""
+    ours = {str(r["path_after"]) for r in mine}
+    around = Path(record["path_after"]).parent
+    return not any(is_music(p) and str(p) not in ours for p in around.rglob("*"))
+
+
+def _only_here(without: Sequence[Record], music: Collection[str], folder: Path) -> str:
+    """That files copied with an album, such as its booklet, have no original any more, and
+    what the user can do."""
+    names = []
+    for record in sorted(without, key=lambda r: str(r["path_after"])):
+        path = Path(record["path_after"])
+        apart = str(path.parent) not in music and not record["detail"].get("of_the_artist")
+        names.append(f"{path.parent.name}/{path.name}" if apart else path.name)
+    if len(names) > 3:
+        listed = f"{', '.join(names[:2])} and {len(names) - 2} more files"
+    else:
+        listed = " and ".join([*([", ".join(names[:-1])] if names[1:] else []), names[-1]])
+    where = folder.parent if all(r["detail"].get("of_the_artist") for r in without) else folder
+    if len(names) == 1:
+        is_, was, one, it = "is", "it was", "one", "it"
+    else:
+        is_, was, one, it = "are", "they were", "ones", "them"
+    return (
+        f"{listed} {is_} no longer in {where} as {was} copied, so the {one} in the library may "
+        f"be the only {one}. The copy stays. Put {it} back there, or move {it} out of the copy, "
+        "and Undo works again."
+    )
 
 
 def only_copy(
     records: Iterable[Record], copied: Mapping[str, Any], read: Read | None = None
 ) -> str:
-    """Why the copies these records made stay: '' where each one's original is still there
-    with the same music. The copy has other tags, so the music is compared, not the files.
-    copied: the library they came from (root, and whether it had albums), the album's folder in
-    it, and the folders its files were in, for a copy whose record doesn't say what of.
-    read: reads the files whole, as before one is deleted; without it a few reads of each tell,
-    as before a click is answered."""
-    mine = [r for r in copies(records) if os.path.lexists(r["path_after"])]
+    """Why the copies these records made stay, or '' (originals)."""
+    return originals(records, copied, read)[0]
+
+
+def originals(
+    records: Iterable[Record], copied: Mapping[str, Any], read: Read | None = None
+) -> tuple[str, dict[str, Path]]:
+    """Where the original of each copy these records made is; or why the copies stay, as one
+    of them isn't there any more: all of them, so that no folder is left with a booklet that
+    no album is listed for. copied: the library they came from (root, and whether it had
+    albums), the album's folder in it, and the folders its files were in. read: reads the
+    files whole, as before one is deleted; without it a few reads of each tell, as before a
+    click is answered."""
+    mine = [
+        r
+        for r in records
+        if r["action"] == "copy" and r["path_after"] and os.path.lexists(r["path_after"])
+    ]
     if not mine:
-        return ""
+        return "", {}
     root, folder = Path(copied["root"]), str(copied["folder"])
     if away(root, bool(copied["had"])):
         return (
             f"{root} isn’t there now, so the curator can’t tell whether the original is still "
             "in it. The copy stays."
-        )
-    there = [
-        root / f / name
-        for f in dict.fromkeys(copied["folders"])
-        if (root / f).is_dir()
-        for name in sorted(os.listdir(root / f))
-        if is_music(Path(name))
-    ]
-    for record in mine:
-        copy = Path(record["path_after"])
-        of = record["detail"].get("of")
+        ), {}
+    look, found = _Originals(copied, read), dict[str, Path]()
+    without: list[Record] = []
+    # The music first: it is what is said, where that is gone.
+    for record in sorted(mine, key=lambda r: not is_music(Path(r["path_after"]))):
         try:
-            kept = any(_same_music(copy, o, read) for o in ([Path(of)] if of else there))
+            original = look.of(record)
         except OSError as error:
-            why = error.strerror or type(error).__name__
-            return f"its original couldn’t be compared with it ({why}). The copy stays."
-        if not kept:
+            look.error, original = error, None
+        if original is not None:
+            found[record["path_after"]] = original
+        elif look.error is not None:
+            why = look.error.strerror or type(look.error).__name__
+            name = Path(record["path_after"]).name
+            return (
+                f"the original of {name} couldn’t be compared with it ({why}). The copy stays.",
+                {},
+            )
+        elif is_music(Path(record["path_after"])):
             return (
                 f"its original isn’t in {root / folder} any more, so this copy is the only one. "
                 "It stays."
-            )
-    return ""
+            ), {}
+        elif not record["detail"].get("of_the_artist") or _alone(record, mine):
+            without.append(record)
+    if not without:
+        return "", found
+    music = {os.path.dirname(r["path_after"]) for r in mine if is_music(Path(r["path_after"]))}
+    return _only_here(without, music, root / folder), {}
 
 
 # ── The folder an album goes back to ─────────────────────────────────────────────

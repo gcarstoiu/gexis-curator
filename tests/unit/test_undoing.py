@@ -9,6 +9,7 @@ import hashlib
 import os
 import shutil
 import threading
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -272,6 +273,169 @@ def test_the_only_copy_stays(
     # Asked for by a click, it is answered by a few reads.
     records = curator.store.records(1, "Old")[0]
     assert undoing.only_copy(records, of) == done["stays"]
+
+
+@pytest.mark.parametrize("old", [False, True], ids=["now", "copied before"])
+def test_what_came_with_the_music_stays_where_it_is_the_only_one(
+    copied: tuple[Curator, dict[str, Any]], tmp_path: Path, old: bool
+) -> None:
+    """The booklet was cleared from the old folder, as the library has it."""
+    curator, of = copied
+    if old:
+        before_this_version(curator)
+    there, where = snapshot(tmp_path / "new"), tmp_path / "old" / "Old"
+    given = {"copied": of, "home_root": None, "root": None}
+    said = (
+        f"booklet.txt is no longer in {where} as it was copied, so the one in the library may be "
+        "the only one. The copy stays. Put it back there, or move it out of the copy, and Undo "
+        "works again."
+    )
+    (where / "booklet.txt").unlink()
+    assert curator.undo(1, "Old", **given)["stays"] == said
+    assert undoing.only_copy(curator.store.records(1, "Old")[0], of) == said
+    # Another file by now, of the same length.
+    (where / "booklet.txt").write_text("other")
+    assert curator.undo(1, "Old", **given)["stays"] == said
+    assert snapshot(tmp_path / "new") == there and curator.store.can(1, "Old")
+    # The same file, wherever in the old folder; or the user took the one of the copy away.
+    if old:
+        (where / "Scans").mkdir()
+        (where / "Scans" / "a.txt").write_text("notes")
+    else:
+        (tmp_path / "new" / "New" / "booklet.txt").rename(tmp_path / "mine.txt")
+    assert outcomes(curator.undo(1, "Old", **given)) == {"undone"}
+    assert snapshot(tmp_path / "new") == {}
+
+
+def test_all_that_is_the_only_one_is_told_of() -> None:
+    folder = Path("/new/Tide")
+    records = [
+        {"path_after": str(folder / name), "detail": {}}
+        for name in ("video.mkv", "Scans/1.png", "Scans/2.png", "a.pdf")
+    ]
+    said = undoing._only_here(records[:2], {str(folder)}, Path("/old/Tide"))
+    assert said.startswith(
+        "Scans/1.png and video.mkv are no longer in /old/Tide as they were copied, so the ones "
+        "in the library may be the only ones. "
+    )
+    said = undoing._only_here(records, {str(folder)}, Path("/old/Tide"))
+    assert said.startswith("Scans/1.png, Scans/2.png and 2 more files are no longer in")
+
+
+@pytest.mark.parametrize("old", [False, True], ids=["now", "copied before"])
+@pytest.mark.parametrize("others", [False, True], ids=["alone", "beside others"])
+def test_the_artists_picture_goes_only_where_the_old_folder_has_it(
+    tmp_path: Path, old: bool, others: bool
+) -> None:
+    """It stays for another album of the artist's; the last one leaves it only if its own is
+    there."""
+    curator = Curator(tmp_path, "old", "new")
+    album(tmp_path / "old", "Band/Old")
+    picture, copy = (
+        tmp_path / "old" / "Band" / "artist.jpg",
+        tmp_path / "new" / "Band" / "artist.jpg",
+    )
+    picture.write_bytes(b"the band")
+    more = {"target": str(tmp_path / "new"), "mode": "copy", "lands": True, "of_the_artist": True}
+    done = curator.apply("Band/Old", renamed("Band/Old", "Band/New", "1.flac", "2.mp3"), **more)
+    assert done["state"] == "applied" and copy.is_file()
+    if old:
+        before_this_version(curator)
+    if others:
+        song(tmp_path / "new" / "Band" / "Else" / "1.flac")
+    of = {
+        "root": str(tmp_path / "old"),
+        "had": True,
+        "folder": "Band/Old",
+        "folders": ["Band/Old"],
+    }
+    given = {"copied": of, "home_root": None, "root": None}
+    picture.unlink()
+    done = curator.undo(1, "Band/Old", **given)
+    if others:
+        assert outcomes(done) == {"undone"} and copy.is_file()
+        return
+    assert done["stays"].startswith(f"artist.jpg is no longer in {picture.parent} as it was copied")
+    picture.write_bytes(b"the band")
+    assert outcomes(curator.undo(1, "Band/Old", **given)) == {"undone"}
+    assert snapshot(tmp_path / "new") == {}
+
+
+@pytest.mark.parametrize("old", [False, True], ids=["now", "copied before"])
+def test_an_original_by_another_name_is_there(
+    copied: tuple[Curator, dict[str, Any]], tmp_path: Path, old: bool
+) -> None:
+    """And one can't be the original of two."""
+    curator, of = copied
+    if old:
+        before_this_version(curator)
+    where = tmp_path / "old" / "Old"
+    data = (where / "1.flac").read_bytes()
+    (where / "1.flac").rename(where / "01 Song 1.flac")
+    records = curator.store.records(1, "Old")[0]
+    assert undoing.only_copy(records, of) == ""
+    shutil.copyfile(tmp_path / "new" / "New" / "1.flac", tmp_path / "new" / "New" / "9.flac")
+    twin = next(r for r in records if r["path_after"].endswith("1.flac"))
+    twins = [*records, {**twin, "path_after": str(tmp_path / "new" / "New" / "9.flac")}]
+    assert "this copy is the only one" in undoing.only_copy(twins, of)
+    (where / "02.flac").write_bytes(data)
+    assert undoing.only_copy(twins, of) == ""
+    done = curator.undo(1, "Old", copied=of, home_root=None, root=None)
+    assert outcomes(done) == {"undone"} and "stays" not in done
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads anything")
+def test_an_original_that_cant_be_read_is_said_to_be_that(
+    copied: tuple[Curator, dict[str, Any]], tmp_path: Path
+) -> None:
+    curator, of = copied
+    (tmp_path / "old" / "Old" / "1.flac").chmod(0)
+    said = (
+        "the original of 1.flac couldn’t be compared with it (Permission denied). The copy stays."
+    )
+    assert undoing.only_copy(curator.store.records(1, "Old")[0], of) == said
+    assert curator.undo(1, "Old", copied=of, home_root=None, root=None)["stays"] == said
+
+
+def test_the_originals_of_many_copies_are_each_read_once(
+    copied: tuple[Curator, dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Loose tracks by the hundred: every pair was compared."""
+    curator, of = copied
+    before_this_version(curator)
+    [one] = [r for r in curator.store.records(1, "Old")[0] if r["path_after"].endswith("2.mp3")]
+    records = []
+    for n in range(60):
+        for folder in ("old/Old", "new/New"):
+            shutil.copyfile(tmp_path / folder / "2.mp3", tmp_path / folder / f"x{n}.mp3")
+        records.append({**one, "path_after": str(tmp_path / "new" / "New" / f"x{n}.mp3")})
+    asked: list[Path] = []
+    real = undoing._quickly
+
+    def quickly(path: Path) -> tuple[Any, ...]:
+        asked.append(path)
+        return real(path)
+
+    monkeypatch.setattr(undoing, "_quickly", quickly)
+    assert undoing.only_copy(records, of) == ""
+    assert len(asked) <= 60 + 62
+
+
+def test_half_a_copy_from_before_stays_where_its_original_went(tmp_path: Path) -> None:
+    """The service stopped half way through a copy with release candidate 31, and the originals
+    were cleared before it started again."""
+    curator = Curator(tmp_path, "old", "new")
+    album(tmp_path / "old")
+    more = {"target": str(tmp_path / "new"), "mode": "copy", "lands": True}
+    changes = renamed("Old", "New", "1.flac", "2.mp3")
+    assert curator.apply("Old", changes, **more)["state"] == "applied"
+    before_this_version(curator)
+    whole = snapshot(tmp_path / "new")
+    (tmp_path / "old" / "Old" / "1.flac").unlink()
+    records, images = curator.store.records(1, "Old")
+    done = curator.apply("Old", changes, begun=records, images=images, **more)
+    assert done["state"] == "refused" and "stays: its original isn’t in" in done["reason"]
+    assert snapshot(tmp_path / "new") == whole
 
 
 def test_a_copy_deleted_by_hand_counts_as_gone(copied: tuple[Curator, dict[str, Any]]) -> None:
@@ -1247,3 +1411,133 @@ def test_a_stop_once_all_that_changed_later_is_done(curator: Curator) -> None:
     assert titles == {"Song 1"} and (root / "New" / "1.flac").is_file()
     assert outcomes(curator.undo(2, "Old/CD1")) == {"undone"}
     assert snapshot(root) == before
+
+
+# ── After the review of the merged code ─────────────────────────────────────────────
+
+
+def test_a_rename_that_failed_half_way_is_listed_for_the_album(
+    curator: Curator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its files are in both folders, and what wasn't put back is offered where the message
+    sends the user."""
+    root = curator.root
+    album(root)
+    curator.apply("Old", [titled("1.flac", "Song 1", "A"), titled("2.mp3", "Song 2", "B")])
+    real = os.rename
+
+    def rename(one: Any, other: Any, **more: Any) -> None:
+        if {Path(one).name, Path(other).name} == {"2.mp3"}:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        if Path(one).parent.name == "New" and Path(other).parent.name == "Old":
+            raise PermissionError(errno.EACCES, "Permission denied")
+        real(one, other, **more)
+
+    monkeypatch.setattr(os, "rename", rename)
+    half = curator.apply("Old", renamed("Old", "New", "1.flac", "2.mp3"))
+    monkeypatch.undo()
+    curator.store.marked(half["results"])
+    assert half["state"] == "failed" and half["part"], half
+    curator.apply("Old", [titled("2.mp3", "B", "C")])
+    assert [w.job for w in trail(curator).written(1, ["Old"])] == [3, 2, 1]
+    assert [w.job for w in trail(curator).written(1, ["New"])] == [2, 1]
+    assert [w.job for w in trail(curator).after(1, "Old").writes] == [2, 3]
+
+
+def test_a_copy_is_no_later_change_of_its_original(
+    copied: tuple[Curator, dict[str, Any]], tmp_path: Path
+) -> None:
+    """The original's own changes can be undone whatever becomes of the copy; what quarantine
+    or Rename did to the original comes before."""
+    curator, _of = copied
+    old = tmp_path / "old"
+    curator.root = old
+    curator.apply("Old", [titled("1.flac", "Song 1", "A")])
+    changes = [titled("1.flac", "A", "Other", ("Old/1.flac", "Two/1.flac"))]
+    curator.apply("Old", changes, target=str(tmp_path / "new"), mode="copy", lands=True)
+    assert trail(curator).after(2, "Old").writes == []
+    curator.apply("Old", renamed("Old", "Named", "1.flac", "2.mp3"))
+    assert [w.job for w in trail(curator).after(2, "Old").writes] == [4]
+    assert trail(curator).after(3, "Old").writes == []
+
+
+def test_what_came_later_of_a_large_folder_is_found_quickly(curator: Curator) -> None:
+    """2,000 loose tracks sorted out to 500 folders, each written to twice since."""
+    rows, n = [], 0
+
+    def write(job: int, folder: str, before: str, after: str) -> None:
+        nonlocal n
+        n += 1
+        rows.append((n, job, folder, f"{curator.root}/{before}", f"{curator.root}/{after}"))
+
+    for i in range(2000):
+        write(1, "Loose", f"Loose/{i}.mp3", f"Artist {i % 500}/{i}.mp3")
+    for job in (2, 3):
+        for a in range(500):
+            for i in range(a, 2000, 500):
+                write(job, f"Artist {a}", f"Artist {a}/{i}.mp3", f"Artist {a}/{i}.mp3")
+    curator.conn.executemany(
+        "INSERT INTO undo (id, job_id, library_id, folder, action, path_before, path_after, detail,"
+        " images, state, created) VALUES (?, ?, 1, ?, 'tags', ?, ?, '{}', '[]', 'written', 'x')",
+        rows,
+    )
+    others = [{"library": 1, "folder": f"Artist {a}"} for a in range(500)]
+    loose = {"others": others, "home": {"library": 1, "folder": "Loose"}}
+    curator.results[(1, "Loose")] = {"state": "applied", "to": "Loose", "loose": loose}
+    began = time.monotonic()
+    found = trail(curator).after(1, "Loose").writes
+    assert time.monotonic() - began < 5  # 14 s for half as many, before
+    assert [w.job for w in found] == [2] * 500 + [3] * 500
+    assert len({w.folder for w in found}) == 500
+
+
+RECORD: dict[str, Any] = {"job": 1, "library": 1, "folder": "Old", "action": "tags"}
+
+
+def test_the_number_of_a_record_that_went_is_no_other_records(curator: Curator) -> None:
+    """Clear and the tidying go by numbers they noted before."""
+    store = curator.store
+    numbers = [store.keep({**RECORD, "folder": str(n)}) for n in range(5)]
+    curator.conn.execute("DELETE FROM undo WHERE id > ?", (numbers[2],))
+    assert store.keep({**RECORD, "folder": "new"}) == numbers[-1] + 1
+
+
+def test_clear_leaves_what_was_kept_since_it_was_pressed(curator: Curator) -> None:
+    """Whole albums: one a job was at then, and has ended since, too."""
+    store = curator.store
+    for n in range(3):
+        store.keep({**RECORD, "job": 1, "folder": "Before", "path_before": f"/{n}"})
+    store.keep({**RECORD, "job": 2, "folder": "Begun", "path_before": "/a"})
+    pressed = store.newest()
+    store.keep({**RECORD, "job": 2, "folder": "Begun", "path_before": "/b"})
+    store.keep({**RECORD, "job": 3, "folder": "After", "path_before": "/c"})
+    store.clear(set(), pressed)
+    rows = curator.conn.execute("SELECT folder, COUNT(*) FROM undo GROUP BY folder").fetchall()
+    assert sorted(map(tuple, rows)) == [("After", 1), ("Begun", 2)]
+    store.clear({3})
+    rows = curator.conn.execute("SELECT DISTINCT folder FROM undo").fetchall()
+    assert [r[0] for r in rows] == ["After"]
+
+
+def test_clear_waits_for_a_tidying_and_no_job_loses_by_it(curator: Curator) -> None:
+    """A job goes on writing, while what was undone is forgotten and Clear was pressed."""
+    curator.conn.executemany(
+        "INSERT INTO undo (id, job_id, library_id, folder, action, path_before, path_after, detail,"
+        " images, state, created) VALUES (?, ?, 1, ?, 'tags', '/a', '/a', '{}', '[]', ?, 'x')",
+        [
+            (n, *((1, f"A{n}", "written") if n < 2000 else (2, f"B{n}", "undone")))
+            for n in range(1, 6001)
+        ],
+    )
+    store = curator.store
+    tidying = threading.Thread(target=store.prune)
+    clearing = threading.Thread(target=lambda: store.clear({9}, store.newest()))
+    tidying.start()
+    clearing.start()
+    kept = []
+    while clearing.is_alive():
+        kept.append(store.keep({**RECORD, "job": 9, "folder": "New"}))
+        time.sleep(0.002)
+    tidying.join()
+    rows = curator.conn.execute("SELECT id FROM undo ORDER BY id").fetchall()
+    assert [r[0] for r in rows] == kept and kept

@@ -1954,6 +1954,15 @@ def _taken_back(
     already, and half of it stayed. Where something keeps it from that, the album is left as
     it is, its records too."""
     _half_made_gone(begun)
+    # A record from before release candidate 32 doesn't say what its copy is of.
+    if any(r["action"] == "copy" and not r["detail"].get("of") for r in begun):
+        folder = str(begun[0]["folder"])
+        inside = [f"{folder}/{p}" if folder else p for p in params.get("pieces") or []]
+        others = [str(c["folder"]) for c in params.get("changes") or [] if "folder" in c]
+        folders = [folder, *inside, *others]
+        of = {"root": params["root"], "had": True, "folder": folder, "folders": folders}
+        if why := undoing.only_copy(begun, of):
+            raise Refused(f"What was copied of it before the curator stopped stays: {why}", "disk")
     told = (_starting(slots), _roots(params), _marking(slots))
     results = undo_records(begun, images, *told, across=_across(slots))
     slots.call("undo.marked", results)
@@ -1994,6 +2003,7 @@ def undo_records(
     done: Callable[[dict[str, Any]], None] | None = None,
     sha: Callable[[Path], str] = undoing.sha_of,
     across: Callable[[int], None] = lambda _record: None,
+    originals: Mapping[str, Path] | None = None,
 ) -> list[dict[str, Any]]:
     """Put back what records say was changed, newest first. Folders the change made go
     once they are empty. A record is given up ("left") only where its file really is another
@@ -2001,7 +2011,8 @@ def undo_records(
     tried again. starting: told of a record before a file is written into (0106); done: told of
     one put back whose file another record is about too, so that a stop in between doesn't take
     the one for the other. sha: a file's checksum, read already or not. across: told of a
-    record before its file goes to another disk, where a stop may leave it in both places."""
+    record before its file goes to another disk, where a stop may leave it in both places.
+    originals: of each copy, where it was looked for (undoing.originals)."""
     roots = roots or undoing.Roots()
     for record in records:
         _out_of_hiding(record)
@@ -2013,7 +2024,7 @@ def undo_records(
             return {"id": record["id"], "outcome": "undone", "note": ""}
         try:
             told = partial(across, record["id"])
-            outcome, note = _undo(record, images, starting, roots, sha, told)
+            outcome, note = _undo(record, images, starting, roots, sha, told, originals)
         except writing.AudioChanged:
             name = Path(record["path_after"] or record["path_before"]).name
             outcome, note = "left", f"{name} changed since it was written, so it was left as it is."
@@ -2176,6 +2187,7 @@ def _undo(
     roots: undoing.Roots,
     sha: Callable[[Path], str],
     across: Callable[[], None],
+    originals: Mapping[str, Path] | None = None,
 ) -> tuple[str, str]:
     action, detail, state = record["action"], record["detail"], record["state"]
     before = Path(record["path_before"]) if record["path_before"] else None
@@ -2191,7 +2203,7 @@ def _undo(
     if action == "tags" and before:
         return _undo_tags(record, before, after, images, starting, roots, across)
     if action == "copy" and after:
-        return _copy_gone(after, detail, roots, sha)
+        return _copy_gone(after, detail, roots, sha, originals)
     if action == "move" and before and after:
         return _moved_back(before, after, state, detail, roots, across)
     if action in ("cover", "file") and after:
@@ -2218,15 +2230,20 @@ def _folder_again(folder: Path, was: Mapping[str, int] | None) -> None:
 
 
 def _copy_gone(
-    after: Path, detail: Mapping[str, Any], roots: undoing.Roots, sha: Callable[[Path], str]
+    after: Path,
+    detail: Mapping[str, Any],
+    roots: undoing.Roots,
+    sha: Callable[[Path], str],
+    originals: Mapping[str, Path] | None,
 ) -> tuple[str, str]:
     if not after.exists():
         why = roots.away(after)
         return (AGAIN, why) if why else ("undone", "")
     if detail.get("of_the_artist") and _has_audio(after.parent):
         return "undone", ""
-    of = detail.get("of")
-    if of and undoing.is_music(after) and not Path(of).is_file():
+    # Looked at just before the copy goes, too: found before (originals), or as its record says.
+    of = detail.get("of") if originals is None else originals.get(str(after), "")
+    if of is not None and not (of and Path(of).is_file()):
         return AGAIN, f"the original of {after.name} isn’t there, so the copy stays"
     kept = detail.get("sha_after")
     ours = sha(after) == kept if kept else writing.examine(after).digest == detail.get("digest")
@@ -2427,9 +2444,7 @@ def _taken_out(
     }
 
 
-def _stays(
-    subject: str, params: Mapping[str, Any], roots: undoing.Roots, read: undoing.Read
-) -> str:
+def _stays(subject: str, params: Mapping[str, Any], roots: undoing.Roots) -> str:
     """Why an album isn't put back now, in words; '' where it can be. Nothing of it is touched
     then, and it can still be undone."""
     records = params["records"]
@@ -2444,8 +2459,6 @@ def _stays(
             f"{away}. Is its disk or share connected? Nothing was put back. Once it is, Undo "
             "works again."
         )
-    if params.get("copied") and (why := undoing.only_copy(records, params["copied"], read)):
-        return why
     if not params.get("home_root"):
         return ""
     now: Callable[[dict[str, Any]], str] = undoing.where_now
@@ -2458,13 +2471,31 @@ def _stays(
     return undoing.taken(way, subject) if way is not None else ""
 
 
+def _landed(records: list[dict[str, Any]]) -> list[str]:
+    """The folders music went to that wasn't in them, moved or copied."""
+    landed = (
+        os.path.dirname(r["path_after"])
+        for r in records
+        if r["action"] in ("move", "tags", "copy")
+        and r["path_after"]
+        and undoing.is_music(Path(r["path_after"]))
+        and os.path.dirname(r["path_before"] or "") != os.path.dirname(r["path_after"])
+    )
+    return list(dict.fromkeys(landed))
+
+
 def undo_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """An undo unit: put one album back as its records say, and read it again; and the
     folder it was put together with, which keeps its own files (Phase 12)."""
     roots = undoing.Roots(params.get("roots") or ())
     read = undoing.Read()
-    if why := _stays(subject, params, roots, read):
+    if why := _stays(subject, params, roots):
         return {"results": [], "stays": why}
+    originals = None
+    if params.get("copied"):
+        why, originals = undoing.originals(params["records"], params["copied"], read)
+        if why:
+            return {"results": [], "stays": why, "only_copy": True}
     if params.get("later"):
         return _taken_out(params, slots, roots)
     records = params["records"]
@@ -2481,6 +2512,7 @@ def undo_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> di
         _marking(slots),
         read.sha,
         _across(slots),
+        originals,
     )
     out: dict[str, Any] = {"results": results, **({"missing": True} if missing else {})}
     if params.get("root") and params.get("read") is not None:
@@ -2500,6 +2532,11 @@ def undo_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> di
             }
             for other in params["others"]
             for where in [Path(other["root"]) / other["folder"]]
+        ]
+    elif landed := _landed(records):
+        # Every folder its music went to: a second album's of the same folder, or its discs'.
+        out["went"] = [
+            {"at": at, "files": _audio(Path(at)) if Path(at).is_dir() else []} for at in landed
         ]
     if params.get("written_to") and any(r["outcome"] == AGAIN for r in results):
         # What of it is still where it was written to, until the next try.

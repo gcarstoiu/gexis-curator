@@ -771,7 +771,7 @@ class Libraries:
         root = Path(str((self.found(library) or {}).get("folder")))
         names = await asyncio.to_thread(capitals.changed, self.folders(library), found, root)
         if names:
-            capitals.carried(self.conn, library, names)
+            await asyncio.to_thread(capitals.carried, self.conn, library, names)
             self.touched(library)
         compared = await asyncio.to_thread(self.compared, library, found, passed)
         most = max(len(compared.gone), len(compared.left), len(compared.covers))
