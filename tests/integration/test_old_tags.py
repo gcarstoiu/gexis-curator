@@ -213,8 +213,22 @@ async def test_the_names_to_clear_are_checked(client: Client) -> None:
         assert response.status == 422
 
 
+def in_library(client: Client) -> None:
+    """Every file names a release: its album is Library's, no longer Identify's."""
+    libraries = client.app[MATCH_KEY].libraries
+    libraries.conn.execute(
+        "UPDATE files SET tags = json_set(tags, '$.mb_albumid', 'rel-' || folder)"
+    )
+    libraries.conn.execute("UPDATE folders SET named = NULL")
+    libraries.touched(1)
+
+
 async def test_home_has_the_librarys_facts(client: Client) -> None:
-    # Home's facts (decision 0056), from the check's index.
+    # Home's facts (decision 0056), from the check's index: of the albums Library shows, not
+    # of those still in Identify.
+    facts = await (await client.get("/api/libraries/1/facts")).json()
+    assert (facts["albums"], facts["tracks"], facts["formats"]) == (0, 0, [])
+    in_library(client)
     facts = await (await client.get("/api/libraries/1/facts")).json()
     assert (facts["albums"], facts["tracks"], facts["read"]) == (2, 3, 3)
     assert facts["formats"] == [{"format": "MP3", "n": 2}, {"format": "FLAC", "n": 1}]
@@ -234,6 +248,7 @@ async def test_home_has_the_librarys_facts(client: Client) -> None:
 async def test_home_counts_every_key_moods_and_where_lyrics_stand(client: Client) -> None:
     # rc.10 findings: keys in any notation under their key, Instrumental out of the moods,
     # and tracks without lyrics told apart, from the files and the lyrics look-up.
+    in_library(client)
     conn = client.app[MATCH_KEY].libraries.conn
     files = conn.execute(
         "SELECT folder, name, extra FROM files WHERE library_id = 1 ORDER BY folder, name"
@@ -335,3 +350,36 @@ async def test_an_album_in_disc_folders_is_one_album(client: Client, tmp_path: P
     assert set(found["found"]) == {"Tapes", "Set"}
     shown = await (await client.get("/api/libraries/1/album?folder=Set")).json()
     assert shown["cover_file"] == "cover.jpg" and shown["added"]
+
+
+async def test_what_a_bar_says_is_what_library_shows(client: Client, tmp_path: Path) -> None:
+    """An album of disc folders is one, in every count; one with a picture in its tracks has a
+    cover, whether or not the picture says it is the front; and tracks kept together have no
+    year."""
+    root = tmp_path / "music"
+    for disc in ("CD1", "CD2"):
+        album(root / "Set" / disc)
+    (root / "Set" / "CD1" / "cover.jpg").write_bytes(b"jpg")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    in_library(client)
+    conn = client.app[MATCH_KEY].libraries.conn
+    # As an M4A file's picture, which says nothing of what it shows.
+    conn.execute("UPDATE files SET images = 1, front = 0 WHERE folder = 'Plain'")
+    conn.execute(
+        "UPDATE files SET tags = json_set(tags, '$.year', iif(folder = 'Tapes', 1994, 2012))"
+    )
+    conn.execute("UPDATE folders SET named = NULL")
+    client.app[MATCH_KEY].libraries.touched(1)
+    chosen = {"release": "rel-Tapes", "changes": []}
+    client.app[MATCH_KEY].proposals.keep(
+        1, "Tapes", "applied", [], chosen, {"collection": True, "added": True}, None
+    )
+    facts = await (await client.get("/api/libraries/1/facts")).json()
+    listed = (await (await client.get("/api/libraries/1/albums")).json())["albums"]
+    shown = [a for a in listed if a["place"] == "library"]
+    counts = (await (await client.get("/api/libraries")).json())["libraries"][0]["counts"]
+    assert (facts["albums"], counts["albums"], len(shown)) == (3, 3, 3)
+    assert facts["covers"] == sum(1 for a in shown if a["cover_file"] or a["embedded"]) == 2
+    years = [a["year"] for a in shown if a["year"]]
+    assert facts["decades"] == [{"decade": 2010, "albums": len(years)}] and len(years) == 2

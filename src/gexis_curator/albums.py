@@ -12,7 +12,7 @@ import json
 import os
 import re
 from collections import OrderedDict
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
@@ -27,7 +27,7 @@ from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, band, describe, shown, told
 from .covers import COVERS_KEY, Covers
 from .library import Libraries
-from .listing import AUDIO
+from .listing import AUDIO, left_out
 from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, WAITS, MatchService, place
 from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_by, read_file, shown_over
@@ -386,15 +386,24 @@ def unworded(looked: Mapping[str, str] | None, name: str, no_voice: bool) -> str
     return "waiting" if said in ("synced", "plain") else "notfound"
 
 
-def facts(conn: Any, library: int) -> dict[str, Any]:
-    """A library's facts from the check's index: what its files are and hold. Tempo, key,
-    moods, bit rates and old tags count once a file was read since they were kept
-    ("read"); the rest from every file read."""
+def facts(
+    conn: Any,
+    library: int,
+    discs: Mapping[str, list[str]],
+    here: Collection[str],
+    loose: Collection[str] = (),
+) -> dict[str, Any]:
+    """A library's facts from the check's index: what the files of its albums are and hold.
+    Tempo, key, moods, bit rates and old tags count once a file was read since they were kept
+    ("read"); the rest from every file read. Of the albums Library shows (here), as each opens
+    them there, and counted as there: disc folders as one (discs, 0076), and the tracks of
+    loose ones of no year."""
     covers = dict(
         conn.execute("SELECT folder, cover FROM folders WHERE library_id = ?", (library,))
     )
+    album_of = {piece: album for album, pieces in discs.items() for piece in pieces}
     rows = conn.execute(
-        "SELECT folder, name, format, length, size, tags, front, error, extra FROM files"
+        "SELECT folder, name, format, length, size, tags, images, error, extra FROM files"
         " WHERE library_id = ?",
         (library,),
     )
@@ -413,15 +422,19 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
     bpms: list[int] = []
     albums: dict[str, dict[str, Any]] = {}
     lossless = hires = old = 0
-    for folder, name, fmt, length, bytes_, tags, front, error, extra in rows:
-        album = albums.setdefault(folder, {"front": False, "years": {}})
+    for folder, name, fmt, length, bytes_, tags, images, error, extra in rows:
+        unit = album_of.get(folder, folder)
+        if unit not in here:
+            continue
+        album = albums.setdefault(unit, {"picture": False, "years": {}})
         tracks += 1
         size += int(bytes_ or 0)
         if error:
             unreadable += 1
             continue
         seconds += float(length or 0)
-        album["front"] = album["front"] or bool(front)
+        # Any picture, as everywhere else: an M4A file doesn't say which is the front.
+        album["picture"] = album["picture"] or bool(images)
         year = json.loads(tags).get("year")
         if year:
             album["years"][year] = album["years"].get(year, 0) + 1
@@ -440,8 +453,12 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
         if e:
             # Apart from kind, its format, by which its bit rate is counted or not: taken for
             # it, every lossless track was in the graph of the lossy ones' bit rates.
-            standing = words(e, looked.get(folder), name)
-            lyrics["notlooked" if standing == "waiting" and folder in again else standing] += 1
+            said, called = looked.get(folder), name
+            if said is None and unit != folder:  # looked up as one album, by its discs' files
+                said, called = looked.get(unit), f"{folder.rsplit('/', 1)[-1]}/{name}"
+            standing = words(e, said, called)
+            stands = unit if unit in again else folder
+            lyrics["notlooked" if standing == "waiting" and stands in again else standing] += 1
         if "old" not in e:
             continue  # read before tempo, key and moods were kept as values
         read += 1
@@ -464,8 +481,8 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
                 moods[called] = moods.get(called, 0) + 1
         analysed += bool(bpm or key or e.get("mood"))
     decades: dict[int, int] = {}
-    for album in albums.values():
-        if album["years"]:
+    for unit, album in albums.items():
+        if album["years"] and unit not in loose:
             year = max(album["years"].items(), key=lambda kv: kv[1])[0]
             decade = int(year) // 10 * 10
             decades[decade] = decades.get(decade, 0) + 1
@@ -524,7 +541,9 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
         "major": sum(c["major"] for c in grid),
         "moods": _ranked(moods, "mood"),
         "lyrics": lyrics,
-        "covers": sum(1 for f, a in albums.items() if a["front"] or covers.get(f)),
+        "covers": sum(
+            1 for f, a in albums.items() if a["picture"] or covers.get((discs.get(f) or [f])[0])
+        ),
         "decades": [{"decade": d, "albums": decades[d]} for d in sorted(decades)],
         "old": old,
     }
@@ -549,7 +568,12 @@ def _facts_now(service: MatchService, library: int) -> dict[str, Any]:
     mark = f"{service.libraries.summed(library)}#{changed}#{lyrics}"
     kept = service.facts.get(library)
     if kept is None or kept[0] != mark:
-        kept = service.facts[library] = (mark, facts(service.libraries.conn, library))
+        here = {f for f, at in service.places(library).items() if at == "library"}
+        briefs = service.proposals.briefs(library)
+        loose = {b["folder"] for b in briefs if b["detail"].get("collection")}
+        discs = service.libraries.discs(library)
+        found = facts(service.libraries.conn, library, discs, here, loose)
+        kept = service.facts[library] = (mark, found)
     return kept[1]
 
 
@@ -627,7 +651,7 @@ async def old_tags(request: web.Request) -> web.Response:
 def _audio_in(folder: Path) -> Iterator[Path]:
     for name in sorted(os.listdir(folder)):
         path = folder / name
-        if not name.startswith(".") and path.suffix.lower() in AUDIO and path.is_file():
+        if path.suffix.lower() in AUDIO and not left_out(name) and path.is_file():
             yield path
 
 
