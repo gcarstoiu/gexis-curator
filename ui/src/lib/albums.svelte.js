@@ -5,7 +5,8 @@
 import { api, isOk, tagged } from './api.js';
 import { single } from './paced.js';
 import { sentence } from './toast.svelte.js';
-import { current } from './library.svelte.js';
+import { current, lib, pokeJobs } from './library.svelte.js';
+import { heldBy } from './jobs.svelte.js';
 
 /**
  * @typedef {{ folder: string, title: string, artist: string, files: number, formats: string[], year: number | null,
@@ -135,16 +136,22 @@ export async function sendEdit(body) {
   const result = await api(`/api/libraries/${library.id}/edit`, body);
   const { status, data } = result;
   if (!isOk(status)) return { ok: false, reason: sentence(result, EDIT_FAULTS[data.error] ?? 'The edit couldn’t be sent. Try again.'), edited: 0, refused: [] };
+  void pokeJobs();
   for (let i = 0; i < 600; i++) {
     await new Promise((r) => setTimeout(r, i < 10 ? 300 : 1000));
     const got = await api(`/api/jobs/${data.job.id}/units`);
     if (!isOk(got.status)) continue;
     const units = /** @type {{ state: string, result: any, error: string | null }[]} */ (got.data.units);
-    if (units.some((u) => u.state !== 'done' && u.state !== 'failed')) continue;
+    if (units.some((u) => u.state !== 'done' && u.state !== 'failed')) {
+      // Its disk is away, or full: that is said, not waited for here.
+      const held = heldBy(lib.jobs.find((j) => j.id === data.job.id));
+      if (held) return { ok: false, reason: `Your edit is kept and written once its job goes on. ${held}`, edited: 0, refused: [] };
+      continue;
+    }
     const refused = units.filter((u) => u.state === 'failed' || u.result?.state !== 'edited').map((u) => u.result?.reason ?? u.error ?? 'It couldn’t be edited.');
     return { ok: refused.length === 0, reason: refused[0] ?? '', edited: units.length - refused.length, refused, job: /** @type {number} */ (data.job.id) };
   }
-  return { ok: false, reason: 'Working out the changes is taking long. Its result will show on Jobs.', edited: 0, refused: [] };
+  return { ok: false, reason: 'Working out the changes is taking long. The album’s page shows when it is written.', edited: 0, refused: [] };
 }
 
 /**

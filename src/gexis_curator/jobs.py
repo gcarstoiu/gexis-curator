@@ -1093,6 +1093,8 @@ class Scheduler:
         self.waits: dict[str, str] = {}
         # Whether an album is still in its library, as an action comes to it.
         self.there: Callable[[dict[str, Any], str], bool] = lambda _job, _subject: True
+        # Why an action leaves an album out, if it does.
+        self.unwritten: Callable[[dict[str, Any], str], str | None] = lambda _job, _subject: None
         # The folders a unit's album is in now, by library: of an Undo, wherever later writes
         # took it, or its albums, where a folder was taken apart.
         self.at_now: Callable[[dict[str, Any], str], list[tuple[str, str]]] = lambda job, subject: [
@@ -1546,6 +1548,8 @@ class Scheduler:
                 if job["params"].get("find") and not self.there(job, subject):
                     why = "It is gone from the library since."
                     return "done", {"state": "nothing", "reason": why}
+                if (why_not := self.unwritten(job, subject)) is not None:
+                    return "done", {"state": "not applied", "reason": why_not, "code": "other"}
                 if view["kind"] != job["kind"] and mine.found and mine.found(job, subject):
                     step = Step({**job, "unit": seq}, subject)
                     return await self._steps(key, number, [step], made, ("done", None))

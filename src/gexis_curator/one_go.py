@@ -106,6 +106,18 @@ class OneGo:
         ).fetchone()
         return known is not None or folder in self.matches.libraries.discs(library)
 
+    def unwritten(self, job: Mapping[str, Any], folder: str) -> str | None:
+        """Why an action leaves this album out: an edit of the user's couldn't be written, and
+        waits for Try again or Drop it. The action wrote it along with its own, unasked."""
+        if job["params"].get("find") not in FINDS:
+            return None
+        found = self.matches.proposals.find(int(job["params"]["library"]), folder)
+        if found is None or found["state"] != "edited" or not found["detail"].get("apply_error"):
+            return None
+        return (
+            "An edit of it couldn’t be written. Try it again or drop it first, on the album’s page."
+        )
+
     def taken(self, job: Mapping[str, Any], folder: str) -> None:
         """An album one of this job's units is on from here, as the edits work it out."""
         library = int(job["params"]["library"])

@@ -230,7 +230,7 @@ def _queue(
         scheduler.ending.append(as_it_ends(app[MATCH_KEY]))
         scheduler.paces.update(paces or {})
         scheduler.held, scheduler.there = app[ONE_KEY].held, app[ONE_KEY].there
-        scheduler.coming = app[ONE_KEY].coming
+        scheduler.coming, scheduler.unwritten = app[ONE_KEY].coming, app[ONE_KEY].unwritten
         letting = letting_go.LettingGo(app[APPLY_KEY], app[artists.ARTISTS_KEY])
         scheduler.let_go = partial(letting.of, scheduler)
         scheduler.missing = partial(letting_go.missing, app[JOBS_KEY], app[SERVICE_KEY].libraries)

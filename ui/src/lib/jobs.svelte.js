@@ -113,6 +113,14 @@ export function clock(iso) {
   return at.toDateString() === new Date().toDateString() ? time : `${at.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, ${time}`;
 }
 
+/** What keeps a job from going on, for a sheet that waits for it; nothing where it runs. A sheet
+ *  that didn't say it stayed on "Working…" for as long as the disk was away.
+ *  @param {{ state: string, away?: string, params?: Record<string, any> | null } | null | undefined} j */
+export function heldBy(j) {
+  if (j?.state === 'paused') return j.params?.why ? `Paused: ${j.params.why}. Resume, in Jobs, tries it again.` : 'Paused. Resume, in Jobs, carries on.';
+  return j?.away && ['queued', 'running'].includes(j.state) ? `Waits for the music folder: ${j.away} It carries on by itself.` : '';
+}
+
 /** A job that runs or waits, in one line: how far, and what holds it. @param {Job} j */
 export function liveLine(j) {
   const { done, total } = j.units;
