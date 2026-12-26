@@ -2006,6 +2006,15 @@ def _extras(
     return went
 
 
+def _artists_home(params: Mapping[str, Any], target: Path, new: Path) -> str:
+    """The artist's folder an album lands in, by the library's names (template); '' where they
+    have none. Not told the names, it is the one the album's folder is in."""
+    to = _folder_of(target, new)
+    if params.get("template") is None:
+        return to.rpartition("/")[0]
+    return along.artists_folder(str(params["template"]), to)
+
+
 def _of_the_artist(
     album: Album,
     here: Path,
@@ -2024,7 +2033,7 @@ def _of_the_artist(
         for path in sorted(here.parent.iterdir())
         if path.is_file() and not path.is_symlink() and not left_out(path.name)
     ]
-    home = along.artists_folder(str(params.get("template") or ""), _folder_of(target, new))
+    home = _artists_home(params, target, new)
     if not home:
         if files:
             rest[_folder_of(Path(params["root"]), here.parent)] = [len(files), "names"]
@@ -2048,8 +2057,7 @@ def _with_the_artist(
     It stayed alone in the old one, and the artist had no picture (review of release candidate
     31). theirs: the folders above the album that are its artist's, the nearest first. Where
     the names have no folder for an artist, it stays, and that is told (rest)."""
-    template = str(params.get("template") or "")
-    home = along.artists_folder(template, _folder_of(target, new))
+    home = _artists_home(params, target, new)
     went = 0
     for folder in params.get("theirs") or []:
         at = root / folder

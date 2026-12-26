@@ -1001,7 +1001,6 @@ def test_the_artists_files_go_with_the_last_copy(tmp_path: Path) -> None:
             target=str(new),
             mode="copy",
             of_the_artist=True,
-            template="%albumartist%/%album%/%track% %title%",
         )
     of = {"root": str(old), "had": True}
     more: dict[str, Any] = {"home_root": None, "root": None}
