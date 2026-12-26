@@ -20,6 +20,7 @@ from PIL import Image
 from gexis_curator import tidying
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.art import ART_KEY
 from gexis_curator.artists import (
     ARTISTS_KEY,
     artist_files,
@@ -468,11 +469,15 @@ async def test_picture_and_biography_are_saved_in_one_go(client: Client, tmp_pat
     assert (band / "artist.jpg").read_bytes() == drawn(10) and "Another made-up life." in text
     # The file credits the picture that is there now, whichever was changed.
     assert "Picture: Uploaded" in text
-    await client.post("/api/libraries/1/artists/bio", json={"mbid": BAND, "source": "Wikipedia"})
+    # The same for one of those found, as the sheet's Save sends it.
+    client.app[ART_KEY].keep("c" * 32, drawn(20))
+    both = {"mbid": BAND, "topic": "picture", "id": "c" * 32, "bio": "Wikipedia"}
+    saved = await client.post("/api/libraries/1/artists/art/choose", json=both)
+    assert (await saved.json())["job"]["params"]["topics"] == ["picture", "bio"]
     await idle(client)
-    await uploaded(client, BAND, drawn(20))
+    assert (band / "artist.jpg").read_bytes() == drawn(20)
     text = (band / "artist.nfo").read_text()
-    assert "Picture: Uploaded" in text and "CC0" not in text and "made up &amp;" in text
+    assert "CC0" not in text and "made up &amp;" in text
     # Not one the user changed.
     (band / "artist.nfo").write_text("the user's by now")
     await uploaded(client, BAND, drawn(30))
