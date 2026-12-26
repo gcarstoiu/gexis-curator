@@ -108,11 +108,19 @@ def of_all(credited: Sequence[tuple[str, str]]) -> bool:
 
 def alone(ways: Mapping[str, Sequence[Any]], known: str = "") -> dict[str, Sequence[Any]]:
     """The ways an artist's albums write its name, without those that name others beside it, as
-    an album of two artists does whose files name one MusicBrainz artist only. known: as
-    MusicBrainz writes it, which may be such a name."""
+    an album of two artists does whose files name one MusicBrainz artist only. Such a name is
+    on fewer albums than the one in it: "Ann Kite & The Season" on most of them is a band, of
+    whom one album says "Ann Kite". known: as MusicBrainz writes it, which may be such a name,
+    and so may another spelling of it."""
 
     def joint(name: str) -> bool:
-        others = [n for n in ways if n != name and n in name and not apart(n, name)]
-        return name != known and bool(others) and _within(others).search(name) is not None
+        inside = [
+            n
+            for n, on in ways.items()
+            if len(on) > len(ways[name]) and n in name and not apart(n, name)
+        ]
+        if not inside or _within(inside).search(name) is None:
+            return False
+        return name != known and not apart(name, known)
 
     return {n: on for n, on in ways.items() if not joint(n)}

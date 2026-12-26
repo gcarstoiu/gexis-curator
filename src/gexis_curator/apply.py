@@ -37,7 +37,6 @@ from .job_names import ordered, said
 from .jobs import MANY, SCHEDULER_KEY, Hooks, Jobs, Scheduler
 from .library import Libraries
 from .listing import cover_file
-from .matching import LEFT_ALONE
 from .one_go import HELD_BY, OneGo
 from .outside import USER_AGENT
 
@@ -1371,8 +1370,8 @@ def queue_apply(
         for found in chosen:
             # Where the album is shown while it is written: where it was (decision 0079).
             at = service.place_of(found)
-            # A release used settles what the last look-up couldn't.
-            settled = {"pick_error": None, "look_failed": None} if tags_only else {}
+            # What is written from Identify settles what the last look-up couldn't.
+            settled = {"pick_error": None, "look_failed": None} if at == "identify" else {}
             now = {**found["detail"], **settled, "was": found["state"], "at": at}
             service.proposals.set_state(found["id"], "applying", now)
     folders = [f["folder"] for f in chosen]
@@ -1490,11 +1489,12 @@ def apply_sure(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], N
         library = service.libraries.found(int(job["params"]["library"]))
         if library is None:
             return
+        # Those it was sure of itself: not one it failed for, whose release from before stays,
+        # nor one the user used and took back meanwhile.
         matched = {
             u["subject"]
             for u in service.jobs.results(int(job["id"]))
-            # Not one the user used and took back meanwhile.
-            if (u["result"] or {}).get("state") != LEFT_ALONE
+            if (u["result"] or {}).get("state") == "sure"
         }
         chosen = [
             {**b, "library": library["id"]}

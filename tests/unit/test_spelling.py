@@ -92,12 +92,20 @@ def test_a_name_with_an_and_in_it() -> None:
 
 def test_an_album_of_two_artists_is_no_spelling_of_one() -> None:
     ways = {"Tin Roof": [1, 2], "Tin Roof & Kite Season": [3], "The Tin Roof": [4]}
+    assert list(alone(ways, "Tin Roof")) == ["Tin Roof", "The Tin Roof"]
     assert list(alone(ways)) == ["Tin Roof", "The Tin Roof"]
     # One artist whose own name is that of two, as MusicBrainz writes it.
     assert list(alone(ways, "Tin Roof & Kite Season")) == list(ways)
     assert list(alone({"Tin & Roof": [1], "Tin and Roof": [2]})) == ["Tin & Roof", "Tin and Roof"]
     sorted_by = {"Low Tides": [1], "Low Tides, The": [2]}
     assert list(alone(sorted_by)) == list(sorted_by)
+    # A band named after its leader: the longer name is the one most albums have.
+    band = {"Ann Kite & The Season": [1, 2, 3], "Ann Kite": [4]}
+    assert list(alone(band)) == list(band)
+    fewer = {"Ann Kite and the Season": [1], "Ann Kite": [2, 3]}
+    assert list(alone(fewer)) == ["Ann Kite"]
+    # Another spelling of what MusicBrainz calls the artist is no album of two.
+    assert list(alone(fewer, "Ann Kite & The Season")) == list(fewer)
     assert list(alone({"Tin Roof & Kite Season": [3]})) == ["Tin Roof & Kite Season"]
 
 
@@ -121,7 +129,7 @@ def test_the_report_leaves_an_album_of_two_artists_out() -> None:
     assert names([_album("A", "Tin Roof"), _album("B", "Tin Roof"), joint]) == []
     # As some programs write it, with the first one's MusicBrainz artist only.
     one = _album("C", "Tin Roof & Kite Season")
-    assert names([_album("A", "Tin Roof"), one]) == []
+    assert names([_album("A", "Tin Roof"), _album("B", "Tin Roof"), one]) == []
 
 
 def test_the_report_names_an_artist_as_musicbrainz_does() -> None:

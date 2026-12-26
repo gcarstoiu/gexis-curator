@@ -607,6 +607,13 @@ async def test_a_picked_release_stays_picked_when_its_track_turns_up(client: Cli
     rows = await folder_rows(client)
     assert (rows["North"]["state"], rows["North"]["undo"]) == ("picked", True)
     assert [p["file"] for p in rows["North"]["pulls"]] == ["n2.mp3"]
+    # A look at it with a track that fits none after all went well too: nothing failed.
+    failed = {**kept, "look_failed": "MusicBrainz is busy"}
+    service.proposals.keep(1, "North", "picked", north["candidates"], chosen, failed, None)
+    result = {"candidates": [{**north["candidates"][0], "files": []}], "state": "review"}
+    assert hooks.record(job, "North", "done", result) == {"state": "picked"}
+    after = service.proposals.find(1, "North")
+    assert after is not None and not after["detail"].get("look_failed")
     # Another release picked since the track was found: what was found is for the other.
     other = {**chosen, "release": "north-b"}
     service.proposals.keep(1, "North", "picked", north["candidates"], other, kept, None)

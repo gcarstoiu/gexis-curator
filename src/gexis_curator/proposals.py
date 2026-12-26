@@ -145,6 +145,10 @@ _UNDER_WAY = ("working", "editing", "applying")
 # The newest match that is to leave an album alone, in its detail: the user picked a release
 # for it, used one or edited it after that match was asked for, and before it came to it.
 SPARED = "spared"
+# The words typed for a written album whose look-up failed; and what a look-up that failed
+# leaves in an album's detail, gone once one goes well.
+SINCE = "said_since"
+_FAILED = ("error", "look_failed", SINCE)
 # A folder of Identify whose release was found, or is to be picked: what a check finds new or
 # changed in it since is told.
 _FOUND = ("sure", "review", "picked")
@@ -914,17 +918,26 @@ class MatchService:
         the names the user typed for it (said, decision 0102), and what AcoustID told of its
         files (heard); and whether it failed (failed). Once a release or an edit was written the
         files say themselves what they are: a few words typed to find it were all it was
-        compared with, and it was no sure match. Undone, they count again."""
+        compared with, and it was no sure match. Undone, they count again. Only words typed
+        since for a try that failed are for the next (SINCE)."""
         detail = self.proposals.known(library, folder)
-        written = self.proposals.standing(library, folder)[0] in ("applied", "up to date")
-        parts = ("heard",) if written and not detail.get("look_failed") else ("said", "heard")
-        kept = {k: detail[k] for k in parts if detail.get(k)}
+        words = self._words(library, folder, detail)
+        typed = detail.get(words) if words == "said" or detail.get("look_failed") else None
+        kept = {k: v for k, v in (("said", typed), ("heard", detail.get("heard"))) if v}
         if not kept or detail.get("seen") != self.libraries.signature(library, folder):
             return {}
         if "heard" in kept:
             whole = self.proposals.find(library, folder) or {}
             kept["heard"] = (whole.get("detail") or {}).get("heard") or {}
         return {**kept, "failed": bool(detail.get("look_failed") or detail.get("error"))}
+
+    def _words(self, library: int, folder: str, detail: Mapping[str, Any]) -> str:
+        """Where a folder's detail has the words typed to find its release: once that was
+        written, apart from those it was found by, which are for an Undo."""
+        state = self.proposals.standing(library, folder)[0]
+        if state == "working":
+            state = detail.get("asked_in")
+        return SINCE if state in ("applied", "up to date") else "said"
 
     def heard_so_far(self, told: Mapping[str, Any]) -> None:
         """A worker hands over what AcoustID said of a folder's files before it stayed away."""
@@ -936,10 +949,11 @@ class MatchService:
         before = self.before(library, folder)
         names = {**before.get("said", {}), **said}
         heard = {**before.get("heard", {}), **self.so_far.pop((library, folder), {})}
-        kept = {k: v for k, v in (("said", names), ("heard", heard)) if v}
+        words = self._words(library, folder, self.proposals.known(library, folder))
+        kept = {k: v for k, v in ((words, names), ("heard", heard)) if v}
         if not kept:
             return {}
-        return {**dict.fromkeys(("said", "heard")), **kept, "seen": self.seen(library, folder)}
+        return {**dict.fromkeys((words, "heard")), **kept, "seen": self.seen(library, folder)}
 
     def seen(self, library: int, folder: str) -> str | None:
         """A folder's files as the index has them now, as one mark; None for one not in it."""
@@ -1451,6 +1465,11 @@ def _on(found: Mapping[str, Any], release: str | None) -> bool:
     return (found["chosen"] or {}).get("release") in (None, release)
 
 
+def _went_well(detail: Mapping[str, Any]) -> dict[str, Any]:
+    """An album's detail kept by a look-up that went well: without what a failed one left."""
+    return {k: v for k, v in detail.items() if k not in _FAILED}
+
+
 def match_hooks(service: MatchService) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         library = service.libraries.found(job["params"]["library"])
@@ -1511,7 +1530,7 @@ def match_hooks(service: MatchService) -> Hooks:
                 came["left"] = sorted({*came["left"], *known})
                 if not came["files"] and before is not None:
                     # None of them fits after all: it waits as it did, and isn't asked again.
-                    kept = {**before["detail"], "gathered": came}
+                    kept = {**_went_well(before["detail"]), "gathered": came}
                     service.proposals.set_state(before["id"], before["state"], kept)
             if not waits or not came.get("files"):
                 # Its tracks couldn't be gathered: it waits as it did (decision 0078).
@@ -1536,7 +1555,7 @@ def match_hooks(service: MatchService) -> Hooks:
         if same is not None:
             # Loose tracks kept together, and nothing new in them (decision 0097).
             # What was found before it was written stays, for after an Undo.
-            kept = {**same["detail"], "seen": extra["seen"]}
+            kept = {**_went_well(same["detail"]), "seen": extra["seen"]}
             first = service.proposals.found(same["id"])
             service.proposals.keep(
                 library, folder, "applied", [], same["chosen"], kept, job["id"], first

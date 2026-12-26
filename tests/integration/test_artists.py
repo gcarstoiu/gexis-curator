@@ -34,6 +34,7 @@ from gexis_curator.config import Config
 from gexis_curator.covers import COVERS_KEY
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.keys import KEYS_KEY
+from gexis_curator.library import SERVICE_KEY as LIBRARY_KEY
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -417,7 +418,6 @@ async def test_the_users_own_pictures_stay_unless_said_otherwise(
     await idle(client)
     assert files_in(band) == before
     assert client.app[ARTISTS_KEY].artists.all(1)[BAND]["detail"]["replaced"] == []
-    await tidying.once(client.app)
     assert not list(client.app[ARTISTS_KEY].staging.glob("*.own"))
 
 
@@ -552,6 +552,7 @@ async def test_the_list_leaves_the_biographies_to_the_artists_own_page(client: C
         "Another made-up life.",
     ]
     assert whole["detail"]["bio"]["text"] and whole["own"] == []
+    assert whole.pop("first") == {"name": "folder.jpg", "own": False}
     del whole["own"], whole["detail"]["bios"], whole["detail"]["bio"]["text"]
     assert whole == row
     missing = await client.get("/api/libraries/1/artists/one", params={"mbid": "a" + SPREAD[1:]})
@@ -629,18 +630,117 @@ async def test_a_stop_half_way_through_replacing_loses_neither_picture(
     assert {k: v[0] for k, v in files_in(band).items()} == {"folder.jpg": b"the user's own"}
 
 
-async def test_a_picture_of_the_curators_beside_the_users_is_still_written_anew(
-    client: Client, tmp_path: Path
+@pytest.mark.parametrize(
+    ("theirs", "first", "whose"),
+    [("artist.jpg", "folder.jpg", False), ("folder.jpg", "folder.jpg", True)],
+)
+async def test_the_curators_picture_beside_the_users_own(
+    client: Client, tmp_path: Path, theirs: str, first: str, whose: bool
 ) -> None:
-    """As a version before this one left it: the curator's folder.jpg beside the user's
-    artist.jpg. The credit is of the one written."""
+    """As a version before left it for whoever had one of the two: which one players look for
+    first, and whose it is; and nothing there is written unless the user says so."""
     band, service = tmp_path / "music" / "Band", client.app[ARTISTS_KEY]
     await client.post("/api/libraries/1/artists/look-up", json={})
     await idle(client)
-    (band / "artist.jpg").write_bytes(b"the user's own")
-    said = await uploaded(client, BAND, drawn(10))
-    assert said["job"] is not None and said["own"] == []
-    assert (band / "folder.jpg").read_bytes() == drawn(10)
-    assert (band / "artist.jpg").read_bytes() == b"the user's own"
-    assert "Picture: Uploaded" in (band / "artist.nfo").read_text()
+    (band / theirs).write_bytes(b"the user's own")
+    row = service.artists.all(1)[BAND]
+    written = [w for w in row["detail"]["written"] if w["name"] != theirs]
+    service.artists.set(row["id"], "written", {**row["detail"], "written": written})
+    said = {"name": first, "own": whose}
+    page = await one(client, BAND)
+    assert (page["own"], page["first"]) == ([theirs], said)
+    where = {"mbid": BAND, "topic": "picture"}
+    sheet = await (await client.get("/api/libraries/1/artists/art/sources", params=where)).json()
+    assert (sheet["own"], sheet["first"]) == ([theirs], said)
+    before = files_in(band)
+    kept = await uploaded(client, BAND, drawn(10))
+    assert (kept["job"], kept["own"]) == (None, [theirs])
+    assert files_in(band) == before
     assert service.artists.all(1)[BAND]["state"] == "written"
+    await uploaded(client, BAND, drawn(20), "&replace=1")
+    assert files_in(band)["folder.jpg"][0] == files_in(band)["artist.jpg"][0] == drawn(20)
+    assert "Picture: Uploaded" in (band / "artist.nfo").read_text()
+    page = await one(client, BAND)
+    assert (page["own"], page["first"]) == ([], {"name": "folder.jpg", "own": False})
+    await client.post("/api/libraries/1/artists/put-back", json={"artists": [row["id"]]})
+    await idle(client)
+    assert {k: v[0] for k, v in files_in(band).items()} == {theirs: b"the user's own"}
+
+
+async def test_the_users_own_is_kept_until_put_back(
+    client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """However old it is, and though no record names it, as after the library was removed or
+    an older database put back: it is the only one there is."""
+    band, service = tmp_path / "music" / "Band", client.app[ARTISTS_KEY]
+    monkeypatch.setattr(tidying, "YOUNG", -60.0)
+    (band / "folder.jpg").write_bytes(b"the user's own")
+    going = await (await client.get("/api/libraries/1/removal")).json()
+    assert going["replaced"] == []
+    await uploaded(client, BAND, drawn(10), "&replace=1")
+    [own] = service.staging.glob("*.own")
+    going = await (await client.get("/api/libraries/1/removal")).json()
+    assert going["replaced"] == ["Band"]
+    # A record of before it was replaced.
+    row = service.artists.all(1)[BAND]
+    service.artists.set(row["id"], "written", {"name": "Band"})
+    await tidying.once(client.app)
+    assert own.read_bytes() == b"the user's own"
+    service.artists.set(row["id"], "written", row["detail"])
+    # Another artist's, whose own was the same picture.
+    entry = {**row["detail"]["replaced"][0], "folder": "Other"}
+    service.artists.keep(1, OTHER, "written", {"name": "Other", "replaced": [entry]})
+    await client.post("/api/libraries/1/artists/put-back", json={"artists": [row["id"]]})
+    await idle(client)
+    assert (band / "folder.jpg").read_bytes() == own.read_bytes() == b"the user's own"
+    service.artists.forget(service.artists.all(1)[OTHER]["id"])
+    # The library removed: it stays.
+    await uploaded(client, BAND, drawn(10), "&replace=1")
+    assert (await client.post("/api/libraries/1/remove", json={})).status == 200
+    for _ in range(200):
+        if not client.app[LIBRARY_KEY].libraries.leaving:
+            break
+        await asyncio.sleep(0.05)
+    await tidying.once(client.app)
+    assert [p.read_bytes() for p in service.staging.iterdir()] == [b"the user's own"]
+
+
+async def test_own_pictures_replaced_in_two_folders_both_come_back(
+    client: Client, tmp_path: Path
+) -> None:
+    """The artist's folder is another one by the time a second picture is chosen; and one that
+    couldn't come back is still to be put back."""
+    music, service = tmp_path / "music", client.app[ARTISTS_KEY]
+    band, other = music / "Band", music / "The Band"
+    (band / "folder.jpg").write_bytes(b"the first of the user's")
+    await uploaded(client, BAND, drawn(10), "&replace=1")
+    for n in range(3):
+        album: dict[str, Any] = {"title": "t", "album": f"More {n}", "albumartist": "The Band"}
+        make(other / f"More {n}" / "01.mp3", **album, mb_albumartistid=BAND)
+    (other / "folder.jpg").write_bytes(b"the second of the user's")
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    assert (await listed(client))[BAND]["folder"] == "The Band"
+    # Not said for this one: it stays, though the other gave way.
+    said = await uploaded(client, BAND, drawn(20))
+    assert said["own"] == ["folder.jpg"]
+    await uploaded(client, BAND, drawn(20), "&replace=1")
+    replaced = service.artists.all(1)[BAND]["detail"]["replaced"]
+    assert [(f["folder"], f["name"]) for f in replaced] == [
+        ("Band", "folder.jpg"),
+        ("The Band", "folder.jpg"),
+    ]
+    (band / "folder.jpg").write_bytes(b"something else by now")
+    number = service.artists.all(1)[BAND]["id"]
+    await client.post("/api/libraries/1/artists/put-back", json={"artists": [number]})
+    await idle(client)
+    assert files_in(other)["folder.jpg"][0] == b"the second of the user's"
+    assert files_in(band)["folder.jpg"][0] == b"something else by now"
+    left = service.artists.all(1)[BAND]["detail"]["replaced"]
+    assert [f["folder"] for f in left] == ["Band"] and len(list(service.staging.glob("*.own"))) == 1
+    (band / "folder.jpg").unlink()
+    again = await client.post("/api/libraries/1/artists/put-back", json={"artists": [number]})
+    assert again.status == 202
+    await idle(client)
+    assert files_in(band)["folder.jpg"][0] == b"the first of the user's"
+    assert not list(service.staging.glob("*.own"))
