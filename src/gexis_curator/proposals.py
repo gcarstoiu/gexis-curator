@@ -2036,6 +2036,8 @@ def _matched(service: MatchService, library: int, goes: str | None = None) -> di
             {
                 "folder": folder,
                 "title": named.get("title") or "",
+                # Whether its files say so: the folder's name stands in where they don't.
+                "titled": bool(named.get("titled", True)),
                 "artist": named.get("artist") or "",
                 "year": named.get("year"),
                 "files": named.get("files", 0),

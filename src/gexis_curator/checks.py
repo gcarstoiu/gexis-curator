@@ -554,11 +554,11 @@ def describe(album: Album) -> dict[str, Any]:
     files = _readable(album)
     formats = sorted({str(f.get("format") or "").upper() for f in files if f.get("format")})
     year = _common(_tags(album, "year"))
+    title = _common(_tags(album, "album"))
     return {
-        "title": _common(_tags(album, "album"))
-        or PurePath(album["folder"]).name
-        or album["folder"]
-        or "(top folder)",
+        "title": title or PurePath(album["folder"]).name or album["folder"] or "(top folder)",
+        # Whether that is what its files say, or the folder's name in place of it.
+        "titled": bool(title),
         "artist": _common(_tags(album, "albumartist")) or _common(_tags(album, "artist")) or "",
         "files": len(album["files"]),
         "formats": formats,
@@ -586,7 +586,7 @@ LOSSLESS = frozenset({"FLAC", "ALAC", "WAV", "AIFF", "APE", "WV", "DSF"})
 
 # What an album's summary keeps for the service alone: left out of what the screens and the
 # report get.
-INSIDE = ("unlyriced", "voiceless", "credits", "release")
+INSIDE = ("unlyriced", "voiceless", "credits", "release", "titled")
 
 
 def shown(named: Mapping[str, Any]) -> dict[str, Any]:

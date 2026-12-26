@@ -282,7 +282,7 @@ _READ = (
 
 
 # What a summary kept by an earlier version may lack: without these it is worked out again.
-_SUMMED = ("unlyriced", "albumartists", "mbartists", "credits", "played")
+_SUMMED = ("unlyriced", "albumartists", "mbartists", "credits", "played", "titled")
 
 
 def _assigned(values: dict[str, Any]) -> str:
