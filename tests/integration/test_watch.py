@@ -100,10 +100,11 @@ async def test_a_watched_folder_is_set_changed_and_turned_off(
 ) -> None:
     share = tmp_path / "share"
     off = await (await client.get("/api/libraries/1/watch")).json()
-    assert off == {"folder": None, "every": 5, "library": None, "fault": None}
+    nothing: dict[str, Any] = {"fault": None, "unopened": []}
+    assert off == {"folder": None, "every": 5, "library": None, **nothing}
     status, on = await set_watch(client, str(share / "incoming"))
     assert status == 200
-    assert on == {"folder": str(share / "incoming"), "every": 5, "library": 2, "fault": None}
+    assert on == {"folder": str(share / "incoming"), "every": 5, "library": 2, **nothing}
     assert await (await client.get("/api/libraries/1/watch")).json() == on
     listed = (await (await client.get("/api/libraries")).json())["libraries"]
     by_id = {lib["id"]: lib for lib in listed}
@@ -247,6 +248,66 @@ async def test_a_copy_keeping_old_file_times_is_taken_only_once_still(
     job, changing = watch.look(service, library, walk(share / "incoming"))
     assert job is not None and not changing
     assert (client.app[JOBS_KEY].get(job) or {})["kind"] == "scan"
+
+
+async def test_a_file_dated_ahead_of_the_clock_doesnt_hold_its_album_up(
+    client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It waited until that date, and nothing said so."""
+    share = tmp_path / "share"
+    monkeypatch.setattr(watch, "SETTLE", 60.0)
+    await set_watch(client, str(share / "incoming"))
+    service = client.app[watch.WATCH_KEY]
+    arrive(share / "incoming" / "New")
+    ahead = share / "incoming" / "New" / "track one.mp3"
+    os.utime(ahead, (4_000_000_000, 4_000_000_000))
+    os.utime(share / "incoming" / "New" / "track two.flac", (1_000_000_000, 1_000_000_000))
+    library = service.libraries.get(2)
+    assert library is not None
+    # Only its listing says when it has settled: the same for as long.
+    assert watch.look(service, library, walk(share / "incoming")) == (None, True)
+    mark, since = service.seen[(2, "New")]
+    service.seen[(2, "New")] = (mark, since - 61)
+    job, changing = watch.look(service, library, walk(share / "incoming"))
+    assert job is not None and not changing
+
+
+async def test_a_file_no_one_may_open_isnt_read_at_every_look(
+    client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At five minutes a look, it made 288 checks a day in Jobs."""
+    monkeypatch.setattr(watch, "SETTLE", 0.0)
+    monkeypatch.setattr(watch, "TICK", 600.0)
+    share = tmp_path / "share"
+    arrive(share / "incoming" / "New")
+    shut = share / "incoming" / "New" / "track one.mp3"
+    os.chmod(shut, 0)
+    await set_watch(client, str(share / "incoming"))
+    service = client.app[watch.WATCH_KEY]
+
+    async def look() -> int:
+        """After a look, how many checks there were of the watched folder."""
+        await idle(client)
+        service.due.clear()
+        await watch._round(client.app)
+        await idle(client)
+        return sum(
+            1 for j in client.app[JOBS_KEY].all() if (j["library"], j["kind"]) == ("2", "scan")
+        )
+
+    first = await look()
+    assert first == 1 and [await look() for _ in range(3)] == [1, 1, 1]
+    shown = await (await client.get("/api/libraries/1/watch")).json()
+    assert shown["unopened"] == ["New/track one.mp3"]
+    # A day later it is tried again; and once something about it changes, its rights too.
+    monkeypatch.setattr(watch, "TRY_AGAIN", 0.0)
+    assert await look() == 2
+    monkeypatch.setattr(watch, "TRY_AGAIN", 86400.0)
+    assert await look() == 2
+    os.chmod(shut, 0o644)
+    assert await look() == 3
+    assert (await (await client.get("/api/libraries/1/watch")).json())["unopened"] == []
+    assert await look() == 3
 
 
 async def test_sure_matches_are_moved_in_at_once_when_set(

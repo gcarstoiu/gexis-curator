@@ -1095,6 +1095,17 @@ class Libraries:
         found = {f: (named.get(firsts.get(f, f)) or {}).get("release") for f in [*named, *firsts]}
         return {folder: str(release) for folder, release in found.items() if release}
 
+    def refused(self, library: int) -> list[str]:
+        """The files that couldn't be opened, by their place in the library."""
+        return [
+            f"{folder}/{name}" if folder else str(name)
+            for folder, name in self.conn.execute(
+                "SELECT folder, name FROM files WHERE library_id = ? AND error LIKE '%[Errno %'"
+                " ORDER BY folder, name",
+                (library,),
+            )
+        ]
+
     def errors(self, library: int) -> list[tuple[str, str]]:
         """What the reader said of each file that couldn't be read, by the file's name."""
         return [
