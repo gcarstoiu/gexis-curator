@@ -14,7 +14,11 @@ A later job's records follow a name that is taken back: what was done in the new
 done in the old one, as far as they know.
 
 A folder beside the tracks, such as scans, goes along by one record. What it holds is followed
-through that too: a cue sheet in it is found where the folder went (_within)."""
+through that too: a cue sheet in it is found where the folder went (_within).
+
+And a file that isn't there, as a cover taken away for one of the other format, is followed as
+if it were: back once that is undone, it is where the later writes would have left it, and each
+of them has a record that says so (NEW)."""
 
 from __future__ import annotations
 
@@ -41,7 +45,7 @@ Call = Callable[[str, Any], Any]
 _WRITES = ("tags", "cover", "file")
 
 
-# A record a later write has none of: of a file that wasn't there then (_left).
+# A record that a later write has none of, as the file wasn't there then: made as it comes back.
 NEW = "new"
 
 
@@ -288,8 +292,8 @@ def taken_out(
     along: list[_Chain] = []  # those that go back with a folder of this job's
     turn = _in_turn(chains)
     folders = [c for c in turn if _is_folder(c)]
-    # What lies in a folder goes back by itself first, where something was done to it.
-    # And last a copied picture of the artist's: it stays where one of the artist's albums does.
+    # What lies in a folder goes back by itself first, where something was done to it; and last a
+    # copied picture of the artist's, as that stays where one of the artist's albums does.
     turn = [*(c for c in turn if c not in folders), *_deepest_first(folders)]
     for chain in sorted(turn, key=lambda c: any(r["action"] == "copy" for r in c.ours)):
         ours = chain.ours
