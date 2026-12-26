@@ -11,7 +11,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from gexis_curator.limits import MAX_INTERVAL, Limiter, retry_after
+from gexis_curator.limits import MAX_INTERVAL, AskedToWait, Limiter, clock_time, retry_after
 from gexis_curator.outside import new_client
 
 ServerMaker = Callable[[web.Application], Awaitable[TestServer]]
@@ -106,6 +106,53 @@ async def test_a_host_asked_without_a_gap_gets_one_while_it_refuses(
         "h answers again",
         "h didn’t answer a request",
     ]
+
+
+async def test_a_service_that_asks_to_wait_for_hours_isnt_waited_for(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """What needs it fails at once, saying until when, also what waited for its turn; the log
+    said that it was asked every second or so, and everything stood still."""
+    now = [100.0]
+    limiter = Limiter({"lrclib.net": 1.0}, clock=lambda: now[0])
+    await limiter.slot("lrclib.net")
+    waits = asyncio.create_task(limiter.slot("lrclib.net"))
+    await asyncio.sleep(0)
+    with caplog.at_level("WARNING"):
+        limiter.answered("lrclib.net", 429, wait=86400)
+    until = clock_time(time.time() + 86400)
+    with pytest.raises(AskedToWait, match=f"^LRCLIB asks to wait until {until}.$"):
+        await waits
+    with pytest.raises(AskedToWait):
+        await limiter.slot("lrclib.net", urgent=True)
+    assert [r.getMessage() for r in caplog.records] == [
+        f"LRCLIB refused a request as busy (HTTP 429) and asks to wait until {until}"
+    ]
+    await limiter.slot("musicbrainz.org")  # any other goes on
+    # Near the end of it, a request waits its turn again; after it, it leaves.
+    now[0] += 86400 - 0.05
+    last = asyncio.create_task(limiter.slot("lrclib.net"))
+    await asyncio.sleep(0.01)
+    assert not last.done() and limiter.until("lrclib.net") is None
+    now[0] += 0.1
+    await asyncio.wait_for(last, 5)
+
+
+async def test_a_short_wait_is_kept_and_told(caplog: pytest.LogCaptureFixture) -> None:
+    now = [100.0]
+    limiter = Limiter({"h": 1.0}, clock=lambda: now[0])
+    with caplog.at_level("WARNING"):
+        limiter.answered("h", 503, wait=300)
+        limiter.answered("h", 503, wait=300)
+    until = clock_time(time.time() + 300)
+    assert limiter.until("h") == pytest.approx(time.time() + 300, abs=1)
+    assert [r.getMessage() for r in caplog.records] == [
+        f"h refused a request as busy (HTTP 503) and asks to wait until {until}"
+    ]
+    waits = asyncio.create_task(limiter.slot("h"))
+    await asyncio.sleep(0.01)
+    assert not waits.done()  # it waits, as asked
+    waits.cancel()
 
 
 async def test_the_services_own_requests_wait_their_turn(aiohttp_server: ServerMaker) -> None:

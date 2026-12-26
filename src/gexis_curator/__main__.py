@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
 
 from aiohttp import web
 
@@ -59,7 +60,13 @@ def main() -> int:
         port=config.port,
         print=None,
         access_log=None,
+        # Docker waits 10 seconds for all of it: requests under way get 3, not a minute.
+        shutdown_timeout=3,
     )
+    # A thread still reading, as from a share that doesn't answer, isn't waited for for ever.
+    last = threading.Timer(2, os._exit, (0,))
+    last.daemon = True
+    last.start()
     return 0
 
 

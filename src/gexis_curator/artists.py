@@ -691,6 +691,11 @@ def _quiet(_library: int | None = None) -> None:
     """A store's change, told to no one: until the service wires it (events.py)."""
 
 
+# What an artist was before it was to be written, for a job that is cancelled (letting_go.py):
+# its state and detail, or None where nothing was kept of it. Part of its detail until then.
+BACK = "back"
+
+
 class Artists:
     """What was found for each album artist, by library (schema 18)."""
 
@@ -703,13 +708,29 @@ class Artists:
         row = self.conn.execute("SELECT library_id FROM artists WHERE id = ?", (artist,)).fetchone()
         return int(row[0]) if row else None
 
+    def _noted(self, state: str, detail: Mapping[str, Any], of: str, *key: Any) -> str:
+        """A detail to keep, with what the artist was before while it is being written."""
+        kept = {k: v for k, v in detail.items() if k != BACK}
+        if state == "writing":
+            row = self.conn.execute(
+                f"SELECT state, detail FROM artists WHERE {of}",  # noqa: S608
+                key,
+            ).fetchone()
+            before = json.loads(row[1]) if row else {}
+            if row and row[0] != "writing":
+                kept[BACK] = {"state": row[0], "detail": before}
+            elif row is None or BACK in before:
+                kept[BACK] = before.get(BACK)
+        return json.dumps(kept)
+
     def keep(self, library: int, mbid: str, state: str, detail: Mapping[str, Any]) -> None:
+        text = self._noted(state, detail, "library_id = ? AND mbid = ?", library, mbid)
         self.conn.execute(
             "INSERT INTO artists (library_id, mbid, state, detail, updated)"
             " VALUES (?, ?, ?, ?, ?)"
             " ON CONFLICT (library_id, mbid) DO UPDATE SET"
             " state = excluded.state, detail = excluded.detail, updated = excluded.updated",
-            (library, mbid, state, json.dumps(detail), _now()),
+            (library, mbid, state, text, _now()),
         )
         self.changed(library)
 
@@ -724,9 +745,10 @@ class Artists:
         }
 
     def set(self, artist: int, state: str, detail: Mapping[str, Any]) -> None:
+        text = self._noted(state, detail, "id = ?", artist)
         self.conn.execute(
             "UPDATE artists SET state = ?, detail = ?, updated = ? WHERE id = ?",
-            (state, json.dumps(detail), _now(), artist),
+            (state, text, _now(), artist),
         )
         self.changed(self._of(artist))
 
@@ -1181,6 +1203,12 @@ def _settled(root: Path, detail: Mapping[str, Any]) -> dict[str, Any]:
     if there:
         kept["written"] = [*(kept.get("written") or []), *there]
     return kept
+
+
+def settled_now(service: ArtistService, found: Mapping[str, Any]) -> dict[str, Any]:
+    """The detail of an artist whose writing was cut off, with the files that are there."""
+    kept = {k: v for k, v in found["detail"].items() if k != BACK}
+    return _settled(service.root(int(found["library"])), kept)
 
 
 def file_hooks(service: ArtistService) -> Hooks:

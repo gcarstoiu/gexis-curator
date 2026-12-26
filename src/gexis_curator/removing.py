@@ -11,6 +11,7 @@ and in a thread, since a large library's records take minutes on a slow disk."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 import sqlite3
@@ -39,6 +40,8 @@ WRITES = frozenset({"apply", "undo", "delete-copies", "artist-files", "album-art
 # A change made meanwhile waits for them.
 QUICK = 0.05
 STEP = 2000
+# How long until clearing the records is tried again where it failed (seconds).
+RETRY = 60.0
 # The tables whose rows can be many: emptied in steps, before the library's row takes the rest.
 LONG = ("files", "folders", "proposals", "undo", "sound", "lyrics")
 _STAGED = re.compile(r"[0-9a-f]{64}\.jpg")
@@ -158,8 +161,11 @@ class Removals:
                 try:
                     await self._clear(all_of)
                 except Exception:
-                    # Kept in the settings: tried again at the next removal, or start.
+                    # Kept in the settings: tried again in a while, at the next removal, or start.
                     log.exception("The records of removed libraries couldn't be cleared")
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(self.wake.wait(), timeout=RETRY)
+                    continue
             if not self.wake.is_set():
                 await self.wake.wait()
 

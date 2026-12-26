@@ -27,7 +27,7 @@ import math
 import os
 import re
 import sqlite3
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
@@ -546,41 +546,84 @@ class Proposals:
                 )
         self._told(self._of(proposal))
 
+    def shaping(self, library: int) -> list[int]:
+        """The albums whose changes follow the names and forms their library now gives: those
+        not written yet, and those a job was asked to write or edit that waits until they do.
+        One of Library's actions is on others, and works out what it writes as it comes."""
+        marks = ", ".join("?" * len(RESHAPED))
+        return [
+            int(row[0])
+            for row in self.conn.execute(
+                f"SELECT id FROM proposals WHERE library_id = ? AND (state IN ({marks})"  # noqa: S608
+                " OR state IN ('working', 'editing', 'applying')"
+                " AND json_extract(detail, '$.held_by') IS NULL)",
+                (library, *RESHAPED),
+            ).fetchall()
+        ]
+
     def reshape(
         self,
         library: int,
         forms: dict[str, dict[str, str]],
         v23: bool,
         template: str | None = None,
+        only: Sequence[int] | None = None,
     ) -> int:
         """Albums not applied yet take the artist form their library's players now give
         (Phase 7), and with a template the names it gives (ph-first-release), worked out from what
         each file was matched with: no new requests. A sure album whose files then need
-        nothing is up to date, and the reverse."""
-        changed = 0
-        for found in self.all(library):
-            chosen = found["chosen"]
-            if not chosen or found["state"] not in RESHAPED:
-                continue
-            changes = [profiles.reshaped(c, forms, v23, FIELDS) for c in chosen["changes"]]
-            if template is not None:
-                changes = [_renamed(c, found["folder"], template) for c in changes]
-            if changes == chosen["changes"]:
-                continue
-            chosen = {**chosen, "changes": changes}
-            state = found["state"]
-            if state in ("sure", "up to date"):
-                state = _state({"state": "sure", "chosen": chosen})
+        nothing is up to date, and the reverse. only: some of them (shaping). Worked out before
+        its turn to write is taken, and written only on what it was worked out from."""
+        changed, waiting = 0, list(self.shaping(library) if only is None else only)
+        for _ in range(3):  # an album that changed meanwhile is worked out once more
+            made = [
+                one for i in waiting if (one := self._reshaped(i, forms, v23, template)) is not None
+            ]
+            if not made:
+                break
+            waiting = []
             with whole(self.conn):
-                self.conn.execute(
-                    "UPDATE proposals SET state = ?, updated = ?, brief = ? WHERE id = ?",
-                    (state, _now(), json.dumps(_brief(found["candidates"], chosen)), found["id"]),
-                )
-                self._chosen(found["id"], chosen)
-            changed += 1
+                for proposal, was, before, state, brief, chosen in made:
+                    done = self.conn.execute(
+                        "UPDATE proposals SET state = ?, updated = ?, brief = ? WHERE id = ? AND"
+                        " state = ? AND (SELECT chosen FROM proposal_parts x WHERE x.id = ?) = ?",
+                        (state, _now(), brief, proposal, was, proposal, before),
+                    )
+                    if done.rowcount:
+                        self._chosen(proposal, chosen)
+                        changed += 1
+                    else:
+                        waiting.append(proposal)
+            if not waiting:
+                break
         if changed:
             self._told(library)
         return changed
+
+    def _reshaped(
+        self, proposal: int, forms: dict[str, dict[str, str]], v23: bool, template: str | None
+    ) -> tuple[int, str, str, str, str, dict[str, Any]] | None:
+        """One album's changes in the forms and by the names given, with what they were made
+        from: its state and what it had; None where nothing changes."""
+        row = self.conn.execute(
+            "SELECT p.folder, p.state, x.candidates, x.chosen FROM proposals p"
+            " JOIN proposal_parts x ON x.id = p.id WHERE p.id = ? AND x.chosen IS NOT NULL",
+            (proposal,),
+        ).fetchone()
+        if row is None:
+            return None
+        folder, was, candidates, before = row
+        chosen = json.loads(before)
+        changes = [profiles.reshaped(c, forms, v23, FIELDS) for c in chosen["changes"]]
+        if template is not None:
+            changes = [_renamed(c, folder, template) for c in changes]
+        if changes == chosen["changes"]:
+            return None
+        chosen, state = {**chosen, "changes": changes}, str(was)
+        if state in ("sure", "up to date"):
+            state = _state({"state": "sure", "chosen": chosen})
+        brief = json.dumps(_brief(json.loads(candidates), chosen))
+        return proposal, was, before, state, brief, chosen
 
     def restore(self, proposal: int, state: str, chosen: Any, detail: Any) -> None:
         """An album back to how it waited before an edit (Phase 12)."""
@@ -721,6 +764,8 @@ class MatchService:
     keeps: Callable[[int], set[str]] = lambda _library: set()
     # How many albums each library's Identify holds, with the mark it was worked out at.
     _identify: dict[int, tuple[str, int]] = dataclass_field(default_factory=dict)
+    # What each match about to end found in other albums' folders (as_it_ends, gather).
+    gathered: dict[int, dict[str, dict[str, Any]]] = dataclass_field(default_factory=dict)
     # Each library's facts for Home, with what they were read at (albums.library_facts).
     facts: dict[int, tuple[str, dict[str, Any]]] = dataclass_field(default_factory=dict)
 
@@ -1354,15 +1399,21 @@ def match_hooks(service: MatchService) -> Hooks:
     return Hooks(prepare=prepare, record=record)
 
 
-def same_folder(service: MatchService) -> Callable[[Any, dict[str, Any]], None]:
-    """Told of each finished job: once a match or a pick ends, copies of one release that
-    would be renamed into one folder follow Same new folder (decision 0075)."""
+def as_it_ends(service: MatchService) -> Callable[[Any, dict[str, Any]], Awaitable[None]]:
+    """What comes after a match's or a pick's last folder, before the job counts as finished.
+    Copies of one release that would be renamed into one folder follow Same new folder
+    (decision 0075); then, after a match, the tracks found in other albums' folders are looked
+    for (gather), in a thread, as that takes a while with thousands of folders."""
 
-    def finished(_scheduler: Any, job: dict[str, Any]) -> None:
-        if job["kind"] in ("match", "pick") and job["params"].get("library") is not None:
-            service.pairs(int(job["params"]["library"]))
+    async def ends(_scheduler: Any, job: dict[str, Any]) -> None:
+        if job["kind"] not in ("match", "pick") or job["params"].get("library") is None:
+            return
+        library = int(job["params"]["library"])
+        service.pairs(library)
+        if job["kind"] == "match" and not job["params"].get("extras"):
+            service.gathered[int(job["id"])] = await asyncio.to_thread(service.gathering, library)
 
-    return finished
+    return ends
 
 
 def gather(service: MatchService) -> Callable[[Any, dict[str, Any]], None]:
@@ -1376,7 +1427,7 @@ def gather(service: MatchService) -> Callable[[Any, dict[str, Any]], None]:
         library = service.libraries.found(int(job["params"]["library"]))
         if library is None:
             return
-        found = service.gathering(library["id"])
+        found = service.gathered.pop(int(job["id"]), None)
         if not found:
             return
         service.jobs.add(
@@ -1648,33 +1699,39 @@ def strays(albums: Sequence[Mapping[str, Any]], held: Collection[str] = ()) -> d
     each album the files it gets, by their place in the library."""
     out: dict[str, list[str]] = {}
     taken = set(held)
+    # Each file on no track, in order, and where to find it by what it could be on: every
+    # album was held against every other, some seconds with thousands of them.
+    loose: list[tuple[str, str]] = []
+    heard_as: dict[Any, list[int]] = {}
+    tagged_as: dict[tuple[str, str, str], list[int]] = {}
+    for other in albums:
+        for name in other.get("extra") or []:
+            at, home = len(loose), other["folder"]
+            loose.append((home, f"{home}/{name}" if home else name))
+            if heard := (other.get("heard") or {}).get(name):
+                for recording in set(heard):
+                    heard_as.setdefault(recording, []).append(at)
+                continue
+            tags = (other.get("tags") or {}).get(name) or {}
+            artist = _plain(tags.get("albumartist") or tags.get("artist"))
+            key = (_plain(tags.get("album")), artist, _plain(tags.get("title")))
+            tagged_as.setdefault(key, []).append(at)
     for album in albums:
         missing = album.get("missing") or []
         if album.get("leave") or not missing:
             continue
-        recordings = {m["recording"] for m in missing if m.get("recording")}
-        titles = {_plain(m.get("title")) for m in missing}
-        for other in albums:
-            if other["folder"] == album["folder"]:
-                continue
-            for name in other.get("extra") or []:
-                path = f"{other['folder']}/{name}" if other["folder"] else name
-                if path in taken or path in (album.get("tried") or ()):
-                    continue
-                heard = (other.get("heard") or {}).get(name)
-                tags = (other.get("tags") or {}).get(name) or {}
-                if heard:
-                    fits = bool(recordings & set(heard))
-                else:
-                    fits = (
-                        _plain(tags.get("album")) == _plain(album.get("title"))
-                        and _plain(tags.get("albumartist") or tags.get("artist"))
-                        == _plain(album.get("artist"))
-                        and _plain(tags.get("title")) in titles
-                    )
-                if fits:
-                    out.setdefault(album["folder"], []).append(path)
-                    taken.add(path)
+        of = (_plain(album.get("title")), _plain(album.get("artist")))
+        fits: set[int] = set()
+        for recording in {m["recording"] for m in missing if m.get("recording")}:
+            fits.update(heard_as.get(recording, ()))
+        for title in {_plain(m.get("title")) for m in missing}:
+            fits.update(tagged_as.get((*of, title), ()))
+        tried = set(album.get("tried") or ())
+        for at in sorted(fits):
+            home, path = loose[at]
+            if home != album["folder"] and path not in taken and path not in tried:
+                out.setdefault(album["folder"], []).append(path)
+                taken.add(path)
     return out
 
 

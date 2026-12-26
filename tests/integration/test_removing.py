@@ -194,6 +194,52 @@ async def test_what_only_looks_things_up_stops_and_its_worker_with_it(
     assert client.app[JOBS_KEY].all()[0]["state"] == "finished"
 
 
+async def test_one_removed_while_it_loads_leaves_nothing_behind(
+    aiohttp_client: ClientMaker, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Two parts of the curator stopped its workers, and the second closed what the first had:
+    "Bad file descriptor", and its records stayed until the next start."""
+    client = await started(aiohttp_client, tmp_path, {"scan": "kinds_for_tests:slow_read"})
+    for n in range(40):
+        shutil.copytree(tmp_path / "share/music/Plain", tmp_path / f"share/more/A{n}")
+    body = {"folder": str(tmp_path / "share/more"), "mode": "inplace", "players": ["lyrion"]}
+    scheduler = client.app[SCHEDULER_KEY]
+    for turn in range(3):
+        made = await client.post("/api/libraries", json={**body, "load": "load"})
+        assert made.status == 201
+        number = (await made.json())["library"]["id"]
+        for _ in range(300):
+            await asyncio.sleep(0.02)
+            if len(scheduler.current.get(max(scheduler.current, default=0), [])) >= 3:
+                break
+        await asyncio.sleep(0.03 * turn)
+        assert (await client.post(f"/api/libraries/{number}/remove", json={})).status == 200
+        async with asyncio.timeout(10):
+            await cleared(client)
+        assert rows_of(client, number) == {}
+    assert "couldn't be cleared" not in caplog.text
+
+
+async def test_clearing_that_fails_is_tried_again(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = await started(aiohttp_client, tmp_path)
+    monkeypatch.setattr(removing, "RETRY", 0.1)
+    real, left = removing.Removals._emptied, [2]
+
+    def emptied(self: removing.Removals, all_of: removing.Going) -> int:
+        if left[0]:
+            left[0] -= 1
+            raise OSError(9, "Bad file descriptor")
+        return real(self, all_of)
+
+    monkeypatch.setattr(removing.Removals, "_emptied", emptied)
+    assert (await client.post("/api/libraries/1/remove", json={})).status == 200
+    async with asyncio.timeout(10):
+        await cleared(client)
+    assert left == [0] and rows_of(client, 1) == {}
+
+
 async def test_a_write_under_way_ends_first(aiohttp_client: ClientMaker, tmp_path: Path) -> None:
     client = await started(aiohttp_client, tmp_path, {"apply": "kinds_for_tests:slow_apply"})
     chosen: dict[str, Any] = {"release": None, "changes": [], "cover": None}

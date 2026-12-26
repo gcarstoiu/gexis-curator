@@ -796,7 +796,10 @@ async def edit_albums(request: web.Request) -> web.Response:
         if write and p and p["state"] in IN_PREVIEW and service.place_of(p) == "library"
     ]
     if waiting:
-        return refuse("preview", FREE_SAID["preview"], 409, folder=waiting[0])
+        stands = (found[waiting[0]] or {})["detail"].get("apply_error")
+        return refuse(
+            "preview", FREE_SAID["unwritten" if stands else "preview"], 409, folder=waiting[0]
+        )
     if not typed:
         # An action takes each album as it comes to it, and waits for one something is on.
         return _action(request, service, library["id"], folders, body)
@@ -870,6 +873,8 @@ def _wait(
 FREE_SAID = {
     "busy": "an album here is being looked up, edited or applied now. Wait for it to finish.",
     "preview": "an album here is being written now. Wait for it to finish.",
+    "unwritten": "an edit of an album here couldn’t be written. Try it again or drop it first, on "
+    "the album’s page.",
 }
 
 
