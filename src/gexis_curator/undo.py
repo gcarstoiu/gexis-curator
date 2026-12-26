@@ -64,6 +64,14 @@ class UndoStore:
         )
         return int(cursor.lastrowid or 0)
 
+    def keep_all(self, records: list[dict[str, Any]]) -> list[int]:
+        """An album's records together, with one wait for the disk (decision 0110)."""
+        for record in records:
+            for digest, data in (record.get("images") or {}).items():
+                self._image(digest, data)
+        with whole(self.conn):
+            return [self.keep({**record, "images": None}) for record in records]
+
     def _image(self, digest: str, data: bytes) -> None:
         path = self.images / digest
         if path.exists():
@@ -89,6 +97,11 @@ class UndoStore:
             (update.get("path_after"), json.dumps(detail), _now(), update["id"]),
         )
 
+    def written_all(self, updates: list[dict[str, Any]]) -> None:
+        with whole(self.conn):
+            for update in updates:
+                self.written(update)
+
     def mark(self, record: int, state: str, note: str | None = None) -> None:
         if note:
             row = self.conn.execute("SELECT detail FROM undo WHERE id = ?", (record,)).fetchone()
@@ -109,8 +122,9 @@ class UndoStore:
 
     def marked(self, results: list[dict[str, Any]]) -> None:
         """What putting records back came to, for each."""
-        for result in results:
-            self.mark(result["id"], result["outcome"], result["note"] or None)
+        with whole(self.conn):
+            for result in results:
+                self.mark(result["id"], result["outcome"], result["note"] or None)
 
     def first(self, job: int) -> int | None:
         """A job's first record that can still be undone."""

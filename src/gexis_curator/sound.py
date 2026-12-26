@@ -309,7 +309,7 @@ def models_finished(service: SoundService) -> Any:
 
 def sound_hooks(service: SoundService, one: OneGo) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
-        library = service.libraries.get(job["params"]["library"])
+        library = service.libraries.found(job["params"]["library"])
         if library is None:
             return dict(job["params"])
         found = service.matches.proposals.find(library["id"], folder)
@@ -481,7 +481,7 @@ async def remove_models(request: web.Request) -> web.Response:
 async def library_sound(request: web.Request) -> web.Response:
     """For Home's to-do: the albums an analysis would take, and the one running."""
     service = request.app[SOUND_KEY]
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     return await worked_out(
@@ -499,7 +499,7 @@ async def analyse(request: web.Request) -> web.Response:
     again, joining the run in progress if there is one (George's rc.6 findings)."""
     service = request.app[SOUND_KEY]
     body = await read_json(request, {"folders": list, "now": bool}, optional=("folders", "now"))
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     # One album from its page (0079): on the user's queue, now, whatever the schedule.
@@ -584,7 +584,7 @@ def _shown(found: dict[str, Any], level: str) -> dict[str, Any]:
 async def album_sound(request: web.Request) -> web.Response:
     """One album's analysis, for its Sound tab in the preview."""
     service = request.app[SOUND_KEY]
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     folder = request.query.get("folder")
     if library is None or folder is None:
         return refuse("not found", NO_ALBUM, 404)

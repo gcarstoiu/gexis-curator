@@ -24,6 +24,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from mediafile import MediaFile
+
 from . import writing
 
 # How much of the audio, at its beginning and its end, the stand-in holds: what mutagen reads
@@ -48,6 +50,7 @@ class Change:
     new_head: bytes
     new_tail: bytes
     audio: str  # the checksum of the audio's first and last bytes
+    images: tuple[bytes, ...] = ()  # the pictures in its ends, kept once each by the record
 
     def detail(self) -> dict[str, Any]:
         """What the undo record keeps to know the file by."""
@@ -86,22 +89,43 @@ def _write(fd: int, at: int, data: bytes) -> None:
 def _audio_sum(fd: int, start: int, end: int) -> str:
     first = _read(fd, start, min(CHECK, end - start))
     last = _read(fd, max(start, end - CHECK), min(CHECK, end - start))
+    return _sum_of(first, last)
+
+
+def _sum_of(first: bytes, last: bytes) -> str:
     return hashlib.sha256(first + last).hexdigest()
 
 
-def worked_out(path: Path, edit: Callable[[Path], None]) -> Change | None:
+def worked_out(
+    path: Path, edit: Callable[[Path], None], where: writing.Layout | None = None
+) -> Change | None:
     """The change of tags as it would be made in the file itself; None where it can't be, for
-    whatever reason: then the file is written to a copy, which also says what is wrong."""
+    whatever reason: then the file is written to a copy, which also says what is wrong. The
+    file is opened once here, and its two ends read once: on a disk that turns, each look at
+    it is a wait (decision 0110). where: its layout, where that is known."""
     try:
         there = path.lstat()
         if not stat.S_ISREG(there.st_mode) or there.st_nlink != 1 or not os.access(path, os.W_OK):
             return None
-        where = writing.layout(path)
+        where = where or writing.layout(path)
         if where.mended is not None:
             return None  # its beginning is made anew
-        head, tail = writing.envelope(path, where)
-        with _stand_in(path, there.st_size, where) as other:
+        size = there.st_size
+        at = max(0, min(where.end, size) - PIECE)
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            first = _read(fd, 0, min(size, where.start + PIECE))
+            last = _read(fd, at, size - at)
+        finally:
+            os.close(fd)
+        head, tail = first[: where.start], b"" if where.ogg else last[where.end - at :]
+        known = _sum_of(
+            first[where.start : min(where.start + CHECK, where.end)],
+            last[max(where.start, where.end - CHECK) - at : where.end - at],
+        )
+        with _stand_in(path, size, first, at, last) as other:
             audio = _pieces(other, where)
+            images = tuple(i.data for i in MediaFile(str(other)).images or [])
             edit(other)
             now = writing.layout(other)
             if (now.kind, now.start, now.end) != (where.kind, where.start, where.end):
@@ -109,33 +133,21 @@ def worked_out(path: Path, edit: Callable[[Path], None]) -> Change | None:
             new_head, new_tail = writing.envelope(other, now)
             if len(new_tail) > len(tail) or _pieces(other, where) != audio:
                 return None
-        fd = os.open(path, os.O_RDONLY)
-        try:
-            known = _audio_sum(fd, where.start, where.end)
-        finally:
-            os.close(fd)
     except Exception:  # a file it can't be told for is written to a copy
         return None
-    return Change(where.start, where.end, there.st_size, head, tail, new_head, new_tail, known)
+    return Change(where.start, where.end, size, head, tail, new_head, new_tail, known, images)
 
 
 @contextlib.contextmanager
-def _stand_in(path: Path, size: int, where: writing.Layout) -> Any:
+def _stand_in(path: Path, size: int, first: bytes, at: int, last: bytes) -> Any:
     """A file as long as the music file, with its ends and a piece of the audio at each; what
     is between them takes no room on the disk. Its name ends as the file's does."""
     with tempfile.TemporaryDirectory(prefix="curator-tags-") as folder:
         other = Path(folder) / f"music{path.suffix}"
-        with path.open("rb") as f, other.open("wb") as out:
-            for at, to in (
-                (0, min(size, where.start + PIECE)),
-                (max(0, min(where.end, size) - PIECE), size),
-            ):
-                f.seek(at)
-                out.seek(at)
-                left = to - at
-                while left > 0 and (piece := f.read(min(writing.CHUNK, left))):
-                    out.write(piece)
-                    left -= len(piece)
+        with other.open("wb") as out:
+            out.write(first)
+            out.seek(at)
+            out.write(last)
             out.truncate(size)
         yield other
 
@@ -173,10 +185,16 @@ def _over(fd: int, at: Any, head: bytes, tail: bytes) -> None:
         first = next(i for i, (a, b) in enumerate(zip(head, old, strict=True)) if a != b)
         last = next(i for i in range(at.start - 1, -1, -1) if head[i] != old[i])
         _write(fd, first, head[first : last + 1])
-    if _read(fd, at.end, os.fstat(fd).st_size - at.end) != tail:
+    size = os.fstat(fd).st_size
+    if _read(fd, at.end, size - at.end) != tail:
         _write(fd, at.end, tail)
         os.ftruncate(fd, at.end + len(tail))
-    os.fsync(fd)
+    if size == at.end + len(tail):
+        # As long as it was: the disk needn't also write down when it was changed, which on a
+        # disk that turns is as long a wait again (decision 0110).
+        os.fdatasync(fd)
+    else:
+        os.fsync(fd)
     if (
         _read(fd, 0, at.start) != head
         or _read(fd, at.end, len(tail) + 1) != tail

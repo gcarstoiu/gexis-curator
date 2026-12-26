@@ -965,7 +965,7 @@ def delete_hooks(service: DuplicateService) -> Hooks:
         """The plan the user confirmed, if what the curator knows still allows it; what is
         on the disk is the worker's to look at, just before."""
         number = int(job["params"]["library"])
-        library = service.libraries.get(number)
+        library = service.libraries.found(number)
         row = service.deletions.find(job["id"], folder)
         if row is not None and row["result"] is not None:
             # The service stopped after it ended, before the job said so.
@@ -979,7 +979,7 @@ def delete_hooks(service: DuplicateService) -> Hooks:
 
     def record(job: dict[str, Any], folder: str, came: str, detail: Any) -> Any:
         number = int(job["params"]["library"])
-        library = service.libraries.get(number)
+        library = service.libraries.found(number)
         row = service.deletions.find(job["id"], folder)
         if library is None or row is None:
             return detail
@@ -1088,7 +1088,7 @@ def copies_deleted(service: DuplicateService) -> Callable[[Any, dict[str, Any]],
 
 def _library(request: web.Request) -> tuple[DuplicateService, dict[str, Any] | None]:
     service = request.app[DUPLICATES_KEY]
-    return service, service.libraries.get(int(request.match_info["id"]))
+    return service, service.libraries.found(int(request.match_info["id"]))
 
 
 def _shown(service: DuplicateService, library: Mapping[str, Any], detail: bool) -> dict[str, Any]:

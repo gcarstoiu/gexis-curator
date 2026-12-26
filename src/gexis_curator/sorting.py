@@ -32,7 +32,7 @@ def _found(request: web.Request) -> Any:
     found = service.proposals.get(int(request.match_info["pid"]))
     if found is None:
         return refuse("not found", NO_PROPOSAL, 404)
-    library = service.libraries.get(found["library"])
+    library = service.libraries.found(found["library"])
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     if found["state"] in ("working", "editing", "applying"):
@@ -171,7 +171,7 @@ async def set_way(request: web.Request) -> web.Response:
     """What becomes of a library's folders of loose tracks, and whether to ask for each."""
     service = request.app[APPLY_KEY]
     body = await read_json(request, {"way": str, "ask": bool}, optional=("way", "ask"))
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     way, ask = body.get("way", library["loose"]), body.get("ask", library["loose_ask"])
@@ -179,7 +179,7 @@ async def set_way(request: web.Request) -> web.Response:
         return refuse("way", UNEXPECTED, 422)
     service.libraries.set_loose(library["id"], way, ask)
     log.info("Loose tracks: %s, ask %s", way, ask, extra={"library": library["id"]})
-    return web.json_response({"library": service.libraries.get(library["id"])})
+    return web.json_response({"library": service.libraries.found(library["id"])})
 
 
 def add_routes(app: web.Application) -> None:

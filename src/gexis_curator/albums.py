@@ -39,7 +39,7 @@ _NO_YEAR: dict[str, Any] = {"year": None, "genre": ""}
 
 def _service(request: web.Request) -> tuple[MatchService, dict[str, Any] | None]:
     service = request.app[MATCH_KEY]
-    return service, service.libraries.get(int(request.match_info["id"]))
+    return service, service.libraries.found(int(request.match_info["id"]))
 
 
 def listed(

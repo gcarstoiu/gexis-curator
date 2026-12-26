@@ -132,7 +132,7 @@ def _cover(cover: dict[str, Any] | None, caa_on: bool) -> dict[str, Any] | None:
 def _cover_only(service: ApplyService, job: dict[str, Any], folder: str) -> dict[str, Any]:
     """A cover chosen by hand, written at once (decision 0064): only the cover, embedded in
     the album's files and saved as its cover file, whatever else waits in the preview."""
-    library = service.libraries.get(job["params"]["library"])
+    library = service.libraries.found(job["params"]["library"])
     album = service.libraries.album(job["params"]["library"], folder)
     if library is None or album is None or library["mode"] == "copy":
         # Never into the originals of a clean copy (0004).
@@ -321,7 +321,7 @@ def album_history(service: ApplyService, library: int, folder: str) -> list[dict
         found = service.undo.albums(each)
         kept.update(found)
         of.update({job: each for job, _ in found})
-        homes[each] = (service.libraries.get(each) or {}).get("source_for")
+        homes[each] = (service.libraries.found(each) or {}).get("source_for")
     names = {(library, folder)}
     out = []
     for job in sorted(of, reverse=True):
@@ -378,7 +378,7 @@ def since(service: ApplyService, of: Mapping[str, Any], folders: Sequence[str]) 
     """What was written to each of these albums since a job wrote to it, followed through
     every folder it had."""
     number, own = int(of["id"]), int(of["params"]["library"])
-    source_for = (service.libraries.get(own) or {}).get("source_for")
+    source_for = (service.libraries.found(own) or {}).get("source_for")
     out = {f: Since(f) for f in folders}
     # Which album is in a folder at each step, once this job has written to it.
     here: dict[tuple[int, str], str] = {}
@@ -426,7 +426,7 @@ def _guessed(result: Mapping[str, Any]) -> str:
 
 async def album_changes(request: web.Request) -> web.Response:
     service = request.app[APPLY_KEY]
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     folder = request.query.get("folder")
@@ -458,9 +458,9 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
         if job["params"].get("cover_only"):
             return _cover_only(service, job, folder)
         if job["params"].get("quarantine"):
-            root = service.libraries.get(job["params"]["library"])
+            root = service.libraries.found(job["params"]["library"])
             return {"job": job["id"], "root": root["folder"]} if root else {"gone": True}
-        library = service.libraries.get(job["params"]["library"])
+        library = service.libraries.found(job["params"]["library"])
         found = service.proposals.find(job["params"]["library"], folder)
         if library is None or found is None or found["state"] != "applying" or not found["chosen"]:
             return {"gone": True}
@@ -571,7 +571,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                     service.undo.mark(result["id"], result["outcome"], result["note"] or None)
             why, code = _why(detail)
             at = str(detail.get("at") or "") if isinstance(detail, dict) else ""
-            if at and (source := service.libraries.get(library)) is not None:
+            if at and (source := service.libraries.found(library)) is not None:
                 at = service.libraries.inside(source, at)
             action = job["params"].get("find")
             if found and was == "edited" and ((found["chosen"] or {}).get("place") or action):
@@ -596,7 +596,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
         if detail.get("mode") == "move" or copied:
             # Moved from a watched folder, or a folder the library's music comes from: the
             # album, and its proposal, are the library's now. A copy is the library's too.
-            source = service.libraries.get(library)
+            source = service.libraries.found(library)
             if source is not None:
                 into = service.libraries.landing(source)["id"]
                 detail = {**detail, "to": service.libraries.inside(source, detail["to"])}
@@ -740,7 +740,7 @@ def _sorted(
     their folders, and Library shows the collection, or each artist's loose tracks. Tracks it
     didn't recognise stay in the folder; where the others left it, in Identify."""
     library, folder = int(found["library"]), str(found["folder"])
-    source = service.libraries.get(library)
+    source = service.libraries.found(library)
     way = found["chosen"]["loose"]["way"]
     lands = detail.get("mode") == "move" or job["params"].get("copies")
     into = service.libraries.landing(source)["id"] if source is not None and lands else library
@@ -1008,7 +1008,7 @@ def undo_hooks(service: ApplyService) -> Hooks:
 
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         records, images = service.undo.records(job["params"]["of"], folder)
-        library = service.libraries.get(job["params"]["library"])
+        library = service.libraries.found(job["params"]["library"])
         if library is not None and (after := under(job, folder)) is not None:
             later: list[dict[str, Any]] = []
             for number, home in after.later:
@@ -1198,7 +1198,7 @@ def write_waiting(service: ApplyService) -> Callable[[int, list[dict[str, Any]]]
     """What an action found before decision 0107, waiting for a second go-ahead: written."""
 
     def write(library: int, waiting: list[dict[str, Any]]) -> None:
-        if (home := service.libraries.get(library)) is not None:
+        if (home := service.libraries.found(library)) is not None:
             job = queue_apply(service, home, waiting)
             named = (service.jobs.get(job) or {}).get("name") or {"act": "Write", "what": "changes"}
             log.info("Job %d: %s, found before", job, said(named), extra={"job": job})
@@ -1250,7 +1250,7 @@ def apply_sure(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], N
     def finished(scheduler: Scheduler, job: dict[str, Any]) -> None:
         if job["kind"] != "match" or not job["params"].get("apply"):
             return
-        library = service.libraries.get(int(job["params"]["library"]))
+        library = service.libraries.found(int(job["params"]["library"]))
         if library is None:
             return
         matched = {u["subject"] for u in service.jobs.results(int(job["id"]))}
@@ -1274,7 +1274,7 @@ def use_picked(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], N
     def finished(scheduler: Scheduler, job: dict[str, Any]) -> None:
         if job["kind"] != "pick" or not job["params"].get("use"):
             return
-        library = service.libraries.get(int(job["params"]["library"]))
+        library = service.libraries.found(int(job["params"]["library"]))
         if library is None:
             return
         picked = [
@@ -1297,7 +1297,7 @@ def edits_written(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]]
     def finished(scheduler: Scheduler, job: dict[str, Any]) -> None:
         if job["kind"] != "edit" or not job["params"].get("write"):
             return
-        library = service.libraries.get(int(job["params"]["library"]))
+        library = service.libraries.found(int(job["params"]["library"]))
         if library is None:
             return
         edited = [
@@ -1319,7 +1319,7 @@ async def apply_preview(request: web.Request) -> web.Response:
     """Apply the albums ticked in the preview, or every album in it."""
     service = request.app[APPLY_KEY]
     body = await read_json(request, {"proposals": list}, optional=("proposals",))
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     wanted = body.get("proposals")
@@ -1339,7 +1339,7 @@ async def apply_one(request: web.Request) -> web.Response:
         return refuse("not found", NO_PROPOSAL, 404)
     if found["state"] not in PREVIEWED or not found["chosen"]:
         return refuse("state", album_is(found["state"]), 409, state=found["state"])
-    library = service.libraries.get(found["library"])
+    library = service.libraries.found(found["library"])
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     # One album's changes, shown in its sheet and written when the user said (0079).
@@ -1363,7 +1363,7 @@ async def use_release(request: web.Request) -> web.Response:
     found = service.proposals.get(int(request.match_info["pid"]))
     if found is None:
         return refuse("not found", NO_PROPOSAL, 404)
-    library = service.libraries.get(found["library"])
+    library = service.libraries.found(found["library"])
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     if found["state"] in ("working", "editing", "applying"):
@@ -1402,7 +1402,7 @@ async def use_many(request: web.Request) -> web.Response:
     of their release, or with one picked; the others are left as they are."""
     service = request.app[APPLY_KEY]
     body = await read_json(request, {"proposals": list, "beside": bool}, optional=("beside",))
-    library = service.libraries.get(int(request.match_info["id"]))
+    library = service.libraries.found(int(request.match_info["id"]))
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     wanted = {p for p in body["proposals"] if isinstance(p, int)}

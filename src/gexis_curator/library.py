@@ -332,6 +332,8 @@ class Libraries:
         # and what was worked out from them at a count: asked for by every screen, over and
         # over while a library loads (rc.23 findings).
         self.stamps: dict[int, int] = {}
+        # The same, for changes to which folders there are, or to the hints about them.
+        self.shapes: dict[int, int] = {}
         self._folders: dict[int, tuple[int, list[str]]] = {}
         # Libraries the user removed (removing.py): gone for everyone who asks, while their
         # rows go a step at a time; kept, so that a restart carries on with them.
@@ -342,9 +344,12 @@ class Libraries:
         self._counts: dict[int, tuple[int, dict[str, int]]] = {}
         self._summing = threading.RLock()
 
-    def touched(self, library: int) -> None:
-        """A library's folders, their summaries or the hints about them changed."""
+    def touched(self, library: int, shape: bool = True) -> None:
+        """A library's folders, their summaries or the hints about them changed; shape: more
+        than what is in a folder that was there."""
         self.stamps[library] = self.stamps.get(library, 0) + 1
+        if shape:
+            self.shapes[library] = self.shapes.get(library, 0) + 1
 
     def add(
         self,
@@ -409,6 +414,12 @@ class Libraries:
     def get(self, library: int) -> dict[str, Any] | None:
         row = self.conn.execute(self._ROW + " WHERE l.id = ?", (library,)).fetchone()
         return self._shown(row) if row and row[0] not in self.leaving else None
+
+    def found(self, library: int) -> dict[str, Any] | None:
+        """get, without the counts, which go through every file's row: asked for once and
+        more for each album an action comes to, whose files change them each time."""
+        row = self.conn.execute(self._ROW + " WHERE l.id = ?", (library,)).fetchone()
+        return self._shown(row, counts=False) if row and row[0] not in self.leaving else None
 
     def profile_of(self, library: int) -> int | None:
         row = self.conn.execute(
@@ -649,6 +660,19 @@ class Libraries:
         """What was read of a folder's files, and its summary (named) with it: worked out
         when the screens next asked, a library being loaded was summed up again and again
         while they waited (rc.23 findings)."""
+        there = self._has_files(library, folder)
+        self._kept(library, folder, files)
+        self.touched(library, shape=not there)
+
+    def _has_files(self, library: int, folder: str) -> bool:
+        return (
+            self.conn.execute(
+                "SELECT 1 FROM files WHERE library_id = ? AND folder = ? LIMIT 1", (library, folder)
+            ).fetchone()
+            is not None
+        )
+
+    def _kept(self, library: int, folder: str, files: list[dict[str, Any]]) -> None:
         with whole(self.conn):
             self.conn.executemany(
                 "INSERT INTO files (library_id, folder, name, size, mtime_ns, format, length, tags,"
@@ -684,7 +708,6 @@ class Libraries:
                 "UPDATE folders SET named = ? WHERE library_id = ? AND folder = ?",
                 (json.dumps(describe(album)) if album else None, library, folder),
             )
-        self.touched(library)
 
     def moved(
         self,
@@ -699,6 +722,7 @@ class Libraries:
         index, and its new one comes in as just read. Files left as they are follow it.
         Disc folders joined into the album (pieces) leave the index too; the check that
         follows an apply reads what stayed in them."""
+        same = gone == folder and not pieces and bool(files) and self._has_files(library, folder)
         with whole(self.conn):
             for piece in pieces:
                 for table in ("files", "folders"):
@@ -723,7 +747,9 @@ class Libraries:
                 "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)",
                 (library, folder, cover, first[0] if first and first[0] else _now()),
             )
-        self.keep(library, folder, files)
+            self._kept(library, folder, files)
+        # Written in where it is, as most albums are, it leaves the library's folders alone.
+        self.touched(library, shape=not same)
 
     def replace(
         self, library: int, folder: str, files: list[dict[str, Any]], cover: str | None
@@ -1090,7 +1116,7 @@ class Libraries:
 
     def discs(self, library: int) -> dict[str, list[str]]:
         """The library's albums made of disc folders, by the album's folder (0076)."""
-        stamp = self.stamps.get(library, 0)
+        stamp = self.shapes.get(library, 0)
         kept = self._discs.get(library)
         if kept is None or kept[0] != stamp:
             kept = (stamp, disc_groups(self.folders(library), self.hinted(library, "apart")))
@@ -1261,7 +1287,7 @@ class Libraries:
 
     def folders(self, library: int) -> list[str]:
         """Every album folder the index holds, in order."""
-        stamp = self.stamps.get(library, 0)
+        stamp = self.shapes.get(library, 0)
         kept = self._folders.get(library)
         if kept is None or kept[0] != stamp:
             rows = self.conn.execute(
