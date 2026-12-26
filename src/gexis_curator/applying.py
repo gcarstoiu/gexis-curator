@@ -2335,10 +2335,16 @@ def undo_records(
         _out_of_hiding(record)
     about = Counter(p for record in records for p in _paths(record))
     made: list[dict[str, Any]] = []
+    # The files something kept from being put back for now: what was done to one before that
+    # waits too, or the next try would look for it where it no longer is.
+    stuck: set[str] = set()
 
     def back(record: dict[str, Any]) -> dict[str, Any]:
         if record["detail"].get("done"):  # from under later changes, before a stop
             return {"id": record["id"], "outcome": "undone", "note": ""}
+        if stuck & _paths(record):
+            stuck.update(_paths(record))
+            return {"id": record["id"], "outcome": AGAIN, "note": ""}
         try:
             told = partial(across, record["id"])
             outcome, note = _undo(record, images, starting, roots, sha, told)
@@ -2347,6 +2353,8 @@ def undo_records(
             outcome, note = "left", f"{name} changed since it was written, so it was left as it is."
         except Exception as error:
             outcome, note = AGAIN, _why_again(error)
+        if outcome == AGAIN:
+            stuck.update(_paths(record))
         result = {"id": record["id"], "outcome": outcome, "note": note}
         if record["action"] == "folder":
             result["folder"] = True

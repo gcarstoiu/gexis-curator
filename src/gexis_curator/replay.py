@@ -452,6 +452,8 @@ def _file_made(
         after = renewed[made[index + 1][0]["id"]]
         detail = {k: v for k, v in after["detail"].items() if k != "replaced"}
         after["detail"] = {**detail, **({"replaced": replaced} if replaced else {})}
+        # And that is what is kept for it: named by no record, it would be tidied away.
+        after["uses"] = [replaced] if replaced else []
         if not replaced:
             # There was none before the later one made it: nor one to be given other names.
             after["path_before"] = None

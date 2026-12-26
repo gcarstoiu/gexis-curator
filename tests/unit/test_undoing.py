@@ -21,7 +21,7 @@ from gexis_curator import applying, in_place, undoing, writing
 from gexis_curator.db import open_database
 from gexis_curator.library import Libraries
 from gexis_curator.trail import Trail
-from gexis_curator.undo import UndoStore
+from gexis_curator.undo import AGAIN, UndoStore
 
 SILENCE = Path(__file__).parents[1] / "fixtures" / "free" / "silence"
 Results = dict[tuple[int, str], dict[str, Any]]
@@ -1247,4 +1247,81 @@ def test_a_stop_once_all_that_changed_later_is_done(curator: Curator) -> None:
     titles = {MediaFile(str(p)).title for p in root.rglob("*.flac")}
     assert titles == {"Song 1"} and (root / "New" / "1.flac").is_file()
     assert outcomes(curator.undo(2, "Old/CD1")) == {"undone"}
+    assert snapshot(root) == before
+
+
+def listed(root: Path) -> list[dict[str, Any]]:
+    """An album with a playlist, and the changes that rename it."""
+    album(root)
+    (root / "Old" / "all.m3u").write_text("1.flac\n2.mp3\n")
+    return [
+        {
+            "file": name,
+            "tags": [],
+            "path": {"from": f"Old/{name}", "to": f"Band/Tide/0{n} Song {n}{Path(name).suffix}"},
+        }
+        for n, name in enumerate(("1.flac", "2.mp3"), 1)
+    ]
+
+
+def test_a_playlist_that_couldnt_be_put_back_is_at_the_next_try(
+    curator: Curator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its names are corrected where it went: it goes back only once it has its old ones."""
+    changes = listed(curator.root)
+    before = snapshot(curator.root)
+    curator.apply("Old", changes)
+    new = curator.root / "Band" / "Tide" / "all.m3u"
+    assert new.read_text() == "01 Song 1.flac\n02 Song 2.mp3\n"
+    real = writing.write_new
+
+    def full(path: Path, *given: Any, **more: Any) -> None:
+        if path.suffix == ".m3u":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real(path, *given, **more)
+
+    monkeypatch.setattr(writing, "write_new", full)
+    done = curator.undo(1, "Old")
+    assert outcomes(done) == {"undone", AGAIN} and new.is_file()
+    assert [r["note"] for r in done["results"] if r["note"]] == [
+        "there is no room left on the disk"
+    ]
+    monkeypatch.setattr(writing, "write_new", real)
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    assert snapshot(curator.root) == before and not (curator.root / "Band").exists()
+
+
+@pytest.mark.parametrize("what", ["cover", "playlist"])
+def test_what_an_earlier_write_replaced_is_kept_for_the_later_one(
+    curator: Curator, tmp_path: Path, what: str
+) -> None:
+    """Undone from under it, its record is gone, and with that what the user had: the tidying
+    after each Undo deleted it."""
+    root = curator.root
+    changes = listed(root)
+    (root / "Old" / "cover.png").write_bytes(b"the user's own")
+    before = snapshot(root)
+    if what == "cover":
+        for n in (1, 2):
+            (tmp_path / f"{n}.png").write_bytes(png(600, n))
+            same = [{**c, "path": None} for c in changes]
+            curator.apply(
+                "Old", same, cover_path=str(tmp_path / f"{n}.png"), cover_file="cover.png"
+            )
+    else:
+        curator.apply("Old", changes)
+        again = [
+            {
+                "file": Path(c["path"]["to"]).name,
+                "tags": [],
+                "path": {"from": c["path"]["to"], "to": c["path"]["to"].replace("Song", "No.")},
+            }
+            for c in changes
+        ]
+        curator.apply("Band/Tide", again)
+    folder = "Old" if what == "cover" else "Band/Tide"
+    assert outcomes(curator.undo(1, "Old")) == {"undone"}
+    curator.store.prune()
+    assert outcomes(curator.undo(2, folder)) == {"undone"}
+    curator.store.prune()
     assert snapshot(root) == before
