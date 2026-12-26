@@ -5,6 +5,7 @@ installed, updated, withdrawn, blocked and removed from it."""
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -22,6 +23,7 @@ from gexis_curator import catalogue, packages
 from gexis_curator.access import Scrypt
 from gexis_curator.app import create_app
 from gexis_curator.config import Config
+from gexis_curator.outside import CLIENT_KEY
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -365,6 +367,41 @@ async def test_install_update_and_remove(
     shown = (await response.json())["plugin"]
     assert shown["enabled"] is False
     assert next(s for s in shown["settings"] if s["key"] == "seconds")["value"] == 12
+    # Switched on, removed, and one of the same id placed by hand: it starts switched off.
+    assert (await client.post("/api/plugins/short-tracks/switch", json={"on": True})).status == 200
+    assert (await client.post("/api/plugins/short-tracks/remove", json={})).status == 200
+    shutil.copytree(FIXTURES / "short-tracks", config_dir / "plugins" / "short-tracks")
+    by_hand = await plugin(client) or {}
+    assert (by_hand["origin"], by_hand["enabled"]) == ("hand", False)
+    assert next(s for s in by_hand["settings"] if s["key"] == "seconds")["value"] == 12
+
+
+async def test_the_daily_look_goes_on_after_a_failure(caplog: pytest.LogCaptureFixture) -> None:
+    """A full disk at the wrong moment ended it until the next restart."""
+    reads = 0
+
+    class Stand:
+        tried_at = read_at = None
+
+        def clock(self) -> float:
+            return 0.0
+
+        async def read(self, _client: object) -> None:
+            nonlocal reads
+            reads += 1
+            if reads == 2:
+                raise OSError(28, "No space left on device")
+
+    app: Any = {catalogue.CATALOGUE_KEY: Stand(), CLIENT_KEY: None}
+    running = catalogue.daily(within=-1, pause=0.01)(app)
+    await anext(running)
+    for _ in range(200):
+        if reads > 3:
+            break
+        await asyncio.sleep(0.01)
+    await running.aclose()
+    assert reads > 3
+    assert [r.message for r in caplog.records] == ["Looking at the plugin catalogue failed"]
 
 
 async def test_a_download_that_doesn_t_match_changes_nothing(

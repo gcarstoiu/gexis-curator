@@ -18,10 +18,26 @@ if [ "$(id -u)" = "0" ]; then
         exit 2
     fi
     mkdir -p "$CURATOR_CONFIG"
-    # Only the data folder itself: its contents are the service's own.
+    # The data folder itself, where the service couldn't write in it.
     if ! setpriv --reuid="$PUID" --regid="$PGID" --clear-groups -- test -w "$CURATOR_CONFIG"; then
-        chown "$PUID:$PGID" "$CURATOR_CONFIG"
+        chown "$PUID:$PGID" "$CURATOR_CONFIG" || true
     fi
+    # And the curator's own files in it that belong to someone else, as after a backup copied
+    # back as administrator or another PUID. Only these (own_files.py has the same list): never
+    # what a link leads to, another disk, or a file that has a second name somewhere, which can
+    # be music. Where it is refused, the service says what to do.
+    for name in curator.db curator.db-wal curator.db-shm password artists catalogue covers \
+        find-art logs models plugins undo-images uploads; do
+        if [ -e "$CURATOR_CONFIG/$name" ] && [ ! -L "$CURATOR_CONFIG/$name" ]; then
+            # A plugin placed by hand stays its owner's, as long as it can be read.
+            shut=""
+            if [ "$name" = plugins ]; then shut="! -perm -004"; fi
+            # shellcheck disable=SC2086
+            find "$CURATOR_CONFIG/$name" -xdev ! -user "$PUID" $shut \
+                \( -type d -o -type f -links 1 \) \
+                -exec chown -h "$PUID:$PGID" {} + 2>/dev/null || true
+        fi
+    done
     exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups -- "$@"
 fi
 exec "$@"

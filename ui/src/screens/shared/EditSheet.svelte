@@ -7,7 +7,7 @@
 <script>
   import { onMount, tick } from 'svelte';
   import Unsaved from './Unsaved.svelte';
-  import { api, isOk } from '../../lib/api.js';
+  import { OWN, api, isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
   import { current } from '../../lib/library.svelte.js';
   import { loadProposals, region } from '../../lib/matching.svelte.js';
@@ -244,7 +244,7 @@
     fault = '';
     let response;
     try {
-      response = await fetch('/api/uploads', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type }, body: file });
+      response = await fetch('/api/uploads', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type, ...OWN }, body: file });
     } catch {
       // The service couldn't be reached: said as every call says it.
       fault = sentence({ status: 0, data: {} }, '');

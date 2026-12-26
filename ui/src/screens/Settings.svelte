@@ -274,7 +274,7 @@
         type="toggle"
         label="Ask for the password at home"
         value={session.askAtHome}
-        note={session.askAtHome ? 'Every device asks for it.' : 'Devices on your home network open the curator without it. Elsewhere, and through a reverse proxy, it is still asked.'}
+        note={session.askAtHome ? 'Every device asks for it.' : 'Devices on your home network open the curator without it. Elsewhere it is still asked.'}
         marks="N"
         onChange={askAtHome}
       />

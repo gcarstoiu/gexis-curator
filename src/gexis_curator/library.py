@@ -131,6 +131,12 @@ def mount_of(path: Path, mounts: Iterable[Path]) -> Path | None:
     return None
 
 
+def lies_in(path: Path, folders: Iterable[Path]) -> bool:
+    """Whether a file really is in one of these folders: a link in the music can point to any
+    file the curator can read, its own data included, and a picture shown gives it away."""
+    return mount_of(_real(path), folders) is not None
+
+
 def resolve(text: str, mounts: Sequence[Path]) -> tuple[Path, Path] | None:
     """A folder the screens sent, links resolved, and the mount it is in; None when it
     is outside every mount, hidden, or not an absolute path."""

@@ -10,13 +10,17 @@
   import { go } from '../../lib/router.svelte.js';
   import { lib } from '../../lib/library.svelte.js';
   import { jobsView } from '../../lib/jobs.svelte.js';
-  import { diag, diagView, loadStatus, loadLog, setDebug, openAlbum, size } from '../../lib/diagnostics.svelte.js';
+  import { KEEP, diag, diagView, loadStatus, loadLog, setDebug, openAlbum, size } from '../../lib/diagnostics.svelte.js';
 
   /** @typedef {import('../../lib/diagnostics.svelte.js').Entry} Entry */
 
   let open = $state(/** @type {number | null} */ (null));
   let sheet = $state(false);
   let switching = $state(false);
+  /** @type {HTMLDivElement | undefined} */
+  let log = $state();
+  /** Whether what Show older brought is on the screen: nothing moves while it is read. */
+  const reading = () => (log?.children[KEEP]?.getBoundingClientRect().top ?? Infinity) < innerHeight;
 
   onMount(() => {
     // From an error's Show in log: that entry, whatever its level.
@@ -31,7 +35,7 @@
       if (ref) open = diag.entries.find((e) => e.ref === ref)?.seq ?? null;
     });
     // Live: the newest entries every 5 seconds, the status every 15.
-    const live = setInterval(() => loadLog(), 5000);
+    const live = setInterval(() => reading() || loadLog(), 5000);
     const status = setInterval(loadStatus, 15000);
     return () => {
       clearInterval(live);
@@ -262,7 +266,7 @@
       </div>
       <input class="cq-input dg-search" type="search" placeholder="Search the log" aria-label="Search the log" bind:value={diag.q} />
     </div>
-    <div class="dg-entries">
+    <div class="dg-entries" bind:this={log}>
       {#each diag.entries as e (e.seq)}
         {@const isOpen = open === e.seq}
         {@const more = fields(e).length > 0 || !!e.detail}

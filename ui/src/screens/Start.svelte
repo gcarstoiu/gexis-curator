@@ -9,6 +9,7 @@
   import { api, isOk } from '../lib/api.js';
   import { addFault } from '../lib/library.svelte.js';
   import { go } from '../lib/router.svelte.js';
+  import { sentence } from '../lib/toast.svelte.js';
   import { session } from '../lib/session.svelte.js';
   import { DECLINED, EXPIRED, UNKNOWN, linker, saveKey } from '../lib/acoustid.svelte.js';
 
@@ -56,6 +57,8 @@
   let passwordSet = $state(false);
   let loginPw = $state('');
   let loginFault = $state(/** @type {'' | 'wrong'} */ (''));
+  /** Why it couldn't tell, in the service's words. */
+  let loginSaid = $state('');
   let waitLeft = $state(0);
   let busy = $state(false);
   /** @type {ReturnType<typeof setInterval> | undefined} */
@@ -92,6 +95,7 @@
     busy = true;
     const { status, data } = await api('/api/login', { password: loginPw });
     busy = false;
+    loginSaid = '';
     if (isOk(status)) {
       loginPw = '';
       loginFault = '';
@@ -105,6 +109,9 @@
     } else if (status === 409) {
       session.state = 'setup';
       go('start');
+    } else if (data.message) {
+      loginFault = '';
+      loginSaid = sentence({ status, data }, '');
     }
   }
 
@@ -183,6 +190,7 @@
     <div class="cq-panel" style="width: min(440px, 100%);">
       <div class="cq-brand">gexis <span>curator</span></div>
       <h1 class="cq-h1">Log in</h1>
+      {#if session.otherName}<p class="cq-sub" style="margin: 0;">Under this name the curator asks for its password. At home, open it by its number address.</p>{/if}
       <form
         class="cq-stack"
         style="gap: inherit;"
@@ -206,6 +214,8 @@
             <p id="li-err" class="cq-fielderr" role="alert">{waitMessage}</p>
           {:else if loginFault}
             <p id="li-err" class="cq-fielderr" role="alert">That password isn’t right.</p>
+          {:else if loginSaid}
+            <p id="li-err" class="cq-fielderr" role="alert">{loginSaid}</p>
           {/if}
         </div>
         <button type="submit" class="cq-btn cq-btn--primary" disabled={waitLeft > 0 || busy}>Log in</button>
