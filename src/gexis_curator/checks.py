@@ -523,6 +523,20 @@ def summary(albums: Sequence[Album], sections: Mapping[str, list[Finding]]) -> d
     }
 
 
+def once(names: Sequence[str], ids: Sequence[str]) -> tuple[list[str], list[str]]:
+    """An album's credited artists, by name and by MusicBrainz artist, each once and in order:
+    some programs leave the same one in a file twice."""
+    if len(names) == len(ids):
+        pairs: dict[str, str] = {}
+        for mbid, name in zip(ids, names, strict=True):
+            pairs.setdefault(mbid, name)
+        return list(pairs.values()), list(pairs)
+    spelt: dict[str, str] = {}
+    for name in names:
+        spelt.setdefault(name.casefold(), name)
+    return list(spelt.values()), list(dict.fromkeys(ids))
+
+
 def credits(album: Mapping[str, Any]) -> list[tuple[str, str]]:
     """The album artists an album credits, each as (MusicBrainz artist, name), in order:
     every one its files list when they list several and agree (decision 0080), else the one
@@ -536,6 +550,7 @@ def credits(album: Mapping[str, Any]) -> list[tuple[str, str]]:
         each = list(next(iter(listed))) if len(listed) == 1 else []
         if len(each) != len(ids):
             each = [common] + [""] * (len(ids) - 1)
+        each, ids = once(each, ids)
         return list(zip(ids, each, strict=True))
     single = {str(t.get("mb_albumartistid") or "") for t in tags}
     mbid = single.pop() if len(single) == 1 else ""
@@ -611,10 +626,13 @@ def _for_filters(files: list[Mapping[str, Any]], formats: list[str]) -> dict[str
     )
     # And their MusicBrainz artists, in the same order (decision 0080).
     ids = Counter(tuple(f["tags"]["mbartists"]) for f in files if f["tags"].get("mbartists"))
+    names, mbids = once(
+        credits.most_common(1)[0][0] if credits else (), ids.most_common(1)[0][0] if ids else ()
+    )
     return {
         "albumartist": _common(_tags({"files": files}, "albumartist")) or "",
-        "albumartists": list(credits.most_common(1)[0][0]) if credits else [],
-        "mbartists": list(ids.most_common(1)[0][0]) if ids else [],
+        "albumartists": names,
+        "mbartists": mbids,
         "artists": artists[:30],
         "mbartist": _common(_tags({"files": files}, "mb_albumartistid")) or "",
         "releasegroup": _common(_tags({"files": files}, "mb_releasegroupid")) or "",

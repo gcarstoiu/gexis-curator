@@ -68,8 +68,9 @@
     if (action === 'sound') loadSound();
     if (action === 'clean') {
       phase = 'reading';
-      const { status, data } = await api(`/api/libraries/${current()?.id}/old-tags`, { folders: [folder] });
-      if (!isOk(status)) return failed('Its old tags couldn’t be read. Try again.');
+      const result = await api(`/api/libraries/${current()?.id}/old-tags`, { folders: [folder] });
+      const data = result.data;
+      if (!isOk(result.status)) return failed(`Its old tags couldn’t be read: ${why(result).text}`);
       const used = (data.tags ?? []).filter((/** @type {{ read_by?: string[], over?: boolean }} */ t) => t.read_by?.length && !t.over).map((/** @type {{ name: string }} */ t) => t.name);
       keep = Object.fromEntries([...(data.keep ?? []), ...used].map((/** @type {string} */ n) => [n, true]));
       old = data.tags ?? [];

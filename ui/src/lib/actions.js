@@ -3,7 +3,8 @@
 // each one's icon and colour, its name, and which albums could use it. One album's actions
 // show what they find and write it at once; several albums' are checked and written in their sheet (0081).
 import { pathFor, TEMPLATE } from './names.js';
-import { keyOf, unpictured } from './artists.svelte.js';
+import { artists, keyOf, unpictured } from './artists.svelte.js';
+import { lyrics } from './lyrics.svelte.js';
 import { albums } from './albums.svelte.js';
 
 /** @type {Record<string, string>} */
@@ -67,15 +68,25 @@ export function editionOf(a, template) {
   return seen.folders.has(wanted) ? a.folder.slice(wanted.length + 2, -1) : '';
 }
 
+/** What the actions read of each album beside the album itself.
+ * @typedef {{ template?: string | null, lyricsOn: boolean, picture: (c: import('./artists.svelte.js').Credited) => string, wait?: Record<string, string> }} Need */
+
+/** The actions that can't say yet what they could do for a library, as what they go by isn't
+ *  read, or couldn't be: each with that. @param {number | undefined} library @returns {Record<string, string>} */
+export const waiting = (library) => ({
+  ...(lyrics.library === library ? {} : { lyrics: lyrics.failed ? 'Couldn’t be read' : 'Reading…' }),
+  ...(artists.library === library ? {} : { artists: artists.failed ? 'Couldn’t be read' : 'Reading…' }),
+});
+
 /**
  * Whether an album could use an action: named differently from the library's pattern (its
  * folder, as the album list knows it), without a cover, with old tags, not analysed, with
  * tracks not looked up for lyrics, not played through,  an artist it is credited to without a picture: each of
  * them, when several (decision 0080), as the credit as a whole is no one artist (rc.20 findings).
- * @param {import('./albums.svelte.js').Album} a @param {string} id
- * @param {{ template?: string | null, lyricsOn: boolean, picture: (c: import('./artists.svelte.js').Credited) => string }} ctx
+ * @param {import('./albums.svelte.js').Album} a @param {string} id @param {Need} ctx
  */
 export function couldUse(a, id, ctx) {
+  if (ctx.wait?.[id]) return false;
   // Its disc folders, its tracks in other folders and a second album in its folder too.
   // Loose tracks kept together keep their folder and their names (decision 0097).
   // They have no cover of their own to look for either.
@@ -97,24 +108,26 @@ export function couldUse(a, id, ctx) {
  * 0079): the albums that need it, or its run in place of the count (0107); artists counted
  * one by one (rc.20 findings). Home's To do says the same (decision 0083). takes: the albums
  * its sheet opens with.
- * @param {string} id @param {import('./albums.svelte.js').Album[]} albums
- * @param {{ template?: string | null, lyricsOn: boolean, picture: (c: import('./artists.svelte.js').Credited) => string }} ctx
+ * @param {string} id @param {import('./albums.svelte.js').Album[]} albums @param {Need} ctx
  * @param {import('./runs.svelte.js').Run[]} all
  */
 export function standing(id, albums, ctx, all) {
   const run = all.find((r) => r.action === id && r.state === 'going') ?? null;
   const takes = albums.filter((a) => couldUse(a, id, ctx));
   const k = id === 'artists' ? new Set(takes.flatMap((a) => unpictured(a, ctx.picture)).map((c) => keyOf(c))).size : takes.length;
-  const silent = id === 'lyrics' && !ctx.lyricsOn;
+  const wait = ctx.wait?.[id] ?? '';
+  const silent = !wait && id === 'lyrics' && !ctx.lyricsOn;
   const lacks = ACTIONS.find(([x]) => x === id)?.[2] ?? '';
   const says = run
     ? `${run.paused ? 'Paused' : 'Under way'} · ${run.done.toLocaleString('en-GB')} of ${run.total.toLocaleString('en-GB')}`
-    : silent
-      ? 'Turned off in the library’s profile'
-      : k === 0
-        ? 'All done'
-        : id === 'artists'
-          ? `${k} ${k === 1 ? 'artist' : 'artists'} without a picture`
-          : `${k} ${lacks}`;
-  return { run, k, silent, says, takes, on: !!run || (!silent && takes.length > 0) };
+    : wait
+      ? wait
+      : silent
+        ? 'Turned off in the library’s profile'
+        : k === 0
+          ? 'All done'
+          : id === 'artists'
+            ? `${k} ${k === 1 ? 'artist' : 'artists'} without a picture`
+            : `${k} ${lacks}`;
+  return { run, k, wait, silent, says, takes, on: !!run || (!silent && takes.length > 0) };
 }

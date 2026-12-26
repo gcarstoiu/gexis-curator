@@ -15,6 +15,7 @@
   import { players, loadPlayers, andList } from '../../lib/players.svelte.js';
   import { TEMPLATE, example } from '../../lib/names.js';
   import Explorer from '../shared/Explorer.svelte';
+  import ListWait from '../shared/ListWait.svelte';
   import FilesChoice from '../shared/FilesChoice.svelte';
   import LoadChoice from '../shared/LoadChoice.svelte';
   import ProfileNameSheet from '../settings/ProfileNameSheet.svelte';
@@ -37,12 +38,14 @@
   let busy = $state(false);
   let fault = $state('');
 
+  async function read() {
+    if (!players.loaded) loadPlayers();
+    await loadProfiles();
+    if (chosen === null) chosen = profiles.list[0]?.id ?? null;
+  }
   onMount(() => {
     dialog?.focus();
-    loadProfiles().then(() => {
-      if (chosen === null) chosen = profiles.list[0]?.id ?? null;
-    });
-    if (!players.loaded) loadPlayers();
+    read();
   });
 
   const profile = $derived(profiles.list.find((p) => p.id === chosen) ?? null);
@@ -131,6 +134,7 @@
         <p class="cq-sub" style="margin: 0;">
           Start from a profile. It says how the files are tagged and named, for which players, and what is looked up. Everything it sets can be changed later, in Settings → Profiles, for every library that uses it.
         </p>
+        {#if !profiles.loaded}<ListWait line what="profiles" failed={profiles.failed} again={read} />{/if}
         <div class="cq-stack" role="radiogroup" aria-label="Profile" style="gap: 10px;">
           {#each profiles.list as p (p.id)}
             {@const on = p.id === chosen}

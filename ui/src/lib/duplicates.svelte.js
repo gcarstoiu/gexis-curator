@@ -27,6 +27,9 @@ import { andList } from './players.svelte.js';
 export const copies = $state({
   /** The library these are of. @type {number | null} */
   library: null,
+  /** Whether they were read, and whether they couldn't be, the last time they were asked for. */
+  loaded: false,
+  failed: false,
   offered: true,
   /** Why nothing can be deleted there: 'copy', 'watched' or 'readonly', and in words. */
   reason: '',
@@ -43,10 +46,13 @@ export const copies = $state({
 export async function loadDuplicates(detail = false) {
   const library = current();
   if (!library) return;
-  if (copies.library !== library.id) Object.assign(copies, { library: library.id, releases: [], kept: [], detail: null, offered: true, reason: '', why: '' });
+  if (copies.library !== library.id) Object.assign(copies, { library: library.id, loaded: false, failed: false, releases: [], kept: [], detail: null, offered: true, reason: '', why: '' });
+  copies.failed = false;
   const { status, data } = await api(`/api/libraries/${library.id}/duplicates${detail ? '?detail=1' : ''}`);
-  if (!isOk(status) || current()?.id !== library.id) return;
-  Object.assign(copies, { offered: data.offered, reason: data.reason, why: data.why, releases: data.releases, kept: data.kept });
+  if (current()?.id !== library.id) return;
+  copies.failed = !isOk(status);
+  if (copies.failed) return;
+  Object.assign(copies, { loaded: true, offered: data.offered, reason: data.reason, why: data.why, releases: data.releases, kept: data.kept });
   if (detail) copies.detail = data.releases;
 }
 

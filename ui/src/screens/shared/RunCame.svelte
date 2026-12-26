@@ -4,10 +4,11 @@
      reason. In the action's sheet, and on Jobs. -->
 <script>
   import { api, isOk } from '../../lib/api.js';
+  import { marked } from '../../lib/paced.js';
 
   /** @typedef {import('../../lib/runs.svelte.js').Run} Run */
   /** @typedef {{ kind: 'failed' | 'kept' | 'without', why: string, n: number, subjects: string[], names: string[] }} Why */
-  /** @typedef {{ written: number, without: number, kept: number, failed: number, left: number, whys: Why[] }} Came */
+  /** @typedef {{ written: number, without: number, kept: number, failed: number, changed: number, left: number, whys: Why[] }} Came */
   /** @type {{ run: Run, busy?: boolean, again?: ((w: Why) => void) | null, show?: ((w: Why) => void) | null, came?: (found: Came) => void }} */
   let { run, busy = false, again = null, show = null, came = () => {} } = $props();
 
@@ -18,28 +19,24 @@
 
   // Read while it goes on, a few seconds apart, and once it ends.
   let found = $state(/** @type {Came | null} */ (null));
-  let reading = $state(false);
-  let last = 0;
-  const mark = $derived(`${run.job}|${run.state}|${run.done}`);
-  $effect(() => {
-    const [id, state] = mark.split('|');
-    if (reading || (state === 'going' && Date.now() - last < 4000)) return;
-    reading = true;
-    last = Date.now();
-    api(`/api/jobs/${id}/came`).then(({ status, data }) => {
-      if (isOk(status) && String(run.job) === id) came((found = /** @type {any} */ (data)));
-      reading = false;
-    });
+  const reading = marked(async (mark) => {
+    const [id] = mark.split('|');
+    const { status, data } = await api(`/api/jobs/${id}/came`);
+    if (isOk(status) && String(run.job) === id) came((found = /** @type {any} */ (data)));
+    return isOk(status) || status === 404;
   });
+  $effect(() => reading.to(`${run.job}|${run.state}|${run.done}`, run.state === 'done'));
+  $effect(() => reading.stop);
   const tiles = $derived.by(() => {
-    const f = found ?? { ...run, kept: 0, left: run.total - run.done };
+    // Until it is read, the run's own figures; not yet that nothing of those not written changed.
+    const f = found ?? { ...run, kept: 0, changed: 1, left: run.total - run.done };
     const into = /** @type {Record<string, string>} */ ({ covers: 'embedded, and cover.jpg in the folder', artists: 'into the artist’s folder', lyrics: 'in the files, and beside them', rename: 'folders and files' });
     const none = /** @type {Record<string, string>} */ ({ covers: 'without one', lyrics: 'without new lyrics', rename: 'named so already', clean: 'without those tags', sound: 'with nothing to add', artists: 'nothing found' });
     return [
       { n: f.written, label: run.action === 'rename' ? 'renamed' : 'written', hint: into[run.action] ?? '' },
       ...(f.without ? [{ n: f.without, label: none[run.action] ?? 'with nothing to write', hint: '' }] : []),
       ...(f.kept ? [{ n: f.kept, label: 'kept in the curator', hint: 'they have no folder of their own' }] : []),
-      ...(f.failed ? [{ n: f.failed, label: 'not written', hint: 'nothing of them was changed', warn: true }] : []),
+      ...(f.failed ? [{ n: f.failed, label: 'not written', hint: f.changed ? '' : 'nothing of them was changed', warn: true }] : []),
       ...(run.state === 'going' ? [{ n: f.left, label: 'to come', hint: '' }] : []),
     ];
   });

@@ -16,10 +16,14 @@
 
   /** @type {any} */
   let plan = $state(null);
-  onMount(async () => {
+  let lost = $state(false);
+  async function read() {
     const { status, data } = await api(`/api/libraries/${library}/match/plan`, folders ? { folders } : undefined);
     if (isOk(status)) plan = data;
-  });
+    lost = !isOk(status);
+    return false;
+  }
+  onMount(() => void read());
 
   /** @param {number} n @param {string} one @param {string} [many] */
   const count = (n, one, many) => `${n} ${n === 1 ? one : (many ?? one + 's')}`;
@@ -35,6 +39,7 @@
   }
 
   const sheet = $derived.by(() => {
+    if (lost) return { title: 'Identify?', lines: ['Which folders to identify couldn’t be read.'], note: '', ready: true, confirm: 'Try again', go: read };
     if (!plan) return { title: 'Identify?', lines: ['Working out which folders to identify…'], note: '', ready: false };
     if (!plan.checked) {
       return {

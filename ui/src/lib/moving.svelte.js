@@ -21,6 +21,8 @@ export const moving = $state({
   library: null,
   /** @type {Source[]} */
   sources: [],
+  /** They couldn't be read, the last time they were asked for. */
+  failed: false,
   /** What the library's own folder holds: its albums, those for Identify, and what waits to be written there. */
   own: { albums: 0, identify: 0, edited: 0 },
 });
@@ -44,7 +46,9 @@ export const loadMoving = single(async () => {
   }
   const { status, data } = await api(`/api/libraries/${library.id}/sources`);
   readAt = Date.now();
-  if (!isOk(status) || shownLibrary()?.id !== library.id) return;
+  if (shownLibrary()?.id !== library.id) return;
+  moving.failed = !isOk(status);
+  if (moving.failed) return;
   moving.sources = data.sources;
   moving.own = data.own;
   moving.library = library.id;
@@ -61,6 +65,9 @@ export function refreshMoving() {
 
 /** The shown library's sources, once read. @returns {Source[]} */
 export const sources = () => (moving.library !== null && moving.library === shownLibrary()?.id ? moving.sources : []);
+
+/** Whether the shown library has sources that couldn't be read. */
+export const sourcesLost = () => moving.failed && moving.library !== shownLibrary()?.id && sourcesOf(shownLibrary()).length > 0;
 
 /** How many folders wait in Identify, the library's own and those its music comes from; null where it has none. */
 export const toIdentify = () => (sources().length ? sources().reduce((n, s) => n + s.identify, moving.own.identify) : null);

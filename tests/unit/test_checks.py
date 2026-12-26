@@ -5,6 +5,7 @@ from typing import Any
 
 from gexis_curator.checks import (
     artwork,
+    credits,
     describe,
     formats,
     inconsistent,
@@ -392,3 +393,23 @@ def test_what_the_librarys_filters_read_of_an_album() -> None:
     both["files"][1] = file("2.mp3")
     assert describe(both)["quality"] == "mixed" and describe(both)["read"] is False
     assert describe(album("B", file("1.mp3")))["quality"] == "lossy"
+
+
+def test_an_artist_named_twice_is_credited_once() -> None:
+    """Some programs add the album artist to what is there: the same one twice stopped the
+    album's page, and counted it as shared between two."""
+    echo = {**FULL, "albumartist": "Echo", "mb_albumartistid": "e"}
+    twice = album("A", file("1.flac", **echo, albumartists=["Echo"] * 2, mbartists=["e", "e"]))
+    assert credits(twice) == [("e", "Echo")]
+    shown = describe(twice)
+    assert (shown["albumartists"], shown["mbartists"]) == (["Echo"], ["e"])
+    assert shown["credits"] == [("e", "Echo")]
+    # Of two, the one named twice; two of one name are still two.
+    three: dict[str, Any] = {"albumartists": ["Echo", "Rill", "Echo"], "mbartists": ["e", "r", "e"]}
+    assert credits(album("B", file("1.flac", **echo, **three))) == [("e", "Echo"), ("r", "Rill")]
+    alike = album("C", file("1.flac", **echo, albumartists=["Echo"] * 2, mbartists=["e", "x"]))
+    assert credits(alike) == [("e", "Echo"), ("x", "Echo")]
+    assert describe(alike)["albumartists"] == ["Echo", "Echo"]
+    # Without MusicBrainz artists, by the name alone.
+    bare = album("D", file("1.flac", albumartist="Echo", albumartists=["Echo", "echo", "Rill"]))
+    assert describe(bare)["albumartists"] == ["Echo", "Rill"]

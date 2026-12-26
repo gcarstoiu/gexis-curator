@@ -335,3 +335,21 @@ async def test_an_album_in_disc_folders_is_one_album(client: Client, tmp_path: P
     assert set(found["found"]) == {"Tapes", "Set"}
     shown = await (await client.get("/api/libraries/1/album?folder=Set")).json()
     assert shown["cover_file"] == "cover.jpg" and shown["added"]
+
+
+async def test_any_number_of_albums_at_once(client: Client) -> None:
+    """More than 5,000 albums, and lists longer than the megabyte aiohttp takes by itself, were
+    refused: every action for all of a very large library's albums."""
+    many = [
+        f"Somebody/19{n % 100:02d} - An album with a name of the usual length {n}"
+        for n in range(20000)
+    ]
+    assert len(json.dumps(many)) > 1024**2
+    answer = await client.post("/api/libraries/1/old-tags", json={"folders": [*many, "Tapes"]})
+    assert answer.status == 200
+    found = (await answer.json())["tags"]
+    assert {t["albums"] for t in found} == {1} and "RIPPING TOOL" in {t["name"] for t in found}
+    # Where no one is logged in, a request stays as small as it was.
+    async with client.session.post(client.make_url("/api/login"), json={"password": many}) as big:
+        assert big.status == 413
+        assert "at once" in (await big.json())["message"]

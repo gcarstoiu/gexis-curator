@@ -10,6 +10,7 @@
   import { lib } from '../../lib/library.svelte.js';
   import ConfirmSheet from '../shared/ConfirmSheet.svelte';
   import ReleaseTypesSheet from '../shared/ReleaseTypesSheet.svelte';
+  import ListWait from '../shared/ListWait.svelte';
   import FindArtSheet from '../shared/FindArtSheet.svelte';
   import OneNameSheet from './OneNameSheet.svelte';
   import { go } from '../../lib/router.svelte.js';
@@ -158,7 +159,7 @@
         <h2 class="cq-h1" style="margin: 0; overflow-wrap: anywhere;">{name}</h2>
         {#if chip}<span class="cq-chip {chip.cls}">{chip.text}</span>{/if}
       </div>
-      {#if who}<p class="ap-facts">{factsLine(who)}</p>{/if}
+      {#if who}<p class="ap-facts">{factsLine(who, own.length)}</p>{/if}
       {#if who?.ways}
         <div class="ap-ways">
           <p>Its albums write the name in {who.ways.length} ways, so players show {who.ways.length === 2 ? 'two' : 'several'} artists: {#each who.ways as w, i (w.name)}{i ? ', ' : ''}<strong>{w.name}</strong> on {w.albums}{w.apart ? ` (it differs in ${w.apart})` : ''}{/each}.</p>
@@ -233,9 +234,11 @@
     <section class="cq-stack" style="gap: 12px;" aria-label="Not in your library">
       <div class="ap-dischead">
         <h3 class="cq-h2" style="margin: 0;">Not in your library · from MusicBrainz</h3>
-        <button type="button" class="cq-btn cq-btn--quiet" onclick={() => (typesOpen = true)}>Release types…</button>
+        <button type="button" class="cq-btn cq-btn--quiet" disabled={!releaseTypes.loaded} onclick={() => (typesOpen = true)}>Release types…</button>
       </div>
-      {#if disc.state === 'asking' || disc.state === 'idle'}
+      {#if !releaseTypes.loaded}
+        <ListWait line what="release types" failed={releaseTypes.failed} again={loadReleaseTypes} />
+      {:else if disc.state === 'asking' || disc.state === 'idle'}
         <p class="cq-hint" style="margin: 0;">Asking MusicBrainz…</p>
       {:else if disc.state === 'failed'}
         <p class="cq-hint" style="margin: 0;">{disc.error || 'MusicBrainz couldn’t be asked'}. Open the artist again to try once more.</p>

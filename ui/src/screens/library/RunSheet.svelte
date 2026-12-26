@@ -7,7 +7,7 @@
 <script>
   import { onMount, untrack } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
-  import { say, fail, why } from '../../lib/toast.svelte.js';
+  import { say, fail, failed, why } from '../../lib/toast.svelte.js';
   import { current, lib, pokeJobs } from '../../lib/library.svelte.js';
   import { loadAlbums } from '../../lib/albums.svelte.js';
   import { sound, duration, loadSound } from '../../lib/sound.svelte.js';
@@ -66,9 +66,10 @@
       if (isOk(status)) much = /** @type {any} */ (data);
     }
     if (key || action !== 'clean' || !folders.length) return;
-    const { status, data } = await api(`/api/libraries/${current()?.id}/old-tags`, { folders });
-    if (!isOk(status)) {
-      oldFault = 'The old tags couldn’t be read. Try again.';
+    const result = await api(`/api/libraries/${current()?.id}/old-tags`, { folders });
+    const data = result.data;
+    if (!isOk(result.status)) {
+      oldFault = `The old tags couldn’t be read: ${why(result).text}`;
       return;
     }
     const used = (data.tags ?? []).filter((/** @type {{ read_by?: string[], over?: boolean }} */ t) => t.read_by?.length && !t.over).map((/** @type {{ name: string }} */ t) => t.name);
@@ -142,9 +143,14 @@
 
   async function stop() {
     if (!live) return;
-    await api(`/api/jobs/${live.job}/cancel`, {});
+    const number = live.job;
+    const result = await api(`/api/jobs/${number}/cancel`, {});
     await Promise.all([pokeJobs(), loadAlbums()]);
-    say(`Stopped: ${name} · ${action === 'health' ? 'what was played stays known' : 'what it had written stays, and can be undone'}`);
+    // Stopped only where the service says so; the answer alone may have been lost on its way.
+    const state = lib.jobs.find((j) => j.id === number)?.state;
+    if (isOk(result.status) || state === 'cancelled') say(`Stopped: ${name} · ${action === 'health' ? 'what was played stays known' : 'what it had written stays, and can be undone'}`);
+    else if (state === 'finished') say(`${name} had finished already`);
+    else failed(result, `${name} wasn’t stopped`);
   }
   async function undo() {
     if (!live || busy) return;
