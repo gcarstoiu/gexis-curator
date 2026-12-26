@@ -16,6 +16,8 @@ export const failure = $state({
   lines: [],
   /** @type {string | null} */
   ref: null,
+  /** What it is about, by which it can be taken back; '' for most. */
+  key: '',
 });
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -41,15 +43,23 @@ export function say(text, action = null) {
   );
 }
 
-/** Show an error until it is closed. @param {Line[] | string} lines @param {string | null} [ref] */
-export function fail(lines, ref = null) {
+/** Show an error until it is closed, or, with a key, taken back by it. @param {Line[] | string} lines @param {string | null} [ref] @param {string} [key] */
+export function fail(lines, ref = null, key = '') {
   failure.lines = typeof lines === 'string' ? [{ head: '', text: lines }] : lines;
   failure.ref = ref;
+  failure.key = key;
 }
 
 export function dismiss() {
   failure.lines = [];
   failure.ref = null;
+  failure.key = '';
+}
+
+/** Take back the error shown under this key, as what it was about is asked for again; any
+ *  other stays until it is closed. @param {string} key */
+export function takeBack(key) {
+  if (key && failure.key === key) dismiss();
 }
 
 // What a refusal means, where the service doesn't say it in its own words.
@@ -88,9 +98,9 @@ export function sentence(result, fallback) {
 
 /**
  * Show a failed call as an error, after what didn't happen, such as "Match didn’t start".
- * @param {{ status: number, data: Record<string, any> }} result @param {string} what
+ * @param {{ status: number, data: Record<string, any> }} result @param {string} what @param {string} [key] by which it can be taken back
  */
-export function failed(result, what) {
+export function failed(result, what, key = '') {
   const { text, ref } = why(result);
-  fail([{ head: `${what}:`, text }], ref);
+  fail([{ head: `${what}:`, text }], ref, key);
 }
