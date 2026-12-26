@@ -1360,6 +1360,14 @@ class Libraries:
             self._credited[library] = kept
         return kept[1]
 
+    def known(self, library: int) -> dict[str, str]:
+        """What MusicBrainz calls the library's artists, those looked up."""
+        rows = self.conn.execute(
+            "SELECT mbid, json_extract(detail, '$.facts.name') FROM artists WHERE library_id = ?",
+            (library,),
+        )
+        return {str(mbid): str(name) for mbid, name in rows if name}
+
     def releases(self, library: int) -> dict[str, bool]:
         """Whether each folder's files all name a MusicBrainz release, read from the kept
         summaries without loading them whole (decision 0079); folders not summed up yet are
@@ -1537,7 +1545,8 @@ def report_hooks(
         for album in albums:
             if album["folder"] in meant:
                 album["lengths"] = meant[album["folder"]]
-        return {"albums": albums, "plugins": plugins.running("report_check")}
+        known = libraries.known(library)
+        return {"albums": albums, "plugins": plugins.running("report_check"), "known": known}
 
     def record(job: dict[str, Any], _subject: str, outcome: str, detail: Any) -> Any:
         if outcome != "done":

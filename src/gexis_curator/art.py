@@ -76,6 +76,7 @@ from .pictures import fetched as fetched_from
 from .plugins import PLUGINS_KEY
 from .proposals import MATCH_KEY
 from .sources import SOURCES_KEY, order
+from .spelling import JOINED
 
 log = logging.getLogger(__name__)
 
@@ -930,9 +931,7 @@ def _looked_for(request: web.Request, own: str) -> tuple[str, str]:
 
 
 # What joins the names of a compound artist: each is offered to look for by itself.
-_JOINED = re.compile(
-    r"\s*[,;&]\s*|\s+(?:/|\+|feat\.?|featuring|ft\.?|with|vs\.?|and)\s+", re.IGNORECASE
-)
+_JOINED = re.compile(JOINED, re.IGNORECASE)
 
 
 def names_in(name: str) -> list[str]:

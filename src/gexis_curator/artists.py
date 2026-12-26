@@ -52,7 +52,7 @@ from .outside import CLIENT_KEY, USER_AGENT
 from .settings import Settings, asked
 from .slots import SlotClient
 from .sources import used
-from .spelling import apart, best
+from .spelling import alone, apart, best, of_all
 
 log = logging.getLogger(__name__)
 
@@ -843,7 +843,9 @@ def album_artists(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, An
                     "spelt": defaultdict(list),
                 },
             )
-            if name:
+            if name and of_all(credited):
+                entry.setdefault("with_others", name)
+            elif name:
                 entry["spelt"][name].append(album["folder"])
             entry["names"].add(_called(name))
             entry["albums"].append(album["folder"])
@@ -876,7 +878,9 @@ def album_artists(albums: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, An
             entry["folder"] = min(mine, key=lambda p: (-parents[p], p))
         else:
             entry["folder"] = only if only and by_parent[only] == {mbid} else None
-        entry["name"] = best(entry["spelt"])
+        # Without a name of its own, by its album's, which is of all that are on it.
+        entry["name"] = best(alone(entry["spelt"])) or entry.pop("with_others", "")
+        entry.pop("with_others", None)
         out[mbid] = entry
     return out
 
@@ -947,8 +951,8 @@ class ArtistService:
             # As MusicBrainz writes it, where an album does, or where none names it.
             known = str(((found.get(mbid) or {}).get("detail", {}).get("facts") or {}).get("name"))
             known = "" if known == "None" else known
-            spelt = entry.pop("spelt")
-            entry["name"] = best(spelt, known)
+            spelt = alone(entry.pop("spelt"), known)
+            entry["name"] = best(spelt, known) or entry["name"]
             if len(spelt) > 1:
                 entry["ways"] = [
                     {
@@ -1497,7 +1501,7 @@ async def pick_bio(request: web.Request) -> web.Response:
             if entry is None:
                 return refuse("not found", NO_ARTIST, 404)
             service.artists.keep(
-                library["id"], body["mbid"], "kept", {"name": best(entry["spelt"]), "waiting": []}
+                library["id"], body["mbid"], "kept", {"name": entry["name"], "waiting": []}
             )
             kept = service.artists.all(library["id"]).get(body["mbid"])
     chosen = next((b for b in bios if b.get("source") == body["source"]), None)
@@ -1549,9 +1553,10 @@ async def one_name(request: web.Request) -> web.Response:
     entry = album_artists(service.credited(library["id"])).get(body["mbid"])
     if entry is None:
         return refuse("not found", NO_ARTIST, 404)
-    spelt = entry["spelt"]
     facts = (service.artists.all(library["id"]).get(body["mbid"]) or {}).get("detail") or {}
-    if body["name"] not in {*spelt, (facts.get("facts") or {}).get("name")}:
+    known = str((facts.get("facts") or {}).get("name") or "")
+    spelt = alone(entry["spelt"], known)
+    if body["name"] not in {*spelt, known} - {""}:
         return refuse("name", UNEXPECTED, 422)
     others = [n for n in spelt if n != body["name"]]
     folders = sorted({f for n in others for f in spelt[n]})

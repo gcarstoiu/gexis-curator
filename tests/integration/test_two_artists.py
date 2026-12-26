@@ -18,6 +18,7 @@ from mediafile import MediaFile
 
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
+from gexis_curator.artists import ARTISTS_KEY
 from gexis_curator.config import Config
 from gexis_curator.proposals import MATCH_KEY
 
@@ -279,3 +280,80 @@ async def test_one_name_for_an_artist_written_in_two_ways(client: Client, tmp_pa
     assert MediaFile(str(third)).albumartist == straight
     again = await client.post("/api/libraries/1/artists/name", json={"mbid": ROOF, "name": "x"})
     assert again.status == 422
+
+
+async def test_one_name_is_written_as_shown_and_over_no_other_artists(
+    client: Client, tmp_path: Path
+) -> None:
+    mbid, there = "a4444444-0000-0000-0000-000000000000", tmp_path / "music" / "Low Tides"
+    ids: dict[str, Any] = {"mb_albumartistid": mbid}
+    full, short = "The Low Tides", "Low Tides"
+    make(there / "1" / "01.mp3", title="t", album="1", artist=full, albumartist=full, **ids)
+    tracks = (full, f"{full} feat. Marram", "Marram & the Red Low Tides", f"{short} & Marram")
+    for n, artist in enumerate(tracks, 1):
+        make(
+            there / "2" / f"0{n}.mp3", title="t", artist=artist, album="2", albumartist=short, **ids
+        )
+    # Another artist, whose name is this one's and more, as its file's list of artists says.
+    kite = f"Kite & {short}"
+    more: dict[str, Any] = {"title": "t", "album": "2", "albumartist": short, "artist": kite, **ids}
+    make(there / "2" / "05.mp3", artists=[kite], **more)
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    response = await client.post("/api/libraries/1/artists/name", json={"mbid": mbid, "name": full})
+    assert response.status == 202
+    await idle(client)
+    written = [MediaFile(str(there / "2" / f"0{n}.mp3")) for n in range(1, 6)]
+    assert [m.artist for m in written] == [*tracks[:3], f"{full} & Marram", kite]
+    assert {m.albumartist for m in written} == {full}
+
+
+@pytest.mark.parametrize("ids", [[ROOF, KITE], [ROOF]])
+async def test_an_album_of_two_artists_is_no_spelling_of_the_first(
+    client: Client, tmp_path: Path, ids: list[str]
+) -> None:
+    """Files tagged by another program: both artists in one text, and no list of names."""
+    both, music = "Tin Roof & Kite Season", tmp_path / "music"
+    of: dict[str, Any] = {"artist": both, "albumartist": both, "mb_albumartistids": ids}
+    joint = music / "Tin Roof" / "2020 - Together" / "01.mp3"
+    make(joint, title="t", album="Together", **of)
+    make(
+        music / "Tin Roof" / "2021 - Again" / "01.mp3",
+        title="t",
+        album="Again",
+        artist="Tin roof",
+        albumartist="Tin roof",
+        mb_albumartistid=ROOF,
+    )
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    artists, _ = await shown(client)
+    assert artists[ROOF]["name"] == "Tin Roof" and "with_others" not in artists[ROOF]
+    assert {w["name"] for w in artists[ROOF]["ways"]} == {"Tin Roof", "Tin roof"}
+    assert "Tin Roof/2020 - Together" in artists[ROOF]["albums"]
+    report = (await (await client.get("/api/libraries/1/report")).json())["report"]
+    [section] = [s for s in report["sections"] if s["section"] == "names"]
+    assert [f["message"] for f in section["findings"]] == [
+        "on 2 albums · “Tin roof” on 1, apart by capital letters"
+    ]
+    await client.post("/api/libraries/1/artists/name", json={"mbid": ROOF, "name": "Tin Roof"})
+    await idle(client)
+    assert (MediaFile(str(joint)).artist, MediaFile(str(joint)).albumartist) == (both, both)
+    artists, _ = await shown(client)
+    assert "ways" not in artists[ROOF]
+
+
+async def test_the_report_and_the_page_suggest_one_spelling(client: Client, tmp_path: Path) -> None:
+    """MusicBrainz's, though more albums have another."""
+    mbid = "a4444444-0000-0000-0000-000000000000"
+    for n, name in enumerate(("KITES", "KITES", "Kites"), 1):
+        where = tmp_path / "music" / "Kites" / str(n) / "01.mp3"
+        make(where, title="t", album=str(n), albumartist=name, mb_albumartistid=mbid)
+    client.app[ARTISTS_KEY].artists.keep(1, mbid, "kept", {"facts": {"name": "Kites"}})
+    await client.post("/api/libraries/1/scan", json={})
+    await idle(client)
+    artists, _ = await shown(client)
+    assert [w["name"] for w in artists[mbid]["ways"]] == ["Kites", "KITES"]
+    report = (await (await client.get("/api/libraries/1/report")).json())["report"]
+    [section] = [s for s in report["sections"] if s["section"] == "names"]
+    assert [f["title"] for f in section["findings"]] == ["Kites"]

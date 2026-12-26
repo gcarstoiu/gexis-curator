@@ -68,13 +68,51 @@ def best(names: Mapping[str, Sequence[Any]], known: str = "") -> str:
     return min(names, key=lambda n: (-len(names[n]), n)) if names else known
 
 
+# What joins the names of several artists in one text.
+JOINED = r"\s*[,;&]\s*|\s+(?:/|\+|feat\.?|featuring|ft\.?|with|vs\.?|and)\s+"
+# Where a whole name begins and ends in such a text: at its ends, at what joins it to
+# another, or at brackets around a guest.
+_GUEST = r"\s*[(\[]\s*(?:feat\.?|featuring|ft\.?|with)\s+"
+_BEFORE = rf"^\s*|{JOINED}|\s*,\s*and\s+|{_GUEST}"
+_AFTER = rf"\s*$|{JOINED}|{_GUEST}|\s*[)\]]"
+# What a comma joins to a name that isn't another's: "Low Tides, The" is one name.
+_OF_IT = rf"\s*,\s*(?:the|jr|sr|ii|iii)\b\.?(?:{_AFTER})"
+
+
+def _within(names: Iterable[str]) -> re.Pattern[str]:
+    """These names, each only as a whole name in a text."""
+    pattern = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(rf"({_BEFORE})({pattern})(?!{_OF_IT})(?={_AFTER})", re.IGNORECASE)
+
+
 def respelt(value: Any, names: Iterable[str], to: str) -> Any:
     """A tag's value with an artist's other names written as one: the whole of it, each of a
-    list, or where several artists are named in one text."""
-    others = sorted({n for n in names if n and n != to}, key=len, reverse=True)
+    list, or a whole name where several artists are named in one text. A name that is right
+    already stays, and so does one that is a part of another artist's."""
+    others = {n for n in names if n and n != to}
     if isinstance(value, list):
         return [respelt(v, others, to) for v in value]
-    if not isinstance(value, str) or not others:
+    if not isinstance(value, str) or not others or value == to:
         return value
-    pattern = "|".join(re.escape(n) for n in others)
-    return re.sub(rf"(?<!\w)(?:{pattern})(?!\w)", lambda _found: to, value)
+    if value in others:
+        return to
+    # The right name is looked for too: where it stands, none in it is written anew.
+    return _within({*others, to}).sub(lambda m: m[1] + (to if m[2] in others else m[2]), value)
+
+
+def of_all(credited: Sequence[tuple[str, str]]) -> bool:
+    """Whether the one name an album's files give is that of all its artists together: they
+    name several MusicBrainz artists and not each one's name. It is no spelling of the first."""
+    return len(credited) > 1 and not any(name for _, name in credited[1:])
+
+
+def alone(ways: Mapping[str, Sequence[Any]], known: str = "") -> dict[str, Sequence[Any]]:
+    """The ways an artist's albums write its name, without those that name others beside it, as
+    an album of two artists does whose files name one MusicBrainz artist only. known: as
+    MusicBrainz writes it, which may be such a name."""
+
+    def joint(name: str) -> bool:
+        others = [n for n in ways if n != name and n in name and not apart(n, name)]
+        return name != known and bool(others) and _within(others).search(name) is not None
+
+    return {n: on for n, on in ways.items() if not joint(n)}
