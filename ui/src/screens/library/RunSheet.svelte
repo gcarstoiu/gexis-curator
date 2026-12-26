@@ -66,9 +66,10 @@
       if (isOk(status)) much = /** @type {any} */ (data);
     }
     if (key || action !== 'clean' || !folders.length) return;
-    const { status, data } = await api(`/api/libraries/${current()?.id}/old-tags`, { folders });
-    if (!isOk(status)) {
-      oldFault = 'The old tags couldn’t be read. Try again.';
+    const result = await api(`/api/libraries/${current()?.id}/old-tags`, { folders });
+    const data = result.data;
+    if (!isOk(result.status)) {
+      oldFault = `The old tags couldn’t be read: ${why(result).text}`;
       return;
     }
     const used = (data.tags ?? []).filter((/** @type {{ read_by?: string[], over?: boolean }} */ t) => t.read_by?.length && !t.over).map((/** @type {{ name: string }} */ t) => t.name);

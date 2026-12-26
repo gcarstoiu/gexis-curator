@@ -68,8 +68,7 @@
   /** @type {string[]} */
   let picked = $state([]);
   let cap = $state(STEP);
-  /** @type {Record<string, string>} */
-  let found = $state({});
+  let found = $state.raw(/** @type {Record<string, string>} */ ({}));
   /** @type {string[] | null} */
   let matching = $state(null);
   // Find a cover… for the album shown (decision 0063).

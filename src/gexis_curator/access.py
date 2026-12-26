@@ -29,7 +29,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from .body import UNEXPECTED, read_json, refuse
+from .body import LET_IN, UNEXPECTED, read_json, refuse
 from .settings import Settings
 
 COOKIE = "curator_session"
@@ -400,6 +400,7 @@ async def require_login(
     access = request.app[ACCESS_KEY]
     if not access.logged_in(token) and not access.home_lets_in(request):
         return refuse("login", "you’re no longer logged in. Log in again.", 401)
+    request[LET_IN] = True
     response = await handler(request)
     # Renewed on every visit, unless the handler set the cookie itself (log out, a new password).
     if token and COOKIE not in response.cookies:

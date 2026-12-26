@@ -14,6 +14,7 @@ from audio_for_tests import make
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
+from gexis_curator.proposals import MATCH_KEY
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -94,6 +95,20 @@ async def test_a_search_finds_track_titles_and_file_names(client: Client) -> Non
     found = (await get(client, "/api/libraries/1/albums/search", q="broken"))[1]["found"]
     assert found == {"Untagged": "File: broken.mp3"}
     assert (await get(client, "/api/libraries/1/albums/search", q="m"))[1]["found"] == {}
+
+
+async def test_a_search_finds_every_album_with_the_word(client: Client) -> None:
+    """It stopped at the first 500 by folder, and the page counted them as all."""
+    conn = client.app[MATCH_KEY].libraries.conn
+    columns = [c[1] for c in conn.execute("PRAGMA table_info(files)")]
+    row = conn.execute(f"SELECT {', '.join(columns)} FROM files WHERE name = '02 moon.mp3'")
+    kept = dict(zip(columns, row.fetchone(), strict=True))
+    conn.executemany(
+        f"INSERT INTO files ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+        [tuple({**kept, "folder": f"More {n:03d}"}.values()) for n in range(700)],
+    )
+    found = (await get(client, "/api/libraries/1/albums/search", q="moon"))[1]["found"]
+    assert len(found) == 701 and found["More 699"] == "Track 2: Moon"
 
 
 async def test_one_album_with_its_tracks(client: Client) -> None:

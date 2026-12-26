@@ -32,9 +32,6 @@ from .outside import CLIENT_KEY
 from .proposals import MATCH_KEY, WAITS, MatchService, place
 from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_by, read_file, shown_over
 
-# A search lists at most this many albums found by a track title or file name.
-FOUND = 500
-
 # Loose tracks are of every year and genre: most of them say nothing of the collection.
 _NO_YEAR: dict[str, Any] = {"year": None, "genre": ""}
 
@@ -174,8 +171,6 @@ def searched(service: MatchService, library: int, text: str) -> dict[str, str]:
             found[folder] = f"Track {track}: {title}" if track else f"Track: {title}"
         elif wanted in name.casefold():
             found[folder] = f"File: {name}"
-        if len(found) >= FOUND:
-            break
     return found
 
 
@@ -553,10 +548,6 @@ def _facts_now(service: MatchService, library: int) -> dict[str, Any]:
     return kept[1]
 
 
-# Old tags listed for at most this many albums at once.
-OLD_ALBUMS = 5000
-
-
 def old_in(root: Path, albums: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The tags other programs left in these albums' files (decision 0056): each name, how
     many files and albums have it, a value from one of them, and what players were seen
@@ -611,7 +602,7 @@ async def old_tags(request: web.Request) -> web.Response:
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     chosen = body["folders"]
-    if not chosen or len(chosen) > OLD_ALBUMS or not all(isinstance(f, str) for f in chosen):
+    if not chosen or not all(isinstance(f, str) for f in chosen):
         return refuse("folders", UNEXPECTED, 422)
     wanted = set(chosen)
 
