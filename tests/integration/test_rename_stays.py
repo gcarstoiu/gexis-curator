@@ -182,6 +182,29 @@ async def test_a_file_called_as_an_artists_says_whose_its_folder_is(
     assert tree(old) == before
 
 
+@pytest.mark.parametrize("others", ["Bea", "Bea, twice"])
+async def test_a_folder_of_several_artists_is_none_of_theirs(
+    aiohttp_client: ClientMaker, tmp_path: Path, others: str
+) -> None:
+    """Also once only one artist's albums are left in it, whatever its files are called."""
+
+    def build(old: Path) -> None:
+        files(old / "Downloads", "fanart.jpg", "setup.exe")
+        album(old / "Downloads/A", "rel-1", album="Aft")
+        of: dict[str, Any] = {"albumartist": "Bea", "artist": "Bea"}
+        album(old / "Downloads/B", "rel-2", album="Bow", **of)
+        if others != "Bea":
+            album(old / "Downloads/C", "rel-3", album="Cay", **of)
+
+    client, old = await library(aiohttp_client, tmp_path, build)
+    before = tree(old)
+    job = await every(client)
+    loose = [n for n in names(old) if not n.endswith(".mp3")]
+    assert loose == ["Downloads/fanart.jpg", "Downloads/setup.exe"]
+    await undone(client, job)
+    assert tree(old) == before
+
+
 @pytest.mark.parametrize("discs", [False, True])
 async def test_a_bonus_dvd_makes_an_albums_folder_no_other(
     aiohttp_client: ClientMaker, tmp_path: Path, discs: bool

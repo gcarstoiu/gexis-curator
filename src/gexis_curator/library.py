@@ -55,8 +55,10 @@ MODES = ("inplace", "copy", "move")
 LAST = "libraries.last"
 # The setting that lists the libraries removed whose rows are still going (removing.py).
 LEAVING = "libraries.leaving"
-# The hint about a folder that it is an artist's, noted as the first of its albums leaves it.
+# The hint about a folder that it is an artist's, noted as the first of its albums leaves it; and
+# that it is none's, as those in it were by several, which its last albums don't say any more.
 ARTISTS = "artists"
+MIXED = "several artists"
 # What the folder a library's music comes from is called; the screens name it by its path.
 _OLD = " (old folder)"
 # Mount points that are the system's, not the user's.
@@ -1197,12 +1199,12 @@ class Libraries:
         looks for. Of several only the outermost is the artist's (applying._artists_old): the
         others are a box set's, or an album's with its copies. What else is in it goes with the
         last album that leaves (applying._with_the_artist): as others leave before it, it is
-        noted that it was the artist's. stays: the artist's folder it is to have; nothing in that
-        is an older one. leaves: whether the album goes from there, and isn't copied."""
+        noted whose it was. stays: the artist's folder it is to have; nothing in that is an older
+        one. leaves: whether the album goes from there, and isn't copied."""
         if stays and (folder == stays or folder.startswith(f"{stays}/")):
             return []
         out: list[tuple[str, bool]] = []
-        hinted = self.hinted(library, ARTISTS)
+        hinted, mixed = self.hinted(library, ARTISTS), self.hinted(library, MIXED)
         noted = ""
         at = folder
         while at:
@@ -1217,11 +1219,16 @@ class Libraries:
                 several = not is_its_own(leaf, [said])
             if len(artists) == 1:
                 [name] = artists.values()
-                known = several or at in hinted or has_the_name(leaf, name)
+                named = has_the_name(leaf, name)
+                if at in mixed and not named:
+                    break
+                known = several or at in hinted or named
                 if known or at != folder:
                     out.append((at, known))
                 noted = at if several else noted
-            elif at != folder:
+            elif artists or at != folder:
+                if leaves and artists and at not in mixed:
+                    self.hint(library, at, MIXED, True)
                 break  # of several artists, and so is every folder above it
             at = at.rpartition("/")[0]
         if leaves and noted and noted not in hinted:
