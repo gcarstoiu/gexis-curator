@@ -196,7 +196,7 @@ def fake_match(subject: str, params: Mapping[str, Any], _slots: SlotClient) -> d
     if params.get("leave"):
         return {"state": "left alone"}
     seen = {"acoustid": bool(params.get("acoustid")), "files": 1, "recordings": 0}
-    if subject == "Busy":
+    if subject == "Busy" or (Path(params.get("root") or "/none").parent / "busy").exists():
         raise RuntimeError("Failed: MusicBrainz answered HTTP 503")
     # An album of two tracks with one of them: the other is Many's 3.mp3 (decision 0097).
     if subject == "Lacks":
