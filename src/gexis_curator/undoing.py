@@ -290,7 +290,10 @@ def _only_here(without: Sequence[Record], music: Collection[str], folder: Path) 
         listed = f"{', '.join(names[:2])} and {len(names) - 2} more files"
     else:
         listed = " and ".join([*([", ".join(names[:-1])] if names[1:] else []), names[-1]])
-    where = folder.parent if all(r["detail"].get("of_the_artist") for r in without) else folder
+    where = folder
+    if all(r["detail"].get("of_the_artist") for r in without):
+        of = without[0]["detail"].get("of")
+        where = Path(of).parent if of else folder.parent
     if len(names) == 1:
         is_, was, one, it = "is", "it was", "one", "it"
     else:

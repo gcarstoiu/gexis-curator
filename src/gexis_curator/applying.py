@@ -2036,7 +2036,9 @@ def undo_records(
         elif outcome == "undone" and record["detail"].get("of_the_artist"):
             # The artist's, there for another album still: that one takes it away.
             after = Path(record["path_after"])
-            result |= {"stays": str(after.parent)} if after.exists() else {}
+            if after.exists():
+                of = (originals or {}).get(str(after))
+                result |= {"stays": str(after.parent), "of": str(of) if of else None}
         if done is not None and outcome == "undone" and any(about[p] > 1 for p in _paths(record)):
             done(result)
         return result

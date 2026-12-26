@@ -377,6 +377,27 @@ def test_the_artists_picture_goes_only_where_the_old_folder_has_it(
     assert snapshot(tmp_path / "new") == {}
 
 
+def test_an_artists_picture_handed_on_is_known_by_where_it_came_from(tmp_path: Path) -> None:
+    """Albums in the library's own folder, by a template without artists: the picture of one
+    artist goes with the last album of all."""
+    curator = Curator(tmp_path, "old", "new")
+    old, new = tmp_path / "old", tmp_path / "new"
+    for name in ("Band/One", "Other/Two"):
+        album(old, name)
+    (old / "Band" / "artist.jpg").write_bytes(b"the band")
+    more = {"target": str(new), "mode": "copy", "lands": True, "of_the_artist": True}
+    for name in ("Band/One", "Other/Two"):
+        changes = renamed(name, name.split("/")[1], "1.flac", "2.mp3")
+        assert curator.apply(name, changes, **more)["state"] == "applied"
+    before_this_version(curator)
+    for job, name in ((1, "Band/One"), (2, "Other/Two")):
+        of = {"root": str(old), "had": True, "folder": name, "folders": [name]}
+        done = curator.undo(job, name, copied=of, home_root=None, root=None)
+        assert outcomes(done) == {"undone"}, done
+        assert (new / "artist.jpg").exists() == (job == 1)
+    assert snapshot(new) == {}
+
+
 @pytest.mark.parametrize("old", [False, True], ids=["now", "copied before"])
 def test_an_original_by_another_name_is_there(
     copied: tuple[Curator, dict[str, Any]], tmp_path: Path, old: bool

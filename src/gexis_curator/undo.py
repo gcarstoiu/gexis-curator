@@ -193,7 +193,7 @@ class UndoStore:
     def marked(self, results: list[dict[str, Any]]) -> None:
         """What putting records back came to, for each. A folder a job made, or a file of the
         artist's, where other albums are still: whoever leaves it last takes it away (stays:
-        the folder)."""
+        the folder; of: what a file is a copy of, where its record didn't say)."""
         with whole(self.conn):
             for result in results:
                 self.mark(result["id"], result["outcome"], result["note"] or None)
@@ -201,6 +201,12 @@ class UndoStore:
                 if result.get("stays"):
                     folds = bool(result.get("folds"))
                     self._handed_on(result["id"], str(result["stays"]), folds)
+                if result.get("of"):
+                    # The album it goes to came from another folder, perhaps another artist's.
+                    self.conn.execute(
+                        "UPDATE undo SET detail = json_set(detail, '$.of', ?) WHERE id = ?",
+                        (result["of"], result["id"]),
+                    )
 
     def _handed_on(self, record: int, folder: str, folds: bool) -> None:
         """A folder's record goes to another album in it that can still be undone, one of the

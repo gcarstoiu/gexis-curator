@@ -1331,7 +1331,8 @@ def _put_back(
         for name in params["names"].get(folder) or []:
             service.libraries.ignore(library, folder, name, False)
         service.proposals.told(library)
-    if found and copy_in is None and not cover_only and found["detail"].get("copied") is not None:
+    copies = applied.get("mode") == "copy"
+    if found and not copies and not cover_only and found["detail"].get("copied") is not None:
         # Copied since, which is no change of it: it is still that copy's original.
         seen = service.libraries.signature(library, folder)
         now = {**found["detail"], "seen": seen}
