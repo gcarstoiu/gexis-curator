@@ -193,8 +193,9 @@ def by_sound(ask: Asked, heard: Mapping[str, Sequence[str] | None]) -> list[Grou
 
 def words(name: str, close: bool = False) -> list[str]:
     """A name's words for MusicBrainz's search; close: also spelled slightly differently."""
-    # O'Neill is one word of MusicBrainz's.
-    found = re.findall(r"\w+(?:['’]\w+)*", name)
+    # O'Neill is one word of MusicBrainz's. In small letters, as AND, OR and NOT in capitals
+    # are the search's own commands: MARRAM AND ORIOLE was a question it refused.
+    found = [w.lower() for w in re.findall(r"\w+(?:['’]\w+)*", name)]
     if not close:
         return found
     # Within one letter for a short word, two for a longer one. And as it is, as a name that

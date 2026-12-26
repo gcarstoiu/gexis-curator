@@ -8,6 +8,7 @@
   import { say, fail } from '../../lib/toast.svelte.js';
   import { loadProposals } from '../../lib/matching.svelte.js';
   import { albums, loadAlbums, sendEdit } from '../../lib/albums.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ folders: string[], close: () => void, done?: (job: number | null) => void }} */
   let { folders, close, done } = $props();
@@ -59,10 +60,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && leave()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={leave}></button>
-<div class="cq-sheet" role="dialog" aria-modal="true" aria-labelledby="bk-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-sheet" role="dialog" aria-modal="true" aria-labelledby="bk-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={leave}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap;">
       <div class="cq-stack" style="gap: 4px;">
@@ -88,7 +87,7 @@
         >
       {/each}
     </div>
-    <p class="cq-hint" style="margin: 0;">A field marked Mixed differs between the albums; left empty, each keeps its own. A new album artist or year also renames their folders, by the library’s names.</p>
+    <p class="cq-hint" style="margin: 0;">A field marked Mixed differs between the albums; left empty, each keeps its own. A new album artist or year changes the tags. Rename then gives their folders the new names.</p>
     {#if matched}
       <p class="cq-hint" style="margin: 0;">Some of them are identified as MusicBrainz releases. What you change here stays changed: identifying them again later doesn’t put the releases’ values back.</p>
     {/if}
@@ -100,7 +99,7 @@
         <span class="cq-hint">{busy ? 'Working out the changes from the files…' : n === 0 ? 'No changes yet' : `${count(n, 'field')} on ${count(folders.length, 'album')}, marked in teal`}</span>
         <div class="cq-row" style="gap: 10px;">
           <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>
-          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !n} onclick={add}>Work out the changes</button>
+          <button type="button" class="cq-btn cq-btn--primary" disabled={busy || !n} onclick={add}>Write to {count(folders.length, 'album')}</button>
         </div>
       </div>
     {/if}

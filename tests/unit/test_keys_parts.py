@@ -49,6 +49,20 @@ def test_the_database_is_readable_by_the_service_only(tmp_path: Path) -> None:
     conn.close()
 
 
+def test_short_and_common_texts_are_left_readable() -> None:
+    line = "Job 3 finished: identify 12 folders, all is well at nas.lan:8080"
+    for value in ("i", "12", "all"):
+        hide(value, whole=True)
+    assert scrub(line) == line
+    # A longer one only as a word of its own; a secret wherever it stands.
+    hide("well", whole=True)
+    hide("nas.lan:8080", whole=True)
+    assert scrub(line) == "Job 3 finished: identify 12 folders, all is [key] at [key]"
+    assert scrub("swells, farewell; http://nas.lan:8080/x") == "swells, farewell; http://[key]/x"
+    hide("ZQ9")
+    assert scrub("tokenZQ9x") == "token[key]x"
+
+
 def _record(msg: str, *args: object) -> logging.LogRecord:
     return logging.LogRecord("t", logging.WARNING, __file__, 1, msg, args, None)
 

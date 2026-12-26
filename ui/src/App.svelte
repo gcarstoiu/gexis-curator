@@ -15,8 +15,9 @@
   import { moving, sources, toIdentify, loadMoving } from './lib/moving.svelte.js';
   import { carryOn } from './lib/duplicates.svelte.js';
   import { listen, unlisten } from './lib/events.svelte.js';
-  import { api } from './lib/api.js';
+  import { api, isOk } from './lib/api.js';
   import { session } from './lib/session.svelte.js';
+  import { onTop } from './lib/onTop.js';
   import Home from './screens/Home.svelte';
   import Identify from './screens/Identify.svelte';
   import Library from './screens/Library.svelte';
@@ -34,16 +35,30 @@
   let menuOpen = $state(false);
 
   // Where the browser lands: first start until a password is set, then log
-  // in until this browser is logged in (decision 0019).
+  // in until this browser is logged in (decision 0019). Without an answer the page says so,
+  // and asks again every few seconds.
+  let unanswered = $state(false);
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let again;
+  async function begin() {
+    clearTimeout(again);
+    const { status, data } = await api('/api/session');
+    unanswered = !isOk(status);
+    if (unanswered) {
+      again = setTimeout(begin, 5000);
+      return;
+    }
+    session.state = data.state;
+    session.wait = data.wait ?? 0;
+    session.home = data.home ?? false;
+    session.askAtHome = data.askAtHome ?? true;
+    session.otherName = data.otherName ?? false;
+    if (data.state === 'setup' && route.page !== 'start') go('start');
+    else if (data.state === 'login' && route.page !== 'login') go('login');
+  }
   onMount(() => {
-    api('/api/session').then(({ data }) => {
-      session.state = data.state;
-      session.wait = data.wait ?? 0;
-      session.home = data.home ?? false;
-      session.askAtHome = data.askAtHome ?? true;
-      if (data.state === 'setup' && route.page !== 'start') go('start');
-      else if (data.state === 'login' && route.page !== 'login') go('login');
-    });
+    begin();
+    return () => clearTimeout(again);
   });
   // Logged in: the library and its checks. Where no library was ever added, first start
   // carries on at its library step (Phase 4); once the last was removed, the curator stays
@@ -190,7 +205,13 @@
 
 <div class="cq-app" style="font-family: var(--font-ui); color: var(--ink);">
   {#if session.state === 'loading'}
-    <!-- Nothing until the service says where to start. -->
+    <!-- Nothing until the service says where to start, or doesn't answer. -->
+    {#if unanswered}
+      <div class="cq-page"><div class="cq-empty" role="alert">
+        <h1 class="cq-h2" style="margin: 0;">The curator didn’t answer.</h1>
+        <button type="button" class="cq-btn cq-btn--primary" onclick={begin}>Try again</button>
+      </div></div>
+    {/if}
   {:else if outside}
     <Start mode={route.page === 'login' ? 'login' : 'first'} from={session.state === 'in' ? 1 : 0} done={startDone} />
   {:else}
@@ -234,7 +255,7 @@
 
         {#if menuOpen}
           <button type="button" class="cq-scrim" aria-label="Close the menu" onclick={() => (menuOpen = false)}></button>
-          <aside class="cq-drawer" aria-label="Sections">
+          <aside class="cq-drawer" aria-label="Sections" tabindex="-1" style="outline: none;" use:onTop={() => (menuOpen = false)}>
             <div class="cq-row" style="justify-content: space-between;">
               <div class="cq-brand ap-brand"><img class="ap-logo" src="/icon.svg" alt="gexis" width="28" height="28" /><span>curator</span></div>
               <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (menuOpen = false)}>Close</button>

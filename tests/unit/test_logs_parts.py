@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The log's cleaning, entries, reading and keeping (decision 0061)."""
 
+import errno
 import io
 import logging
 import sys
@@ -89,6 +90,57 @@ def test_what_reasons_name_is_blanked() -> None:
     assert cleaned("the tides rose; Tide is gone", ("Tide",)) == "the tides rose; <name> is gone"
     kept = "3 files changed where they are (7 s reading), cover.jpg among them"
     assert cleaned(kept) == kept
+
+
+NAMES = (
+    "03 Snark Broken (Wumpus Mix).flac",
+    "01 - Snark: Hunt.mp3",
+    "Snark Hunt (Live) (2003 Remaster).flac",
+    "Snark [Live].flac",
+    "Snark “Hunt”.flac",
+    "Snark 'Hunt' (Live) .m4a",
+    "Grobnitz/Frumious/Snark.flac",
+    "02 TypeError: Snark (Wumpus).ogg",
+    "Snark: Hunt (Live).lrc",
+)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_files_whole_name_is_blanked_whatever_is_in_it(name: str) -> None:
+    head = "Job 5 (edit), album 41: "
+    for said, left in (
+        (
+            head + "left as they are: {} can’t be read (UnreadableFileError), so the album can’t.",
+            head + "left as they are: <file> can’t be read (UnreadableFileError), so the album"
+            " can’t.",
+        ),
+        (head + "failed: ValueError: {}: broken", head + "failed: ValueError: <file>: broken"),
+        ("{} is already in the folder", "<file> is already in the folder"),
+        ("“{}” changed since", "“<file>” changed since"),
+        (
+            "[Errno 2] No such file or directory: '{}'",
+            "[Errno 2] No such file or directory: '<file>'",
+        ),
+        (
+            "Job 5 finished: edit 3 albums, 1 worked out, 3 failed (2 failed: {}: it can’t be"
+            " read as music, 1 failed: the disk gave an error)",
+            "Job 5 finished: edit 3 albums, 1 worked out, 3 failed (2 failed: <file>: it can’t be"
+            " read as music, 1 failed: the disk gave an error)",
+        ),
+    ):
+        assert cleaned(said.format(name)) == left
+        # With the names the entry is about, and once more: as an entry of before is cleaned.
+        assert cleaned(said.format(name), ("Snark", "Snark Hunt", "Wumpus Mix", name)) == left
+        assert logs.mended(left) == left
+
+
+def test_what_an_entry_of_before_kept_of_a_files_name_is_taken_out() -> None:
+    head = "Job 5 (edit), album 41: left as they are: "
+    for kept in ("03 Snark Broken (<file>", "01 - Snark: <file>", "<name> [Live] (<file>"):
+        assert logs.mended(f"{head}{kept} can’t be read") == f"{head}<file> can’t be read"
+    assert logs.mended("“Snark “Hunt”.flac” changed since") == "“<file>” changed since"
+    said = "3 files changed where they are (7 s reading), cover.jpg among them"
+    assert logs.mended(said) == said
 
 
 def test_the_users_own_servers_arent_named() -> None:
@@ -199,6 +251,84 @@ def test_entries_are_written_numbered_and_read_newest_first(
     logger.info("five")
     assert [e["seq"] for e in again.entries()[0]] == [5, 4, 3, 2, 1]
     assert again.size()[1] == every[-1]["time"]
+
+
+def test_a_line_cut_by_a_full_disk_hides_nothing_else(
+    tmp_path: Path, logger: logging.Logger
+) -> None:
+    """A line cut inside a sign such as ’ made the log's older entries and the zip fail."""
+    first = logs.Pipeline(tmp_path, stream=io.StringIO, clock=Clock())
+    logger.addHandler(first)
+    for n in range(3):
+        logger.info("Job %d finished: it couldn’t be written", n)
+    logger.removeHandler(first)
+    first.close()
+    [file] = first.files()
+    whole = file.read_bytes()
+    file.write_bytes(whole[: whole.rindex("’".encode()) + 1])
+
+    again = logs.Pipeline(tmp_path, stream=io.StringIO, clock=Clock())
+    # Its numbers go on from the last whole entry, and the next has a line of its own.
+    assert again.seq == 2 and again.before is not None
+    logger.addHandler(again)
+    logger.info("four")
+    assert [e["message"][:5] for e in again.entries()[0]] == ["four", "Job 1", "Job 0"]
+    assert again.size()[1] is not None
+    # Cut in its first line: the oldest entry's time isn't known, and nothing fails.
+    file.write_bytes(whole[: whole.index("’".encode()) + 1])
+    assert again.size() == (file.stat().st_size, None)
+
+
+def test_the_output_gets_each_entry_even_when_the_file_cant_be_written(
+    tmp_path: Path, logger: logging.Logger, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Full(io.StringIO):
+        def write(self, _text: str) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    out = io.StringIO()
+    pipeline = logs.Pipeline(tmp_path, stream=lambda: out, clock=Clock())
+    logger.addHandler(pipeline)
+    logger.info("one")
+    kept, pipeline.file = pipeline.file, Full()
+    logger.info("two")
+    logger.info("three")
+    pipeline.file = kept
+    logger.info("four")
+    assert [line.rsplit(" ", 1)[1] for line in out.getvalue().splitlines()] == [
+        "one",
+        "two",
+        "three",
+        "four",
+    ]
+    # Said once, not at each entry, and never the entry itself.
+    assert capsys.readouterr().err == "The log's file can't be written: No space left on device.\n"
+    assert [e["message"] for e in pipeline.entries()[0]] == ["four", "three", "two", "one"]
+
+
+def test_a_day_of_a_hundred_parts_and_more_is_kept_within_bounds(
+    tmp_path: Path, logger: logging.Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """From the hundredth part on, the curator no longer saw the file as its own: it grew
+    without end, and was never cleared."""
+    clock = Clock()
+    before = (clock.now - timedelta(days=1)).date().isoformat()
+    (tmp_path / f"curator-{before}-100.jsonl").write_text('{"seq": 7}\n' * 2000)
+    monkeypatch.setattr(logs, "PART_BYTES", 400)
+    monkeypatch.setattr(logs, "KEEP_BYTES", 4000)
+    pipeline = logs.Pipeline(tmp_path, stream=io.StringIO, clock=clock)
+    assert pipeline.files() == []  # one left over from before is cleared too
+    logger.addHandler(pipeline)
+    for i in range(400):
+        logger.info("entry %d with some words to fill the parts", i)
+    parts = [int(p.stem.rsplit("-", 1)[1]) for p in pipeline.files()]
+    assert parts == sorted(parts) and parts[-1] > 110
+    assert sum(p.stat().st_size for p in tmp_path.iterdir()) <= 4000 + 400
+    assert pipeline.entries(limit=1)[0][0]["message"].startswith("entry 399 ")
+    pipeline.close()
+    # And a start goes on with the last number.
+    again = logs.Pipeline(tmp_path, stream=io.StringIO, clock=clock)
+    assert again.seq == pipeline.seq
 
 
 def test_14_days_at_most_50_mb_in_parts(

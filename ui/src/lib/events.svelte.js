@@ -60,14 +60,27 @@ function libraryOf(event) {
 /** For the library shown: an event about another one changes nothing here. @param {MessageEvent} event */
 const ours = (event) => libraryOf(event) === current()?.id;
 
+/** Read what may have changed while nothing was heard of it; a list that is the same isn't sent. */
+function catchUp() {
+  void Promise.all([loadLibraries(), pokeJobs(), refresh(), reportChanged(), profiles.loaded ? loadProfiles() : null]);
+  if (artists.library !== null) artistsAgain.soon();
+  follow();
+}
+
+// The connection was lost: what changed until it is back wasn't heard.
+let missed = false;
+
 function open() {
   if (source || !wanted || typeof EventSource === 'undefined') return;
   source = new EventSource('/api/events');
   source.onopen = () => {
     live.connected = true;
+    if (missed) catchUp();
+    missed = false;
   };
   source.onerror = () => {
     live.connected = false;
+    missed = true;
     // Closed for good (refused, logged out): opened again a little later while still wanted.
     if (source?.readyState === EventSource.CLOSED) {
       source = null;
@@ -114,9 +127,9 @@ document.addEventListener('visibilitychange', () => {
     return;
   }
   if (source) return;
+  missed = false;
   open();
-  void Promise.all([loadLibraries(), pokeJobs(), refresh(), profiles.loaded ? loadProfiles() : null]);
-  follow();
+  catchUp();
 });
 
 /** Hear the service's events while logged in. */

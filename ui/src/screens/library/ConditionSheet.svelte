@@ -2,8 +2,10 @@
 <!-- Add or change one of the Library's filter conditions (Filters.dc.html, canvas version 127;
      decision 0053): first what it is about, then its values. -->
 <script>
+  import { folded } from '../../lib/search.js';
   import { onMount } from 'svelte';
   import { FIELDS, GROUPS, UNITS, healthFields, field as fieldOf, folderOptions, spans, spanWords } from '../../lib/filters.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @typedef {import('../../lib/filters.svelte.js').Cond} Cond */
   /** @type {{ albums: import('../../lib/albums.svelte.js').Album[], ctx: import('../../lib/filters.svelte.js').Context,
@@ -42,7 +44,7 @@
   const options = $derived(f?.options?.(albums, ctx) ?? []);
   const unread = $derived(f?.files ? albums.filter((a) => !a.read).length : 0);
   const folders = $derived(f?.kind === 'folders' ? folderOptions(albums) : []);
-  const shownFolders = $derived(folders.filter((o) => !seek.trim() || o.path.toLocaleLowerCase().includes(seek.trim().toLocaleLowerCase())).slice(0, 200));
+  const shownFolders = $derived(folders.filter((o) => !seek.trim() || folded(o.path).includes(folded(seek.trim()))).slice(0, 200));
   const noYear = $derived(albums.filter((a) => a.year == null).length);
 
   /** @param {string} v */
@@ -82,10 +84,8 @@
   });
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="cs-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="cs-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
       <h2 id="cs-title" class="cq-h2" style="min-width: 0;">{f ? f.label : 'Add a condition'}</h2>

@@ -4,10 +4,14 @@ it begins with, and by reading it from beginning to end."""
 
 from __future__ import annotations
 
+import contextlib
+import struct
 import subprocess
 import time
 from pathlib import Path
 from typing import Any
+
+from . import plays
 
 CHUNK = 1 << 20
 _MB = 1 << 20
@@ -46,6 +50,8 @@ _BEGINS: tuple[tuple[bytes, str, str], ...] = (
     (b"7z\xbc\xaf", "a 7-Zip archive", ""),
     (b"\x00\x05\x16\x07", "a file macOS keeps beside another", ""),
 )
+# Other endings of the same sorts, which are as right.
+_ALSO = {".opus": ".ogg", ".oga": ".ogg", ".mp4": ".m4a", ".aif": ".aiff"}
 
 
 def _sort_of(head: bytes, inside: bytes) -> tuple[str, str] | None:
@@ -104,14 +110,50 @@ def why(path: Path, until: float) -> dict[str, Any]:
         return {"kind": "gone", "why": "It is gone since the last check."}
     except OSError as error:
         return {"kind": "disk", "why": f"The disk didn’t give it ({_said(error)})."}
-    # Whether it plays all the same, as a sort of file that holds no tags does.
-    if (sort := _tagless(inside)) is not None:
-        said = f"It plays, but it is {sort}, which the curator can’t write tags to. It can stay."
-        return {"kind": "file", "plays": True, "why": said}
-    if zeros < size and time.monotonic() < until and _plays(path):
-        said = "It plays, but the curator can’t make out its tags, nor write any. It can stay."
+    # Whether it plays all the same, as a sort of file that holds no tags does; and to its end,
+    # as far as that can be told.
+    sort = _tagless(inside)
+    if sort is not None or (zeros < size and time.monotonic() < until and _plays(path)):
+        early, whole = _end(path, size)
+        if early:
+            return {"kind": "file", "why": early}
+        what = (
+            f"but it is {sort}, which the curator can’t write tags to"
+            if sort
+            else "but the curator can’t make out its tags, nor write any"
+        )
+        said = (
+            f"It plays, {what}. It can stay."
+            if whole
+            else f"Its beginning plays, {what}. Whether the rest of it is there can’t be told."
+        )
         return {"kind": "file", "plays": True, "why": said}
     return {"kind": "file", "why": _wrong(path, size, head, inside, zeros, read)}
+
+
+# Less than this missing at the end isn't told: about a second.
+_LITTLE = 1 << 14
+
+
+def _end(path: Path, size: int) -> tuple[str, bool]:
+    """What is said of a file whose music breaks off, or ends in zeros; and whether it can be
+    told of this sort of file at all."""
+    end, sort = None, b""
+    with contextlib.suppress(OSError, struct.error, IndexError):
+        sort = plays.sort_of(path)
+        end = plays.end_of(path, sort)
+        if sort == b"" and (zeros := plays.zeros_at_the_end(path)) >= _LITTLE:
+            return f"Stops early: the last {_size(zeros)} of {_size(size)} are zeros.", True
+    if end is None:
+        return "", sort not in (b"", b"mp3")
+    if end.share is None:
+        return "Stops early: it breaks off, and the rest of it is missing.", True
+    missing = round((1 - end.share) * size)
+    if missing < _LITTLE:
+        return "", True
+    if end.zeros:
+        return f"Stops early: the last {_size(missing)} of {_size(size)} are zeros.", True
+    return f"Stops early: about {end.share:.0%} of it is there.", True
 
 
 def _tagless(inside: bytes) -> str | None:
@@ -167,7 +209,7 @@ def _wrong(path: Path, size: int, head: bytes, inside: bytes, zeros: int, read: 
     sort = _sort_of(head, inside)
     if sort is not None and not sort[1]:
         return f"It is {sort[0]}, not music."
-    if sort is not None and sort[1] != ending and not (sort[1] == ".ogg" and ending == ".opus"):
+    if sort is not None and sort[1] != _ALSO.get(ending, ending):
         return f"It is {sort[0]}, named {ending}. With the ending {sort[1]} it can be read."
     if zeros > 4096:
         return f"Its first {_size(zeros)} of {_size(size)} are zeros: it is damaged."

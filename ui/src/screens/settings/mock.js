@@ -15,14 +15,14 @@ export const TABS = [
 // the Settings row's value and note while it is chosen.
 export const SURE = [
   ['preview', 'Wait for Use', 'Shown in Identify, the folder beside the release, before anything is written. Use writes its tags.', 'Chosen without asking, and written only when you use them in Identify.'],
-  ['apply', 'Write when identifying ends', 'Their tags are written without being shown first. A wrong release is written before anyone sees it; each album can still be put back from Jobs.', 'Their tags are written as soon as identifying ends. Each album can be put back from Jobs.'],
+  ['apply', 'Write when identifying ends', 'Their tags are written without being shown first. A wrong release is written before anyone sees it; each album can still be put back from its Changes, in Library.', 'Their tags are written as soon as identifying ends. Each album can be put back from its Changes, in Library.'],
 ];
 
 // Same new folder (decision 0075), as the whole-app prototype words it: id, title, what it does.
 export const SAME = [
-  ['leave', 'Leave one where it is', 'The better copy moves: lossless first, then the higher bit rate. The other keeps its folder, names and tags.'],
+  ['leave', 'Leave one where it is', 'The better copy is used: lossless first, then the higher bit rate. The other keeps its folder, names and tags.'],
   ['apart', 'Keep them apart', 'The second copy gets a folder of its own, named after its format, such as 2012 - Paper Lanterns (MP3).'],
-  ['wait', 'Wait for you', 'Neither moves until you choose what happens to the two; both wait in Identify.'],
+  ['wait', 'Wait for you', 'Neither is used until you choose what happens to the two; both wait in Identify.'],
   ['together', 'Put them together', 'Both go into one folder, and players show every track twice.'],
 ];
 
@@ -32,7 +32,7 @@ export const TOPICS = [
   ['picture', 'Artist picture', 'Saved as folder.jpg and artist.jpg in the artist’s folder.'],
   ['background', 'Artist background', 'Saved as fanart.jpg, for Jellyfin and Plex.'],
   ['biography', 'Biography', 'Written into artist.nfo, for Jellyfin and Lyrion’s artist information.'],
-  ['cover', 'Album cover', 'Embedded and saved as cover.jpg when an album is applied.'],
+  ['cover', 'Album cover', 'Embedded, and saved as cover.jpg in the album’s folder, by Covers in Library.'],
 ];
 /** @type {Record<string, string>} */
 export const SOURCE_NAMES = { fanart: 'fanart.tv', theaudiodb: 'TheAudioDB', commons: 'Wikimedia Commons', wikipedia: 'Wikipedia', caa: 'Cover Art Archive' };

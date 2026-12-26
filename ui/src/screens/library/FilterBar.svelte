@@ -7,10 +7,12 @@
   import { onMount } from 'svelte';
   import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
-  import { filter, loadFilters, keepFilters, applied, describe, same } from '../../lib/filters.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
+  import { filter, loadFilters, changeFilter, applied, describe, same } from '../../lib/filters.svelte.js';
   import ConditionSheet from './ConditionSheet.svelte';
   import SaveFilterSheet from './SaveFilterSheet.svelte';
   import ConfirmSheet from '../shared/ConfirmSheet.svelte';
+  import ListWait from '../shared/ListWait.svelte';
 
   /** @typedef {import('../../lib/filters.svelte.js').Cond} Cond */
   /** @type {{ albums: import('../../lib/albums.svelte.js').Album[], ctx: import('../../lib/filters.svelte.js').Context,
@@ -50,16 +52,14 @@
     filter.name = null;
   }
   async function remove() {
-    const gone = filter.name;
-    const result = await keepFilters(filter.saved.filter((f) => f.name !== gone));
+    const gone = filter.name ?? '';
+    const result = await changeFilter('delete', { name: gone });
     if (isOk(result.status)) {
       filter.name = null;
       say(`Deleted · ${gone} · the albums it showed stay shown until you clear it`);
     } else failed(result, `${gone} wasn’t deleted`);
   }
 </script>
-
-<svelte:window onkeydown={(event) => menu && event.key === 'Escape' && (menu = false)} />
 
 <div class="fb-bar" role="group" aria-label="Filter">
   <div class="fb-menu">
@@ -68,12 +68,13 @@
     >
     {#if menu}
       <button type="button" class="fb-away" aria-label="Close the menu" onclick={() => (menu = false)}></button>
-      <div class="fb-pop" role="menu" aria-label="Saved filters">
+      <div class="fb-pop" role="menu" aria-label="Saved filters" tabindex="-1" style="outline: none;" use:onTop={() => (menu = false)}>
         <button type="button" role="menuitem" class="fb-saved fb-new" onclick={() => ((menu = false), (editing = { index: null }))}><span>+ Add a condition</span></button>
         {#each filter.saved as f, i (f.name)}
           <button type="button" role="menuitem" class="fb-saved {f.name === filter.name ? 'is-on' : ''}" onclick={() => pick(f)}><span>{f.name}</span><small>{counts[i]}</small></button>
         {:else}
-          <p class="cq-hint" style="margin: 0; padding: 10px 12px;">No saved filters yet. Add conditions, then Save as…</p>
+          {#if filter.loaded}<p class="cq-hint" style="margin: 0; padding: 10px 12px;">No saved filters yet. Add conditions, then Save as…</p>
+          {:else}<div style="padding: 10px 12px;"><ListWait line what="saved filters" failed={filter.failed} again={loadFilters} /></div>{/if}
         {/each}
         {#if filter.name && !changed}
           <div class="fb-popfoot">

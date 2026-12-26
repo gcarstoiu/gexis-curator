@@ -5,10 +5,12 @@
      it, whose picture and biography are then written into the album's folder. -->
 <script>
   import { artists, creditsOf, artistPicture, initials, shade, pickAlbumArtist } from '../../lib/artists.svelte.js';
+  import { albums } from '../../lib/albums.svelte.js';
   import { pokeJobs } from '../../lib/library.svelte.js';
   import { saidOf } from '../../lib/jobNames.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { isOk } from '../../lib/api.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ folder: string, title: string, part: 'credits' | 'shown', open: (name: string) => void }} */
   let { folder, title, part, open } = $props();
@@ -24,7 +26,7 @@
   /** @param {string} mbid */
   const face = (mbid) => {
     const who = byMbid.get(mbid);
-    return { url: who && !broken[mbid] ? artistPicture(who) : null, ini: initials(nameOf(mbid)), bg: shade(nameOf(mbid)) };
+    return { url: who && !broken[mbid] ? artistPicture(who, true) : null, ini: initials(nameOf(mbid)), bg: shade(nameOf(mbid)) };
   };
   /** @param {string} name */
   const possessive = (name) => (name.endsWith('s') ? `${name}’` : `${name}’s`);
@@ -33,8 +35,10 @@
   let draft = $state('');
   let busy = $state(false);
   const now = $derived(album?.shown ?? '');
+  // Its albums in Library, as its page counts them: those in Identify aren't yet.
+  const elsewhere = $derived(new Set(albums.list.filter((a) => a.place === 'identify').map((a) => a.folder)));
   /** @param {string} mbid */
-  const countOf = (mbid) => byMbid.get(mbid)?.albums.length ?? 0;
+  const countOf = (mbid) => byMbid.get(mbid)?.albums.filter((f) => !elsewhere.has(f)).length ?? 0;
   /** @param {string} mbid */
   function sub(mbid) {
     const who = byMbid.get(mbid);
@@ -93,10 +97,9 @@
   {/if}
 {/if}
 
-<svelte:window onkeydown={(event) => picking && event.key === 'Escape' && (picking = false)} />
 {#if picking && album}
   <button type="button" class="cq-scrim" aria-label="Close" onclick={() => (picking = false)}></button>
-  <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="ta-pick-title">
+  <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="ta-pick-title" tabindex="-1" style="outline: none;" use:onTop={() => (picking = false)}>
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: center;">
       <h2 class="cq-h2" id="ta-pick-title" style="margin: 0;">Shown with {title}</h2>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (picking = false)}>Close</button>

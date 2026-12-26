@@ -6,6 +6,7 @@
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ current: string | null, changed: (url: string | null) => void, close: () => void }} */
   let { current, changed, close } = $props();
@@ -33,19 +34,17 @@
     }
     changed(data.mirror);
     close();
-    say(data.mirror ? 'Your mirror answers lookups and searches · used from the next match' : 'The public MusicBrainz · used from the next match');
+    say(data.mirror ? 'Your mirror answers lookups and searches · used when folders are next identified' : 'The public MusicBrainz · used when folders are next identified');
   }
 
   const choices = [
-    ['public', 'The public MusicBrainz', 'musicbrainz.org, at most one request every 2 seconds. A first match of a large library takes days, longer when it is busy.'],
+    ['public', 'The public MusicBrainz', 'musicbrainz.org, at most one request every 2 seconds. Identifying a large library for the first time takes days, longer when it is busy.'],
     ['mirror', 'Your own mirror', 'A copy of MusicBrainz on your network, such as MetaBrainz’s musicbrainz-docker, with its search indexes built. Asked as fast as it answers.'],
   ];
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="mb-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="mb-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <form
     class="cq-stack"
     style="gap: 16px;"
@@ -75,7 +74,7 @@
     {:else if error}
       <p class="cq-fielderr" role="alert">{error}</p>
     {/if}
-    <p class="cq-hint" style="margin: 0;">Albums already matched keep their results. Changing the server applies from the next match.</p>
+    <p class="cq-hint" style="margin: 0;">Folders already identified keep their results. The server is used when folders are next identified.</p>
     <div class="cq-row">
       <button type="submit" class="cq-btn cq-btn--primary" disabled={checking}>{choice === 'mirror' ? 'Check and save' : 'Save'}</button>
       <button type="button" class="cq-btn cq-btn--ghost" onclick={close}>Cancel</button>

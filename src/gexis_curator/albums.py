@@ -11,8 +11,9 @@ import asyncio
 import json
 import os
 import re
+import unicodedata
 from collections import OrderedDict
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
@@ -26,14 +27,13 @@ from .answers import worked_out
 from .body import NO_ALBUM, NO_LIBRARY, UNEXPECTED, read_json, refuse
 from .checks import LOSSLESS, band, describe, shown, told
 from .covers import COVERS_KEY, Covers
-from .library import Libraries
+from .library import SERVICE_KEY, Libraries, lies_in
 from .listing import AUDIO
+from .listing import left_out as out_of_listing
+from .naming import Left, left_out, standing
 from .outside import CLIENT_KEY
-from .proposals import MATCH_KEY, WAITS, MatchService, place
+from .proposals import MATCH_KEY, TEMPLATE, WAITS, MatchService, place
 from .tags import EDIT_ALBUM, EDIT_TRACK, KEEP_OLD, read_album, read_by, read_file, shown_over
-
-# A search lists at most this many albums found by a track title or file name.
-FOUND = 500
 
 # Loose tracks are of every year and genre: most of them say nothing of the collection.
 _NO_YEAR: dict[str, Any] = {"year": None, "genre": ""}
@@ -42,6 +42,11 @@ _NO_YEAR: dict[str, Any] = {"year": None, "genre": ""}
 def _service(request: web.Request) -> tuple[MatchService, dict[str, Any] | None]:
     service = request.app[MATCH_KEY]
     return service, service.libraries.found(int(request.match_info["id"]))
+
+
+def _not_again(brief: Mapping[str, Any]) -> bool:
+    """Whether an identified album couldn't be identified again, the last time it was asked."""
+    return brief["state"] in ("applied", "up to date") and bool(brief["detail"].get("look_failed"))
 
 
 def listed(
@@ -66,15 +71,21 @@ def listed(
     # holding its discs, its cover and what was found for it its first disc's.
     discs = service.libraries.discs(library)
     units = {f: s for f, s in named.items() if f not in album_of}
+    whole: dict[str, tuple[Sequence[str], Mapping[str, Any]]] = {}
     for unit in discs:
         album = service.libraries.album(library, unit)
         if album and album["files"]:
             units[unit] = describe(album)
+            whole[unit] = (discs[unit], album)
+    names = _names(service, library, named, briefs, whole)
     out = []
     for folder, summary in sorted(units.items()):
         first = (discs.get(folder) or [folder])[0]
         cover, added = covers.get(first, (None, None))
         brief = briefs.get(folder)
+        # What Use left for Rename, whatever was written since (editing.left_by_use); its own
+        # changes say it where Use wrote before that was kept.
+        rest = (brief["detail"].get("for_rename") or {}) if brief else {}
         used = bool(brief and brief["state"] == "applied" and brief["detail"].get("tags_only"))
         # Of an album of disc folders, its own; one kept before rc.30 is by its first disc.
         look = lyrics.get(folder) or lyrics.get(first)
@@ -104,8 +115,13 @@ def listed(
                 "words": counts,
                 "cover_file": cover,
                 "added": added,
-                "state": brief["state"] if brief else None,
+                # One whose last look-up failed keeps its place, and says so.
+                "state": ("failed" if _not_again(brief) else brief["state"]) if brief else None,
                 "proposal": brief["id"] if brief else None,
+                # Why an edit of it couldn't be written, which waits for the user (0107).
+                "unwritten": brief["detail"].get("apply_error")
+                if brief and brief["state"] == "edited"
+                else None,
                 "place": place(brief, releases.get(folder, False)),
                 # Loose tracks kept together, or an artist's (decision 0097).
                 "loose": bool(brief and brief["detail"].get("collection")),
@@ -114,8 +130,18 @@ def listed(
                 # Rename brings to it, and the other albums its folder holds, which Rename
                 # puts in their own (0077, 0078).
                 "discs": len(discs.get(folder) or []),
-                "strays": len((brief or {}).get("brief", {}).get("pulls") or []) if used else 0,
-                "split": len((brief or {}).get("brief", {}).get("parts") or []) if used else 0,
+                "strays": len(
+                    rest.get("strays")
+                    or ((brief or {}).get("brief", {}).get("pulls") if used else None)
+                    or []
+                ),
+                "split": len(rest["parts"][1:])
+                if rest.get("parts")
+                else len((brief or {}).get("brief", {}).get("parts") or [])
+                if used
+                else 0,
+                # Whether Rename would change its folder or any file's name (naming.py).
+                **_renames(names.get(folder) or {}, brief),
                 # Whether matching found any release for it: "No release found" if not.
                 "found": bool(brief and brief["brief"].get("top")),
                 "looked": (
@@ -130,13 +156,65 @@ def listed(
     return out
 
 
+def _names(
+    service: MatchService,
+    library: int,
+    named: Mapping[str, Mapping[str, Any]],
+    briefs: Mapping[str, Mapping[str, Any]],
+    discs: Mapping[str, tuple[Sequence[str], Mapping[str, Any]]],
+) -> dict[str, dict[str, Any]]:
+    """What Rename would make of each album (naming.standing)."""
+    found = service.libraries.found(library)
+    if found is None:
+        return {}
+    ignored = service.libraries.ignored(library)
+    left = {}
+    for folder in {*ignored, *briefs, *discs}:
+        rest = ((briefs.get(folder) or {}).get("detail") or {}).get("for_rename") or {}
+        out = left_out(ignored, folder, discs[folder][0] if folder in discs else ())
+        if out or rest:
+            left[folder] = Left(out, rest)
+    template = service.libraries.landing(found).get("template") or TEMPLATE
+    return standing(service.libraries, library, template, named, left, discs)
+
+
+def _renames(name: Mapping[str, Any], brief: Mapping[str, Any] | None) -> dict[str, Any]:
+    """An album's row, as far as its names go: whether Rename would change them, the folder it
+    would get, or why it can't have it; which edition it is, where another album has its
+    folder's name; whether one of several albums in its folder has no cover."""
+    detail = (brief or {}).get("detail") or {}
+    kept = detail.get("for_rename") or {}
+    whole = (brief or {}).get("brief") or {}
+    before = brief is not None and brief["state"] == "applied" and detail.get("tags_only")
+    # Used by a version that didn't keep what Use left for Rename, of which the answer doesn't
+    # know then: that a folder's files go into several folders is no reason to stay.
+    of_use = whole.get("pulls") or whole.get("parts") or whole.get("extra")
+    left = bool(before and not kept and of_use)
+    left = left and not name.get("settled")
+    why = None if left else name.get("why")
+    parts = kept.get("parts") or []
+    rename = left or bool(name.get("rename") and not why)
+    return {
+        "rename": rename and not detail.get("collection"),
+        "to": name.get("to"),
+        # Its names are made of what the next check reads of its files.
+        "unsure": bool(name.get("unsure")),
+        "beside": bool(name.get("beside")),
+        "stays": why,
+        "edition": name.get("edition") or "",
+        "bare": bool(name.get("bare")),
+        # Whether the albums its folder holds are one, twice.
+        "twice": len(parts) > 1 and len({p.get("release") for p in parts}) == 1,
+    }
+
+
 async def list_albums(request: web.Request) -> web.Response:
     service, library = _service(request)
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     # Imported here: both modules build on this one's neighbours.
     from .lyrics import LYRICS_KEY
-    from .sound import SOUND_KEY
+    from .sound import OFFERED, SOUND_KEY
 
     lyrics, sound = request.app.get(LYRICS_KEY), request.app.get(SOUND_KEY)
 
@@ -146,7 +224,7 @@ async def list_albums(request: web.Request) -> web.Response:
             library["id"],
             lyrics.lyrics.looked(library["id"]) if lyrics else None,
             # What is to be proposed again shows as not analysed (rc.20 findings).
-            {f: s for f, s in sound.states(library["id"]).items() if s != "again"}
+            {f: s for f, s in sound.states(library["id"]).items() if s not in OFFERED}
             if sound
             else None,
             service.jobs.coming(library["id"]),
@@ -155,10 +233,25 @@ async def list_albums(request: web.Request) -> web.Response:
     return await worked_out(request, lambda: {"albums": gather()}, lasting=True)
 
 
+# Letters with a stroke or two in one, which aren't a letter and an accent: as they are typed
+# where a keyboard has none (ui/src/lib/search.js has the same).
+_TYPED = str.maketrans(
+    {"ø": "o", "ł": "l", "đ": "d", "ð": "d", "ħ": "h", "\N{LATIN SMALL LETTER DOTLESS I}": "i"}
+    | {"æ": "ae", "œ": "oe", "þ": "th"}
+)
+
+
+def folded(text: str) -> str:
+    """A text to search in or for: whatever the case, and with or without its accents, which are
+    stored in two ways that look the same."""
+    apart = unicodedata.normalize("NFD", text).casefold().translate(_TYPED)
+    return "".join(c for c in apart if not "\u0300" <= c <= "\u036f")
+
+
 def searched(service: MatchService, library: int, text: str) -> dict[str, str]:
     """Albums with a track title or file name holding the text, each with the first
     such track, as "Track 3: Neon" or "File: 03 neon.mp3"."""
-    wanted = text.casefold()
+    wanted = folded(text)
     found: dict[str, str] = {}
     album_of = service.album_of(library)  # disc folders joined into an album (0076)
     rows = service.libraries.conn.execute(
@@ -170,12 +263,10 @@ def searched(service: MatchService, library: int, text: str) -> dict[str, str]:
         folder = album_of.get(home, home)
         if folder in found:
             continue
-        if title and wanted in str(title).casefold():
+        if title and wanted in folded(str(title)):
             found[folder] = f"Track {track}: {title}" if track else f"Track: {title}"
-        elif wanted in name.casefold():
+        elif wanted in folded(name):
             found[folder] = f"File: {name}"
-        if len(found) >= FOUND:
-            break
     return found
 
 
@@ -386,15 +477,24 @@ def unworded(looked: Mapping[str, str] | None, name: str, no_voice: bool) -> str
     return "waiting" if said in ("synced", "plain") else "notfound"
 
 
-def facts(conn: Any, library: int) -> dict[str, Any]:
-    """A library's facts from the check's index: what its files are and hold. Tempo, key,
-    moods, bit rates and old tags count once a file was read since they were kept
-    ("read"); the rest from every file read."""
+def facts(
+    conn: Any,
+    library: int,
+    discs: Mapping[str, list[str]],
+    here: Collection[str],
+    loose: Collection[str] = (),
+) -> dict[str, Any]:
+    """A library's facts from the check's index: what the files of its albums are and hold.
+    Tempo, key, moods, bit rates and old tags count once a file was read since they were kept
+    ("read"); the rest from every file read. Of the albums Library shows (here), as each opens
+    them there, and counted as there: disc folders as one (discs, 0076), and the tracks of
+    loose ones of no year."""
     covers = dict(
         conn.execute("SELECT folder, cover FROM folders WHERE library_id = ?", (library,))
     )
+    album_of = {piece: album for album, pieces in discs.items() for piece in pieces}
     rows = conn.execute(
-        "SELECT folder, name, format, length, size, tags, front, error, extra FROM files"
+        "SELECT folder, name, format, length, size, tags, images, error, extra FROM files"
         " WHERE library_id = ?",
         (library,),
     )
@@ -413,15 +513,19 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
     bpms: list[int] = []
     albums: dict[str, dict[str, Any]] = {}
     lossless = hires = old = 0
-    for folder, name, fmt, length, bytes_, tags, front, error, extra in rows:
-        album = albums.setdefault(folder, {"front": False, "years": {}})
+    for folder, name, fmt, length, bytes_, tags, images, error, extra in rows:
+        unit = album_of.get(folder, folder)
+        if unit not in here:
+            continue
+        album = albums.setdefault(unit, {"picture": False, "years": {}})
         tracks += 1
         size += int(bytes_ or 0)
         if error:
             unreadable += 1
             continue
         seconds += float(length or 0)
-        album["front"] = album["front"] or bool(front)
+        # Any picture, as everywhere else: an M4A file doesn't say which is the front.
+        album["picture"] = album["picture"] or bool(images)
         year = json.loads(tags).get("year")
         if year:
             album["years"][year] = album["years"].get(year, 0) + 1
@@ -440,8 +544,12 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
         if e:
             # Apart from kind, its format, by which its bit rate is counted or not: taken for
             # it, every lossless track was in the graph of the lossy ones' bit rates.
-            standing = words(e, looked.get(folder), name)
-            lyrics["notlooked" if standing == "waiting" and folder in again else standing] += 1
+            said, called = looked.get(folder), name
+            if said is None and unit != folder:  # looked up as one album, by its discs' files
+                said, called = looked.get(unit), f"{folder.rsplit('/', 1)[-1]}/{name}"
+            standing = words(e, said, called)
+            stands = unit if unit in again else folder
+            lyrics["notlooked" if standing == "waiting" and stands in again else standing] += 1
         if "old" not in e:
             continue  # read before tempo, key and moods were kept as values
         read += 1
@@ -464,8 +572,8 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
                 moods[called] = moods.get(called, 0) + 1
         analysed += bool(bpm or key or e.get("mood"))
     decades: dict[int, int] = {}
-    for album in albums.values():
-        if album["years"]:
+    for unit, album in albums.items():
+        if album["years"] and unit not in loose:
             year = max(album["years"].items(), key=lambda kv: kv[1])[0]
             decade = int(year) // 10 * 10
             decades[decade] = decades.get(decade, 0) + 1
@@ -524,7 +632,9 @@ def facts(conn: Any, library: int) -> dict[str, Any]:
         "major": sum(c["major"] for c in grid),
         "moods": _ranked(moods, "mood"),
         "lyrics": lyrics,
-        "covers": sum(1 for f, a in albums.items() if a["front"] or covers.get(f)),
+        "covers": sum(
+            1 for f, a in albums.items() if a["picture"] or covers.get((discs.get(f) or [f])[0])
+        ),
         "decades": [{"decade": d, "albums": decades[d]} for d in sorted(decades)],
         "old": old,
     }
@@ -549,12 +659,13 @@ def _facts_now(service: MatchService, library: int) -> dict[str, Any]:
     mark = f"{service.libraries.summed(library)}#{changed}#{lyrics}"
     kept = service.facts.get(library)
     if kept is None or kept[0] != mark:
-        kept = service.facts[library] = (mark, facts(service.libraries.conn, library))
+        here = {f for f, at in service.places(library).items() if at == "library"}
+        briefs = service.proposals.briefs(library)
+        loose = {b["folder"] for b in briefs if b["detail"].get("collection")}
+        discs = service.libraries.discs(library)
+        found = facts(service.libraries.conn, library, discs, here, loose)
+        kept = service.facts[library] = (mark, found)
     return kept[1]
-
-
-# Old tags listed for at most this many albums at once.
-OLD_ALBUMS = 5000
 
 
 def old_in(root: Path, albums: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -611,7 +722,7 @@ async def old_tags(request: web.Request) -> web.Response:
     if library is None:
         return refuse("not found", NO_LIBRARY, 404)
     chosen = body["folders"]
-    if not chosen or len(chosen) > OLD_ALBUMS or not all(isinstance(f, str) for f in chosen):
+    if not chosen or not all(isinstance(f, str) for f in chosen):
         return refuse("folders", UNEXPECTED, 422)
     wanted = set(chosen)
 
@@ -627,7 +738,7 @@ async def old_tags(request: web.Request) -> web.Response:
 def _audio_in(folder: Path) -> Iterator[Path]:
     for name in sorted(os.listdir(folder)):
         path = folder / name
-        if not name.startswith(".") and path.suffix.lower() in AUDIO and path.is_file():
+        if path.suffix.lower() in AUDIO and not out_of_listing(name) and path.is_file():
             yield path
 
 
@@ -651,29 +762,38 @@ def cover_version(libraries: Libraries, library: int, folder: str, cover: str | 
     return f"{cover}|{(libraries.named_one(library, folder) or {}).get('art') or ''}"
 
 
-def _cover_at(root: Path, folder: str, cover: str | None) -> int | None:
+def _beside(path: Path, cover: str | None, folders: Sequence[Path]) -> bool:
+    """Whether a folder's cover file is there, and really in one of the user's folders."""
+    return bool(cover) and (path / str(cover)).is_file() and lies_in(path / str(cover), folders)
+
+
+def _cover_at(root: Path, folders: Sequence[Path], folder: str, cover: str | None) -> int | None:
     """When a folder's cover file was written, or else the first of its files."""
     path = _within(root, folder)
     if path is None or not path.is_dir():
         return None
-    if cover and (path / cover).is_file():
+    if cover and _beside(path, cover, [root, *folders]):
         return (path / cover).stat().st_mtime_ns
     return next((p.stat().st_mtime_ns for p in _audio_in(path)), None)
 
 
-def _cover_of(root: Path, folder: str, cover: str | None) -> tuple[bytes, int] | None:
+def _cover_of(
+    root: Path, folders: Sequence[Path], folder: str, cover: str | None
+) -> tuple[bytes, int] | None:
     """A folder's cover as it is on the disk, its cover file or else the one embedded in its
     files, and when that was written."""
-    path, at = _within(root, folder), _cover_at(root, folder, cover)
+    path, at = _within(root, folder), _cover_at(root, folders, folder, cover)
     if path is None or at is None:
         return None
-    if cover and (path / cover).is_file():
+    if cover and _beside(path, cover, [root, *folders]):
         return (path / cover).read_bytes(), at
     found = embedded(path)
     return (found[0], at) if found else None
 
 
-def covers_ahead(covers: Covers, libraries: Libraries) -> Callable[[int, str], None]:
+def covers_ahead(
+    covers: Covers, libraries: Libraries, folders: Sequence[Path] = ()
+) -> Callable[[int, str], None]:
     """Told of a folder just read or written: its small cover is made while the disk still has
     its files at hand (Covers.ahead)."""
 
@@ -685,7 +805,7 @@ def covers_ahead(covers: Covers, libraries: Libraries) -> Callable[[int, str], N
             return
         root = Path(found["folder"])
         version = cover_version(libraries, library, folder, cover)
-        where = (root, folder, cover)
+        where = (root, folders, folder, cover)
         covers.ahead(
             library, folder, version, partial(_cover_at, *where), partial(_cover_of, *where)
         )
@@ -710,7 +830,7 @@ async def album_cover(request: web.Request) -> web.StreamResponse:
     if not known:
         return refuse("not found", NO_ALBUM, 404)
 
-    root = Path(library["folder"])
+    root, folders = Path(library["folder"]), request.app[SERVICE_KEY].folders
 
     def within() -> Path | None:
         path = _within(root, folder)
@@ -719,7 +839,7 @@ async def album_cover(request: web.Request) -> web.StreamResponse:
     headers = {"Cache-Control": "private, max-age=300"}
     if request.query.get("size") == "small":
         version = cover_version(service.libraries, number, folder, cover)
-        where = (root, folder, cover)
+        where = (root, folders, folder, cover)
         small, now = await request.app[COVERS_KEY].small(
             number, folder, version, partial(_cover_at, *where), partial(_cover_of, *where)
         )
@@ -730,11 +850,8 @@ async def album_cover(request: web.Request) -> web.StreamResponse:
     path = await asyncio.to_thread(within)
     if path is None:
         return refuse("not found", NO_ALBUM, 404)
-    if cover:
-        beside = path / cover
-        there: bool = await asyncio.to_thread(os.path.isfile, beside)
-        if there:
-            return web.FileResponse(beside, headers=headers)
+    if await asyncio.to_thread(_beside, path, cover, [root, *folders]):
+        return web.FileResponse(path / str(cover), headers=headers)
     found = await asyncio.to_thread(embedded, path)
     if found is None:
         return refuse("no cover", "this album has no cover yet.", 404)

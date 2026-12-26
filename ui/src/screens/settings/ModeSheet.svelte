@@ -12,6 +12,7 @@
   import { lib, landsIn, loadLibraries, showLibrary, shownLibrary, pokeJobs } from '../../lib/library.svelte.js';
   import { loadMoving, forgetSource } from '../../lib/moving.svelte.js';
   import { setMode } from '../../lib/players.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** The library, and the folder its music comes from, if it is one's. @type {{ library: import('../../lib/library.svelte.js').Library, source: import('../../lib/library.svelte.js').Library | null, close: () => void }} */
   let { library, source, close } = $props();
@@ -48,7 +49,7 @@
     if (forgets) return `The library is ${library.folder} alone from then on. The curator forgets ${source?.folder}: everything in it stays on disk as it is.`;
     if (source && mode === 'inplace') return `The library is ${source.folder} again, as no album has gone to ${wasTo}. No file is touched. ${waits}`;
     if (source && dest === wasTo) return `Albums in ${wasTo} stay as they are. The ones still in ${source.folder} are ${does} there from now on.`;
-    return `${into ? `Its albums go into ${into.name}, and show there. ${library.name} is no library of its own any more.` : `The library is ${dest || 'the new folder'} from now on.`} No file is touched now: the identified albums are ${does} when you say so, in Library, and the rest once you use a release for them. ${waits}`;
+    return `${into ? `Its albums go into ${into.name}, and show there. ${library.name} is no library of its own any more.` : `The library is ${dest || 'the new folder'} from now on.`} No file is touched now: the identified albums are ${does} when you say so, in Identify, and the rest once you use a release for them. ${waits}`;
   });
   const button = $derived(same ? 'No change' : forgets ? `Keep only ${library.folder}` : mode === 'copy' ? 'Build a clean copy' : mode === 'move' ? 'Move into another folder' : 'Clean in place');
 
@@ -87,10 +88,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && (browsing ? (browsing = false) : close())} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal cq-modal--wide cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="mode-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal cq-modal--wide cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="mode-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={() => (browsing ? (browsing = false) : close())}>
   {#if browsing}
     <div class="cq-stack" style="gap: 12px;">
       <h2 id="mode-title" class="cq-h2" style="margin: 0;">Where {library.name}’s albums go</h2>

@@ -53,12 +53,22 @@ class Refused(Exception):
     """A cover that isn't decoded: too large, or not a picture of a known format."""
 
 
+def upright(image: Image.Image) -> None:
+    """A photo turned as its camera's note says: taken with the phone held upright, it lies on
+    its side in the file. As it is where the note can't be read."""
+    image.load()  # a picture that is broken itself is no matter of its note
+    try:
+        ImageOps.exif_transpose(image, in_place=True)
+    except Exception as error:
+        log.debug("A picture's camera note wasn't read: %s", type(error).__name__)
+
+
 def square(data: bytes, side: int = SIDE) -> Image.Image:
-    """A cover's middle square, `side` pixels wide."""
+    """A cover's middle square, `side` pixels wide, the right way up."""
     if len(data) > BYTES:
         raise Refused("too large a file")
     with warnings.catch_warnings():
-        # A picture's camera notes may be cut short: nothing of them is used.
+        # A picture's camera notes may be cut short: which way up it is is all that is used.
         warnings.simplefilter("ignore", UserWarning)
         warnings.simplefilter("error", Image.DecompressionBombWarning)
         with Image.open(io.BytesIO(data), formats=FORMATS) as image:
@@ -68,6 +78,7 @@ def square(data: bytes, side: int = SIDE) -> Image.Image:
             # A JPEG is decoded at a half, a quarter or an eighth of its size; a no-op for
             # the other formats.
             image.draft("RGB", (side, side))
+            upright(image)
             mode = "RGBA" if image.has_transparency_data else "RGB"
             whole = image if image.mode == mode else image.convert(mode)
             small = ImageOps.fit(whole, (side, side))

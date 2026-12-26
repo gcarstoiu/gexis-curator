@@ -10,7 +10,8 @@
   import { size } from '../../lib/applying.svelte.js';
   import { andList } from '../../lib/players.svelte.js';
   import { sentence } from '../../lib/toast.svelte.js';
-  import { copies, count, deleteCopies, flagsOf, loadDuplicates, moving, named, planDeletion } from '../../lib/duplicates.svelte.js';
+  import { copies, count, deleteCopies, flagsOf, loadDuplicates, moving, named, planDeletion, silentLine, unsureLine } from '../../lib/duplicates.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @typedef {import('../../lib/duplicates.svelte.js').Planned} Planned */
   /** @type {{ items: import('../../lib/duplicates.svelte.js').Item[], close: () => void, started: () => void }} */
@@ -45,6 +46,11 @@
   const names = $derived(current()?.player_names ?? []);
   const locked = $derived(going.reduce((n, p) => n + p.locked.length, 0));
   const several = $derived(names.length !== 1);
+  // The copies kept that have tracks which don't play, each once: said before the others go.
+  const faulty = $derived([...new Map(going.filter((p) => p.keep_silent?.length).map((p) => [p.keep, p.keep_silent ?? []]))]);
+
+  // Those with files that couldn't be read when last looked at, likewise.
+  const unsure = $derived([...new Map(going.filter((p) => p.keep_unsure?.length).map((p) => [p.keep, p.keep_unsure ?? []]))]);
 
   /** What goes with a folder, and what of it doesn't. @param {Planned} p */
   function flags(p) {
@@ -59,7 +65,10 @@
     const own = p.own.filter((f) => !p.locked.includes(f));
     if (own.length) out.push({ cls: '', text: `${named(own)} ${own.length === 1 ? 'goes' : 'go'} with it: ${own.length === 1 ? 'it is' : 'they are'} about this copy’s own files` });
     if (p.locked.length) out.push({ cls: 'is-warn', text: `${named(p.locked)} ${p.locked.length === 1 ? 'is' : 'are'} marked read-only, so ${p.locked.length === 1 ? 'it stays' : 'they stay'}` });
-    if (p.broken.length) out.push({ cls: 'is-warn', text: `${named(p.broken)} can’t be read` });
+    if (p.silent?.length) out.push({ cls: '', text: silentLine(p.silent) });
+    if (p.unsure?.length) out.push({ cls: 'is-warn', text: unsureLine(p.unsure) });
+    const broken = p.broken.filter((f) => !p.unsure?.includes(f));
+    if (broken.length) out.push({ cls: 'is-warn', text: `${named(broken)} can’t be read` });
     if (p.leave.length) out.push({ cls: '', text: `${andList(p.leave)}, inside it, ${p.leave.length === 1 ? 'holds' : 'hold'} other music and ${p.leave.length === 1 ? 'stays' : 'stay'}` });
     if (p.links) out.push({ cls: '', text: `${count(p.links, 'link')} in it ${p.links === 1 ? 'goes' : 'go'}; what ${p.links === 1 ? 'it points' : 'they point'} at stays` });
     return out;
@@ -98,10 +107,8 @@
   ]);
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && !busy && close()} />
-
 <button type="button" class="cq-scrim" style="z-index: 29;" aria-label="Cancel" onclick={close}></button>
-<div class="cq-modal dl-modal" role="alertdialog" aria-modal="true" aria-labelledby="dl-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal dl-modal" role="alertdialog" aria-modal="true" aria-labelledby="dl-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={() => !busy && close()}>
   {#if plans === null}
     <h2 class="cq-h2" id="dl-title">Delete from disk?</h2>
     <p class="cq-sub" style="margin: 0;">Looking at each folder on the disk…</p>
@@ -132,6 +139,12 @@
     {#each kept as p (p.folder)}
       <div class="cp-gone"><span class="cq-path cp-name">{p.folder}</span><span class="cp-flags"><span class="is-warn">Stays: this copy {p.why}</span></span></div>
     {/each}
+    {#each faulty as [folder, silent] (folder)}
+      <p class="dl-faulty"><strong>The copy you keep has {count(silent.length, 'track')} that {silent.length === 1 ? 'doesn’t' : 'don’t'} play:</strong> {named(silent)}{#if going.length > 1}, in <span class="cq-path">{folder}</span>{/if}.</p>
+    {/each}
+    {#each unsure as [folder, files] (folder)}
+      <p class="dl-faulty"><strong>The copy you keep may not be whole{#if going.length > 1}, <span class="cq-path">{folder}</span>{/if}:</strong> {unsureLine(files)}.</p>
+    {/each}
     <ul class="dl-list">
       {#each warnings as w, i (i)}
         <li><svg viewBox="0 0 24 24" aria-hidden="true">{@html w.icon}</svg><span>{w.text}</span></li>
@@ -154,6 +167,8 @@
   .cp-gone { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r-md); background: rgba(8, 12, 16, 0.35); }
   .cp-name { font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
   .cp-gone .cp-flags { margin-top: 4px; }
+  .dl-faulty { margin: 0; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid rgba(224, 167, 88, 0.45); background: rgba(224, 167, 88, 0.08); font-size: 15px; color: var(--ink-body); overflow-wrap: anywhere; }
+  .dl-faulty strong { color: var(--ink); }
   .dl-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
   .dl-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; color: var(--ink-body); font-size: 15px; }
   .dl-list svg { width: 18px; height: 18px; margin-top: 2px; fill: none; stroke: #b8c4cf; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

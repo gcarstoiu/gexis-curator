@@ -14,6 +14,7 @@
   import { undoJob } from '../../lib/applying.svelte.js';
   import { pokeJobs } from '../../lib/library.svelte.js';
   import { startedOf } from '../../lib/jobNames.js';
+  import { onTop } from '../../lib/onTop.js';
   import Explorer from './Explorer.svelte';
 
   /** leave: offered for one file, to stop listing it where it is.
@@ -49,10 +50,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && !busy && !choosing && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={() => !busy && close()}></button>
-<div class="cq-modal cq-modal--wide" role="dialog" aria-modal="true" aria-labelledby="qu-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal cq-modal--wide" role="dialog" aria-modal="true" aria-labelledby="qu-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={() => !busy && !choosing && close()}>
   {#if choosing}
     <div class="cq-stack" style="gap: 12px;">
       <h2 id="qu-title" class="cq-h2" style="margin: 0;">Where quarantine is</h2>

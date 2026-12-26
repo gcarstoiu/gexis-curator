@@ -35,6 +35,7 @@ def test_requests_left_follow_the_job_s_own_average(tmp_path: Path) -> None:
         "left": 48,
         "every": 2.0,
         "busy": False,
+        "until": None,
         "seconds_left": 96,
     }
     assert services["Cover Art Archive"]["done"] == 2

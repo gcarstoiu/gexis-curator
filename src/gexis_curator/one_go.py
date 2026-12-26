@@ -14,15 +14,18 @@ server, 2,517 albums for hours, during which nothing else could be found for the
 
 from __future__ import annotations
 
+import json
 import logging
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from .db import whole
 from .job_names import said
 from .jobs import FINDS, Jobs, Step
 from .proposals import MatchService
+from .settings import Settings
 
 log = logging.getLogger(__name__)
 
@@ -75,6 +78,25 @@ class OneGo:
         ).fetchone()
         return row is not None and row[0] in BUSY and row[1] != job["id"]
 
+    def coming(self, job: Mapping[str, Any], folder: str, still: Iterable[str]) -> str | None:
+        """The queue of a job that runs, or waits to, and has the album, and so lets go of it
+        by itself. Not one of a queue that stands still until this job goes on."""
+        conn, library = self.matches.proposals.conn, int(job["params"]["library"])
+        row = conn.execute(
+            f"SELECT json_extract(detail, '$.{HELD_BY}') FROM proposals"  # noqa: S608
+            " WHERE library_id = ? AND folder = ?",
+            (library, folder),
+        ).fetchone()
+        by = conn.execute(
+            "SELECT j.library FROM jobs j JOIN units u ON u.job_id = j.id WHERE j.state IN"
+            " ('queued', 'running') AND j.library NOT IN (SELECT value FROM json_each(?))"
+            " AND u.subject = ? AND u.state = 'pending'"
+            " AND json_extract(j.params, '$.library') = ? AND (j.id = ? OR j.kind IN"
+            " ('pick', 'edit', 'apply') AND json_extract(j.params, '$.find') IS NULL) LIMIT 1",
+            (json.dumps(sorted(still)), folder, library, row[0] if row else None),
+        ).fetchone()
+        return str(by[0]) if by else None
+
     def there(self, job: Mapping[str, Any], folder: str) -> bool:
         """Whether the library still has the album, which may have been deleted, or have left
         by a job of another sort, since the action was started."""
@@ -83,6 +105,18 @@ class OneGo:
             "SELECT 1 FROM folders WHERE library_id = ? AND folder = ?", (library, folder)
         ).fetchone()
         return known is not None or folder in self.matches.libraries.discs(library)
+
+    def unwritten(self, job: Mapping[str, Any], folder: str) -> str | None:
+        """Why an action leaves this album out: an edit of the user's couldn't be written, and
+        waits for Try again or Drop it. The action wrote it along with its own, unasked."""
+        if job["params"].get("find") not in FINDS:
+            return None
+        found = self.matches.proposals.find(int(job["params"]["library"]), folder)
+        if found is None or found["state"] != "edited" or not found["detail"].get("apply_error"):
+            return None
+        return (
+            "An edit of it couldn’t be written. Try it again or drop it first, on the album’s page."
+        )
 
     def taken(self, job: Mapping[str, Any], folder: str) -> None:
         """An album one of this job's units is on from here, as the edits work it out."""
@@ -135,7 +169,9 @@ def adopt(
 ) -> None:
     """What a version before 0107 left waiting, at the first start after it: albums that
     lyrics or a sound analysis were asked for, and that waited for something else, are looked
-    up now; and what an action had found, waiting for a second go-ahead, is written."""
+    up now; and what an action had found, waiting for a second go-ahead, is written. Not what
+    couldn't be written: that waits until the user asks for it again. Nor what a cancelled job
+    had found: that is given back (letting_go.py)."""
     conn = matches.proposals.conn
     asked: dict[tuple[int, str], list[str]] = defaultdict(list)
     for library, folder, action in conn.execute(
@@ -150,13 +186,33 @@ def adopt(
             log.info("Job %d: %s, asked for before", job, said(named), extra={"job": job})
     conn.execute("DELETE FROM asked")
     # Albums a run still going found something for are that run's to write.
-    going = {j["id"] for j in jobs.all() if j["state"] in ("queued", "running", "paused")}
+    others = jobs.alive() | jobs.cancelled()
     left: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for (number,) in conn.execute(
         "SELECT id FROM proposals WHERE state = 'edited' ORDER BY library_id, folder"
     ).fetchall():
         found = matches.proposals.get(int(number))
-        if found and found["chosen"] and matches.proposals.job_of(found["id"]) not in going:
+        if (
+            found
+            and found["chosen"]
+            and not found["detail"].get("apply_error")
+            and matches.proposals.job_of(found["id"]) not in others
+        ):
             left[int(found["library"])].append(found)
     for library, waiting in left.items():
         write(library, waiting)
+
+
+# Noted once what an older version left waiting was taken up.
+ADOPTED = "one_go.adopted"
+
+
+def adopt_once(settings: Settings, *adopting: Callable[[], None]) -> None:
+    """What a version before 0107 left is taken up at the first start after it, and never
+    again: an edit that couldn't be written was, by itself, weeks later (rc.31 review)."""
+    if settings.get(ADOPTED):
+        return
+    with whole(settings.conn):
+        for adopt_from in adopting:
+            adopt_from()
+        settings.put(ADOPTED, True)

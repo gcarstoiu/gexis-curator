@@ -4,10 +4,11 @@ Finding 004).
 
 beets finds and ranks the candidates (its tag_album). The curator decides
 which are sure: the top candidate's distance is within the threshold (0.04,
-decision 0007) and AcoustID agrees with it on every file it has a recording
-for. Finding 004 found every album so chosen right on the test sample. Every
-other album waits for review. Nothing is written to any file: the proposed
-changes are worked out on beets' in-memory items.
+decision 0007), AcoustID agrees with it on every file it has a recording
+for, and no file is by its title clearly another recording. Finding 004 found
+every album so chosen right on the test sample. Every other album waits for
+review. Nothing is written to any file: the proposed changes are worked out on
+beets' in-memory items.
 
 Every request beets or the curator sends from here passes one hook, below
 beets' threads, that names the curator in its User-Agent and asks the service
@@ -27,15 +28,19 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Mapping, Sequence
+import unicodedata
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import mutagen
+from mediafile import TYPES, MediaFile
 
-from . import credits, loose, mend, profiles, several, wider
+from . import credits, loose, mend, profiles, several, twice, wider
 from .limits import retry_after
+from .listing import left_out
 from .slots import SlotClient
+from .writing import NAME_MADE, cut, in_bytes
 
 # The fields the curator proposes, by beets' names: M9's tags every player reads
 # (MusicBrainz IDs, album artist, sort names, original year, release type, disc and
@@ -148,6 +153,14 @@ class Failed(RuntimeError):
     """An outside service didn't answer; the album is tried again in a later pass."""
 
 
+class NotHeard(Failed):
+    """AcoustID stayed away: what it said of the files before is kept for the next try."""
+
+    def __init__(self, why: str, heard: Mapping[str, list[str] | None]) -> None:
+        super().__init__(why)
+        self.heard = dict(heard)
+
+
 def setup(
     slots: SlotClient,
     user_agent: str,
@@ -216,11 +229,31 @@ def _weigh_fingerprints() -> None:
     from beets.autotag import match as beets_match
 
     weighed = sys.modules["beets.autotag.distance"]
-    original = weighed.track_distance
+    original, album_distance = weighed.track_distance, weighed.distance
     if getattr(original, "weighs_fingerprints", False):
         return
 
+    def distance(files: Any, album_info: Any, pairs: Any, unmatched: int) -> Any:
+        credited = getattr(_heard, "credited", None)
+        if credited and album_info.artist:
+            names, ids = credited
+            both = files["artist"], _as_printed(names, ids, album_info)
+            nearest = min(both, key=lambda n: weighed.string_dist(n, album_info.artist))
+            files = type(files)({**files, "artist": nearest})
+        return album_distance(files, album_info, pairs, unmatched)
+
     def track_distance(item: Any, track_info: Any, incl_artist: bool = False) -> Any:
+        if incl_artist and track_info.artist and len(names := item.get("artists") or []) > 1:
+            # Of a compilation, by the names of its track, as an album is by its own.
+            first = item.artist
+            item.artist = _as_printed(names, item.get("mb_artistids") or [], track_info)
+            try:
+                return heard_distance(item, track_info, incl_artist)
+            finally:
+                item.artist = first
+        return heard_distance(item, track_info, incl_artist)
+
+    def heard_distance(item: Any, track_info: Any, incl_artist: bool = False) -> Any:
         heard = (getattr(_heard, "files", None) or {}).get(_name(item))
         if not heard or not _MBID.fullmatch(str(track_info.track_id or "")):
             return original(item, track_info, incl_artist)
@@ -249,6 +282,33 @@ def _weigh_fingerprints() -> None:
 
     weighed.track_distance = track_distance  # type: ignore[attr-defined]
     beets_match.track_distance = nearest  # type: ignore[assignment, attr-defined]
+    weighed.distance = beets_match.distance = distance  # type: ignore[assignment, attr-defined]
+
+
+def _credited_to(items: Sequence[Any]) -> tuple[list[str], list[str]] | None:
+    """The artists an album's files name one by one, and their IDs, where there are several:
+    beets reads the first alone, and an album of two, its tags right, was no sure match."""
+    if not items:
+        return None
+    each = {tuple(i.get("albumartists") or ()) for i in items}
+    names = list(each.pop()) if len(each) == 1 else []
+    if not names and items[0].path:
+        # Written so by another program, in the one tag beets reads a single value of.
+        with contextlib.suppress(mutagen.MutagenError, OSError, ValueError, KeyError):
+            names = several.read(Path(os.fsdecode(items[0].path))).get("albumartist") or []
+    return (names, list(items[0].get("mb_albumartistids") or [])) if len(names) > 1 else None
+
+
+def _as_printed(names: Sequence[str], ids: Sequence[str], info: Any) -> str:
+    """Several artists' names as one, to be compared: as the release prints them where they
+    are the ones it credits, by their names or their IDs."""
+    said = {loose.plain(n) for n in names}
+    lists = (info.get("artists"), info.get("artists_credit"))
+    if any(said == {loose.plain(n) for n in each or []} for each in lists) or (
+        ids and set(ids) == set(info.get("artists_ids") or [])
+    ):
+        return str(info.artist)
+    return " & ".join(names)
 
 
 class _hearing:
@@ -263,10 +323,11 @@ class _hearing:
         self.names = wider.of_files([_name(i) for i in items]) if self.bare else {}
         # Where each stands among the files, for those without a track number.
         self.order = {_name(i): n for n, i in enumerate(items, 1)} if self.bare else {}
+        self.credited = _credited_to(items)
         self.had: list[tuple[Any, Any, Any]] = []
 
     def __enter__(self) -> None:
-        _heard.files, _heard.order = self.recordings, {}
+        _heard.files, _heard.order, _heard.credited = self.recordings, {}, self.credited
         for item in self.bare:
             track, title = self.names[_name(item)]
             self.had.append((item, item.get("title"), item.get("track")))
@@ -278,7 +339,7 @@ class _hearing:
                 _heard.order[_name(item)] = self.order[_name(item)]
 
     def __exit__(self, *_: object) -> None:
-        _heard.files = _heard.order = None
+        _heard.files = _heard.order = _heard.credited = None
         for item, title, track in self.had:
             item["title"], item["track"] = title, track
         self.had = []
@@ -371,24 +432,31 @@ def fingerprint(path: Path, again: bool = True) -> tuple[int, str] | None:
 def identify(path: Path, app_key: str, user_key: str, url: str = LOOKUP) -> list[str] | None:
     """AcoustID's recordings for a file: those of its best result, if that scores at least
     0.5, as beets' chroma plugin keeps them; none when AcoustID has no confident answer, and
-    None when no fingerprint could be made of the file. Keys go in headers, never the URL."""
+    None when no fingerprint could be made of the file. Keys go in headers, never the URL.
+    Asked a few times, each waiting its turn like any other request: one refusal lost what was
+    heard of a whole folder."""
     measured = fingerprint(path)
     if measured is None:
         return None
     duration, print_ = measured
-    response = _session().post(
-        url,
-        data={"format": "json", "meta": "recordings", "duration": duration, "fingerprint": print_},
-        headers={"Acoustid-App-Key": app_key, "Acoustid-User-Key": user_key},
-        timeout=30,
-    )
-    try:
-        answer = response.json()
-    except ValueError:
-        answer = {}
-    if response.status_code != 200 or answer.get("status") != "ok":
-        code = (answer.get("error") or {}).get("code") if isinstance(answer, dict) else None
-        raise Failed(f"AcoustID answered HTTP {response.status_code}, error code {code}")
+    asked = {"format": "json", "meta": "recordings", "duration": duration, "fingerprint": print_}
+    keys = {"Acoustid-App-Key": app_key, "Acoustid-User-Key": user_key}
+    answer: Any = None
+    for _ in range(loose.Asked.TRIES):
+        try:
+            response = _session().post(url, data=asked, headers=keys, timeout=30)
+            answer = response.json()
+        except OSError, ValueError:  # requests' own errors are the first; no JSON the second
+            continue
+        if isinstance(answer, dict) and answer.get("status") == "ok":
+            break
+        if 400 <= response.status_code < 500 and response.status_code != 429:
+            # It won't take the question, such as one with a key it doesn't know.
+            code = (answer.get("error") or {}).get("code") if isinstance(answer, dict) else None
+            why = f"HTTP {response.status_code}, error {code}"
+            raise Failed(f"AcoustID refused to answer ({why}).")
+    else:
+        raise Failed("AcoustID didn’t answer.")
     results = sorted(answer.get("results") or [], key=lambda r: r.get("score", 0), reverse=True)
     best = results[0] if results else None
     if not best or best.get("score", 0) < MIN_SCORE:
@@ -494,6 +562,52 @@ def _fingerprint(recordings: Mapping[str, list[str] | None], name: str, recordin
     return "matches" if recording in found else "differs"
 
 
+def _number_of(track: Any) -> int | None:
+    """A track's number on its disc: 0 for one hidden before the first, which is no "none"."""
+    number: int | None = track.index if track.medium_index is None else track.medium_index
+    return number
+
+
+def _ids(track: Any) -> tuple[str | None, str | None]:
+    """A track's recording, and the track itself: what a file's own IDs can name."""
+    return track.track_id, track.get("release_track_id")
+
+
+# Two titles less alike than this are two recordings'. Of 17,383 pairs of tracks of one release
+# 96% were; of 18,097 recordings 0.8% had two titles as far apart (MusicBrainz's answers to
+# the folders of decision 0103, 26 December 2026).
+OTHER = 0.5
+# For a file or a track without a title: seconds between a recording's length and another's,
+# as many as beets counts in full.
+APART = 30.0
+
+
+def _others(match: Any, recordings: Mapping[str, list[str] | None]) -> list[str]:
+    """The files that are clearly another recording than the track they are on: by the title
+    in their tags, else in their name, unless their sound or their own ID says otherwise. One
+    such file among twenty hardly moves the distance."""
+    from beets.autotag.distance import string_dist
+
+    says = wider.of_files([_name(i) for i in [*match.mapping, *match.extra_items]])
+    out = []
+    for item, track in match.mapping.items():
+        name = _name(item)
+        named = item.get("mb_trackid"), item.get("mb_releasetrackid")
+        heard = track.track_id in (recordings.get(name) or [])
+        if heard or any(a and a == b for a, b in zip(named, _ids(track), strict=True)):
+            continue
+        titled = item.get("title")
+        title = says[name][1] if wider.blank(titled) else str(titled)
+        if any(wider.blank(t) or loose.plain(t) == "untitled" for t in (title, track.title)):
+            other = bool(track.length and abs(item.length - track.length) > APART)
+        else:
+            near = max(wider.alike(title, track.title), 1 - string_dist(title, track.title))
+            other = near < OTHER
+        if other:
+            out.append(name)
+    return sorted(out)
+
+
 def describe(match: Any, recordings: Mapping[str, list[str] | None]) -> dict[str, Any]:
     """A candidate as the review queue shows it, with why it ranks where it does."""
     info = match.info
@@ -529,7 +643,7 @@ def describe(match: Any, recordings: Mapping[str, list[str] | None]) -> dict[str
         "files": [
             {
                 "file": _name(item),
-                "track": track.medium_index or track.index,
+                "track": _number_of(track),
                 "disc": track.medium,
                 "title": track.title,
                 "length": round(float(track.length), 1) if track.length else None,
@@ -545,11 +659,13 @@ def describe(match: Any, recordings: Mapping[str, list[str] | None]) -> dict[str
             for item, track in sorted(match.mapping.items(), key=lambda pair: pair[1].index or 0)
         ],
         "extra_files": [_name(item) for item in match.extra_items],
+        # Those that are another recording than the track they are on, by their title.
+        "odd": _others(match, recordings),
         "missing_tracks": len(match.extra_tracks),
         # The release's tracks no file fits, for the folders view to name (decision 0073).
         "missing": [
             {
-                "track": track.medium_index or track.index,
+                "track": _number_of(track),
                 "disc": track.medium,
                 "title": track.title,
                 "length": round(float(track.length), 1) if track.length else None,
@@ -572,10 +688,11 @@ def _name(item: Any) -> str:
 
 
 def sure(candidate: Mapping[str, Any], threshold: float) -> bool:
-    """The curator's rule (Finding 004, its last column): within the threshold, and
-    AcoustID agrees on every file it has a recording for."""
+    """The curator's rule (Finding 004, its last column): within the threshold, AcoustID
+    agrees on every file it has a recording for, and no file is clearly another recording."""
     acoustid = candidate["acoustid"]
-    return bool(candidate["distance"] <= threshold and acoustid["agree"] == acoustid["files"])
+    heard = acoustid["agree"] == acoustid["files"]
+    return bool(candidate["distance"] <= threshold and heard and not candidate.get("odd"))
 
 
 _UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
@@ -583,8 +700,10 @@ _UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 def _part(value: Any, fallback: str) -> str:
     """One folder or file name: unsafe characters replaced, and separators left over from
-    missing fields trimmed, so "%year% - %album%" with neither set is the fallback."""
-    text = _UNSAFE.sub("_", str(value or "")).strip(" -.")
+    missing fields trimmed, so "%year% - %album%" with neither set is the fallback. In the
+    usual form of accented letters (NFC): the other looks the same, and an artist whose tags
+    have both got two folders."""
+    text = _UNSAFE.sub("_", unicodedata.normalize("NFC", str(value or ""))).strip(" -.")
     return text or fallback
 
 
@@ -629,7 +748,8 @@ def path_for(template: str, fields: Mapping[str, Any], extension: str) -> str:
     """A file's place in the library by the naming template, %field% replaced, each
     folder name made safe. In a folder's name, an album credited to several artists takes
     the first of them, so it is filed under that artist (George, decision 0062); the file's
-    name and its tags keep the whole credit."""
+    name and its tags keep the whole credit. Each name is cut to what a disk takes (NAME_MADE):
+    of its longest value, so that a number stays, wherever it stands."""
 
     # On an album of several discs, each numbered from 1, a file name without the disc
     # number would clash with another disc's: 1-01, 2-01 (rc.9 findings).
@@ -653,11 +773,23 @@ def path_for(template: str, fields: Mapping[str, Any], extension: str) -> str:
             return f"{int(raw):02d}"
         return str(raw) if raw not in (None, "", 0) else ""
 
-    def filled(piece: str, folder: bool) -> str:
-        return _part(re.sub(r"%(\w+)%", lambda m: value(m, folder), piece), "Unknown")
+    def filled(piece: str, folder: bool, most: int) -> str:
+        values = {
+            m[1]: unicodedata.normalize("NFC", value(m, folder))
+            for m in re.finditer(r"%(\w+)%", piece)
+        }
+        for _ in range(len(values) + 1):
+            name = _part(re.sub(r"%(\w+)%", lambda m: values[m[1]], piece), "Unknown")
+            over = in_bytes(name) - most
+            if over <= 0 or not values:
+                break
+            longest = max(values, key=lambda f: in_bytes(values[f]))
+            values[longest] = cut(values[longest], in_bytes(values[longest]) - over).rstrip()
+        return _part(cut(name, most), "Unknown")
 
     *folders, file = template.split("/")
-    parts = [filled(piece, True) for piece in folders] + [filled(file, False)]
+    parts = [filled(piece, True, NAME_MADE) for piece in folders]
+    parts.append(filled(file, False, NAME_MADE - in_bytes(extension)))
     return "/".join(parts) + extension
 
 
@@ -685,12 +817,18 @@ def changes(
     for item in sorted(match.items, key=lambda i: (i.get("disc") or 0, i.get("track") or 0)):
         name = _name(item)
         after = {f: item.get(f) for f in every}
+        if after["track"] == 0:
+            # A track hidden before the first is number 0, which beets reads for none too.
+            before[name]["track"] = before[name]["track"] or _no_number(item)
         after.update({f: item.get(f) for f in credits.FIELDS})
         # The work a movement is part of, else the recording's own work (decision 0067).
         after["work"] = item.get("parentwork") or item.get("work")
         ext = os.path.splitext(name)[1].lower()
         lacks = (_V23_LACKS if v23 and ext in _ID3 else ()) + _FORMAT_LACKS.get(ext, ())
-        tags = _tags(before[name], after, lacks)
+        played = after["performers"]
+        if ext not in _ID3 and credits.same_text(before[name]["performers"], played):
+            before[name]["performers"] = played
+        tags = _tags(before[name], after, lacks, v23 and ext in _ID3)
         dates = dates_of(before[name], after, {t["field"] for t in tags})
         credit = _credit(item, after)
         if credit is not None:
@@ -720,6 +858,17 @@ def changes(
     return out
 
 
+def _no_number(item: Any) -> int | None:
+    """What a file beets read as track 0 says: 0, or none. An MP4 file has one form for both."""
+    path = Path(os.fsdecode(item.path))
+    if path.suffix.lower() in (".m4a", ".mp4", ".aac"):
+        return 0
+    try:
+        return MediaFile(str(path)).track  # type: ignore[no-any-return]
+    except Exception:  # an unreadable file is matched without it
+        return None
+
+
 def _credited(item: Any) -> dict[str, Any]:
     """The credits a file has now, for every field credits.py writes (None where none)."""
     path = item.path.decode() if isinstance(item.path, bytes) else item.path
@@ -731,22 +880,33 @@ def _credited(item: Any) -> dict[str, Any]:
 
 
 def _tags(
-    before: Mapping[str, Any], after: Mapping[str, Any], lacks: Sequence[str] = ()
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+    lacks: Sequence[str] = (),
+    v23: bool = False,
 ) -> list[dict[str, Any]]:
     """A file's tag changes: FIELDS as MusicBrainz has them; FILLED only where it has a
-    value, but a date's month and day with its year once the year changes."""
+    value, but a date's month and day with its year once the year changes. An ID3v2.3 file
+    (v23) has several names in one, "Ann/Bob", which is the same."""
     # beets reads a missing number as 0 and a missing text or list as "" or []: "none".
     tags = [
         {"field": f, "from": before[f] or None, "to": after[f] or None}
         for f in FIELDS
         if (before[f] or None) != (after[f] or None)
+        and not (v23 and several.is_joined(before[f], after[f]))
     ]
+    if after["track"] == 0:
+        tags = [t for t in tags if t["field"] != "track"]
+        if before["track"] != 0:
+            tags.append({"field": "track", "from": before["track"], "to": 0})
     moved = {t["field"] for t in tags}
     for f in FILLED + credits.FIELDS:
         if f in lacks:
             continue
         year = next((parts[0] for parts in _DATES.values() if f in parts[1:]), None)
         was, now = before[f] or None, after[f] or None
+        if v23 and several.is_joined(was, now):
+            continue
         if was != now and (now is not None or (year is not None and year in moved)):
             tags.append({"field": f, "from": was, "to": now})
     return tags
@@ -927,7 +1087,7 @@ def _items(
         for name in sorted(os.listdir(here)):
             named = f"{piece}/{name}" if piece else name
             if (
-                name.startswith(".")
+                left_out(name)
                 or named in skip
                 or Path(name).suffix.lower() not in AUDIO
                 or not (here / name).is_file()
@@ -962,16 +1122,29 @@ def _recordings(items: Sequence[Any], params: Mapping[str, Any]) -> dict[str, li
     if not keys:
         return {}
     heard = params.get("heard") or {}
-    return {
-        _name(item): heard[_name(item)]
-        if _name(item) in heard
-        else identify(
-            Path(item.path.decode() if isinstance(item.path, bytes) else item.path),
-            keys["app"],
-            keys["user"],
-        )
-        for item in items
-    }
+    out: dict[str, list[str] | None] = {}
+    for item in items:
+        name = _name(item)
+        path = Path(item.path.decode() if isinstance(item.path, bytes) else item.path)
+        try:
+            out[name] = heard[name] if name in heard else identify(path, keys["app"], keys["user"])
+        except Failed as error:
+            raise NotHeard(str(error), out) from error
+    return out
+
+
+def _listened(
+    subject: str, items: Sequence[Any], params: Mapping[str, Any], slots: SlotClient
+) -> dict[str, list[str] | None]:
+    """_recordings, with what was heard handed over where AcoustID stayed away in the middle:
+    the service keeps it for the next try."""
+    try:
+        return _recordings(items, params)
+    except NotHeard as error:
+        if error.heard:
+            told = {"library": params["library"], "folder": subject, "heard": error.heard}
+            slots.call("match.heard", told)
+        raise
 
 
 def _proposal(
@@ -988,6 +1161,8 @@ def _proposal(
 
 def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
     """A match unit: candidates for one album folder, and the curator's decision."""
+    if params.get("leave"):
+        return {"state": LEFT_ALONE}
     setup(slots, params["user_agent"], params.get("sources", ()), params.get("musicbrainz"))
     items = _items(
         Path(params["root"]),
@@ -998,7 +1173,7 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
     )
     if not items:
         return {"state": "empty", "candidates": []}
-    recordings = _recordings(items, params)
+    recordings = _listened(subject, items, params, slots)
     if params.get("loose") and not params.get("whole"):
         # Kept together before (decision 0097): no album to look for, only its tracks.
         return {
@@ -1046,13 +1221,18 @@ def match_album(subject: str, params: Mapping[str, Any], slots: SlotClient) -> d
             first = two["candidates"][0]["release"]
             two["candidates"] += [c for c in candidates if c["release"] != first]
             return {**result, **two}
-    if candidates and sure(candidates[0], threshold):
+    # A release the user picked stays it, sure or not, with the tracks found for it (0078).
+    if candidates and (sure(candidates[0], threshold) or params.get("picked")):
         result["state"] = "sure"
         result["chosen"] = _proposal(matches[0], recordings, params, subject)
     else:
         result["state"] = "review"
     return result
 
+
+# What a folder comes to that a match passes over, as the user did something to it by hand
+# after the match was asked for, or something else is working on it (proposals.py).
+LEFT_ALONE = "left alone"
 
 # How many releases are shown for a folder, and how many of them can be of one album: with
 # every edition looked at, one album's would leave no place for another.
@@ -1086,8 +1266,7 @@ def _paired(match: Any, pairs: Mapping[str, Sequence[int] | None], source: Any) 
     from beets.autotag.distance import distance
 
     tracks = {
-        (t.medium or 1, t.medium_index or t.index): t
-        for t in [*match.mapping.values(), *match.extra_tracks]
+        (t.medium or 1, _number_of(t)): t for t in [*match.mapping.values(), *match.extra_tracks]
     }
     asked = {name: (at[0], at[1]) for name, at in pairs.items() if at is not None}
     if not all(at in tracks for at in asked.values()):
@@ -1123,17 +1302,24 @@ def _looked_for(folder: _Folder, params: Mapping[str, Any], threshold: float) ->
     def certain(found: Sequence[Any]) -> bool:
         return bool(found) and sure(describe(found[0], folder.recordings), threshold)
 
+    def fitting(found: list[Any]) -> list[Any]:
+        """The nearest first, but one that is sure before a nearer one with a file that is
+        another recording: the edition that has that song."""
+        if found and describe(found[0], folder.recordings)["odd"]:
+            found.sort(key=lambda m: not certain([m]))
+        return found
+
     found = _shortlist(folder.found(True))
     if not (certain(found) and _whole(found[0])):
-        found = _shortlist([*found, *_wider(folder, found, params)])
+        found = fitting(_shortlist([*found, *_wider(folder, found, params)]))
         if certain(found) and (by := getattr(found[0], "listed", None)) is not None:
             # What is to be written comes from the release itself, its credits with it.
             again = by.found(True, found[0].info.album_id)
             for match in again:
                 match.listed = by
-            found = _shortlist([*again, *(found[1:] if again else found)])
+            found = fitting(_shortlist([*again, *(found[1:] if again else found)]))
     if not certain(found):
-        found = _shortlist([*found, *folder.found(False)])
+        found = fitting(_shortlist([*found, *folder.found(False)]))
     return found
 
 
@@ -1213,6 +1399,10 @@ def _loose(
 SECOND_ALBUM = 2
 
 
+# A format's name in the index (scan.py), by the one beets has for it.
+_KIND = {called: kind.upper() for kind, called in TYPES.items()}
+
+
 def _two_albums(
     first: Any,
     recordings: Mapping[str, list[str] | None],
@@ -1222,23 +1412,38 @@ def _two_albums(
 ) -> dict[str, Any] | None:
     """A folder holding two albums (decision 0077): the files the best release leaves over,
     matched on their own. Only when both parts are sure enough on their own is the folder
-    split, each part to its own folder; files that fit neither stay where they are."""
+    split, each part to its own folder; files that fit neither stay where they are. Where they
+    are the same release again, the folder holds one album twice: each part is a copy of it,
+    the better one first (twice.py)."""
     left = list(first.extra_items)
     if len(left) < SECOND_ALBUM:
         return None
+    release = first.info.album_id
+
+    def of_it(items: Sequence[Any]) -> list[Any]:
+        """The release these files, or most of them, were found to be on, by themselves."""
+        found: list[Any] = _Folder(list(items), recordings).found(None, release)
+        return found[:1] if found and sure(describe(found[0], recordings), threshold) else []
+
     try:
         second = _shortlist(_Folder(left, recordings).found(True))
         if not second or not sure(describe(second[0], recordings), threshold):
             return None
-        alone = _Folder(list(first.mapping), recordings).found(None, first.info.album_id)
+        again = second[:1] if second[0].info.album_id == release else []
+        if not again and _group_of(second[0]) == _group_of(first):
+            # Of two editions with the same tracks, either may come first.
+            again = [m for m in of_it(left) if m.distance <= second[0].distance]
+        copies = _copies(first, again[0], params, of_it) if again else []
+        alone = copies[0] if copies else of_it(list(first.mapping))
     except Exception as error:
         raise Failed(f"{type(error).__name__}: {error}") from error
-    if not alone or not sure(describe(alone[0], recordings), threshold):
+    if not alone:
         return None
-    parts = [
-        (alone[0], [describe(alone[0], recordings)]),
-        (second[0], [describe(m, recordings) for m in second]),
-    ]
+    parts = [(alone[0], [describe(alone[0], recordings)])]
+    if copies:
+        parts += [(copy[0], [describe(copy[0], recordings)]) for copy in copies[1:]]
+    else:
+        parts.append((second[0], [describe(m, recordings) for m in second]))
     chosen: dict[str, Any] = {"release": parts[0][1][0]["release"], "changes": [], "parts": []}
     for match, candidates in parts:
         made = _proposal(match, recordings, params, subject)
@@ -1253,6 +1458,39 @@ def _two_albums(
         )
     chosen["cover"] = chosen["parts"][0]["cover"]
     return {"state": "sure", "candidates": parts[0][1], "chosen": chosen}
+
+
+def _group_of(match: Any) -> str:
+    return str(match.info.get("releasegroup_id") or match.info.album_id)
+
+
+def _copies(
+    first: Any,
+    again: Any,
+    params: Mapping[str, Any],
+    of_it: Callable[[Sequence[Any]], list[Any]],
+) -> list[list[Any]]:
+    """The copies of one album that a folder holds twice (first, again: its release, with some
+    of the files and with the rest), each matched to the release; none where one of them isn't
+    sure to be it: then the folder is taken as it was found."""
+    silent = set(params.get("silent") or ())
+    here = {_name(item): item for item in [*first.mapping, *again.mapping]}
+
+    def track(item: Any, on: Any) -> twice.Track:
+        return twice.Track(
+            _name(item),
+            (on.medium or 1, _number_of(on)),
+            _KIND.get(str(item.get("format")), ""),
+            int(item.get("samplerate") or 0),
+            int(item.get("bitdepth") or 0),
+            round(int(item.get("bitrate") or 0) / 1000),
+            _name(item) in silent,
+        )
+
+    pairs = [*first.mapping.items(), *again.mapping.items()]
+    named = twice.copies([track(item, on) for item, on in pairs])
+    found = [of_it([here[name] for name in names]) for names in named]
+    return found if len(found) > 1 and all(found) else []
 
 
 def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str, Any]:
@@ -1272,7 +1510,7 @@ def pick(subject: str, params: Mapping[str, Any], slots: SlotClient) -> dict[str
         items = [item for item in items if _name(item) in only]
     if not items:
         raise Failed("None of its files can be read.")
-    recordings = _recordings(items, params)
+    recordings = _listened(subject, items, params, slots)
     try:
         folder = _Folder(items, recordings, subject, params.get("said"))
         matches = folder.found(None, params["release"])

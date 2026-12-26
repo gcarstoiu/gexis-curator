@@ -15,6 +15,7 @@ export const AREA = {
   unreadable: 'is-files',
   shorter: 'is-files',
   formats: 'is-files',
+  parts: 'is-files',
   ignored: 'is-files',
 };
 
@@ -79,16 +80,17 @@ export function change(j) {
     const left = (o['not applied'] ?? 0) + j.units.failed;
     if (j.params?.cover_only) {
       // A cover chosen by hand, written at once (decision 0064).
-      return { title: done ? 'Wrote a cover chosen by hand' : 'A cover chosen by hand wasn’t written', meta: done ? 'It can be put back from Jobs' : 'See Jobs for why', write: true };
+      return { title: done ? 'Wrote a cover chosen by hand' : 'A cover chosen by hand wasn’t written', meta: done ? 'It can be put back from its album’s Changes, in Library' : 'Its album is as it was', write: true };
     }
     return {
       title: j.params?.after ? `Wrote ${albums(done)} sure when identifying ended` : `Wrote ${albums(done)}`,
-      meta: `Each can be put back from Jobs${left ? ` · ${left} not written` : ''}`,
+      meta: `Each can be put back from its Changes, in Library${left ? ` · ${left} not written` : ''}`,
       write: true,
     };
   }
   if (j.kind === 'undo') {
     const back = (o.undone ?? 0) + (o['partly undone'] ?? 0);
+    if (!back && o['not undone']) return { title: `${albums(o['not undone'])} not put back`, meta: o['not undone'] === 1 ? 'It stays as it was written' : 'They stay as they were written', write: true };
     return { title: `Put back ${albums(back)}`, meta: 'As they were before they were written', write: true };
   }
   if (j.kind === 'artist-files') {

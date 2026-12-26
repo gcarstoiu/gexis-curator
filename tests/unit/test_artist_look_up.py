@@ -4,6 +4,7 @@ has something, credits kept, keys only in headers, against a stand-in for the se
 
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 import pytest
 
@@ -272,6 +273,48 @@ def test_a_source_that_cant_be_asked_is_passed_over(
             {"picture": ["fanart"], "background": [], "biography": ["wikipedia"]},
             {"fanart": "K", "theaudiodb": None},
         )
+
+
+def test_a_picture_that_breaks_off_is_passed_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Cut(Answer):
+        def iter_content(self, _size: int) -> Any:
+            yield JPEG
+            raise ConnectionError("cut short")
+
+    answers = {
+        f"https://musicbrainz.org/ws/2/artist/{MBID}": musicbrainz(),
+        f"https://webservice.fanart.tv/v3/music/{MBID}": Answer(
+            200, {"artistthumb": [{"url": "https://assets.fanart.tv/a.jpg", "likes": "3"}]}
+        ),
+        "https://assets.fanart.tv/": Cut(200, kind="image/jpeg"),
+        "https://www.wikidata.org/": WIKIDATA,
+        "https://en.wikipedia.org/": WIKIPEDIA,
+        f"{artists.COMMONS}#File:Band Photo.jpg": commons("Band_Photo.jpg"),
+        "https://upload.wikimedia.org/": Answer(200, body=JPEG, kind="image/jpeg"),
+    }
+    order = {"picture": ["fanart", "commons"], "background": [], "biography": ["wikipedia"]}
+    keys: dict[str, str | None] = {"fanart": "K"}
+    found = run(Services(answers), tmp_path, monkeypatch, order, keys)
+    # The next source's picture, and the biography.
+    assert found["picture"]["source"] == "Wikimedia Commons" and found["bio"]
+    assert found["errors"] == ["assets.fanart.tv broke off its picture (ConnectionError)"]
+    found = run(Services(answers), tmp_path, monkeypatch, {**order, "picture": ["fanart"]}, keys)
+    assert found["state"] == "found" and "picture" not in found and found["bio"]
+    # Without a picture so, the artist is looked up again by the next run.
+    row = {"has": [artists.NFO], "folder": "Band", "state": "written", "detail": found}
+    assert artists.wanted_of([row]) == [row]
+    done = {**row, "detail": {k: v for k, v in found.items() if k != "errors"}}
+    assert artists.wanted_of([done]) == []
+
+
+def test_the_biography_file_opens_whatever_the_text_holds() -> None:
+    text = "Made\x0b up\x00 & <tested>,\nwith \ud800 \uffff accents \u00e9."
+    made = artists.nfo({"facts": {"name": "Band"}, "bio": {"text": text, "source": "W"}}, MBID)
+    read = ElementTree.fromstring(made.encode())
+    said = read.findtext("biography")
+    assert said == "Made up & <tested>,\nwith   accents \u00e9.\n\nBiography: W"
 
 
 def test_a_background_found_alone_waits_too(

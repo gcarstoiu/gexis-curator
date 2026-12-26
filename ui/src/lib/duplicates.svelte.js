@@ -14,19 +14,22 @@ import { andList } from './players.svelte.js';
  * @typedef {{ tracks: number, extras: string[], cover: { px: number, kept: number | null } | null, move: { files: number, bytes: number } }} Lost
  * @typedef {{ folder: string, place: 'identify' | 'library', instead: string | null, among: string | null, beside: string | null,
  *   formats: string[], lossless: boolean, depth: number, rate: number, kbps: number, tracks: number,
- *   missing: number[][], how: string | null, why: string, unkeepable: string,
+ *   missing: number[][], silent?: string[], unsure?: string[], how: string | null, why: string, unkeepable: string,
  *   disk?: { files: number, bytes: number, cover: number | null, extras: string[], own: string[] } | null, wrote?: string[],
  *   against?: Record<string, Lost>, pair?: { how: string | null, best: boolean }, to?: (string | null)[] }} Copy
  * @typedef {{ release: string, title: string, artist: string | null, year: number | null, media: string | null, tracks: number, copies: Copy[] }} Release
  * @typedef {{ release: string, title: string, folders: string[] }} Kept
  * @typedef {{ folder: string, keep: string, move: boolean }} Item
  * @typedef {{ folder: string, keep: string, why?: string, place: string, files: number, bytes: number, links: number, leave: string[],
- *   locked: string[], broken: string[], own: string[], lost: Lost, moves: string[], cover: boolean, aside: string[], written: boolean, mark: string }} Planned
+ *   locked: string[], broken: string[], silent?: string[], unsure?: string[], keep_silent?: string[], keep_unsure?: string[], own: string[], lost: Lost, moves: string[], cover: boolean, aside: string[], written: boolean, mark: string }} Planned
  */
 
 export const copies = $state({
   /** The library these are of. @type {number | null} */
   library: null,
+  /** Whether they were read, and whether they couldn't be, the last time they were asked for. */
+  loaded: false,
+  failed: false,
   offered: true,
   /** Why nothing can be deleted there: 'copy', 'watched' or 'readonly', and in words. */
   reason: '',
@@ -43,12 +46,18 @@ export const copies = $state({
 export async function loadDuplicates(detail = false) {
   const library = current();
   if (!library) return;
-  if (copies.library !== library.id) Object.assign(copies, { library: library.id, releases: [], kept: [], detail: null, offered: true, reason: '', why: '' });
+  if (copies.library !== library.id) Object.assign(copies, { library: library.id, loaded: false, failed: false, releases: [], kept: [], detail: null, offered: true, reason: '', why: '' });
+  copies.failed = false;
   const { status, data } = await api(`/api/libraries/${library.id}/duplicates${detail ? '?detail=1' : ''}`);
-  if (!isOk(status) || current()?.id !== library.id) return;
-  Object.assign(copies, { offered: data.offered, reason: data.reason, why: data.why, releases: data.releases, kept: data.kept });
+  if (current()?.id !== library.id) return;
+  copies.failed = !isOk(status);
+  if (copies.failed) return;
+  Object.assign(copies, { loaded: true, offered: data.offered, reason: data.reason, why: data.why, releases: data.releases, kept: data.kept });
   if (detail) copies.detail = data.releases;
 }
+
+/** Whether one of these has files the disk failed for, so that which to keep can't be told. @param {Copy[]} of */
+export const isUnsure = (of) => of.some((c) => c.unsure?.length);
 
 /** The releases Library holds more than once, each with those copies only. @param {Release[]} releases */
 export const inLibrary = (releases) => ofPlace(releases, 'library');
@@ -61,7 +70,8 @@ function ofPlace(releases, place) {
     .map((r) => {
       const here = r.copies.filter((c) => c.place === place);
       const taking = new Set(here.flatMap((c) => (c.among ? [c.folder, c.among] : [])));
-      return { ...r, copies: here.filter((c) => taking.has(c.folder)) };
+      // With one that couldn't be read, none is chosen to go: they are shown, to say so.
+      return { ...r, copies: isUnsure(here) ? here : here.filter((c) => taking.has(c.folder)) };
     })
     .filter((r) => r.copies.length > 1);
 }
@@ -129,6 +139,11 @@ function namesOf(files) {
 /** What moves into the copy kept, by name: files, then the cover. @param {string[]} files @param {number | boolean} covers */
 export const moving = (files, covers) => andList([...namesOf(files), ...(covers ? ['its cover'] : [])]);
 
+/** What is said of a copy's tracks that are known not to play. @param {string[] | undefined} silent */
+export const silentLine = (silent) => (silent?.length ? `${count(silent.length, 'track')} ${silent.length === 1 ? 'doesn’t' : 'don’t'} play: ${named(silent)}` : '');
+/** What is said of a copy's files that the disk, or their rights, kept from being read. @param {string[] | undefined} unsure */
+export const unsureLine = (unsure) => (unsure?.length ? `${named(unsure)} couldn’t be read, so whether ${unsure.length === 1 ? 'it plays' : 'they play'} isn’t known. Open the files that don’t play, on Home, to look again` : '');
+
 /**
  * What a copy to be deleted has that the kept one lacks: red where it is the better copy, amber
  * for files that can move. @param {Copy} d @param {Copy} k @param {Lost | undefined} lost
@@ -179,13 +194,15 @@ export function viewOf(r) {
   const picked = (chosen.keep[r.release] ?? []).filter((f) => r.copies.some((c) => c.folder === f));
   const keep = picked.length ? picked : r.copies.filter((c) => !c.among).map((c) => c.folder);
   const kept = r.copies.filter((c) => keep.includes(c.folder));
+  // Its tracks that don't play, or may not, on the copy kept too.
+  const silent = (/** @type {Copy} */ c) => [silentLine(c.silent), unsureLine(c.unsure)].filter(Boolean).map((text) => ({ cls: 'is-warn', text }));
   const cards = r.copies.map((c) => {
-    if (keep.includes(c.folder)) return { copy: c, stays: true, blocked: '', instead: null, lost: undefined, flags: [] };
+    if (keep.includes(c.folder)) return { copy: c, stays: true, blocked: '', instead: null, lost: undefined, flags: silent(c) };
     // In favour of the copy suggested for it, while that one is kept; else of the best kept.
     const instead = kept.find((k) => !picked.length && k.folder === c.among) ?? kept[0];
     const lost = c.against?.[instead.folder];
     const blocked = c.why ? `This copy ${c.why}` : instead.unkeepable ? `This copy can’t go yet: the copy kept ${instead.unkeepable}` : '';
-    const flags = blocked ? [{ cls: 'is-warn', text: blocked }] : flagsOf(c, instead, lost);
+    const flags = [...(blocked ? [{ cls: 'is-warn', text: blocked }] : flagsOf(c, instead, lost)), ...silent(c)];
     return { copy: c, stays: !!blocked, blocked, instead, lost, flags };
   });
   const going = cards.filter((x) => !x.stays && x.instead);

@@ -185,8 +185,13 @@ async def test_apply_then_undo_gives_every_file_back(
     # Nothing waits to be written again (decision 0082): it had no proposal before its edit.
     assert listed["proposals"] == []
     assert (await client.post(f"/api/jobs/{job}/undo", json={})).status == 409
-    # What was put back is forgotten, its images too.
-    assert await (await client.get("/api/undo")).json() == {"bytes": 0, "albums": 0, "jobs": {}}
+    # What was put back is forgotten, its images too: beside the jobs, once the Undo has ended.
+    for _ in range(100):
+        space = await (await client.get("/api/undo")).json()
+        if not space["bytes"]:
+            break
+        await asyncio.sleep(0.05)
+    assert space == {"bytes": 0, "albums": 0, "jobs": {}}
 
 
 async def test_a_check_follows_what_wrote_into_the_library(

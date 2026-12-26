@@ -13,6 +13,8 @@ import mutagen
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3
 
+from . import several
+
 # Where a FLAC file's pictures are, which are blocks of their own.
 PICTURES = "\0pictures"
 
@@ -34,7 +36,7 @@ def version(path: Path) -> int:
 
 def _id3(path: Path, major: int) -> tuple[Any, Any]:
     """The file and its ID3 tags as a tag of this version has them: read as they stand where
-    they are of that version, else brought to it as mutagen does."""
+    they are of that version, else brought to it as the curator does."""
     opened = _opened(path)
     if opened.tags is None:
         opened.add_tags()
@@ -44,7 +46,7 @@ def _id3(path: Path, major: int) -> tuple[Any, Any]:
             raw.add_tags()
         return raw, raw.tags
     if major == 3:
-        opened.tags.update_to_v23()
+        several.to_v23(opened.tags)
     return opened, opened.tags
 
 

@@ -22,7 +22,7 @@ from . import artists, sources
 from .body import NO_LIBRARY, NO_PROFILE, UNEXPECTED, read_json, refuse
 from .library import SERVICE_KEY
 from .matching import template_fault
-from .players import BUSY, ID3, NAMES_SAID, PLAYERS_KEY, busy
+from .players import ID3, NAMES_SAID, PLAYERS_KEY, busy
 from .proposals import SAME, SAME_KEY, SURE, SURE_KEY, TEMPLATE, THRESHOLD, THRESHOLD_KEY
 from .settings import PROFILE_KEYS, ProfileSettings
 
@@ -238,13 +238,13 @@ async def remove_profile(request: web.Request) -> web.Response:
             return refuse(
                 "used", "a library uses this profile. Choose the one it uses instead.", 409
             )
-        if any(busy(request, lib) for lib in users):
-            return refuse("busy", BUSY, 409)
+        if why := busy(request, users):
+            return refuse("busy", why, 409)
         for lib in users:
             libraries.set_profile(lib["id"], instead["id"])
         again = libraries.get(users[0]["id"])
         assert again is not None
-        reshaped = request.app[PLAYERS_KEY].rework(again)
+        reshaped = await request.app[PLAYERS_KEY].rework(again)
     profiles.remove(profile["id"])
     libraries.changed(None)
     return web.json_response({"removed": profile["id"], "reshaped": reshaped})
@@ -261,14 +261,14 @@ async def choose_profile(request: web.Request) -> web.Response:
     profile = request.app[PROFILES_KEY].get(body["profile"])
     if profile is None:
         return refuse("not found", NO_PROFILE, 404)
-    if busy(request, library):
-        return refuse("busy", BUSY, 409)
+    if why := busy(request, [library]):
+        return refuse("busy", why, 409)
     service.libraries.set_profile(library["id"], profile["id"])
     log.info("Library %d: profile changed", library["id"], extra={"library": library["id"]})
     again = service.libraries.get(library["id"])
     assert again is not None
     # As it is now: the libraries of its new profile, not those of the one it left.
-    reshaped = request.app[PLAYERS_KEY].rework(again)
+    reshaped = await request.app[PLAYERS_KEY].rework(again)
     return web.json_response({"library": service.shown(again), "reshaped": reshaped})
 
 
@@ -282,18 +282,18 @@ def _profile_and_users(
         return refuse("not found", NO_PROFILE, 404)
     libraries = request.app[SERVICE_KEY].libraries
     users = [lib for i in libraries.users(profile["id"]) if (lib := libraries.get(i)) is not None]
-    if any(busy(request, lib) for lib in users):
-        return refuse("busy", BUSY, 409)
+    if why := busy(request, users):
+        return refuse("busy", why, 409)
     return profile, users
 
 
-def _changed(
+async def _changed(
     request: web.Request, profile: int, users: list[dict[str, Any]], what: str
 ) -> web.Response:
     """The profile as it is now, after the albums waiting in its libraries' previews took
     the change: no new look-ups."""
     log.info("Profile %d: %s changed", profile, what)
-    reshaped = request.app[PLAYERS_KEY].rework(users[0]) if users else 0
+    reshaped = await request.app[PLAYERS_KEY].rework(users[0]) if users else 0
     again = request.app[PROFILES_KEY].get(profile)
     assert again is not None
     return web.json_response({"profile": shown(request.app, again), "reshaped": reshaped})
@@ -316,7 +316,7 @@ async def profile_players(request: web.Request) -> web.Response:
     request.app[SERVICE_KEY].libraries.write_profile(
         profile["id"], {"players": json.dumps(players), "favour": favour}
     )
-    return _changed(request, profile["id"], users, "players")
+    return await _changed(request, profile["id"], users, "players")
 
 
 async def profile_id3(request: web.Request) -> web.Response:
@@ -328,7 +328,7 @@ async def profile_id3(request: web.Request) -> web.Response:
     if body["id3"] not in ID3:
         return refuse("id3", UNEXPECTED, 422)
     request.app[SERVICE_KEY].libraries.write_profile(profile["id"], {"id3": body["id3"]})
-    return _changed(request, profile["id"], users, "ID3 version")
+    return await _changed(request, profile["id"], users, "ID3 version")
 
 
 async def profile_template(request: web.Request) -> web.Response:
@@ -349,7 +349,7 @@ async def profile_template(request: web.Request) -> web.Response:
     request.app[SERVICE_KEY].libraries.write_profile(
         profile["id"], {"template": None if template == TEMPLATE else template}
     )
-    return _changed(request, profile["id"], users, "folder and file names")
+    return await _changed(request, profile["id"], users, "folder and file names")
 
 
 def add_routes(app: web.Application) -> None:

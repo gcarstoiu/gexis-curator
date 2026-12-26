@@ -3,7 +3,9 @@
 HTTP with the real workers, on real files in temporary folders."""
 
 import asyncio
+import json
 import os
+import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,16 +17,16 @@ from aiohttp.test_utils import TestClient
 from copies_for_tests import candidate, make, picture, tree
 from mediafile import MediaFile
 
-from gexis_curator import deleting, jobs
+from gexis_curator import deleting, jobs, scan
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.apply import APPLY_KEY
 from gexis_curator.config import Config
 from gexis_curator.deleting import delete_copy
-from gexis_curator.duplicates import DUPLICATES_KEY, NOT_OFFERED, delete_hooks
+from gexis_curator.duplicates import DUPLICATES_KEY, NOT_OFFERED, _still, delete_hooks
 from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.library import SERVICE_KEY
-from gexis_curator.proposals import MATCH_KEY
+from gexis_curator.proposals import MATCH_KEY, MatchService
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -202,6 +204,152 @@ async def test_every_track_comes_before_the_format(library: Library) -> None:
     assert shown["releases"][0]["copies"][0]["against"][FLAC]["tracks"] == 1
 
 
+def silenced(library: Library, *paths: str, **more: Any) -> None:
+    """What a check or a health check found of files: that they stop early."""
+    libraries = library.client.app[SERVICE_KEY].libraries
+    wrong = {"kind": "short", "why": "Stops early: 0:20 of 1:00 are there.", **more}
+    for path in paths:
+        folder, _, name = path.rpartition("/")
+        done = libraries.conn.execute(
+            "UPDATE files SET wrong = ? WHERE folder = ? AND name = ?",
+            (json.dumps(wrong), folder, name),
+        )
+        assert done.rowcount == 1
+    libraries.touched(1)
+
+
+async def test_a_track_known_not_to_play_is_none(library: Library) -> None:
+    """The better-looking copy has a track that breaks off: the whole one is kept."""
+    silenced(library, f"{FLAC}/02 Song 2.flac", left=True)
+    shown = await library.shown()
+    assert folders(shown) == [(MP3, None), (FLAC, MP3)]
+    best, other = shown["releases"][0]["copies"]
+    assert (best["tracks"], best["silent"], best["missing"]) == (3, [], [])
+    assert (other["tracks"], other["silent"], other["missing"]) == (2, ["02 Song 2.flac"], [])
+    assert (best["against"][FLAC]["tracks"], other["against"][MP3]["tracks"]) == (1, 0)
+    # Kept all the same, it is said before the whole one goes.
+    plan = await library.plan(MP3, FLAC)
+    assert (plan["silent"], plan["keep_silent"], plan["lost"]["tracks"]) == (
+        [],
+        ["02 Song 2.flac"],
+        1,
+    )
+    assert (await library.plan(FLAC, MP3))["silent"] == ["02 Song 2.flac"]
+    # No track of it plays: it is a copy still, and the one to go.
+    silenced(library, *(f"{FLAC}/0{n} Song {n}.flac" for n in (1, 2, 3)))
+    assert folders(await library.shown()) == [(MP3, None), (FLAC, MP3)]
+
+
+@pytest.mark.parametrize("more", [{"kind": "checksum"}, {"plays": True}, {"unheard": True}])
+async def test_what_plays_or_isnt_known_counts_as_ever(
+    library: Library, more: dict[str, Any]
+) -> None:
+    silenced(library, f"{FLAC}/02 Song 2.flac", **more)
+    assert folders(await library.shown()) == [(FLAC, None), (MP3, FLAC)]
+
+
+async def test_a_track_found_not_to_play_since_it_was_shown(library: Library) -> None:
+    """Between the look and the word, or while the job waits: nothing is deleted."""
+    mark = (await library.plan(MP3, FLAC))["mark"]
+    silenced(library, f"{FLAC}/02 Song 2.flac")
+    status, said = await library.ask(MP3, FLAC, mark=mark)
+    assert (status, said["error"]) == (409, "changed")
+    params = library.worker(MP3, FLAC)
+    assert params["plan"]["keep_silent"] == ["02 Song 2.flac"]
+    service = library.client.app[DUPLICATES_KEY]
+    home = service.libraries.get(1)
+    assert home is not None and _still(service, home, params["plan"]) == ""
+    silenced(library, f"{FLAC}/03 Song 3.flac")
+    assert "found since it was shown" in _still(service, home, params["plan"])
+    # A plan made before that was known of says nothing of it.
+    del params["plan"]["keep_silent"]
+    assert _still(service, home, params["plan"]) == ""
+
+
+DISK = {"kind": "disk", "why": "The disk gave an error while it was played (Input/output error)."}
+
+
+@pytest.mark.parametrize("failed", [FLAC, MP3])
+async def test_a_disk_that_failed_tells_nothing_of_a_copy(library: Library, failed: str) -> None:
+    """Neither it nor the other is suggested to go, and which file it was is said, until it is
+    looked at again."""
+    name = "02 Song 2" + (".flac" if failed == FLAC else ".mp3")
+    silenced(library, f"{failed}/{name}", **DISK)
+    shown = await library.shown()
+    assert folders(shown) == [(FLAC, None), (MP3, None)]
+    copies = {c["folder"]: c for c in shown["releases"][0]["copies"]}
+    assert [c["among"] for c in copies.values()] == [None, None]
+    assert (copies[failed]["unsure"], copies[failed]["silent"], copies[failed]["tracks"]) == (
+        [name],
+        [],
+        3,
+    )
+    assert copies[MP3 if failed == FLAC else FLAC]["unsure"] == []
+    # The user's own word goes for it, said before; not where it is found only then.
+    other = MP3 if failed == FLAC else FLAC
+    plan = await library.plan(other, failed)
+    assert (plan["unsure"], plan["keep_unsure"], plan["keep_silent"]) == ([], [name], [])
+    assert (await library.plan(failed, other))["unsure"] == [name]
+    params = library.worker(other, failed)
+    service = library.client.app[DUPLICATES_KEY]
+    home = service.libraries.get(1)
+    assert home is not None and _still(service, home, params["plan"]) == ""
+    silenced(library, f"{failed}/{name.replace('2', '3')}", **DISK)
+    assert "found since it was shown" in _still(service, home, params["plan"])
+
+
+async def test_a_file_that_may_not_be_opened_tells_nothing_of_a_copy(library: Library) -> None:
+    make(library.music / "Kite Season/Lanterns [MP3]", "rel-a", kind="mp3")
+    path = library.music / FLAC / "02 Song 2.flac"
+    os.utime(path, (1, 1))
+    path.chmod(0)
+    await library.check()
+    shown = await library.shown()
+    # Which of the two others is to go is as clear as without it.
+    assert folders(shown) == [
+        ("Kite Season/Lanterns [MP3]", None),
+        (MP3, "Kite Season/Lanterns [MP3]"),
+        (FLAC, None),
+    ]
+    assert [c["unsure"] for c in shown["releases"][0]["copies"]] == [[], [], ["02 Song 2.flac"]]
+    path.chmod(0o644)
+    await library.check()
+    assert folders(await library.shown())[0] == (FLAC, None)
+    assert [to for _, to in folders(await library.shown())] == [None, FLAC, FLAC]
+
+
+async def test_the_history_is_read_once_for_all_copies(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make(library.music / "Third", "rel-a", kind="mp3")
+    await library.check()
+    edit = {"folders": ["Third"], "album": {"genre": "Folk"}, "write": True}
+    assert (await library.client.post("/api/libraries/1/edit", json=edit)).status == 202
+    await library.idle()
+    asked: list[list[str]] = []
+    service = library.client.app[DUPLICATES_KEY]
+    real = service._writes
+
+    def writes(number: int, folders: Any) -> Any:
+        asked.append(sorted(folders))
+        return real(number, folders)
+
+    monkeypatch.setattr(service, "_writes", writes)
+    items = [{"folder": f, "keep": FLAC, "move": False} for f in (MP3, "Third")]
+    answer = await library.client.post("/api/libraries/1/duplicates/plan", json={"items": items})
+    plans = (await answer.json())["items"]
+    assert [(p["folder"], p.get("written")) for p in plans] == [(MP3, False), ("Third", True)]
+    assert asked == [[MP3, "Third"]]
+    # Written by a watched folder's library, too: by where the files are.
+    watched = service.libraries.add(library.root / "new", "move", library.music, ["lyrion"])
+    service.undo.conn.execute(
+        "UPDATE undo SET library_id = ?, path_after = ?", (watched, f"{library.music}/{MP3}/1")
+    )
+    home = service.libraries.get(1)
+    assert home is not None
+    assert service.undoable(home, [MP3, "Third", FLAC]) == {MP3}
+
+
 async def test_what_is_not_a_copy_is_never_listed(library: Library) -> None:
     """Another edition, the discs of one release, two folders each with a track the other
     hasn't, a song also on another album, and a file cut short."""
@@ -261,6 +409,27 @@ async def test_a_folder_in_identify_counts_by_what_it_is_sure_of(library: Librar
     await library.check()
     [_, mine, _] = (await library.shown())["releases"][0]["copies"]
     assert "Identify it again" in mine["why"]
+
+
+async def test_a_track_hidden_before_the_first_is_one_of_the_releases(library: Library) -> None:
+    """It has number 0, which isn't "none": a folder that has it is a copy like any other."""
+    for folder in (FLAC, MP3, IN):
+        kind = "mp3" if folder == MP3 else "flac"
+        make(library.music / folder, None if folder == IN else "rel-a", (0,), kind)
+    make(library.music / IN, None)
+    await library.check()
+    library.identified(IN, tracks=(0, 1, 2, 3))
+    shown = await library.shown()
+    assert folders(shown) == [(FLAC, None), (IN, FLAC), (MP3, FLAC)]
+    for copy in shown["releases"][0]["copies"]:
+        assert (copy["why"], copy["tracks"], copy["missing"]) == ("", 4, [])
+    # Two without a number are no hidden track: what those are copies of isn't known.
+    path = library.music / MP3 / "03 Song 3.mp3"
+    media = MediaFile(str(path))
+    media.track = 0
+    media.save()
+    await library.check()
+    assert folders(await library.shown()) == [(FLAC, None), (IN, FLAC)]
 
 
 async def test_a_copy_something_works_on_can_t_go(library: Library) -> None:
@@ -543,7 +712,7 @@ async def test_what_the_curator_kept_for_the_copy_goes_with_it(library: Library)
                 (1, folder, *values),
             )
     undo = library.client.app[APPLY_KEY].undo
-    assert undo.folders(wrote) == [FLAC, MP3]
+    assert undo.folders(wrote) == [MP3, FLAC]  # the last written first
     assert (await library.plan(mine, kept))["written"] is True
     result = await library.delete(mine, kept)
     assert result["state"] == "deleted"
@@ -644,19 +813,21 @@ async def test_kept_beside_one_in_library_a_folder_is_no_longer_to_do(library: L
     assert await rows() == (2, {IN: False, "incoming/Other": False})
 
 
-async def test_two_in_identify_one_can_go_or_both_stay_as_before(library: Library) -> None:
-    """Same new folder (0075) leaves one where it is; once its better copy is deleted it
-    waits for Use as it did. Kept both, the two go on as today, both still to do."""
-    for folder, kind in ((FLAC, "flac"), (MP3, "mp3")):
-        for path in (library.music / folder).iterdir():
-            path.unlink()
-        (library.music / folder).rmdir()
-        make(library.music / f"incoming/{kind}", None, kind=kind)
+async def paired(library: Library, better: str = "incoming/flac") -> MatchService:
+    """Two copies in Identify, and none in Library: a FLAC one and an MP3 one."""
+    for folder in (FLAC, MP3):
+        shutil.rmtree(library.music / folder)
+    copies = {better: "flac", "incoming/mp3": "mp3"}
+    for folder, kind in copies.items():
+        make(library.music / folder, None, kind=kind)
     await library.check()
     match = library.client.app[MATCH_KEY]
-    for kind in ("flac", "mp3"):
-        library.identified(f"incoming/{kind}", kind=kind)
-        found = match.proposals.find(1, f"incoming/{kind}")
+    if better not in match.albums(1):  # loaded before such folders were left out
+        files = [scan.read_file(p) for p in sorted((library.music / better).iterdir())]
+        match.libraries.moved(1, better, better, files, None)
+    for folder, kind in copies.items():
+        library.identified(folder, kind=kind)
+        found = match.proposals.find(1, folder)
         assert found is not None
         for change in found["chosen"]["changes"]:
             change["path"] = {
@@ -665,7 +836,14 @@ async def test_two_in_identify_one_can_go_or_both_stay_as_before(library: Librar
             }
         match.proposals.restore(found["id"], "sure", found["chosen"], found["detail"])
     match.pairs(1)
-    assert match.proposals.states(1) == {"incoming/flac": "sure", "incoming/mp3": "left"}
+    assert match.proposals.states(1) == {better: "sure", "incoming/mp3": "left"}
+    return match
+
+
+async def test_two_in_identify_one_can_go_or_both_stay_as_before(library: Library) -> None:
+    """Same new folder (0075) leaves one where it is; once its better copy is deleted it
+    waits for Use as it did. Kept both, the two go on as today, both still to do."""
+    match = await paired(library)
     shown = await library.shown()
     assert folders(shown) == [("incoming/flac", None), ("incoming/mp3", "incoming/flac")]
     assert [c["pair"]["best"] for c in shown["releases"][0]["copies"]] == [True, False]
@@ -684,6 +862,29 @@ async def test_two_in_identify_one_can_go_or_both_stay_as_before(library: Librar
     assert result["state"] == "deleted"
     assert match.proposals.states(1) == {"incoming/mp3": "sure"}
     assert tree(library.music / "incoming/mp3") == before
+
+
+@pytest.mark.parametrize("better", ["incoming/flac", "#recycle/flac"])
+async def test_a_copy_left_for_one_a_check_forgot_waits_for_use_again(
+    library: Library, better: str
+) -> None:
+    """Deleted by another program, or in a recycle bin, which a check leaves out."""
+    match = await paired(library, better)
+    if better.startswith("incoming"):
+        shutil.rmtree(library.music / better)
+    await library.check()
+    assert match.albums(1) == ["Tin Roof/Harbour Lights", "incoming/mp3"]
+    found = match.proposals.find(1, "incoming/mp3")
+    assert found is not None and (found["state"], found["detail"].get("pair")) == ("sure", None)
+    # Written before, it is no copy either, but where a folder's albums move on once written.
+    gone = match.proposals.find(1, better)
+    assert gone is not None
+    match.proposals.set_state(gone["id"], "applied", gone["detail"])
+    match.pairs(1)
+    assert match.proposals.states(1)["incoming/mp3"] == "sure"
+    match.libraries.conn.execute("UPDATE libraries SET mode = 'move'")
+    match.pairs(1)
+    assert match.proposals.states(1)["incoming/mp3"] == "left"
 
 
 # ── Where it isn't offered ───────────────────────────────────────────────────

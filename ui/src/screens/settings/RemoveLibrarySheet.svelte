@@ -9,12 +9,13 @@
   import { lib, shownLibrary, libraries, loadLibraries, showLibrary, pokeJobs } from '../../lib/library.svelte.js';
   import { loadProfiles } from '../../lib/profiles.svelte.js';
   import { go } from '../../lib/router.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ library: import('../../lib/library.svelte.js').Library, close: () => void }} */
   let { library, close } = $props();
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
-  let what = $state(/** @type {{ folders: number, undo: number, watched: string | null, sources: string[], jobs: number, writing: string | null } | null} */ (null));
+  let what = $state(/** @type {{ folders: number, undo: number, replaced: string[], watched: string | null, sources: string[], jobs: number, writing: string | null } | null} */ (null));
   let busy = $state(false);
   let fault = $state('');
   onMount(async () => {
@@ -34,6 +35,12 @@
       ...(what?.watched ? ['its watched folder'] : []),
     ].reduce((text, part, i, all) => text + (i === 0 ? '' : i === all.length - 1 ? ' and ' : ', ') + part, ''),
   );
+  // Up to eight by name; the others are counted.
+  const named = $derived.by(() => {
+    const all = what?.replaced ?? [];
+    const some = all.length > 8 ? [...all.slice(0, 7), `${n(all.length - 7)} more`] : all;
+    return some.length > 1 ? `${some.slice(0, -1).join(', ')} and ${some.at(-1)}` : (some[0] ?? '');
+  });
 
   async function remove() {
     if (busy || !what || what.writing) return;
@@ -58,17 +65,18 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && !busy && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={() => !busy && close()}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="rl-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="rl-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={() => !busy && close()}>
   <div class="cq-stack" style="gap: 14px;">
     <h2 id="rl-title" class="cq-h2" style="overflow-wrap: anywhere;">Remove {library.name}?</h2>
     <p class="cq-sub" style="margin: 0;"><strong>No music file is touched.</strong> Everything in {#each places as place, i (place)}{i === 0 ? '' : i === places.length - 1 ? ' and ' : ', '}<span class="cq-path" style="overflow-wrap: anywhere;">{place}</span>{/each} stays as it is now.</p>
     {#if what}
       <p class="cq-sub" style="margin: 0;">What the curator knows of it goes: {goes}.{library.profile ? ` Its profile, ${library.profile.name}, stays, and so do your keys and settings.` : ''}</p>
       {#if what.undo}<p class="rl-warn">What the curator wrote to {n(what.undo)} of its albums can’t be undone any more.</p>{/if}
-      {#if what.writing}<p class="cq-fielderr" role="alert" style="margin: 0;">Its files are being written now ({what.writing}). Wait until that has finished, or cancel it in Jobs, then remove the library.</p>{/if}
+      {#if what.replaced.length}
+        <p class="rl-warn" style="overflow-wrap: anywhere;">{n(what.replaced.length)} {what.replaced.length === 1 ? 'artist has' : 'artists have'} a picture you put in place of your own: {named}. Yours can be put back only before the library is removed: Put back, on the artist’s page.</p>
+      {/if}
+      {#if what.writing}<p class="cq-fielderr" role="alert" style="margin: 0;">Its files are being written now ({what.writing}). Wait until it has finished, or pause it in Jobs.</p>{/if}
     {:else if !fault}
       <p class="cq-hint" role="status" style="margin: 0;">Counting what goes…</p>
     {/if}

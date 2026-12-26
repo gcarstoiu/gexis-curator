@@ -76,7 +76,7 @@
 </div>
 <div class="ag-grid">
   {#each list as e (e.key)}
-    {@const url = e.who && !broken[e.key] ? artistPicture(e.who) : null}
+    {@const url = e.who && !broken[e.key] ? artistPicture(e.who, true) : null}
     <button type="button" class="ag-tile" onclick={() => open(e.name, e.id)}>
       {#if url}
         <img class="ag-pic" src={url} alt="" loading="lazy" onerror={() => (broken = { ...broken, [e.key]: true })} />

@@ -10,15 +10,71 @@ from typing import Any
 
 import pytest
 
+from gexis_curator.away import away
 from gexis_curator.db import SCHEMA, open_database, relaxed
 from gexis_curator.library import (
     Libraries,
     disc_groups,
     library_name,
     mounted_folders,
+    resolve,
 )
-from gexis_curator.listing import Listing, cover_file, walk, walk_one, walking
+from gexis_curator.listing import Listing, Passed, cover_file, walk, walk_one, walking
 from gexis_curator.scan import READ_VERSION
+
+
+def test_what_is_left_out_by_its_name(tmp_path: Path) -> None:
+    """Names that begin with a dot are read as any other; known ones of systems and programs
+    aren't, nor the curator's own, nor those no one can read."""
+    music = {
+        ".38 Made Up/1981 - Songs/01.mp3",
+        "Band/...And So On/01.mp3",
+        "Band/...And So On/.Prelude.mp3",
+        "Band/Lost+Found/01.mp3",
+        "Band/#1/01.mp3",
+        "Band/@ Home/01.mp3",
+    }
+    bins = {
+        "#recycle/Band",
+        "Band/@Recycle",
+        "$RECYCLE.BIN/x",
+        "#snapshot/2026-12-01/Band",
+        ".Trash-1000/files",
+        ".Recycle.Bin/Band",
+        ".stversions/Band",
+    }
+    own = {
+        "lost+found/a",
+        "Band/@eaDir",
+        "System Volume Information/a",
+        ".AppleDouble",
+        ".stfolder",
+        ".quarantine/Band",
+    }
+    for name in (
+        *music,
+        *(f"{f}/01.mp3" for f in bins | own),
+        "Band/#1/._01.mp3",
+        "Band/#1/.01.curator-new.mp3",
+    ):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+    # Written in Latin-1, as they were once.
+    for old in (b"W\xe4ve/Album/01.mp3", b"Band/#1/Caf\xe9.mp3", b"Band/#1/Caf\xe9.pdf"):
+        path = tmp_path / os.fsdecode(old)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+    passed = Passed()
+    found = dict(walking(tmp_path, passed=passed))
+    assert {f"{folder}/{name}" for folder, one in found.items() for name in one.files} == music
+    assert {name if "@" in name else name.split("/")[0] for name in bins} == set(passed.bins)
+    assert sorted(passed.names) == ["Band/#1/Caf�.mp3", "Band/#1/Caf�.pdf", "W�ve/"]
+    assert walk_one(tmp_path, "Band/...And So On").keys() == {"01.mp3", ".Prelude.mp3"}
+    # Everywhere else such names were passed over, too.
+    assert resolve(str(tmp_path / ".38 Made Up"), [tmp_path]) is not None
+    assert resolve(str(tmp_path / "Band" / "@Recycle"), [tmp_path]) is None
+    assert away(tmp_path / ".38 Made Up", had=True) is None
 
 
 def test_mounted_folders_leave_out_the_system_and_the_curators_own(tmp_path: Path) -> None:
@@ -66,7 +122,7 @@ def test_walk_lists_audio_folders_and_only_audio(tmp_path: Path) -> None:
     (tmp_path / "A" / "01.mp3").write_bytes(b"x" * 10)
     (tmp_path / "A" / "cover.jpg").write_bytes(b"jpg")
     (tmp_path / "A" / "notes.txt").write_text("hi")
-    (tmp_path / "A" / ".hidden.mp3").write_bytes(b"x")
+    (tmp_path / "A" / "._01.mp3").write_bytes(b"x")
     (tmp_path / "A" / "CD 2").mkdir()
     (tmp_path / "A" / "CD 2" / "01.FLAC").write_bytes(b"y" * 5)
     (tmp_path / ".trash").mkdir()
@@ -315,6 +371,11 @@ def test_disc_folders_inside_an_album_folder_make_one_album() -> None:
     assert "Band/Box" not in disc_groups(folders, apart=["Band/Box"])
     # Disc folders in the library's own folder stay albums of their own.
     assert disc_groups(["CD1", "CD2"]) == {}
+    # Signs that are digits, but no numbers: letters among others.
+    assert disc_groups(["Box/①", "Box/②", "Ten/CD¹", "Ten/CD²"]) == {}
+    assert disc_groups(["Box/CD1 ①", "Box/CD10", "Box/CD2 ²"]) == {
+        "Box": ["Box/CD1 ①", "Box/CD2 ²", "Box/CD10"]
+    }
 
 
 def test_a_runs_action_comes_from_its_job_else_from_what_waits() -> None:
@@ -415,6 +476,18 @@ def test_what_is_kept_between_requests_follows_every_change(tmp_path: Path) -> N
     libraries.left(library, "Elsewhere", [])
     assert libraries.folders(library) == ["Album/CD1"]
     assert [c["folder"] for c in libraries.credited(library)] == ["Album/CD1"]
+
+
+def test_when_an_album_came_in_stays_with_it_as_its_discs_are_put_together(tmp_path: Path) -> None:
+    libraries, library = _index(tmp_path)
+    for disc, added in (("Album/CD1", "2026-02-01"), ("Album/CD2", "2026-01-01")):
+        libraries.plan(library, {f"Album/CD{n}": Listing({"1": (1, 1)}, None) for n in (1, 2)})
+        libraries.conn.execute("UPDATE folders SET added = ? WHERE folder = ?", (added, disc))
+        libraries.keep(library, disc, [_file("01.mp3", "Album", 1)])
+    libraries.moved(
+        library, "Album", "New", [_file("1.mp3", "X", 2)], None, ["Album/CD1", "Album/CD2"]
+    )
+    assert libraries.covers(library) == {"New": (None, "2026-01-01")}
 
 
 def test_only_what_is_read_again_if_lost_skips_waiting_for_the_disk(tmp_path: Path) -> None:

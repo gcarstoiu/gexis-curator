@@ -7,6 +7,8 @@
 <script>
   import { onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
+  import { givesBack } from '../../lib/onTop.js';
+  import ListWait from './ListWait.svelte';
 
   /**
    * @typedef {{ name: string, path: string, folders?: number, music?: number, images?: number, why: string,
@@ -23,6 +25,8 @@
   let shown = $state(/** @type {Shown | null} */ (null));
   let busy = $state(false);
   let lost = $state(false);
+  // Not even the mounted folders could be read.
+  let failed = $state(false);
   let image = $state(/** @type {Picture | null} */ (null));
 
   /** @param {string} path */
@@ -31,6 +35,7 @@
     const query = new URLSearchParams({ path, purpose, ...(exclude ? { exclude } : {}) });
     const { status, data } = await api(`/api/browse?${query}`);
     busy = false;
+    failed = !isOk(status) && !path;
     if (isOk(status)) {
       shown = /** @type {Shown} */ (data);
       lost = false;
@@ -111,7 +116,7 @@
   const size = (bytes) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
 </script>
 
-<div class="ex">
+<div class="ex" use:givesBack>
   <div class="ex-top">
     {#if !atRoot}
       <button type="button" class="cq-btn cq-btn--ghost ex-up" aria-label="Up one folder" onclick={() => open(shown?.crumbs.at(-2)?.path ?? '')}>‹ Up</button>
@@ -126,6 +131,7 @@
   </div>
 
   <div class="ex-list" aria-busy={busy ? 'true' : 'false'} style="opacity: {busy ? 0.6 : 1};">
+    {#if failed || !shown}<div class="ex-empty"><ListWait line what="folders" {failed} again={() => open('')} /></div>{/if}
     {#each rows as r (r.path)}
       {#if r.blocked}
         <div class="ex-row is-off" aria-disabled="true"><span class="ex-ico" aria-hidden="true"></span><span class="ex-main"><span class="ex-name">{r.name}</span><span class="cq-hint">{r.note}</span></span><span></span></div>

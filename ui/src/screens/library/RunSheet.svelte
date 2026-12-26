@@ -7,17 +7,18 @@
 <script>
   import { onMount, untrack } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
-  import { say, fail, why } from '../../lib/toast.svelte.js';
+  import { say, fail, failed, takeBack, why } from '../../lib/toast.svelte.js';
   import { current, lib, pokeJobs } from '../../lib/library.svelte.js';
   import { loadAlbums } from '../../lib/albums.svelte.js';
   import { sound, duration, loadSound } from '../../lib/sound.svelte.js';
   import { artists as artistInfo, loadArtists, putBackArtists, unpicturedOf } from '../../lib/artists.svelte.js';
   import { undoJob, size } from '../../lib/applying.svelte.js';
-  import { left as timeLeft } from '../../lib/jobs.svelte.js';
+  import { heldBy, left as timeLeft } from '../../lib/jobs.svelte.js';
   import { runOfKey, sawRun } from '../../lib/runs.svelte.js';
   import { TEMPLATE } from '../../lib/names.js';
   import { ACTIONS, COLOR, icon } from '../../lib/actions.js';
   import { startedOf } from '../../lib/jobNames.js';
+  import { onTop } from '../../lib/onTop.js';
   import RunCame from '../shared/RunCame.svelte';
   import HealthCame from '../shared/HealthCame.svelte';
 
@@ -66,9 +67,10 @@
       if (isOk(status)) much = /** @type {any} */ (data);
     }
     if (key || action !== 'clean' || !folders.length) return;
-    const { status, data } = await api(`/api/libraries/${current()?.id}/old-tags`, { folders });
-    if (!isOk(status)) {
-      oldFault = 'The old tags couldn’t be read. Try again.';
+    const result = await api(`/api/libraries/${current()?.id}/old-tags`, { folders });
+    const data = result.data;
+    if (!isOk(result.status)) {
+      oldFault = `The old tags couldn’t be read: ${why(result).text}`;
       return;
     }
     const used = (data.tags ?? []).filter((/** @type {{ read_by?: string[], over?: boolean }} */ t) => t.read_by?.length && !t.over).map((/** @type {{ name: string }} */ t) => t.name);
@@ -90,7 +92,7 @@
       rename: [`Folder and file names, by the library’s pattern, ${current()?.template || TEMPLATE}. Disc folders, an album in two folders and a folder holding two albums are put right. No tag is touched; an album already named so is left as it is.`, 'No outside service.', 'A moment for each album.', `Each album is renamed as it is read. ${back}`],
       covers: ['A front cover for each, embedded in its files and saved as cover.jpg in its folder, from the first of your cover sources that has one for its release.', 'Your cover sources, in the order set in Settings → Profiles.', 'A request or two for each album.', `Each album is written as soon as its cover is found. ${back}`],
       clean: ['Clears the tags ticked below, which other programs left. The tags your players read stay.', 'No outside service.', 'A moment for each album.', `Each album is written as it is read. ${back}`],
-      sound: [`Each track’s tempo and key${sound.models === 'ready' ? ', moods and styles' : ''}, worked out from the sound on this server. Styles are added to the genres; a tempo or key already in a file is kept.`, 'None: it runs here. Nothing is sent anywhere.', long ? `${long.startsWith('less') ? 'Less' + long.slice(4) : `About ${long}`} at your settings in Settings → Sound; slower processors take longer.` : 'The analysis is paused in Settings → Sound: it starts once you choose when it runs.', `Each album is written once it is analysed. ${back}`],
+      sound: [`Each track’s tempo and key${sound.models === 'ready' ? ', moods and styles' : ''}, worked out from the sound on this server. Styles are added to the genres; a tempo or key already in a file is kept.`, 'None: it runs here. Nothing is sent anywhere.', long ? `${long[0].toUpperCase() + long.slice(1)} at your settings in Settings → Sound; slower processors take longer.` : 'The analysis is paused in Settings → Sound: it starts once you choose when it runs.', `Each album is written once it is analysed. ${back}`],
       lyrics: ['Lyrics for each track without synced lyrics, by its title, artist, album and length; synced where LRCLIB has them, as a file beside the track.', 'LRCLIB.', `About ${minutes < 60 ? count(minutes, 'minute') : count(Math.round(minutes / 60), 'hour')}: LRCLIB is asked about 90 times a minute.`, `Each album is written as soon as its lyrics are found. ${back}`],
       artists: ['A picture, a background and a biography for each artist, with its source and licence, in the artist’s own folder. For an artist without one, they are kept in the curator.', 'MusicBrainz, then your sources for pictures and biographies, in the order set in Settings → Profiles.', 'A few requests for each artist.', 'Each artist’s files are written as soon as they are found. A file that is there already is never replaced. Put back removes them.'],
       health: [
@@ -138,13 +140,19 @@
       });
   });
   const pct = $derived(live?.total ? Math.round((100 * live.done) / live.total) : 0);
-  const held = $derived(job?.waiting === undefined ? '' : job.waiting ? `Waits until ${job.waiting}, as set in Settings → Sound.` : 'Paused in Settings → Sound.');
+  const held = $derived(heldBy(job) || (job?.waiting === undefined ? '' : job.waiting ? `Waits until ${job.waiting}, as set in Settings → Sound.` : 'Paused in Settings → Sound.'));
 
   async function stop() {
     if (!live) return;
-    await api(`/api/jobs/${live.job}/cancel`, {});
+    const number = live.job;
+    takeBack(`stop:${number}`);
+    const result = await api(`/api/jobs/${number}/cancel`, {});
     await Promise.all([pokeJobs(), loadAlbums()]);
-    say(`Stopped: ${name} · ${action === 'health' ? 'what was played stays known' : 'what it had written stays, and can be undone'}`);
+    // Stopped only where the service says so; the answer alone may have been lost on its way.
+    const state = lib.jobs.find((j) => j.id === number)?.state;
+    if (isOk(result.status) || state === 'cancelled') say(`Stopped: ${name} · ${action === 'health' ? 'what was played stays known' : 'what it had written stays, and can be undone'}`);
+    else if (state === 'finished') say(`${name} had finished already`);
+    else failed(result, `${name} wasn’t stopped`, `stop:${number}`);
   }
   async function undo() {
     if (!live || busy) return;
@@ -169,9 +177,8 @@
   const start = () => canStart && begun(request(folders));
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal rs-sheet {phase === 'done' ? 'is-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="rs-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal rs-sheet {phase === 'done' ? 'is-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="rs-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 14px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: center;">
       <div class="cq-row" style="gap: 12px; flex-wrap: nowrap; min-width: 0;">

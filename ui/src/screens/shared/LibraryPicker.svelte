@@ -7,6 +7,7 @@
   import { onMount } from 'svelte';
   import { lib, shownLibrary, showLibrary, newLibrary, settingsView } from '../../lib/library.svelte.js';
   import { go } from '../../lib/router.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ close: () => void }} */
   let { close } = $props();
@@ -33,10 +34,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="lk-pop" role="dialog" aria-modal="true" aria-labelledby="pick-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="lk-pop" role="dialog" aria-modal="true" aria-labelledby="pick-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 12px;">
     <h2 id="pick-title" class="lk-title">Show a library</h2>
     <p class="cq-hint" style="margin: 0;">Every page shows the library picked here. Picking one reads and writes nothing.</p>

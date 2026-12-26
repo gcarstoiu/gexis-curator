@@ -22,6 +22,8 @@ from . import (
     art,
     artists,
     catalogue,
+    changed_before,
+    cover_rights,
     covers,
     diagnostics,
     duplicates,
@@ -31,6 +33,7 @@ from . import (
     finding,
     jobs,
     keys,
+    letting_go,
     library,
     library_profiles,
     limits,
@@ -49,6 +52,7 @@ from . import (
     sorting,
     sound,
     sources,
+    tidying,
     unread,
     watch,
 )
@@ -61,6 +65,7 @@ from .apply import (
     apply_hooks,
     apply_sure,
     edits_written,
+    tidied,
     undo_hooks,
     undone_at,
     use_picked,
@@ -95,11 +100,11 @@ from .proposals import (
     MATCH_KEY,
     MatchService,
     Proposals,
+    as_it_ends,
     gather,
     identify_after,
     match_hooks,
     pick_hooks,
-    same_folder,
 )
 from .settings import Settings
 from .slots import SlotServer
@@ -222,9 +227,15 @@ def _queue(
         slots.calls["check.found"] = scheduler.told_found
         scheduler.finished.extend(finished)
         scheduler.stopped.extend(stopped or [])
+        scheduler.ending.append(as_it_ends(app[MATCH_KEY]))
         scheduler.paces.update(paces or {})
         scheduler.held, scheduler.there = app[ONE_KEY].held, app[ONE_KEY].there
-        scheduler.at_now = undone_at(app[JOBS_KEY])
+        scheduler.coming, scheduler.unwritten = app[ONE_KEY].coming, app[ONE_KEY].unwritten
+        letting = letting_go.LettingGo(app[APPLY_KEY], app[artists.ARTISTS_KEY])
+        scheduler.let_go = partial(letting.of, scheduler)
+        scheduler.missing = partial(letting_go.missing, app[JOBS_KEY], app[SERVICE_KEY].libraries)
+        scheduler.at_now = undone_at(app[APPLY_KEY])
+        app[SERVICE_KEY].libraries.on = scheduler.on
         scheduler.describe = _describer(app)
         scheduler.called = _caller(app)
         # The log names units by number, and workers send their records to it (0061).
@@ -236,11 +247,19 @@ def _queue(
             log.info(said)
         duplicates.recover(app[duplicates.DUPLICATES_KEY])
         moving.adopt(app[SERVICE_KEY], app[MATCH_KEY])
-        one_go.adopt(app[MATCH_KEY], app[JOBS_KEY], write_waiting(app[APPLY_KEY]))
-        artists.adopt(app[artists.ARTISTS_KEY])
+        one_go.adopt_once(
+            app[filters.FILTERS_KEY],
+            partial(one_go.adopt, app[MATCH_KEY], app[JOBS_KEY], write_waiting(app[APPLY_KEY])),
+            partial(artists.adopt, app[artists.ARTISTS_KEY]),
+        )
+        letting.start(scheduler)
+        scheduler.settling = app[PLAYERS_KEY].settling
+        app[PLAYERS_KEY].carry_on()
         task = asyncio.create_task(scheduler.run())
         yield
         task.cancel()
+        letting.stop()
+        app[PLAYERS_KEY].stop()
         await scheduler.stop()
         slots.close()
 
@@ -318,6 +337,7 @@ def create_app(
     )
     app[MATCH_KEY].server = app[MIRROR_KEY].params
     app[SERVICE_KEY].identifies = app[MATCH_KEY].on
+    libraries.noticed = app[MATCH_KEY].noticed
     app[MATCH_KEY].proposals.changed = live.store("proposals")
     app[MATCH_KEY].settings = settings
     app[sources.SOURCES_KEY] = settings
@@ -335,13 +355,15 @@ def create_app(
     app[artists.ARTISTS_KEY].artists.changed = live.store("artists")
     # Covers as the lists show them (decision 0096), in /config/covers.
     app[covers.COVERS_KEY] = covers.Covers(config.config_dir / "covers")
-    libraries.read_in = covers_ahead(app[covers.COVERS_KEY], libraries)
+    libraries.read_in = covers_ahead(app[covers.COVERS_KEY], libraries, folders)
     app.on_shutdown.append(lambda ended: ended[covers.COVERS_KEY].stop())
     # Find a cover or a picture (decision 0063): what each service offers, kept a day.
     app[art.ART_KEY] = art.ArtService(config.config_dir / "find-art")
     app[artists.ARTISTS_KEY].of_others = lambda mbid: app[art.ART_KEY].bios.get(mbid) or []
     app[pictures.WEB_KEY] = pictures.WebSearch(settings, app[KEYS_KEY].keys, app[LIMITER_KEY])
-    app[PLAYERS_KEY] = PlayerService(app[PLUGINS_KEY], libraries, app[MATCH_KEY].proposals)
+    app[PLAYERS_KEY] = PlayerService(
+        app[PLUGINS_KEY], libraries, app[MATCH_KEY].proposals, settings
+    )
     app[SERVICE_KEY].players = app[PLAYERS_KEY].ids
     app[SERVICE_KEY].shown = app[PLAYERS_KEY].shown
     app[MATCH_KEY].forms = app[PLAYERS_KEY].forms
@@ -371,7 +393,12 @@ def create_app(
         apart=lambda library: app[MATCH_KEY].same(library) == "apart",
     )
     app[NOTIFY_KEY] = Notifications(
-        app[PLUGINS_KEY], libraries, app[JOBS_KEY], Results(conn), app[MATCH_KEY].proposals
+        app[PLUGINS_KEY],
+        libraries,
+        app[JOBS_KEY],
+        Results(conn),
+        app[MATCH_KEY].proposals,
+        folders,
     )
     hooks["apply"] = apply_hooks(app[APPLY_KEY], one)
     hooks["undo"] = undo_hooks(app[APPLY_KEY])
@@ -409,13 +436,19 @@ def create_app(
     app[MATCH_KEY].keeps = copies.kept_in_identify
     hooks[duplicates.KIND] = duplicates.delete_hooks(copies)
     calls = {
+        "match.heard": app[MATCH_KEY].heard_so_far,
         "undo.keep": undo.keep,
         "undo.keep_all": undo.keep_all,
         "undo.written": undo.written,
         "undo.written_all": undo.written_all,
         "undo.marked": undo.marked,
         "undo.starting": undo.starting,
-        "undo.renewed": undo.renewed,
+        "undo.across": undo.across,
+        "undo.going": undo.going,
+        "undo.coming": undo.coming,
+        "undo.came": undo.came,
+        "undo.moved_on": undo.moved_on,
+        "undo.passed_on": undo.passed_on,
         "deleting.note": copies.deletions.note,
     }
 
@@ -430,6 +463,9 @@ def create_app(
     )
 
     async def close_database(_app: web.Application) -> None:
+        # A tidying of undo's records in a thread ends first: what is left goes with the next.
+        undo.stopping.set()
+        await asyncio.to_thread(undo.ended)
         conn.close()
 
     app.cleanup_ctx.append(diagnostics.lifecycle())
@@ -443,7 +479,6 @@ def create_app(
             hooks,
             calls,
             [
-                same_folder(app[MATCH_KEY]),
                 gather(app[MATCH_KEY]),
                 identify_after(app[MATCH_KEY]),
                 apply_sure(app[APPLY_KEY]),
@@ -455,18 +490,23 @@ def create_app(
                 watch.finished(app[watch.WATCH_KEY]),
                 duplicates.copies_deleted(copies),
                 check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon),
+                tidied(app[APPLY_KEY]),
             ],  # type: ignore[arg-type]
             {"sound": sound.make_pace(app[sound.SOUND_KEY])},
             [
                 duplicates.copies_deleted(copies),
                 duplicates.only(check_after(app[SERVICE_KEY], app[watch.WATCH_KEY].soon)),
+                tidied(app[APPLY_KEY]),
             ],
         )
     )
     app.cleanup_ctx.append(watch.poller())
+    app.cleanup_ctx.append(cover_rights.lifecycle())
+    app.cleanup_ctx.append(changed_before.lifecycle())
     # Libraries removed whose records are still going (decision 0093).
     app[removing.REMOVALS_KEY] = removing.Removals(app)
     app.cleanup_ctx.append(removing.lifecycle())
+    app.cleanup_ctx.append(tidying.daily())
     app.on_cleanup.append(close_database)
     app.on_response_prepare.append(_add_security_headers)
     app[answers.ANSWERS_KEY] = answers.Answers(conn)

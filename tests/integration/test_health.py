@@ -2,16 +2,18 @@
 """Whether each file plays (decision 0113): looked at as a library is loaded, played whole by
 Library's Health check, listed with why, and known of the file wherever the curator puts it."""
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
 import pytest
 from mediafile import MediaFile
 from sounds_for_tests import mp3
-from test_unread import Client, ClientMaker, posted, rows, said, service
+from test_unread import Client, ClientMaker, idle, posted, rows, said, service
 
-from gexis_curator import playing
+from gexis_curator import jobs, playing
 from gexis_curator.app import JOBS_KEY
+from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.proposals import MATCH_KEY
 
 RELEASE = "a" * 8 + "-0000-0000-0000-000000000001"
@@ -288,3 +290,81 @@ async def test_an_album_renamed_while_it_is_played(
         "Tide": True,
         "Ebb": True,
     }
+
+
+async def test_a_large_folder_is_played_a_piece_at_a_time(
+    aiohttp_client: ClientMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cancel, a pause or a restart comes between two pieces, and what was played is known."""
+    folder = tmp_path / "share" / "old" / "Podcast"
+    for n in range(1, 8):
+        track(folder / f"{n:02d}.mp3", n, WHOLE if n != 6 else damaged())
+    monkeypatch.setattr(playing, "PIECE", 2)
+    monkeypatch.setattr(jobs, "KINDS", {**jobs.KINDS, "health": "kinds_for_tests:slow_health"})
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    pieces, queue = tmp_path / "share" / "pieces", client.app[JOBS_KEY]
+    conn = queue.conn
+
+    def played() -> int:
+        return int(conn.execute("SELECT COUNT(played) FROM files").fetchone()[0])
+
+    async def begin(pieces_done: int) -> int:
+        answer = await client.post("/api/libraries/1/health", json={"folders": ["Podcast"]})
+        job = int((await answer.json())["job"]["id"])
+        while played() < 2 * pieces_done:
+            assert queue.state(job) in ("queued", "running"), queue.results(job)
+            await asyncio.sleep(0.02)
+        return job
+
+    async def said_to(job: int, action: str) -> None:
+        assert (await client.post(f"/api/jobs/{job}/{action}", json={})).status == 200
+        while job in client.app[SCHEDULER_KEY].current:
+            await asyncio.sleep(0.02)
+
+    cancelled = await begin(1)
+    await said_to(cancelled, "cancel")
+    done = played()
+    assert 2 <= done < 7 and queue.state(cancelled) == "cancelled"
+    conn.execute("UPDATE files SET played = NULL")
+    pieces.unlink()
+    paused = await begin(1)
+    await said_to(paused, "pause")
+    before = pieces.read_text().split("\n")
+    assert queue.results(paused)[0]["state"] == "pending"
+    await said_to(paused, "resume")
+    await idle(client)
+    # It went on where it was, and says what came of the whole folder.
+    assert pieces.read_text() == "01 02\n03 04\n05 06\n07\n" and before[0] == "01 02"
+    result = queue.results(paused)[0]["result"]
+    assert (result["state"], result["wrong"], played()) == ("broken", 1, 7)
+    # In one go, everything is counted.
+    conn.execute("UPDATE files SET played = NULL")
+    whole = await begin(1)
+    await idle(client)
+    result = queue.results(whole)[0]["result"]
+    size = sum(p.stat().st_size for p in folder.iterdir())
+    assert (result["files"], result["bytes"]) == (7, size)
+
+
+@pytest.mark.parametrize("gone", [(1, 2), (3, 4), (5,), (1, 2, 3, 4, 5)])
+async def test_a_piece_of_a_large_folder_gone_from_the_disk_leaves_the_rest(
+    aiohttp_client: ClientMaker,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    gone: tuple[int, ...],
+) -> None:
+    folder = tmp_path / "share" / "old" / "Podcast"
+    for n in range(1, 6):
+        track(folder / f"{n:02d}.mp3", n, WHOLE)
+    monkeypatch.setattr(playing, "PIECE", 2)
+    client = await service(aiohttp_client, tmp_path, "inplace")
+    for n in gone:
+        (folder / f"{n:02d}.mp3").unlink()
+    _, body = await posted(client, "/api/libraries/1/health", {"folders": ["Podcast"]})
+    queue, left = client.app[JOBS_KEY], [f"{n:02d}.mp3" for n in range(1, 6) if n not in gone]
+    names = "SELECT name FROM files WHERE played IS NOT NULL ORDER BY name"
+    assert [str(row[0]) for row in queue.conn.execute(names)] == left
+    # With none of it there, as while it is being renamed, nothing is said of it.
+    came = queue.results(body["job"]["id"])[0]["result"]
+    expected = ("plays", len(left)) if left else ("waiting", None)
+    assert (came["state"], came.get("files")) == expected

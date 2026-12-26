@@ -428,8 +428,10 @@ async def move_albums(request: web.Request) -> web.Response:
             409,
         )
     for folder in (Path(source["folder"]), Path(source["copy_to"])):
-        if not folder.is_dir():
+        if not await asyncio.to_thread(folder.is_dir):
             return refuse("gone", f"{folder} can’t be found. Check that it is still mounted.", 409)
+    if why := await asyncio.to_thread(service.libraries.why_not_into, source):
+        return refuse("away", why, 409)
     taken_up(service.matches, source["id"], folders)
     params = {
         "library": source["id"],
@@ -521,7 +523,7 @@ async def set_mode(request: web.Request) -> web.Response:
     log.info("Library %d: mode, now %s, changed", now, mode, extra={"library": now})
     shown = libraries.get(now)
     assert shown is not None
-    reshaped = request.app[PLAYERS_KEY].rework(shown)
+    reshaped = await request.app[PLAYERS_KEY].rework(shown)
     return web.json_response(
         {"library": request.app[SERVICE_KEY].shown(shown), "reshaped": reshaped}
     )

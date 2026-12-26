@@ -139,7 +139,7 @@ def test_a_file_changed_meanwhile_is_left(tmp_path: Path) -> None:
     other = change(path, [{"field": "artist", "from": None, "to": "Someone"}])
     in_place.written(path, other)
     before = path.read_bytes()
-    with pytest.raises(in_place.NotTheSame):
+    with pytest.raises(writing.NotTheSame):
         in_place.written(path, made)
     assert path.read_bytes() == before
 
@@ -245,7 +245,7 @@ def test_a_track_that_cant_be_written_puts_the_others_back(
 
     def written(path: Path, change: in_place.Change) -> None:
         if path.name == "1.flac":
-            raise in_place.NotTheSame("1.flac changed while it was being written.")
+            raise writing.NotTheSame("1.flac changed while it was being written.")
         real(path, change)
 
     monkeypatch.setattr(in_place, "written", written)

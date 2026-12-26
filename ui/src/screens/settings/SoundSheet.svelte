@@ -9,6 +9,7 @@
   import { say, failed } from '../../lib/toast.svelte.js';
   import { sound, holds, loadSound, saveSound, getModels, removeModels } from '../../lib/sound.svelte.js';
   import { changeProfile, profileQuery } from '../../lib/profiles.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
   import { WHEN, PRIORITY, LEVELS } from './mock.js';
 
   // How sure the analysis must be is a library profile's (decision 0070); the rest is the
@@ -74,10 +75,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="so-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="so-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: flex-start;">
       <h2 style="min-width: 0;" id="so-title" class="cq-h2">{TITLES[what]}</h2>

@@ -7,13 +7,15 @@
   import ConfirmSheet from './shared/ConfirmSheet.svelte';
   import { onMount } from 'svelte';
   import Toggle from '../lib/ds/Toggle.svelte';
-  import { say, failed as showFailed, sentence } from '../lib/toast.svelte.js';
+  import { say, failed as showFailed, why } from '../lib/toast.svelte.js';
   import { api, isOk } from '../lib/api.js';
   import { when } from '../lib/library.svelte.js';
+  import Held from './shared/Held.svelte';
   import PluginSheet from './plugins/PluginSheet.svelte';
   import { andList } from '../lib/players.svelte.js';
   import { BUILT, usedOf } from './plugins/mock.js';
   import { pluginsAt } from '../lib/router.svelte.js';
+  import { onTop } from '../lib/onTop.js';
 
   // The built-ins' notes, as drawn; the profiles are one row with no switch (canvas version 55).
   const NOTES = /** @type {Record<string, string>} */ (Object.fromEntries(BUILT.map(([id, , , note]) => [id, note])));
@@ -26,6 +28,8 @@
   /** @type {import('./plugins/types').Plugin[]} */
   let found = $state([]);
   let listed = $state(false);
+  /** What the last try didn't get: the plugins, the catalogue. */
+  let unread = $state({ plugins: false, catalogue: false });
   /** @type {{ folder: string, reason: string }[]} */
   let refused = $state([]);
   let catalogue = $state(/** @type {import('./plugins/types').Catalogue | null} */ (null));
@@ -36,7 +40,7 @@
   let asking = $state('');
   /** Plugins being installed, updated or removed. */
   let busy = $state(/** @type {string[]} */ ([]));
-  /** Why the last install of a plugin didn't happen, by id. */
+  /** Why the last install or update of a plugin didn't happen, by id. */
   let failed = $state(/** @type {Record<string, string>} */ ({}));
 
   const open = $derived(found.find((p) => p.id === sheet));
@@ -44,8 +48,12 @@
   const asked = $derived(catalogue?.plugins.find((c) => c.id === asking) ?? null);
 
   async function loadPlugins() {
+    unread.plugins = false;
     const { status, data } = await api('/api/plugins');
-    if (!isOk(status)) return;
+    if (!isOk(status)) {
+      unread.plugins = true;
+      return;
+    }
     found = data.plugins;
     refused = data.refused;
     listed = true;
@@ -57,6 +65,7 @@
     reading = true;
     const { status, data } = await api('/api/catalogue' + (again ? '?refresh=1' : ''));
     reading = false;
+    unread.catalogue = !isOk(status);
     if (!isOk(status)) return;
     catalogue = /** @type {import('./plugins/types').Catalogue} */ (data);
     await loadPlugins();
@@ -117,7 +126,9 @@
     const { status, data } = result;
     busy = busy.filter((x) => x !== id);
     if (!isOk(status)) {
-      failed = { ...failed, [id]: sentence(result, data.reason ?? 'The service couldn’t be reached. Nothing was changed.') };
+      const { text } = why(result);
+      // An update's says which version stays, which is what "nothing was changed" means here.
+      failed = { ...failed, [id]: before ? `Not updated: ${text.replace(/ Nothing was changed\.$/, '')} ${before.version} stays.` : `Not installed: ${text}` };
       return;
     }
     const { [id]: _, ...rest } = failed;
@@ -136,6 +147,8 @@
       showFailed(result, `${plugin.name} wasn’t removed`);
       return;
     }
+    const { [plugin.id]: _, ...rest } = failed;
+    failed = rest;
     await loadCatalogue();
     say(plugin.name + ' removed · its settings are kept for a reinstall');
   }
@@ -161,11 +174,13 @@
   }
 
   const readLine = $derived(
-    !catalogue
-      ? 'Reading the catalogue…'
-      : catalogue.read
-        ? `Read ${when(catalogue.read)} · ${catalogue.plugins.length} ${catalogue.plugins.length === 1 ? 'plugin' : 'plugins'} listed`
-        : 'No copy of the catalogue has been accepted yet.',
+    unread.catalogue && !reading
+      ? 'Couldn’t be read.'
+      : !catalogue
+        ? 'Reading the catalogue…'
+        : catalogue.read
+          ? `Read ${when(catalogue.read)} · ${catalogue.plugins.length} ${catalogue.plugins.length === 1 ? 'plugin' : 'plugins'} listed`
+          : 'No copy of the catalogue has been accepted yet.',
   );
   const banner = $derived(
     !catalogue?.error
@@ -192,6 +207,7 @@
       <span class="cq-li__title">{p.name}</span>
       <span class="cq-li__meta">{kindsOf(p.kinds)} · {origin(p)}</span>
       <span class="cq-hint {cls}">{text}</span>
+      {#if failed[p.id]}<span class="cq-hint cq-warn" role="alert">{failed[p.id]}</span>{/if}
       {#if !p.builtin}{#each usedOf(p) as [where, how] (where)}<span class="pl-used"><strong>{where}</strong> {how}</span>{/each}{/if}
     </div>
     {#if p.settings.length}
@@ -234,7 +250,12 @@
           </div>
         </div>
       {/if}
-      {#if !listed}<p class="cq-hint" role="status" style="margin: 0; padding: 14px 2px;">Reading the plugins…</p>{/if}
+      {#if unread.plugins}
+        <div class="cq-row" style="padding: 14px 2px;">
+          <span class="cq-hint" role="alert">Couldn’t be read.</span>
+          <button type="button" class="cq-btn cq-btn--quiet" onclick={loadPlugins}>Try again</button>
+        </div>
+      {:else if !listed}<p class="cq-hint" role="status" style="margin: 0; padding: 14px 2px;">Reading the plugins…</p>{/if}
       {#each found.filter((p) => !p.builtin) as p (p.id)}{@render row(p)}{/each}
       {#each refused as r (r.folder)}
         <div class="cq-li" style="padding: 14px 2px;">
@@ -249,15 +270,17 @@
     <p class="cq-hint" style="margin: 0;">Plugins placed in the plugins folder by hand are listed here when this page opens, switched off until you switch them on. Only the catalogue’s plugins are installed from this page.</p>
   {/if}
 
-  {#if open}
-    <PluginSheet plugin={open} {changed} close={() => (sheet = '')} />
-  {/if}
+  <Held of={open}>
+    {#snippet children(plugin)}
+      <PluginSheet {plugin} {changed} close={() => (sheet = '')} />
+    {/snippet}
+  </Held>
 
   {#if tab === 'catalogue'}
     <div class="cq-stack">
       <div class="cq-row" style="justify-content: space-between; flex-wrap: wrap; gap: 8px 16px;">
         <p class="cq-hint" style="margin: 0;">{readLine}</p>
-        <button type="button" class="cq-btn cq-btn--ghost" disabled={reading} onclick={() => loadCatalogue(true)}>{reading ? 'Reading…' : 'Check again'}</button>
+        <button type="button" class="cq-btn cq-btn--ghost" disabled={reading} onclick={() => loadCatalogue(true)}>{reading ? 'Reading…' : unread.catalogue ? 'Try again' : 'Check again'}</button>
       </div>
       {#if banner}
         <div class="cq-banner" role="status" style="margin: 0;">
@@ -279,7 +302,7 @@
               <span class="cq-li__meta">{kindsOf(c.kinds)} · {c.version}</span>
               <span class="cq-li__meta">{contacts(c.hosts, c.contacts).slice(0, -1)}</span>
               <span class="cq-li__meta">Licence {c.licence} · by {c.author} · <a href={c.source} target="_blank" rel="noopener noreferrer">source</a></span>
-              {#if failed[c.id]}<span class="cq-hint cq-warn">Not installed: {failed[c.id]}</span>{/if}
+              {#if failed[c.id]}<span class="cq-hint cq-warn" role="alert">{failed[c.id]}</span>{/if}
               <button
                 type="button"
                 class="cq-btn {c.origin === 'hand' || (c.installed && !c.update) ? 'cq-btn--ghost' : 'cq-btn--quiet'}"
@@ -296,7 +319,7 @@
 
   {#if asked}
     <button type="button" class="cq-scrim" aria-label="Close" onclick={() => (asking = '')}></button>
-    <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="in-title">
+    <div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="in-title" tabindex="-1" style="outline: none;" use:onTop={() => (asking = '')}>
       <h2 id="in-title" class="cq-h2">Install {asked.name}?</h2>
       <p class="cq-sub">{asked.name} is not part of the curator. It was checked and read before it was listed, and is installed and run at your own risk and responsibility.</p>
       <p class="cq-sub">It runs inside the curator, with the curator’s access to your music folders. It arrives switched off.</p>

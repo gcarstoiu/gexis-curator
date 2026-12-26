@@ -32,11 +32,18 @@ LOOK = 600.0
 # made ahead as an album is read or written.
 AT_ONCE = 6
 AHEAD = 2
+# What is younger isn't cleared away: it may be of an album just come in (seconds).
+YOUNG = 24 * 3600.0
 # How long a list waits for a new one where it can show the album's last (seconds).
 SOON = 0.5
 
 # What a small cover is made from: its bytes, and when the file they are in was written.
 Source = tuple[bytes, int]
+
+
+# A part of every small cover's version. Raised, each is made once more as a list asks for it,
+# the one there shown meanwhile: up to 1, photos taken upright lay on their side.
+MADE = "2"
 
 
 def _hash(text: str) -> str:
@@ -88,7 +95,7 @@ class Covers:
         waited for, covers stayed blank just as an action went through the albums (rc.30
         findings)."""
         key = f"{library}-{_hash(album)}"
-        name = f"{key}-{_hash(version)}.jpg"
+        name = f"{key}-{_hash(MADE + version)}.jpg"
         last = self._kept(key)
         if last is not None and last.name == name:
             if time.monotonic() - self.looked.get(name, -LOOK) >= LOOK:
@@ -128,7 +135,7 @@ class Covers:
         read: Callable[[], Source | None],
     ) -> None:
         key = f"{library}-{_hash(album)}"
-        name = f"{key}-{_hash(version)}.jpg"
+        name = f"{key}-{_hash(MADE + version)}.jpg"
         if self._known().get(key) == name:
             # The same by its name, and maybe not by what is in it.
             self.looked[name] = time.monotonic()
@@ -195,6 +202,28 @@ class Covers:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def prune(self, used: set[tuple[int, str]]) -> int:
+        """The covers of albums that are gone or have another folder by now, each a day old at
+        least; how many went. used: every album there is, by its library and folder."""
+        keys = {f"{library}-{_hash(album)}" for library, album in used}
+        known = self._known()
+        for key in [k for k in known if k not in keys]:
+            del known[key]
+        names, before = set(known.values()), time.time() - YOUNG
+
+        def cleared() -> int:
+            # Their own time is their picture's: when they were made is the other one.
+            gone = [
+                p
+                for p in self.folder.iterdir()
+                if p.name not in names and p.stat().st_ctime < before
+            ]
+            for path in gone:
+                path.unlink(missing_ok=True)
+            return len(gone)
+
+        return await asyncio.to_thread(cleared)
 
     def forget(self, libraries: set[int]) -> None:
         """The covers of libraries that are gone."""

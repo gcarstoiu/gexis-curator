@@ -15,7 +15,7 @@ import contextlib
 import logging
 import os
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -28,11 +28,12 @@ from .jobs import SCHEDULER_KEY, Jobs, Scheduler
 from .library import (
     FOLDER_TAKEN,
     SERVICE_KEY,
+    Compared,
     Libraries,
     library_fault,
     resolve,
 )
-from .listing import Listing, walk
+from .listing import Listing, Passed, walking
 from .proposals import MatchService
 from .undo import UndoStore
 
@@ -45,6 +46,9 @@ DEFAULT_EVERY = 5
 # poller wakes this often to see which watched folders are due. Tests lower both.
 SETTLE = 120.0
 TICK = 15.0
+# A folder with a file that can't be opened, or that can't be loaded at all, is tried again this
+# often (seconds) while nothing in it changes: at every look, it made 288 checks a day.
+TRY_AGAIN = 86400.0
 
 
 @dataclass
@@ -57,17 +61,36 @@ class WatchService:
     due: dict[int, float] = field(default_factory=dict)
     # Each album folder's listing as last seen, and since when it has looked that way.
     seen: dict[tuple[int, str], tuple[str, float]] = field(default_factory=dict)
+    # As each folder was when it was last to be read, when that was, and by which check.
+    tried: dict[tuple[int, str], tuple[str, float, int]] = field(default_factory=dict)
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     # Each watched library's last look, for the diagnostics (decision 0061): when (seconds
     # since the epoch), and how many album folders were there.
     looked: dict[int, tuple[float, int]] = field(default_factory=dict)
+    # Why each watched library's albums can't go into theirs now, by the last look.
+    held: dict[int, str | None] = field(default_factory=dict)
 
     def forget(self, library: int) -> None:
         """A library that is gone: nothing of its looks is kept."""
         self.due.pop(library, None)
         self.looked.pop(library, None)
-        for key in [k for k in self.seen if k[0] == library]:
-            del self.seen[key]
+        self.held.pop(library, None)
+        for kept in (self.seen, self.tried):
+            for key in [k for k in kept if k[0] == library]:
+                del kept[key]
+
+    def read(self, library: int, folder: str, as_it_is: str, now: float) -> bool:
+        """Whether a folder was read as it is now, less than a day ago, or is about to be: not
+        where its check was cancelled before it, or failed for it."""
+        was, when, check = self.tried.get((library, folder), ("", now, 0))
+        if was != as_it_is or now - when >= TRY_AGAIN:
+            return False
+        found = self.jobs.conn.execute(
+            "SELECT 1 FROM units u JOIN jobs j ON j.id = u.job_id WHERE j.id = ? AND subject = ?"
+            " AND (u.state = 'done' OR j.state IN ('queued', 'running', 'paused'))",
+            (check, folder),
+        ).fetchone()
+        return found is not None
 
     def soon(self, library: int) -> None:
         """Look at this watched folder at once, as its next round would (decision 0065)."""
@@ -78,18 +101,23 @@ class WatchService:
         """A library's watched folder as the screens get it."""
         linked = self.libraries.watcher(library["id"])
         if linked is None:
-            return {"folder": None, "every": DEFAULT_EVERY, "library": None, "fault": None}
+            nothing = {"folder": None, "every": DEFAULT_EVERY, "library": None}
+            return {**nothing, "fault": None, "unopened": []}
         folder = Path(linked["folder"])
         fault = None
         if not folder.is_dir():
             fault = "The folder can’t be found. Check that it is still mounted."
         elif not os.access(folder, os.W_OK):
             fault = "The folder can’t be written to, so new albums can’t be moved out of it."
+        elif why := self.held.get(linked["id"]):
+            fault = f"New albums wait: {why}"
         return {
             "folder": linked["folder"],
             "every": int(linked["every"] or DEFAULT_EVERY),
             "library": linked["id"],
             "fault": fault,
+            # Its files the disk doesn't give, or that no one but others may open.
+            "unopened": self.libraries.refused(linked["id"]),
         }
 
     def busy(self, library: int) -> bool:
@@ -143,15 +171,22 @@ def queue_match(
 
 
 def look(
-    service: WatchService, library: dict[str, Any], found: dict[str, Listing]
+    service: WatchService,
+    library: dict[str, Any],
+    found: dict[str, Listing],
+    compared: Compared | None = None,
+    changed: Mapping[str, int] | None = None,
 ) -> tuple[int | None, bool]:
     """Look at one watched folder, as walked: check the albums whose files have settled,
     or, with nothing new to read, match what the last check found. The job queued, if any,
-    and whether an album was still changing."""
+    and whether an album was still changing. compared: the index beside it, if worked out;
+    changed: when anything of its folders' files changed last, their rights too."""
     # Settled: its files' times are older than SETTLE, and its listing (names, sizes, times)
     # has looked the same for as long; a copy that keeps the files' own times passes the
-    # first but not the second while it is still under way.
-    settled_before = time.time_ns() - int(SETTLE * 1e9)
+    # first but not the second while it is still under way. A time ahead of the clock says
+    # nothing: only the listing counts there.
+    clock = time.time_ns()
+    settled_before = clock - int(SETTLE * 1e9)
     now = time.monotonic()
     for folder, listing in found.items():
         mark = repr(sorted(listing.files.items()))
@@ -160,27 +195,49 @@ def look(
             service.seen[(library["id"], folder)] = (mark, now)
     for key in [k for k in service.seen if k[0] == library["id"] and k[1] not in found]:
         del service.seen[key]
+        service.tried.pop(key, None)
     settled = {
         folder
         for folder, listing in found.items()
-        if max(mtime for _size, mtime in listing.files.values()) <= settled_before
+        if all(not settled_before < mtime <= clock for _size, mtime in listing.files.values())
         and now - service.seen[(library["id"], folder)][1] >= SETTLE
     }
     changing = len(settled) < len(found)
-    read = [f for f in service.libraries.plan(library["id"], found) if f in settled]
+    read = [f for f in service.libraries.plan(library["id"], found, compared) if f in settled]
+    # Not one that was read as it is now: a file of it can't be opened.
+    as_it_is = {f: f"{found[f].files}{(changed or {}).get(f)}" for f in read}
+    read = [f for f in read if not service.read(library["id"], f, as_it_is[f], now)]
+    known = service.libraries.folders(library["id"])
+    service.libraries.arriving[library["id"]] = found.keys() - set(known)
     if read:
         params = {"library": library["id"], "root": library["folder"]}
-        return service.jobs.add(str(library["id"]), "scan", read, params), changing
+        job = service.jobs.add(str(library["id"]), "scan", read, params)
+        service.tried.update({(library["id"], f): (as_it_is[f], now, job) for f in read})
+        return job, changing
+    _let_go(service, library["id"])
     return queue_match(service, library), changing
 
 
+def _let_go(service: WatchService, library: int) -> None:
+    """Once a check let albums go: a copy left where it is for one of them isn't any more."""
+    if library in service.libraries.forgot:
+        service.libraries.forgot.discard(library)
+        service.matches.pairs(library)
+
+
 def finished(service: WatchService) -> Callable[[Scheduler, dict[str, Any]], None]:
-    """Told of each finished job: a watched folder's check is followed by its match."""
+    """Told of each finished job: a watched folder's check is followed by its match; one of a
+    library that the user said is empty, by forgetting what waits for its albums; and one that
+    let albums go, by looking at what waits for those."""
 
     def done(scheduler: Scheduler, job: dict[str, Any]) -> None:
         if job["kind"] != "scan":
             return
         library = service.libraries.get(int(job["params"]["library"]))
+        if library is not None and job["params"].get("emptied"):
+            service.matches.settle(library["id"])
+        if library is not None:
+            _let_go(service, library["id"])
         if library is None or not library.get("watched_for"):
             return
         if queue_match(service, library, group=int(job["id"])) is not None:
@@ -189,17 +246,37 @@ def finished(service: WatchService) -> Callable[[Scheduler, dict[str, Any]], Non
     return done
 
 
+def _seen(
+    libraries: Libraries, library: dict[str, Any]
+) -> tuple[dict[str, Listing], Compared, dict[str, int]]:
+    """A watched folder walked, the index beside it, and when anything of the folders to be
+    read changed last (look)."""
+    passed, root = Passed(), Path(library["folder"])
+    found = dict(walking(root, passed=passed))
+    compared = libraries.compared(library["id"], found, passed)
+    changed = {}
+    for folder in compared.read:
+        with contextlib.suppress(OSError):
+            names = found[folder].files if folder in found else ()
+            changed[folder] = max(
+                ((root / folder / n).stat().st_ctime_ns for n in names), default=0
+            )
+    return found, compared, changed
+
+
 async def _round(app: web.Application) -> None:
     service = app[WATCH_KEY]
     now = time.monotonic()
     for library in service.watched():
         if service.due.get(library["id"], 0.0) > now or service.busy(library["id"]):
             continue
-        if not Path(library["folder"]).is_dir():
+        why = await asyncio.to_thread(service.libraries.why_not_into, library, False)
+        service.held[library["id"]] = why
+        if why or not Path(library["folder"]).is_dir():
             service.due[library["id"]] = now + 60 * int(library["every"] or DEFAULT_EVERY)
             continue
-        found = await asyncio.to_thread(walk, Path(library["folder"]))
-        job, changing = look(service, library, found)
+        found, compared, changed = await asyncio.to_thread(_seen, service.libraries, library)
+        job, changing = look(service, library, found, compared, changed)
         service.looked[library["id"]] = (time.time(), len(found))
         every = 60.0 * int(library["every"] or DEFAULT_EVERY)
         # An album still arriving is looked at again once it may have settled.
@@ -271,7 +348,8 @@ async def set_watch(request: web.Request) -> web.Response:
         if found is None or not found[0].is_dir():
             return refuse(
                 "folder",
-                "that folder can’t be watched: it must be inside a mounted folder, and not hidden.",
+                "that folder can’t be watched: it must be inside a mounted folder, and no system’s "
+                "own, such as a recycle bin.",
                 422,
             )
         folder = found[0]

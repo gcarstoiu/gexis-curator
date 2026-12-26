@@ -4,7 +4,7 @@ library's folder, where its copies go and an image for an album's cover are chos
 opening folders, not by typing a path (decision 0040).
 
 Only what is inside a mounted folder is shown or accepted, after links are resolved.
-Hidden entries and links are left out, as the scan leaves them out. A library can be any
+Links, and what a check leaves out by its name, are left out. A library can be any
 folder inside a mount, but never one inside another library, nor one holding another.
 """
 
@@ -21,7 +21,7 @@ from aiohttp import web
 from .applying import dimensions
 from .body import NO_FOLDER, UNEXPECTED, refuse
 from .library import SERVICE_KEY, destination, library_fault, resolve
-from .listing import AUDIO
+from .listing import AUDIO, left_out
 
 # The images a cover can be: JPEG and PNG, which every player reads embedded.
 COVER_IMAGES = frozenset({".jpg", ".jpeg", ".png"})
@@ -43,7 +43,7 @@ def _count(path: Path) -> dict[str, int]:
     try:
         with os.scandir(path) as entries:
             for entry in entries:
-                if entry.name.startswith(".") or entry.is_symlink():
+                if left_out(entry.name) or entry.is_symlink():
                     continue
                 if entry.is_dir(follow_symlinks=False):
                     folders += 1
@@ -146,7 +146,7 @@ def listing(path: str, purpose: str, mounts: Sequence[Path], rules: Rules) -> di
     try:
         with os.scandir(real) as scanned:
             entries = sorted(
-                (e for e in scanned if not e.name.startswith(".") and not e.is_symlink()),
+                (e for e in scanned if not left_out(e.name) and not e.is_symlink()),
                 key=lambda e: (e.name.casefold(), e.name),
             )
     except OSError:

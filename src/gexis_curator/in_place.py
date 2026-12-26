@@ -34,10 +34,6 @@ PIECE = 1 << 18
 CHECK = 1 << 16
 
 
-class NotTheSame(Exception):
-    """The file isn't the one the tags were worked out for; nothing was written."""
-
-
 @dataclass(frozen=True)
 class Change:
     """A file's two ends as they are and as they are to be, and what is between them."""
@@ -51,6 +47,11 @@ class Change:
     new_tail: bytes
     audio: str  # the checksum of the audio's first and last bytes
     images: tuple[bytes, ...] = ()  # the pictures in its ends, kept once each by the record
+
+    @property
+    def nothing(self) -> bool:
+        """Whether the file would be as it is, as with the cover it has already."""
+        return (self.head, self.tail) == (self.new_head, self.new_tail)
 
     def detail(self) -> dict[str, Any]:
         """What the undo record keeps to know the file by."""
@@ -86,7 +87,8 @@ def _write(fd: int, at: int, data: bytes) -> None:
         at, view = at + done, view[done:]
 
 
-def _audio_sum(fd: int, start: int, end: int) -> str:
+def audio_sum(fd: int, start: int, end: int) -> str:
+    """A checksum of the audio's first and last bytes."""
     first = _read(fd, start, min(CHECK, end - start))
     last = _read(fd, max(start, end - CHECK), min(CHECK, end - start))
     return _sum_of(first, last)
@@ -170,7 +172,7 @@ def written(path: Path, change: Change) -> None:
             or _read(fd, 0, change.start) != change.head
             or _read(fd, change.end, len(change.tail)) != change.tail
         ):
-            raise NotTheSame(f"{path.name} changed while it was being written.")
+            raise writing.NotTheSame(f"{path.name} changed while it was being written.")
         _over(fd, change, change.new_head, change.new_tail)
     finally:
         os.close(fd)
@@ -180,7 +182,7 @@ def _over(fd: int, at: Any, head: bytes, tail: bytes) -> None:
     """Both ends written where they belong, and read back."""
     old = _read(fd, 0, at.start)
     if len(head) != at.start:
-        raise NotTheSame("The tags kept don’t fit the file.")
+        raise writing.NotTheSame("The tags kept don’t fit the file.")
     if head != old:
         first = next(i for i, (a, b) in enumerate(zip(head, old, strict=True)) if a != b)
         last = next(i for i in range(at.start - 1, -1, -1) if head[i] != old[i])
@@ -198,7 +200,7 @@ def _over(fd: int, at: Any, head: bytes, tail: bytes) -> None:
     if (
         _read(fd, 0, at.start) != head
         or _read(fd, at.end, len(tail) + 1) != tail
-        or _audio_sum(fd, at.start, at.end) != at.audio
+        or audio_sum(fd, at.start, at.end) != at.audio
     ):
         raise writing.NotKept("what was read back isn’t what was written")
 
@@ -215,7 +217,7 @@ def _known(fd: int, kept: Mapping[str, Any]) -> tuple[_Kept, str, int]:
     when they are neither, or "changed" when its audio isn't the one."""
     at = _Kept(int(kept["start"]), int(kept["end"]), str(kept["audio"]))
     size = os.fstat(fd).st_size
-    if size < at.end or _audio_sum(fd, at.start, at.end) != at.audio:
+    if size < at.end or audio_sum(fd, at.start, at.end) != at.audio:
         return at, "changed", size
     now = ends_sum(_read(fd, 0, at.start), _read(fd, at.end, size - at.end))
     if now == kept["before"] and size == int(kept["size"]):
@@ -231,6 +233,13 @@ def state_of(path: Path, kept: Mapping[str, Any]) -> str:
         return _known(fd, kept)[1]
     finally:
         os.close(fd)
+
+
+def is_as_written(path: Path, kept: Mapping[str, Any]) -> bool:
+    """Whether a file is as a write left it. A write that changed nothing, whose record says
+    the same of before and after, was kept until the review of release candidate 31."""
+    same = (kept["before"], kept["size"]) == (kept["after"], kept["size_after"])
+    return state_of(path, kept) in (("before", "after") if same else ("after",))
 
 
 def put_back(path: Path, kept: Mapping[str, Any], head: bytes, tail: bytes) -> str:

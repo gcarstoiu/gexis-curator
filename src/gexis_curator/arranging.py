@@ -56,7 +56,7 @@ _NAMES = ("album", "albumartist", "albumartists", "track", "tracktotal", "disc",
 def _natural(name: str) -> list[tuple[int, int, str]]:
     """File names in the order people number them: 2 before 10."""
     return [
-        (0, int(part), "") if part.isdigit() else (1, 0, part)
+        (0, int(part), "") if part.isdecimal() else (1, 0, part)
         for part in re.split(r"(\d+)", name.casefold())
         if part
     ]

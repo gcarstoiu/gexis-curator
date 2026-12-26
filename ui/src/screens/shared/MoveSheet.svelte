@@ -11,9 +11,9 @@
   import { shownLibrary, pokeJobs } from '../../lib/library.svelte.js';
   import { movePlan, moveAlbums, staysSay } from '../../lib/moving.svelte.js';
   import LeftList from './LeftList.svelte';
-  import { namedFolder } from '../../lib/actions.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { size } from '../../lib/applying.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** folders: the albums whose tags name their release already; sure: those that get its tags.
    *  @type {{ source: { library: number, folder: string, copy_to: string, mode: 'move' | 'copy' }, folders: string[],
@@ -42,7 +42,12 @@
   const copy = $derived(source.mode === 'copy');
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
   const albums = (/** @type {number} */ x) => `${n(x)} ${x === 1 ? 'album' : 'albums'}`;
-  const template = $derived(shownLibrary()?.template);
+  /** Its folder after, by the library's names (the service's), or what it is now; '' where they are
+   *  made from what the next check reads. @param {string} from */
+  const after = (from) => {
+    const a = names.get(from);
+    return a?.to ?? (a?.rename ? '' : from);
+  };
   const rows = $derived.by(() => {
     if (!plan) return [];
     // Folders of the library's that are there already, with the release each holds: an album
@@ -52,10 +57,10 @@
     const taken = new Map(shownLibrary()?.folder === plan.to ? Object.entries(there) : []);
     const going = [
       ...sure.map((r) => ({ from: r.folder, to: r.to[0] ?? r.folder, release: r.release?.release ?? '' })),
-      ...folders.map((from) => ({ from, to: names.has(from) ? namedFolder(/** @type {any} */ (names.get(from)), template) : from, release: releases[from] ?? '' })),
+      ...folders.map((from) => ({ from, to: after(from), release: releases[from] ?? '' })),
     ];
     const all = going.map(({ from, to, release }) => {
-      const its = taken.get(to);
+      const its = to ? taken.get(to) : undefined;
       const beside = !!its && !!release && its !== release;
       const stays = its !== undefined && !beside;
       if (its === undefined) taken.set(to, release);
@@ -117,10 +122,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && !busy && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={() => !busy && close()}></button>
-<div class="cq-modal cq-modal--wide cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="ms-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal cq-modal--wide cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="ms-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={() => !busy && close()}>
   <div class="cq-stack" style="gap: 14px;">
     <h2 id="ms-title" class="cq-h2" style="margin: 0; overflow-wrap: anywhere;">{title}</h2>
     {#if plan}
@@ -137,7 +140,7 @@
       <div class="ms-list">
         <div class="ms-row is-head"><span>Now, in {plan.folder}</span><span>After, in {plan.to}</span></div>
         {#each rows.slice(0, cap) as r (r.from)}
-          <div class="ms-row"><span class="cq-path">{r.from}</span><span class="cq-path {r.same || r.stays ? 'is-same' : ''}">{r.stays ? `stays: ${r.to} is there already` : r.beside ? `${r.to} (…), beside another edition` : r.same ? 'same name' : r.to}</span></div>
+          <div class="ms-row"><span class="cq-path">{r.from}</span><span class="cq-path {r.same || r.stays ? 'is-same' : ''}">{r.stays ? `stays: ${r.to} is there already` : r.beside ? `${r.to} (…), beside another edition` : r.same ? 'same name' : r.to || 'by the library’s pattern'}</span></div>
         {/each}
       </div>
       {#if rows.length > cap}

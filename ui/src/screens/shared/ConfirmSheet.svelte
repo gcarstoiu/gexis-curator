@@ -4,9 +4,11 @@
      first. -->
 <script>
   import { onMount } from 'svelte';
+  import { onTop } from '../../lib/onTop.js';
 
-  /** @type {{ title: string, lines?: string[], note?: string, warn?: string, confirm: string, danger?: boolean,
-   *   go: () => Promise<void> | void, close: () => void, ready?: boolean, cancel?: string }} */
+  /** go: gives false where the sheet is to stay open.
+   * @type {{ title: string, lines?: string[], note?: string, warn?: string, confirm: string, danger?: boolean,
+   *   go: () => Promise<boolean | void> | boolean | void, close: () => void, ready?: boolean, cancel?: string }} */
   let { title, lines = [], note = '', warn = '', confirm, danger = false, go, close, ready = true, cancel = '' } = $props();
 
   let busy = $state(false);
@@ -17,19 +19,18 @@
   async function run() {
     if (busy || !ready) return;
     busy = true;
+    let stays = false;
     try {
-      await go();
+      stays = (await go()) === false;
     } finally {
       busy = false;
-      close();
+      if (!stays) close();
     }
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="cf-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="cf-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 14px;">
     <h2 id="cf-title" class="cq-h2">{title}</h2>
     {#each lines as line, i (i)}<p class="cq-sub" style="margin: 0;">{line}</p>{/each}

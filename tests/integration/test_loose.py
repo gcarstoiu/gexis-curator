@@ -209,6 +209,36 @@ async def test_loose_tracks_kept_together_are_one_collection(
     await undone(client, tmp_path, before, answer["job"]["id"])
 
 
+async def test_a_collection_says_that_a_look_up_failed_until_one_goes_well(
+    aiohttp_client: ClientMaker, tmp_path: Path
+) -> None:
+    client = await started(aiohttp_client, tmp_path)
+
+    async def again() -> None:
+        await client.post("/api/libraries/1/match", json={"folders": ["Many"]})
+        await idle(client)
+
+    async def said() -> tuple[Any, Any, int]:
+        """What Library says of it, what Identify does, and how many it would take again."""
+        plan = await (await client.get("/api/libraries/1/match/plan")).json()
+        state = (await albums(client)).get("Many", {}).get("state")
+        return state, (await row(client))["look_failed"], plan["albums"]
+
+    await again()
+    # Failed before it is sorted out: that settles it.
+    (tmp_path / "busy").touch()
+    await again()
+    assert (await row(client))["look_failed"] == "MusicBrainz is busy"
+    status, answer = await sort_out(client)
+    assert status == 202, answer
+    assert await said() == ("applied", None, 0)
+    await again()
+    assert await said() == ("failed", "MusicBrainz is busy", 1)
+    (tmp_path / "busy").unlink()
+    await again()
+    assert await said() == ("applied", None, 0)
+
+
 async def test_each_loose_track_goes_to_its_own_album(
     aiohttp_client: ClientMaker, tmp_path: Path
 ) -> None:

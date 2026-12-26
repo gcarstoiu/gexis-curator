@@ -215,3 +215,29 @@ def test_a_style_under_two_genres_is_shown_once() -> None:
     shown = sound._shown(found, "sure")
     assert [s["name"] for s in shown["styles"]] == ["Indie Rock", "Industrial"]
     assert all(s["sure"] for s in shown["styles"])
+
+
+def test_what_essentia_says_by_itself_stays_out_of_the_containers_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """Its lines, one for each worker, stood between the curator's own."""
+    package = tmp_path / "essentia"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        "class log:\n    infoActive = warningActive = True\n"
+        "import os\nos.write(1, b'[   INFO   ] said as it is imported\\n')\n"
+    )
+    (package / "standard.py").write_text(
+        "import os\nfrom . import log\n"
+        "assert not log.infoActive and not log.warningActive\n"
+        "os.write(2, b'[   INFO   ] MusicExtractorSVM: no classifier models\\n')\n"
+        "class RhythmExtractor2013:\n    def __init__(self, **_): os.write(1, b'made\\n')\n"
+        "KeyExtractor = RhythmExtractor2013\n"
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+    monkeypatch.setattr(analysis, "_tools", {})
+    tools = analysis._essentia(None)
+    assert set(tools) == {"es", "rhythm", "keys"}
+    print("the curator's own")
+    said = capfd.readouterr()
+    assert said.out == "the curator's own\n" and said.err == ""

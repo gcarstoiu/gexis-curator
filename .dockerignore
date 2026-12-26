@@ -1,6 +1,7 @@
 # Only what the image build reads: see the COPY lines in Dockerfile.
 *
 !pyproject.toml
+!requirements.lock
 !README.md
 !LICENSE
 !src/

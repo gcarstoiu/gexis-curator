@@ -113,6 +113,16 @@ def wavpack(seconds: int, rate: int = 8000) -> bytes:
     return b"".join(out)
 
 
+def closed(wavpack: bytes) -> bytes:
+    """With a last block that has no sound, as holds its checksum, or what the WAV it was made
+    from had after its music."""
+    end = wavpack.find(b"APETAGEX") % (len(wavpack) + 1)
+    block = (
+        b"wvpk" + struct.pack("<I", 24 + 18) + wavpack[8:16] + bytes(16) + b"\x26\x08" + bytes(16)
+    )
+    return wavpack[:end] + block + wavpack[end:]
+
+
 def wma(size: int) -> bytes:
     head = bytes.fromhex("3026b2758e66cf11a6d900aa0062ce6c") + struct.pack("<Q", 130) + bytes(106)
     data = bytes.fromhex("3626b2758e66cf11a6d900aa0062ce6c") + struct.pack("<Q", 50 + size)

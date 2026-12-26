@@ -7,8 +7,9 @@
   import { onMount } from 'svelte';
   import SettingRow from '../../lib/ds/SettingRow.svelte';
   import { api, isOk } from '../../lib/api.js';
-  import { say, fail, failed } from '../../lib/toast.svelte.js';
+  import { say, fail, failed, sentence } from '../../lib/toast.svelte.js';
   import { when } from '../../lib/library.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
   import { usedOf } from './mock.js';
 
   /** @typedef {import('./types').Row} Row */
@@ -19,7 +20,8 @@
 
   let editing = $state('');
   let draft = $state('');
-  let bad = $state(false);
+  /** Why what was typed wasn't kept. */
+  let bad = $state('');
   /** @type {HTMLDivElement | undefined} */
   let dialog = $state();
   onMount(() => dialog?.focus());
@@ -48,14 +50,16 @@
 
   async function test() {
     testing = true;
-    const result = await api(`/api/plugins/${plugin.id}/test`, {});
+    // Asked of this one, also when another's sheet is open by the time it answers.
+    const of = plugin;
+    const result = await api(`/api/plugins/${of.id}/test`, {});
     testing = false;
     if (!isOk(result.status)) {
       failed(result, 'The test message wasn’t sent');
       return;
     }
     const { data } = result;
-    changed({ ...plugin, last: data.last });
+    changed({ ...of, last: data.last });
     if (data.result?.ok) say('Test message sent');
     else fail([{ head: 'The test message failed:', text: 'the sheet says why.' }]);
   }
@@ -106,7 +110,7 @@
   async function save(key, value, message) {
     const result = await api(`/api/plugins/${plugin.id}/settings`, { key, value });
     if (result.status === 422) {
-      bad = true;
+      bad = sentence(result, 'That doesn’t suit this setting.');
       return;
     }
     if (!isOk(result.status)) {
@@ -116,23 +120,35 @@
     const { data } = result;
     changed(data.plugin);
     editing = '';
-    bad = false;
+    bad = '';
     say(message);
   }
 
   /** @param {Row} row */
   function edit(row) {
     editing = row.key;
-    bad = false;
+    bad = '';
     draft = row.secret || row.value == null ? '' : String(row.value);
+  }
+
+  /** What a number setting takes, in the service's words. @param {Row} row */
+  function takes(row) {
+    if (row.type !== 'number') return '';
+    if (row.min != null && row.max != null) return `Between ${row.min} and ${row.max}.`;
+    return row.min != null ? `At least ${row.min}.` : row.max != null ? `At most ${row.max}.` : '';
   }
 
   /** @param {Row} row */
   function submit(row) {
+    if (row.secret && !draft.trim()) {
+      // Nothing typed: what is kept stays. Remove the token takes it away.
+      editing = '';
+      return;
+    }
     if (row.type === 'number') {
       const number = Number(draft);
-      if (draft.trim() === '' || Number.isNaN(number)) {
-        bad = true;
+      if (draft.trim() === '' || !Number.isFinite(number)) {
+        bad = 'That isn’t a number.';
         return;
       }
       save(row.key, number, 'Saved');
@@ -142,10 +158,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="ps-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="ps-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between;">
       <h2 id="ps-title" class="cq-h2">{plugin.name}</h2>
@@ -190,12 +204,20 @@
                   inputmode={row.type === 'number' ? 'decimal' : 'text'}
                   autocomplete="off"
                   spellcheck="false"
+                  placeholder={row.secret && row.set ? `•••• ${row.end}` : ''}
                   aria-invalid={bad ? 'true' : 'false'}
+                  aria-describedby="ps-{row.key}-said"
                   bind:value={draft}
                   onkeydown={(event) => event.key === 'Enter' && submit(row)}
                 />
+                {#if bad}
+                  <p id="ps-{row.key}-said" class="cq-fielderr" role="alert">{bad}</p>
+                {:else if takes(row)}
+                  <p id="ps-{row.key}-said" class="cq-hint" style="margin: 0;">{takes(row)}</p>
+                {/if}
                 <div class="cq-row" style="margin-top: 6px;">
                   <button type="button" class="cq-btn cq-btn--quiet" onclick={() => submit(row)}>Save</button>
+                  {#if row.secret && row.set}<button type="button" class="cq-btn cq-btn--ghost" onclick={() => save(row.key, null, 'Token removed')}>Remove the token</button>{/if}
                   <button type="button" class="cq-btn cq-btn--ghost" onclick={() => (editing = '')}>Cancel</button>
                 </div>
               </div>

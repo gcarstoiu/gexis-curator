@@ -9,6 +9,9 @@ export type Row = {
   secret: boolean;
   note: string;
   options: string[];
+  // The lowest and highest a number may be, where the plugin says.
+  min: number | null;
+  max: number | null;
   onlyWhen: [string, unknown] | null;
   set: boolean;
   value: any;

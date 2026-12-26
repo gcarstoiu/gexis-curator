@@ -9,6 +9,7 @@
   import { say, sentence } from '../../lib/toast.svelte.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { WAYS } from '../../lib/loose.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /**
    * @typedef {{ release: string, title: string, artist: string, year: number | null, tracks: number, files: string[], whole: boolean }} Group
@@ -118,10 +119,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && !busy && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={() => !busy && close()}></button>
-<div class="cq-modal cq-modal--wide cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="so-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal cq-modal--wide cq-modal--tall" role="dialog" aria-modal="true" aria-labelledby="so-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={() => !busy && close()}>
   <div class="cq-stack" style="gap: 18px;">
     <div>
       <h2 id="so-title" class="cq-h2" style="margin: 0; overflow-wrap: anywhere;">Loose tracks in {leaf}</h2>

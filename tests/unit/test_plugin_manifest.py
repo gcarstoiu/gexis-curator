@@ -42,6 +42,23 @@ def test_the_example_is_read_whole() -> None:
 
 
 @pytest.mark.parametrize(
+    ("row", "default"),
+    [
+        ({"min": 1, "max": 50, "default": 10}, 10),
+        ({"min": 0.5}, 0.5),  # none given: the nearest to 0 it takes
+        ({"max": -2}, -2),
+        ({"min": -5, "max": 5}, 0),
+    ],
+)
+def test_a_number_can_say_what_it_takes(
+    tmp_path: Path, row: dict[str, Any], default: float
+) -> None:
+    setting = {"key": "a", "type": "number", "label": "A", **row}
+    [read] = read_manifest(write(tmp_path, "p", {**GOOD, "settings": [setting]})).settings
+    assert (read.min, read.max, read.default) == (row.get("min"), row.get("max"), default)
+
+
+@pytest.mark.parametrize(
     ("change", "reason"),
     [
         ({"contract": 0}, "asks for contract 0. This curator knows contract 1."),
@@ -70,6 +87,22 @@ def test_the_example_is_read_whole() -> None:
             "global or library",
         ),
         ({"settings": [{"key": "a", "type": "text", "label": "A"}] * 2}, "same key"),
+        (
+            {"settings": [{"key": "a", "type": "text", "label": "A", "min": 1}]},
+            "says what min it takes, which only a number can",
+        ),
+        (
+            {"settings": [{"key": "a", "type": "number", "label": "A", "max": "ten"}]},
+            "has a max that isn't a number",
+        ),
+        (
+            {"settings": [{"key": "a", "type": "number", "label": "A", "min": 5, "max": 4}]},
+            "has a min above its max",
+        ),
+        (
+            {"settings": [{"key": "a", "type": "number", "label": "A", "min": 5, "default": 4}]},
+            "doesn't fit",
+        ),
         (
             {"settings": [{"key": "a", "type": "text", "label": "A", "onlyWhen": ["other", 1]}]},
             "isn't one of its settings",

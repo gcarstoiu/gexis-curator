@@ -6,7 +6,8 @@ Each host has a lane: requests wait their turn, one per interval, and a
 request the user is waiting for goes ahead of background ones. A refusal
 (HTTP 429 or 503) widens the host's interval for everyone and honours
 Retry-After; answers that aren't refusals narrow it again, a quarter of the
-way back to the published limit each time.
+way back to the published limit each time. Where a host asks to wait for longer
+than a job should stand still, each request to it fails at once until then.
 """
 
 from __future__ import annotations
@@ -22,7 +23,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
-from aiohttp import ClientHandlerType, ClientMiddlewareType, ClientRequest, ClientResponse
+from aiohttp import (
+    ClientError,
+    ClientHandlerType,
+    ClientMiddlewareType,
+    ClientRequest,
+    ClientResponse,
+)
 
 # Seconds between requests to each host, from the limits in the wiki's Architecture page:
 # MusicBrainz's default gap is the setting confirmed by George on 14 December 2026
@@ -59,6 +66,10 @@ MAX_INTERVAL = 30.0
 # doubled is none, and a busy mirror was asked again at once (rc.27 findings).
 STEP = 0.5
 REFUSALS = frozenset({429, 503})
+# A host that asks to wait for longer than this (seconds) isn't waited for.
+TOO_LONG = 15 * 60.0
+# A wait shorter than this (seconds) is no time of day to say.
+WORTH_SAYING = 60.0
 
 log = logging.getLogger(__name__)
 
@@ -107,6 +118,18 @@ def named(host: str) -> str:
     return NAMES.get(host, host)
 
 
+class AskedToWait(ClientError):
+    """A service asks to be left alone for longer than a job should wait: who, and until when,
+    as the reason what needed it failed."""
+
+
+def clock_time(when: float) -> str:
+    """A time today as 14:20, another day's with its date; by the server's clock."""
+    at = datetime.fromtimestamp(when).astimezone()
+    today = datetime.now().astimezone().date()
+    return f"{at:%H:%M}" if at.date() == today else f"{at.day} {at:%B, %H:%M}"
+
+
 def result_of(status: int) -> str:
     """An answer as the diagnostics name it: ok, busy, refused, or unreachable."""
     if status == 0:
@@ -142,8 +165,12 @@ class _Lane:
     # (0 for a request someone waits for, 1 for background; arrival order; its turn)
     waiting: list[tuple[int, int, asyncio.Future[None]]] = field(default_factory=list)
     runner: asyncio.Task[None] | None = None
-    # When the host last refused a request as busy, by the limiter's clock.
+    # When the host last refused a request as busy, by the limiter's clock; and until when it
+    # asked not to be asked again.
     refused_at: float | None = None
+    asked_until: float = 0.0
+    # The time last told to the log (seconds since the epoch).
+    said: float | None = None
     # Its last answer, for the diagnostics (decision 0061): when (seconds since the epoch),
     # its HTTP status (0: none came), and what it came to.
     last_at: float | None = None
@@ -187,9 +214,25 @@ class Limiter:
             self.lanes[host] = _Lane(base=base, interval=base)
         return self.lanes[host]
 
+    def until(self, host: str) -> float | None:
+        """Until when a host asked to wait, in seconds since the epoch; None once that is over,
+        or less than a minute away, and where it didn't say."""
+        lane = self.lanes.get(host)
+        left = lane.asked_until - self.clock() if lane is not None else 0
+        return time.time() + left if left > WORTH_SAYING else None
+
+    def _asked_to_wait(self, host: str) -> AskedToWait | None:
+        until = self.until(host)
+        if until is None or until - time.time() <= TOO_LONG:
+            return None
+        name = self.names.get(host) or named(host)
+        return AskedToWait(f"{name} asks to wait until {clock_time(until)}.")
+
     async def slot(self, host: str, *, urgent: bool = False) -> None:
         """Wait until a request to this host may leave."""
         lane = self.lane(host)
+        if (too_long := self._asked_to_wait(host)) is not None:
+            raise too_long
         turn: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         heapq.heappush(lane.waiting, (0 if urgent else 1, next(self._order), turn))
         if lane.runner is None or lane.runner.done():
@@ -223,6 +266,14 @@ class Limiter:
             lane.refused_at = self.clock()
             lane.interval = min(MAX_INTERVAL, max(lane.base, lane.interval * 2 or STEP))
             lane.next_at = max(lane.next_at, self.clock() + max(lane.interval, wait or 0.0))
+            if wait and wait > lane.interval:
+                lane.asked_until = self.clock() + wait
+                if (too_long := self._asked_to_wait(host)) is not None:
+                    # Those that wait for their turn already fail like the next ones.
+                    turns, lane.waiting = lane.waiting, []
+                    for _, _, turn in turns:
+                        if not turn.done():
+                            turn.set_exception(too_long)
         else:
             narrowed = lane.base + (lane.interval - lane.base) * 0.75
             # Back at the published limit once within 1% of it, or a hundredth of a second.
@@ -246,6 +297,16 @@ class Limiter:
             )
         result = result_of(status)
         lane.last_at, lane.last_status = time.time(), status
+        until = self.until(host) if result == "busy" else None
+        if until is not None and (lane.said is None or abs(until - lane.said) > 5):
+            lane.said, lane.result = until, result
+            log.warning(
+                "%s refused a request as busy (HTTP %d) and asks to wait until %s",
+                name,
+                status,
+                clock_time(until),
+            )
+            return
         if result == lane.result:
             return
         if result == "busy":

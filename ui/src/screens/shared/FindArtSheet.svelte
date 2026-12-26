@@ -12,11 +12,12 @@
      by the name alone; and a picture's address pasted. What is found is this artist's. -->
 <script>
   import { onMount } from 'svelte';
-  import { api, isOk } from '../../lib/api.js';
+  import { OWN, api, isOk } from '../../lib/api.js';
   import { current, pokeJobs } from '../../lib/library.svelte.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { say, failed, why, sentence } from '../../lib/toast.svelte.js';
   import { pickBio } from '../../lib/artists.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /**
    * @typedef {{ id: string, url: string, width: number, height: number, bytes: number, png?: boolean,
@@ -40,7 +41,7 @@
   let topic = $state(/** @type {'picture' | 'background'} */ ('picture'));
   /** @type {Source[]} */
   let sources = $state([]);
-  /** Each service's state: asking, done, or why it gave nothing. @type {Record<string, { state: 'asking' | 'done' | 'failed', why?: string }>} */
+  /** Each service's state: asking, done, or why it gave nothing. @type {Record<string, { state: 'asking' | 'done' | 'failed', why?: string, none?: boolean }>} */
   let asked = $state({});
   /** @type {Candidate[]} */
   let found = $state([]);
@@ -68,6 +69,16 @@
   let address = $state('');
   let addressFault = $state('');
   let fetching = $state(false);
+  // The user's own pictures in the artist's folder, which stay unless they say otherwise; and
+  // the names one is written under there.
+  let theirs = $state(/** @type {string[]} */ ([]));
+  let writes = $state(/** @type {string[]} */ ([]));
+  // The one there players look for first: the curator's, where it stands beside the user's own.
+  let first = $state(/** @type {import('../../lib/artists.svelte.js').First | null} */ (null));
+  let inPlace = $state(false);
+  const stays = $derived(theirs.length > 0 && !inPlace);
+  /** @param {string[]} items */
+  const andList = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : (items[0] ?? ''));
 
   const cover = $derived(kind === 'cover');
   const what = $derived(cover ? 'cover' : topic);
@@ -89,14 +100,19 @@
       return;
     }
     sources = listed.data.sources ?? [];
+    theirs = listed.data.own ?? [];
+    writes = listed.data.writes ?? [];
+    first = listed.data.first ?? null;
     for (const s of sources) {
       if (s.state !== 'ready') continue;
       asked[s.id] = { state: 'asking' };
       api(`${base}?${query({ source: s.id })}`).then((result) => {
         if (mine !== round) return;
         if (isOk(result.status)) {
-          found = [...found, ...(result.data.candidates ?? [])];
-          asked[s.id] = { state: 'done' };
+          // One that two services offer is shown once, as the first of them gave it.
+          const had = new Set(found.map((c) => c.id));
+          found = [...found, .../** @type {Candidate[]} */ (result.data.candidates ?? []).filter((c) => !had.has(c.id))];
+          asked[s.id] = { state: 'done', none: !result.data.candidates?.length };
         } else {
           asked[s.id] = { state: 'failed', why: why(result).text };
         }
@@ -189,7 +205,7 @@
   const said = $derived([
     ...sources.filter((s) => s.state !== 'ready' && s.id !== 'web').map((s) => `${s.name}: ${s.note}`),
     ...sources.filter((s) => asked[s.id]?.state === 'failed').map((s) => `${s.name}: ${asked[s.id]?.why ?? ''}`),
-    ...sources.filter((s) => asked[s.id]?.state === 'done' && !found.some((c) => c.source === s.id)).map((s) => `${s.name}: nothing for ${cover ? 'this album' : looked ? looked : 'this artist'}.`),
+    ...sources.filter((s) => asked[s.id]?.none).map((s) => `${s.name}: nothing for ${cover ? 'this album' : looked ? looked : 'this artist'}.`),
   ]);
   const KINDS = /** @type {Record<string, string>} */ ({ front: 'Front', back: 'Back', booklet: 'Booklet', medium: 'Disc', tray: 'Tray', picture: '', background: '' });
   /** @param {Candidate} c */
@@ -212,18 +228,36 @@
   const selected = $derived(found.find((c) => c.id === chosen) ?? null);
   const title = $derived(heading ? heading : cover ? `Find a cover for ${name}` : topic === 'picture' ? `Find a picture of ${name}` : `Find a background for ${name}`);
   // From Edit the cover goes back to Edit; elsewhere what is chosen is written at once (0064).
-  const useLabel = $derived(choosing ? 'Save' : cover ? (pick ? 'Use this cover' : 'Write this cover') : topic === 'picture' ? 'Write this picture' : 'Write this background');
+  const useLabel = $derived(choosing || (!cover && theirs.length) ? 'Save' : cover ? (pick ? 'Use this cover' : 'Write this cover') : topic === 'picture' ? 'Write this picture' : 'Write this background');
+
+  // The biography ticked, where it is another one: its source, and whose it is where another
+  // was looked for.
+  const newBio = $derived.by(() => {
+    if (!choosing || !bio || bio === bioNow) return null;
+    const [source, of] = bio.split('|');
+    return { bio: source, ...(of ? { as: of } : {}) };
+  });
+  /** What a picture is chosen or uploaded with: in place of the user's own, and the biography. */
+  const together = () => ({ ...(theirs.length && inPlace ? { replace: true } : {}), ...newBio });
+  const KEPT = $derived(newBio ? `The picture is kept for ${name}, not written: the folder’s own pictures stay. The biography changed.` : `Kept for ${name}, not written: the folder’s own pictures stay.`);
   const footNote = $derived(
     cover
       ? pick
         ? pickNote || 'It goes into Edit with your other changes; nothing is written until you save.'
         : `Written now into the album’s ${files ? `${files} ${files === 1 ? 'file' : 'files'}` : 'files'} and its cover file. The album’s Changes can undo it.`
-      : pickNote || `Written now into ${name}’s folder as ${topic === 'picture' ? 'folder.jpg and artist.jpg' : 'fanart.jpg'}. Put back, on the artist’s page, removes it.`,
+      : stays
+        ? !choosing || selected
+          ? `The ${topic === 'picture' ? 'picture' : 'background'} is kept in the curator for ${name}, and not written.`
+          : newBio
+            ? 'The picture stays as it is: only the biography changes.'
+            : ''
+        : (!theirs.length && pickNote) || `Written now into ${name}’s folder as ${andList(writes) || (topic === 'picture' ? 'folder.jpg and artist.jpg' : 'fanart.jpg')}. Put back, on the artist’s page, removes it.`,
   );
 
-  /** A job started to write what was chosen: said, and Jobs shows it at once. */
-  async function writing(/** @type {any} */ job) {
-    say(`${job ? startedOf(job, name) : `Started: write the ${what} of ${name}`}${cover ? ' · its Changes can undo it' : ''}`);
+  /** A job started to write what was chosen: said, and Jobs shows it at once. A picture that
+   * the user's own stay in place of is kept only. */
+  async function writing(/** @type {any} */ job, /** @type {string[]} */ own = []) {
+    say(own.length ? KEPT : `${job ? startedOf(job, name) : `Started: write the ${what} of ${name}`}${cover ? ' · its Changes can undo it' : ''}`);
     await pokeJobs();
     done?.();
     close();
@@ -246,38 +280,40 @@
       close();
       return;
     }
-    const result = cover ? await api(`${base}/write`, { folder, id: selected.id }) : await api(`${base}/choose`, { mbid, topic, id: selected.id });
+    const result = cover ? await api(`${base}/write`, { folder, id: selected.id }) : await api(`${base}/choose`, { mbid, topic, id: selected.id, ...together() });
     busy = false;
     if (!isOk(result.status)) {
       failed(result, `The ${what} wasn’t written`);
       return;
     }
-    await writing(result.data.job);
+    await writing(result.data.job, result.data.own);
   }
 
-  /** The artist's Change: the picture ticked, and the biography, each only when changed. */
+  /** The artist's Change: the picture ticked, and the biography, each only when changed, both
+   * in one request. */
   async function save() {
     if (busy) return;
     busy = true;
-    if (bio && bio !== bioNow) {
-      const [source, of] = bio.split('|');
-      const result = await pickBio(mbid, source, of);
+    if (newBio && !selected) {
+      const result = await pickBio(mbid, newBio.bio, newBio.as);
       if (!isOk(result.status)) {
         busy = false;
         failed(result, 'The biography wasn’t changed');
         return;
       }
     }
+    let own = [];
     if (selected) {
-      const result = await api(`${base}/choose`, { mbid, topic: 'picture', id: selected.id });
+      const result = await api(`${base}/choose`, { mbid, topic: 'picture', id: selected.id, ...together() });
       if (!isOk(result.status)) {
         busy = false;
-        failed(result, 'The picture wasn’t changed');
+        failed(result, newBio ? 'Nothing was changed' : 'The picture wasn’t changed');
         return;
       }
+      own = result.data.own ?? [];
     }
     busy = false;
-    say(`${name}: ${[selected ? 'picture' : '', bio !== bioNow ? 'biography' : ''].filter(Boolean).join(' and ') || 'nothing'} changed`);
+    say(own.length ? KEPT : `${name}: ${[selected ? 'picture' : '', bio !== bioNow ? 'biography' : ''].filter(Boolean).join(' and ') || 'nothing'} changed`);
     await pokeJobs();
     done?.();
     close();
@@ -287,10 +323,10 @@
     const file = picker?.files?.[0];
     if (!file || busy) return;
     busy = true;
-    const target = cover ? '/api/uploads' : `${base}/upload?${query({})}`;
+    const target = cover ? '/api/uploads' : `${base}/upload?${query(/** @type {any} */ (together()))}`;
     let response;
     try {
-      response = await fetch(target, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type }, body: file });
+      response = await fetch(target, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type, ...OWN }, body: file });
     } catch {
       response = null;
     }
@@ -320,15 +356,13 @@
       job = wrote.data.job;
     }
     busy = false;
-    await writing(job);
+    await writing(job, result.data.own);
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <!-- Above Edit's own dialog, when it opens from there. -->
 <button type="button" class="cq-scrim" style="z-index: 31;" aria-label="Close" onclick={close}></button>
-<div class="fa-sheet" role="dialog" aria-modal="true" aria-labelledby="fa-title" tabindex="-1">
+<div class="fa-sheet" role="dialog" aria-modal="true" aria-labelledby="fa-title" tabindex="-1" style="outline: none;" use:onTop={close}>
   <div class="fa-head">
     {#if now}<img class="fa-now {cover ? '' : 'is-round'}" src={now} alt="Now" />{:else}<span class="fa-now {cover ? '' : 'is-round'}" aria-hidden="true"></span>{/if}
     <div style="min-width: 0;">
@@ -347,7 +381,7 @@
       </form>
       {#if parts.length}
         <div class="fa-chips" role="group" aria-label="The names in it">
-          {#each [name, ...parts] as p (p)}<button type="button" class="fa-chip {whom === p ? 'is-on' : ''}" aria-pressed={whom === p ? 'true' : 'false'} onclick={() => lookFor(p)}>{p}</button>{/each}
+          {#each new Set([name, ...parts]) as p (p)}<button type="button" class="fa-chip {whom === p ? 'is-on' : ''}" aria-pressed={whom === p ? 'true' : 'false'} onclick={() => lookFor(p)}>{p}</button>{/each}
         </div>
       {/if}
       {#if naming}<p class="cq-hint" role="status" style="margin: 0;">Asking MusicBrainz who has that name…</p>{/if}
@@ -378,6 +412,8 @@
           onclick={() => {
             if (topic === id) return;
             topic = /** @type {'picture' | 'background'} */ (id);
+            theirs = [];
+            inPlace = false;
             load();
           }}>{text}</button
         >
@@ -446,6 +482,15 @@
     </section>
   {/if}
 
+  {#if !cover && theirs.length}
+    <div class="fa-own">
+      <p>{name}’s folder has {theirs.length === 1 ? 'a picture' : 'pictures'} of your own: {andList(theirs)}. {first && !first.own ? `Players look for ${first.name} first, which the curator wrote.` : `Players show ${theirs.length === 1 ? 'it' : 'those'}.`}</p>
+      <button type="button" class="cq-checkrow cq-checkrow--plain {inPlace ? 'is-on' : ''}" role="checkbox" aria-checked={inPlace ? 'true' : 'false'} onclick={() => (inPlace = !inPlace)}
+        ><span class="cq-check__box" aria-hidden="true"></span><span style="text-align: left;">Put this one in {theirs.length === 1 ? 'its' : 'their'} place. Put back brings yours back.</span></button
+      >
+    </div>
+  {/if}
+
   <div class="fa-foot">
     <p class="cq-hint">{footNote}</p>
     <div class="cq-row" style="gap: 8px;">
@@ -483,6 +528,8 @@
   .fa-card__meta { font-size: 13px; color: var(--ink-quiet); overflow-wrap: anywhere; }
   .fa-warn { font: 600 12px var(--font-mono); color: var(--accent-warn); }
   .fa-said a { color: var(--accent-lms); font-weight: 600; }
+  .fa-own { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid rgba(224, 167, 88, 0.45); background: rgba(224, 167, 88, 0.08); font-size: 15px; }
+  .fa-own p { flex: 1 1 320px; margin: 0; overflow-wrap: anywhere; }
   .fn-lbl { margin: 0; font-size: 14px; color: var(--ink-quiet); }
   .fn-look { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; }
   .fn-paste { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }

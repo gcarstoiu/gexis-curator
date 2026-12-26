@@ -7,6 +7,7 @@
   import { isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { undo, clearUndo, size } from '../../lib/applying.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ close: () => void }} */
   let { close } = $props();
@@ -26,10 +27,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="cu-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="cu-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <h2 id="cu-title" class="cq-h2">Clear the undo records?</h2>
   <p class="cq-sub">
     This frees {size(undo.bytes)}. {undo.albums === 1 ? 'The album written so far can no longer be put back; its files stay' : `The ${undo.albums} albums written so far can no longer be put back; their files stay`} as they are now.

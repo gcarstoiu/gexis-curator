@@ -47,6 +47,10 @@ def server() -> Iterator[tuple[str, list[dict[str, Any]], dict[str, Any]]]:
                     "body": self.rfile.read(length).decode(),
                 }
             )
+            if reply.get("before"):  # what it answers first, one after another
+                self.send_response(reply["before"].pop(0))
+                self.end_headers()
+                return
             self.send_response(reply["status"])
             for key, value in reply["headers"].items():
                 self.send_header(key, value)
@@ -124,12 +128,56 @@ def test_identify_sends_keys_in_headers_and_keeps_the_best_result(
         {"status": "ok", "results": [{"score": 0.3, "recordings": [{"id": "x"}]}]}
     )
     assert matching.identify(Path("a.mp3"), "A", "U", url + "/v2/lookup") == []
+    # Refused as busy: asked a few times, and then said plainly.
+    seen.clear()
     reply.update(status=429, body=json.dumps({"status": "error", "error": {"code": 14}}))
-    with pytest.raises(matching.Failed, match="error code 14"):
+    with pytest.raises(matching.Failed, match="AcoustID didn’t answer"):
         matching.identify(Path("a.mp3"), "A", "U", url + "/v2/lookup")
+    assert len(seen) == 4
+    # A key it doesn't know is no matter of trying again.
+    seen.clear()
+    reply.update(status=400, body=json.dumps({"status": "error", "error": {"code": 6}}))
+    with pytest.raises(matching.Failed, match=r"refused to answer \(HTTP 400, error 6\)"):
+        matching.identify(Path("a.mp3"), "A", "U", url + "/v2/lookup")
+    assert len(seen) == 1
     # No fingerprint made of the file: None, not "nothing known" (rc.13 findings).
     monkeypatch.setattr(matching, "fingerprint", lambda _path: None)
     assert matching.identify(Path("a.mp3"), "A", "U", url + "/v2/lookup") is None
+
+
+def test_one_refusal_of_acoustid_is_asked_again(
+    server: tuple[str, list[dict[str, Any]], dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, seen, reply = server
+    monkeypatch.setattr(matching, "fingerprint", lambda path: (180, "AQAAfingerprint"))
+    said = {"status": "ok", "results": [{"score": 0.93, "recordings": [{"id": "rec-1"}]}]}
+    reply.update(before=[503, 200], body=json.dumps(said))  # busy, then not even JSON
+    assert matching.identify(Path("a.mp3"), "A", "U", url + "/v2/lookup") == ["rec-1"]
+    assert len(seen) == 3
+    with pytest.raises(matching.Failed, match="AcoustID didn’t answer"):
+        matching.identify(Path("a.mp3"), "A", "U", "http://127.0.0.1:9/v2/lookup")
+
+
+def test_what_acoustid_said_is_handed_over_when_it_stays_away(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class Item:
+        def __init__(self, name: str) -> None:
+            self.path = str(tmp_path / name).encode()
+
+    def identify(path: Path, _app: str, _user: str) -> list[str] | None:
+        if path.name == "3.flac":
+            raise matching.Failed("AcoustID didn’t answer.")
+        return {"1.flac": ["rec-1"], "2.flac": []}[path.name]
+
+    monkeypatch.setattr(matching, "identify", identify)
+    told: list[Any] = []
+    slots: Any = type("S", (), {"call": lambda _self, *said: told.append(said)})()
+    params = {"library": 4, "acoustid": {"app": "A", "user": "U"}}
+    with pytest.raises(matching.Failed, match="AcoustID didn’t answer"):
+        matching._listened("In", [Item(f"{n}.flac") for n in (1, 2, 3)], params, slots)
+    heard = {"1.flac": ["rec-1"], "2.flac": []}
+    assert told == [("match.heard", {"library": 4, "folder": "In", "heard": heard})]
 
 
 def test_front_cover(
@@ -859,6 +907,48 @@ def test_a_folder_of_two_albums_is_split_only_when_both_are_sure(
     }
     answers["road"] = far
     assert matching._two_albums(first, {}, params, "New music", 0.04) is None
+
+
+def test_one_album_twice_in_a_folder_is_two_copies_of_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """beets gives each track one of its files, whichever: the parts are whole copies all the
+    same, the better first, by what plays (review of release candidate 31)."""
+    import os
+
+    os.environ["BEETSDIR"] = str(tmp_path / "beets")
+    from beets.autotag.distance import Distance
+    from beets.autotag.hooks import AlbumInfo, TrackInfo
+    from beets.autotag.match import AlbumMatch
+    from beets.library import Item
+
+    tracks = [TrackInfo(title=f"T{n}", track_id=f"t{n}", index=n, length=1.0) for n in (1, 2, 3)]
+    tide = AlbumInfo(tracks=tracks, album="Tide", album_id="tide", artist="A", year=2020)
+    on = {
+        Item(path=str(tmp_path / f"{n}.{kind}").encode(), title=f"T{n}", track=n, format=named): t
+        for kind, named in (("mp3", "MP3"), ("flac", "FLAC"))
+        for n, t in enumerate(tracks, 1)
+    }
+    by_name = {matching._name(item): item for item in on}
+
+    def match(names: list[str], left: list[str]) -> AlbumMatch:
+        mapping = {by_name[n]: on[by_name[n]] for n in names}
+        return AlbumMatch(Distance(), tide, mapping, [by_name[n] for n in left], [])
+
+    class Found:
+        def __init__(self, items: list[Item]) -> None:
+            self.candidates = [match([matching._name(i) for i in items], [])]
+
+    monkeypatch.setattr("beets.autotag.match.tag_album", lambda source, **_: Found(source.items))
+    monkeypatch.setitem(matching._ready, "sources", [])
+    first = match(["1.mp3", "2.flac", "3.flac"], ["1.flac", "2.mp3", "3.mp3"])
+    flac, mp3 = ["1.flac", "2.flac", "3.flac"], ["1.mp3", "2.mp3", "3.mp3"]
+    params = {"template": "%albumartist%/%album%/%track% %title%"}
+    for silent, copies in (([], [flac, mp3]), (["3.flac"], [mp3, flac])):
+        two = matching._two_albums(first, {}, {**params, "silent": silent}, "In", 0.04)
+        assert two is not None and two["state"] == "sure"
+        assert [sorted(p["files"]) for p in two["chosen"]["parts"]] == copies
+        assert {p["release"] for p in two["chosen"]["parts"]} == {"tide"}
 
 
 def test_a_match_without_new_names_changes_only_tags(tmp_path: Path) -> None:

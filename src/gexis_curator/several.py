@@ -4,7 +4,7 @@ only one of: how each format stores several, and the tag family a player profile
 Genres and moods may hold several values too (Phase 16: styles join the genres, moods are
 added), with the mood of an ID3v2.3 file in TXXX:MOOD, since v2.3 has no TMOO. In ID3v2.3
 their values are null-separated: joined with '/', every player of Finding 012 showed one
-combined genre."""
+combined genre. Every ID3v2.3 tag the curator writes is saved here (save_v23)."""
 
 from __future__ import annotations
 
@@ -76,6 +76,56 @@ def family(kind: str, v23: bool) -> str:
     return found
 
 
+# Frames ID3v2.3 hasn't, which programs read there all the same, so that Picard keeps them
+# (picard/formats/mutagenext/compatid3.py; Finding 015): what a track, an album and an artist
+# are sorted by, and the disc's subtitle. mutagen's conversion drops them.
+_KEPT23 = ("TSOP", "TSOA", "TSOT", "TSST")
+_APART23 = frozenset({"TCON", _MOOD23})
+
+
+def to_v23(tags: Any) -> None:
+    """ID3 tags made those of ID3v2.3, with what is kept there beside the standard."""
+    kept = [frame for key in _KEPT23 for frame in tags.getall(key)]
+    moods = [str(v) for frame in tags.getall("TMOO") for v in frame.text if str(v)]
+    tags.update_to_v23()
+    for frame in kept:
+        tags.add(frame)
+    if moods and not tags.getall(_MOOD23):
+        tags.add(id3.TXXX(encoding=1, desc="MOOD", text=moods))  # type: ignore[no-untyped-call]
+
+
+def apart(tags: Any) -> dict[str, list[str]]:
+    """The frames of an ID3v2.3 tag that hold several values, as some programs write them."""
+    if tags is None or tags.version[1] != 3:
+        return {}
+    texts = {str(k): [str(v) for v in f.text] for k, f in tags.items() if _is_text(f)}
+    return {key: text for key, text in texts.items() if len(text) > 1}
+
+
+def _is_text(frame: Any) -> bool:
+    return isinstance(frame, id3.TextFrame)
+
+
+def save_v23(opened: Any, had: dict[str, list[str]]) -> None:
+    """Saved as ID3v2.3. Genres and moods stay apart, and so do several values the file had
+    so (had, from apart); others are joined with '/', as mutagen does."""
+    to_v23(opened.tags)
+    for key, frame in opened.tags.items():
+        if not _is_text(frame) or len(frame.text) < 2 or key in _APART23:
+            continue
+        text = [str(v) for v in frame.text]
+        if text != had.get(str(key)):
+            frame.text = ["/".join(text)]
+    opened.save(v2_version=3, v23_sep=None)
+
+
+def is_joined(now: Any, wanted: Any) -> bool:
+    """Whether several names stand in a tag as ID3v2.3 has them, "Ann/Bob"."""
+    one = now[0] if isinstance(now, list | tuple) and len(now) == 1 else now
+    many = isinstance(wanted, list | tuple) and len(wanted) > 1
+    return many and bool(one == "/".join(str(v) for v in wanted))
+
+
 def _opened(path: Path) -> tuple[mutagen.FileType, str]:
     opened = mutagen.File(str(path))
     if opened is None:
@@ -120,12 +170,13 @@ def _values(tags: object, kind: str, key: str) -> list[str]:
 
 def write(path: Path, values: dict[str, list[str]], v23: bool) -> None:
     """Writes each field's values as several values of every key mediafile uses for it.
-    In ID3v2.3, mutagen joins an artist's several values with '/', so callers don't ask for
-    them; genres and moods are null-separated there (Finding 012)."""
+    In ID3v2.3, an artist's several values are joined with '/'; genres and moods are
+    null-separated there (Finding 012)."""
     opened, kind = _opened(path)
     if opened.tags is None:
         opened.add_tags()
     tags: Any = opened.tags
+    had = apart(tags) if kind == "id3" else {}
     for field, given in values.items():
         first = _KEYS[kind][field][0]
         if kind == "id3" and field == "mood":
@@ -156,12 +207,7 @@ def write(path: Path, values: dict[str, list[str]], v23: bool) -> None:
                 continue  # only the keys mediafile wrote
             else:
                 tags[key] = list(given)
-    if kind == "id3":
-        listed = any(field in LISTED for field in values)
-        if v23:
-            # As mediafile does before saving ID3v2.3: mutagen reads every tag as v2.4, so
-            # its date (TDRC) and other v2.4 frames go back to TYER, TDAT and the rest.
-            tags.update_to_v23()
-        opened.save(v2_version=3 if v23 else 4, v23_sep=None if listed else "/")
+    if kind == "id3" and v23:
+        save_v23(opened, had)
     else:
         opened.save()

@@ -8,6 +8,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { say, failed } from '../../lib/toast.svelte.js';
   import { DECLINED, EXPIRED, UNKNOWN, linker, saveKey } from '../../lib/acoustid.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /**
    * @type {{
@@ -67,10 +68,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="ks-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="ks-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between;">
       <h2 id="ks-title" class="cq-h2">AcoustID</h2>

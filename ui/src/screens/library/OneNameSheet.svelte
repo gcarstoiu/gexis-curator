@@ -9,6 +9,7 @@
   import { writeOneName } from '../../lib/artists.svelte.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { say, failed } from '../../lib/toast.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ who: import('../../lib/artists.svelte.js').Artist, close: () => void }} */
   let { who, close } = $props();
@@ -37,9 +38,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="on-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="on-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 14px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: center;">
       <h2 id="on-title" class="cq-h2" style="margin: 0;">One name for this artist</h2>

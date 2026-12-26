@@ -10,6 +10,7 @@
   import { landsIn } from '../../lib/library.svelte.js';
   import { players as offer, loadPlayers } from '../../lib/players.svelte.js';
   import Explorer from './Explorer.svelte';
+  import ListWait from './ListWait.svelte';
   import FilesChoice from './FilesChoice.svelte';
 
   /** @typedef {{ folder: string, mode: string, copy_to: string | null, players: string[] }} Chosen */
@@ -95,6 +96,8 @@
     <span class="cq-label">The players that read it</span>
     {#if landing}
       <p class="cq-hint">Set by {landing.name}, where its albums go: {landing.player_names.join(', ')}.</p>
+    {:else if !offer.loaded}
+      <ListWait line what="players" failed={offer.failed} again={loadPlayers} />
     {:else}
       <div class="cq-checks" role="group" aria-label="Players that read it">
         {#each offer.offered as p (p.id)}

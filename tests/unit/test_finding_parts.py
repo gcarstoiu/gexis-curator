@@ -65,7 +65,7 @@ def search(artist: str, album: str = "", files: int = 6, by: str | None = None) 
 def test_albums_by_the_names_typed(musicbrainz: Callable[[Any], Asked]) -> None:
     asked = musicbrainz(lambda _p, _q: {"releases": [LIVE, *LANTERNS]})
     found = search("Example Duo", "Paper Lanterns")
-    assert asked.asked == [("release", "artist:(Example AND Duo) AND release:(Paper Lanterns)")]
+    assert asked.asked == [("release", "artist:(example AND duo) AND release:(paper lanterns)")]
     # The nearest name first; an album's releases are its editions, and its year the first's.
     assert [(a["title"], a["editions"], a["tracks"]) for a in found["albums"]] == [
         ("Paper Lanterns", 2, 6),
@@ -84,14 +84,14 @@ def test_a_name_spelled_wrong_is_searched_for_loosely(musicbrainz: Callable[[Any
     assert [a["group"] for a in search("Exmple Duo", "Paper Lantrens")["albums"]] == ["lanterns"]
     assert asked.asked[1] == (
         "release",
-        "artist:((Exmple OR Exmple~2) AND (Duo OR Duo~1))"
-        " AND release:((Paper OR Paper~1) (Lantrens OR Lantrens~2))",
+        "artist:((exmple OR exmple~2) AND (duo OR duo~1))"
+        " AND release:((paper OR paper~1) (lantrens OR lantrens~2))",
     )
     # An album alone, of namesakes the one with the most editions first.
     other = release("o1", "Paper Lanterns", "Somebody", "other", 6)
     asked = musicbrainz(lambda _p, _q: {"releases": [other, *LANTERNS]})
     assert [a["group"] for a in search("", "Paper Lanterns")["albums"]] == ["lanterns", "other"]
-    assert asked.asked == [("release", "release:(Paper Lanterns)")]
+    assert asked.asked == [("release", "release:(paper lanterns)")]
 
 
 def test_an_artist_alone_lists_all_their_albums(musicbrainz: Callable[[Any], Asked]) -> None:

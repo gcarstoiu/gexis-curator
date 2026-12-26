@@ -60,9 +60,10 @@ export function follower() {
 
 /**
  * @param {() => unknown} load @param {() => number} rows how many the list holds now
+ * @param {() => number} [least] how long a short one stays as it is, at least
  * @returns {{ soon: () => void, stop: () => void }}
  */
-export function paced(load, rows) {
+export function paced(load, rows, least = () => 0) {
   let last = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
@@ -72,12 +73,55 @@ export function paced(load, rows) {
   };
   return {
     soon() {
-      const wait = rows() > LONG ? last + EVERY - Date.now() : 0;
+      const wait = last + (rows() > LONG ? EVERY : least()) - Date.now();
       clearTimeout(timer);
       if (wait <= 0) now();
       else timer = setTimeout(now, wait);
     },
     stop() {
+      clearTimeout(timer);
+    },
+  };
+}
+
+/**
+ * Something read again as a mark changes, such as what a run came to: at once when it has
+ * ended (now), else no more often than every few seconds, and once for each mark. One that
+ * couldn't be read is asked for again after as long.
+ * @param {(mark: string) => Promise<boolean>} read gives whether it was read @param {number} [every]
+ * @returns {{ to: (mark: string, now: boolean) => void, stop: () => void }}
+ */
+export function marked(read, every = 4000) {
+  let had = '';
+  let want = '';
+  let ended = false;
+  let busy = false;
+  let missed = false;
+  let last = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  function next() {
+    clearTimeout(timer);
+    if (busy || !want || want === had) return;
+    timer = setTimeout(run, ended && !missed ? 0 : Math.max(0, last + every - Date.now()));
+  }
+  async function run() {
+    const mark = want;
+    busy = true;
+    last = Date.now();
+    missed = !(await read(mark));
+    busy = false;
+    if (!missed) had = mark;
+    next();
+  }
+  return {
+    to(mark, now) {
+      want = mark;
+      ended = now;
+      next();
+    },
+    stop() {
+      want = '';
       clearTimeout(timer);
     },
   };

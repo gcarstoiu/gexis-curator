@@ -5,7 +5,8 @@
   import { onMount } from 'svelte';
   import { isOk } from '../../lib/api.js';
   import { say, sentence } from '../../lib/toast.svelte.js';
-  import { filter, keepFilters } from '../../lib/filters.svelte.js';
+  import { filter, changeFilter } from '../../lib/filters.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
 
   /** @type {{ summary: string, renaming?: string | null, close: () => void }} */
   let { summary, renaming = null, close } = $props();
@@ -28,11 +29,10 @@
       return;
     }
     busy = true;
-    const list = was ? filter.saved.map((f) => (f.name === was ? { ...f, name: wanted } : f)) : [...filter.saved, { name: wanted, conds: $state.snapshot(filter.conds) }];
-    const result = await keepFilters(list);
+    const result = was ? await changeFilter('rename', { name: was, to: wanted }) : await changeFilter('save', { name: wanted, conds: $state.snapshot(filter.conds) });
     busy = false;
     if (!isOk(result.status)) {
-      fault = sentence(result, result.error ? `It couldn’t be saved: ${result.error}.` : 'It couldn’t be saved. Try again.');
+      fault = sentence(result, 'It couldn’t be saved. Try again.');
       return;
     }
     filter.name = wanted;
@@ -41,10 +41,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
-
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="sf-title">
+<div class="cq-modal" role="dialog" aria-modal="true" aria-labelledby="sf-title" tabindex="-1" style="outline: none;" use:onTop={close}>
   <form class="cq-stack" style="gap: 16px;" onsubmit={(event) => (event.preventDefault(), save())}>
     <h2 id="sf-title" class="cq-h2">{was ? 'Rename the filter' : 'Save this filter'}</h2>
     <label class="cq-stack" style="gap: 6px;">

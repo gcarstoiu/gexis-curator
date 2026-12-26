@@ -11,7 +11,7 @@ import mutagen.id3 as id3
 import pytest
 from mediafile import MediaFile
 
-from gexis_curator import applying, credits
+from gexis_curator import applying, credits, matching
 from gexis_curator.beets_plugins.curator_credits import credits as from_recording
 from gexis_curator.tags import old_tags
 
@@ -55,6 +55,50 @@ def test_credits_are_written_and_read_back(
     credits.write(path, dict.fromkeys(GIVEN), v23)
     assert credits.read(path) == {}
     assert MediaFile(str(path)).arrangers == ["Made-up Arranger"]
+
+
+@pytest.mark.parametrize("ending", ["ape", "mpc", "wv", "flac", "ogg", "opus", "mp3", "wma"])
+def test_several_names_are_read_back_one_by_one(tmp_path: Path, ending: str) -> None:
+    path = tmp_path / f"a.{ending}"
+    shutil.copyfile(SILENCE / f"silence.{ending}", path)
+    given: dict[str, Any] = {
+        "conductors": ["Made-up Conductor", "Another"],
+        "producers": ["Made-up Producer", "Another"],
+        "performers": [["violin", "Made-up Soloist"], ["", "Another"]],
+    }
+    if ending == "wma":  # which has no place for performers
+        del given["performers"]
+    credits.write(path, given, False)
+    assert credits.read(path) == given
+
+
+@pytest.mark.parametrize(("ending", "offered"), [("flac", False), ("opus", False), ("mp3", True)])
+def test_a_name_that_ends_in_brackets_is_no_role_to_correct(
+    tmp_path: Path, ending: str, offered: bool
+) -> None:
+    """ "Nameless (US)" can be Nameless on the US, or a performer called just that; in a file
+    that keeps performers as text the two are one. ID3 keeps the role apart."""
+    from beets.autotag.distance import Distance
+    from beets.autotag.hooks import AlbumInfo, TrackInfo
+    from beets.autotag.match import AlbumMatch
+    from beets.library import Item
+
+    path = tmp_path / f"a.{ending}"
+    shutil.copyfile(SILENCE / f"silence.{ending}", path)
+    meant = [["", "Nameless (US)"], ["violin", "Made-up Soloist"]]
+
+    def changed(performers: list[list[str]]) -> list[Any]:
+        track = TrackInfo(title="A", track_id="t", index=1, performers=performers)
+        info = AlbumInfo(tracks=[track], album="Lamps", album_id="r", artist="Duo")
+        match = AlbumMatch(Distance(), info, {Item.from_path(str(path)): track}, [], [])
+        [change] = matching.changes(match, "%title%", "In")
+        return [t["to"] for t in change["tags"] if t["field"] == "performers"]
+
+    credits.write(path, {"performers": meant}, False)
+    assert changed(meant) == []
+    credits.write(path, {"performers": [["US", "Nameless"], meant[1]]}, False)
+    assert changed(meant) == ([meant] if offered else [])
+    assert changed([meant[1]]) == [[meant[1]]]
 
 
 def test_id3v23_keeps_its_credits_in_ipls(tmp_path: Path) -> None:
@@ -129,15 +173,13 @@ def test_an_orchestra_is_written_as_band_too(tmp_path: Path) -> None:
 
 def test_an_id3v23_file_keeps_its_disc_subtitle(tmp_path: Path) -> None:
     """Finding 015: Lyrion reads TSST in ID3v2.3, as Picard writes it there; mediafile's
-    saving as v2.3 drops it, so applying writes it again, and keeps it through later
-    changes."""
+    saving as v2.3 drops it."""
     path = tmp_path / "a.mp3"
     shutil.copyfile(SILENCE / "silence.mp3", path)
     applying._edit([{"field": "disctitle", "from": None, "to": "Made-up disc"}], None, True)(path)
-    assert credits.v23_disctitle(path) == "Made-up disc"
     assert MediaFile(str(path)).disctitle == "Made-up disc"
     applying._edit([{"field": "title", "from": None, "to": "Another"}], None, True)(path)
-    assert credits.v23_disctitle(path) == "Made-up disc"
+    assert MediaFile(str(path)).disctitle == "Made-up disc"
     raw: Any = id3.ID3(str(path), translate=False)  # type: ignore[no-untyped-call]
     assert raw.version[:2] == (2, 3)
 

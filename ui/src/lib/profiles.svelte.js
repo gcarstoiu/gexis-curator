@@ -16,14 +16,19 @@ import { current, loadLibraries } from './library.svelte.js';
 
 export const profiles = $state({
   loaded: false,
+  /** They couldn't be read, the last time they were asked for. */
+  failed: false,
   /** @type {Profile[]} */
   list: [],
 });
 
 export async function loadProfiles() {
   const { status, data } = await api('/api/profiles');
-  if (isOk(status)) profiles.list = data.profiles;
-  profiles.loaded = true;
+  if (isOk(status)) {
+    profiles.list = data.profiles;
+    profiles.loaded = true;
+  }
+  profiles.failed = !isOk(status);
 }
 
 /** A profile's id as a query, for the settings it holds: '' when there is none. @param {number | null | undefined} id */

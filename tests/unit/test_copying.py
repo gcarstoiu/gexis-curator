@@ -101,6 +101,7 @@ def params(root: Path, folder: str, names: list[str], tags: Any = (), **more: An
         "id3v23": False,
         "cover_file": None,
         "user_agent": "test",
+        "template": "%albumartist%/%album%/%track%",
     } | more
 
 
@@ -220,7 +221,7 @@ def test_what_goes_with_the_tracks_is_counted_by_kind(tmp_path: Path) -> None:
     for theirs in ("artist.jpg", "artist.nfo", ".DS_Store"):
         (here.parent / theirs).write_text(theirs)
     (here / "broken.mp3").write_bytes(b"")
-    more = {"cover_file": "cover.jpg", "of_the_artist": True}
+    more = {"cover_file": "cover.jpg", "of_the_artist": True, "theirs": [("Ann", True)]}
     slots = Slots()
     given = params(tmp_path, "Ann/Tide", names, **more)
     result = applying.apply_album("Ann/Tide", given, slots)  # type: ignore[arg-type]
@@ -259,7 +260,7 @@ def test_the_artist_s_files_move_with_the_last_album(tmp_path: Path) -> None:
     picture = tmp_path / "old" / "Ann" / "artist.jpg"
     picture.write_text("a picture")
     for folder, left in (("Ann/Tide", True), ("Ann/Reeds", False)):
-        given = params(tmp_path, folder, names, mode="move", of_the_artist=True)
+        given = params(tmp_path, folder, names, mode="move", theirs=[("Ann", True)])
         for change in given["changes"]:
             change["path"]["to"] = f"{folder}/{change['file']}"
         result = applying.apply_album(folder, given, Slots())  # type: ignore[arg-type]

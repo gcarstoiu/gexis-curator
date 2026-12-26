@@ -5,8 +5,10 @@ from typing import Any
 
 from gexis_curator.checks import (
     artwork,
+    credits,
     describe,
     formats,
+    in_part,
     inconsistent,
     missing,
     report,
@@ -112,6 +114,35 @@ def test_tracks() -> None:
         "shared": "2 files share track 2; track 1 missing; 1 of 3 without a track number",
         "discs": "track 2 missing on disc 2",
     }
+
+
+def test_a_number_that_can_be_none_is_named_and_not_counted_up_to() -> None:
+    """A date, or the highest there is, as a track's number: every number up to it was listed,
+    which took all the memory there was."""
+    most = 4294967295
+    albums = [
+        album("one", file("1.mp3", track=1, tracktotal=most), file("2.mp3", track=most)),
+        album("dated", *(file(f"{n}.mp3", track=20231100 + n, disctotal=most) for n in range(9))),
+        album("discs", file("a.mp3", track=1, disc=1), file("b.mp3", track=1, disc=100)),
+    ]
+    found = tracks(albums)
+    assert [f["message"] for f in found] == [
+        f"2.mp3: its track number is {most}.",
+        *(f"{n}.mp3: its track number is {20231100 + n}." for n in range(5)),
+        "4 more files have such a number.",
+        "b.mp3: its disc number is 100.",
+        "2 files share track 1",
+    ]
+    assert [f.get("file") for f in found][:2] == ["2.mp3", "0.mp3"]
+
+
+def test_what_a_file_was_read_without() -> None:
+    odd = {**file("7.ogg", **FULL), "extra": {"unread": ["a picture", "a tag"]}}
+    [found] = in_part([album("one", file("1.mp3"), odd)])
+    assert (found["file"], found["message"]) == (
+        "7.ogg",
+        "7.ogg: a picture and a tag can’t be read",
+    )
 
 
 def test_a_missing_disc_is_named_and_each_disc_numbered_from_one() -> None:
@@ -300,6 +331,7 @@ def test_the_report_names_albums_and_counts_the_tiles() -> None:
         "names",
         "artwork",
         "unreadable",
+        "parts",
         "shorter",
         "formats",
     ]
@@ -392,3 +424,23 @@ def test_what_the_librarys_filters_read_of_an_album() -> None:
     both["files"][1] = file("2.mp3")
     assert describe(both)["quality"] == "mixed" and describe(both)["read"] is False
     assert describe(album("B", file("1.mp3")))["quality"] == "lossy"
+
+
+def test_an_artist_named_twice_is_credited_once() -> None:
+    """Some programs add the album artist to what is there: the same one twice stopped the
+    album's page, and counted it as shared between two."""
+    echo = {**FULL, "albumartist": "Echo", "mb_albumartistid": "e"}
+    twice = album("A", file("1.flac", **echo, albumartists=["Echo"] * 2, mbartists=["e", "e"]))
+    assert credits(twice) == [("e", "Echo")]
+    shown = describe(twice)
+    assert (shown["albumartists"], shown["mbartists"]) == (["Echo"], ["e"])
+    assert shown["credits"] == [("e", "Echo")]
+    # Of two, the one named twice; two of one name are still two.
+    three: dict[str, Any] = {"albumartists": ["Echo", "Rill", "Echo"], "mbartists": ["e", "r", "e"]}
+    assert credits(album("B", file("1.flac", **echo, **three))) == [("e", "Echo"), ("r", "Rill")]
+    alike = album("C", file("1.flac", **echo, albumartists=["Echo"] * 2, mbartists=["e", "x"]))
+    assert credits(alike) == [("e", "Echo"), ("x", "Echo")]
+    assert describe(alike)["albumartists"] == ["Echo", "Echo"]
+    # Without MusicBrainz artists, by the name alone.
+    bare = album("D", file("1.flac", albumartist="Echo", albumartists=["Echo", "echo", "Rill"]))
+    assert describe(bare)["albumartists"] == ["Echo", "Rill"]

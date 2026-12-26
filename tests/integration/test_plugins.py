@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Plugins in the plugins folder, over HTTP (Phase 3, criterion 6)."""
 
+import json
 import logging
 import shutil
 from collections.abc import Awaitable, Callable
@@ -8,13 +9,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from aiohttp import web
+from aiohttp import ClientResponse, web
 from aiohttp.test_utils import TestClient
 from answers_for_tests import answer as answered
 
+from gexis_curator import keys
 from gexis_curator.access import Scrypt
 from gexis_curator.app import LIMITER_KEY, create_app
 from gexis_curator.config import Config
+from gexis_curator.keys import scrub
 
 Client = TestClient[web.Request, web.Application]
 ClientMaker = Callable[[web.Application], Awaitable[Client]]
@@ -141,6 +144,77 @@ async def test_switch_and_settings_are_kept(
 async def test_values_must_fit(client: Client, key: str, value: object) -> None:
     response = await client.post("/api/plugins/example/settings", json={"key": key, "value": value})
     assert (response.status, await answered(response)) == (422, {"error": "value"})
+
+
+async def test_a_number_outside_its_range_is_refused_with_the_range(
+    client: Client, config_dir: Path
+) -> None:
+    path = config_dir / "plugins" / "example" / "plugin.json"
+    manifest = json.loads(path.read_text())
+
+    async def put(value: float) -> ClientResponse:
+        body = {"key": "limit", "value": value}
+        return await client.post("/api/plugins/example/settings", json=body)
+
+    assert (await put(-5)).status == 200  # it says nothing of what it takes
+    for bounds, bad, message in (
+        ({"min": 1, "max": 50}, (-5, 0.5, 51), "between 1 and 50."),
+        ({"min": 1}, (0,), "at least 1."),
+        ({"max": 2.5}, (3,), "at most 2.5."),
+    ):
+        manifest["settings"][2] = {"key": "limit", "type": "number", "label": "Tags", **bounds}
+        path.write_text(json.dumps(manifest))
+        for value in bad:
+            refused = await put(value)
+            assert refused.status == 422
+            assert (await refused.json())["message"] == message
+        assert (await put(2)).status == 200
+    row = setting(await example(client), "limit")
+    assert (row["value"], row["min"], row["max"]) == (2, None, 2.5)
+
+
+async def test_a_value_kept_from_before_its_range_isnt_handed_on(
+    client: Client, config_dir: Path
+) -> None:
+    await client.post("/api/plugins/example/settings", json={"key": "limit", "value": -5})
+    path = config_dir / "plugins" / "example" / "plugin.json"
+    path.write_text(path.read_text().replace('"default": 10', '"min": 1, "default": 10'))
+    row = setting(await example(client), "limit")
+    assert (row["value"], row["set"]) == (10, False)
+
+
+async def test_only_secrets_and_longer_texts_are_kept_out_of_the_log(
+    aiohttp_client: ClientMaker, config_dir: Path
+) -> None:
+    path = config_dir / "plugins" / "example" / "plugin.json"
+    manifest = json.loads(path.read_text())
+    manifest["settings"][1]["options"] = ["Quuxly", "Full"]
+    manifest["settings"][1]["default"] = "Full"
+    manifest["settings"] += [
+        {"key": key, "type": "text", "label": key} for key in ("when", "server", "other")
+    ]
+    path.write_text(json.dumps(manifest))
+    client = await logged_in(aiohttp_client, config_dir)
+    changes = {"token": "zq", "style": "Quuxly", "when": "zed", "server": "zork.lan"}
+    line = "azqb Quuxly zed zork.lan zork.lanes"
+    clean = "a[key]b Quuxly zed [key] zork.lanes"
+    for key, value in changes.items():
+        body = {"key": key, "value": value}
+        assert (await client.post("/api/plugins/example/settings", json=body)).status == 200
+    assert scrub(line) == clean
+    # And after a restart, from what is kept: of a plugin removed since too.
+    monkeyed = (keys._hidden.copy(), keys._words.copy())
+    keys._hidden.clear()
+    keys._words.clear()
+    make_app(config_dir)
+    assert scrub(line) == clean
+    keys._hidden.clear()
+    keys._words.clear()
+    shutil.rmtree(config_dir / "plugins" / "example")
+    make_app(config_dir)
+    assert scrub("zork.lan, zed") == "[key], zed"
+    keys._hidden.update(monkeyed[0])
+    keys._words.update(monkeyed[1])
 
 
 async def test_null_or_empty_puts_a_setting_back(client: Client) -> None:

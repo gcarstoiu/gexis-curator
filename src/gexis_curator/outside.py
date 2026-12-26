@@ -9,7 +9,15 @@ from __future__ import annotations
 import ipaddress
 import socket
 
-from aiohttp import ClientSession, ClientTimeout, TCPConnector, web
+from aiohttp import (
+    ClientHandlerType,
+    ClientRequest,
+    ClientResponse,
+    ClientSession,
+    ClientTimeout,
+    TCPConnector,
+    web,
+)
 from aiohttp.abc import AbstractResolver, ResolveResult
 from aiohttp.resolver import DefaultResolver
 
@@ -27,6 +35,25 @@ CLIENT_KEY = web.AppKey("client", ClientSession)
 OPEN_KEY = web.AppKey("open client", ClientSession)
 
 
+def is_public(host: str) -> bool:
+    """Whether a host may be connected to, as far as it says itself: a name may, and is looked
+    at once more as it is looked up; a number only where it is on the public internet. It is to
+    be the host as it is used: written with other digits, http://\uff11\uff12\uff17.0.0.1 is this
+    machine."""
+    try:
+        return ipaddress.ip_address(host.split("%")[0]).is_global
+    except ValueError:
+        # Not looked up either: a number written another way, as 127.1 is.
+        return not (":" in host or host.replace(".", "").isdigit())
+
+
+async def _public_only(request: ClientRequest, handler: ClientHandlerType) -> ClientResponse:
+    """A number is connected to without being looked up, so PublicOnly never sees it."""
+    if not is_public(request.url.host or ""):
+        raise OSError(f"{request.url.host} is no public address")
+    return await handler(request)
+
+
 class PublicOnly(AbstractResolver):
     """A name's addresses, but for those on the server's own network: one that points there
     isn't connected to, however the name was come by."""
@@ -38,7 +65,7 @@ class PublicOnly(AbstractResolver):
         self, host: str, port: int = 0, family: socket.AddressFamily = socket.AF_INET
     ) -> list[ResolveResult]:
         found = await self.inner.resolve(host, port, family)
-        there = [at for at in found if ipaddress.ip_address(at["host"].split("%")[0]).is_global]
+        there = [at for at in found if is_public(at["host"])]
         if not there:
             raise OSError(f"{host} has no public address")
         return there
@@ -54,6 +81,7 @@ def new_open_client() -> ClientSession:
         headers={"User-Agent": USER_AGENT},
         timeout=ClientTimeout(total=30),
         connector=TCPConnector(resolver=PublicOnly(), limit=6),
+        middlewares=(_public_only,),
     )
 
 

@@ -5,6 +5,8 @@
 <script>
   import { api, isOk } from '../../lib/api.js';
   import { sentence } from '../../lib/toast.svelte.js';
+  import { marked } from '../../lib/paced.js';
+  import { endedMark } from '../../lib/library.svelte.js';
   import QuarantineSheet from './QuarantineSheet.svelte';
   import SilentRows from './SilentRows.svelte';
 
@@ -16,25 +18,23 @@
 
   let found = $state.raw(/** @type {{ files: Silent[], to: string, how: 'copy' | 'move', root: string } | null} */ (null));
   let fault = $state('');
-  let reading = $state(false);
   let putting = $state(false);
-  let last = 0;
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
   const count = (/** @type {number} */ x, /** @type {string} */ what) => `${n(x)} ${x === 1 ? what : what + 's'}`;
 
-  // Read while it goes on, a few seconds apart, once something doesn't play; and once it ends.
-  const mark = $derived(`${run.job}|${run.state}|${run.failed}`);
-  $effect(() => {
-    const [id, state] = mark.split('|');
-    if (reading || !run.failed || (state === 'going' && Date.now() - last < 4000)) return;
-    reading = true;
-    last = Date.now();
-    api(`/api/libraries/${library}/unreadable?job=${id}`).then((result) => {
-      if (isOk(result.status)) found = /** @type {any} */ (result.data);
-      else fault = sentence(result, 'The files that don’t play couldn’t be listed.');
-      reading = false;
-    });
+  // Read while it goes on, a few seconds apart, once something doesn't play, and once it ends;
+  // and again once files were written, as those put in quarantine are.
+  const written = $derived(endedMark((j) => ['apply', 'undo'].includes(j.kind)));
+  const reading = marked(async (mark) => {
+    const result = await api(`/api/libraries/${library}/unreadable?job=${mark.split('|')[0]}`);
+    if (isOk(result.status)) found = /** @type {any} */ (result.data);
+    fault = isOk(result.status) ? '' : sentence(result, 'The files that don’t play couldn’t be listed.');
+    return isOk(result.status) || result.status === 404;
   });
+  $effect(() => {
+    if (run.failed) reading.to(`${run.job}|${run.state}|${run.failed}|${written}`, run.state === 'done');
+  });
+  $effect(() => reading.stop);
   const files = $derived((found?.files ?? []).filter((f) => !f.plays));
   const folders = $derived([...new Set(files.map((f) => f.folder))]);
   const tiles = $derived([

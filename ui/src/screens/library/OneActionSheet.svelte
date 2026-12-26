@@ -7,7 +7,7 @@
   import { api, isOk } from '../../lib/api.js';
   import { startedOf } from '../../lib/jobNames.js';
   import { say, fail, why } from '../../lib/toast.svelte.js';
-  import { undoJob } from '../../lib/applying.svelte.js';
+  import { stayedOf, undoJob } from '../../lib/applying.svelte.js';
   import { current, lib, pokeJobs } from '../../lib/library.svelte.js';
   import { albums, loadAlbums } from '../../lib/albums.svelte.js';
   import { sound, loadSound, albumSound } from '../../lib/sound.svelte.js';
@@ -15,6 +15,8 @@
   import { go } from '../../lib/router.svelte.js';
   import { ACTIONS, COLOR, icon } from '../../lib/actions.js';
   import { runOfKey } from '../../lib/runs.svelte.js';
+  import { heldBy } from '../../lib/jobs.svelte.js';
+  import { onTop } from '../../lib/onTop.js';
   import HealthCame from '../shared/HealthCame.svelte';
 
   /** @typedef {import('../../lib/albums.svelte.js').Album} Album */
@@ -68,8 +70,9 @@
     if (action === 'sound') loadSound();
     if (action === 'clean') {
       phase = 'reading';
-      const { status, data } = await api(`/api/libraries/${current()?.id}/old-tags`, { folders: [folder] });
-      if (!isOk(status)) return failed('Its old tags couldn’t be read. Try again.');
+      const result = await api(`/api/libraries/${current()?.id}/old-tags`, { folders: [folder] });
+      const data = result.data;
+      if (!isOk(result.status)) return failed(`Its old tags couldn’t be read: ${why(result).text}`);
       const used = (data.tags ?? []).filter((/** @type {{ read_by?: string[], over?: boolean }} */ t) => t.read_by?.length && !t.over).map((/** @type {{ name: string }} */ t) => t.name);
       keep = Object.fromEntries([...(data.keep ?? []), ...used].map((/** @type {string} */ n) => [n, true]));
       old = data.tags ?? [];
@@ -150,11 +153,16 @@
     const library = current()?.id ?? 0;
     if (action === 'rename') {
       const moved = result.to !== result.from;
+      const unread = /** @type {string[]} */ (result.unread_lists ?? []);
       found = {
         lead: `${count(result.renamed ?? 0, 'file')} renamed by the library’s pattern${result.pieces?.length ? `, from ${result.pieces.length} disc folders into one` : ''}. No tag was touched.`,
         head: ['', 'Before', 'Now'],
-        rows: moved ? [{ a: 'Folder', b: result.from, c: result.to }] : [{ a: 'Folder', b: result.from, c: 'the same', cls: 'is-same' }],
-        more: '',
+        rows: [
+          moved ? { a: 'Folder', b: result.from, c: result.to } : { a: 'Folder', b: result.from, c: 'the same', cls: 'is-same' },
+          ...stayedOf(result.rest).map(({ at, n, why }) => ({ a: 'Stayed', b: `${count(n, 'file')} in ${at}`, c: why === 'names' ? 'the pattern has no folder for an artist' : 'beside other albums, a box set’s, or a name that can’t be read', cls: 'is-same' })),
+          ...unread.map((name) => ({ a: 'List', b: name, c: 'can’t be opened, so it names the files as they were called', cls: 'is-same' })),
+        ],
+        more: result.lists ? `${count(result.lists, 'cue sheet or playlist', 'cue sheets and playlists')} now ${result.lists === 1 ? 'names' : 'name'} the files as they are called.` : '',
       };
     } else if (action === 'clean') {
       found = { lead: `${count(clearing.length, 'old tag')} removed from ${count(result.written ?? 0, 'file')}: ${clearing.map((t) => t.name).join(', ')}.`, head: [], rows: [], more: '' };
@@ -190,9 +198,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
 <button type="button" class="cq-scrim" aria-label="Close" onclick={close}></button>
-<div class="cq-modal {['rename', 'sound', 'health'].includes(action) ? 'oa-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="oa-title" tabindex="-1" style="outline: none;" bind:this={dialog}>
+<div class="cq-modal {['rename', 'sound', 'health'].includes(action) ? 'oa-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="oa-title" tabindex="-1" style="outline: none;" bind:this={dialog} use:onTop={close}>
   <div class="cq-stack" style="gap: 16px;">
     <div class="cq-row" style="justify-content: space-between; flex-wrap: nowrap; align-items: center;">
       <div class="cq-row" style="gap: 12px; flex-wrap: nowrap; min-width: 0;">
@@ -215,7 +222,7 @@
         {/each}
       </div>
     {:else if phase === 'working'}
-      <div class="oa-busy" role="status"><span class="oa-spin" aria-hidden="true"></span><span>{working}</span></div>
+      <div class="oa-busy" role="status"><span class="oa-spin" aria-hidden="true"></span><span>{heldBy(lib.jobs.find((x) => x.id === job)) || working}</span></div>
     {:else if phase === 'shown'}
       <p class="cq-sub" style="margin: 0;">{found.lead}</p>
       {#if found.rows.length}<div class="oa-table {action === 'rename' ? '' : 'is-tracks'}" role="table" aria-label={name}>

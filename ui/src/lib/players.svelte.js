@@ -13,14 +13,19 @@ import { loadProfiles } from './profiles.svelte.js';
 
 export const players = $state({
   loaded: false,
+  /** They couldn't be read, the last time they were asked for. */
+  failed: false,
   /** @type {{ id: string, name: string }[]} */
   offered: [],
 });
 
 export async function loadPlayers() {
   const { status, data } = await api('/api/players');
-  if (isOk(status)) players.offered = data.players;
-  players.loaded = true;
+  if (isOk(status)) {
+    players.offered = data.players;
+    players.loaded = true;
+  }
+  players.failed = !isOk(status);
 }
 
 /** @typedef {import('./profiles.svelte.js').Profile} Profile */

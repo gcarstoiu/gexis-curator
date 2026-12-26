@@ -9,13 +9,17 @@ records over through the slot socket ('undo.keep', 'undo.written') before each c
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from aiohttp import web
 
+from . import standing, trail, undoing
+from .along import artists_folder
 from .answers import worked_out
 from .body import (
     LOOSE,
@@ -27,8 +31,8 @@ from .body import (
     read_json,
     refuse,
 )
-from .db import whole
-from .editing import UPLOADS_KEY, prune_uploads, restore
+from .db import at_once, whole
+from .editing import UPLOADS_KEY, left_by_use, prune_uploads, restore, stays_named
 from .finding import by_hand
 from .job_names import ordered, said
 from .jobs import MANY, SCHEDULER_KEY, Hooks, Jobs, Scheduler
@@ -42,17 +46,21 @@ from .players import ID3_DEFAULT
 from .proposals import (
     IN_PREVIEW,
     MATCH_KEY,
-    NOT_A_RELEASE,
     PREVIEWED,
+    TEMPLATE,
     USABLE,
     WAITS,
     Proposals,
     found_again,
+    is_stuck,
+    not_a_release,
     place,
     queue_pick,
     release_id,
+    stands,
 )
-from .undo import UndoStore
+from .trail import Trail, Write
+from .undo import AGAIN, UndoStore
 
 log = logging.getLogger(__name__)
 
@@ -77,7 +85,34 @@ class ApplyService:
     apart: Callable[[int], bool] = _never
 
     def busy(self) -> set[int]:
-        return {j["id"] for j in self.jobs.runnable() if j["kind"] in ("apply", "undo")}
+        """The jobs whose records are needed: those that write, or are to; and those an Undo
+        that isn't done yet is of, with what was written on top of them since."""
+        needed: set[int] = set()
+        for number, kind, params in self.jobs.conn.execute(
+            "SELECT id, kind, params FROM jobs WHERE state IN ('queued', 'running', 'paused')"
+            " AND kind IN ('apply', 'undo')"
+        ).fetchall():
+            needed.add(int(number))
+            of = self.jobs.get(int(json.loads(params)["of"])) if kind == "undo" else None
+            if of is None:
+                continue
+            left = [folder for _, folder in self.jobs.left_to_do(int(number))]
+            needed.add(int(of["id"]))
+            for found in since(self, of, left).values():
+                needed.update(job for job, _ in found.later)
+        return needed
+
+    def undoing(self) -> set[int]:
+        """The jobs an Undo is under way of."""
+        rows = self.jobs.conn.execute(
+            "SELECT json_extract(params, '$.of') FROM jobs WHERE kind = 'undo'"
+            " AND state IN ('queued', 'running', 'paused')"
+        ).fetchall()
+        return {int(row[0]) for row in rows}
+
+    def trail(self) -> Trail:
+        """What was written to albums, by their files' paths."""
+        return trail.of(self.libraries, self.jobs, self.undo)
 
     def hand_cover(self, library: int, folder: str) -> bool:
         """Whether a cover chosen by hand was written into this album and not put back
@@ -103,22 +138,24 @@ class ApplyService:
     def write_queue(self, library: dict[str, Any], folders: list[str]) -> str:
         """The queue Use's writing goes on (decision 0079): the one picks take, beside a long
         match or the check that follows each write, so the user isn't kept waiting; the
-        library's own when one of these albums still waits there, matched or written. A check
+        library's own when one of these albums still waits there to be written. A check
         beside it reads each file whole, before or after: files are written to a copy and
-        swapped in, and the check after the write reads them again."""
+        swapped in, and the check after the write reads them again. A match still to come to
+        one leaves it alone (proposals.stands)."""
         own = str(library["id"])
-        if set(folders) & set(self.jobs.pending_subjects([own])):
-            return own
-        return f"{own}:you"
+        return own if self._waits([own], folders) else f"{own}:you"
+
+    def _waits(self, queues: list[str], folders: list[str]) -> bool:
+        """Whether one of these albums waits on these queues, for more than a match."""
+        pending = self.jobs.pending_subjects(queues)
+        return any(set(pending.get(f, ())) - {"match"} for f in folders)
 
     def going_queue(self, library: dict[str, Any], folders: list[str]) -> str:
         """The queue for many albums on their way into another folder: one of its own, since
         that takes hours. On the one picks take, a pick, or working out where more of them
         go, waited for all of them (George's log of 25 December 2026)."""
         own = str(library["id"])
-        if set(folders) & set(self.jobs.pending_subjects([own, f"{own}:you"])):
-            return own
-        return f"{own}:copy"
+        return own if self._waits([own, f"{own}:you"], folders) else f"{own}:copy"
 
 
 def _cover(cover: dict[str, Any] | None, caa_on: bool) -> dict[str, Any] | None:
@@ -161,6 +198,12 @@ def _cover_only(service: ApplyService, job: dict[str, Any], folder: str) -> dict
     }
 
 
+# Why Rename couldn't name an album, where that is of its own music, which the index has: it
+# isn't counted among those to rename until that changes. Nothing would tell that a booklet's
+# name was put right since, that a file in the way is gone, or that a full disk has room.
+_LASTING = ("names",)
+
+
 def _why(detail: Any) -> tuple[str, str]:
     """Why an album wasn't written, in words, and as the word jobs.WHY knows."""
     if isinstance(detail, dict):
@@ -181,8 +224,7 @@ def _quarantined(
     for the album, or was found for it, stays: such a file was never part of that."""
     library = int(job["params"]["library"])
     if outcome != "done" or detail.get("state") != "applied":
-        for result in detail.get("results", []) if isinstance(detail, dict) else []:
-            service.undo.mark(result["id"], result["outcome"], result["note"] or None)
+        service.undo.marked(detail.get("results", []) if isinstance(detail, dict) else [])
         why, code = _why(detail)
         return {"state": "not applied", "reason": why, "code": code}
     copy = bool(job["params"].get("copy"))
@@ -222,8 +264,7 @@ def _cover_written(
     is left as it is; the index takes its files as they are now."""
     if outcome != "done" or detail.get("state") != "applied":
         if outcome == "done" and detail.get("state") == "failed":
-            for result in detail.get("results", []):
-                service.undo.mark(result["id"], result["outcome"], result["note"] or None)
+            service.undo.marked(detail.get("results", []))
         why = detail.get("reason") if isinstance(detail, dict) else str(detail)
         return {"state": "not applied", "reason": why}
     if "files" in detail:
@@ -232,11 +273,11 @@ def _cover_written(
         )
         # The curator's own writing is no change a later match should take the album again for.
         if found and found["detail"].get("seen") is not None:
-            seen = service.libraries.signature(library, detail["to"])
+            seen = _seen(service, library, detail["to"], detail)
             service.proposals.set_state(
                 found["id"], found["state"], {**found["detail"], "seen": seen}
             )
-    keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note")
+    keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note", "owners")
     return {
         "state": "applied",
         "mode": "inplace",
@@ -245,6 +286,13 @@ def _cover_written(
         "wrote": ["covers"],
         **{k: detail.get(k) for k in keep},
     }
+
+
+def _seen(service: ApplyService, library: int, folder: str, detail: Any) -> str | None:
+    """An album's files as they were just written: the curator's own writing is no change a
+    later run should match again. None, for not known, where the disk didn't give them again
+    after (applying._now)."""
+    return None if detail.get("unread") else service.libraries.signature(library, folder)
 
 
 def written_all(chosen: Mapping[str, Any], tags_only: bool) -> list[str]:
@@ -268,7 +316,7 @@ def written_all(chosen: Mapping[str, Any], tags_only: bool) -> list[str]:
         ("names", chosen.get("respelt")),
         (place, True) if place else ("rename", any(c.get("path") for c in changes)),
         ("clean", any(c.get("drop") for c in changes)),
-        ("covers", chosen.get("cover") or chosen.get("cover_path")),
+        ("covers", chosen.get("cover") or chosen.get("cover_path") or chosen.get("covers")),
     ]
     # The release Use wrote stays with an album's later changes: alone, it is what is written.
     return [w for w, there in found if there] or [
@@ -279,16 +327,6 @@ def written_all(chosen: Mapping[str, Any], tags_only: bool) -> list[str]:
 def written_what(chosen: Mapping[str, Any], tags_only: bool) -> str:
     """The action an album's Changes name a write by."""
     return written_all(chosen, tags_only)[0]
-
-
-def _comes_from(service: ApplyService, library: int) -> list[int]:
-    """The libraries whose albums came into this one: its watched folder's, and those of the
-    folders its music comes from (decision 0092)."""
-    return [
-        int(lib["id"])
-        for lib in service.libraries.all(counts=False)
-        if library in (lib["source_for"], lib["watched_for"])
-    ]
 
 
 def _went(library: int, source_for: int | None, result: Mapping[str, Any]) -> int:
@@ -310,42 +348,45 @@ def _places(own: int, source_for: int | None, result: Mapping[str, Any]) -> list
     return [(_went(own, source_for, result), str(to))] if to else []
 
 
+def written_to(service: ApplyService, library: int, folder: str) -> list[Write]:
+    """What was written to an album that can still be undone, newest first: to its files,
+    wherever they were then, or to its folder while it was in it (trail.py). An album of disc
+    folders is known by the folder holding them."""
+    pieces = service.libraries.discs(library).get(folder) or []
+    return service.trail().written(library, [folder, *pieces])
+
+
 def album_history(service: ApplyService, library: int, folder: str) -> list[dict[str, Any]]:
-    """What was written to an album that can still be undone, newest first (decision
-    0081): each apply's job, what it wrote, when, and the folder its undo records name,
-    followed back through the renames that moved the album since, and into the library its
-    folder was kept for."""
-    kept: dict[tuple[int, str], str] = {}
-    of: dict[int, int] = {}
-    homes: dict[int, int | None] = {}
-    for each in (library, *_comes_from(service, library)):
-        found = service.undo.albums(each)
-        kept.update(found)
-        of.update({job: each for job, _ in found})
-        homes[each] = (service.libraries.found(each) or {}).get("source_for")
-    names = {(library, folder)}
+    """An album's Changes (decision 0081), newest first: each write's job, what it wrote,
+    when, and the folder its undo records name."""
     out = []
-    for job in sorted(of, reverse=True):
-        own = of[job]
-        for unit in service.jobs.results(job):
-            result = unit["result"] or {}
-            subject = unit["subject"]
-            landed = _places(own, homes[own], result)
-            if (own, subject) not in names and not names.intersection(landed):
-                continue
-            if (job, subject) in kept:
-                out.append(
-                    {
-                        "job": job,
-                        "folder": subject,
-                        "what": result.get("what") or _guessed(result),
-                        "wrote": result.get("wrote") or [result.get("what") or _guessed(result)],
-                        "when": kept[(job, subject)],
-                        # Undone, all of the folder's tracks go back, not this album's alone.
-                        **({"files": result.get("written")} if result.get("loose") else {}),
-                    }
-                )
-            names.add((own, subject))
+    for write in written_to(service, library, folder):
+        result = write.result
+        when, tried = service.undo.about(write.job, write.folder)
+        # One that didn't end as it should says nothing of what it wrote; its job does.
+        job = {} if result.get("what") else service.jobs.get(write.job) or {}
+        of_job = service.jobs.writes(job) if job else []
+        what = result.get("what") or (of_job[0] if len(of_job) == 1 else _guessed(result))
+        entry = {
+            "job": write.job,
+            "folder": write.folder,
+            "what": what,
+            "wrote": result.get("wrote") or [what],
+            "when": when,
+            # Undone, all of the folder's tracks go back, not this album's alone.
+            **({"files": result.get("written")} if result.get("loose") else {}),
+            # An Undo that got only so far: when, and what kept it from the rest.
+            **({"tried": tried} if tried else {}),
+        }
+        source = service.libraries.found(write.library) or {}
+        at = f"{str(source.get('folder') or '').rstrip('/')}/{write.folder}".rstrip("/")
+        if write.copies and not result.get("quarantine"):
+            # Undone, files are deleted: always called a copy, whatever it was written with.
+            entry |= {"what": "copy", "wrote": ["copy"]}
+            entry["copy"] = {"files": service.undo.copied(write.job, write.folder), "from": at}
+        elif write.copies:  # out of a folder the curator doesn't change
+            entry["aside"] = {"files": service.undo.copied(write.job, write.folder), "from": at}
+        out.append(entry)
     return out
 
 
@@ -357,6 +398,18 @@ class Since:
     now: str
     later: list[tuple[int, str]] = field(default_factory=list)
     apart: bool = True
+    # Whether one of them was left half made, by a stop or an Undo that met a fault: what came
+    # later has to go first then.
+    half: bool = False
+    # Every folder its files are in, by library: those of both albums of a folder taken apart,
+    # and another album's where a track of it lies there.
+    places: list[tuple[str, str]] = field(default_factory=list)
+    # Those of the later writes that were another album's, which took along what this one had,
+    # such as the artist's picture: they say nothing of where this album is.
+    others: list[tuple[int, str]] = field(default_factory=list)
+    # Of a job's records, those of files that another album took along since, and to what was
+    # written to that one they go as the job is undone: nothing of that stands in its way.
+    passed: dict[int, tuple[int, str]] = field(default_factory=dict)
 
 
 def _by_itself(service: ApplyService, job: int, folder: str) -> bool:
@@ -377,42 +430,45 @@ def _by_itself(service: ApplyService, job: int, folder: str) -> bool:
 
 def since(service: ApplyService, of: Mapping[str, Any], folders: Sequence[str]) -> dict[str, Since]:
     """What was written to each of these albums since a job wrote to it, followed through
-    every folder it had."""
+    every place its files had."""
+    with at_once(service.proposals.conn):
+        return _since(service, of, folders)
+
+
+def _since(
+    service: ApplyService, of: Mapping[str, Any], folders: Sequence[str]
+) -> dict[str, Since]:
     number, own = int(of["id"]), int(of["params"]["library"])
     source_for = (service.libraries.found(own) or {}).get("source_for")
-    out = {f: Since(f) for f in folders}
-    # Which album is in a folder at each step, once this job has written to it.
-    here: dict[tuple[int, str], str] = {}
-    first = service.undo.first(number)
-    if first is None:
-        return out
-    steps = [(own, job, home) for job, home in service.undo.order(own, first)]
-    results = {f: service.jobs.result(number, f) or {} for f in folders}
-    homes = {went for f in folders for went, _ in _places(own, source_for, results[f])} - {own}
-    for home in homes:  # moved or copied into another library: what was written there since
-        steps += [(home, job, f) for job, f in service.undo.order(home, first)]
-    for library, job, folder in steps:
-        if job == number:
-            if folder in out:
-                for went, to in _places(own, source_for, results[folder]) or [(own, folder)]:
-                    here[(went, to)] = folder
-                    out[folder].now = to
-            continue
-        album = here.pop((library, folder), None)
-        if album is None:
-            continue
-        out[album].later.append((job, folder))
-        out[album].apart = out[album].apart and library == own and _by_itself(service, job, folder)
-        result = service.jobs.result(job, folder) or {}
-        to = str(result.get("to") or folder) if result.get("mode") == "inplace" else folder
-        here[(library, to)] = album
-        out[album].now = to
-    for folder, found in out.items():
+    each = service.trail()
+    if len(folders) > MANY:
+        each.ahead()
+    out = {}
+    for folder in folders:
+        result = service.jobs.result(number, folder) or {}
+        landed = _places(own, source_for, result) or [(own, folder)]
+        after = each.after(number, folder)
+        now = landed[0][1]
+        apart = True
+        for write in after.writes:
+            apart = apart and write.library == own and _by_itself(service, write.job, write.folder)
+            if write.own and write.result.get("mode") == "inplace":
+                now = str(write.result.get("to") or write.folder)
         # Taking back the release an album was identified by is more than its tags.
-        used = "identify" in (results[folder].get("wrote") or [])
-        found.apart = not found.later or (
-            found.apart and not used and _by_itself(service, number, folder)
+        used = "identify" in (result.get("wrote") or [])
+        later = [(w.job, w.folder) for w in after.writes]
+        apart = not later or (
+            apart and not used and not after.crossed and _by_itself(service, number, folder)
         )
+        here = {(str(own), folder), *((str(lib), at) for lib, at in after.homes)}
+        others = [(w.job, w.folder) for w in after.writes if not w.own]
+        passed = None
+        if later and not apart and len(others) == len(later) and not after.half:
+            passed = each.passed(number, folder, others)
+        if passed is not None:
+            later, apart, others = [], True, []
+        half = bool(later) and after.half
+        out[folder] = Since(now, later, apart, half, sorted(here), others, passed or {})
     return out
 
 
@@ -447,13 +503,45 @@ def queue_cover(service: ApplyService, library: dict[str, Any], folder: str, pat
     )
 
 
+def _theirs(
+    service: ApplyService,
+    library: Mapping[str, Any],
+    landing: Mapping[str, Any],
+    found: Mapping[str, Any],
+    folder: str,
+    leaves: bool,
+) -> list[tuple[str, bool]]:
+    """The folders an album leaves, or is copied from, that can be its artist's
+    (Libraries.theirs)."""
+    stays = ""
+    if library["mode"] == "inplace":
+        to = next((c["path"]["to"] for c in found["chosen"]["changes"] if c.get("path")), "")
+        if not to:
+            return []
+        template = landing.get("template") or TEMPLATE
+        stays = artists_folder(template, str(to).rpartition("/")[0])
+    named = [c["names"] for c in found["chosen"]["changes"] if c.get("names")]
+    artist = str(named[0].get("albumartist") or "") if named else ""
+    return service.libraries.theirs(int(library["id"]), folder, stays, leaves, artist)
+
+
 def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
         """What the worker needs; with what was written of the album already when the curator
         stopped half way through it, to be put back first (decision 0104)."""
         records, images = service.undo.records(job["id"], folder)
+        if records and since(service, job, [folder])[folder].later:
+            # None that takes the album lets another in; a cover chosen by hand doesn't.
+            return {"written_on": True}
         begun = {"begun": records, "images": images} if records else {}
-        return {**prepared(job, folder), **begun}
+        out = {**prepared(job, folder), **begun}
+        if out.get("mode") in ("copy", "move"):
+            # Into another folder, which is to be there: not its mount point alone (away.py).
+            library = service.libraries.found(job["params"]["library"])
+            assert library is not None
+            home = service.libraries.landing(library)
+            out |= {"home": home["folder"], "had": service.libraries.holds(home["id"])}
+        return out
 
     def prepared(job: dict[str, Any], folder: str) -> dict[str, Any]:
         if job["params"].get("cover_only"):
@@ -523,10 +611,12 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             "mode": "copy" if copy else "move" if move else "inplace",
             # A copy comes into the library it lands in as it is written (decision 0092).
             "lands": landing["id"] != library["id"],
-            # The files in the artist's folder there, such as a picture, go too (0104).
-            "of_the_artist": (copy or move)
-            and landing["id"] != library["id"]
-            and service.libraries.is_the_artists(library["id"], folder),
+            # The files in the artist's folder there, such as a picture, go too (0104): copied
+            # with the first of the artist's albums, moved with the last.
+            "of_the_artist": copy and landing["id"] != library["id"],
+            "theirs": _theirs(service, library, landing, found, folder, not copy),
+            "others_left": folder in service.libraries.artists_hinted(library["id"]),
+            "template": landing.get("template") or TEMPLATE,
             "place": found["chosen"].get("place"),
             # The same release there already: beside it, as asked or as the profile says.
             "beside": bool(job["params"].get("beside")) or service.apart(int(landing["id"])),
@@ -534,6 +624,8 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             # A Cover Art Archive cover only while its plugin is on; fanart.tv's and
             # TheAudioDB's follow the order of sources (Phase 15).
             "cover": None if kept else _cover(found["chosen"].get("cover"), service.covers()),
+            # A folder with several albums: each one's own (decision 0079).
+            "covers": None if kept else found["chosen"].get("covers"),
             "release": found["chosen"]["release"],
             # The job's own params come with these: a clean copy or a watched folder's album
             # is written whole, even when Use asked for its tags only (decision 0079).
@@ -568,26 +660,35 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
         was = (found or {}).get("detail", {}).get("was", "sure")
         if outcome != "done" or detail.get("state") != "applied":
             if outcome == "done" and detail.get("state") == "failed":
-                for result in detail.get("results", []):
-                    service.undo.mark(result["id"], result["outcome"], result["note"] or None)
+                service.undo.marked(detail.get("results", []))
             why, code = _why(detail)
             at = str(detail.get("at") or "") if isinstance(detail, dict) else ""
             if at and (source := service.libraries.found(library)) is not None:
                 at = service.libraries.inside(source, at)
             action = job["params"].get("find")
+            # Whether some of it stayed as it was written half way: Undo is offered for that.
+            part = {"part": True} if isinstance(detail, dict) and detail.get("part") else {}
             if found and was == "edited" and ((found["chosen"] or {}).get("place") or action):
                 # It stays where it was, as it was: nothing waits to be written (0092, 0107).
                 back = {k: v for k, v in found["detail"].items() if k not in ("was", "at")}
                 restore(service.proposals, {**found, "detail": back}, why)
                 found_again(service.proposals.conn, library, folder, found["chosen"])
+                if action == "rename" and code in _LASTING:
+                    stays_named(service.proposals, service.libraries, library, folder, why)
             elif found:
                 # It says why, among those not written, rather than among the sure (0105).
                 service.proposals.set_state(
                     found["id"],
                     was,
-                    {**found["detail"], "apply_error": why, "apply_code": code, "apply_at": at},
+                    {
+                        **found["detail"],
+                        "apply_error": why,
+                        "apply_code": code,
+                        "apply_at": at,
+                        "apply_part": bool(part),
+                    },
                 )
-            return {"state": "not applied", "reason": why, "code": code, "at": at}
+            return {"state": "not applied", "reason": why, "code": code, "at": at, **part}
         if found and (found["chosen"] or {}).get("loose"):
             return _sorted(service, job, found, detail)
         seen = found["detail"].get("seen") if found else None
@@ -608,11 +709,16 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                     to = service.libraries.inside(source, other["to"])
                     cover = cover_file(other["names"])
                     service.libraries.moved(into, to, to, other["files"], cover, was=played)
+                for disc in detail.get("discs") or []:
+                    to = service.libraries.inside(source, disc["folder"])
+                    cover = cover_file(disc["names"])
+                    service.libraries.moved(into, to, to, disc["files"], cover, was=played)
         if copied and into is not None:
-            cover = cover_file(copied["names"])
-            service.libraries.moved(
-                into, detail["to"], detail["to"], copied["files"], cover, was=played
-            )
+            if not detail.get("discs"):
+                cover = cover_file(copied["names"])
+                service.libraries.moved(
+                    into, detail["to"], detail["to"], copied["files"], cover, was=played
+                )
         elif into is not None and into != library:
             # Other albums' folders its tracks came from (0078), read again.
             for read in detail.get("read") or []:
@@ -626,12 +732,14 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 cover_file(detail["names"]),
                 inner,
             )
-            seen = service.libraries.signature(into, detail["to"])
+            if detail.get("discs"):  # the folder that holds them has no files of its own
+                service.libraries.left(into, detail["to"], detail["files"])
+            seen = _seen(service, into, detail["to"], detail)
         elif detail.get("tags_only"):
             # Use wrote tags only (decision 0079): each folder written in, read again.
             for read in detail.get("read") or []:
                 service.libraries.keep(library, read["folder"], read["files"])
-            seen = service.libraries.signature(library, folder)
+            seen = _seen(service, library, folder, detail)
         elif "files" in detail:  # in place: the album's folder is now its new one
             # Other folders it wrote in without moving anything, read again (decision 0079).
             for read in detail.get("read") or []:
@@ -650,25 +758,36 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                     to, files = other["to"], other["files"]
                     cover = cover_file(other["names"])
                     service.libraries.moved(library, to, to, files, cover, was=played)
-            # The curator's own writing is no change a later run should match again.
-            seen = service.libraries.signature(library, detail["to"])
+            seen = _seen(service, library, detail["to"], detail)
             if chosen.get("together") is not None:
                 # Another folder's files put with it change what the album is: the next match
                 # takes it again.
                 seen = ""
+        used_up = None
         if found:
             # Fields edited by hand stay edited when the album is matched again (0040).
             by_hand = (found.get("chosen") or {}).get("by_hand") or []
             hand = sorted(set(found["detail"].get("hand") or []) | set(by_hand))
-            # What the album was before the action found this, for Undo (decision 0082).
-            before = _before_edit(found) if was == "edited" else None
+            # What Use left for Rename stays with the album until its files get their names.
+            rest = found["detail"].get("for_rename")
+            if detail.get("tags_only"):
+                rest = left_by_use(chosen, found["candidates"])
+            elif into is not None or any(c.get("path") for c in chosen.get("changes") or []):
+                used_up, rest = rest, _still_left(rest, folder, detail) if into is None else None
+            elif rest and set(chosen.get("told") or []) & set(rest.get("left") or []):
+                # Files on no track whose tags the user gave: the album's now, with its names.
+                told = set(chosen["told"])
+                used_up = rest
+                rest = {**rest, "left": [f for f in rest["left"] if f not in told]}
             kept = {
                 **{
                     k: v
                     for k, v in found["detail"].items()
-                    if k not in ("pre_edit", "before_edit", HELD_BY)
+                    if k not in ("pre_edit", "before_edit", "was", "at", "for_rename", HELD_BY)
                 },
-                **({"before_edit": before} if was == "edited" else {}),
+                **({"for_rename": rest} if rest else {}),
+                # What the album was before this was written, for Undo (decision 0082).
+                standing.BEFORE: standing.before_write(found, was),
                 "apply_error": None,
                 "applied_by": job["id"],
                 "from": folder,
@@ -680,7 +799,7 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             if copied and into is not None:
                 # The copy is the library's, known by the same release; the album it was made
                 # of stays, and says so (decision 0092).
-                seen = service.libraries.signature(into, detail["to"])
+                seen = _seen(service, into, detail["to"], detail)
                 service.proposals.keep(
                     into,
                     detail["to"],
@@ -705,9 +824,14 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
                 )
         if into is None and "files" in detail and detail["to"] != folder:
             service.jobs.follow(library, folder, detail["to"], job["id"])
+        if was == "edited" and not service.undo.can(job["id"], folder):
+            _nothing_written(service, library, folder, job["id"])
         keep = ("from", "to", "written", "renamed", "moved", "cover", "cover_note", "pieces")
+        # The music left in its old folder, which an Undo finds there again.
+        stayed = {"stayed": detail["stayed"]} if "stayed" in detail else {}
         # What went with the tracks, and what copying took (0104).
-        beside = {k: detail[k] for k in ("with", "cover_of", "took") if detail.get(k)}
+        kinds = ("with", "cover_of", "took", "owners", "rest", "lists", "unread_lists", "covered")
+        beside = {k: detail[k] for k in kinds if detail.get(k)}
         # How it was written, so Put back follows it after the library's mode changes; and
         # the folder it was put together into, whose own files Put back leaves (Phase 12).
         tags = detail.get("tags_only")
@@ -729,14 +853,32 @@ def apply_hooks(service: ApplyService, one: OneGo) -> Hooks:
             "what": written_what(chosen, bool(tags)),
             "wrote": written_all(chosen, bool(tags)),
             **{k: detail.get(k) for k in keep},
+            **stayed,
             **({"split": True} if detail.get("also_to") else {}),
             **beside,
             **together,
             **moved,
             **read,
+            # What of Use's it has used, for the next Rename once this one is undone.
+            **({"for_rename": used_up} if used_up else {}),
         }
 
     return Hooks(prepare=prepare, record=record, found=one.found)
+
+
+def _still_left(
+    rest: Mapping[str, Any] | None, folder: str, detail: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """What a Rename leaves of what Use left for it, where the album kept its folder: the files
+    on no track of it, which are there as they were. Without it, the next Rename gave them the
+    names of tracks."""
+    if not rest or detail.get("to") != folder or "files" not in detail:
+        return None
+    named = {str(name) for name in detail.get("given") or []}
+    left = [str(f["name"]) for f in detail["files"] if f["name"] not in named]
+    if not (rest.get("parts") or rest.get("left")) or not left:
+        return None
+    return {"release": rest.get("release"), "strays": [], "parts": [], "left": left}
 
 
 def _sorted(
@@ -767,7 +909,7 @@ def _sorted(
         others.append({"library": into, "folder": to, "kind": other["kind"]})
         cover = cover_file(other["names"])
         service.libraries.moved(into, to, to, other["files"], cover, was=played)
-        seen = service.libraries.signature(into, to)
+        seen = _seen(service, into, to, detail)
         theirs = service.proposals.find(into, to)
         kept = {"seen": seen, "applied_by": job["id"], "sorted": True}
         if theirs is not None:
@@ -805,7 +947,7 @@ def _sorted(
     if way == "together" and any(p["kind"] == way for p in found["chosen"]["loose"]["parts"]):
         if into != library:
             home = {"library": into, "folder": service.libraries.inside(source or {}, folder)}
-        seen = service.libraries.signature(home["library"], home["folder"])
+        seen = _seen(service, home["library"], home["folder"], detail)
         kept = {**base, "added": True, "collection": True, "seen": seen}
         if job["params"].get("copies"):
             service.proposals.keep(
@@ -835,6 +977,7 @@ def _sorted(
         "what": "sort",
         "wrote": ["sort"],
         **{k: detail.get(k) for k in ("from", "to", "written", "renamed", "moved")},
+        **({"owners": detail["owners"]} if detail.get("owners") else {}),
         **({"into": into} if into != library else {}),
         "taken": len(detail["taken"]),
         # The folders its tracks came from, for Undo to read again.
@@ -871,9 +1014,11 @@ def _unsorted(
     of: int,
     applied: dict[str, Any],
     detail: dict[str, Any],
+    still: bool,
 ) -> None:
     """Loose tracks put back (decision 0097): the folders they went to are as they were, and
-    theirs waits in Identify, sorted out as it was found."""
+    theirs waits in Identify, sorted out as it was found; still: once those that couldn't go
+    back yet have."""
     home = applied["loose"]["home"]
     played = [
         row
@@ -906,7 +1051,7 @@ def _unsorted(
     found = service.proposals.find(home["library"], home["folder"]) or service.proposals.find(
         library, folder
     )
-    if found is None:
+    if found is None or still:
         return
     if (home["library"], home["folder"]) != (library, folder) and applied.get("mode") == "copy":
         service.proposals.forget(found["id"])
@@ -921,46 +1066,55 @@ def _unsorted(
     service.proposals.move(found["id"], folder, "review", back, library=library)
 
 
-# An apply from before decision 0082 kept no record of the album before its edit.
-_UNKNOWN: dict[str, Any] = {}
-
-
-def _before_edit(found: Mapping[str, Any]) -> dict[str, Any] | None:
-    """An edited album's state before the action found its changes, with the one detail
-    the apply replaces that the album needs back (Use's tags only); None if it had none."""
-    pre = found["detail"].get("pre_edit")
-    # What another action had found, written with it: the album was as before that one.
-    while pre and pre.get("state") == "edited":
-        if "pre_edit" not in pre:
-            # Kept before rc.22, which said no more: identified if a release was written.
-            chosen = pre.get("chosen") or {}
-            pre = {"state": "applied", "chosen": chosen} if chosen.get("release") else None
-        else:
-            pre = pre["pre_edit"]
-    if not pre:
-        return None
-    return {**pre, "tags_only": bool(found["detail"].get("tags_only"))}
-
-
-def _as_before(
-    proposals: Proposals,
+def _without_it(
+    service: ApplyService,
     found: Mapping[str, Any],
-    before: dict[str, Any] | None,
-    back: dict[str, Any],
+    of: int,
+    applied: Mapping[str, Any],
+    *,
+    moved: Mapping[int, str] | None = None,
+    rest: bool = True,
+) -> dict[str, Any] | None:
+    """An album's proposal without what a job wrote (standing.py); None where it is to have
+    none."""
+    library, folder = int(found["library"]), str(found["folder"])
+
+    def alone() -> bool:
+        return not any(
+            w.job < of and not (w.result.get("cover_only") or w.result.get("quarantine"))
+            for w in written_to(service, library, folder)
+        )
+
+    left = applied.get("for_rename") if rest else None
+    pieces = service.libraries.discs(library).get(folder) or [folder]
+    named = service.libraries.matched(library, pieces)
+    return standing.undone(found, of, alone, named, left, moved)
+
+
+def _nothing_written(service: ApplyService, library: int, folder: str, job: int) -> None:
+    """An action that found the files as it would have them, such as the cover an album has
+    already: there is nothing to undo, and the album is what it was before."""
+    found = service.proposals.find(library, folder)
+    if found is not None and found["state"] == "applied":
+        _is_now(service, found, standing.undone(found, job, lambda: False), library, folder, None)
+
+
+def _is_now(
+    service: ApplyService,
+    found: Mapping[str, Any],
+    now: Mapping[str, Any] | None,
+    library: int,
+    folder: str,
+    seen: str | None,
 ) -> None:
-    """An undone album as it was before the action found its changes (decision 0082): its
-    proposal as it was then, or none if it had none. Written before 0082, the state then
-    isn't known: identified if a release was written, else none."""
-    if before is _UNKNOWN:
-        chosen = found.get("chosen") or {}
-        before = {"state": "applied", "chosen": chosen} if chosen.get("release") else None
-    if before is None:
-        proposals.forget(found["id"])
+    """An album's proposal once a write to it is undone, and its folder."""
+    if now is None:
+        service.proposals.forget(found["id"])
         return
-    detail = {k: v for k, v in back.items() if k not in ("tags_only", "edit_error")}
-    if before.get("tags_only"):
-        detail["tags_only"] = True
-    proposals.restore(found["id"], before["state"], before.get("chosen"), detail)
+    detail = now["detail"] | ({"seen": seen} if seen is not None else {})
+    service.proposals.move(found["id"], folder, now["state"], detail, library=library)
+    if now["chosen"] != found["chosen"]:
+        service.proposals.restore(found["id"], now["state"], now["chosen"], detail)
 
 
 def _new_home(service: ApplyService, after: Since, folder: str) -> str:
@@ -968,32 +1122,64 @@ def _new_home(service: ApplyService, after: Since, folder: str) -> str:
     folder then, unless a later one gave it another."""
     home = folder
     for job, theirs in after.later:
+        if (job, theirs) in after.others:
+            continue
         to = str((service.jobs.result(job, theirs) or {}).get("to") or theirs)
         if to != theirs:
             home = to
     return home
 
 
+def _notes(results: Sequence[Mapping[str, Any]]) -> list[str]:
+    """What an Undo couldn't put back, in words: each file left as it is, and once for all
+    those it is to try again."""
+    said = [r["note"] for r in results if r["outcome"] == "left" and r["note"]]
+    again = [r for r in results if r["outcome"] == AGAIN and r["note"]]
+    empty = next((r["note"] for r in again if r.get("empty")), "")
+    again = [r for r in again if not r.get("empty")]
+    for why, n in Counter(r["note"] for r in again if not r.get("folder")).items():
+        files, them = ("1 file", "it") if n == 1 else (f"{n} files", "them")
+        said.append(f"{files} couldn’t be put back: {why}. Undo tries {them} again.")
+    if again and all(r.get("folder") for r in again):
+        said.append(f"its folder couldn’t be made again: {again[0]['note']}. Undo tries it again.")
+    if empty and not again:
+        said.append(f"an empty folder couldn’t be taken away: {empty}. Undo tries it again.")
+    return said
+
+
+def _came_to(results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    whole = all(r["outcome"] == "undone" for r in results)
+    # What went back, but not byte for byte, as a file damaged before may.
+    said = [r["note"] for r in results if r["outcome"] == "undone" and r["note"]]
+    return {
+        "state": "undone" if whole else "partly undone",
+        "left": _notes(results),
+        **({"said": said} if said else {}),
+    }
+
+
 def _taken_out(
     service: ApplyService, library: int, of: int, folder: str, detail: dict[str, Any]
 ) -> dict[str, Any]:
-    """A job's change gone from under later ones (replay.py), its records kept as each file was
-    done: what the later ones wrote is known by the folder it is in now."""
-    left = [r["note"] for r in detail["results"] if r["outcome"] != "undone"]
+    """A job's change gone from under later ones (replay.py), their records kept as each file
+    was done: what the later ones wrote is known by the folder it is in now."""
+    service.undo.marked(detail["results"])
     job = service.jobs.get(of)
     assert job is not None
     before = detail["before"]
-    if not left:
-        home = folder
+    now, home = before["now"], detail["to"]
+    moved: dict[int, str] = {}
+    if home == detail["home"]:
+        at = folder
         for number, theirs in before["later"]:
             result = service.jobs.result(number, theirs) or {}
             to = str(result.get("to") or theirs)
-            new = home if to == theirs else to
-            if (home, new) != (theirs, to):
-                service.undo.rehoused(number, theirs, home)
-                service.jobs.rehoused(number, theirs, home, new)
-            home = new
-    now, home = before["now"], detail["home"] if not left else before["now"]
+            new = at if to == theirs else to
+            if (at, new) != (theirs, to):
+                service.undo.rehoused(number, theirs, at)
+                service.jobs.rehoused(number, theirs, at, new)
+                moved[number] = at
+            at = new
     if now != home:
         service.jobs.follow(library, now, home, of)
     service.libraries.moved(library, now, home, detail["files"], cover_file(detail["names"]))
@@ -1004,49 +1190,140 @@ def _taken_out(
         if each not in there and each.startswith((f"{now}/", f"{home}/")):
             service.libraries.left(library, each, [])
     found = service.proposals.find(library, now)
+    applied = service.jobs.result(of, folder) or {}
     if found is not None:
+        whole = home == detail["home"]
+        same = {**found, "folder": home}
+        left = _without_it(service, same, of, applied, moved=moved, rest=whole)
         seen = service.libraries.signature(library, home)
-        kept = {**found["detail"], "seen": seen}
-        service.proposals.move(found["id"], home, found["state"], kept, library=library)
-    wrote = (service.jobs.result(of, folder) or {}).get("wrote") or []
+        _is_now(service, found, left, library, home, seen)
+    wrote = applied.get("wrote") or []
     found_again(service.proposals.conn, library, home, {w: True for w in wrote})
-    service.undo.prune()
-    return {"state": "undone" if not left else "partly undone", "left": left}
+    return _came_to(detail["results"])
+
+
+CLEARED = (
+    "its undo records were cleared in Settings → Undo meanwhile, so its files stay as they are."
+)
+LATER = (
+    "it was changed since then. Undo what was written to it later first: its Changes, on its "
+    "page in Library, list that."
+)
+
+
+def _first(service: ApplyService, after: Since) -> str:
+    """Why an album isn't put back while what was written since stands: of another album's, which
+    its own Changes don't list, by that one's name."""
+    if set(after.later) - set(after.others):
+        return LATER
+    job, folder = after.others[-1]
+    result = service.jobs.result(job, folder) or {}
+    name = str(result.get("to") or folder).rpartition("/")[2]
+    return (
+        f"“{name}” had some of the same files since then. Undo what was written to that one first: "
+        "its Changes, on its page in Library, list that."
+    )
+
+
+def copied_from(
+    service: ApplyService, library: Mapping[str, Any], job: int, folder: str
+) -> dict[str, Any]:
+    """Where the originals of a copy a job made of an album are, for undoing.originals: also in
+    the folder the album has now, where it got another name since."""
+    number = int(library["id"])
+    found = service.proposals.find(number, folder)
+    known = service.libraries.folders(number)
+    folders = [folder]
+    if found is None and folder not in known:
+        to = (service.jobs.result(job, folder) or {}).get("to")
+        folders += service.proposals.copied_as(number, str(to)) if to is not None else []
+    changes = ((found or {}).get("chosen") or {}).get("changes") or []
+    others = [str(c["folder"]) for c in changes if c.get("folder") is not None]
+    discs = service.libraries.discs(number)
+    return {
+        "root": library["folder"],
+        "had": bool(known),
+        "folder": folder,
+        "folders": [f for each in folders for f in (each, *(discs.get(each) or []))] + others,
+    }
 
 
 def undo_hooks(service: ApplyService) -> Hooks:
-    def under(job: dict[str, Any], folder: str) -> Since | None:
-        """What was written to the album since, where this is to go from under it."""
+    def known(job: dict[str, Any], folder: str) -> dict[str, Any] | None:
+        """Why an album isn't put back, where that shows as its turn comes: something else was
+        written to it while the Undo was on others, or its records were cleared."""
         of = service.jobs.get(int(job["params"]["of"]))
-        found = since(service, of, [folder])[folder] if of is not None else None
-        return found if found is not None and found.later and found.apart else None
+        if of is None:
+            return None
+        if not service.undo.can(of["id"], folder):
+            # Put back already, but for what follows, where a stop came in between.
+            done = service.undo.begun_back(of["id"], folder)
+            return None if done else {"state": "not undone", "left": [CLEARED]}
+        after = since(service, of, [folder])[folder]
+        if after.apart and not after.half:
+            return None
+        return {"state": "not undone", "left": [_first(service, after)]}
 
     def prepare(job: dict[str, Any], folder: str) -> dict[str, Any]:
+        of = service.jobs.get(int(job["params"]["of"]))
+        after = since(service, of, [folder])[folder] if of is not None else None
+        if after is not None and after.passed:
+            service.undo.given_to(after.passed)
         records, images = service.undo.records(job["params"]["of"], folder)
         library = service.libraries.found(job["params"]["library"])
-        if library is not None and (after := under(job, folder)) is not None:
+        # As the album was written; an apply from before ph-first-release by the library's mode.
+        applied = service.jobs.result(job["params"]["of"], folder) or {}
+        written = applied.get("mode")
+        copied = written == "copy" or bool(undoing.copies(records))
+        landing = service.libraries.landing(library) if library is not None else None
+        given: dict[str, Any] = {
+            "records": records,
+            "images": images,
+            "left_empty": service.undo.left_empty(records),
+            "roots": [],
+        }
+        if library is not None and landing is not None:
+            # The folders its files are in: one that isn't there is no folder without them. All
+            # that was in the folder music comes from may have gone from it.
+            away = landing["id"] != library["id"] and (copied or written == "move")
+            had = not away or bool(service.libraries.folders(library["id"]))
+            holds = service.libraries.holds(landing["id"])  # unless it really is empty
+            given["roots"] = [(library["folder"], had), (landing["folder"], holds)]
+        if library is not None and any(r["action"] == "copy" for r in records):
+            # Also where it only has a picture of the artist's to take away, copied with another.
+            given["copied"] = copied_from(service, library, job["params"]["of"], folder)
+        if library is not None and not copied and not applied.get("loose"):
+            # The folder it goes back to may be another album's now.
+            given.update(
+                home_root=library["folder"],
+                stayed=applied.get("stayed"),
+                back=service.undo.back(job["params"]["of"], folder),
+            )
+        if library is not None and after is not None and after.later:
             later: list[dict[str, Any]] = []
             for number, home in after.later:
                 theirs, more = service.undo.records(number, home)
                 later += theirs
                 images.update(more)
             return {
-                "records": records,
+                **given,
                 "later": later,
-                "images": images,
                 "root": library["folder"],
                 "home": _new_home(service, after, folder),
                 "now": after.now,
-                "before": {"now": after.now, "later": after.later},
+                "before": {
+                    "now": after.now,
+                    "later": [write for write in after.later if write not in after.others],
+                },
             }
-        # As the album was written; an apply from before ph-first-release by the library's mode.
-        applied = service.jobs.result(job["params"]["of"], folder) or {}
-        written = applied.get("mode")
         in_place = library is not None and (written or library["mode"]) != "copy"
         return {
-            "records": records,
-            "images": images,
+            **given,
             "root": library["folder"] if library and in_place else None,
+            # Where it was written to: read again where an Undo got only so far.
+            "written_to": f"{landing['folder']}/{applied['to']}"
+            if landing is not None and applied.get("to") is not None
+            else None,
             "also": applied.get("together"),
             # Use's folders, read again once its tags are put back (decision 0079).
             "read": applied.get("read"),
@@ -1059,98 +1336,149 @@ def undo_hooks(service: ApplyService) -> Hooks:
         }
 
     def record(job: dict[str, Any], folder: str, outcome: str, detail: Any) -> Any:
-        if outcome != "done":
+        if outcome != "done" or "state" in detail:
             return detail
+        if detail.get("stays"):
+            return {"state": "not undone", "left": [detail["stays"]]}
         library, of = job["params"]["library"], job["params"]["of"]
-        if "home" in detail:
-            return _taken_out(service, library, of, folder, detail)
-        for result in detail["results"]:
-            service.undo.mark(result["id"], result["outcome"], result["note"] or None)
-        applied = service.jobs.result(of, folder) or {}
-        if applied.get("mode") == "inplace" and applied.get("to") not in (None, folder):
-            service.jobs.follow(library, str(applied["to"]), folder, job["id"])
-        if applied.get("loose"):
-            _unsorted(service, library, folder, of, applied, detail)
-            service.undo.prune()
-            left = [r["note"] for r in detail["results"] if r["outcome"] != "undone"]
-            return {"state": "undone" if not left else "partly undone", "left": left}
-        moved_to = applied.get("to", folder)
-        # Moved from a watched folder: back out of the library, into the watched folder.
-        into = applied.get("into") if applied.get("mode") == "move" else None
+        # Together: a stop in between would leave the album put back and still listed as it was.
+        with whole(service.proposals.conn):
+            if "home" in detail:
+                return _taken_out(service, library, of, folder, detail)
+            return _put_back(service, job, folder, detail)
+
+    return Hooks(prepare=prepare, record=record, known=known)
+
+
+def _put_back(
+    service: ApplyService, job: dict[str, Any], folder: str, detail: dict[str, Any]
+) -> dict[str, Any]:
+    """An album put back as its records say: the index and its proposal follow it."""
+    library, of = job["params"]["library"], job["params"]["of"]
+    results = detail["results"]
+    service.undo.marked(results)
+    came = _came_to(results)
+    applied = service.jobs.result(of, folder) or {}
+    moved_to = applied.get("to", folder)
+    # Moved from a watched folder: back out of the library, into the watched folder.
+    into = applied.get("into") if applied.get("mode") == "move" else None
+    copy_in = applied.get("into") if applied.get("mode") == "copy" else None
+    # Something passing kept part of it from going back: it is still the album it was written
+    # as, where that part is, until the next try.
+    still = any(r["outcome"] == AGAIN for r in results)
+    there = detail.get("there") or {}
+    if still and copy_in is not None:
+        service.libraries.left(int(copy_in), moved_to, there.get("files") or [])
+        return came
+    if applied.get("loose"):
+        _unsorted(service, library, folder, of, applied, detail, still)
+        return came
+    if still and (there.get("files") or (moved_to == folder and into is None)):
         for read in detail.get("read") or []:
             service.libraries.keep(library, read["folder"], read["files"])
-        if into is not None and "files" in detail:
-            service.libraries.carry(
-                into, moved_to, library, folder, detail["files"], cover_file(detail["names"])
-            )
-        elif "files" in detail:
-            service.libraries.moved(
-                library, moved_to, folder, detail["files"], cover_file(detail["names"])
-            )
-            if "also_files" in detail:
-                # The folder it was put together into keeps its own files.
-                service.libraries.replace(
-                    library, moved_to, detail["also_files"], cover_file(detail["also_names"])
+        if "files" in detail:
+            home = into if into is not None else library
+            if there.get("files"):
+                cover = cover_file(there["names"])
+                service.libraries.moved(home, moved_to, moved_to, there["files"], cover)
+            if detail["files"]:
+                service.libraries.keep(library, folder, detail["files"])
+            found = service.proposals.find(home, moved_to)
+            if found is not None and found["detail"].get("seen"):
+                seen = service.libraries.signature(home, moved_to)
+                service.proposals.set_state(
+                    found["id"], found["state"], {**found["detail"], "seen": seen}
                 )
-        copy_in = applied.get("into") if applied.get("mode") == "copy" else None
-        if copy_in is not None and all(r["outcome"] == "undone" for r in detail["results"]):
-            # The copy is gone, and what the library knew of it; the check that follows reads
-            # a copy that changed since, which stayed.
-            service.libraries.left(int(copy_in), moved_to, [])
-            theirs = service.proposals.find(int(copy_in), moved_to)
-            if theirs is not None:
-                service.proposals.forget(theirs["id"])
-        found = service.proposals.find(
-            into if into is not None else library, moved_to if "files" in detail else folder
+        return came
+    if applied.get("mode") == "inplace" and applied.get("to") not in (None, folder):
+        service.jobs.follow(library, str(applied["to"]), folder, job["id"])
+    for read in detail.get("read") or []:
+        service.libraries.keep(library, read["folder"], read["files"])
+    together = service.libraries.rows(library, [moved_to]) if "also_files" in detail else []
+    back_in = detail.get("back") or []
+    home = into if into is not None else library
+    played = service.libraries.rows(home, [moved_to]) if back_in else []
+    service.libraries.in_discs(home, moved_to, folder, back_in)
+    if into is not None and "files" in detail:
+        service.libraries.carry(
+            into, moved_to, library, folder, detail["files"], cover_file(detail["names"])
         )
-        # Putting back a cover chosen by hand, or files put in quarantine, leaves the album's
-        # proposal as it is (0064, 0105).
-        params = (service.jobs.get(of) or {}).get("params") or {}
-        cover_only = bool(params.get("cover_only") or params.get("quarantine"))
-        if applied.get("quarantine") and applied.get("mode") == "copy":
-            # Files copied into quarantine, and gone from there: they are listed again.
-            for name in params["names"].get(folder) or []:
-                service.libraries.ignore(library, folder, name, False)
-            service.proposals.told(library)
-        if found and found["state"] == "applied" and not cover_only:
-            back = {
-                k: v
-                for k, v in found["detail"].items()
-                if k not in ("applied_by", "from", "copied", "behind")
-            }
-            # Put back, the fields edited by hand have their old values again.
-            by_hand = set((found.get("chosen") or {}).get("by_hand") or [])
-            if by_hand and back.get("hand"):
-                left = sorted(set(back["hand"]) - by_hand)
-                if left:
-                    back["hand"] = left
-                else:
-                    back.pop("hand")
-            if "files" in detail or detail.get("read") is not None:
-                back["seen"] = service.libraries.signature(library, folder)
-            was = back.pop("was", "sure")
-            before = back.pop("before_edit", _UNKNOWN)
-            service.proposals.move(found["id"], folder, was, back, library=library)
-            if was in WAITS:
-                # Nothing the action found waits to be written again: the album is as it
-                # was before (decision 0082).
-                _as_before(service.proposals, found, before, back)
-            # Sound values or lyrics it wrote are gone: offered again by the next run (rc.20
-            # findings).
-            found_again(service.proposals.conn, library, folder, found["chosen"])
-        elif cover_only and found and "files" in detail and found["detail"].get("seen"):
-            seen = service.libraries.signature(library, folder)
-            service.proposals.set_state(
-                found["id"], found["state"], {**found["detail"], "seen": seen}
-            )
-        service.undo.prune()
-        left = [r for r in detail["results"] if r["outcome"] != "undone"]
-        return {
-            "state": "undone" if not left else "partly undone",
-            "left": [r["note"] for r in left],
-        }
-
-    return Hooks(prepare=prepare, record=record)
+    elif "files" in detail:
+        service.libraries.moved(
+            library, moved_to, folder, detail["files"], cover_file(detail["names"])
+        )
+    for read in back_in:
+        at, cover = str(read["folder"]), cover_file(read["names"])
+        service.libraries.moved(library, at, at, read["files"], cover, was=played)
+    if back_in and not detail["files"]:
+        service.libraries.left(library, folder, [])  # it only holds its discs
+    if "also_files" in detail:
+        # The folder it was put together into keeps its own files.
+        service.libraries.parted(
+            library,
+            moved_to,
+            detail["also_files"],
+            cover_file(detail["also_names"]),
+            folder,
+            together,
+        )
+    if copy_in is not None and all(r["outcome"] == "undone" for r in results):
+        # The copy is gone, and what the library knew of it; the check that follows reads
+        # a copy that changed since, which stayed.
+        for gone in [moved_to, *(service.libraries.discs(int(copy_in)).get(moved_to) or [])]:
+            service.libraries.left(int(copy_in), gone, [])
+        theirs = service.proposals.find(int(copy_in), moved_to)
+        if theirs is not None:
+            service.proposals.forget(theirs["id"])
+    home = next((n for n in (into, copy_in) if n is not None), library)
+    for went in detail.get("went") or []:
+        # By the records' own paths, as an older result says nothing of a second album: listed
+        # still, an empty library was taken for a disk that is away.
+        place = service.trail().named(str(went["at"]))
+        if place is None or place in ((library, folder), (int(home), str(moved_to))):
+            continue
+        service.libraries.left(*place, went["files"])
+        theirs = None if went["files"] else service.proposals.find(*place)
+        if theirs is not None:
+            service.proposals.forget(theirs["id"])
+    if detail.get("missing"):
+        # Nothing was deleted: the user did, or moved it by hand.
+        why = f"its copy isn’t in {moved_to} any more: it was deleted or moved since."
+        came = {"state": "not undone", "left": [why, *came["left"]]}
+    found = service.proposals.find(
+        into if into is not None else library, moved_to if "files" in detail else folder
+    )
+    # Putting back a cover chosen by hand, or files put in quarantine, leaves the album's
+    # proposal as it is (0064, 0105).
+    params = (service.jobs.get(of) or {}).get("params") or {}
+    cover_only = bool(params.get("cover_only") or params.get("quarantine"))
+    if found and "identify" in (applied.get("wrote") or []) and "for_rename" in found["detail"]:
+        # Use undone, nothing of what it found is left for Rename.
+        found["detail"].pop("for_rename")
+        service.proposals.set_state(found["id"], found["state"], found["detail"])
+    if applied.get("quarantine") and applied.get("mode") == "copy":
+        # Files copied into quarantine, and gone from there: they are listed again.
+        for name in params["names"].get(folder) or []:
+            service.libraries.ignore(library, folder, name, False)
+        service.proposals.told(library)
+    # An album copied since is still that copy's original, whatever else of it is undone.
+    copies = applied.get("mode") == "copy"
+    if found and not cover_only and found["state"] in ("applied", *WAITS):
+        kept = found["detail"]
+        if copies:
+            kept = {k: v for k, v in kept.items() if k not in ("copied", "behind")}
+        same = {**found, "library": library, "folder": folder, "detail": kept}
+        read_again = "files" in detail or detail.get("read") is not None or bool(kept.get("copied"))
+        seen = service.libraries.signature(library, folder) if read_again else None
+        _is_now(service, found, _without_it(service, same, of, applied), library, folder, seen)
+        # Sound values or lyrics it wrote are gone: offered again by the next run (rc.20
+        # findings).
+        wrote = {w: True for w in applied.get("wrote") or []}
+        found_again(service.proposals.conn, library, folder, wrote or found["chosen"])
+    elif cover_only and found and "files" in detail and found["detail"].get("seen"):
+        seen = service.libraries.signature(library, folder)
+        service.proposals.set_state(found["id"], found["state"], {**found["detail"], "seen": seen})
+    return came
 
 
 APPLY_KEY = web.AppKey("apply", ApplyService)
@@ -1177,10 +1505,13 @@ def queue_apply(
         for found in chosen:
             # Where the album is shown while it is written: where it was (decision 0079).
             at = service.place_of(found)
-            service.proposals.set_state(
-                found["id"], "applying", {**found["detail"], "was": found["state"], "at": at}
-            )
+            # What is written from Identify settles what the last look-up couldn't.
+            settled = {"pick_error": None, "look_failed": None} if at == "identify" else {}
+            now = {**found["detail"], **settled, "was": found["state"], "at": at}
+            service.proposals.set_state(found["id"], "applying", now)
     folders = [f["folder"] for f in chosen]
+    if after is None:
+        stands(service.proposals, service.jobs, library["id"], folders)
     what = ordered(w for f in chosen for w in written_all(f.get("chosen") or {}, tags_only))
     away = library["mode"] in ("copy", "move") and bool(library["copy_to"])
     if away and len(folders) >= MANY and (tags_only or place is not None):
@@ -1221,15 +1552,34 @@ def write_waiting(service: ApplyService) -> Callable[[int, list[dict[str, Any]]]
     return write
 
 
-def undone_at(jobs: Jobs) -> Callable[[dict[str, Any], str], str]:
-    """The folder an album is in as an undo comes to it: where what is undone put it."""
+def undone_at(
+    service: ApplyService,
+) -> Callable[[dict[str, Any], str], list[tuple[str, str]]]:
+    """The folders an album is in as an undo comes to it, by library: where what is undone put
+    it, and what was written to it later moved it on to; and the one it goes back to."""
 
-    def at(job: dict[str, Any], folder: str) -> str:
-        if job["kind"] != "undo":
-            return folder
-        return str((jobs.result(int(job["params"]["of"]), folder) or {}).get("to") or folder)
+    def at(job: dict[str, Any], folder: str) -> list[tuple[str, str]]:
+        here = [(str(job["library"]).split(":")[0], folder)]
+        of = service.jobs.get(int(job["params"]["of"])) if job["kind"] == "undo" else None
+        return here if of is None else since(service, of, [folder])[folder].places
 
     return at
+
+
+def tidied(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], None]:
+    """Told of each job that ended: what was put back is forgotten then, once for all its
+    albums, and off the service's loop. After each album, all the records were read through
+    (the review of release candidate 31)."""
+    under_way: set[asyncio.Task[None]] = set()
+
+    def finished(_scheduler: Scheduler, job: dict[str, Any]) -> None:
+        if not service.undo.untidy or job["kind"] not in ("undo", "delete-copies"):
+            return
+        task = asyncio.create_task(asyncio.to_thread(service.undo.prune, service.undoing()))
+        under_way.add(task)
+        task.add_done_callback(under_way.discard)
+
+    return finished
 
 
 def _queue_apply(
@@ -1257,6 +1607,12 @@ def _nothing(service: ApplyService, library: dict[str, Any]) -> str:
     return "nothing chosen waits to be written. Reload the page: it may have changed."
 
 
+def _changed(found: Mapping[str, Any]) -> bool:
+    """Whether a folder's files changed since it was identified, so that Use all leaves it to
+    be identified again; not one that was used already, and couldn't be written."""
+    return bool(found["detail"].get("changed")) and not is_stuck(found)
+
+
 def apply_sure(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], None]:
     """Told of each finished job: a match started with sure matches set to be applied
     (decision 0041) has the albums it chose without asking applied at once, in the same
@@ -1268,11 +1624,17 @@ def apply_sure(service: ApplyService) -> Callable[[Scheduler, dict[str, Any]], N
         library = service.libraries.found(int(job["params"]["library"]))
         if library is None:
             return
-        matched = {u["subject"] for u in service.jobs.results(int(job["id"]))}
+        # Those it was sure of itself: not one it failed for, whose release from before stays,
+        # nor one the user used and took back meanwhile.
+        matched = {
+            u["subject"]
+            for u in service.jobs.results(int(job["id"]))
+            if (u["result"] or {}).get("state") == "sure"
+        }
         chosen = [
             {**b, "library": library["id"]}
             for b in service.proposals.briefs(library["id"], ("sure",))
-            if b["folder"] in matched and b["brief"].get("release")
+            if b["folder"] in matched and b["brief"].get("release") and not _changed(b)
         ]
         if chosen:
             # As Use does: the release's tags only (decision 0079).
@@ -1366,6 +1728,32 @@ async def apply_one(request: web.Request) -> web.Response:
     return _queue_apply(request, service, library, [found])
 
 
+CHOOSE = "choose first what happens to the two copies."
+
+
+async def _away(service: ApplyService, library: dict[str, Any]) -> str | None:
+    """Why an album used now can't go where it is to go, moved or copied, if it can't."""
+    if library["mode"] == "inplace" or not library["copy_to"]:
+        return None
+    return await asyncio.to_thread(service.libraries.why_not_into, library)
+
+
+async def drop_edit(request: web.Request) -> web.Response:
+    """An edit that couldn't be written, given up: the album waits as it did before it."""
+    service = request.app[APPLY_KEY]
+    await read_json(request, {})
+    found = service.proposals.get(int(request.match_info["pid"]))
+    if found is None:
+        return refuse("not found", NO_PROPOSAL, 404)
+    if found["state"] != "edited" or not found["detail"].get("apply_error"):
+        return refuse("state", album_is(found["state"]), 409, state=found["state"])
+    said = ("apply_error", "apply_code", "apply_at")
+    detail = {k: v for k, v in found["detail"].items() if k not in said}
+    restore(service.proposals, {**found, "detail": detail}, None)
+    found_again(service.proposals.conn, found["library"], found["folder"], found["chosen"])
+    return web.json_response({"proposal": service.proposals.get(found["id"])})
+
+
 async def use_release(request: web.Request) -> web.Response:
     """Use (decision 0079): the release an album in Identify is identified as, or another of
     its candidates or a pasted link, its tags written into the files at once."""
@@ -1385,6 +1773,8 @@ async def use_release(request: web.Request) -> web.Response:
         return refuse("state", album_is(found["state"]), 409, state=found["state"])
     if service.place_of(found) != "identify":
         return refuse("state", "that album is in Library already. Reload the page.", 409)
+    if why := await _away(service, library):
+        return refuse("away", why, 409)
     if request.app[MATCH_KEY].is_loose(found):
         return refuse("loose", LOOSE, 409)
     part = body.get("part") or 0
@@ -1393,10 +1783,13 @@ async def use_release(request: web.Request) -> web.Response:
         return refuse("part", UNEXPECTED, 422)
     in_use = parts[part]["release"] if parts else (found["chosen"] or {}).get("release")
     candidates = parts[part]["candidates"] if part else found["candidates"]
+    release = release_id(body["release"], candidates) if "release" in body else in_use
+    if (found["detail"].get("pair") or {}).get("how") == "wait" and release == in_use:
+        # Written, it would wait for the choice all the same: it said "Started" and did nothing.
+        return refuse("choose", CHOOSE, 409)
     if "release" in body:
-        release = release_id(body["release"], candidates)
         if release is None:
-            return refuse("link", NOT_A_RELEASE, 422)
+            return not_a_release(body["release"])
         chosen = by_hand(body)
         if isinstance(chosen, str):
             return refuse("pairs", chosen, 422)
@@ -1414,7 +1807,8 @@ async def use_release(request: web.Request) -> web.Response:
 
 async def use_many(request: web.Request) -> web.Response:
     """Use the releases of several albums in Identify at once (decision 0079): those sure
-    of their release, or with one picked; the others are left as they are."""
+    of their release, or with one picked; the others are left as they are. One whose files
+    changed since it was identified is left out, and counted (left_out)."""
     service = request.app[APPLY_KEY]
     body = await read_json(request, {"proposals": list, "beside": bool}, optional=("beside",))
     library = service.libraries.found(int(request.match_info["id"]))
@@ -1422,21 +1816,38 @@ async def use_many(request: web.Request) -> web.Response:
         return refuse("not found", NO_LIBRARY, 404)
     wanted = {p for p in body["proposals"] if isinstance(p, int)}
     # None is read whole: their tags are all that is written, and there can be thousands.
-    chosen = [
+    usable = [
         found
         for b in service.proposals.briefs(library["id"], USABLE)
         if b["id"] in wanted
         and b["brief"].get("release")
         and service.place_of(found := {**b, "library": library["id"]}) == "identify"
     ]
+    chosen = [found for found in usable if not _changed(found)]
+    if usable and not chosen:
+        return refuse(
+            "changed",
+            "their files changed since they were identified. Identify them again first.",
+            409,
+        )
+    if not chosen and any(
+        b["id"] in wanted and (b["detail"].get("pair") or {}).get("how") == "wait"
+        for b in service.proposals.briefs(library["id"], ("review",))
+    ):
+        return refuse("choose", CHOOSE, 409)
     if not chosen:
         return refuse(
             "nothing", "none of those albums has a release to use now. Reload the page.", 409
         )
+    if why := await _away(service, library):
+        return refuse("away", why, 409)
     beside = bool(body.get("beside"))
     job = queue_apply(service, library, chosen, tags_only=True, beside=beside)
     service.poke(request)
-    return web.json_response({"job": service.jobs.get(job), "albums": len(chosen)}, status=202)
+    left_out = len(usable) - len(chosen)
+    return web.json_response(
+        {"job": service.jobs.get(job), "albums": len(chosen), "left_out": left_out}, status=202
+    )
 
 
 async def add_to_library(request: web.Request) -> web.Response:
@@ -1451,6 +1862,7 @@ async def add_to_library(request: web.Request) -> web.Response:
             "state", "only an album edited by hand waits to be added. Reload the page.", 409
         )
     service.proposals.set_state(found["id"], "applied", {**found["detail"], "added": True})
+    stands(service.proposals, service.jobs, int(found["library"]), [found["folder"]])
     return web.json_response({"proposal": service.proposals.get(found["id"])})
 
 
@@ -1462,6 +1874,10 @@ def _wrote_to(service: ApplyService, of: dict[str, Any], folders: list[str]) -> 
     for unit in service.jobs.results(of["id"]):
         if unit["subject"] in named:
             result = unit["result"] or {}
+            if result.get("mode") == "copy":
+                # Whatever it was written with: the copy is deleted.
+                found.add("copy")
+                continue
             found.update(result.get("wrote") or ([result["what"]] if result.get("what") else []))
     return ordered(found) if found else service.jobs.writes(of)
 
@@ -1493,16 +1909,32 @@ async def undo_job(request: web.Request) -> web.Response:
             ),
             409,
         )
-    after = await asyncio.to_thread(since, service, of, folders)
-    later = {f for f in folders if not after[f].apart}
+
+    def looked_at() -> tuple[dict[str, str], str]:
+        """Those written to since, and what is to go first; and why the only copy of one album
+        isn't deleted."""
+        later: dict[str, str] = {}
+        # Of one album alone, another of the same run may have been written on top of it.
+        if body.get("folder") is not None or service.undo.written_since(of["id"]):
+            after = since(service, of, folders)
+            later = {f: _first(service, after[f]) for f in folders if not after[f].apart}
+        why = ""
+        if body.get("folder") is not None and not later:
+            # Looked at whole as its turn comes; here only as far as a click can wait for.
+            records = service.undo.records(of["id"], folders[0])[0]
+            library = service.libraries.found(int(of["params"]["library"]))
+            if library is not None and undoing.copies(records):
+                why = undoing.only_copy(
+                    records, copied_from(service, library, of["id"], folders[0])
+                )
+        return later, why
+
+    later, why = await asyncio.to_thread(looked_at)
     folders = [f for f in folders if f not in later]
     if not folders:
-        return refuse(
-            "later",
-            "it was changed since then. Undo what was written to it later first: its Changes, "
-            "on its page in Library, list that.",
-            409,
-        )
+        return refuse("later", next(iter(later.values())), 409)
+    if why:
+        return refuse("original", why, 409)
     params = {
         "library": of["params"]["library"],
         "of": of["id"],
@@ -1536,17 +1968,21 @@ async def clear_undo(request: web.Request) -> web.Response:
     """Clear the undo records. Records of a job still running stay, and so do uploaded
     covers an album in the preview still needs."""
     service = request.app[APPLY_KEY]
+    # First of all: what is written from here on stays.
+    last = service.undo.newest()
     await read_json(request, {})
-    service.undo.clear(service.busy())
+    # In a thread: thousands of records take a while, and the pages wait for none of them.
+    await asyncio.to_thread(lambda: service.undo.clear(service.busy(), last))
     covers = service.proposals.uploads()
     kept = set().union(*(covers.get(state, set()) for state in (*IN_PREVIEW, "applying")))
     prune_uploads(request.app[UPLOADS_KEY], kept)
-    return web.json_response(service.undo.space())
+    return web.json_response(await asyncio.to_thread(service.undo.space))
 
 
 def add_routes(app: web.Application) -> None:
     app.router.add_post(r"/api/libraries/{id:\d+}/apply", apply_preview)
     app.router.add_post(r"/api/proposals/{pid:\d+}/apply", apply_one)
+    app.router.add_post(r"/api/proposals/{pid:\d+}/drop", drop_edit)
     app.router.add_post(r"/api/proposals/{pid:\d+}/use", use_release)
     app.router.add_post(r"/api/libraries/{id:\d+}/use", use_many)
     app.router.add_post(r"/api/proposals/{pid:\d+}/add", add_to_library)

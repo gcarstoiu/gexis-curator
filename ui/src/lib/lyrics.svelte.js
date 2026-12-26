@@ -6,17 +6,20 @@ import { current } from './library.svelte.js';
 
 export const lyrics = $state({
   on: false,
-  loaded: false,
+  /** The library that is said of, once it was read. @type {number | null} */
+  library: null,
+  /** It couldn't be read, the last time it was asked for. */
+  failed: false,
 });
 
 export async function loadLyrics() {
   const library = current();
+  if (!library) return;
   // On or off is the library's profile's (decision 0070), which its plan says.
-  const plan = library ? await api(`/api/libraries/${library.id}/lyrics`) : null;
-  if (plan && isOk(plan.status)) {
-    lyrics.on = plan.data.on;
-  }
-  lyrics.loaded = true;
+  const { status, data } = await api(`/api/libraries/${library.id}/lyrics`);
+  if (current()?.id !== library.id) return;
+  if (isOk(status)) Object.assign(lyrics, { on: data.on, library: library.id });
+  lyrics.failed = !isOk(status);
 }
 
 /** One album's look-up, for its Lyrics tab. @param {number} library @param {string} folder */

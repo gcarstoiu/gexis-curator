@@ -6,18 +6,26 @@
 <script>
   import { untrack } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
+  import { andList } from '../../lib/players.svelte.js';
   import { sentence } from '../../lib/toast.svelte.js';
+  import MatchSheet from '../shared/MatchSheet.svelte';
   import QuarantineSheet from '../shared/QuarantineSheet.svelte';
   import SilentRows from '../shared/SilentRows.svelte';
 
   /** n: how many the list of folders counts, read again as that changes. @type {{ library: number, n: number, changed: () => Promise<any> }} */
   let { library, n: counted, changed } = $props();
   /** @typedef {import('../shared/SilentRows.svelte').Silent} Silent */
-  let found = $state.raw(/** @type {{ files: Silent[], well: number, to: string, how: 'copy' | 'move', root: string } | null} */ (null));
+  let found = $state.raw(/** @type {{ files: Silent[], well: number, mended: string[], before: number, to: string, how: 'copy' | 'move', root: string } | null} */ (null));
   let fault = $state('');
   let busy = $state(false);
   let putting = $state(false);
   let trying = $state(false);
+  /** How many Try again came to, and how many there was no time for; until it is pressed again. */
+  let tried = $state(/** @type {{ again: number, before: number } | null} */ (null));
+  /** Those that play again, and their folders, until the list is left: it is read again by
+   *  itself as they leave it. @type {{ files: number, folders: string[] }} */
+  let mended = $state({ files: 0, folders: [] });
+  let identifying = $state(false);
   const n = (/** @type {number} */ x) => x.toLocaleString('en-GB');
 
   /** again: each played whole once more, not only those that can't be read. */
@@ -33,13 +41,24 @@
       return;
     }
     found = /** @type {any} */ (result.data);
-    if (result.data.well) await changed();
+    if (again) tried = { again: result.data.files.length + result.data.well - result.data.before, before: result.data.before };
+    if (result.data.well) {
+      mended = { files: mended.files + result.data.well, folders: [...new Set([...mended.folders, ...result.data.mended])] };
+      await changed();
+    }
   }
+  let of = untrack(() => library);
   $effect(() => {
     void counted;
     void library;
-    untrack(() => read());
+    untrack(() => {
+      if (of !== library) [of, tried, mended] = [library, null, { files: 0, folders: [] }];
+      read();
+    });
   });
+  const FEW = 4;
+  /** @param {string[]} folders */
+  const listed = (folders) => (folders.length > FEW ? `${folders.slice(0, FEW - 1).join(', ')} and ${n(folders.length - FEW + 1)} more` : andList(folders));
   const all = $derived(found?.files ?? []);
   // Those that play hold no tags, but they are music: they stay, and quarantine isn't for them.
   const files = $derived(all.filter((f) => !f.plays));
@@ -47,6 +66,12 @@
   const disk = $derived(files.filter((f) => f.kind === 'disk').length);
 </script>
 
+{#if mended.files}
+  <div class="un-all" role="status">
+    <p><strong>{mended.files === 1 ? 'One file plays again:' : `${n(mended.files)} files play again:`}</strong> {listed(mended.folders)}. Identify {mended.folders.length === 1 ? 'it' : 'them'} again to count {mended.files === 1 ? 'it' : 'them'} in.</p>
+    <button type="button" class="cq-btn cq-btn--primary" onclick={() => (identifying = true)}>Identify {mended.folders.length === 1 ? 'it' : 'them'} again</button>
+  </div>
+{/if}
 {#if fault}
   <p class="cq-fielderr" role="alert" style="margin: 0;">{fault}</p>
   <div class="cq-row"><button type="button" class="cq-btn cq-btn--quiet" onclick={() => read()}>Try again</button></div>
@@ -55,14 +80,13 @@
 {:else if !all.length}
   <div class="cq-empty" style="margin: 12px auto;">
     <h2 class="cq-h2" style="margin: 0;">Every file plays</h2>
-    <p class="cq-sub" style="margin: 0;">{found.well ? `${found.well === 1 ? 'One file plays' : `${n(found.well)} files play`} that didn’t before. Identify ${found.well === 1 ? 'its folder' : 'their folders'} again to count ${found.well === 1 ? 'it' : 'them'} in.` : 'None is left to look at.'}</p>
+    <p class="cq-sub" style="margin: 0;">None is left to look at.</p>
   </div>
 {:else}
   {#if files.length}<div class="un-all">
     <p>
       <strong>{files.length === 1 ? 'One music file doesn’t play as it should.' : `${n(files.length)} music files don’t play as they should.`}</strong>
-      {disk ? (disk === files.length ? 'The disk failed, which may pass. If it stays so, check the disk.' : `For ${n(disk)} the disk failed, which may pass; what is wrong with the others is in the files themselves.`) : `What is wrong is in the ${files.length === 1 ? 'file itself' : 'files themselves'}, and can’t be repaired. A new copy from the original source can take ${files.length === 1 ? 'its' : 'their'} place. ${files.some((f) => !f.unread) ? 'Until then, those that can be read are identified with their albums.' : ''}`}
-      {found.well ? ` ${n(found.well)} ${found.well === 1 ? 'plays' : 'play'} again.` : ''}
+      {tried?.before ? `Played ${n(tried.again)} again; the other ${n(tried.before)} ${tried.before === 1 ? 'is' : 'are'} as before. Try again for the rest.` : disk ? (disk === files.length ? 'The disk failed, which may pass. If it stays so, check the disk.' : `For ${n(disk)} the disk failed, which may pass; what is wrong with the others is in the files themselves.`) : `What is wrong is in the ${files.length === 1 ? 'file itself' : 'files themselves'}, and can’t be repaired. A new copy from the original source can take ${files.length === 1 ? 'its' : 'their'} place. ${files.some((f) => !f.unread) ? 'Until then, those that can be read are identified with their albums.' : ''}`}
     </p>
     <button type="button" class="cq-btn cq-btn--ghost" onclick={() => read(true)}>Try {files.length === 1 ? 'it' : 'them'} again</button>
     <button type="button" class="cq-btn cq-btn--primary" onclick={() => (putting = true)}>Put {files.length === 1 ? 'it' : 'them'} in quarantine…</button>
@@ -71,6 +95,9 @@
   <SilentRows files={[...files, ...playing]} />
 {/if}
 
+{#if identifying}
+  <MatchSheet {library} folders={mended.folders} started={() => (mended = { files: 0, folders: [] })} close={() => (identifying = false)} />
+{/if}
 {#if putting && found}
   <QuarantineSheet library={library} files={files} to={found.to} how={found.how} root={found.root} close={() => (putting = false)} />
 {/if}

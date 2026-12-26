@@ -18,6 +18,7 @@ from gexis_curator import jobs
 from gexis_curator.access import Scrypt
 from gexis_curator.app import JOBS_KEY, create_app
 from gexis_curator.config import Config
+from gexis_curator.jobs import SCHEDULER_KEY
 from gexis_curator.notify import NOTIFY_KEY
 
 Client = TestClient[web.Request, web.Application]
@@ -171,7 +172,7 @@ async def test_the_answer_comes_before_the_folders_are_looked_through(
 
     monkeypatch.setattr("gexis_curator.scan.walking", never)
     monkeypatch.setattr("gexis_curator.scan.walk_one", never)
-    monkeypatch.setattr("gexis_curator.watch.walk", never)
+    monkeypatch.setattr("gexis_curator.watch.walking", never)
     added = await add(client, music, load="load")
     job = (await added.json())["job"]
     assert job["units"]["total"] == 0 and job["params"]["listing"] is True
@@ -209,6 +210,33 @@ async def test_a_library_whose_folder_is_gone_keeps_its_index(setup: Setup) -> N
     await idle(client)
     again = client.app[JOBS_KEY].get(answer["job"]["id"])
     assert again is not None and again["units"]["total"] == 0
+
+
+async def test_a_check_goes_ahead_of_a_job_that_waits_for_the_folder(setup: Setup) -> None:
+    """Behind it on the library's own queue, it would never run, and nothing would tell why."""
+    client, music = setup
+    await add(client, music, load="load")
+    await idle(client)
+    jobs, scheduler = client.app[JOBS_KEY], client.app[SCHEDULER_KEY]
+    music.rename(music.parent / "unmounted")
+    waits = jobs.add("1", "match", ["One"], {"library": 1, "root": str(music)})
+    scheduler.poke()
+    for _ in range(200):
+        await asyncio.sleep(0.02)
+        if waits in scheduler.away:
+            break
+    check = (await (await client.post("/api/libraries/1/scan", json={})).json())["job"]["id"]
+    for _ in range(300):
+        await asyncio.sleep(0.02)
+        if jobs.state(check) == "finished" and jobs.pending("1") == [("match", "running")]:
+            break
+    [unit] = jobs.results(check)
+    assert unit["state"] == "failed" and "mounted" in unit["error"]
+    # Its report too; and the job goes on once the folder is back.
+    assert jobs.pending("1") == [("match", "running")] and waits in scheduler.away
+    jobs.set_state(waits, "cancelled")
+    (music.parent / "unmounted").rename(music)
+    await idle(client)
 
 
 async def test_a_load_paused_or_cancelled_while_its_folders_are_found(setup: Setup) -> None:
