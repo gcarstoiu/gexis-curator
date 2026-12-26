@@ -108,7 +108,10 @@ async def test_each_artist_is_listed_looked_up_and_shown_as_picked(
     artists, _ = await shown(client)
     assert artists[ROOF]["state"] == "written" and artists[ROOF]["detail"]["waiting"] == []
     assert artists[KITE]["state"] == "kept" and artists[KITE]["detail"]["waiting"] == []
-    assert [b["source"] for b in artists[KITE]["detail"]["bios"]] == ["Wikipedia", "TheAudioDB"]
+    # The biographies come with the artist asked for on its own.
+    one = await client.get("/api/libraries/1/artists/one", params={"mbid": KITE})
+    bios = (await one.json())["artist"]["detail"]["bios"]
+    assert [b["source"] for b in bios] == ["Wikipedia", "TheAudioDB"]
     assert (tmp_path / "music" / "Tin Roof" / "folder.jpg").is_file()
     assert (duets / "artist.jpg").read_bytes() == b"\xff\xd8\xff\xe0 picture"
     assert (
