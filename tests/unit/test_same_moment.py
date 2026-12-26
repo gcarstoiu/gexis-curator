@@ -25,6 +25,7 @@ class Slots:
     def __init__(self) -> None:
         self.turns: dict[str, threading.Lock] = defaultdict(threading.Lock)
         self.count = 0
+        self.closed: list[int] = []
 
     @contextlib.contextmanager
     def alone(self, what: str) -> Iterator[None]:
@@ -33,6 +34,8 @@ class Slots:
 
     def call(self, name: str, given: Any) -> Any:
         self.count += 1
+        if name == "undo.marked":
+            self.closed += [r["id"] for r in given]
         if name == "undo.keep_all":
             return [self.count] * len(given)
         return self.count
@@ -104,6 +107,29 @@ def test_two_at_the_same_moment(
     assert len(folders) == len(kinds) and "Band/Tide" in folders
     for folder in folders:
         assert len({p.suffix for p in (tmp_path / folder).iterdir()}) == 1
+
+
+def test_a_picture_that_comes_as_the_empty_folder_goes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The artist's picture was written into the old folder between the look and its removal:
+    the whole album was put back ("Directory not empty")."""
+    album(tmp_path / "band" / "tide", "mp3")
+    rmdir = Path.rmdir
+
+    def as_it_comes(folder: Path) -> None:
+        if folder == tmp_path / "band":
+            (folder / "artist.jpg").write_bytes(b"the artist")
+        rmdir(folder)
+
+    monkeypatch.setattr(Path, "rmdir", as_it_comes)
+    slots = Slots()
+    done = rename(tmp_path, "band/tide", "mp3", slots)
+    assert done["state"] == "applied"
+    assert [p.name for p in sorted((tmp_path / "Band" / "Tide").iterdir())] == ["01.mp3", "02.mp3"]
+    # What wasn't removed isn't Undo's to make again.
+    assert [p.name for p in (tmp_path / "band").iterdir()] == ["artist.jpg"]
+    assert len(slots.closed) == 1
 
 
 def test_the_last_two_albums_of_an_artist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

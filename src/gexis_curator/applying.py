@@ -61,6 +61,7 @@ from .listing import COVER_NAMES as PLAYED_COVERS
 from .listing import IMAGES, as_told, cover_file, left_out, legible
 from .scan import read_file
 from .slots import SlotClient
+from .slots import in_turn as _alone
 from .tags import remove_old
 from .undo import AGAIN
 
@@ -1767,11 +1768,6 @@ def _file(p: dict[str, Any], album: Album, cover: bytes | None, v23: bool) -> No
         _rename(album, record, source, dest)
 
 
-def _alone(slots: SlotClient, what: str) -> contextlib.AbstractContextManager[None]:
-    alone = getattr(slots, "alone", None)
-    return alone(what) if alone is not None else contextlib.nullcontext()
-
-
 def _new_file(album: Album, path: Path, data: bytes) -> None:
     """A lyrics file made beside its track, never over one already there (0049)."""
     if os.path.lexists(path):
@@ -2372,9 +2368,16 @@ def _tidy(album: Album, here: Path, root: Path) -> None:
     ):
         rights = folder.stat()
         was = {"mode": stat.S_IMODE(rights.st_mode), "uid": rights.st_uid, "gid": rights.st_gid}
-        album.keep("folder", folder, None, {"made": False, "was": was})
-        folder.rmdir()
-        album.written(album.done[-1], folder, {})
+        record = album.keep("folder", folder, None, {"made": False, "was": was})
+        try:
+            folder.rmdir()
+        except OSError as error:
+            if error.errno not in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):
+                raise
+            # Something came into it just now, such as the artist's picture: it stays.
+            album.not_made([record])
+            return
+        album.written(record, folder, {})
         folder = folder.parent
 
 

@@ -191,3 +191,9 @@ class SlotClient:
 
 class CallFailed(Exception):
     """The service couldn't do what a worker asked."""
+
+
+def in_turn(slots: SlotClient | None, what: str) -> contextlib.AbstractContextManager[None]:
+    """What one worker does at a time (SlotClient.alone); at once where there is no service."""
+    alone = getattr(slots, "alone", None)
+    return alone(what) if alone is not None else contextlib.nullcontext()
