@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -34,11 +35,14 @@ def filled(config: Path) -> None:
 
 
 @pytest.fixture
-def config(tmp_path: Path) -> Path:
+def config(tmp_path: Path) -> Iterator[Path]:
     path = tmp_path / "config"
     path.mkdir()
     filled(path)
-    return path
+    yield path
+    for name in own_files.OWN:  # what a test shut can be tidied away again
+        if (path / name).exists() and not (path / name).is_symlink():
+            (path / name).chmod(0o700)
 
 
 def test_what_the_curator_can_open_says_nothing(
