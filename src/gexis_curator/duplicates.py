@@ -109,7 +109,7 @@ def _int(value: Any) -> int:
         return 0
 
 
-def _is_silent(f: Mapping[str, Any]) -> bool:
+def is_silent(f: Mapping[str, Any]) -> bool:
     """Whether a file is known not to play, whether the user left it or not: it stops early, or is
     damaged. Not one with another checksum, which plays; nor one of which that was found before
     it was changed, or that is to be looked at again."""
@@ -544,7 +544,7 @@ class DuplicateService:
                 continue
             copy.files.append(f["name"])
             length = float(f.get("length") or 0)
-            if _is_silent(f):
+            if is_silent(f):
                 copy.silent.setdefault(spot, f["name"])
             elif spot not in copy.tracks or length > copy.tracks[spot][1]:
                 copy.tracks[spot] = (recordings.get(f["name"], ""), length)

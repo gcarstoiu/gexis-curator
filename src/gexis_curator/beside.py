@@ -2,29 +2,42 @@
 """A folder of its own for an album whose folder's name another album has (decision 0108):
 another edition of the same album, or a copy in another format. Moved or copied in, such an
 album was refused; renamed where it was, its files went in between the other album's, as
-their names differ by their endings (rc.29 findings)."""
+their names differ by their endings (rc.29 findings). A second version kept in a folder inside
+the album's, or among its files, gets one too; a disc of the album goes into the album's folder."""
 
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Mapping, Sequence
+import re
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from mediafile import MediaFile
 
 from .listing import left_out
+from .loose import plain
 from .matching import AUDIO, _part
 from .writing import NAME_MAX, in_bytes
 
 # An edition's words longer than this say too much for a folder's name.
 LONGEST = 60
+# A disc's number in the name of its folder: CD2, Disc 2, Vinyl 3 (library.disc_groups).
+_DISC = re.compile(
+    r"(?:dis[ck]|cd|cassette|digital\s+media|vinyl)[\W_]*(\d{1,2})(?!\d)", re.IGNORECASE
+)
+
+# What a file says of the album it is of (about).
+About = Mapping[str, str]
 
 
-def _audio(folder: Path) -> list[Path]:
-    """The music in a folder, and in the folders directly in it, as an album's discs are."""
+def _audio(folder: Path, inside: bool = True) -> list[Path]:
+    """The music in a folder, and in the folders directly in it (inside), as an album's discs
+    are."""
     found = []
-    for here in (folder, *(f for f in sorted(folder.iterdir()) if f.is_dir())):
+    folders = [f for f in sorted(folder.iterdir()) if f.is_dir()] if inside else []
+    for here in (folder, *folders):
         found += [
             path
             for path in sorted(here.iterdir())
@@ -33,13 +46,13 @@ def _audio(folder: Path) -> list[Path]:
     return found
 
 
-def others(top: Path, mine: Iterable[Path]) -> list[Path]:
+def others(top: Path, mine: Iterable[Path], inside: bool = True) -> list[Path]:
     """The music another album has in this folder already."""
     if not top.is_dir():
         return []
     # By what they are on the disk, as a folder may go by its name in either case.
     own = {_which(path) for path in mine}
-    return [path for path in _audio(top) if _which(path) not in own]
+    return [path for path in _audio(top, inside) if _which(path) not in own]
 
 
 def _which(path: Path) -> tuple[int, int]:
@@ -59,14 +72,126 @@ def about(path: Path, tags: Sequence[Mapping[str, Any]] = ()) -> dict[str, str]:
     def of(field: str) -> str:
         return str((said[field] if field in said else getattr(media, field, None)) or "")
 
+    return said_by({f: of(f) for f in _SAYS}, getattr(media, "format", ""), path.parent.name)
+
+
+def _told(path: Path) -> About:
+    return about(path)
+
+
+def disc_of(folder: str) -> str:
+    """The disc a folder is of, by its name, where that says it."""
+    found = _DISC.search(folder)
+    return str(int(found[1])) if found else ""
+
+
+_SAYS = (
+    *("mb_albumid", "albumdisambig", "album", "albumartist", "artist"),
+    *("disc", "track", "title"),
+)
+
+
+def said_by(tags: Mapping[str, Any], kind: Any, folder: str) -> dict[str, str]:
+    """What a file's tags, its format and the name of the folder it lies in say: the release,
+    what tells its edition apart, and what tells whether two files are of one album, and one
+    track of it."""
     return {
-        "release": of("mb_albumid"),
-        "edition": of("albumdisambig"),
-        "format": str(getattr(media, "format", "") or "").upper(),
+        "release": str(tags.get("mb_albumid") or ""),
+        "edition": str(tags.get("albumdisambig") or ""),
+        "format": str(kind or "").upper(),
+        "album": plain(tags.get("album")),
+        "artist": plain(tags.get("albumartist") or tags.get("artist")),
+        "disc": str(tags.get("disc") or "") or disc_of(folder),
+        "track": str(tags.get("track") or ""),
+        "title": plain(tags.get("title")),
     }
 
 
-def name(top: Path, mine: Mapping[str, str], theirs: Mapping[str, str]) -> Path:
+def _one_album(one: About, other: About) -> bool:
+    """Whether two files are of one album: of one release, or, where one of them names none, of
+    one title and artist."""
+    if one["release"] and other["release"]:
+        return one["release"] == other["release"]
+    return bool(one["album"]) and (one["album"], one["artist"]) == (other["album"], other["artist"])
+
+
+def _tracks(files: Iterable[About]) -> set[tuple[str, str]]:
+    return {(f["disc"] or "1", f["track"]) if f["track"] else ("", f["title"]) for f in files}
+
+
+def is_a_disc(mine: Sequence[About], there: Sequence[About]) -> bool:
+    """Whether these files are the rest of the album that is there, as another disc of it: of
+    one release, and none of them a track it has already."""
+    return all(_one_album(mine[0], f) for f in there) and not _tracks(mine) & _tracks(there)
+
+
+def _is_a_version(mine: Sequence[About], there: Sequence[About]) -> bool:
+    """Whether these files are the album that is there once more, as an MP3 copy is that is
+    kept in a folder inside it."""
+    one, other = mine[0], there[0]
+    alike = (one["album"], one["artist"]) == (other["album"], other["artist"]) and one["album"]
+    return bool(_one_album(one, other) or alike) and bool(_tracks(mine) & _tracks(there))
+
+
+def folder_for[File](
+    top: str,
+    subject: str,
+    mine: Callable[[], Sequence[About]],
+    there: Callable[[str, bool], Sequence[File]],
+    tell: Callable[[File], About],
+    given: Container[str] = (),
+) -> tuple[str, Sequence[File]]:
+    """The folder an album in one (subject) gets, whose names ask for another (top): that one,
+    unless another album has its music there; else the one beside it that it has already, or
+    none, where it needs a new one: then with the files it is to be told apart from.
+    mine: what its files say; there: the music of others in a folder, and in those directly in
+    it (True) or not; tell: what one of these says; given: the folders that the other albums
+    of this folder get. Asks the disk, or the index (naming.py), for no more than it needs."""
+    taken = top in given
+    if not top or (top == subject and not taken):
+        return top, ()
+    files = there(top, True)
+    inside = subject.startswith(f"{top}/") and not taken
+    if files and inside and is_a_disc(mine(), [tell(f) for f in files]):
+        return top, ()
+    above = subject.rpartition("/")[0]
+    if not files and not taken and above and above != top:
+        # A second version, kept inside the album's folder: the name is the album's.
+        above_it = there(above, False)
+        if above_it and _is_a_version(mine(), [tell(f) for f in above_it]):
+            files = above_it
+    if not files and not taken:
+        return top, ()
+    if is_beside(subject, top) and subject not in given:
+        return subject, ()
+    return "", files
+
+
+def on_the_disk(
+    root: Path,
+    top: str,
+    subject: str,
+    mine: Sequence[Path],
+    says: Callable[[], Sequence[About]],
+    given: Mapping[str, About] = MappingProxyType({}),
+) -> str:
+    """folder_for, by what is on the disk now; a new folder beside the other by the first name
+    that is free. given: with what the album says that gets each."""
+
+    def there(folder: str, inside: bool) -> list[Path]:
+        return others(root / folder, mine, inside)
+
+    folder, its = folder_for(top, subject, says, there, _told, given)
+    if folder:
+        return folder
+    theirs = given.get(top) or (about(its[0]) if its else says()[0])
+    new = name(root / top, says()[0], theirs, [root / g for g in given])
+    return new.relative_to(root).as_posix()
+
+
+def name(
+    top: Path, mine: Mapping[str, str], theirs: Mapping[str, str], given: Container[Path] = ()
+) -> Path:
     """The folder's name with, in brackets, what MusicBrainz tells the edition apart by, else
     the format where the other album has another, else a number: the first that is free."""
     marks = []
@@ -79,7 +204,7 @@ def name(top: Path, mine: Mapping[str, str], theirs: Mapping[str, str]) -> Path:
     names = (f"{top.name} ({mark})" for mark in marks)
     # What doesn't fit beside a long name goes unsaid, as an edition's many words do.
     free = (top.with_name(name) for name in names if in_bytes(name) <= NAME_MAX)
-    return next(path for path in free if not os.path.lexists(path))
+    return next(path for path in free if not os.path.lexists(path) and path not in given)
 
 
 def is_beside(folder: str, wanted: str) -> bool:

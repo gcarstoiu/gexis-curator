@@ -873,6 +873,8 @@ class MatchService:
             # Files that can't be read and are left as they are (Phase 12): not matched.
             "skip": sorted(self.left(library["id"], folder)),
             "pieces": [p.rsplit("/", 1)[-1] for p in pieces],
+            # Those that don't play, by which one of two copies is the better.
+            "silent": self.silent(library["id"], folder),
             # A folder holding two albums matched as one, as the user chose (decision 0077).
             "whole": folder in self.libraries.hinted(library["id"], "whole"),
             # Loose tracks kept together before (decision 0097): each looked at on its own.
@@ -898,6 +900,14 @@ class MatchService:
         if not pieces:
             return ignored.get(folder, set())
         return {f"{p.rsplit('/', 1)[-1]}/{n}" for p in pieces for n in ignored.get(p, set())}
+
+    def silent(self, library: int, folder: str) -> list[str]:
+        """The files of an album that are known not to play, which count as missing where one
+        of two copies is the better (duplicates.py)."""
+        from .duplicates import is_silent
+
+        files = (self.libraries.album(library, folder) or {}).get("files") or []
+        return [str(f["name"]) for f in files if not f.get("error") and is_silent(f)]
 
     def pieces(self, library: int, folder: str) -> list[str]:
         """An album's disc folders, by their names inside its own (decision 0076)."""
