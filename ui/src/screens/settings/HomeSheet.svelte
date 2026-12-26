@@ -6,7 +6,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { api, isOk } from '../../lib/api.js';
   import { say } from '../../lib/toast.svelte.js';
-  import { session } from '../../lib/session.svelte.js';
+  import { session, unanswered } from '../../lib/session.svelte.js';
 
   /** @type {{ close: () => void }} */
   let { close } = $props();
@@ -15,6 +15,7 @@
   /** Whom the curator takes this device for: a proxy's address here stands out. */
   let address = $state('');
   let wrong = $state(false);
+  let noAnswer = $state('');
   let waitLeft = $state(0);
   let busy = $state(false);
   /** @type {ReturnType<typeof setInterval> | undefined} */
@@ -27,7 +28,7 @@
       ? `Too many wrong passwords. Try again in ${waitLeft} ${waitLeft === 1 ? 'second' : 'seconds'}.`
       : wrong
         ? 'That password isn’t right.'
-        : '',
+        : noAnswer,
   );
 
   onMount(() => {
@@ -39,7 +40,9 @@
   async function submit() {
     if (busy || waitLeft > 0) return;
     busy = true;
-    const { status, data } = await api('/api/access/home', { ask: false, password: current });
+    noAnswer = '';
+    const result = await api('/api/access/home', { ask: false, password: current });
+    const { status, data } = result;
     busy = false;
     if (isOk(status)) {
       session.askAtHome = false;
@@ -55,8 +58,11 @@
         waitLeft = Math.max(0, waitLeft - 1);
         if (waitLeft === 0) clearInterval(ticker);
       }, 1000);
-    } else if (status === 403) {
+    } else if (data.error === 'wrong') {
       wrong = true;
+    } else {
+      wrong = false;
+      noAnswer = unanswered(result);
     }
   }
 </script>
@@ -74,13 +80,13 @@
     }}
   >
     <h2 id="hm-title" class="cq-h2">Stop asking at home?</h2>
-    <p class="cq-sub" style="margin: 0;">Devices on your home network will open the curator without the password. Anyone on it can then approve changes to your files, put them back and change settings.</p>
+    <p class="cq-sub" style="margin: 0;">Devices on your home network will open the curator without the password. Anyone on it can then change your files, put them back and change settings.</p>
     {#if address}<p class="cq-sub" style="margin: 0;">The curator sees this device as <span class="cq-mono">{address}</span>.</p>{/if}
     <p class="cq-hint" style="margin: 0;">The password is still asked from anywhere else. If its port is open to the internet directly, keep asking.</p>
     <p class="cq-hint" style="margin: 0;">Behind a proxy: it must send X-Forwarded-For, or visitors from outside count as devices at home.</p>
     <div class="cq-field">
       <label class="cq-label" for="hm-now">Current password</label>
-      <input id="hm-now" class="cq-input {msg ? 'is-bad' : ''}" type="password" autocomplete="current-password" aria-invalid={msg ? 'true' : 'false'} aria-describedby="hm-err" bind:value={current} />
+      <input id="hm-now" class="cq-input {wrong || waitLeft > 0 ? 'is-bad' : ''}" type="password" autocomplete="current-password" aria-invalid={wrong || waitLeft > 0 ? 'true' : 'false'} aria-describedby="hm-err" bind:value={current} />
       {#if msg}<p id="hm-err" class="cq-fielderr" role="alert">{msg}</p>{/if}
     </div>
     <div class="cq-row">

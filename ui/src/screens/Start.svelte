@@ -9,8 +9,7 @@
   import { api, isOk } from '../lib/api.js';
   import { addFault } from '../lib/library.svelte.js';
   import { go } from '../lib/router.svelte.js';
-  import { sentence } from '../lib/toast.svelte.js';
-  import { session } from '../lib/session.svelte.js';
+  import { session, unanswered } from '../lib/session.svelte.js';
   import { DECLINED, EXPIRED, UNKNOWN, linker, saveKey } from '../lib/acoustid.svelte.js';
 
   /** First start ends with the library added and loading (rc.25 findings); a log in with null.
@@ -26,22 +25,30 @@
   let browsing = $state('');
   let libraryFault = $state('');
   let key = $state('connect');
-  // The end of a key the curator has already: it is kept unless another is given.
+  // The end of a key the curator has already, from before or given in this step: it is kept
+  // unless another is given.
   let kept = $state('');
+  let before = $state(false);
   $effect(() => {
     if (mode !== 'first' || session.state !== 'in') return;
     api('/api/keys').then(({ status, data }) => {
       if (!isOk(status) || !data.acoustid?.set || kept) return;
       kept = data.acoustid.end ?? '';
+      before = true;
       key = 'keep';
     });
   });
-  const choices = $derived(kept ? [['keep', 'Keep the key you have', `•••• ${kept}, added before. Nothing to do.`, ''], ...KEYS.filter(([id]) => id !== 'skip')] : KEYS);
+  const choices = $derived.by(() => {
+    if (!kept) return KEYS;
+    const keep = ['keep', 'Keep the key you have', `•••• ${kept}, ${before ? 'added before' : 'saved'}. Nothing to do.`, ''];
+    // One just given takes the place of Not now, where it stood.
+    return before ? [keep, ...KEYS.filter(([id]) => id !== 'skip')] : KEYS.map((c) => (c[0] === 'skip' ? keep : c));
+  });
 
   // The AcoustID step, as drawn and approved on 15 December 2026.
   const LINK_MSG = { declined: DECLINED, expired: EXPIRED, unreachable: 'AcoustID couldn’t be reached. Try again in a minute, or choose Not now.' };
   const PASTE_MSG = { unknown: UNKNOWN, unreachable: 'AcoustID couldn’t be reached, so the key isn’t saved. Try again in a minute, or choose Not now.' };
-  const connecting = linker();
+  const connecting = linker((shown) => (kept = shown.end ?? ''));
   const link = connecting.link;
   let pasted = $state('');
   let paste = $state(/** @type {'' | 'checking' | 'unknown' | 'unreachable'} */ (''));
@@ -57,9 +64,9 @@
   let passwordSet = $state(false);
   let loginPw = $state('');
   let loginFault = $state(/** @type {'' | 'wrong'} */ (''));
-  /** Why it couldn't tell, in the service's words. */
-  let loginSaid = $state('');
   let waitLeft = $state(0);
+  // Why the curator didn't answer a password, whichever step asked it.
+  let noAnswer = $state('');
   let busy = $state(false);
   /** @type {ReturnType<typeof setInterval> | undefined} */
   let ticker;
@@ -90,16 +97,27 @@
     connecting.pause();
   });
 
+  /** Logged in: what is asked at home is told only from now on. */
+  function entered() {
+    session.state = 'in';
+    api('/api/session').then(({ status, data }) => {
+      if (!isOk(status)) return;
+      session.home = data.home ?? false;
+      session.askAtHome = data.askAtHome ?? true;
+    });
+  }
+
   async function logIn() {
     if (busy || waitLeft > 0) return;
     busy = true;
-    const { status, data } = await api('/api/login', { password: loginPw });
+    noAnswer = '';
+    const result = await api('/api/login', { password: loginPw });
+    const { status, data } = result;
     busy = false;
-    loginSaid = '';
     if (isOk(status)) {
       loginPw = '';
       loginFault = '';
-      session.state = 'in';
+      entered();
       done?.(null);
     } else if (status === 429) {
       loginFault = '';
@@ -109,23 +127,25 @@
     } else if (status === 409) {
       session.state = 'setup';
       go('start');
-    } else if (data.message) {
+    } else {
       loginFault = '';
-      loginSaid = sentence({ status, data }, '');
+      noAnswer = unanswered(result);
     }
   }
 
   async function setPassword() {
     if (passwordSet) return true;
     busy = true;
-    const { status, data } = await api('/api/setup', { password: pw, again: pw2 });
+    noAnswer = '';
+    const result = await api('/api/setup', { password: pw, again: pw2 });
+    const { status, data } = result;
     busy = false;
     if (isOk(status)) {
       pw = '';
       pw2 = '';
       pwFault = '';
       passwordSet = true;
-      session.state = 'in';
+      entered();
       return true;
     }
     if (status === 409) {
@@ -134,6 +154,8 @@
     } else if (status === 422) {
       pwFault = data.error;
       pwLength = data.length ?? 0;
+    } else {
+      noAnswer = unanswered(result);
     }
     return false;
   }
@@ -159,10 +181,13 @@
   async function finish(load) {
     if (busy) return;
     busy = true;
-    const { status, data } = await api('/api/libraries', { ...chosen, load });
+    libraryFault = '';
+    const result = await api('/api/libraries', { ...chosen, load });
+    const { status, data } = result;
     if (!isOk(status)) {
       busy = false;
-      libraryFault = `${addFault(data)} Go back to the library step to change it.`;
+      // Only a refusal is about the folder chosen.
+      libraryFault = status === 0 || status >= 500 ? unanswered(result) : `${addFault(data)} Go back to the library step to change it.`;
       return;
     }
     busy = false;
@@ -179,7 +204,7 @@
       const result = await saveKey(pasted);
       paste = result.fault;
       if (!result.shown) return;
-      pastedEnd = result.shown.end ?? '';
+      kept = pastedEnd = result.shown.end ?? '';
     }
     if (step < 3) step = step + 1;
   }
@@ -214,8 +239,8 @@
             <p id="li-err" class="cq-fielderr" role="alert">{waitMessage}</p>
           {:else if loginFault}
             <p id="li-err" class="cq-fielderr" role="alert">That password isn’t right.</p>
-          {:else if loginSaid}
-            <p id="li-err" class="cq-fielderr" role="alert">{loginSaid}</p>
+          {:else if noAnswer}
+            <p id="li-err" class="cq-fielderr" role="alert">{noAnswer}</p>
           {/if}
         </div>
         <button type="submit" class="cq-btn cq-btn--primary" disabled={waitLeft > 0 || busy}>Log in</button>
@@ -237,7 +262,7 @@
       {#if cur === 'pw'}
         <div class="cq-stack" style="gap: 14px;">
           <h1 class="cq-h1">Set a password</h1>
-          <p class="cq-sub" style="margin: 0;">Anyone who can open this page can change your library, so it asks for this every time.</p>
+          <p class="cq-sub" style="margin: 0;">Anyone who can open this page can change your library, so each browser is asked for this, and then stays logged in until you log out.</p>
           <div class="cq-field">
             <label class="cq-label" for="fs-pw">Password</label>
             <input
@@ -272,6 +297,7 @@
               <p id="fs-pw2-err" class="cq-fielderr" role="alert">The two passwords aren’t the same.</p>
             {/if}
           </div>
+          {#if noAnswer}<p class="cq-fielderr" role="alert">{noAnswer}</p>{/if}
           <p class="cq-hint">Forgotten later? Remove /config/password on the server to set a new one.</p>
         </div>
       {/if}

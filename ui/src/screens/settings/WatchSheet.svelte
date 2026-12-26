@@ -2,7 +2,7 @@
 <!-- A library's watched folder for new music (Findings9.dc.html, canvas version 136; George's
      rc.9 findings, decision 0056): where new albums land, and how often to look. -->
 <script>
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import Explorer from '../shared/Explorer.svelte';
   import { say } from '../../lib/toast.svelte.js';
   import { setWatch } from '../../lib/library.svelte.js';
@@ -20,6 +20,9 @@
   let busy = $state(false);
   let fault = $state('');
   onMount(() => dialog?.focus());
+  // It can be closed before the answer is here, and another sheet open in its place.
+  let here = true;
+  onDestroy(() => (here = false));
 
   const EVERY = [
     [1, 'Every minute'],
@@ -38,8 +41,8 @@
       fault = result.fault ?? '';
       return;
     }
-    say(on ? `Watching ${folder} · new albums are matched, and moved into ${library.name} when applied` : `${library.name} no longer watches a folder`);
-    close();
+    say(on ? `Watching ${folder} · new albums are identified, and move into ${library.name} once their release is used` : `${library.name} no longer watches a folder`);
+    if (here) close();
   }
 </script>
 

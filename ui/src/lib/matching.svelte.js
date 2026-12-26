@@ -58,10 +58,13 @@ export const loadProposals = single(async () => {
   match.loaded = true;
 });
 
+// Asked again before the answer is here, the last one asked is the one kept.
+let detailAsked = 0;
 /** @param {number} id */
 export async function loadDetail(id) {
+  const mine = ++detailAsked;
   const { status, data } = await api(`/api/proposals/${id}`);
-  if (isOk(status)) match.details = { ...match.details, [id]: data };
+  if (isOk(status) && mine === detailAsked) match.details = { ...match.details, [id]: data };
   return isOk(status) ? data : null;
 }
 

@@ -272,8 +272,8 @@ async def remove_library(request: web.Request) -> web.Response:
     ):
         return refuse(
             "writing",
-            "files of it are being written now. Wait until that job has finished, or cancel it "
-            "in Jobs, then remove the library.",
+            "files of it are being written now. Wait until that has finished, or pause it in "
+            "Jobs, then remove the library.",
             409,
         )
     request.app[REMOVALS_KEY].begin(all_of)

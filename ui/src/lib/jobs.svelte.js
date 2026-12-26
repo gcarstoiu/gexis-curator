@@ -162,8 +162,22 @@ export const troubled = (j) => j.state === 'cancelled' || j.units.failed > 0 || 
 /** @param {Job} j */
 export const canCancel = (j) => j.state === 'queued' || !!actionOf(j) || !PAUSE_ONLY.includes(j.kind);
 
+/** The jobs a button was pressed on, until the jobs are read again: pressed twice, the second was refused in red. */
+export const pressed = $state({ ids: /** @type {number[]} */ ([]) });
+
 /** Pause, resume or cancel a job; what is in progress always finishes. @param {Job} j @param {'pause' | 'resume' | 'cancel'} action */
 export async function act(j, action) {
+  if (pressed.ids.includes(j.id)) return;
+  pressed.ids = [...pressed.ids, j.id];
+  try {
+    await ask(j, action);
+  } finally {
+    pressed.ids = pressed.ids.filter((id) => id !== j.id);
+  }
+}
+
+/** @param {Job} j @param {'pause' | 'resume' | 'cancel'} action */
+async function ask(j, action) {
   const result = await api(`/api/jobs/${j.id}/${action}`, {});
   if (!isOk(result.status)) {
     failed(result, `“${jobName(j)}” wasn’t ${action === 'cancel' ? 'cancelled' : action === 'pause' ? 'paused' : 'resumed'}`);

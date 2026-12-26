@@ -49,14 +49,16 @@
 
   async function test() {
     testing = true;
-    const result = await api(`/api/plugins/${plugin.id}/test`, {});
+    // Asked of this one, also when another's sheet is open by the time it answers.
+    const of = plugin;
+    const result = await api(`/api/plugins/${of.id}/test`, {});
     testing = false;
     if (!isOk(result.status)) {
       failed(result, 'The test message wasn’t sent');
       return;
     }
     const { data } = result;
-    changed({ ...plugin, last: data.last });
+    changed({ ...of, last: data.last });
     if (data.result?.ok) say('Test message sent');
     else fail([{ head: 'The test message failed:', text: 'the sheet says why.' }]);
   }

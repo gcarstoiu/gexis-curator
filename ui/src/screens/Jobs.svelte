@@ -17,7 +17,7 @@
   import {
     jobsView, jobGroups, groupTitle, groupLine, groupStamp, groupTroubled, chain, cancelGroup,
     jobName, liveLine, nowLine, outcome, troubled, canCancel, act, day, stamp, pct, watchLine,
-    whose,
+    whose, pressed,
   } from '../lib/jobs.svelte.js';
   import { startedOf } from '../lib/jobNames.js';
   import { carriedTiles, carriedLine } from '../lib/moving.svelte.js';
@@ -296,8 +296,8 @@
       </div>
     {/if}
     <div class="cq-row jb-acts">
-      <button type="button" class="cq-btn cq-btn--quiet jb-small" onclick={() => act(j, j.state === 'paused' ? 'resume' : 'pause')}>{j.state === 'paused' ? 'Resume' : 'Pause'}</button>
-      {#if canCancel(j)}<button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => act(j, 'cancel')}>Cancel</button>{/if}
+      <button type="button" class="cq-btn cq-btn--quiet jb-small" disabled={pressed.ids.includes(j.id)} onclick={() => act(j, j.state === 'paused' ? 'resume' : 'pause')}>{j.state === 'paused' ? 'Resume' : 'Pause'}</button>
+      {#if canCancel(j)}<button type="button" class="cq-btn cq-btn--ghost jb-small" disabled={pressed.ids.includes(j.id)} onclick={() => act(j, 'cancel')}>Cancel</button>{/if}
     </div>
   </div>
 {/snippet}
@@ -537,8 +537,8 @@
               {:else if g.state === 'waiting'}
                 <div class="jb-live">
                   <div class="cq-row jb-acts">
-                    {#if !many && g.root.kind === 'sound'}<button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => act(g.root, 'pause')}>Pause</button>{/if}
-                    {#if g.jobs.some((j) => canCancel(j))}<button type="button" class="cq-btn cq-btn--ghost jb-small" onclick={() => cancelGroup(g)}>Cancel</button>{/if}
+                    {#if !many && g.root.kind === 'sound'}<button type="button" class="cq-btn cq-btn--ghost jb-small" disabled={pressed.ids.includes(g.root.id)} onclick={() => act(g.root, 'pause')}>Pause</button>{/if}
+                    {#if g.jobs.some((j) => canCancel(j))}<button type="button" class="cq-btn cq-btn--ghost jb-small" disabled={g.jobs.some((j) => pressed.ids.includes(j.id))} onclick={() => cancelGroup(g)}>Cancel</button>{/if}
                   </div>
                 </div>
               {/if}

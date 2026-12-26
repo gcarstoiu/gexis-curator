@@ -22,6 +22,8 @@
 
   /** What a source needs, or why it is there. @param {string} id */
   function note(id) {
+    // Whether it is set couldn't be read, or isn't here yet.
+    if ((id === 'fanart' || id === 'theaudiodb') && !(id in keys)) return 'Needs your key, in Services and keys.';
     if (id === 'fanart') return keys.fanart ? 'Your key is set.' : 'Needs your key, in Services and keys. Skipped until then.';
     if (id === 'theaudiodb') return keys.theaudiodb ? 'Your paid key is set.' : 'Needs your paid key, in Services and keys. Skipped until then.';
     if (id === 'commons') return 'No key. Each picture has its own licence and author, kept with it.';

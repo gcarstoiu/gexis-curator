@@ -57,7 +57,7 @@
     const replaced = !folders || !plan.reasons.again ? '' : plan.reasons.again === plan.albums ? ' What was found for them before is replaced.' : ' What was found before for those identified again is replaced.';
     const pace = plan.seconds === null
       ? 'Your mirror sets the pace.'
-      : `About ${duration(plan.seconds)} ${plan.basis === 'last' ? 'at the pace of the last match' : 'at the public MusicBrainz’s pace, longer while it is busy'}.`;
+      : `About ${duration(plan.seconds)} ${plan.basis === 'last' ? 'at the pace of the last time' : 'at the public MusicBrainz’s pace, longer while it is busy'}.`;
     return {
       title: `Identify ${count(plan.albums, 'folder')}?`,
       lines: [
@@ -66,7 +66,7 @@
           ? `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. A release sure enough has its tags written as soon as identifying ends; the others wait in Identify for a release to be picked.${replaced}`
           : `Each is looked up on ${where}${plan.acoustid ? ', with fingerprints from AcoustID' : ''}. Nothing is written: what is found waits in Identify, for you to use a release.${replaced}`,
       ],
-      note: `${pace} You can pause it on Jobs; it carries on after a restart.${plan.applies ? ' Each album written can be put back from Jobs.' : ''}`,
+      note: `${pace} You can pause it on Jobs; it carries on after a restart.${plan.applies ? ' Each album written can be put back from its Changes, in Library.' : ''}`,
       ready: true,
       confirm: 'Identify',
       go: start,
