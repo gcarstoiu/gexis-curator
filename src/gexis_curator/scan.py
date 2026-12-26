@@ -107,7 +107,8 @@ def read_file(path: Path, opened: dict[str, mend.Mended | None] | None = None) -
         | ({"art": hashlib.sha256(front[0].data).hexdigest()[:12]} if front else {})
         # What of it couldn't be read, for the health report.
         | ({"unread": parts.unread} if parts.unread else {}),
-        read_v=READ_VERSION,
+        # What the disk didn't give is asked for once more by the next check.
+        read_v=READ_VERSION - parts.refused,
     )
     return entry
 
@@ -118,11 +119,13 @@ class _Parts:
 
     def __init__(self) -> None:
         self.unread: list[str] = []
+        self.refused = False
 
     def read[T](self, part: str, how: Callable[[], T], without: T) -> T:
         try:
             return how()
-        except Exception:
+        except Exception as error:
+            self.refused |= isinstance(error, OSError) and error.errno is not None
             if part not in self.unread:
                 self.unread.append(part)
             return without

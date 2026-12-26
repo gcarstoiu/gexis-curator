@@ -109,6 +109,8 @@
 
   /** The albums the report lists under any check. */
   const flaggedAll = $derived(new Set((report?.sections ?? []).flatMap((x) => x.findings.map((f) => f.album))));
+  /** The recycle bins and snapshots the check left out. */
+  const leftOut = $derived(report?.outside?.find((o) => o.section === 'bins'));
   const checks = $derived((report?.sections ?? []).map((x) => ({ id: x.section, title: x.title, n: new Set(x.findings.map((f) => f.album)).size, error: !!x.error })));
   const healthy = $derived(report ? Math.max(0, report.summary.albums - flaggedAll.size) : 0);
   const ring = $derived(report?.summary.albums ? (2 * Math.PI * 30 * healthy) / report.summary.albums : 0);
@@ -413,6 +415,7 @@
       <p class="cq-hint" style="margin-top: 4px;">
         {#if check?.finished}Checked {when(check.finished)} · the check writes nothing{:else if check?.active}Checking now · nothing is changed{:else}Not checked yet{/if}
       </p>
+      {#if check?.finished && leftOut}<p class="cq-hint" style="margin-top: 4px;">{leftOut.about} <button type="button" class="cq-linkbtn" onclick={() => show('bins')}>Show them</button></p>{/if}
     </div>
     <div class="cq-row ho-pagehead-acts">
       <button type="button" class="cq-btn cq-btn--quiet" disabled={!!check?.active} onclick={() => (sheet = 'check')}>{report ? 'Check again' : 'Check the library'}</button>

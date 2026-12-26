@@ -87,6 +87,8 @@ def test_a_part_that_cant_be_read_is_left_out_and_named(tmp_path: Path) -> None:
         ["the lyrics beside it"],
     ]
     assert (found[1]["tags"]["title"], found[1]["images"]) == ("Song", 0)
+    # The disk may give them another time; a damaged picture stays damaged.
+    assert [f["read_v"] - READ_VERSION for f in found] == [0, 0, -1]
 
 
 def test_a_file_the_tag_layer_stumbles_over_is_one_that_cant_be_read(

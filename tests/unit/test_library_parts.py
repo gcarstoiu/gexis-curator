@@ -478,6 +478,18 @@ def test_what_is_kept_between_requests_follows_every_change(tmp_path: Path) -> N
     assert [c["folder"] for c in libraries.credited(library)] == ["Album/CD1"]
 
 
+def test_when_an_album_came_in_stays_with_it_as_its_discs_are_put_together(tmp_path: Path) -> None:
+    libraries, library = _index(tmp_path)
+    for disc, added in (("Album/CD1", "2026-02-01"), ("Album/CD2", "2026-01-01")):
+        libraries.plan(library, {f"Album/CD{n}": Listing({"1": (1, 1)}, None) for n in (1, 2)})
+        libraries.conn.execute("UPDATE folders SET added = ? WHERE folder = ?", (added, disc))
+        libraries.keep(library, disc, [_file("01.mp3", "Album", 1)])
+    libraries.moved(
+        library, "Album", "New", [_file("1.mp3", "X", 2)], None, ["Album/CD1", "Album/CD2"]
+    )
+    assert libraries.covers(library) == {"New": (None, "2026-01-01")}
+
+
 def test_only_what_is_read_again_if_lost_skips_waiting_for_the_disk(tmp_path: Path) -> None:
     libraries, _ = _index(tmp_path)
     conn = libraries.conn

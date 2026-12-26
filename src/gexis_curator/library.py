@@ -252,7 +252,7 @@ def disc_groups(folders: Iterable[str], apart: Iterable[str] = ()) -> dict[str, 
     return out
 
 
-# How many names that can't be read, and how many recycle bins, are kept to be told.
+# How many of what a walk had to leave out, of each sort, are kept to be told.
 MOST = 1000
 # How many rows of a walk are kept at a time, between which the screens are answered.
 STEP = 400
@@ -767,8 +767,11 @@ class Libraries:
 
     def looked(self, library: int, passed: Passed, empty: bool = False) -> None:
         """What a walk of the library came to, but for what it found."""
-        passed.names[MOST:], passed.bins[MOST:] = [], []
-        said = json.dumps(asdict(passed)) if passed != Passed() else None
+        told = {
+            k: dict(list(v.items())[:MOST]) if isinstance(v, dict) else v[:MOST]
+            for k, v in asdict(passed).items()
+        }
+        said = json.dumps(told) if passed != Passed() else None
         before = self.conn.execute(
             "SELECT empty, passed FROM libraries WHERE id = ?", (library,)
         ).fetchone()
@@ -1000,6 +1003,7 @@ class Libraries:
         was = [*self.rows(library, dict.fromkeys((gone, folder, *pieces))), *was]
         same = gone == folder and not pieces and bool(files) and self._has_files(library, folder)
         with whole(self.conn):
+            first = self._added(library, (gone, *pieces))
             self._sound_follows(library, gone, pieces, files)
             for piece in pieces:
                 for table in ("files", "folders"):
@@ -1009,10 +1013,6 @@ class Libraries:
                     )
             if gone != folder:
                 self._follow(library, gone, library, folder, files)
-            # When the album first came in stays with it (the Library page's Recently added).
-            first = self.conn.execute(
-                "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
-            ).fetchone()
             for old in {gone, folder}:
                 self.conn.execute(
                     "DELETE FROM files WHERE library_id = ? AND folder = ?", (library, old)
@@ -1022,7 +1022,7 @@ class Libraries:
                 )
             self.conn.execute(
                 "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)",
-                (library, folder, cover, first[0] if first and first[0] else _now()),
+                (library, folder, cover, first or _now()),
             )
             self._kept(library, folder, files, was)
         # Written in where it is, as most albums are, it leaves the library's folders alone.
@@ -1295,6 +1295,17 @@ class Libraries:
             self.touched(library)
             self.changed(library)
 
+    def _added(self, library: int, folders: Iterable[str]) -> str | None:
+        """When an album first came in, which stays with it (the Library page's Recently added):
+        the first of its disc folders, where it was in several."""
+        found = [
+            self.conn.execute(
+                "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, folder)
+            ).fetchone()
+            for folder in folders
+        ]
+        return min((str(row[0]) for row in found if row and row[0]), default=None)
+
     def _sound_follows(
         self, library: int, gone: str, pieces: Sequence[str], files: Sequence[Mapping[str, Any]]
     ) -> None:
@@ -1362,6 +1373,7 @@ class Libraries:
         the disc folders it was made of (pieces)."""
         was = self.rows(library, dict.fromkeys((gone, *pieces)))
         with whole(self.conn):
+            first = self._added(library, (gone, *pieces))
             self._sound_follows(library, gone, pieces, files)
             for piece in pieces:
                 for table in ("files", "folders"):
@@ -1370,9 +1382,6 @@ class Libraries:
                         (library, piece),
                     )
             self._follow(library, gone, into, folder, files)
-            first = self.conn.execute(
-                "SELECT added FROM folders WHERE library_id = ? AND folder = ?", (library, gone)
-            ).fetchone()
             self.conn.execute(
                 "DELETE FROM files WHERE library_id = ? AND folder = ?", (library, gone)
             )
@@ -1387,7 +1396,7 @@ class Libraries:
             )
             self.conn.execute(
                 "INSERT INTO folders (library_id, folder, cover, added) VALUES (?, ?, ?, ?)",
-                (into, folder, cover, first[0] if first and first[0] else _now()),
+                (into, folder, cover, first or _now()),
             )
         self.touched(library)
         self.keep(into, folder, files, was)
